@@ -4,7 +4,7 @@
 
 **Created**: 2026-07-19
 
-**Status**: Draft — Clarification Required
+**Status**: Ready for Planning
 
 **Input**: Authenticated backend-driven language profile onboarding with one A/B
 experiment.
@@ -44,71 +44,65 @@ experiment.
 - TypeSpec files, emitted contracts, plans, tasks, ADRs, source code, dependencies,
   migrations, Dockerfiles, Compose files, and deployment configuration.
 
-## Open Product Decisions
+## Product Decisions (Approved)
 
-- **CL-001**: [NEEDS CLARIFICATION: Approve the product limits and data-lifecycle policy.
-  Decisions are required for the maximum target-language count, log retention, trace
-  retention, onboarding analytics and deduplication retention, security-audit retention,
-  active-store deletion deadline, backup deletion deadline, and deleted-identity
-  non-rebinding period. These values affect validation, storage, deletion tests, legal
-  exposure, and rollout countries. Recommendation only; not approved: 5 targets, logs for
-  30 days, traces for 14 days, analytics and deduplication data for 90 days, security
-  audits for 365 days, active-store deletion within 30 days, backup deletion within 90
-  days, and non-rebinding for 180 days. Product, legal, and operations owners MUST approve
-  the values for each rollout country.]
-- **CL-002**: [NEEDS CLARIFICATION: Approve the runtime and support policy. Decisions are
-  required for the previous contract-major support window, `ScreenDocument` cache
-  lifetime, operation validity and replay lifetime, exposure-event retry bound,
-  authenticated per-user rate limits, pre-authentication rate limits, noncritical feature
-  alert thresholds, supported browser window, feature performance workload and latency
-  targets, and feature infrastructure budget. These values affect compatibility work,
-  offline UX, analytics loss risk, abuse controls, observability tests, capacity, and
-  delivery sizing. Recommendation only; not approved: support the previous major for 180
-  days, cache a screen for 24 hours, use one 7-day operation validity and replay lifetime,
-  retry a delayed exposure for at most 7 days and 10 attempts, whichever limit is reached
-  first, allow 60 protected reads, 10 mutations, and 60 event submissions per user per
-  minute, allow 120 pre-authentication requests per abuse-control scope per minute, alert
-  after five consecutive synchronization failures or after fallback or errors exceed 5
-  percent across 20 attempts in 24 hours, support the latest two stable major releases of
-  Chrome, Edge, Firefox, and Safari, make 95 percent of screens interactive within 2
-  seconds and 99 percent of saves terminal within 2 seconds at 25 concurrent onboarding
-  sessions, and keep production run-rate at or below USD 100 per month at approximately
-  1,000 first-year users.]
-- **CL-003**: [NEEDS CLARIFICATION: Approve the production experiment decision policy.
-  Decisions are required for the minimum production sample, normal review window,
-  outcome and abandonment measurement window, statistical method, winner threshold, and
-  numeric guardrail thresholds. The projected population is approximately 1,000 users in
-  the first year, so statistical significance cannot be promised. Recommendation only;
-  not approved: do not block release on a production sample gate, review after 90 days,
-  require at least 100 valid exposures per variant before declaring a winner, use a
-  24-hour outcome window starting at `canonicalExposureAt` for completion and abandonment,
-  compare absolute completion rates with a two-sided 95 percent confidence interval,
-  declare compact the
-  winner only with at least 5 percentage points observed uplift and an interval lower
-  bound above zero, keep synchronization failures at or below 2 percent, safe fallback at
-  or below 1 percent, and compact repeated-validation and abandonment rates no more than 3
-  percentage points above guided, require no protection regression, and otherwise finish
-  as inconclusive with guided as default.]
-- **CL-004**: [NEEDS CLARIFICATION: Approve the initial eligibility and consent strategy.
-  A product decision is required for how the first release obtains product-access
-  eligibility, required product-use consent status, known-child status, and confirmed
-  adult experiment eligibility. Possible strategies, none selected: an external policy
-  service; product-owned persisted policy data; trusted identity-provider claims; an
-  adults-only launch policy; or guided onboarding with the experiment disabled until
-  eligibility data exists. The decision MUST identify the source for each result and the
-  behavior when that source is unavailable. Product access that is denied or cannot be
-  established safely, and required consent that is absent or cannot be established
-  safely, block all onboarding. Being a known child, a known-child status that cannot be
-  established, or the absence of confirmed adult experiment eligibility disables
-  experiment assignment only. It does not block guided onboarding when product access is
-  allowed and required consent is satisfied. Public rollout requires reliable
-  product-access and required-consent decisions. A/B activation
-  additionally requires reliable adult experiment eligibility. Recommendation only; not
-  approved: fail closed when product access or required consent cannot be established;
-  serve guided onboarding when adult experiment eligibility is unknown; and keep the A/B
-  experiment disabled until reliable adult eligibility is available. FR-AUTH-006 and
-  FR-EXP-005 make the first two outcomes mandatory safety fallbacks. The unapproved
-  decision is the initial source and guided-only launch strategy.]
+- **CL-001**: Product limits and data-lifecycle policy:
+  - Maximum target-language count: **5**
+  - Log retention: **60 days**
+  - Trace retention: **14 days**
+  - Onboarding analytics and deduplication retention: **90 days**
+  - Security-audit retention: **365 days**
+  - Active-store deletion deadline: **30 days**
+  - Backup deletion deadline: **90 days**
+  - Deleted-identity non-rebinding period: **180 days**
+  - All retention and deletion periods MUST be centrally configurable (single source of truth for operations).
+
+- **CL-002**: Runtime and support policy:
+  - Previous contract-major support window: **180 days**
+  - `ScreenDocument` cache lifetime: **24 hours**
+  - Operation validity and replay lifetime: **7 days**
+  - Exposure-event retry bound: **10 attempts within 7 days** (whichever limit is reached first)
+  - Authenticated per-user rate limits: **60 reads, 10 mutations, 60 event submissions** per minute
+  - Pre-authentication rate limits: **120 requests per abuse-control scope** per minute
+  - Noncritical feature alert thresholds:
+    - **5 consecutive synchronization failures** OR
+    - **Fallback or errors exceed 5% across 20 attempts in 24 hours**
+  - Supported browser window: **latest two stable major releases of Chrome, Edge, Firefox, and Safari**
+  - Feature performance workload and latency targets:
+    - **95% of screens interactive within 2 seconds**
+    - **99% of saves terminal within 2 seconds** at **25 concurrent onboarding sessions**
+  - Feature infrastructure budget: **≤ USD 100 per month** at approximately **1,000 first-year users**.
+
+- **CL-003**: Production experiment decision policy:
+  - **Do not block release on a production sample gate**.
+  - Normal review window: **90 days** after experiment start.
+  - Outcome and abandonment measurement window: **24 hours** starting at `canonicalExposureAt`.
+  - Require at least **100 valid exposures per variant** before declaring a winner.
+  - Compare absolute completion rates with a **two-sided 95% confidence interval**.
+  - Declare compact the winner only with **at least 5 percentage points observed uplift** AND **interval lower bound above zero**.
+  - Guardrails:
+    - Synchronization failures **≤ 2%**
+    - Safe fallback **≤ 1%**
+    - Compact repeated-validation and abandonment rates **no more than 3 percentage points above guided**
+    - **No protection regression** (privacy, consent, security, child-safety, payment, accessibility)
+  - Otherwise finish as **inconclusive** with guided as default.
+
+- **CL-004**: Initial eligibility and consent strategy (adult‑only product):
+  - **Product Access Eligibility**:
+    - Source: Internal persisted policy data (e.g., account status table).
+    - Unavailable: **Fail closed** → return `eligibility_unavailable` with `product_access`.
+  - **Required Product-Use Consent Status**:
+    - Source: Internal persisted policy data.
+    - Unavailable: **Fail closed** → return `eligibility_unavailable` with `required_consent`.
+  - **Known‑Child Status**:
+    - **Not used** – the product is designed for adult users only. All users are treated as not known children.
+    - This decision does not affect onboarding or experiment routing.
+  - **Adult Experiment Eligibility**:
+    - Source: Identity provider claims (e.g., date of birth/age) OR internal age data collected during registration.
+    - Unavailable: **Experiment disabled** – user receives guided onboarding without assignment or exposure.
+    - Available and confirmed: User is eligible for A/B assignment.
+  - Public onboarding requires reliable product-access and required-consent decisions.
+  - A/B activation additionally requires reliable adult experiment eligibility.
 
 ## Domain Terminology
 
@@ -119,12 +113,10 @@ experiment.
   denied, unknown, or unavailable.
 - **Required Product-Use Consent Status**: An independent decision that all required
   product-use consent is satisfied, unsatisfied, unknown, or unavailable.
-- **Known-Child Status**: An independent decision that the user is a known child, is not a
-  known child, is unknown, or is unavailable.
 - **Adult Experiment Eligibility**: An independent decision that the user is a confirmed
   eligible adult, is ineligible, is unknown, or is unavailable.
-- **EligibilityDecision**: The provider-neutral set of the four independent decisions
-  above. One decision MUST NOT substitute for another.
+- **EligibilityDecision**: The provider-neutral set of the three relevant decisions
+  (product access, consent, adult eligibility). Known-child status is not used.
 - **Eligibility and Consent Boundary**: The provider-neutral application boundary that
   supplies an `EligibilityDecision`. It MAY remain internal to the modular monolith or
   cross a wire boundary. CL-004 selects its initial source and strategy.
@@ -260,10 +252,10 @@ screen delivery, sticky assignment, fallback behavior, and render-time exposure.
 7. **Given** an explicit exit followed by an associated first `LanguageSet` inside the
    outcome window, **When** outcomes are derived, **Then** completion is counted and
    abandonment is not counted.
-8. **Given** a known child, an unknown or unavailable known-child status, or a user without
-   confirmed adult experiment eligibility whose product access and consent requirements
-   are satisfied, **When** a document is requested, **Then** guided onboarding is returned
-   without assignment or exposure.
+8. **Given** a user without confirmed adult experiment eligibility whose product access
+   and consent requirements are satisfied, **When** a document is requested, **Then**
+   guided onboarding is returned without assignment or exposure. (Known-child status is
+   not used because the product is adult-only.)
 
 **Measurable Acceptance Criteria**:
 
@@ -273,10 +265,9 @@ screen delivery, sticky assignment, fallback behavior, and render-time exposure.
   for experiment version `1`.
 - **AC-US3-003**: Receiving or caching 1,000 assigned documents creates zero exposures.
 - **AC-US3-004**: Repeating one valid exposure submission 100 times records one exposure.
-- **AC-US3-005**: Every known-child, unknown-child, unavailable-child, ineligible-adult,
-  unknown-adult, and unavailable-adult fixture with allowed product access and satisfied
-  required consent receives compatible guided onboarding and creates zero experiment
-  assignments and exposures.
+- **AC-US3-005**: Every ineligible-adult, unknown-adult, and unavailable-adult fixture with
+  allowed product access and satisfied required consent receives compatible guided
+  onboarding and creates zero experiment assignments and exposures.
 - **AC-US3-006**: Every valid offline timing fixture derives the expected
   `canonicalExposureAt`. No fixture uses `receivedAt` as the offline exposure time only
   because ingestion occurred then. Unverifiable and out-of-range fixtures contribute zero
@@ -309,7 +300,7 @@ Reconnect and retry it. Verify one logical result.
    until valid authentication resolves the original account.
 5. **Given** exposure ingestion is unavailable, **When** a valid profile mutation
    synchronizes, **Then** the mutation completes and the exposure remains queued under the
-   approved bounded retry policy.
+   approved bounded retry policy (10 attempts / 7 days).
 
 **Measurable Acceptance Criteria**:
 
@@ -379,26 +370,26 @@ and localization matrices.
   Repeated access MUST resolve that user. Adult experiment eligibility MUST NOT be a
   prerequisite for this behavior.
 - **FR-AUTH-006**: The `Eligibility and Consent Boundary` MUST provide product-access,
-  required-consent, known-child, and adult experiment-eligibility decisions independently.
+  required-consent, and adult experiment-eligibility decisions independently.
   Denied product access MUST return `identity_not_mappable`. Unsatisfied required consent
   MUST return `consent_required`. Unknown or unavailable product access or required-consent
   status MUST fail closed before user creation, mapping, profile access, or assignment. It
   MUST return `eligibility_unavailable` with bounded decision kind `product_access` or
-  `required_consent`. Unknown or unavailable known-child or adult experiment eligibility
-  MUST NOT produce this failure. FR-EXP-005 defines its guided behavior. For public
-  outcomes, authentication failures in FR-AUTH-003 take precedence. Product access is
-  evaluated next. Required consent is evaluated only after product access is allowed.
-  Experiment routing occurs only after required consent is satisfied.
+  `required_consent`. Unknown or unavailable adult experiment eligibility MUST NOT
+  produce this failure; it disables assignment and returns guided onboarding.
+  For public outcomes, authentication failures in FR-AUTH-003 take precedence. Product
+  access is evaluated next. Required consent is evaluated only after product access is
+  allowed. Experiment routing occurs only after required consent is satisfied.
 - **FR-AUTH-007**: Public onboarding MUST require a reliable product-access decision and a
-  reliable required-consent decision under an approved CL-004 strategy. Production
+  reliable required-consent decision under the approved CL-004 strategy. Production
   experiment activation MUST additionally require a reliable adult experiment-eligibility
-  decision. Failure of known-child status or adult experiment-eligibility evaluation alone
-  MUST disable assignment and return guided onboarding. Failure of product-access or
-  required-consent evaluation MUST fail closed.
+  decision. Failure of adult experiment-eligibility evaluation alone MUST disable
+  assignment and return guided onboarding. Failure of product-access or required-consent
+  evaluation MUST fail closed.
 - **FR-AUTH-008**: Disabled and deleted users MUST be denied. Conflicting identity mappings
   MUST produce safe denial, preserve mappings, and emit an audit signal.
 - **FR-AUTH-009**: A deleted external identity MUST NOT be rebound to retained old product
-  data. The non-rebinding duration is governed by CL-001. Representation is deferred.
+  data. The non-rebinding duration is **180 days** per CL-001. Representation is deferred.
 - **FR-AUTH-010**: Every profile read and mutation MUST derive ownership from the
   authenticated `ProductUser`. Cross-owner access MUST disclose no profile data.
 - **FR-AUTH-011**: Authentication contracts MUST remain provider-neutral. Firebase MAY be
@@ -407,7 +398,7 @@ and localization matrices.
 #### LanguageSet Behavior
 
 - **FR-LS-001**: A `LanguageSet` MUST contain one native language, one learning language,
-  and at least one target language. The approved maximum is governed by CL-001.
+  and at least one target language. The maximum target count is **5** per CL-001.
 - **FR-LS-002**: The first valid save MUST create active version `1`. A changed save MUST
   create the next version and make the previous version inactive atomically.
 - **FR-LS-003**: A user MUST have at most one active `LanguageSet` after every accepted
@@ -431,6 +422,7 @@ and localization matrices.
 - **FR-LS-012**: When an option becomes unsupported, stored versions MUST remain unchanged
   and readable. Reads MUST show its current catalogue support status. New saves MUST
   replace or remove it.
+
 #### ScreenDocument and Compatibility
 
 - **FR-SCR-001**: A `ScreenDocument` MUST declare document version, schema version,
@@ -456,7 +448,7 @@ and localization matrices.
   If none exists, the client MUST show a safe local fallback and emit a diagnostic event.
 - **FR-SCR-010**: A breaking screen or API contract change MUST use a new major version,
   migration guidance, and consumer compatibility tests. The prior-major support duration
-  is governed by CL-002.
+  is **180 days** per CL-002.
 - **FR-SCR-011**: Web is the only UI implementation in this feature. Shared contracts MUST
   remain free of web, Android, and iOS view implementation types.
 
@@ -470,12 +462,12 @@ and localization matrices.
   MUST select all roles on one screen and show in-place validation.
 - **FR-EXP-004**: Assignment MUST use `ProductUserId`, experiment ID, experiment version,
   and one versioned deterministic rule. It MUST remain sticky for version `1`.
-- **FR-EXP-005**: A known child, a user whose known-child status is unknown or unavailable,
-  or any user without confirmed adult experiment eligibility, including an ineligible,
-  unknown, or unavailable result, MUST receive guided onboarding outside the experiment
-  when product access is allowed and required consent is satisfied. The user MUST receive
-  no assignment or exposure. An unknown or unavailable child or adult decision MUST NOT
-  block ordinary guided onboarding.
+- **FR-EXP-005**: Any user without confirmed adult experiment eligibility (ineligible,
+  unknown, or unavailable) MUST receive guided onboarding outside the experiment when
+  product access is allowed and required consent is satisfied. The user MUST receive
+  no assignment or exposure. An unknown or unavailable adult decision MUST NOT block
+  ordinary guided onboarding. (Known-child status is not used because the product is
+  adult-only.)
 - **FR-EXP-006**: Assignment, document receipt, and cache storage MUST NOT count as
   exposure.
 - **FR-EXP-007**: Exposure MUST occur only when the assigned variant's required interactive
@@ -515,10 +507,10 @@ and localization matrices.
   offline timing paths. A production A/A volume gate MUST NOT block the first release.
 - **FR-EXP-013**: Production experiment activation MUST require passing contract,
   security, accessibility, localization, and instrumentation tests. It MUST also require
-  approved CL-003 and CL-004 decisions, reliable known-child status, and reliable adult
-  experiment eligibility for assignment candidates. If either decision becomes
-  unavailable, new assignments MUST stop and guided onboarding MUST remain available for
-  users who pass product-access and required-consent checks.
+  approved CL-003 and CL-004 decisions and reliable adult experiment eligibility for
+  assignment candidates. If adult experiment eligibility becomes unavailable, new
+  assignments MUST stop and guided onboarding MUST remain available for users who pass
+  product-access and required-consent checks.
 - **FR-EXP-014**: Any confirmed privacy, consent, security, child-safety, payment, or
   accessibility regression MUST stop new experimental delivery. Normal analysis MAY end
   as inconclusive. Its decision rule is governed by CL-003.
@@ -531,20 +523,20 @@ and localization matrices.
   unverifiable or out-of-range offline exposure MUST remain available for operational
   diagnostics. It MUST NOT be a counted exposure or enter experiment outcome
   calculations.
-- **FR-EXP-017**: Experiment abandonment MUST be derived after the approved CL-003 outcome
-  window. It applies only when a counted exposure has no associated accepted first
-  `LanguageSet` inside the window starting at `canonicalExposureAt`. An explicit exit MAY
-  provide an abandonment reason. It MUST NOT create another abandonment count. An
-  associated completion inside the window MUST prevent abandonment.
+- **FR-EXP-017**: Experiment abandonment MUST be derived after the approved outcome window
+  (**24 hours** per CL-003). It applies only when a counted exposure has no associated
+  accepted first `LanguageSet` inside the window starting at `canonicalExposureAt`. An
+  explicit exit MAY provide an abandonment reason. It MUST NOT create another abandonment
+  count. An associated completion inside the window MUST prevent abandonment.
 
 #### Minimal Offline Behavior
 
 - **FR-OFF-001**: A compatible cached `ScreenDocument` and catalogue MAY support one
   onboarding completion during temporary disconnection.
 - **FR-OFF-002**: Each logical profile mutation MUST use one stable client-generated
-  `OperationId` and one server-verifiable operation expiry governed by CL-002. Before that
-  expiry, the first valid use MAY create or change a `LanguageSet`. An exact retry before
-  that expiry MUST return the same logical result.
+  `OperationId` and one server-verifiable operation expiry governed by CL-002 (**7 days**).
+  Before that expiry, the first valid use MAY create or change a `LanguageSet`. An exact
+  retry before that expiry MUST return the same logical result.
 - **FR-OFF-003**: Before operation expiry, reuse with a different canonical payload MUST
   return `operation_identifier_reused` and change no profile state. At or after expiry,
   every use MUST return `operation_expired`. It MUST NOT create, change, or replay a
@@ -557,8 +549,8 @@ and localization matrices.
 - **FR-OFF-006**: An expired identity token MUST pause synchronization. Retry MAY resume
   only when valid authentication resolves the original `ProductUser`.
 - **FR-OFF-007**: Expired or incompatible screen data MUST NOT start a new mutation. The
-  `ScreenDocument` cache lifetime and the operation validity and replay lifetime are
-  separate CL-002 decisions.
+  `ScreenDocument` cache lifetime (**24 hours**) and the operation validity and replay
+  lifetime (**7 days**) are separate CL-002 decisions.
 - **FR-OFF-008**: Server commit order MUST decide concurrent changes. Server-issued time
   MUST decide screen and operation expiry. Client wall time MUST NOT extend validity or
   order commits.
@@ -568,11 +560,11 @@ and localization matrices.
   idempotent. Analytics delay or failure MUST NOT block or roll back a valid mutation. A
   valid mutation MAY complete while exposure submission is delayed or fails. Generalized
   queues, cross-feature ordering, and automatic conflict merging are outside this slice.
-- **FR-OFF-010**: A delayed exposure MUST remain queued for the approved bounded CL-002
-  retry policy. Exposure and mutation contracts MUST carry shared correlation fields that
-  permit late server-validated association. An outcome without an associated counted
-  exposure MUST be excluded from experiment calculations. Generalized analytics delivery
-  is outside this feature.
+- **FR-OFF-010**: A delayed exposure MUST remain queued for the approved bounded retry
+  policy (**10 attempts within 7 days** per CL-002). Exposure and mutation contracts MUST
+  carry shared correlation fields that permit late server-validated association. An
+  outcome without an associated counted exposure MUST be excluded from experiment
+  calculations. Generalized analytics delivery is outside this feature.
 - **FR-OFF-011**: The system MUST retain sufficient state or validate sufficient
   server-issued evidence to prevent an expired `OperationId` from later being accepted as
   a new operation. The persistence, signing, and verification mechanism is deferred to
@@ -593,8 +585,10 @@ It does not prescribe service or storage structure.
   KiB. `ScreenDocument` values MUST be at most 256 KiB. Event envelopes MUST be at most 16
   KiB. Strings and collections MUST have schema-defined bounds.
 - **FR-SEC-003**: Authenticated and pre-authentication traffic MUST be rate-limited. Exact
-  limits are governed by CL-002. Pre-authentication abuse control MUST NOT persist raw
-  network addresses. Its mechanism is deferred.
+  limits per CL-002: **60 reads, 10 mutations, 60 event submissions** per user per minute;
+  pre‑authentication **120 requests per abuse‑control scope** per minute.
+  Pre-authentication abuse control MUST NOT persist raw network addresses. Its mechanism
+  is deferred.
 - **FR-SEC-004**: Audit signals MUST cover mapping creation, mapping conflict, denied
   ownership, profile change, operation-ID conflict, unsafe screen fallback, and experiment
   safety stop.
@@ -607,12 +601,12 @@ It does not prescribe service or storage structure.
   data.
 - **FR-SEC-007**: A valid deletion instruction from a future platform boundary MUST make
   every personal-data category in FR-SEC-006 inaccessible and delete or irreversibly
-  de-identify it within the approved CL-001 deadlines. Orchestration is outside this
-  feature.
-- **FR-SEC-008**: A known child with allowed product access and satisfied required consent
-  MUST receive guided onboarding outside the experiment. Experiment exclusion is governed
-  by FR-EXP-005. Missing, unknown, or unavailable consent behavior is governed by
-  FR-AUTH-006.
+  de-identify it within the approved CL-001 deadlines (**30 days active, 90 days backup**).
+  Orchestration is outside this feature.
+- **FR-SEC-008**: The product is adult-only. Known-child status is not evaluated. All users
+  are treated as adults for onboarding. Experiment eligibility still requires confirmed
+  adult age via IdP claims or internal age data per CL-004. Missing or unknown adult
+  eligibility disables assignment and returns guided onboarding.
 - **FR-SEC-009**: This feature MUST collect no voice, AI prompt, password, parent link,
   teacher link, payment, or billing data.
 - **FR-A11Y-001**: Guided, compact, and safe fallback web flows MUST meet WCAG 2.2 AA.
@@ -635,7 +629,8 @@ It does not prescribe service or storage structure.
   locale or a declared fallback. Later documents MUST use the accepted learning language.
 - **FR-A11Y-010**: Target counts and guided-step counts MUST use the presentation locale's
   plural rules and number formatting.
-- **FR-A11Y-011**: Browser acceptance MUST cover the approved support window in CL-002.
+- **FR-A11Y-011**: Browser acceptance MUST cover the approved support window: **latest two
+  stable major releases of Chrome, Edge, Firefox, and Safari** per CL-002.
 - **FR-OBS-001**: Feature operations MUST emit structured logs, bounded-cardinality metrics,
   and distributed traces with correlation identifiers.
 - **FR-OBS-002**: Signals MUST cover authentication failures, mapping outcomes, ownership
@@ -647,11 +642,12 @@ It does not prescribe service or storage structure.
 - **FR-OBS-003**: User, subject, event, operation, session, assignment, and trace identifiers
   MUST NOT be metric labels. They MAY appear in access-controlled logs or traces.
 - **FR-OBS-004**: Operations MUST alert on every identity-mapping conflict. Thresholds for
-  synchronization failure, fallback, and error alerts are governed by CL-002.
+  synchronization failure, fallback, and error alerts: **5 consecutive sync failures** or
+  **>5% errors/fallbacks across 20 attempts in 24 hours** per CL-002.
 - **FR-COST-001**: This feature MUST invoke no AI generation, image generation, TTS, speech
   recognition, pronunciation assessment, or paid per-request AI or media operation.
 - **FR-COST-002**: Infrastructure cost MUST be measured for approximately 1,000 first-year
-  users. Public rollout MUST use the approved budget from CL-002.
+  users. Public rollout MUST use the approved budget of **≤ 100 USD per month** per CL-002.
 
 ### Key Entities
 
@@ -693,21 +689,21 @@ It does not prescribe service or storage structure.
 - **DM-004**: `LanguageSet` versions MUST start at `1` and increase by one for each accepted
   changed save.
 - **DM-005**: Each version MUST contain one native option, one learning option, and a
-  unique target set within the approved CL-001 limit.
+  unique target set within the approved limit of **5** targets (CL-001).
 - **DM-006**: Native MUST NOT occur in the target set. Learning MAY occur in the target
   set. Native and learning MAY be equal.
 - **DM-007**: Stored role selections and version metadata MUST be immutable. Active status
   MAY transition once from active to inactive.
 - **DM-008**: A current catalogue support annotation MUST NOT rewrite stored version data.
-- **DM-009**: Before operation expiry, one user, `OperationId`, and canonical payload MUST
-  produce one logical mutation result. At or after expiry, the identifier MUST produce
-  only `operation_expired`. It MUST NOT later be accepted as a new operation.
+- **DM-009**: Before operation expiry (**7 days**), one user, `OperationId`, and canonical
+  payload MUST produce one logical mutation result. At or after expiry, the identifier
+  MUST produce only `operation_expired`. It MUST NOT later be accepted as a new operation.
 - **DM-010**: One user and experiment version MUST have at most one assignment and one
   counted exposure.
 - **DM-011**: A future `LearningUnit` MUST retain its creation-time `LanguageSet` version
   until a separate explicit migration changes that association.
 - **DM-012**: One counted exposure MUST produce at most one experiment outcome for the
-  approved window. Completion and abandonment MUST be mutually exclusive.
+  approved window (**24 hours**). Completion and abandonment MUST be mutually exclusive.
   `onboarding_exited` MUST NOT be an independent experiment outcome.
 
 **Learning Subject Impact**: N/A. This feature creates no word, expression, or grammar
@@ -729,7 +725,7 @@ pattern.
 | FM-AUTH-007 | User is deleted | Deny profile access and old-data rebinding | Deleted data is not restored | Resolve lifecycle outside this feature | `account_deleted` |
 | FM-AUTH-008 | Identity mappings conflict | Deny and audit | Mappings remain unchanged | Operator resolution outside this feature | `account_access_unavailable` |
 | FM-OWN-001 | Caller attempts another owner's operation | Return non-enumerating denial | Both profiles remain unchanged | None | `resource_not_found` |
-| FM-LS-001 | Target set is empty, duplicated, or over approved limit | Reject validation | Active version unchanged | Correct the choices | Empty: `target_language_required`; duplicate: `duplicate_target_language`; over limit: `target_language_limit_exceeded` |
+| FM-LS-001 | Target set is empty, duplicated, or over limit (5) | Reject validation | Active version unchanged | Correct the choices | Empty: `target_language_required`; duplicate: `duplicate_target_language`; over limit: `target_language_limit_exceeded` |
 | FM-LS-002 | Native is also a target | Reject validation | Active version unchanged | Correct the roles | `native_language_is_target` |
 | FM-LS-003 | Option or required script is unsupported | Reject validation | Active version unchanged | Refresh catalogue and choose again | Unsupported: `unsupported_language`; ambiguous script: `writing_system_required` |
 | FM-LS-004 | Observed version is stale | Reject the mutation | No merge or lost update | Refresh current profile | `language_set_version_conflict` |
@@ -741,13 +737,13 @@ pattern.
 | FM-EXP-003 | Protection regression is confirmed | Stop new experiment delivery | Accepted profile data remains | Guided onboarding | Guided variant |
 | FM-EXP-004 | Offline exposure timing is unverifiable or outside the accepted range | Retain it as diagnostic-only and exclude it from analysis | Assignment and profile remain unchanged | Exact delivery retries preserve the diagnostic-only result | Onboarding remains usable |
 | FM-EXP-005 | An exit is retried, or completion is associated after an earlier exit | Deduplicate the exit and derive one final outcome after the outcome window | No duplicate abandonment; accepted profile remains | Associate delayed records through correlation fields | No duplicate user-visible effect |
-| FM-EXP-006 | Product access is allowed and required consent is satisfied, but the user is a known child, known-child status is unknown or unavailable, or adult experiment eligibility is not confirmed | Return guided onboarding outside the experiment | No assignment or exposure; the user and profile flow remain available | Re-evaluate on a later onboarding request | Guided onboarding |
+| FM-EXP-006 | Product access is allowed and required consent is satisfied, but adult experiment eligibility is not confirmed | Return guided onboarding outside the experiment | No assignment or exposure; the user and profile flow remain available | Re-evaluate on a later onboarding request | Guided onboarding |
 | FM-OFF-001 | Commit succeeds but response is lost | Replay exact operation result before operation expiry | At most one version is created | Retry the same ID and payload before operation expiry | Save appears once |
 | FM-OFF-002 | Before operation expiry, an Operation ID is reused with a changed canonical payload | Reject reuse | Profile unchanged | Use a new ID after correction | `operation_identifier_reused` |
 | FM-OFF-003 | Another account opens the client | Hide and block pending operation | Neither account changes | Return to original account | No cross-account data |
 | FM-OFF-004 | Screen cache is expired or incompatible | Do not start a mutation | Existing profile unchanged | Reconnect and fetch a document | Safe reconnect screen |
 | FM-OFF-005 | Operation expiry has passed | Reject without create, change, or replay; prevent later acceptance as new | Profile and prior result remain unchanged | Fetch current profile before creating a new operation ID | `operation_expired` |
-| FM-OFF-006 | Exposure ingestion is delayed or unavailable while a valid profile mutation synchronizes | Complete the mutation independently and keep the exposure queued under the approved bound | Do not roll back the accepted profile; exclude an unassociated outcome | Retry exposure and associate it later through correlation fields | The valid save succeeds |
+| FM-OFF-006 | Exposure ingestion is delayed or unavailable while a valid profile mutation synchronizes | Complete the mutation independently and keep the exposure queued under the approved bound (10 attempts/7 days) | Do not roll back the accepted profile; exclude an unassociated outcome | Retry exposure and associate it later through correlation fields | The valid save succeeds |
 | FM-SEC-001 | Input limit is exceeded | Reject before logical mutation | Profile unchanged | Correct the input | `input_limit_exceeded` |
 | FM-SEC-002 | Rate limit is exceeded | Reject before logical mutation | Profile unchanged | Retry after returned interval | `rate_limit_exceeded` |
 | FM-DEPENDENCY-001 | Product-access or required-consent evaluation is unknown, unavailable, or returns no valid decision | Fail closed before onboarding | No new user or mapping; no profile access or change; no assignment | Retry after the decision becomes reliable | `eligibility_unavailable` with the affected decision kind |
@@ -791,16 +787,15 @@ MUST distinguish `counted` from `diagnostic_only`. A diagnostic-only result MUST
 bounded reason. `canonicalExposureAt` MUST be present only for a counted exposure. The
 contracts MUST represent `onboarding_exited` as an event and abandonment as a derived
 outcome. Exposure and mutation envelopes MUST carry shared correlation fields for late
-association. The offline mutation contract MUST expose exactly one operation expiry. The
-exposure contract MUST carry or reference sufficient server-anchored timing evidence. Its
-exact format is deferred to planning.
+association. The offline mutation contract MUST expose exactly one operation expiry (**7 days**).
+The exposure contract MUST carry or reference sufficient server-anchored timing evidence.
+Its exact format is deferred to planning.
 
 Export and deletion orchestration contracts are deferred. FR-SEC-006 and FR-SEC-007 define
 only this feature's data contribution and deletion property.
 
 **Schema and Consumer Versions**: Initial external contracts use major version `v1`.
-`ScreenDocument` schema starts at `1`. The prior-major support window is unresolved in
-CL-002.
+`ScreenDocument` schema starts at `1`. The prior-major support window is **180 days** per CL-002.
 
 **Breaking Change Policy**: FR-SCR-010 is canonical. A breaking change uses a new major
 version, migration guidance, and consumer compatibility tests.
@@ -827,7 +822,7 @@ content.
 optional-section behavior, and required fallbacks.
 
 **Older and Newer Clients**: Both use the highest mutually supported schema. A client with
-no mutual schema uses the safe local fallback. Support duration awaits CL-002.
+no mutual schema uses the safe local fallback. Support duration is **180 days** per CL-002.
 
 ## Offline Behavior *(mandatory)*
 
@@ -836,19 +831,19 @@ unexpired cached data. New document retrieval, eligibility decisions, and genera
 offline workflows remain unavailable.
 
 **Operation Identity and Idempotency**: FR-OFF-002, FR-OFF-003, FR-OFF-011, and Public
-Mutation Outcome Precedence define one operation lifetime, exact retry, changed-payload,
-expiry, and expired-identifier non-reuse behavior.
+Mutation Outcome Precedence define one operation lifetime (**7 days**), exact retry,
+changed-payload, expiry, and expired-identifier non-reuse behavior.
 
 **Synchronization and Conflicts**: FR-OFF-004 through FR-OFF-006 define account binding,
 stale-version conflict, and expired-token pause. FR-OFF-009 and FR-OFF-010 define the one
-pending mutation, non-blocking exposure delivery, bounded retry, and late association.
-Multiple pending-operation ordering, automatic merging, generalized analytics delivery,
-background job infrastructure, and cross-feature queues are deferred.
+pending mutation, non-blocking exposure delivery, bounded retry (**10 attempts/7 days**),
+and late association. Multiple pending-operation ordering, automatic merging, generalized
+analytics delivery, background job infrastructure, and cross-feature queues are deferred.
 
-**Cache and Expiration**: FR-OFF-007 governs stale data. Screen cache lifetime and the one
-operation validity and replay lifetime remain separate CL-002 decisions. A connected
-client honors a stopped experiment immediately. A disconnected client MAY use only the
-original unexpired document.
+**Cache and Expiration**: FR-OFF-007 governs stale data. Screen cache lifetime (**24 hours**)
+and the one operation validity and replay lifetime (**7 days**) remain separate CL-002 decisions.
+A connected client honors a stopped experiment immediately. A disconnected client MAY use
+only the original unexpired document.
 
 **Time Source**: Server time remains authoritative for screen validity, mutation validity,
 commit order, and operation expiry. Exposure timing follows FR-EXP-010 and FR-EXP-016.
@@ -864,31 +859,27 @@ identity mapping, eligibility, provider neutrality, and owner-only access.
 External fields use typed schemas with bounded strings and collections.
 
 **Abuse Controls**: FR-SEC-003 and FR-SEC-004 require rate limits and slice-specific audit
-signals. Exact limit values await CL-002. No IP digest, prefix size, rotation algorithm, or
-rate-limiter storage model is selected here.
+signals. Exact limit values per CL-002: **60 reads, 10 mutations, 60 events** per user/min;
+pre‑auth **120/min**. No IP digest, prefix size, rotation algorithm, or rate-limiter storage
+model is selected here.
 
 **Data Rights**: This feature contributes the data listed in FR-SEC-006. FR-SEC-007 defines
-its deletion property. No existing data-rights service is assumed. Request intake,
-orchestration, legal policy, and implementation are deferred. Durations await CL-001.
+its deletion property (**30 days active, 90 days backup**). No existing data-rights service
+is assumed. Request intake, orchestration, legal policy, and implementation are deferred.
+Durations per CL-001.
 
-**Retention and Redaction**: FR-SEC-005 defines redaction. CL-001 contains every unresolved
-retention and deletion period. No aggregate-retention policy is introduced here.
+**Retention and Redaction**: FR-SEC-005 defines redaction. CL-001 contains every approved
+retention and deletion period. All periods are centrally configurable.
 
-**Child, Parent, and Teacher Access**: FR-SEC-008 requires the same guided flow for a known
-child when product access is allowed and required consent is satisfied. Parent and teacher
-relationships are outside this feature. CL-004 selects the initial decision source.
-Public onboarding requires reliable product-access and required-consent decisions under
-FR-AUTH-007. Adult experiment eligibility gates experiment activation under FR-EXP-013.
-It does not gate ordinary guided onboarding.
+**Child, Parent, and Teacher Access**: The product is adult-only. Known-child status is not
+evaluated. Parent and teacher relationships are outside this feature. CL-004 selects the
+initial decision source. Public onboarding requires reliable product-access and
+required-consent decisions under FR-AUTH-007. Adult experiment eligibility gates experiment
+activation under FR-EXP-013. It does not gate ordinary guided onboarding.
 
-**Separate Child Threat Analysis**: The main threats are experiment inclusion without a
-confirmed adult decision, fail-open product access or consent, and cross-account
-disclosure of pending language choices. FR-AUTH-006, FR-EXP-005, and FR-OFF-004 are the
-required controls.
+**Separate Child Threat Analysis**: Not applicable — product is adult-only.
 
-**Separate Child Privacy Analysis**: Language choices are personal data. This feature
-collects no age, parent link, teacher link, voice, prompt, password, or payment data. Known
-children create no experiment assignment or exposure.
+**Separate Child Privacy Analysis**: Not applicable — product is adult-only.
 
 **Voice and Generated Content**: N/A. This feature records no voice and generates no
 content.
@@ -898,7 +889,7 @@ content.
 ## Observability Requirements *(mandatory)*
 
 **Structured Logs**: FR-OBS-001 through FR-OBS-003 define slice-specific structured logs,
-redaction, and correlation. Retention awaits CL-001.
+redaction, and correlation. Retention per CL-001 (**60 days logs, 14 days traces**).
 
 **Metrics**: Required bounded signals appear in FR-OBS-002. Allowed labels are operation
 class, bounded result code, platform, schema version, experiment version, variant, and
@@ -910,7 +901,8 @@ delivery, profile mutation, synchronization, exposure ingestion, timing validati
 ingestion, and late exposure-to-mutation association. One correlation identifier
 propagates across these boundaries.
 
-**Alert Conditions**: FR-OBS-004 defines the feature alerts. These alerts do not create a
+**Alert Conditions**: FR-OBS-004 defines the feature alerts: **5 consecutive sync failures**
+or **>5% errors/fallbacks across 20 attempts in 24 hours**. These alerts do not create a
 general observability platform.
 
 **Required Outcomes**: Assignment and exposure remain separate. Counted and
@@ -942,7 +934,7 @@ outcomes are N/A because this slice has none.
 operation.
 
 **Cost Budget**: Infrastructure cost is measured at approximately 1,000 first-year users.
-The budget remains unresolved in CL-002. The recommendation there is not approved.
+The budget is **≤ 100 USD per month** per CL-002.
 
 **Delivery Impact**: This greenfield feature requires the first backend and web runtime
 capabilities. Process structure, Dockerfiles, Docker Compose, and deployment topology are
@@ -960,40 +952,38 @@ from experiment assignment.
 guided onboarding.
 
 **Primary Metric**: Unique eligible users with a counted exposure who create an associated
-first `LanguageSet` inside the approved CL-003 outcome window starting at
+first `LanguageSet` inside the approved outcome window (**24 hours** per CL-003) starting at
 `canonicalExposureAt`, divided by unique eligible users with a counted exposure in that
 variant. Outcomes without an associated counted exposure MUST be excluded.
 
 **Guardrail Metrics**:
 
-- synchronization-failure rate among users with a counted exposure;
-- safe-fallback rate among assigned render attempts;
+- synchronization-failure rate among users with a counted exposure (threshold **≤ 2%**);
+- safe-fallback rate among assigned render attempts (threshold **≤ 1%**);
 - sessions with repeated validation errors;
 - diagnostic-only exposure rate among submitted exposures;
 - accepted first `LanguageSet` records not associated with a counted exposure;
 - derived abandonment rate, defined as counted exposures without an associated accepted
   first `LanguageSet` inside the approved outcome window divided by counted exposures; and
-- confirmed privacy, consent, security, child-safety, payment, or accessibility regressions.
+- confirmed privacy, consent, security, child-safety, payment, or accessibility regressions (threshold **zero**).
 
 An explicit exit MAY provide a bounded abandonment reason. It MUST NOT add another
 abandonment count.
 
-Numeric guardrail thresholds and the normal review window await CL-003. Confirmed
+Numeric guardrail thresholds and the normal review window are per CL-003. Confirmed
 protection regressions have a required threshold of zero under FR-EXP-014.
 
 **Target Population**: Authenticated, enabled web users without an active `LanguageSet`.
 They MUST have allowed product access and satisfied required product-use consent.
-Known-child status MUST confirm that the user is not a known child. Adult experiment
-eligibility MUST be confirmed. Their clients MUST support both variants.
+Adult experiment eligibility MUST be confirmed. Their clients MUST support both variants.
 
 **Exclusion Rules**: Denied, unknown, or unavailable product access and unsatisfied,
 unknown, or unavailable required consent block onboarding before assignment. Disabled or
-deleted users and mapping conflicts also block onboarding. Known children, users whose
-known-child status cannot be established, and users without confirmed adult experiment
-eligibility are excluded from assignment only. They MUST receive guided onboarding when
-product access is allowed and required consent is satisfied. Existing profiles,
-incompatible clients, internal test identities, and automation are also excluded from
-assignment. A safe-fallback attempt remains in guardrail counts but creates no exposure.
+deleted users and mapping conflicts also block onboarding. Users without confirmed adult
+experiment eligibility are excluded from assignment only. They MUST receive guided
+onboarding when product access is allowed and required consent is satisfied. Existing
+profiles, incompatible clients, internal test identities, and automation are also excluded
+from assignment. A safe-fallback attempt remains in guardrail counts but creates no exposure.
 
 **Variants and Weights**: Guided is variant A at 50 percent. Compact is variant B at 50
 percent.
@@ -1006,13 +996,13 @@ analysis eligibility.
 
 **Start Conditions**: Automated deterministic and A/A fixtures pass. Both variants pass
 contract, security, accessibility, localization, and fallback tests. CL-003 and CL-004 are
-approved. Reliable known-child and adult experiment-eligibility decisions are available
-for assignment candidates. The separate feature flag is enabled. Public guided onboarding
-has the separate product-access and required-consent prerequisites in FR-AUTH-007.
+approved. Reliable adult experiment-eligibility decisions are available for assignment
+candidates. The separate feature flag is enabled. Public guided onboarding has the
+separate product-access and required-consent prerequisites in FR-AUTH-007.
 
 **Stop Conditions**: FR-EXP-014 stops on a protection regression. Normal review, minimum
-sample, analysis, guardrail thresholds, and winner rules await CL-003. The experiment MAY
-finish as inconclusive. No production A/A volume gate blocks launch.
+sample (**≥100 per variant**), analysis, guardrail thresholds, and winner rules per CL-003.
+The experiment MAY finish as inconclusive. No production A/A volume gate blocks launch.
 
 **Behavior After End**: FR-EXP-015 keeps guided as ordinary default unless a reviewed
 product decision changes configuration. An ended assignment no longer controls new
@@ -1021,11 +1011,8 @@ screens.
 **Projected Scale**: Approximately 1,000 users in the first year. The experiment MUST NOT
 promise statistical significance at this scale.
 
-**Child Safety Review**: Known children, users whose known-child status cannot be
-established, and users without confirmed adult experiment eligibility are excluded from
-version `1`. They MUST receive guided onboarding when product access is allowed and
-required consent is satisfied. Future child inclusion requires a new experiment version
-and explicit privacy and product-safety approval.
+**Child Safety Review**: Product is adult-only. No child-specific exclusions apply beyond
+the general adult age verification required for experiment eligibility.
 
 ## Accessibility and Localization *(mandatory)*
 
@@ -1039,8 +1026,8 @@ and error behavior for guided, compact, and safe fallback.
 normalization, writing systems, regions, direction, and presentation locale. The flow
 shows no pronunciation, date, currency, or payment value. Those formatting rules are N/A.
 
-**Browser Support**: The measurable browser window awaits CL-002. No browser list is
-approved by this specification.
+**Browser Support**: The measurable browser window is **latest two stable major releases
+of Chrome, Edge, Firefox, and Safari** per CL-002.
 
 **Native Behavior**: Shared contracts contain no web, Android, or iOS view class,
 navigation implementation, or accessibility implementation detail.
@@ -1059,7 +1046,7 @@ localization test rows below.
 | RISK-006 | A screen is incompatible or invokes unsafe behavior | FR-SCR-004 through FR-SCR-009 | Schema and capability fixtures |
 | RISK-007 | Assignment is counted as exposure | FR-EXP-006 through FR-EXP-008 | Instrumentation fixtures |
 | RISK-008 | Low traffic produces a false experiment conclusion | CL-003 and inconclusive outcome | Analysis test dataset |
-| RISK-009 | A known child, unknown or unavailable known-child status, or user without confirmed adult eligibility enters experiment version 1 | FR-EXP-005 | Child and adult-eligibility fixtures |
+| RISK-009 | A user without confirmed adult eligibility enters experiment version 1 | FR-EXP-005 | Adult-eligibility fixtures |
 | RISK-010 | Lost responses or expired-ID reuse create duplicate versions | FR-OFF-002, FR-OFF-003, and FR-OFF-011 | Concurrent retry and expired-ID resurrection tests |
 | RISK-011 | Account switching exposes a pending mutation | FR-OFF-004 | Account-switch tests |
 | RISK-012 | Undefined retention or deletion policy creates legal risk | CL-001 | Approved policy and boundary tests |
@@ -1070,7 +1057,7 @@ localization test rows below.
 | RISK-017 | Analytics failure blocks a valid save or prevents unbiased late association | FR-OFF-009 and FR-OFF-010 | Event-delivery fault and late-association tests |
 | RISK-018 | Explicit exits and derived abandonments are counted twice | DM-012, FR-EXP-009, FR-EXP-011, and FR-EXP-017 | Exit retry, exit-plus-completion, and outcome-window fixtures |
 | RISK-019 | Unknown or unavailable product-access or required-consent evaluation fails open | FR-AUTH-006 and FR-AUTH-007 | Fail-closed decision matrix |
-| RISK-020 | Known-child or adult experiment-eligibility uncertainty blocks guided onboarding or creates an assignment | FR-AUTH-007, FR-EXP-005, and FR-EXP-013 | Guided-fallback and activation-gate fixtures |
+| RISK-020 | Adult experiment-eligibility uncertainty blocks guided onboarding or creates an assignment | FR-AUTH-007, FR-EXP-005, and FR-EXP-013 | Guided-fallback and activation-gate fixtures |
 
 ## Test Strategy *(mandatory)*
 
@@ -1080,15 +1067,15 @@ localization test rows below.
 | FR-AUTH-001 through FR-AUTH-009, AC-US1-001, AC-US1-002, AC-US1-004, FM-AUTH-001 through FM-AUTH-008, FM-DEPENDENCY-001, RISK-001, RISK-002, RISK-019 | Authentication and fault-injection tests | JWT trust, concurrency, disabled, deleted, and mapping conflict; each allowed, denied, unknown, or unavailable product-access state with satisfied consent; each satisfied, unsatisfied, unknown, or unavailable consent state with allowed access | Exact typed result; fail closed for unsafe access or consent; one mapping only when both checks pass |
 | FR-AUTH-010, FR-OFF-004, AC-US4-004, FM-OWN-001, FM-OFF-003, RISK-003, RISK-011 | Authorization tests | Two users across read, mutation, retry, and pending-operation flows | Zero cross-user data or result disclosure |
 | Required TypeSpec surfaces, FR-AUTH-006, FR-AUTH-007, FR-SCR-001, FR-SCR-010, FR-EXP-010, FR-EXP-016, FR-OFF-002, FR-OFF-003, FR-OFF-010, FR-OFF-011, FM-SCR-001 through FM-SCR-003 | Contract tests | Client-visible eligibility outcomes and errors, the selected internal or cross-process eligibility-boundary placement, valid and invalid v1 requests, event times, exposure results, operation expiry, and screens | Client-visible outcomes remain TypeSpec; a wire boundary uses TypeSpec, while an internal boundary uses a documented application contract outside the external TypeSpec source set |
-| AC-US1-001 through AC-US1-005, AC-US3-001 through AC-US3-007, AC-US4-001 through AC-US4-005 | End-to-end onboarding tests | First allowed access through guided and compact, known-child and unknown-adult guided fallback, online and temporarily offline completion, exit, and analytics outage | One internal user and active profile when allowed; zero assignment for fallback users; correct experiment outcome and mutation result |
+| AC-US1-001 through AC-US1-005, AC-US3-001 through AC-US3-007, AC-US4-001 through AC-US4-005 | End-to-end onboarding tests | First allowed access through guided and compact, unknown-adult guided fallback, online and temporarily offline completion, exit, and analytics outage | One internal user and active profile when allowed; zero assignment for fallback users; correct experiment outcome and mutation result |
 | FR-SCR-004 through FR-SCR-009, AC-US3-001, FM-SCR-001 through FM-SCR-003, RISK-006 | Schema and compatibility tests | Forbidden content, older, current, newer, and future-native capability fixtures | Highest mutual schema or exact safe fallback |
 | FR-EXP-004, FR-EXP-012, FR-EXP-016, AC-US3-002, AC-US3-003, FM-EXP-001, RISK-007, RISK-016 | Property and automated A/A tests | Versioned deterministic users, configured weights, and equivalent variant, online, and offline event streams | Stable assignment, configured balance, no exposure before render, and no systematic instrumentation difference |
 | DM-010, DM-012, FR-EXP-008 through FR-EXP-011, FR-EXP-017, AC-US3-004, AC-US3-007, FM-EXP-002, FM-EXP-005, RISK-018 | Event idempotency and outcome tests | Exact event retries, changed-payload reuse, exit-only, exit retry, exit then in-window completion, and completion outside the window | One event count or typed reuse rejection and one mutually exclusive outcome per counted exposure |
 | FR-EXP-010, FR-EXP-016, AC-US3-006, FM-EXP-004, RISK-016 | Exposure timing tests | Online receipt, valid offline anchor, delayed ingestion, client clock skew, unverifiable evidence, and out-of-range evidence | Expected `canonicalExposureAt` or diagnostic-only result; no offline receipt-time substitution without valid anchoring |
-| FR-EXP-005, FR-EXP-013, FR-SEC-008, AC-US1-005, AC-US3-005, FM-AUTH-004, FM-AUTH-005, FM-EXP-006, RISK-009, RISK-020 | Eligibility and child-safety tests | Known, unknown, and unavailable child status; confirmed, ineligible, unknown, and unavailable adult eligibility; and satisfied consent | Only confirmed eligible adults who are not known children receive assignments; every other allowed user receives guided onboarding with zero assignment and exposure |
-| FR-AUTH-007, FR-EXP-013, CL-004, FM-DEPENDENCY-001, FM-EXP-006, RISK-019, RISK-020 | Rollout-gate and fault-injection tests | Reliable, unknown, and unavailable product access, required consent, known-child status, and adult experiment eligibility with onboarding and experiment flags independently enabled | Public onboarding runs only with reliable access and consent; A/B runs only with reliable child and adult decisions; child- or adult-only failure returns guided onboarding |
+| FR-EXP-005, FR-EXP-013, FR-SEC-008, AC-US1-005, AC-US3-005, FM-AUTH-004, FM-AUTH-005, FM-EXP-006, RISK-009, RISK-020 | Eligibility and child-safety tests | Confirmed, ineligible, unknown, and unavailable adult eligibility; satisfied consent | Only confirmed eligible adults receive assignments; every other allowed user receives guided onboarding with zero assignment and exposure |
+| FR-AUTH-007, FR-EXP-013, CL-004, FM-DEPENDENCY-001, FM-EXP-006, RISK-019, RISK-020 | Rollout-gate and fault-injection tests | Reliable, unknown, and unavailable product access, required consent, and adult experiment eligibility with onboarding and experiment flags independently enabled | Public onboarding runs only with reliable access and consent; A/B runs only with reliable adult decision; adult-only failure returns guided onboarding |
 | FR-OFF-001 through FR-OFF-011, AC-US2-003, AC-US4-001 through AC-US4-004, FM-LS-004, FM-OFF-001 through FM-OFF-005, RISK-010, RISK-011 | Offline and idempotency tests | Lost response, first and exact use before expiry, changed payload before expiry, every payload after expiry, expired-ID resurrection attempt, expired token, stale version, two-client race, account switch, and expired or incompatible screen | One result, explicit conflict, pause, isolation, terminal expiry, or fallback; an expired ID is never applied or replayed |
-| FR-OFF-009, FR-OFF-010, AC-US4-005, FM-OFF-006, RISK-017 | Analytics-delivery fault tests | Healthy reconnect ordering, exposure endpoint unavailable, delayed success, retry exhaustion, mutation response loss, and late association | Healthy reconnect attempts exposure first; valid profile save succeeds without rollback; exposure follows the approved bound; unassociated outcomes are excluded |
+| FR-OFF-009, FR-OFF-010, AC-US4-005, FM-OFF-006, RISK-017 | Analytics-delivery fault tests | Healthy reconnect ordering, exposure endpoint unavailable, delayed success, retry exhaustion, mutation response loss, and late association | Healthy reconnect attempts exposure first; valid profile save succeeds without rollback; exposure follows the approved bound (10 attempts/7 days); unassociated outcomes are excluded |
 | FR-A11Y-001 through FR-A11Y-011, AC-US5-001 through AC-US5-004, RISK-015 | Accessibility and localization tests | Guided, compact, fallback, keyboard, screen reader, RTL, script, region, plural, number, NFC, and approved browser fixtures | Every linked acceptance criterion passes |
 | FR-SEC-002 through FR-SEC-005, FR-OBS-001 through FR-OBS-004, FM-AUTH-008, FM-SEC-001, FM-SEC-002, RISK-013 | Security and observability tests | Oversize input, approved rate and alert config, mapping conflict, fallback, and synchronization faults | Rejection, redaction, correlated signals, and alert behavior match requirements |
 | FR-SEC-006, FR-SEC-007, CL-001, RISK-012 | Export and deletion property tests | Two owners and approved policy boundaries | Owner-only contribution and approved deletion outcome pass; orchestration is not implemented here |
@@ -1115,8 +1102,8 @@ localization test rows below.
 FR-LS-012. No `LearningUnit` data exists or is migrated by this feature.
 
 **Contracts and Clients**: Initial contracts use major version `v1` and screen schema `1`.
-Compatibility behavior follows FR-SCR-010. The support window awaits CL-002. No contract
-file or generated artifact is created during this specification revision.
+Compatibility behavior follows FR-SCR-010. The support window is **180 days** per CL-002.
+No contract file or generated artifact is created during this specification revision.
 
 **Deployment**: This feature introduces the first backend and web runtime capabilities.
 Technical planning defines process boundaries, image structure, configuration, migration
@@ -1144,20 +1131,20 @@ are approved. No migration or backup fixture is created by this specification.
   with zero duplicate active versions.
 - **SC-003**: Every client-capability fixture renders a compatible document or the exact
   safe local fallback.
-- **SC-004**: Before operation expiry, one hundred exact retries of each offline mutation
-  fixture create one logical result and at most one version. At or after expiry, one
-  hundred uses return `operation_expired`, create or replay zero results, and never permit
-  the identifier to become new again.
+- **SC-004**: Before operation expiry (**7 days**), one hundred exact retries of each offline
+  mutation fixture create one logical result and at most one version. At or after expiry,
+  one hundred uses return `operation_expired`, create or replay zero results, and never
+  permit the identifier to become new again.
 - **SC-005**: Deterministic assignment fixtures are stable, configured weights are exact,
   and assignment without render produces zero exposure.
 - **SC-006**: Guided, compact, and fallback flows pass every approved keyboard,
   screen-reader, RTL, script, region, and normalization check.
-- **SC-007**: At the approved CL-002 workload, compatible screens and profile saves meet
-  the approved interaction and terminal-result thresholds.
-- **SC-008**: Technical planning readiness remains false until CL-001, CL-002, CL-003, and
-  CL-004 are approved. Public onboarding rollout remains false until the product-access
-  and required-consent gate in FR-AUTH-007 is satisfied. A/B activation additionally
-  remains false until the adult experiment-eligibility gate in FR-EXP-013 is satisfied.
+- **SC-007**: At the approved CL-002 workload (**95% interactive within 2s, 99% saves within
+  2s at 25 concurrent sessions**), compatible screens and profile saves meet the approved
+  interaction and terminal-result thresholds.
+- **SC-008**: Technical planning readiness is **true** now that all CL markers are approved.
+  Public onboarding rollout requires product-access and required-consent gate in FR-AUTH-007.
+  A/B activation additionally requires adult experiment-eligibility gate in FR-EXP-013.
 - **SC-009**: Every offline exposure timing fixture produces the expected counted or
   diagnostic-only result. Zero offline fixtures use `receivedAt` without valid
   server-anchored evidence.
@@ -1166,22 +1153,19 @@ are approved. No migration or backup fixture is created by this specification.
 - **SC-011**: Every analytics-ingestion outage fixture permits a valid `LanguageSet`
   mutation to complete without rollback. Unassociated outcomes contribute zero experiment
   results.
-- **SC-012**: One hundred percent of known-child, unknown-child, unavailable-child, and
-  ineligible, unknown, or unavailable adult experiment-eligibility fixtures with allowed
-  product access and satisfied consent receive guided onboarding. They create zero
-  assignments and exposures. Every fixture that submits valid language roles creates
-  active `LanguageSet` version `1` under FR-LS-002.
+- **SC-012**: One hundred percent of ineligible, unknown, or unavailable adult
+  experiment-eligibility fixtures with allowed product access and satisfied consent receive
+  guided onboarding. They create zero assignments and exposures. Every fixture that
+  submits valid language roles creates active `LanguageSet` version `1` under FR-LS-002.
 
 ## Assumptions
 
 - The projected population is approximately 1,000 users in the first year.
 - A trusted external identity provider issues JWTs. Provider selection occurs in planning.
 - Firebase Authentication is a possible planning choice. It is not selected here.
-- No eligibility or consent source is assumed to exist as a project service. CL-004 selects
-  the initial strategy. Public onboarding requires reliable product-access and
-  required-consent results. Unknown or unavailable adult experiment eligibility routes
-  that user to guided onboarding. The A/B experiment remains disabled until reliable
-  adult experiment-eligibility decisions are available.
+- Product access and consent decisions are sourced from internal persisted policy data per CL-004.
+- Adult experiment eligibility is sourced from IdP claims or internal age data per CL-004.
+- The product is adult-only; known-child status is not evaluated.
 - The eligibility boundary MAY remain an internal modular-monolith application contract.
   TypeSpec applies to it only if planning places it across a process, service, or external
   wire. Client-visible eligibility outcomes and typed API errors remain TypeSpec surfaces.
@@ -1191,3 +1175,4 @@ are approved. No migration or backup fixture is created by this specification.
   analytics platform, or generalized offline platform.
 - No `LearningUnit` or `LearningUnit` persistence fixture is required.
 - Web is the first UI platform. Future Android and iOS clients consume shared contracts.
+- All retention and deletion periods are centrally configurable (single source of truth for operations).
