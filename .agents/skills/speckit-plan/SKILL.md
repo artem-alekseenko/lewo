@@ -60,10 +60,12 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 3. **Execute plan workflow**: Follow the structure in IMPL_PLAN template to:
    - Fill Technical Context (mark unknowns as "NEEDS CLARIFICATION")
-   - Fill Constitution Check section from constitution
-   - Evaluate gates (ERROR if violations unjustified)
+   - Fill every Constitution Check row with evidence, N/A plus a specific reason, or a
+     documented violation linked to complete Complexity Tracking and an ADR
+   - Evaluate gates (ERROR if a violation is unexplained or unjustified)
    - Phase 0: Generate research.md (resolve all NEEDS CLARIFICATION)
-   - Phase 1: Generate data-model.md, contracts/, quickstart.md
+   - Phase 1: Generate data-model.md, canonical TypeSpec contracts, required ADRs, and quickstart.md
+   - Map the specification's risk-based test strategy to design fixtures, datasets, and matrices
    - Re-evaluate Constitution Check post-design
 
 ## Mandatory Post-Execution Hooks
@@ -138,21 +140,35 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
    - Entity name, fields, relationships
    - Validation rules from requirements
    - State transitions if applicable
+   - Separate canonical domain concepts from persistence models and generated wire models
+   - Record deterministic inputs, rule versions, and server-time dependencies
 
 2. **Define interface contracts** (if project has external interfaces) → `/contracts/`:
    - Identify what interfaces the project exposes to users or other systems
-   - Document the contract format appropriate for the project type
-   - Examples: public APIs for libraries, command schemas for CLI tools, endpoints for web services, grammars for parsers, UI contracts for applications
+   - Use TypeSpec as the canonical source when it can express the wire shape, constraints,
+     and version metadata
+   - Record an ADR when TypeSpec cannot express a required external contract
+   - Treat emitted OpenAPI, JSON Schema, Protocol Buffers, SDK inputs, and documentation
+     as derived artifacts that MUST NOT be edited manually
+   - Pin generation tools and configuration, require stable generated output, and configure
+     CI to regenerate derived artifacts and fail on any unexplained repository diff
+   - Keep database schemas, internal domain entities, and UI implementation details out of TypeSpec
+   - Define compatibility fixtures, versioning, fallbacks, and migration guidance
    - Skip if project is purely internal (build scripts, one-off tools, etc.)
 
-3. **Create quickstart validation guide** → `quickstart.md`:
+3. **Create required ADRs** → `adrs/`:
+   - Record each constitution-triggered architecture decision
+   - Include the requirement, decision, measured evidence, alternatives, and consequences
+   - Record and justify any Constitution Check violation
+
+4. **Create quickstart validation guide** → `quickstart.md`:
    - Document runnable validation scenarios that prove the feature works end-to-end
    - Include prerequisites, setup commands, test/run commands, and expected outcomes
    - Use links or references to contracts and data model details instead of duplicating them
    - Do not include full implementation code, model/service/controller bodies, migrations, or complete test suites
    - Keep this artifact as a validation/run guide; implementation details belong in `tasks.md` and the implementation phase
 
-**Output**: data-model.md, /contracts/*, quickstart.md
+**Output**: data-model.md, /contracts/*, required /adrs/*, quickstart.md
 
 ## Key rules
 

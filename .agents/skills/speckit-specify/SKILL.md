@@ -131,12 +131,18 @@ Given that feature description, do this:
     5. Generate Functional Requirements
        Each requirement must be testable
        Use reasonable defaults for unspecified details (document assumptions in Assumptions section)
-    6. Define Success Criteria
+    6. Complete every constitution-mandated impact section in the active template
+       - Keep each mandatory section even when it does not apply
+       - Use N/A only with a specific reason
+       - Cover domain rules, failure modes, contracts and compatibility, offline behavior,
+         security and privacy, observability, AI and cost, experiments, accessibility and
+         localization, test strategy, and migrations
+    7. Define Success Criteria
        Create measurable, technology-agnostic outcomes
        Include both quantitative metrics (time, performance, volume) and qualitative measures (user satisfaction, task completion)
        Each criterion must be verifiable without implementation details
-    7. Identify Key Entities (if data involved)
-    8. Return: SUCCESS (spec ready for planning)
+    8. Identify Key Entities (if data involved)
+    9. Return: SUCCESS (spec ready for planning)
 
 6. Write the specification to SPEC_FILE using the template structure, replacing placeholders with concrete details derived from the feature description (arguments) while preserving section order and headings.
 
@@ -153,10 +159,11 @@ Given that feature description, do this:
 
       ## Content Quality
 
-      - [ ] No implementation details (languages, frameworks, APIs)
+      - [ ] No unnecessary implementation details (languages, frameworks, or code structure)
+      - [ ] Contract surfaces and compatibility requirements are explicit without prescribing internal code
       - [ ] Focused on user value and business needs
-      - [ ] Written for non-technical stakeholders
-      - [ ] All mandatory sections completed
+      - [ ] Written for product and technical reviewers in clear English
+      - [ ] All mandatory sections are completed or state N/A with a specific reason
 
       ## Requirement Completeness
 
@@ -165,16 +172,21 @@ Given that feature description, do this:
       - [ ] Success criteria are measurable
       - [ ] Success criteria are technology-agnostic (no implementation details)
       - [ ] All acceptance scenarios are defined
-      - [ ] Edge cases are identified
+      - [ ] Failure modes state trigger, data integrity, retry or fallback, and user result
       - [ ] Scope is clearly bounded
       - [ ] Dependencies and assumptions identified
+      - [ ] Domain invariants and deterministic transitions are explicit when affected
+      - [ ] Contract, offline, security, privacy, observability, AI, cost, experiment, delivery, and migration impacts are explicit
+      - [ ] Accessibility and localization impacts cover every affected platform
+      - [ ] The test strategy maps selected tests to named risks and requirements
 
       ## Feature Readiness
 
       - [ ] All functional requirements have clear acceptance criteria
       - [ ] User scenarios cover primary flows
       - [ ] Feature meets measurable outcomes defined in Success Criteria
-      - [ ] No implementation details leak into specification
+      - [ ] Paid operations record all applicable attribution categories and a measurable budget, or the spec states none with a reason
+      - [ ] No canonical domain rule depends on UI structure or AI provider output
 
       ## Notes
 
@@ -280,15 +292,17 @@ Report completion to the user with:
 ## Quick Guidelines
 
 - Focus on **WHAT** users need and **WHY**.
-- Avoid HOW to implement (no tech stack, APIs, code structure).
-- Written for business stakeholders, not developers.
+- Avoid internal code and framework design. Include required contract, compatibility,
+  migration, operational, and cost constraints.
+- Write for product and technical reviewers.
 - DO NOT create any checklists that are embedded in the spec. That will be a separate command.
 
 ### Section Requirements
 
 - **Mandatory sections**: Must be completed for every feature
 - **Optional sections**: Include only when relevant to the feature
-- When a section doesn't apply, remove it entirely (don't leave as "N/A")
+- A constitution-mandated section MUST remain. If it does not apply, state N/A and give a
+  specific reason.
 
 ### For AI Generation
 
@@ -307,13 +321,13 @@ When creating this spec from a user prompt:
    - User types and permissions (if multiple conflicting interpretations possible)
    - Security/compliance requirements (when legally/financially significant)
 
-**Examples of reasonable defaults** (don't ask about these):
+**Defaults MUST remain measurable and explicit**:
 
-- Data retention: Industry-standard practices for the domain
-- Performance targets: Standard web/mobile app expectations unless specified
-- Error handling: User-friendly messages with appropriate fallbacks
-- Authentication method: Standard session-based or OAuth2 for web apps
-- Integration patterns: Use project-appropriate patterns (REST/GraphQL for web services, function calls for libraries, CLI args for tools, etc.)
+- Data retention MUST state a duration or a specific N/A reason.
+- Performance MUST state workload, percentile, threshold, and measurement window.
+- Error handling MUST state deterministic retry, fallback, data-integrity, and user behavior.
+- Authentication and authorization MUST state actors, protected actions, and ownership rules.
+- External wire contracts MUST use TypeSpec when it can express the required contract.
 
 ### Success Criteria Guidelines
 
@@ -326,15 +340,15 @@ Success criteria must be:
 
 **Good examples**:
 
-- "Users can complete checkout in under 3 minutes"
-- "System supports 10,000 concurrent users"
-- "95% of searches return results in under 1 second"
-- "Task completion rate improves by 40%"
+- "At least 90% of 100 first-time users complete checkout within 3 minutes."
+- "During a 30-minute test with 10,000 concurrent users, the error rate stays below 0.5%."
+- "At least 95% of searches show results within 1 second at 500 concurrent users."
+- "Monthly task completion increases from the 60% baseline to at least 84% within 3 months."
 
 **Bad examples** (implementation-focused):
 
-- "API response time is under 200ms" (too technical, use "Users see results instantly")
-- "Database can handle 1000 TPS" (implementation detail, use user-facing metric)
+- "API response time is under 200ms" (use a user-visible result with workload and percentile)
+- "Database can handle 1000 TPS" (use an end-to-end outcome with workload and error threshold)
 - "React components render efficiently" (framework-specific)
 - "Redis cache hit rate above 80%" (technology-specific)
 

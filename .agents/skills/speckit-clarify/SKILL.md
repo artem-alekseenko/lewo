@@ -80,34 +80,44 @@ Execution steps:
    - Entities, attributes, relationships
    - Identity & uniqueness rules
    - Lifecycle/state transitions
+   - Separation of canonical domain, persistence, wire, UI, and AI concepts
+   - Deterministic inputs, rule versions, and server-time rules
    - Data volume / scale assumptions
 
    Interaction & UX Flow:
    - Critical user journeys / sequences
    - Error/empty/loading states
-   - Accessibility or localization notes
+   - Web, native Android, and native iOS impact
+   - Accessibility and localization requirements
 
    Non-Functional Quality Attributes:
-   - Performance (latency, throughput targets)
+   - Performance (workload, percentile, threshold, measurement window)
    - Scalability (horizontal/vertical, limits)
    - Reliability & availability (uptime, recovery expectations)
-   - Observability (logging, metrics, tracing signals)
-   - Security & privacy (authN/Z, data protection, threat assumptions)
+   - Observability (logs, bounded metric labels, traces, correlation, alerts)
+   - Security, privacy, consent, and child-safety impact
+   - AI, media, infrastructure cost, attribution, and measurable budgets
    - Compliance / regulatory constraints (if any)
 
    Integration & External Dependencies:
    - External services/APIs and failure modes
    - Data import/export formats
-   - Protocol/versioning assumptions
+   - Canonical TypeSpec sources, pinned generation inputs, stable generated output, and CI regeneration checks
+   - Protocol, schema, consumer compatibility, and versioning assumptions
+   - AI provider neutrality, structured output, validation, and evaluation gates
 
-   Edge Cases & Failure Handling:
+   Failure Modes & Recovery:
    - Negative scenarios
    - Rate limiting / throttling
    - Conflict resolution (e.g., concurrent edits)
+   - Offline operation IDs, idempotency, synchronization, caches, and expiry
+   - Server-time and client-time handling
 
    Constraints & Tradeoffs:
    - Technical constraints (language, storage, hosting)
    - Explicit tradeoffs or rejected alternatives
+   - Data, contract, content, client, deployment, and rollback migrations
+   - Container lifecycle and immutable deployment requirements
 
    Terminology & Consistency:
    - Canonical glossary terms
@@ -116,6 +126,8 @@ Execution steps:
    Completion Signals:
    - Acceptance criteria testability
    - Measurable Definition of Done style indicators
+   - Risk-based test strategy mapped to requirements and failure modes
+   - Required fixtures, datasets, and compatibility matrices
 
    Misc / Placeholders:
    - TODO markers / unresolved decisions
@@ -181,9 +193,17 @@ Execution steps:
     - Then immediately apply the clarification to the most appropriate section(s):
        - Functional ambiguity → Update or add a bullet in Functional Requirements.
        - User interaction / actor distinction → Update User Stories or Actors subsection (if present) with clarified role, constraint, or scenario.
-       - Data shape / entities → Update Data Model (add fields, types, relationships) preserving ordering; note added constraints succinctly.
-       - Non-functional constraint → Add/modify measurable criteria in Success Criteria > Measurable Outcomes (convert vague adjective to metric or explicit target).
-       - Edge case / negative flow → Add a new bullet under Edge Cases / Error Handling (or create such subsection if template provides placeholder for it).
+       - Domain or data shape → Update Key Entities and Domain Model Impact. Preserve
+         separation between canonical, persistence, wire, UI, and AI concepts.
+       - Contract or versioning → Update Contract and Compatibility Impact.
+       - Offline, conflict, cache, or time → Update Offline Behavior.
+       - Security, privacy, consent, or child safety → Update Security, Privacy, and Child Safety.
+       - Observability, AI, cost, or experiment → Update the matching mandatory impact section.
+       - Accessibility or localization → Update Accessibility and Localization for each platform.
+       - Test or migration decision → Update Test Strategy or Migration Requirements.
+       - Non-functional threshold → Update the matching impact section and Success Criteria.
+       - Failure / negative flow → Update the Failure Modes section with the trigger,
+         data-integrity effect, retry or fallback, and user-visible result.
        - Terminology conflict → Normalize term across spec; retain original only if necessary by adding `(formerly referred to as "X")` once.
     - If the clarification invalidates an earlier ambiguous statement, replace that statement instead of duplicating; leave no obsolete contradictory text.
     - Save the spec file AFTER each integration to minimize risk of context loss (atomic overwrite).
@@ -274,7 +294,8 @@ Report completion (after questioning loop ends or early termination):
 - Sections touched (list names).
 - Spec quality checklist status (if `FEATURE_DIR/checklists/requirements.md` was re-validated): show before/after pass counts (e.g., "Spec Quality Checklist: 12/16 → 15/16 items passing") and list any items that changed state — both newly checked (unchecked → checked) and any regressions (checked → unchecked). If any items remain unchecked, list them as areas needing attention.
 - Coverage summary table listing each taxonomy category with Status: Resolved (was Partial/Missing and addressed), Deferred (exceeds question quota or better suited for planning), Clear (already sufficient), Outstanding (still Partial/Missing but low impact).
-- If any Outstanding or Deferred remain, recommend whether to proceed to `/speckit-plan` or run `/speckit-clarify` again later post-plan.
+- If any Outstanding or Deferred remain, recommend whether to proceed to `/speckit-plan` or
+  revise the spec and run `/speckit-clarify` again before planning.
 - Suggested next command.
 
 ## Done When

@@ -58,16 +58,20 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 2. **Load design documents**: Read from FEATURE_DIR:
    - **Required**: plan.md (tech stack, libraries, structure), spec.md (user stories with priorities)
-   - **Optional**: data-model.md (entities), contracts/ (interface contracts), research.md (decisions), quickstart.md (test scenarios)
+   - **Optional**: data-model.md (entities), contracts/ (canonical TypeSpec and fixtures),
+     adrs/ (decisions), research.md (decisions), quickstart.md (validation scenarios)
    - **IF EXISTS**: Load `.specify/memory/constitution.md` for project principles and governance constraints
    - Note: Not all projects have all documents. Generate tasks based on what's available.
 
 3. **Execute task generation workflow**:
    - Load plan.md and extract tech stack, libraries, project structure
-   - Load spec.md and extract user stories with their priorities (P1, P2, P3, etc.)
+   - Load spec.md and extract user stories, priorities, acceptance criteria, domain
+     invariants, failure modes, and the complete risk-based test strategy
+   - Extract contract, offline, security, privacy, observability, AI, cost, experiment,
+     accessibility, localization, container, compatibility, and migration obligations
    - If data-model.md exists: Extract entities and map to user stories
-   - If contracts/ exists: Map interface contracts to user stories
-   - If research.md exists: Extract decisions for setup tasks
+   - If contracts/ exists: Map canonical TypeSpec, generation, fixtures, and consumers to stories
+   - If research.md or adrs/ exists: Extract decisions and compliance tasks
    - Generate tasks organized by user story (see Task Generation Rules below)
    - Generate dependency graph showing user story completion order
    - Create parallel execution examples per user story
@@ -78,8 +82,8 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Phase 1: Setup tasks (project initialization)
    - Phase 2: Foundational tasks (blocking prerequisites for all user stories)
    - Phase 3+: One phase per user story (in priority order from spec.md)
-   - Each phase includes: story goal, independent test criteria, tests (if requested), implementation tasks
-   - Final Phase: Polish & cross-cutting concerns
+   - Each phase includes: story goal, measurable independent criteria, required tests, and implementation tasks
+   - Final Phase: cross-story and release validation not required by an earlier story
    - All tasks must follow the strict checklist format (see Task Generation Rules below)
    - Clear file paths for each task
    - Dependencies section showing story completion order
@@ -139,7 +143,10 @@ The tasks.md should be immediately executable - each task must be specific enoug
 
 **CRITICAL**: Tasks MUST be organized by user story to enable independent implementation and testing.
 
-**Tests are OPTIONAL**: Only generate test tasks if explicitly requested in the feature specification or if user requests TDD approach.
+**Tests are part of the feature**: Generate every test task required by the specification's
+risk-based strategy. Each test MUST trace to an invariant, requirement, acceptance
+criterion, failure mode, or compatibility risk. Do not add tests only to satisfy an
+arbitrary coverage percentage. TDD MAY be used when the specification or user requests it.
 
 ### Checklist Format (REQUIRED)
 
@@ -159,15 +166,16 @@ Every task MUST strictly follow this format:
    - Setup phase: NO story label
    - Foundational phase: NO story label
    - User Story phases: MUST have story label
-   - Polish phase: NO story label
-5. **Description**: Clear action with exact file path
+   - Cross-story validation phase: NO story label
+5. **Description**: Clear action with an exact file path and a source reference for every
+   task. The source MUST be a requirement, risk, contract, plan decision, or ADR.
 
 **Examples**:
 
-- ✅ CORRECT: `- [ ] T001 Create project structure per implementation plan`
-- ✅ CORRECT: `- [ ] T005 [P] Implement authentication middleware in src/middleware/auth.py`
-- ✅ CORRECT: `- [ ] T012 [P] [US1] Create User model in src/models/user.py`
-- ✅ CORRECT: `- [ ] T014 [US1] Implement UserService in src/services/user_service.py`
+- ✅ CORRECT: `- [ ] T001 Create planned module structure in backend/src/modules/ (refs: plan Project Structure)`
+- ✅ CORRECT: `- [ ] T005 [P] Implement SEC-001 authorization in backend/src/auth/authorize.ts (refs: SEC-001)`
+- ✅ CORRECT: `- [ ] T012 [P] [US1] Implement DM-001 domain invariant in backend/src/modules/learning/domain/learning-unit.ts`
+- ✅ CORRECT: `- [ ] T014 [US1] Implement FR-001 use case in backend/src/modules/learning/application/create-unit.ts`
 - ❌ WRONG: `- [ ] Create User model` (missing ID and Story label)
 - ❌ WRONG: `T001 [US1] Create model` (missing checkbox)
 - ❌ WRONG: `- [ ] [US1] Create User model` (missing Task ID)
@@ -178,34 +186,59 @@ Every task MUST strictly follow this format:
 1. **From User Stories (spec.md)** - PRIMARY ORGANIZATION:
    - Each user story (P1, P2, P3...) gets its own phase
    - Map all related components to their story:
-     - Models needed for that story
-     - Services needed for that story
-     - Interfaces/UI needed for that story
-     - If tests requested: Tests specific to that story
+     - Canonical domain behavior needed for that story
+     - Separate persistence and generated wire models
+     - Application interfaces and client behavior on affected platforms
+     - Every risk-based test assigned to that story
+     - Story-specific offline, security, observability, cost, accessibility, and localization work
    - Mark story dependencies (most stories should be independent)
 
 2. **From Contracts**:
-   - Map each interface contract → to the user story it serves
-   - If tests requested: Each interface contract → contract test task [P] before implementation in that story's phase
+   - Map each canonical TypeSpec contract to the user story it serves
+   - Create pinned-generation and stable-output tasks. Add CI regeneration checks that
+     fail on any unexplained repository diff
+   - Create schema fixture and consumer compatibility tasks before implementation
+   - Generated artifacts MUST NOT be edited manually
 
 3. **From Data Model**:
    - Map each entity to the user story(ies) that need it
    - If entity serves multiple stories: Put in earliest story or Setup phase
    - Relationships → service layer tasks in appropriate story phase
+   - Keep canonical domain entities separate from persistence and generated wire models
 
 4. **From Setup/Infrastructure**:
    - Shared infrastructure → Setup phase (Phase 1)
    - Foundational/blocking tasks → Foundational phase (Phase 2)
    - Story-specific setup → within that story's phase
+   - Add only infrastructure supported by a documented requirement and ADR when triggered
+
+5. **From Mandatory Impact Sections**:
+   - Generate applicable tasks for idempotency, synchronization, conflicts, caches, and time
+   - Generate applicable security, privacy, consent, audit, export, and deletion tasks
+   - Generate logs, metrics, traces, correlation, and paid-operation attribution tasks
+   - Generate AI generation, validation, judging, evaluation, and operation-record tasks
+   - Generate experiment assignment, exposure, eligibility, and A/A test tasks
+   - Generate accessibility, localization, compatibility, and client implementation tasks
+     only for platforms affected by the current specification
+   - Do not create implementation tasks for platforms explicitly declared out of scope
+   - Contract compatibility tasks MAY still be required for future consumers when the
+     specification requires them
+   - Generate container lifecycle, migration, rollback, backup, and restore tasks
+   - Generate applicable CI gates for module boundaries, required tests, migration safety,
+     container configuration, stable generated contract output, CI regeneration, and
+     secret scanning
 
 ### Phase Structure
 
 - **Phase 1**: Setup (project initialization)
 - **Phase 2**: Foundational (blocking prerequisites - MUST complete before user stories)
 - **Phase 3+**: User Stories in priority order (P1, P2, P3...)
-  - Within each story: Tests (if requested) → Models → Services → Endpoints → Integration
+  - Within each story: Contracts and fixtures → domain → application → adapters and clients → required validation
   - Each phase should be a complete, independently testable increment
-- **Final Phase**: Polish & Cross-Cutting Concerns
+- **Final Phase**: Cross-Story and Release Validation
+
+Security, observability, offline correctness, accessibility, localization, and cost work
+MUST remain in the story phase when required for that story's acceptance criteria.
 
 ## Done When
 

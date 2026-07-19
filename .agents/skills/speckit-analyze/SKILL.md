@@ -60,7 +60,12 @@ Identify inconsistencies, duplications, ambiguities, and underspecified items ac
 
 **STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
 
-**Constitution Authority**: The project constitution (`.specify/memory/constitution.md`) is **non-negotiable** within this analysis scope. Constitution conflicts are automatically CRITICAL and require adjustment of the spec, plan, or tasks—not dilution, reinterpretation, or silent ignoring of the principle. If a principle itself needs to change, that must occur in a separate, explicit constitution update outside `/speckit-analyze`.
+**Constitution Authority**: The project constitution (`.specify/memory/constitution.md`)
+governs this analysis. An unexplained or unjustified conflict with a MUST rule is CRITICAL.
+A plan MAY acknowledge a violation only through the constitution's documented exception
+path: violated rule, evidence, rejected compliant alternative, mitigation, and ADR. Treat
+a complete exception as acknowledged, then verify that its mitigation has task coverage.
+If a principle itself needs to change, that requires a separate constitution amendment.
 
 ## Execution Steps
 
@@ -85,7 +90,17 @@ Load only the minimal necessary context from each artifact:
 - Functional Requirements
 - Success Criteria (measurable outcomes — e.g., performance, security, availability, user success, business impact)
 - User Stories
-- Edge Cases (if present)
+- Domain Model Impact and invariants
+- Failure Modes
+- Contract and Compatibility Impact
+- Offline Behavior
+- Security, Privacy, and Child Safety
+- Observability Requirements
+- AI and Infrastructure Cost Impact
+- Experiment Impact
+- Accessibility and Localization
+- Test Strategy
+- Migration Requirements
 
 **From plan.md:**
 
@@ -93,6 +108,8 @@ Load only the minimal necessary context from each artifact:
 - Data Model references
 - Phases
 - Technical constraints
+- Constitution Check and Complexity Tracking
+- Referenced ADRs and exception mitigations
 
 **From tasks.md:**
 
@@ -111,6 +128,9 @@ Load only the minimal necessary context from each artifact:
 Create internal representations (do not include raw artifacts in output):
 
 - **Requirements inventory**: For each Functional Requirement (FR-###) and Success Criterion (SC-###), record a stable key. Use the explicit FR-/SC- identifier as the primary key when present, and optionally also derive an imperative-phrase slug for readability (e.g., "User can upload file" → `user-can-upload-file`). Include only Success Criteria items that require buildable work (e.g., load-testing infrastructure, security audit tooling), and exclude post-launch outcome metrics and business KPIs (e.g., "Reduce support tickets by 50%").
+- **Cross-cutting inventory**: Record each buildable domain invariant, failure mode,
+  contract, offline rule, security or privacy control, observability signal, AI or cost
+  obligation, experiment rule, platform requirement, test-strategy item, and migration rule.
 - **User story/action inventory**: Discrete user actions with acceptance criteria
 - **Task coverage mapping**: Map each task to one or more requirements or stories (inference by keyword / explicit reference patterns like IDs or key phrases)
 - **Constitution rule set**: Extract principle names and MUST/SHOULD normative statements
@@ -137,7 +157,9 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 #### D. Constitution Alignment
 
-- Any requirement or plan element conflicting with a MUST principle
+- Any unexplained or unjustified requirement or plan element conflicting with a MUST principle
+- Any documented violation missing evidence, rejected alternatives, mitigation, or an ADR
+- Any acknowledged violation whose mitigation has no task coverage
 - Missing mandated sections or quality gates from constitution
 
 #### E. Coverage Gaps
@@ -145,6 +167,7 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Requirements with zero associated tasks
 - Tasks with no mapped requirement/story
 - Success Criteria requiring buildable work (performance, security, availability) not reflected in tasks
+- Buildable obligations from mandatory impact and test sections with zero associated tasks
 
 #### F. Inconsistency
 
@@ -157,7 +180,8 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 Use this heuristic to prioritize findings:
 
-- **CRITICAL**: Violates constitution MUST, missing core spec artifact, or requirement with zero coverage that blocks baseline functionality
+- **CRITICAL**: Unexplained or unjustified constitution MUST conflict, missing core spec
+  artifact, or requirement with zero coverage that blocks baseline functionality
 - **HIGH**: Duplicate or conflicting requirement, ambiguous security/performance attribute, untestable acceptance criterion
 - **MEDIUM**: Terminology drift, missing non-functional task coverage, underspecified edge case
 - **LOW**: Style/wording improvements, minor redundancy not affecting execution order
@@ -250,7 +274,8 @@ After reporting, check if `.specify/extensions.yml` exists in the project root.
 
 - **NEVER modify files** (this is read-only analysis)
 - **NEVER hallucinate missing sections** (if absent, report them accurately)
-- **Prioritize constitution violations** (these are always CRITICAL)
+- **Prioritize unexplained constitution violations** (these are CRITICAL; acknowledged
+  exceptions remain valid only when their required mitigation is covered)
 - **Use examples over exhaustive rules** (cite specific instances, not generic patterns)
 - **Report zero issues gracefully** (emit success report with coverage statistics)
 

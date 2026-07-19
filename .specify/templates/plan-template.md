@@ -4,110 +4,158 @@
 
 **Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
 
-**Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
+**Note**: This template is filled in by the `/speckit-plan` command. The command defines
+the execution workflow.
 
 ## Summary
 
-[Extract from feature spec: primary requirement + technical approach from research]
+[Extract the primary requirement, measurable outcome, and technical approach from the spec]
 
 ## Technical Context
 
 <!--
-  ACTION REQUIRED: Replace the content in this section with the technical details
-  for the project. The structure here is presented in advisory capacity to guide
-  the iteration process.
+  ACTION REQUIRED: Replace every field with a concrete answer. Use NEEDS CLARIFICATION
+  when research is required. Use N/A only with a specific reason.
 -->
 
-**Language/Version**: [e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION]
+**Language/Version**: [e.g., TypeScript 5.5, Swift 6, Kotlin 2 or NEEDS CLARIFICATION]
 
-**Primary Dependencies**: [e.g., FastAPI, UIKit, LLVM or NEEDS CLARIFICATION]
+**Primary Dependencies**: [libraries and frameworks with versions or NEEDS CLARIFICATION]
 
-**Storage**: [if applicable, e.g., PostgreSQL, CoreData, files or N/A]
+**Storage**: [e.g., PostgreSQL, device storage, files, or N/A with a reason]
 
-**Testing**: [e.g., pytest, XCTest, cargo test or NEEDS CLARIFICATION]
+**Testing**: [tools and test types selected by the specification's risk-based strategy]
 
-**Target Platform**: [e.g., Linux server, iOS 15+, WASM or NEEDS CLARIFICATION]
+**Affected Platforms**: [backend, web, native Android, native iOS; use N/A only with a reason]
 
-**Project Type**: [e.g., library/cli/web-service/mobile-app/compiler/desktop-app or NEEDS CLARIFICATION]
+**Project Type**: [e.g., modular monolith, native client, shared library, or NEEDS CLARIFICATION]
 
-**Performance Goals**: [domain-specific, e.g., 1000 req/s, 10k lines/sec, 60 fps or NEEDS CLARIFICATION]
+**Performance Goals**: [metric, percentile, load, and threshold or NEEDS CLARIFICATION]
 
-**Constraints**: [domain-specific, e.g., <200ms p95, <100MB memory, offline-capable or NEEDS CLARIFICATION]
+**Constraints**: [measurable limits, offline guarantees, and regulatory constraints]
 
-**Scale/Scope**: [domain-specific, e.g., 10k users, 1M LOC, 50 screens or NEEDS CLARIFICATION]
+**Scale/Scope**: [users, data volume, request volume, screens, or other explicit limits]
+
+**Module Boundaries**: [affected modules, data owners, and public application interfaces]
+
+**External Contracts**: [canonical TypeSpec paths, consumers, versions, or N/A with a reason]
+
+**Offline and Time Rules**: [operation IDs, sync, conflicts, caches, expiry, and server time]
+
+**Security and Privacy**: [auth, ownership, threats, consent, retention, and child-safety impact]
+
+**Observability**: [logs, metrics, traces, correlation, cardinality, and alert thresholds]
+
+**AI and Cost**: [capabilities, stages, evaluation gates, paid-operation attribution, and limits]
+
+**Compatibility and Migration**: [contract, data, content, client, deployment, and rollback]
+
+**Delivery**: [Dockerfiles, non-root runtime, readiness, liveness, graceful shutdown,
+Compose production-image and dependency parity, substitute compatibility, and image identity]
+
+**Accessibility and Localization**: [platform behavior, locales, scripts, direction, and pronunciation]
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+*GATE: MUST pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Use `PASS`, `N/A - <reason>`, or `VIOLATION` for each row. Evidence MUST cite a section
+or artifact in this feature directory.
+
+| Principle Area | Gate | Status | Evidence |
+|----------------|------|--------|----------|
+| Domain model | Canonical concepts remain separate. LearningUnits have one Meaning and cover the LanguageSet when Ready. All three subject types are supported. | [STATUS] | [spec or data-model reference] |
+| TypeSpec contracts | External contracts are defined first in TypeSpec when adequate. Generation inputs are pinned. Output is stable for unchanged inputs. CI regenerates artifacts and fails on unexplained repository diffs. | [STATUS] | [contract path and CI check] |
+| Backend-driven UI | Screen data is semantic and allowlisted. Required fallbacks match the requesting client's reported capabilities. | [STATUS] | [contract and client behavior] |
+| Experiments | Flags and experiments are separate. Assignment is deterministic and sticky. Exposure occurs after render. | [STATUS] | [experiment definition or reason] |
+| Modular architecture | The design is a modular monolith. Boundaries and data ownership are enforceable. Frameworks do not leak into the domain model. | [STATUS] | [module map and boundary test] |
+| Learning core | Scheduling, evaluation, forms, history, and skill updates reproduce from versioned inputs and server time. | [STATUS] | [rules and tests or reason] |
+| AI dependency | AI uses provider-neutral stages, complete operation records, and measured acceptance gates. | [STATUS] | [AI design or reason] |
+| Offline and idempotency | Stable operation IDs, retry behavior, sync, conflicts, caches, expiry, and time sources are explicit. | [STATUS] | [offline design or reason] |
+| Security and child safety | Least privilege, input limits, auth, ownership, rate limits, audit, export, deletion, consent, and child risks are addressed. | [STATUS] | [threat and privacy references] |
+| Observability and cost | Signals avoid unbounded metric labels. Each paid operation records all applicable attribution categories. | [STATUS] | [signal and cost model] |
+| Risk-based testing | Tests map to invariants, acceptance criteria, failure modes, and compatibility risks. | [STATUS] | [spec test strategy] |
+| Container delivery | Deployable backends use non-root images, lifecycle checks, Compose, immutable digests, compatible migrations, and behavior-compatible local substitutes. | [STATUS] | [delivery design or reason] |
+| Accessibility and localization | Web, Android, and iOS impact is explicit. Text, locale, pronunciation, and assistive behavior are covered. | [STATUS] | [platform requirements] |
+| Simplicity and ADRs | Added infrastructure has a measured requirement. Every constitution-triggered decision has an ADR. | [STATUS] | [decision and ADR or reason] |
+
+Every row MUST be `PASS`, `N/A` with a reason, or a `VIOLATION` backed by a complete
+Complexity Tracking row and ADR. An unexplained or unjustified violation MUST stop planning.
 
 ## Project Structure
 
 ### Documentation (this feature)
 
 ```text
-specs/[###-feature]/
-├── plan.md              # This file (/speckit-plan command output)
-├── research.md          # Phase 0 output (/speckit-plan command)
-├── data-model.md        # Phase 1 output (/speckit-plan command)
-├── quickstart.md        # Phase 1 output (/speckit-plan command)
-├── contracts/           # Phase 1 output (/speckit-plan command)
-└── tasks.md             # Phase 2 output (/speckit-tasks command - NOT created by /speckit-plan)
+specs/[###-feature-name]/
+├── plan.md              # This file (/speckit-plan output)
+├── research.md          # Phase 0 output
+├── data-model.md        # Phase 1 output
+├── quickstart.md         # Phase 1 validation guide
+├── contracts/           # Canonical TypeSpec sources and schema fixtures
+├── adrs/                # Required decision records; remove if no ADR trigger exists
+└── tasks.md             # /speckit-tasks output; not created by /speckit-plan
 ```
 
+Generated OpenAPI, JSON Schema, Protocol Buffers, SDK inputs, and documentation are
+derived artifacts. They MUST NOT be edited manually.
+
 ### Source Code (repository root)
+
 <!--
-  ACTION REQUIRED: Replace the placeholder tree below with the concrete layout
-  for this feature. Delete unused options and expand the chosen structure with
-  real paths (e.g., apps/admin, packages/something). The delivered plan must
-  not include Option labels.
+  ACTION REQUIRED: Replace the examples with the real layout. Delete unused options.
+  Module ownership and public boundaries MUST be visible in the selected structure.
 -->
 
 ```text
-# [REMOVE IF UNUSED] Option 1: Single project (DEFAULT)
+# [REMOVE IF UNUSED] Option 1: Single process or library
 src/
-├── models/
-├── services/
-├── cli/
-└── lib/
+├── domain/
+├── application/
+├── adapters/
+└── contracts/
 
 tests/
 ├── contract/
 ├── integration/
 └── unit/
 
-# [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
+# [REMOVE IF UNUSED] Option 2: Lewo multi-platform product
 backend/
 ├── src/
-│   ├── models/
-│   ├── services/
-│   └── api/
+│   └── modules/
+│       └── [module]/
+│           ├── domain/
+│           ├── application/
+│           └── adapters/
 └── tests/
 
-frontend/
-├── src/
-│   ├── components/
-│   ├── pages/
-│   └── services/
+contracts/
+└── [surface].tsp
+
+web/
+├── src/features/
 └── tests/
 
-# [REMOVE IF UNUSED] Option 3: Mobile + API (when "iOS/Android" detected)
-api/
-└── [same as backend above]
+android/
+├── app/src/main/
+└── app/src/test/
 
-ios/ or android/
-└── [platform-specific structure: feature modules, UI flows, platform tests]
+ios/
+├── Sources/
+└── Tests/
+
+deploy/
+├── compose/
+└── docker/
 ```
 
-**Structure Decision**: [Document the selected structure and reference the real
-directories captured above]
+**Structure Decision**: [Document the selected structure, module ownership, and public interfaces]
 
 ## Complexity Tracking
 
-> **Fill ONLY if Constitution Check has violations that must be justified**
+> **Fill ONLY if Constitution Check contains a violation that requires justification.**
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+| Violated Rule | Requirement and Evidence | Simpler Alternative Rejected Because | Mitigation | ADR |
+|---------------|--------------------------|--------------------------------------|------------|-----|
+| [e.g., distributed deployment] | [measured isolation or scaling need] | [evidence the modular monolith cannot meet it] | [bounded mitigation] | [ADR link] |

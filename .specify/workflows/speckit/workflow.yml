@@ -2,7 +2,7 @@ schema_version: "1.0"
 workflow:
   id: "speckit"
   name: "Full SDD Cycle"
-  version: "1.0.0"
+  version: "1.1.0"
   author: "GitHub"
   description: "Runs specify → plan → tasks → implement with review gates"
 
@@ -20,6 +20,7 @@ requires:
     # ones not listed below, as long as that integration provides the four
     # core commands referenced in ``steps``.
     any:
+      - "codex"
       - "claude"
       - "copilot"
       - "gemini"
@@ -33,7 +34,7 @@ inputs:
   integration:
     type: string
     default: "auto"
-    prompt: "Integration to use (e.g. claude, copilot, gemini; 'auto' uses the project's initialized integration)"
+    prompt: "Integration to use (e.g. codex, claude, copilot, gemini; 'auto' uses the project's initialized integration)"
   scope:
     type: string
     default: "full"
@@ -70,8 +71,20 @@ steps:
     input:
       args: "{{ inputs.spec }}"
 
+  - id: review-tasks
+    type: gate
+    message: "Review task traceability, test strategy coverage, and constitution compliance."
+    options: [approve, reject]
+    on_reject: abort
+
   - id: implement
     command: speckit.implement
     integration: "{{ inputs.integration }}"
     input:
       args: "{{ inputs.spec }}"
+
+  - id: review-implementation
+    type: gate
+    message: "Review acceptance evidence and constitution compliance."
+    options: [approve, reject]
+    on_reject: abort
