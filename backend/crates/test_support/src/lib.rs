@@ -2,6 +2,7 @@
 //!
 //! Production crates must not depend on this package.
 
+pub mod architecture;
 pub mod clock;
 pub mod crypto;
 pub mod fixtures;

@@ -116,12 +116,12 @@
 
 **Purpose**: Module namespaces and architecture tests including application-layer SQL prohibition.
 
-- [ ] T035 [P] Create `backend/crates/identity_access/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T006)
-- [ ] T036 [P] Create `backend/crates/language_profile/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T007)
-- [ ] T037 [P] Create `backend/crates/onboarding/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T008)
-- [ ] T038 Create `backend/crates/api_runtime/src/{composition,config,http,workers,observability}/mod.rs` (refs: ADR-0001, ADR-0006) (depends: T009)
-- [ ] T039 Implement `backend/crates/lewo_tests/tests/architecture_module_boundaries.rs` with `architecture_*` tests rejecting domain imports of Axum, SQLx, Serde wire models, Firebase, and OpenTelemetry (refs: Constitution V, ADR-0001) (depends: T026, T035, T036, T037)
-- [ ] T040 Implement `backend/crates/lewo_tests/tests/architecture_schema_sql_boundaries.rs` with `architecture_*` tests asserting schema-scoped pools/roles and rejecting SQLx/SQL imports from any `*/application/**` path and rejecting `api_runtime` composition imports of another module's `infrastructure` namespace (refs: ADR-0001, ADR-0002) (depends: T026, T035, T036, T037)
+- [x] T035 [P] Create `backend/crates/identity_access/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T006)
+- [x] T036 [P] Create `backend/crates/language_profile/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T007)
+- [x] T037 [P] Create `backend/crates/onboarding/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T008)
+- [x] T038 Create `backend/crates/api_runtime/src/{composition,config,http,workers,observability}/mod.rs` (refs: ADR-0001, ADR-0006) (depends: T009)
+- [x] T039 Implement `backend/crates/lewo_tests/tests/architecture_module_boundaries.rs` with `architecture_*` tests rejecting domain imports of Axum, SQLx, Serde wire models, Firebase, and OpenTelemetry (refs: Constitution V, ADR-0001) (depends: T026, T035, T036, T037)
+- [x] T040 Implement `backend/crates/lewo_tests/tests/architecture_schema_sql_boundaries.rs` with `architecture_*` tests asserting schema-scoped pools/roles and rejecting SQLx/SQL imports from any `*/application/**` path and rejecting `api_runtime` composition imports of another module's `infrastructure` namespace (refs: ADR-0001, ADR-0002) (depends: T026, T035, T036, T037)
 
 **Checkpoint**: Architecture suites reject forbidden imports and SQLx/SQL in application directories.
 

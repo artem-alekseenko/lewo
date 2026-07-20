@@ -1,7 +1,10 @@
-//! Composition-layer crate skeleton. No runtime wiring in Phase 1.
+//! Composition-layer crate for process wiring (ADR-0001, ADR-0006).
+//!
+//! This crate owns composition, configuration, HTTP, workers, and observability
+//! namespaces. It owns no canonical business data.
 
-pub mod composition {}
-pub mod config {}
-pub mod http {}
-pub mod observability {}
-pub mod workers {}
+pub mod composition;
+pub mod config;
+pub mod http;
+pub mod observability;
+pub mod workers;
