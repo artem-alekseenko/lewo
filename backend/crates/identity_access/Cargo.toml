@@ -6,5 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Accepted in artifacts/rollout/jsonwebtoken-gate.md and sqlx-pg18-gate.md (T024).
+jsonwebtoken = { workspace = true }
+sqlx = { workspace = true }
+
 [lints]
 workspace = true

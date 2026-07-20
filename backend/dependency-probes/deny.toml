@@ -1,0 +1,38 @@
+# License/advisory policy for the standalone dependency-probe workspace only.
+# Not used by the production backend workspace.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+    # Transitive via jsonwebtoken 10.4.0 → rsa 0.9.x. No safe upgrade yet.
+    # Accepted for this gate: production Firebase verification uses public-key
+    # verify paths; probe signing uses disposable local test keys only.
+    # Track upstream RSA constant-time migration / jsonwebtoken crypto swap.
+    { id = "RUSTSEC-2023-0071", reason = "jsonwebtoken 10.4.0 still depends on rsa 0.9; no safe upgrade; accepted for public-key verify + disposable probe keys (see jsonwebtoken-gate.md)" },
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Probe package is repository-private and not published.
+ignore = true

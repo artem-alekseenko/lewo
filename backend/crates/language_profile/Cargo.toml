@@ -6,5 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Accepted in artifacts/rollout/sqlx-pg18-gate.md (T016 / T024).
+sqlx = { workspace = true }
+
 [lints]
 workspace = true

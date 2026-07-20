@@ -18,3 +18,4 @@ yarn-error.log*
 
 /backend/target/
 /backend/dependency-probes/target/
+/web/dist/

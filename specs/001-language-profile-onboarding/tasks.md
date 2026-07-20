@@ -68,17 +68,17 @@
 
 **Purpose**: Close SQLx, JWT, JSON Schema, and Firebase web SDK gates using an independently executable probe workspace and an ordered Firebase SDK probe.
 
-- [ ] T014 Create standalone probe workspace `backend/dependency-probes/Cargo.toml` with bins `backend/dependency-probes/src/bin/sqlx_pg18.rs`, `jwt_rs256.rs`, and `json_schema_draft2020.rs`; pin candidate dependency versions; expose exact commands `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18`, `--bin jwt_rs256`, and `--bin json_schema_draft2020`; remain test/probe-only and never a production dependency (refs: research §14 dependency gates) (depends: T001, T013)
-- [ ] T015 Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18` against PostgreSQL 18.4 for nullable, enum, array, transaction, locking, and migration queries (refs: research §14 SQLx gate) (depends: T014)
-- [ ] T016 Record SQLx gate decision in `artifacts/rollout/sqlx-pg18-gate.md` after the T015 probe execution (refs: research §14 SQLx gate) (depends: T015)
-- [ ] T017 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin jwt_rs256` for RS256/PEM/malformed-input validation (refs: research §14 jsonwebtoken gate, ADR-0004) (depends: T014)
-- [ ] T018 Record JWT dependency acceptance or approved replacement in `artifacts/rollout/jsonwebtoken-gate.md` after the T017 probe execution (refs: research §14 jsonwebtoken gate) (depends: T017)
-- [ ] T019 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin json_schema_draft2020` for Draft 2020-12 and relative `$id` validation (refs: research §14 schema validator, contracts/README.md) (depends: T014)
-- [ ] T020 Record JSON Schema validator pin and `$id` policy in `artifacts/rollout/schema-validator-gate.md` after the T019 probe execution (refs: research §14 schema validator) (depends: T019)
-- [ ] T021 Add the exact candidate Firebase web JS SDK version to `web/package.json` (and install so the probe can import it) without registration/login UI (refs: FR-AUTH-011, scope controls) (depends: T011)
-- [ ] T022 Create and execute Firebase ID-token acquisition probe `web/tests/contract/firebase_token_probe.test.ts` against the candidate SDK from T021 (refs: FR-AUTH-011) (depends: T021)
-- [ ] T023 Record Firebase web SDK acceptance or replacement in `artifacts/rollout/firebase-web-sdk-gate.md` after the T022 probe execution, then commit the accepted exact version and lockfile (refs: FR-AUTH-011) (depends: T022)
-- [ ] T024 Encode accepted SQLx, JWT, and JSON Schema dependency versions from the Phase 2 gate decisions into the real backend workspace manifests (`backend/Cargo.toml` / crate manifests) (refs: research §14, plan Technical Context) (depends: T003, T016, T018, T020)
+- [x] T014 Create standalone probe workspace `backend/dependency-probes/Cargo.toml` with bins `backend/dependency-probes/src/bin/sqlx_pg18.rs`, `jwt_rs256.rs`, and `json_schema_draft2020.rs`; pin candidate dependency versions; expose exact commands `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18`, `--bin jwt_rs256`, and `--bin json_schema_draft2020`; remain test/probe-only and never a production dependency (refs: research §14 dependency gates) (depends: T001, T013)
+- [x] T015 Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18` against PostgreSQL 18.4 for nullable, enum, array, transaction, locking, and migration queries (refs: research §14 SQLx gate) (depends: T014)
+- [x] T016 Record SQLx gate decision in `artifacts/rollout/sqlx-pg18-gate.md` after the T015 probe execution (refs: research §14 SQLx gate) (depends: T015)
+- [x] T017 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin jwt_rs256` for RS256/PEM/malformed-input validation (refs: research §14 jsonwebtoken gate, ADR-0004) (depends: T014)
+- [x] T018 Record JWT dependency acceptance or approved replacement in `artifacts/rollout/jsonwebtoken-gate.md` after the T017 probe execution (refs: research §14 jsonwebtoken gate) (depends: T017)
+- [x] T019 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin json_schema_draft2020` for Draft 2020-12 and relative `$id` validation (refs: research §14 schema validator, contracts/README.md) (depends: T014)
+- [x] T020 Record JSON Schema validator pin and `$id` policy in `artifacts/rollout/schema-validator-gate.md` after the T019 probe execution (refs: research §14 schema validator) (depends: T019)
+- [x] T021 Add the exact candidate Firebase web JS SDK version to `web/package.json` (and install so the probe can import it) without registration/login UI (refs: FR-AUTH-011, scope controls) (depends: T011)
+- [x] T022 Create and execute Firebase ID-token acquisition probe `web/tests/contract/firebase_token_probe.test.ts` against the candidate SDK from T021 (refs: FR-AUTH-011) (depends: T021)
+- [x] T023 Record Firebase web SDK acceptance or replacement in `artifacts/rollout/firebase-web-sdk-gate.md` after the T022 probe execution, then commit the accepted exact version and lockfile (refs: FR-AUTH-011) (depends: T022)
+- [x] T024 Encode accepted SQLx, JWT, and JSON Schema dependency versions from the Phase 2 gate decisions into the real backend workspace manifests (`backend/Cargo.toml` / crate manifests) (refs: research §14, plan Technical Context) (depends: T003, T016, T018, T020)
 
 **Checkpoint**: Gate Markdown records results after probe execution; accepted versions are encoded into the real workspace; retained regressions follow later.
 
