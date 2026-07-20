@@ -1,0 +1,32 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "TimingAnchor.json",
+    "type": "object",
+    "properties": {
+        "anchorId": {
+            "$ref": "TimingAnchorId.json"
+        },
+        "anchoredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Evidence deadline, no later than seven days after the document's latest valid render."
+        },
+        "token": {
+            "$ref": "OpaqueTimingToken.json"
+        }
+    },
+    "required": [
+        "anchorId",
+        "anchoredAt",
+        "expiresAt",
+        "token"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Server-issued timing anchor. The token is opaque to clients."
+}

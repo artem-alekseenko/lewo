@@ -1,0 +1,16 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "MessageArgument.json",
+    "oneOf": [
+        {
+            "$ref": "TextMessageArgument.json"
+        },
+        {
+            "$ref": "IntegerMessageArgument.json"
+        },
+        {
+            "$ref": "NumberMessageArgument.json"
+        }
+    ],
+    "description": "Bounded typed localization argument for text, plural, and number formatting."
+}

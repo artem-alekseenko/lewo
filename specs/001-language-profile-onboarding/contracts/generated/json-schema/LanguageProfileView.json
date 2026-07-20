@@ -1,0 +1,56 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/language-profile-view.schema.json",
+    "type": "object",
+    "properties": {
+        "productUserId": {
+            "$ref": "ProductUserId.json"
+        },
+        "languageSetId": {
+            "$ref": "LanguageSetId.json"
+        },
+        "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "acceptedCatalogVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "nativeLanguage": {
+            "$ref": "SelectedLanguageOptionView.json"
+        },
+        "learningLanguage": {
+            "$ref": "SelectedLanguageOptionView.json"
+        },
+        "targetLanguages": {
+            "type": "array",
+            "items": {
+                "$ref": "SelectedLanguageOptionView.json"
+            },
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true
+        },
+        "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    },
+    "required": [
+        "productUserId",
+        "languageSetId",
+        "version",
+        "acceptedCatalogVersion",
+        "nativeLanguage",
+        "learningLanguage",
+        "targetLanguages",
+        "updatedAt"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Canonical product language profile. Target-language ordering has no semantic meaning."
+}

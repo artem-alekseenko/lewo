@@ -1,0 +1,81 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LearningLanguageSelectorFallbackComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "learning_language_selector_fallback"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "role": {
+            "type": "string",
+            "const": "learning"
+        },
+        "prompt": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "catalogSnapshotId": {
+            "$ref": "CatalogSnapshotId.json"
+        },
+        "confirmAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "confirm_role"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "role",
+        "prompt",
+        "catalogSnapshotId",
+        "confirmAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Baseline learning-language selection for the v1 capability set.\nIndependent of `language_role_selector` / `guided`. Contains only the prompt,\ncatalogue snapshot reference, semantic role, and allowlisted confirmation\naction. No layout, script, URL, platform view, or unrestricted action."
+}

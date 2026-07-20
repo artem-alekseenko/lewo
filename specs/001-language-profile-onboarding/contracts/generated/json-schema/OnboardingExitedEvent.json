@@ -1,0 +1,89 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "OnboardingExitedEvent.json",
+    "type": "object",
+    "properties": {
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "schemaVersion": {
+            "$ref": "SchemaVersion.json"
+        },
+        "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "platform": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "web"
+                },
+                {
+                    "type": "string",
+                    "const": "android"
+                },
+                {
+                    "type": "string",
+                    "const": "ios"
+                }
+            ]
+        },
+        "applicationVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "eventType": {
+            "type": "string",
+            "const": "onboarding_exited"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "reason": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "user_selected_exit"
+                },
+                {
+                    "type": "string",
+                    "const": "user_closed_onboarding"
+                },
+                {
+                    "type": "string",
+                    "const": "user_navigated_away"
+                }
+            ]
+        },
+        "experiment": {
+            "$ref": "ExperimentEventContext.json"
+        }
+    },
+    "required": [
+        "eventId",
+        "schemaVersion",
+        "occurredAt",
+        "onboardingSessionId",
+        "platform",
+        "applicationVersion",
+        "screenDocumentId",
+        "correlationId",
+        "eventType",
+        "operationId",
+        "reason"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

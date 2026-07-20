@@ -1,0 +1,19 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "AccountAccessUnavailableContext.json",
+    "type": "object",
+    "properties": {
+        "retryable": {
+            "type": "boolean",
+            "const": false,
+            "description": "An unchanged automatic retry does not resolve this conflict."
+        }
+    },
+    "required": [
+        "retryable"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Persistent identity-mapping conflict that requires operator resolution.\nContext never contains issuer, external subject, competing ProductUser\nidentifiers, or other mapping details. An unchanged automatic retry does not\nresolve the conflict."
+}

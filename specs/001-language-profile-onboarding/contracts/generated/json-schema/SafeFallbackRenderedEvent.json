@@ -1,0 +1,104 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "SafeFallbackRenderedEvent.json",
+    "type": "object",
+    "properties": {
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "schemaVersion": {
+            "$ref": "SchemaVersion.json"
+        },
+        "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "platform": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "web"
+                },
+                {
+                    "type": "string",
+                    "const": "android"
+                },
+                {
+                    "type": "string",
+                    "const": "ios"
+                }
+            ]
+        },
+        "applicationVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "eventType": {
+            "type": "string",
+            "const": "safe_fallback_rendered"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "reason": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "unsupported_required_component"
+                },
+                {
+                    "type": "string",
+                    "const": "unsupported_required_action"
+                },
+                {
+                    "type": "string",
+                    "const": "document_incompatible"
+                },
+                {
+                    "type": "string",
+                    "const": "document_expired"
+                },
+                {
+                    "type": "string",
+                    "const": "cached_document_invalid"
+                }
+            ]
+        },
+        "meaning": {
+            "type": "string",
+            "const": "local_fallback_operable"
+        },
+        "failedSectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "experiment": {
+            "$ref": "ExperimentEventContext.json"
+        }
+    },
+    "required": [
+        "eventId",
+        "schemaVersion",
+        "occurredAt",
+        "onboardingSessionId",
+        "platform",
+        "applicationVersion",
+        "screenDocumentId",
+        "correlationId",
+        "eventType",
+        "reason",
+        "meaning"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

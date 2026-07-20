@@ -1,0 +1,25 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "TextMessageArgument.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "text"
+        },
+        "name": {
+            "$ref": "MessageArgumentName.json"
+        },
+        "value": {
+            "$ref": "MessageTextArgumentValue.json"
+        }
+    },
+    "required": [
+        "kind",
+        "name",
+        "value"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

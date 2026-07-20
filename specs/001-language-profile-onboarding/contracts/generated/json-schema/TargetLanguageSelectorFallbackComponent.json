@@ -1,0 +1,80 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "TargetLanguageSelectorFallbackComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "target_language_selector_fallback"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "prompt": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "catalogSnapshotId": {
+            "$ref": "CatalogSnapshotId.json"
+        },
+        "maxTargetLanguages": {
+            "type": "number",
+            "const": 5
+        },
+        "confirmAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "confirm_role"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "prompt",
+        "catalogSnapshotId",
+        "maxTargetLanguages",
+        "confirmAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

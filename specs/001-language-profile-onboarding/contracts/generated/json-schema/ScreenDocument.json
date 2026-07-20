@@ -1,0 +1,134 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/screen-document.schema.json",
+    "type": "object",
+    "properties": {
+        "contractMajor": {
+            "type": "number",
+            "const": 1
+        },
+        "documentVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "schemaVersion": {
+            "$ref": "SchemaVersion.json"
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "productUserId": {
+            "$ref": "ProductUserId.json"
+        },
+        "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Screen content expiry; server time is authoritative."
+        },
+        "operationExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Separately issued mutation authorization expiry, exactly seven days after issue."
+        },
+        "cacheUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Cache bound, no later than 24 hours after issue and never later than document expiry."
+        },
+        "locale": {
+            "$ref": "LanguageTag.json"
+        },
+        "direction": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "ltr"
+                },
+                {
+                    "type": "string",
+                    "const": "rtl"
+                }
+            ]
+        },
+        "allowlists": {
+            "$ref": "ScreenAllowlists.json"
+        },
+        "catalog": {
+            "$ref": "LanguageCatalogSnapshot.json"
+        },
+        "currentProfile": {
+            "$ref": "v1/language-profile-view.schema.json"
+        },
+        "experimentDelivery": {
+            "$ref": "ExperimentDelivery.json"
+        },
+        "timingAnchor": {
+            "$ref": "TimingAnchor.json",
+            "description": "Present only when experimentDelivery is assigned; enforced as a cross-field invariant."
+        },
+        "requiredSections": {
+            "type": "array",
+            "items": {
+                "$ref": "RequiredScreenSection.json"
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "uniqueItems": true,
+            "description": "Ordered only as an accessible interaction sequence, never as pixel layout."
+        },
+        "optionalSections": {
+            "type": "array",
+            "items": {
+                "$ref": "KnownOptionalScreenSection.json"
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+        },
+        "extensions": {
+            "type": "array",
+            "items": {
+                "$ref": "OptionalExtensionScreenSection.json"
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "contractMajor",
+        "documentVersion",
+        "schemaVersion",
+        "screenDocumentId",
+        "operationId",
+        "onboardingSessionId",
+        "correlationId",
+        "productUserId",
+        "issuedAt",
+        "expiresAt",
+        "operationExpiresAt",
+        "cacheUntil",
+        "locale",
+        "direction",
+        "allowlists",
+        "catalog",
+        "experimentDelivery",
+        "requiredSections"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "A server-resolved, cache-bounded semantic UI document."
+}

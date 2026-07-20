@@ -1,0 +1,8 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LanguageTag.json",
+    "type": "string",
+    "minLength": 2,
+    "maxLength": 35,
+    "description": "Syntactically bounded tag; canonical BCP 47 validation is an application invariant."
+}

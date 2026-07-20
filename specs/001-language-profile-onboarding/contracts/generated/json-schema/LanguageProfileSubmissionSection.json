@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LanguageProfileSubmissionSection.json",
+    "type": "object",
+    "properties": {
+        "sectionType": {
+            "type": "string",
+            "const": "language_profile_submission"
+        },
+        "sectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "primary": {
+            "$ref": "LanguageProfileSubmissionComponent.json"
+        },
+        "fallback": {
+            "$ref": "SubmissionFallbackComponent.json"
+        }
+    },
+    "required": [
+        "sectionType",
+        "sectionId",
+        "primary",
+        "fallback"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

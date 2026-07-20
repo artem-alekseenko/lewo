@@ -1,0 +1,76 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "TextNoticeFallbackComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "text_notice_fallback"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "heading": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "body": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "advanceAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "advance"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "heading",
+        "body",
+        "advanceAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Baseline text fallback that every compatible v1 client must render."
+}

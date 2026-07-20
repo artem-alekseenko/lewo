@@ -1,0 +1,40 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "OptionalExtensionScreenSection.json",
+    "type": "object",
+    "properties": {
+        "extensionId": {
+            "$ref": "SemanticId.json"
+        },
+        "componentType": {
+            "$ref": "ExtensionComponentType.json"
+        },
+        "extensionVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+        },
+        "variant": {
+            "$ref": "ExtensionVariant.json"
+        },
+        "skippable": {
+            "type": "boolean",
+            "const": true
+        },
+        "copy": {
+            "$ref": "LocalizedCopy.json"
+        }
+    },
+    "required": [
+        "extensionId",
+        "componentType",
+        "extensionVersion",
+        "variant",
+        "skippable",
+        "copy"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Forward-compatible text-only extension. Clients skip unsupported component/version/variant\ntuples. No action, URL, navigation, script, markup, or opaque data field is available."
+}

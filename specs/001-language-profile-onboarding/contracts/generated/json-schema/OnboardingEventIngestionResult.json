@@ -1,0 +1,15 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/onboarding-event-ingestion-result.schema.json",
+    "oneOf": [
+        {
+            "$ref": "EventRecordedResult.json"
+        },
+        {
+            "$ref": "ExposureCountedResult.json"
+        },
+        {
+            "$ref": "ExposureDiagnosticOnlyResult.json"
+        }
+    ]
+}

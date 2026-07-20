@@ -1,0 +1,75 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "RoleExplanationComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "role_explanation"
+        },
+        "variant": {
+            "type": "string",
+            "const": "guided"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "heading": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "body": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "advanceAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "advance"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "heading",
+        "body",
+        "advanceAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

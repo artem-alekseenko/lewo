@@ -1,0 +1,124 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LanguageProfileConfirmationComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "language_profile_confirmation"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "heading": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "nativeLanguageLabel": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "learningLanguageLabel": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "targetLanguagesLabel": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "confirmAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "advance"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "backAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "go_back"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "heading",
+        "nativeLanguageLabel",
+        "learningLanguageLabel",
+        "targetLanguagesLabel",
+        "confirmAction",
+        "backAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

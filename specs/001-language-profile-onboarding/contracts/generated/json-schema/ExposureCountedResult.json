@@ -1,0 +1,31 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExposureCountedResult.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "counted"
+        },
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "canonicalExposureAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    },
+    "required": [
+        "kind",
+        "eventId",
+        "receivedAt",
+        "canonicalExposureAt"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

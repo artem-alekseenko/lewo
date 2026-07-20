@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExtensionCapability.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "$ref": "ExtensionComponentType.json"
+        },
+        "versions": {
+            "type": "array",
+            "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true
+        },
+        "variants": {
+            "type": "array",
+            "items": {
+                "$ref": "ExtensionVariant.json"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "componentType",
+        "versions",
+        "variants"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

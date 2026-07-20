@@ -1,0 +1,35 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ProfileMutationUnchanged.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "unchanged"
+        },
+        "changed": {
+            "type": "boolean",
+            "const": false
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "terminalAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "profile": {
+            "$ref": "v1/language-profile-view.schema.json"
+        }
+    },
+    "required": [
+        "kind",
+        "changed",
+        "operationId",
+        "terminalAt",
+        "profile"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,0 +1,147 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ScreenAllowlists.json",
+    "type": "object",
+    "properties": {
+        "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "components": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "role_explanation"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_role_selector"
+                    },
+                    {
+                        "type": "string",
+                        "const": "compact_language_profile_selector"
+                    },
+                    {
+                        "type": "string",
+                        "const": "guided_language_profile_selection_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_profile_confirmation"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_profile_submission"
+                    },
+                    {
+                        "type": "string",
+                        "const": "text_notice_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "native_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "learning_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "target_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "profile_summary_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "submission_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "progress_indicator"
+                    },
+                    {
+                        "type": "string",
+                        "const": "validation_summary"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true
+        },
+        "variants": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "default"
+                    },
+                    {
+                        "type": "string",
+                        "const": "guided"
+                    },
+                    {
+                        "type": "string",
+                        "const": "compact"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        },
+        "actions": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "advance"
+                    },
+                    {
+                        "type": "string",
+                        "const": "go_back"
+                    },
+                    {
+                        "type": "string",
+                        "const": "confirm_role"
+                    },
+                    {
+                        "type": "string",
+                        "const": "submit_language_profile"
+                    },
+                    {
+                        "type": "string",
+                        "const": "exit_onboarding"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        },
+        "extensions": {
+            "type": "array",
+            "items": {
+                "$ref": "ExtensionCapability.json"
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "version",
+        "components",
+        "variants",
+        "actions"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

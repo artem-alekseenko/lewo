@@ -1,0 +1,3435 @@
+openapi: 3.1.0
+info:
+  title: Lewo authenticated language profile onboarding API
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/language-profile:
+    get:
+      operationId: getLanguageProfile
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LanguageProfileView'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedApiError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceNotFoundError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileReadConflictApiError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InputLimitExceededError'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableApiError'
+  /api/v1/language-profile/mutations:
+    post:
+      operationId: mutateLanguageProfile
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileMutationResult'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedApiError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceNotFoundError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileMutationConflictApiError'
+        '410':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationExpiredError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InputLimitExceededError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileValidationApiError'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileMutationRequest'
+  /api/v1/onboarding/events:
+    post:
+      operationId: ingestOnboardingEvent
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingEventIngestionResult'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedApiError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventConflictApiError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InputLimitExceededError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPayloadInvalidError'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardingEvent'
+  /api/v1/onboarding/screen-documents:resolve:
+    post:
+      operationId: resolveOnboardingScreenDocument
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreenDocument'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedApiError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceNotFoundError'
+        '406':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreenCompatibilityUnavailableError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreenResolutionConflictApiError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InputLimitExceededError'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveScreenDocumentRequest'
+security:
+  - BearerAuth: []
+components:
+  schemas:
+    AccountAccessUnavailableContext:
+      type: object
+      required:
+        - retryable
+      properties:
+        retryable:
+          type: boolean
+          enum:
+            - false
+          description: An unchanged automatic retry does not resolve this conflict.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Persistent identity-mapping conflict that requires operator resolution.
+        Context never contains issuer, external subject, competing ProductUser
+        identifiers, or other mapping details. An unchanged automatic retry does not
+        resolve the conflict.
+    AccountAccessUnavailableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - account_access_unavailable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/AccountAccessUnavailableContext'
+      unevaluatedProperties:
+        not: {}
+    AccountDeletedError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - account_deleted
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    AccountDisabledError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - account_disabled
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    AnchoredElapsedTimingEvidence:
+      type: object
+      required:
+        - anchorId
+        - token
+        - elapsedMilliseconds
+      properties:
+        anchorId:
+          $ref: '#/components/schemas/TimingAnchorId'
+        token:
+          $ref: '#/components/schemas/OpaqueTimingToken'
+        elapsedMilliseconds:
+          type: integer
+          format: uint32
+        clientOccurredAt:
+          type: string
+          format: date-time
+          description: Diagnostic wall-clock value only; never a canonical experiment timestamp.
+      unevaluatedProperties:
+        not: {}
+      description: Evidence tied to a server-issued anchor and a client monotonic elapsed duration.
+    ApiErrorContext:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/FieldPath'
+        maxAllowed:
+          type: integer
+          format: uint32
+        observedVersion:
+          type: integer
+          format: uint32
+        currentVersion:
+          type: integer
+          format: uint32
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        retryable:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+      description: Bounded, machine-readable error context. Never contains stack traces or provider IDs.
+    AssignedExperimentDelivery:
+      type: object
+      required:
+        - kind
+        - experimentKey
+        - experimentVersion
+        - assignmentId
+        - variant
+        - assignedAt
+      properties:
+        kind:
+          type: string
+          enum:
+            - assigned
+        experimentKey:
+          $ref: '#/components/schemas/ExperimentKey'
+        experimentVersion:
+          $ref: '#/components/schemas/ExperimentVersion'
+        assignmentId:
+          $ref: '#/components/schemas/AssignmentId'
+        variant:
+          type: string
+          enum:
+            - guided
+            - compact
+        assignedAt:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+    AssignmentId:
+      type: string
+      format: uuid
+    AuthenticationRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - authentication_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    AuthenticationUnavailableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - authentication_unavailable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    CatalogSnapshotId:
+      type: string
+      minLength: 1
+      maxLength: 128
+    ClientCapabilities:
+      type: object
+      required:
+        - contractMajor
+        - platform
+        - applicationVersion
+        - requestedPresentationLocale
+        - documentSchemaVersions
+        - supportedComponents
+        - supportedActions
+        - supportedVariants
+        - supportedLocales
+      properties:
+        contractMajor:
+          type: number
+          enum:
+            - 1
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        requestedPresentationLocale:
+          $ref: '#/components/schemas/LanguageTag'
+        documentSchemaVersions:
+          type: array
+          items:
+            $ref: '#/components/schemas/SchemaVersion'
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+        supportedComponents:
+          type: array
+          items:
+            type: string
+            enum:
+              - role_explanation
+              - language_role_selector
+              - compact_language_profile_selector
+              - guided_language_profile_selection_fallback
+              - language_profile_confirmation
+              - language_profile_submission
+              - text_notice_fallback
+              - native_language_selector_fallback
+              - learning_language_selector_fallback
+              - target_language_selector_fallback
+              - profile_summary_fallback
+              - submission_fallback
+              - progress_indicator
+              - validation_summary
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+        supportedActions:
+          type: array
+          items:
+            type: string
+            enum:
+              - advance
+              - go_back
+              - confirm_role
+              - submit_language_profile
+              - exit_onboarding
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+        supportedVariants:
+          type: array
+          items:
+            type: string
+            enum:
+              - default
+              - guided
+              - compact
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+        supportedExtensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExtensionCapability'
+          maxItems: 8
+          uniqueItems: true
+        supportedLocales:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageTag'
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+      description: Capabilities used by the server to select one compatible semantic document.
+    CompactLanguageProfileSelectionSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - compact_language_profile_selection
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          $ref: '#/components/schemas/CompactLanguageProfileSelectorComponent'
+        fallback:
+          $ref: '#/components/schemas/GuidedLanguageProfileSelectionFallbackComponent'
+          description: Compact delivery falls back to the complete known guided role selectors.
+      unevaluatedProperties:
+        not: {}
+    CompactLanguageProfileSelectorComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - nativeLanguagePrompt
+        - learningLanguagePrompt
+        - targetLanguagesPrompt
+        - catalogSnapshotId
+        - maxTargetLanguages
+        - advanceAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - compact_language_profile_selector
+        variant:
+          type: string
+          enum:
+            - compact
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        nativeLanguagePrompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        learningLanguagePrompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        targetLanguagesPrompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        catalogSnapshotId:
+          $ref: '#/components/schemas/CatalogSnapshotId'
+        maxTargetLanguages:
+          type: number
+          enum:
+            - 5
+        advanceAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - advance
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    ConsentRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - consent_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    CorrelationId:
+      type: string
+      format: uuid
+    DuplicateTargetLanguageError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - duplicate_target_language
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    EligibilityUnavailableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+        - decisionKind
+      properties:
+        code:
+          type: string
+          enum:
+            - eligibility_unavailable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        decisionKind:
+          type: string
+          enum:
+            - product_access
+            - required_consent
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    EventConflictApiError:
+      anyOf:
+        - $ref: '#/components/schemas/AccountAccessUnavailableError'
+        - $ref: '#/components/schemas/EventIdentifierReusedError'
+    EventId:
+      type: string
+      format: uuid
+      description: Client-generated idempotency identifier for one onboarding event.
+    EventIdentifierReusedError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - event_identifier_reused
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    EventPayloadInvalidError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - event_payload_invalid
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    EventRecordedResult:
+      type: object
+      required:
+        - kind
+        - eventId
+        - receivedAt
+      properties:
+        kind:
+          type: string
+          enum:
+            - recorded
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        receivedAt:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+    ExperimentDelivery:
+      anyOf:
+        - $ref: '#/components/schemas/AssignedExperimentDelivery'
+        - $ref: '#/components/schemas/GuidedWithoutAssignmentDelivery'
+    ExperimentEventContext:
+      type: object
+      required:
+        - experimentKey
+        - experimentVersion
+        - assignmentId
+        - variant
+      properties:
+        experimentKey:
+          $ref: '#/components/schemas/ExperimentKey'
+        experimentVersion:
+          $ref: '#/components/schemas/ExperimentVersion'
+        assignmentId:
+          $ref: '#/components/schemas/AssignmentId'
+        variant:
+          type: string
+          enum:
+            - guided
+            - compact
+      unevaluatedProperties:
+        not: {}
+    ExperimentKey:
+      type: string
+      minLength: 1
+      maxLength: 128
+    ExperimentVariantRenderedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - experiment
+        - renderEvidence
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - experiment_variant_rendered
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+        renderEvidence:
+          $ref: '#/components/schemas/ExposureRenderEvidence'
+      unevaluatedProperties:
+        not: {}
+    ExperimentVersion:
+      type: string
+      minLength: 1
+      maxLength: 128
+    ExposureCountedResult:
+      type: object
+      required:
+        - kind
+        - eventId
+        - receivedAt
+        - canonicalExposureAt
+      properties:
+        kind:
+          type: string
+          enum:
+            - counted
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        receivedAt:
+          type: string
+          format: date-time
+        canonicalExposureAt:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+    ExposureDiagnosticOnlyResult:
+      type: object
+      required:
+        - kind
+        - eventId
+        - receivedAt
+        - reason
+      properties:
+        kind:
+          type: string
+          enum:
+            - diagnostic_only
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        receivedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          enum:
+            - anchor_invalid
+            - anchor_expired
+            - anchor_binding_mismatch
+            - elapsed_out_of_range
+            - derived_time_in_future
+            - retry_window_exceeded
+            - clock_discontinuity
+            - assignment_not_found
+            - variant_mismatch
+      unevaluatedProperties:
+        not: {}
+    ExposureRenderEvidence:
+      type: object
+      required:
+        - visible
+        - inAccessibilityTree
+        - operable
+        - timing
+      properties:
+        visible:
+          type: boolean
+          enum:
+            - true
+          description: These literal values assert the exact exposure threshold.
+        inAccessibilityTree:
+          type: boolean
+          enum:
+            - true
+        operable:
+          type: boolean
+          enum:
+            - true
+        timing:
+          $ref: '#/components/schemas/AnchoredElapsedTimingEvidence'
+      unevaluatedProperties:
+        not: {}
+    ExtensionCapability:
+      type: object
+      required:
+        - componentType
+        - versions
+        - variants
+      properties:
+        componentType:
+          $ref: '#/components/schemas/ExtensionComponentType'
+        versions:
+          type: array
+          items:
+            type: integer
+            format: uint16
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExtensionVariant'
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+    ExtensionComponentType:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: ^[a-z][a-z0-9_]*$
+    ExtensionVariant:
+      type: string
+      minLength: 1
+      maxLength: 32
+      pattern: ^[a-z][a-z0-9_]*$
+    FieldPath:
+      type: string
+      minLength: 1
+      maxLength: 64
+    ForbiddenApiError:
+      anyOf:
+        - $ref: '#/components/schemas/IdentityNotMappableError'
+        - $ref: '#/components/schemas/ConsentRequiredError'
+        - $ref: '#/components/schemas/AccountDisabledError'
+        - $ref: '#/components/schemas/AccountDeletedError'
+    GuidedLanguageProfileSelectionFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - nativeLanguageSelector
+        - learningLanguageSelector
+        - targetLanguagesSelector
+      properties:
+        componentType:
+          type: string
+          enum:
+            - guided_language_profile_selection_fallback
+        variant:
+          type: string
+          enum:
+            - guided
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        nativeLanguageSelector:
+          $ref: '#/components/schemas/NativeLanguageSelectorFallbackComponent'
+        learningLanguageSelector:
+          $ref: '#/components/schemas/LearningLanguageSelectorFallbackComponent'
+        targetLanguagesSelector:
+          $ref: '#/components/schemas/TargetLanguageSelectorFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    GuidedWithoutAssignmentDelivery:
+      type: object
+      required:
+        - kind
+        - variant
+        - reason
+      properties:
+        kind:
+          type: string
+          enum:
+            - guided_without_assignment
+        variant:
+          type: string
+          enum:
+            - guided
+        reason:
+          type: string
+          enum:
+            - not_eligible
+            - eligibility_unknown
+            - eligibility_unavailable
+            - client_incompatible
+            - existing_profile
+            - excluded_by_policy
+            - experiment_inactive
+      unevaluatedProperties:
+        not: {}
+    IdentityNotMappableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - identity_not_mappable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    InputLimitExceededError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - input_limit_exceeded
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    IntegerMessageArgument:
+      type: object
+      required:
+        - kind
+        - name
+        - value
+      properties:
+        kind:
+          type: string
+          enum:
+            - integer
+        name:
+          $ref: '#/components/schemas/MessageArgumentName'
+        value:
+          $ref: '#/components/schemas/MessageIntegerArgumentValue'
+      unevaluatedProperties:
+        not: {}
+    InvalidTokenError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_token
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    KnownOptionalScreenSection:
+      anyOf:
+        - $ref: '#/components/schemas/ProgressIndicatorComponent'
+        - $ref: '#/components/schemas/ValidationSummaryComponent'
+    LanguageCatalogSnapshot:
+      type: object
+      required:
+        - snapshotId
+        - version
+        - generatedAt
+        - languages
+      properties:
+        snapshotId:
+          $ref: '#/components/schemas/CatalogSnapshotId'
+        version:
+          type: integer
+          format: uint32
+        generatedAt:
+          type: string
+          format: date-time
+        languages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageOption'
+          minItems: 1
+          maxItems: 512
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+    LanguageOption:
+      type: object
+      required:
+        - optionId
+        - tag
+        - baseLanguage
+        - direction
+        - supportedRoles
+        - supportStatus
+        - requiresExplicitScript
+        - displayName
+      properties:
+        optionId:
+          $ref: '#/components/schemas/LanguageOptionId'
+        tag:
+          $ref: '#/components/schemas/LanguageTag'
+        baseLanguage:
+          $ref: '#/components/schemas/LanguageTag'
+        script:
+          type: string
+          minLength: 4
+          maxLength: 4
+        region:
+          type: string
+          minLength: 2
+          maxLength: 3
+        direction:
+          type: string
+          enum:
+            - ltr
+            - rtl
+        supportedRoles:
+          type: array
+          items:
+            type: string
+            enum:
+              - native
+              - learning
+              - target
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+        supportStatus:
+          type: string
+          enum:
+            - supported
+            - unsupported_for_new_selection
+        requiresExplicitScript:
+          type: boolean
+        displayName:
+          $ref: '#/components/schemas/LocalizedCopy'
+        nativeName:
+          type: string
+          maxLength: 128
+      unevaluatedProperties:
+        not: {}
+      description: Stable language catalogue embedded in a ScreenDocument for bounded offline use.
+    LanguageOptionId:
+      type: string
+      minLength: 1
+      maxLength: 128
+    LanguageProfileConfirmationComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - nativeLanguageLabel
+        - learningLanguageLabel
+        - targetLanguagesLabel
+        - confirmAction
+        - backAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - language_profile_confirmation
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        nativeLanguageLabel:
+          $ref: '#/components/schemas/LocalizedCopy'
+        learningLanguageLabel:
+          $ref: '#/components/schemas/LocalizedCopy'
+        targetLanguagesLabel:
+          $ref: '#/components/schemas/LocalizedCopy'
+        confirmAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - advance
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+        backAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - go_back
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    LanguageProfileConfirmationSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - language_profile_confirmation
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          $ref: '#/components/schemas/LanguageProfileConfirmationComponent'
+        fallback:
+          $ref: '#/components/schemas/ProfileSummaryFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    LanguageProfileSubmissionComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - body
+        - submitAction
+        - exitAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - language_profile_submission
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        body:
+          $ref: '#/components/schemas/LocalizedCopy'
+        submitAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - submit_language_profile
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+        exitAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - exit_onboarding
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    LanguageProfileSubmissionSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - language_profile_submission
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          $ref: '#/components/schemas/LanguageProfileSubmissionComponent'
+        fallback:
+          $ref: '#/components/schemas/SubmissionFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    LanguageProfileView:
+      type: object
+      required:
+        - productUserId
+        - languageSetId
+        - version
+        - acceptedCatalogVersion
+        - nativeLanguage
+        - learningLanguage
+        - targetLanguages
+        - updatedAt
+      properties:
+        productUserId:
+          $ref: '#/components/schemas/ProductUserId'
+        languageSetId:
+          $ref: '#/components/schemas/LanguageSetId'
+        version:
+          type: integer
+          format: uint32
+        acceptedCatalogVersion:
+          type: integer
+          format: uint32
+        nativeLanguage:
+          $ref: '#/components/schemas/SelectedLanguageOptionView'
+        learningLanguage:
+          $ref: '#/components/schemas/SelectedLanguageOptionView'
+        targetLanguages:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelectedLanguageOptionView'
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+        updatedAt:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+      description: Canonical product language profile. Target-language ordering has no semantic meaning.
+    LanguageSetId:
+      type: string
+      format: uuid
+    LanguageSetVersionConflictError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - language_set_version_conflict
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    LanguageTag:
+      type: string
+      minLength: 2
+      maxLength: 35
+      description: Syntactically bounded tag; canonical BCP 47 validation is an application invariant.
+    LearningLanguageRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - learning_language_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    LearningLanguageSelectionSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - learning_language_selection
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          type: object
+          required:
+            - componentType
+            - variant
+            - componentId
+            - role
+            - prompt
+            - catalogSnapshotId
+            - selectionMode
+            - confirmAction
+          properties:
+            componentType:
+              type: string
+              enum:
+                - language_role_selector
+            variant:
+              type: string
+              enum:
+                - guided
+            componentId:
+              $ref: '#/components/schemas/SemanticId'
+            role:
+              type: string
+              enum:
+                - learning
+            prompt:
+              $ref: '#/components/schemas/LocalizedCopy'
+            catalogSnapshotId:
+              $ref: '#/components/schemas/CatalogSnapshotId'
+            selectionMode:
+              type: string
+              enum:
+                - single
+                - multiple_up_to_five
+            confirmAction:
+              type: object
+              required:
+                - actionId
+                - actionType
+                - label
+                - emphasis
+              properties:
+                actionId:
+                  $ref: '#/components/schemas/SemanticId'
+                actionType:
+                  type: string
+                  enum:
+                    - confirm_role
+                label:
+                  $ref: '#/components/schemas/LocalizedCopy'
+                emphasis:
+                  type: string
+                  enum:
+                    - primary
+                    - secondary
+                    - quiet
+              unevaluatedProperties:
+                not: {}
+              description: Semantic action only. There is no URL, script, or navigation program.
+          unevaluatedProperties:
+            not: {}
+        fallback:
+          $ref: '#/components/schemas/LearningLanguageSelectorFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    LearningLanguageSelectorFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - role
+        - prompt
+        - catalogSnapshotId
+        - confirmAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - learning_language_selector_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        role:
+          type: string
+          enum:
+            - learning
+        prompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        catalogSnapshotId:
+          $ref: '#/components/schemas/CatalogSnapshotId'
+        confirmAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - confirm_role
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Baseline learning-language selection for the v1 capability set.
+        Independent of `language_role_selector` / `guided`. Contains only the prompt,
+        catalogue snapshot reference, semantic role, and allowlisted confirmation
+        action. No layout, script, URL, platform view, or unrestricted action.
+    LocalizedCopy:
+      type: object
+      required:
+        - messageId
+        - fallbackText
+      properties:
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        fallbackText:
+          type: string
+          maxLength: 512
+        arguments:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageArgument'
+          maxItems: 16
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+      description: Client-rendered copy refers to a client-owned message catalogue and has a safe text fallback.
+    MessageArgument:
+      anyOf:
+        - $ref: '#/components/schemas/TextMessageArgument'
+        - $ref: '#/components/schemas/IntegerMessageArgument'
+        - $ref: '#/components/schemas/NumberMessageArgument'
+      description: Bounded typed localization argument for text, plural, and number formatting.
+    MessageArgumentName:
+      type: string
+      minLength: 1
+      maxLength: 40
+    MessageId:
+      type: string
+      minLength: 1
+      maxLength: 80
+    MessageIntegerArgumentValue:
+      type: integer
+      format: int32
+    MessageNumberArgumentValue:
+      type: number
+      format: double
+      minimum: -1000000000
+      maximum: 1000000000
+    MessageTextArgumentValue:
+      type: string
+      maxLength: 256
+    NativeLanguageIsTargetError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - native_language_is_target
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    NativeLanguageRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - native_language_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    NativeLanguageSelectionSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - native_language_selection
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          type: object
+          required:
+            - componentType
+            - variant
+            - componentId
+            - role
+            - prompt
+            - catalogSnapshotId
+            - selectionMode
+            - confirmAction
+          properties:
+            componentType:
+              type: string
+              enum:
+                - language_role_selector
+            variant:
+              type: string
+              enum:
+                - guided
+            componentId:
+              $ref: '#/components/schemas/SemanticId'
+            role:
+              type: string
+              enum:
+                - native
+            prompt:
+              $ref: '#/components/schemas/LocalizedCopy'
+            catalogSnapshotId:
+              $ref: '#/components/schemas/CatalogSnapshotId'
+            selectionMode:
+              type: string
+              enum:
+                - single
+                - multiple_up_to_five
+            confirmAction:
+              type: object
+              required:
+                - actionId
+                - actionType
+                - label
+                - emphasis
+              properties:
+                actionId:
+                  $ref: '#/components/schemas/SemanticId'
+                actionType:
+                  type: string
+                  enum:
+                    - confirm_role
+                label:
+                  $ref: '#/components/schemas/LocalizedCopy'
+                emphasis:
+                  type: string
+                  enum:
+                    - primary
+                    - secondary
+                    - quiet
+              unevaluatedProperties:
+                not: {}
+              description: Semantic action only. There is no URL, script, or navigation program.
+          unevaluatedProperties:
+            not: {}
+        fallback:
+          $ref: '#/components/schemas/NativeLanguageSelectorFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    NativeLanguageSelectorFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - prompt
+        - catalogSnapshotId
+        - confirmAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - native_language_selector_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        prompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        catalogSnapshotId:
+          $ref: '#/components/schemas/CatalogSnapshotId'
+        confirmAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - confirm_role
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    NumberMessageArgument:
+      type: object
+      required:
+        - kind
+        - name
+        - value
+      properties:
+        kind:
+          type: string
+          enum:
+            - number
+        name:
+          $ref: '#/components/schemas/MessageArgumentName'
+        value:
+          $ref: '#/components/schemas/MessageNumberArgumentValue'
+      unevaluatedProperties:
+        not: {}
+    OnboardingCompletedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - languageSetId
+        - languageSetVersion
+        - meaning
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - onboarding_completed
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        languageSetId:
+          $ref: '#/components/schemas/LanguageSetId'
+        languageSetVersion:
+          type: integer
+          format: uint32
+        meaning:
+          type: string
+          enum:
+            - accepted_first_language_set
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    OnboardingEvent:
+      anyOf:
+        - $ref: '#/components/schemas/OnboardingStartedEvent'
+        - $ref: '#/components/schemas/ExperimentVariantRenderedEvent'
+        - $ref: '#/components/schemas/ValidationErrorEvent'
+        - $ref: '#/components/schemas/OnboardingCompletedEvent'
+        - $ref: '#/components/schemas/OnboardingExitedEvent'
+        - $ref: '#/components/schemas/SafeFallbackRenderedEvent'
+        - $ref: '#/components/schemas/SynchronizationFailedEvent'
+      description: Exactly seven closed v1 client-event variants. Abandonment is deliberately absent.
+    OnboardingEventIngestionResult:
+      anyOf:
+        - $ref: '#/components/schemas/EventRecordedResult'
+        - $ref: '#/components/schemas/ExposureCountedResult'
+        - $ref: '#/components/schemas/ExposureDiagnosticOnlyResult'
+    OnboardingExitedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - reason
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - onboarding_exited
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        reason:
+          type: string
+          enum:
+            - user_selected_exit
+            - user_closed_onboarding
+            - user_navigated_away
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    OnboardingSessionId:
+      type: string
+      format: uuid
+    OnboardingStartedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - meaning
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - onboarding_started
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        meaning:
+          type: string
+          enum:
+            - first_interactive_content_operable
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    OpaqueTimingToken:
+      type: string
+      minLength: 1
+      maxLength: 4096
+    OperationExpiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - operation_expired
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    OperationId:
+      type: string
+      format: uuid
+      description: Client-generated identifier for one authorized profile-mutation attempt.
+    OperationIdentifierReusedError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - operation_identifier_reused
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    OptionalExtensionScreenSection:
+      type: object
+      required:
+        - extensionId
+        - componentType
+        - extensionVersion
+        - variant
+        - skippable
+        - copy
+      properties:
+        extensionId:
+          $ref: '#/components/schemas/SemanticId'
+        componentType:
+          $ref: '#/components/schemas/ExtensionComponentType'
+        extensionVersion:
+          type: integer
+          format: uint16
+        variant:
+          $ref: '#/components/schemas/ExtensionVariant'
+        skippable:
+          type: boolean
+          enum:
+            - true
+        copy:
+          $ref: '#/components/schemas/LocalizedCopy'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Forward-compatible text-only extension. Clients skip unsupported component/version/variant
+        tuples. No action, URL, navigation, script, markup, or opaque data field is available.
+    ProductUserId:
+      type: string
+      format: uuid
+      description: Product-owned canonical user identifier. External identity-provider IDs are never exposed.
+    ProfileMutationAccepted:
+      type: object
+      required:
+        - kind
+        - changed
+        - operationId
+        - terminalAt
+        - profile
+        - createdFirstLanguageSet
+      properties:
+        kind:
+          type: string
+          enum:
+            - accepted
+        changed:
+          type: boolean
+          enum:
+            - true
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        terminalAt:
+          type: string
+          format: date-time
+        profile:
+          $ref: '#/components/schemas/LanguageProfileView'
+        createdFirstLanguageSet:
+          type: boolean
+          description: True only for the first accepted LanguageSet for this ProductUser.
+      unevaluatedProperties:
+        not: {}
+    ProfileMutationConflictApiError:
+      anyOf:
+        - $ref: '#/components/schemas/AccountAccessUnavailableError'
+        - $ref: '#/components/schemas/LanguageSetVersionConflictError'
+        - $ref: '#/components/schemas/OperationIdentifierReusedError'
+    ProfileMutationRequest:
+      type: object
+      required:
+        - operationId
+        - screenDocumentId
+        - onboardingSessionId
+        - correlationId
+        - nativeLanguageOptionId
+        - learningLanguageOptionId
+        - targetLanguageOptionIds
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        observedVersion:
+          type: integer
+          format: uint32
+          description: Absent only when the user has no current profile.
+        nativeLanguageOptionId:
+          $ref: '#/components/schemas/LanguageOptionId'
+        learningLanguageOptionId:
+          $ref: '#/components/schemas/LanguageOptionId'
+        targetLanguageOptionIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageOptionId'
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+      description: Request bound to the operation authorization issued with its ScreenDocument.
+    ProfileMutationResult:
+      anyOf:
+        - $ref: '#/components/schemas/ProfileMutationAccepted'
+        - $ref: '#/components/schemas/ProfileMutationUnchanged'
+    ProfileMutationUnchanged:
+      type: object
+      required:
+        - kind
+        - changed
+        - operationId
+        - terminalAt
+        - profile
+      properties:
+        kind:
+          type: string
+          enum:
+            - unchanged
+        changed:
+          type: boolean
+          enum:
+            - false
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        terminalAt:
+          type: string
+          format: date-time
+        profile:
+          $ref: '#/components/schemas/LanguageProfileView'
+      unevaluatedProperties:
+        not: {}
+    ProfileReadConflictApiError:
+      $ref: '#/components/schemas/AccountAccessUnavailableError'
+      description: |-
+        Identity resolution precedes every protected operation, so mapping conflict is
+        always a possible 409. Endpoint-specific unions keep it distinct from
+        operation-ID, event-ID, and LanguageSet-version conflicts.
+    ProfileSummaryFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - confirmAction
+        - backAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - profile_summary_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        confirmAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - advance
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+        backAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - go_back
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    ProfileValidationApiError:
+      anyOf:
+        - $ref: '#/components/schemas/NativeLanguageRequiredError'
+        - $ref: '#/components/schemas/LearningLanguageRequiredError'
+        - $ref: '#/components/schemas/NativeLanguageIsTargetError'
+        - $ref: '#/components/schemas/TargetLanguageRequiredError'
+        - $ref: '#/components/schemas/TargetLanguageLimitExceededError'
+        - $ref: '#/components/schemas/DuplicateTargetLanguageError'
+        - $ref: '#/components/schemas/UnsupportedLanguageError'
+        - $ref: '#/components/schemas/WritingSystemRequiredError'
+    ProfileValidationIssue:
+      type: object
+      required:
+        - code
+        - field
+        - messageId
+      properties:
+        code:
+          type: string
+          enum:
+            - native_language_required
+            - learning_language_required
+            - native_language_is_target
+            - target_language_required
+            - target_language_limit_exceeded
+            - duplicate_target_language
+            - unsupported_language
+            - writing_system_required
+        field:
+          $ref: '#/components/schemas/FieldPath'
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        arguments:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageArgument'
+          maxItems: 16
+      unevaluatedProperties:
+        not: {}
+    ProgressIndicatorComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - currentStep
+        - totalSteps
+        - accessibleLabel
+      properties:
+        componentType:
+          type: string
+          enum:
+            - progress_indicator
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        currentStep:
+          type: integer
+          format: uint8
+        totalSteps:
+          type: integer
+          format: uint8
+        accessibleLabel:
+          $ref: '#/components/schemas/LocalizedCopy'
+      unevaluatedProperties:
+        not: {}
+    RateLimitExceededError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - rate_limit_exceeded
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    RequiredScreenSection:
+      anyOf:
+        - $ref: '#/components/schemas/RoleExplanationSection'
+        - $ref: '#/components/schemas/NativeLanguageSelectionSection'
+        - $ref: '#/components/schemas/LearningLanguageSelectionSection'
+        - $ref: '#/components/schemas/TargetLanguagesSelectionSection'
+        - $ref: '#/components/schemas/CompactLanguageProfileSelectionSection'
+        - $ref: '#/components/schemas/LanguageProfileConfirmationSection'
+        - $ref: '#/components/schemas/LanguageProfileSubmissionSection'
+    ResolveScreenDocumentRequest:
+      type: object
+      required:
+        - operationId
+        - capabilities
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+          description: Created by the client; an exact retry resolves the same server-issued session/document.
+        capabilities:
+          $ref: '#/components/schemas/ClientCapabilities'
+      unevaluatedProperties:
+        not: {}
+    ResourceNotFoundError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - resource_not_found
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    RoleExplanationComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - body
+        - advanceAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - role_explanation
+        variant:
+          type: string
+          enum:
+            - guided
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        body:
+          $ref: '#/components/schemas/LocalizedCopy'
+        advanceAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - advance
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    RoleExplanationSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - role_explanation
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          $ref: '#/components/schemas/RoleExplanationComponent'
+        fallback:
+          $ref: '#/components/schemas/TextNoticeFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+      description: Typed primary/fallback pair for the guided role explanation.
+    SafeFallbackRenderedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - reason
+        - meaning
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - safe_fallback_rendered
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        reason:
+          type: string
+          enum:
+            - unsupported_required_component
+            - unsupported_required_action
+            - document_incompatible
+            - document_expired
+            - cached_document_invalid
+        meaning:
+          type: string
+          enum:
+            - local_fallback_operable
+        failedSectionId:
+          $ref: '#/components/schemas/SemanticId'
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    SchemaVersion:
+      type: string
+      minLength: 1
+      maxLength: 128
+    ScreenAllowlists:
+      type: object
+      required:
+        - version
+        - components
+        - variants
+        - actions
+      properties:
+        version:
+          type: integer
+          format: uint32
+        components:
+          type: array
+          items:
+            type: string
+            enum:
+              - role_explanation
+              - language_role_selector
+              - compact_language_profile_selector
+              - guided_language_profile_selection_fallback
+              - language_profile_confirmation
+              - language_profile_submission
+              - text_notice_fallback
+              - native_language_selector_fallback
+              - learning_language_selector_fallback
+              - target_language_selector_fallback
+              - profile_summary_fallback
+              - submission_fallback
+              - progress_indicator
+              - validation_summary
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+        variants:
+          type: array
+          items:
+            type: string
+            enum:
+              - default
+              - guided
+              - compact
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+              - advance
+              - go_back
+              - confirm_role
+              - submit_language_profile
+              - exit_onboarding
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+        extensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExtensionCapability'
+          maxItems: 8
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+    ScreenCompatibilityUnavailableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+        - screenDocumentId
+        - onboardingSessionId
+      properties:
+        code:
+          type: string
+          enum:
+            - screen_compatibility_unavailable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    ScreenDocument:
+      type: object
+      required:
+        - contractMajor
+        - documentVersion
+        - schemaVersion
+        - screenDocumentId
+        - operationId
+        - onboardingSessionId
+        - correlationId
+        - productUserId
+        - issuedAt
+        - expiresAt
+        - operationExpiresAt
+        - cacheUntil
+        - locale
+        - direction
+        - allowlists
+        - catalog
+        - experimentDelivery
+        - requiredSections
+      properties:
+        contractMajor:
+          type: number
+          enum:
+            - 1
+        documentVersion:
+          type: integer
+          format: uint32
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        productUserId:
+          $ref: '#/components/schemas/ProductUserId'
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Screen content expiry; server time is authoritative.
+        operationExpiresAt:
+          type: string
+          format: date-time
+          description: Separately issued mutation authorization expiry, exactly seven days after issue.
+        cacheUntil:
+          type: string
+          format: date-time
+          description: Cache bound, no later than 24 hours after issue and never later than document expiry.
+        locale:
+          $ref: '#/components/schemas/LanguageTag'
+        direction:
+          type: string
+          enum:
+            - ltr
+            - rtl
+        allowlists:
+          $ref: '#/components/schemas/ScreenAllowlists'
+        catalog:
+          $ref: '#/components/schemas/LanguageCatalogSnapshot'
+        currentProfile:
+          $ref: '#/components/schemas/LanguageProfileView'
+        experimentDelivery:
+          $ref: '#/components/schemas/ExperimentDelivery'
+        timingAnchor:
+          $ref: '#/components/schemas/TimingAnchor'
+          description: Present only when experimentDelivery is assigned; enforced as a cross-field invariant.
+        requiredSections:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequiredScreenSection'
+          minItems: 1
+          maxItems: 12
+          uniqueItems: true
+          description: Ordered only as an accessible interaction sequence, never as pixel layout.
+        optionalSections:
+          type: array
+          items:
+            $ref: '#/components/schemas/KnownOptionalScreenSection'
+          maxItems: 8
+          uniqueItems: true
+        extensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptionalExtensionScreenSection'
+          maxItems: 8
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+      description: A server-resolved, cache-bounded semantic UI document.
+    ScreenDocumentId:
+      type: string
+      format: uuid
+    ScreenResolutionConflictApiError:
+      anyOf:
+        - $ref: '#/components/schemas/AccountAccessUnavailableError'
+        - $ref: '#/components/schemas/OperationIdentifierReusedError'
+    SelectedLanguageOptionView:
+      type: object
+      required:
+        - optionId
+        - tag
+        - direction
+        - supportStatus
+        - displayName
+      properties:
+        optionId:
+          $ref: '#/components/schemas/LanguageOptionId'
+        tag:
+          $ref: '#/components/schemas/LanguageTag'
+        script:
+          type: string
+          minLength: 4
+          maxLength: 4
+        region:
+          type: string
+          minLength: 2
+          maxLength: 3
+        direction:
+          type: string
+          enum:
+            - ltr
+            - rtl
+        supportStatus:
+          type: string
+          enum:
+            - supported
+            - unsupported_for_new_selection
+        displayName:
+          $ref: '#/components/schemas/LocalizedCopy'
+        nativeName:
+          type: string
+          maxLength: 128
+      unevaluatedProperties:
+        not: {}
+      description: Current catalogue projection for one selected option, including readable legacy selections.
+    SemanticId:
+      type: string
+      minLength: 1
+      maxLength: 80
+    SubmissionFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - body
+        - submitAction
+        - exitAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - submission_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        body:
+          $ref: '#/components/schemas/LocalizedCopy'
+        submitAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - submit_language_profile
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+        exitAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - exit_onboarding
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    SynchronizationFailedEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - resultCode
+        - retryable
+        - attemptNumber
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - synchronization_failed
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        resultCode:
+          type: string
+          enum:
+            - authentication_required
+            - token_expired
+            - invalid_token
+            - identity_not_mappable
+            - consent_required
+            - account_disabled
+            - account_deleted
+            - account_access_unavailable
+            - eligibility_unavailable
+            - resource_not_found
+            - language_set_version_conflict
+            - operation_identifier_reused
+            - operation_expired
+            - input_limit_exceeded
+            - native_language_required
+            - learning_language_required
+            - native_language_is_target
+            - target_language_required
+            - target_language_limit_exceeded
+            - duplicate_target_language
+            - unsupported_language
+            - writing_system_required
+            - rate_limit_exceeded
+            - authentication_unavailable
+        retryable:
+          type: boolean
+        attemptNumber:
+          type: integer
+          format: uint8
+          minimum: 1
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    TargetLanguageLimitExceededError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - target_language_limit_exceeded
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    TargetLanguageRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - target_language_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    TargetLanguageSelectorFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - prompt
+        - catalogSnapshotId
+        - maxTargetLanguages
+        - confirmAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - target_language_selector_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        prompt:
+          $ref: '#/components/schemas/LocalizedCopy'
+        catalogSnapshotId:
+          $ref: '#/components/schemas/CatalogSnapshotId'
+        maxTargetLanguages:
+          type: number
+          enum:
+            - 5
+        confirmAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - confirm_role
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+    TargetLanguagesSelectionSection:
+      type: object
+      required:
+        - sectionType
+        - sectionId
+        - primary
+        - fallback
+      properties:
+        sectionType:
+          type: string
+          enum:
+            - target_languages_selection
+        sectionId:
+          $ref: '#/components/schemas/SemanticId'
+        primary:
+          type: object
+          required:
+            - componentType
+            - variant
+            - componentId
+            - role
+            - prompt
+            - catalogSnapshotId
+            - selectionMode
+            - confirmAction
+          properties:
+            componentType:
+              type: string
+              enum:
+                - language_role_selector
+            variant:
+              type: string
+              enum:
+                - guided
+            componentId:
+              $ref: '#/components/schemas/SemanticId'
+            role:
+              type: string
+              enum:
+                - target
+            prompt:
+              $ref: '#/components/schemas/LocalizedCopy'
+            catalogSnapshotId:
+              $ref: '#/components/schemas/CatalogSnapshotId'
+            selectionMode:
+              type: string
+              enum:
+                - single
+                - multiple_up_to_five
+            confirmAction:
+              type: object
+              required:
+                - actionId
+                - actionType
+                - label
+                - emphasis
+              properties:
+                actionId:
+                  $ref: '#/components/schemas/SemanticId'
+                actionType:
+                  type: string
+                  enum:
+                    - confirm_role
+                label:
+                  $ref: '#/components/schemas/LocalizedCopy'
+                emphasis:
+                  type: string
+                  enum:
+                    - primary
+                    - secondary
+                    - quiet
+              unevaluatedProperties:
+                not: {}
+              description: Semantic action only. There is no URL, script, or navigation program.
+          unevaluatedProperties:
+            not: {}
+        fallback:
+          $ref: '#/components/schemas/TargetLanguageSelectorFallbackComponent'
+      unevaluatedProperties:
+        not: {}
+    TextMessageArgument:
+      type: object
+      required:
+        - kind
+        - name
+        - value
+      properties:
+        kind:
+          type: string
+          enum:
+            - text
+        name:
+          $ref: '#/components/schemas/MessageArgumentName'
+        value:
+          $ref: '#/components/schemas/MessageTextArgumentValue'
+      unevaluatedProperties:
+        not: {}
+    TextNoticeFallbackComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - body
+        - advanceAction
+      properties:
+        componentType:
+          type: string
+          enum:
+            - text_notice_fallback
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        body:
+          $ref: '#/components/schemas/LocalizedCopy'
+        advanceAction:
+          type: object
+          required:
+            - actionId
+            - actionType
+            - label
+            - emphasis
+          properties:
+            actionId:
+              $ref: '#/components/schemas/SemanticId'
+            actionType:
+              type: string
+              enum:
+                - advance
+            label:
+              $ref: '#/components/schemas/LocalizedCopy'
+            emphasis:
+              type: string
+              enum:
+                - primary
+                - secondary
+                - quiet
+          unevaluatedProperties:
+            not: {}
+          description: Semantic action only. There is no URL, script, or navigation program.
+      unevaluatedProperties:
+        not: {}
+      description: Baseline text fallback that every compatible v1 client must render.
+    TimingAnchor:
+      type: object
+      required:
+        - anchorId
+        - anchoredAt
+        - expiresAt
+        - token
+      properties:
+        anchorId:
+          $ref: '#/components/schemas/TimingAnchorId'
+        anchoredAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Evidence deadline, no later than seven days after the document's latest valid render.
+        token:
+          $ref: '#/components/schemas/OpaqueTimingToken'
+      unevaluatedProperties:
+        not: {}
+      description: Server-issued timing anchor. The token is opaque to clients.
+    TimingAnchorId:
+      type: string
+      format: uuid
+    TokenExpiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - token_expired
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    UnauthorizedApiError:
+      anyOf:
+        - $ref: '#/components/schemas/AuthenticationRequiredError'
+        - $ref: '#/components/schemas/TokenExpiredError'
+        - $ref: '#/components/schemas/InvalidTokenError'
+    UnavailableApiError:
+      anyOf:
+        - $ref: '#/components/schemas/AuthenticationUnavailableError'
+        - $ref: '#/components/schemas/EligibilityUnavailableError'
+    UnsupportedLanguageError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - unsupported_language
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+    ValidationErrorEvent:
+      type: object
+      required:
+        - eventId
+        - schemaVersion
+        - occurredAt
+        - onboardingSessionId
+        - platform
+        - applicationVersion
+        - screenDocumentId
+        - correlationId
+        - eventType
+        - operationId
+        - preventedAction
+        - issues
+      properties:
+        eventId:
+          $ref: '#/components/schemas/EventId'
+        schemaVersion:
+          $ref: '#/components/schemas/SchemaVersion'
+        occurredAt:
+          type: string
+          format: date-time
+        onboardingSessionId:
+          $ref: '#/components/schemas/OnboardingSessionId'
+        platform:
+          type: string
+          enum:
+            - web
+            - android
+            - ios
+        applicationVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        screenDocumentId:
+          $ref: '#/components/schemas/ScreenDocumentId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        eventType:
+          type: string
+          enum:
+            - validation_error
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        preventedAction:
+          type: string
+          enum:
+            - advance
+            - save
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileValidationIssue'
+          minItems: 1
+          maxItems: 16
+          uniqueItems: true
+        experiment:
+          $ref: '#/components/schemas/ExperimentEventContext'
+      unevaluatedProperties:
+        not: {}
+    ValidationSummaryComponent:
+      type: object
+      required:
+        - componentType
+        - variant
+        - componentId
+        - heading
+        - issues
+      properties:
+        componentType:
+          type: string
+          enum:
+            - validation_summary
+        variant:
+          type: string
+          enum:
+            - default
+        componentId:
+          $ref: '#/components/schemas/SemanticId'
+        heading:
+          $ref: '#/components/schemas/LocalizedCopy'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileValidationIssue'
+          maxItems: 16
+          uniqueItems: true
+      unevaluatedProperties:
+        not: {}
+    WritingSystemRequiredError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - writing_system_required
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer

@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ProgressIndicatorComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "progress_indicator"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "currentStep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+        },
+        "totalSteps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+        },
+        "accessibleLabel": {
+            "$ref": "LocalizedCopy.json"
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "currentStep",
+        "totalSteps",
+        "accessibleLabel"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

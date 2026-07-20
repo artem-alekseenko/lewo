@@ -1,0 +1,30 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "CompactLanguageProfileSelectionSection.json",
+    "type": "object",
+    "properties": {
+        "sectionType": {
+            "type": "string",
+            "const": "compact_language_profile_selection"
+        },
+        "sectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "primary": {
+            "$ref": "CompactLanguageProfileSelectorComponent.json"
+        },
+        "fallback": {
+            "$ref": "GuidedLanguageProfileSelectionFallbackComponent.json",
+            "description": "Compact delivery falls back to the complete known guided role selectors."
+        }
+    },
+    "required": [
+        "sectionType",
+        "sectionId",
+        "primary",
+        "fallback"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

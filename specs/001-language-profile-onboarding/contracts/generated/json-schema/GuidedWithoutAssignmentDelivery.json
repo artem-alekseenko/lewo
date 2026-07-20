@@ -1,0 +1,55 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "GuidedWithoutAssignmentDelivery.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "guided_without_assignment"
+        },
+        "variant": {
+            "type": "string",
+            "const": "guided"
+        },
+        "reason": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "not_eligible"
+                },
+                {
+                    "type": "string",
+                    "const": "eligibility_unknown"
+                },
+                {
+                    "type": "string",
+                    "const": "eligibility_unavailable"
+                },
+                {
+                    "type": "string",
+                    "const": "client_incompatible"
+                },
+                {
+                    "type": "string",
+                    "const": "existing_profile"
+                },
+                {
+                    "type": "string",
+                    "const": "excluded_by_policy"
+                },
+                {
+                    "type": "string",
+                    "const": "experiment_inactive"
+                }
+            ]
+        }
+    },
+    "required": [
+        "kind",
+        "variant",
+        "reason"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

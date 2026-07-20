@@ -1,0 +1,30 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LocalizedCopy.json",
+    "type": "object",
+    "properties": {
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "fallbackText": {
+            "type": "string",
+            "maxLength": 512
+        },
+        "arguments": {
+            "type": "array",
+            "items": {
+                "$ref": "MessageArgument.json"
+            },
+            "maxItems": 16,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "messageId",
+        "fallbackText"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Client-rendered copy refers to a client-owned message catalogue and has a safe text fallback."
+}

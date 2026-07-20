@@ -1,0 +1,41 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "EligibilityUnavailableError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "eligibility_unavailable"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "decisionKind": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "product_access"
+                },
+                {
+                    "type": "string",
+                    "const": "required_consent"
+                }
+            ]
+        },
+        "context": {
+            "$ref": "ApiErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId",
+        "decisionKind"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

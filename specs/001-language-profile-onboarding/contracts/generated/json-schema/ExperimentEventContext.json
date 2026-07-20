@@ -1,0 +1,37 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExperimentEventContext.json",
+    "type": "object",
+    "properties": {
+        "experimentKey": {
+            "$ref": "ExperimentKey.json"
+        },
+        "experimentVersion": {
+            "$ref": "ExperimentVersion.json"
+        },
+        "assignmentId": {
+            "$ref": "AssignmentId.json"
+        },
+        "variant": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "guided"
+                },
+                {
+                    "type": "string",
+                    "const": "compact"
+                }
+            ]
+        }
+    },
+    "required": [
+        "experimentKey",
+        "experimentVersion",
+        "assignmentId",
+        "variant"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,0 +1,32 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "AnchoredElapsedTimingEvidence.json",
+    "type": "object",
+    "properties": {
+        "anchorId": {
+            "$ref": "TimingAnchorId.json"
+        },
+        "token": {
+            "$ref": "OpaqueTimingToken.json"
+        },
+        "elapsedMilliseconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "clientOccurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Diagnostic wall-clock value only; never a canonical experiment timestamp."
+        }
+    },
+    "required": [
+        "anchorId",
+        "token",
+        "elapsedMilliseconds"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Evidence tied to a server-issued anchor and a client monotonic elapsed duration."
+}

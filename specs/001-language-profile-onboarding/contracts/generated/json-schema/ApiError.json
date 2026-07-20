@@ -1,0 +1,87 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/api-error.schema.json",
+    "oneOf": [
+        {
+            "$ref": "AuthenticationRequiredError.json"
+        },
+        {
+            "$ref": "TokenExpiredError.json"
+        },
+        {
+            "$ref": "InvalidTokenError.json"
+        },
+        {
+            "$ref": "IdentityNotMappableError.json"
+        },
+        {
+            "$ref": "ConsentRequiredError.json"
+        },
+        {
+            "$ref": "AccountDisabledError.json"
+        },
+        {
+            "$ref": "AccountDeletedError.json"
+        },
+        {
+            "$ref": "AccountAccessUnavailableError.json"
+        },
+        {
+            "$ref": "ResourceNotFoundError.json"
+        },
+        {
+            "$ref": "ScreenCompatibilityUnavailableError.json"
+        },
+        {
+            "$ref": "LanguageSetVersionConflictError.json"
+        },
+        {
+            "$ref": "OperationIdentifierReusedError.json"
+        },
+        {
+            "$ref": "EventIdentifierReusedError.json"
+        },
+        {
+            "$ref": "OperationExpiredError.json"
+        },
+        {
+            "$ref": "InputLimitExceededError.json"
+        },
+        {
+            "$ref": "NativeLanguageRequiredError.json"
+        },
+        {
+            "$ref": "LearningLanguageRequiredError.json"
+        },
+        {
+            "$ref": "NativeLanguageIsTargetError.json"
+        },
+        {
+            "$ref": "TargetLanguageRequiredError.json"
+        },
+        {
+            "$ref": "TargetLanguageLimitExceededError.json"
+        },
+        {
+            "$ref": "DuplicateTargetLanguageError.json"
+        },
+        {
+            "$ref": "UnsupportedLanguageError.json"
+        },
+        {
+            "$ref": "WritingSystemRequiredError.json"
+        },
+        {
+            "$ref": "EventPayloadInvalidError.json"
+        },
+        {
+            "$ref": "RateLimitExceededError.json"
+        },
+        {
+            "$ref": "AuthenticationUnavailableError.json"
+        },
+        {
+            "$ref": "EligibilityUnavailableError.json"
+        }
+    ]
+}

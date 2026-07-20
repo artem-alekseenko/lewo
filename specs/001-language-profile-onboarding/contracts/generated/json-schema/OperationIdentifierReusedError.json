@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "OperationIdentifierReusedError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "operation_identifier_reused"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "context": {
+            "$ref": "ApiErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,0 +1,12 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "KnownOptionalScreenSection.json",
+    "oneOf": [
+        {
+            "$ref": "ProgressIndicatorComponent.json"
+        },
+        {
+            "$ref": "ValidationSummaryComponent.json"
+        }
+    ]
+}

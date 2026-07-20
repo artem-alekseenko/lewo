@@ -1,0 +1,45 @@
+{
+  "sectionType": "learning_language_selection",
+  "sectionId": "learning_language_selection",
+  "primary": {
+    "componentType": "language_role_selector",
+    "variant": "guided",
+    "componentId": "learning_language_primary",
+    "role": "learning",
+    "prompt": {
+      "messageId": "onboarding.learning.prompt",
+      "fallbackText": "Choose the language you are learning."
+    },
+    "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+    "selectionMode": "single",
+    "confirmAction": {
+      "actionId": "confirm_learning",
+      "actionType": "confirm_role",
+      "label": {
+        "messageId": "action.confirm",
+        "fallbackText": "Confirm"
+      },
+      "emphasis": "primary"
+    }
+  },
+  "fallback": {
+    "componentType": "learning_language_selector_fallback",
+    "variant": "default",
+    "componentId": "learning_language_fallback",
+    "role": "learning",
+    "prompt": {
+      "messageId": "onboarding.learning.prompt",
+      "fallbackText": "Choose the language you are learning."
+    },
+    "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+    "confirmAction": {
+      "actionId": "confirm_learning_fallback",
+      "actionType": "confirm_role",
+      "label": {
+        "messageId": "action.confirm",
+        "fallbackText": "Confirm"
+      },
+      "emphasis": "primary"
+    }
+  }
+}

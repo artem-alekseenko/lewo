@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ValidationSummaryComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "validation_summary"
+        },
+        "variant": {
+            "type": "string",
+            "const": "default"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "heading": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "issues": {
+            "type": "array",
+            "items": {
+                "$ref": "ProfileValidationIssue.json"
+            },
+            "maxItems": 16,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "heading",
+        "issues"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

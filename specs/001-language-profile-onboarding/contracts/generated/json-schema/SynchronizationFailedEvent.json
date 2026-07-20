@@ -1,0 +1,183 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "SynchronizationFailedEvent.json",
+    "type": "object",
+    "properties": {
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "schemaVersion": {
+            "$ref": "SchemaVersion.json"
+        },
+        "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "platform": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "web"
+                },
+                {
+                    "type": "string",
+                    "const": "android"
+                },
+                {
+                    "type": "string",
+                    "const": "ios"
+                }
+            ]
+        },
+        "applicationVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "eventType": {
+            "type": "string",
+            "const": "synchronization_failed"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "resultCode": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "authentication_required"
+                },
+                {
+                    "type": "string",
+                    "const": "token_expired"
+                },
+                {
+                    "type": "string",
+                    "const": "invalid_token"
+                },
+                {
+                    "type": "string",
+                    "const": "identity_not_mappable"
+                },
+                {
+                    "type": "string",
+                    "const": "consent_required"
+                },
+                {
+                    "type": "string",
+                    "const": "account_disabled"
+                },
+                {
+                    "type": "string",
+                    "const": "account_deleted"
+                },
+                {
+                    "type": "string",
+                    "const": "account_access_unavailable"
+                },
+                {
+                    "type": "string",
+                    "const": "eligibility_unavailable"
+                },
+                {
+                    "type": "string",
+                    "const": "resource_not_found"
+                },
+                {
+                    "type": "string",
+                    "const": "language_set_version_conflict"
+                },
+                {
+                    "type": "string",
+                    "const": "operation_identifier_reused"
+                },
+                {
+                    "type": "string",
+                    "const": "operation_expired"
+                },
+                {
+                    "type": "string",
+                    "const": "input_limit_exceeded"
+                },
+                {
+                    "type": "string",
+                    "const": "native_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "learning_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "native_language_is_target"
+                },
+                {
+                    "type": "string",
+                    "const": "target_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "target_language_limit_exceeded"
+                },
+                {
+                    "type": "string",
+                    "const": "duplicate_target_language"
+                },
+                {
+                    "type": "string",
+                    "const": "unsupported_language"
+                },
+                {
+                    "type": "string",
+                    "const": "writing_system_required"
+                },
+                {
+                    "type": "string",
+                    "const": "rate_limit_exceeded"
+                },
+                {
+                    "type": "string",
+                    "const": "authentication_unavailable"
+                }
+            ]
+        },
+        "retryable": {
+            "type": "boolean"
+        },
+        "attemptNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+        },
+        "experiment": {
+            "$ref": "ExperimentEventContext.json"
+        }
+    },
+    "required": [
+        "eventId",
+        "schemaVersion",
+        "occurredAt",
+        "onboardingSessionId",
+        "platform",
+        "applicationVersion",
+        "screenDocumentId",
+        "correlationId",
+        "eventType",
+        "operationId",
+        "resultCode",
+        "retryable",
+        "attemptNumber"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

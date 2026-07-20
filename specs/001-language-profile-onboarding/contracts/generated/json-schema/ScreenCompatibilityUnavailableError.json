@@ -1,0 +1,36 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ScreenCompatibilityUnavailableError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "screen_compatibility_unavailable"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "context": {
+            "$ref": "ApiErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId",
+        "screenDocumentId",
+        "onboardingSessionId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,0 +1,37 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LanguageCatalogSnapshot.json",
+    "type": "object",
+    "properties": {
+        "snapshotId": {
+            "$ref": "CatalogSnapshotId.json"
+        },
+        "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "languages": {
+            "type": "array",
+            "items": {
+                "$ref": "LanguageOption.json"
+            },
+            "minItems": 1,
+            "maxItems": 512,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "snapshotId",
+        "version",
+        "generatedAt",
+        "languages"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

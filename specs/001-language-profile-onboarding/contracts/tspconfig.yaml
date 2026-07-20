@@ -1,0 +1,27 @@
+kind: project
+entrypoint: main.tsp
+warn-as-error: true
+output-dir: "{project-root}/generated"
+emit:
+  - "@typespec/openapi3"
+  - "@typespec/json-schema"
+options:
+  "@typespec/openapi3":
+    emitter-output-dir: "{output-dir}/openapi"
+    output-file: "lewo-onboarding.v1.openapi.yaml"
+    file-type: yaml
+    openapi-versions:
+      - "3.1.0"
+    new-line: lf
+    omit-unreachable-types: true
+    seal-object-schemas: true
+    operation-id-strategy: explicit-only
+    include-x-typespec-name: never
+  "@typespec/json-schema":
+    emitter-output-dir: "{output-dir}/json-schema"
+    file-type: json
+    int64-strategy: string
+    emitAllModels: false
+    emitAllRefs: true
+    seal-object-schemas: true
+    polymorphic-models-strategy: oneOf

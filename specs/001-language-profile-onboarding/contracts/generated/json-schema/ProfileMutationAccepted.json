@@ -1,0 +1,40 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ProfileMutationAccepted.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "accepted"
+        },
+        "changed": {
+            "type": "boolean",
+            "const": true
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "terminalAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "profile": {
+            "$ref": "v1/language-profile-view.schema.json"
+        },
+        "createdFirstLanguageSet": {
+            "type": "boolean",
+            "description": "True only for the first accepted LanguageSet for this ProductUser."
+        }
+    },
+    "required": [
+        "kind",
+        "changed",
+        "operationId",
+        "terminalAt",
+        "profile",
+        "createdFirstLanguageSet"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

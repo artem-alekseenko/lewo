@@ -1,0 +1,26 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "EventRecordedResult.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "recorded"
+        },
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    },
+    "required": [
+        "kind",
+        "eventId",
+        "receivedAt"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

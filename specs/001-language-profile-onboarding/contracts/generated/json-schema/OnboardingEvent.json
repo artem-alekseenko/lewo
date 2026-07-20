@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/onboarding-event.schema.json",
+    "oneOf": [
+        {
+            "$ref": "OnboardingStartedEvent.json"
+        },
+        {
+            "$ref": "ExperimentVariantRenderedEvent.json"
+        },
+        {
+            "$ref": "ValidationErrorEvent.json"
+        },
+        {
+            "$ref": "OnboardingCompletedEvent.json"
+        },
+        {
+            "$ref": "OnboardingExitedEvent.json"
+        },
+        {
+            "$ref": "SafeFallbackRenderedEvent.json"
+        },
+        {
+            "$ref": "SynchronizationFailedEvent.json"
+        }
+    ],
+    "description": "Exactly seven closed v1 client-event variants. Abandonment is deliberately absent."
+}

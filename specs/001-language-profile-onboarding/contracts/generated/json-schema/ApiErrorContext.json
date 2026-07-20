@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ApiErrorContext.json",
+    "type": "object",
+    "properties": {
+        "field": {
+            "$ref": "FieldPath.json"
+        },
+        "maxAllowed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "observedVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "currentVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "retryable": {
+            "type": "boolean"
+        }
+    },
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Bounded, machine-readable error context. Never contains stack traces or provider IDs."
+}

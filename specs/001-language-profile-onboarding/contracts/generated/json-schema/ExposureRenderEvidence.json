@@ -1,0 +1,32 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExposureRenderEvidence.json",
+    "type": "object",
+    "properties": {
+        "visible": {
+            "type": "boolean",
+            "const": true,
+            "description": "These literal values assert the exact exposure threshold."
+        },
+        "inAccessibilityTree": {
+            "type": "boolean",
+            "const": true
+        },
+        "operable": {
+            "type": "boolean",
+            "const": true
+        },
+        "timing": {
+            "$ref": "AnchoredElapsedTimingEvidence.json"
+        }
+    },
+    "required": [
+        "visible",
+        "inAccessibilityTree",
+        "operable",
+        "timing"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

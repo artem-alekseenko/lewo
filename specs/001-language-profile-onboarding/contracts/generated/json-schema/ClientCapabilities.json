@@ -1,0 +1,194 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/client-capabilities.schema.json",
+    "type": "object",
+    "properties": {
+        "contractMajor": {
+            "type": "number",
+            "const": 1
+        },
+        "platform": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "web"
+                },
+                {
+                    "type": "string",
+                    "const": "android"
+                },
+                {
+                    "type": "string",
+                    "const": "ios"
+                }
+            ]
+        },
+        "applicationVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+        },
+        "requestedPresentationLocale": {
+            "$ref": "LanguageTag.json"
+        },
+        "documentSchemaVersions": {
+            "type": "array",
+            "items": {
+                "$ref": "SchemaVersion.json"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+        },
+        "supportedComponents": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "role_explanation"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_role_selector"
+                    },
+                    {
+                        "type": "string",
+                        "const": "compact_language_profile_selector"
+                    },
+                    {
+                        "type": "string",
+                        "const": "guided_language_profile_selection_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_profile_confirmation"
+                    },
+                    {
+                        "type": "string",
+                        "const": "language_profile_submission"
+                    },
+                    {
+                        "type": "string",
+                        "const": "text_notice_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "native_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "learning_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "target_language_selector_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "profile_summary_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "submission_fallback"
+                    },
+                    {
+                        "type": "string",
+                        "const": "progress_indicator"
+                    },
+                    {
+                        "type": "string",
+                        "const": "validation_summary"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true
+        },
+        "supportedActions": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "advance"
+                    },
+                    {
+                        "type": "string",
+                        "const": "go_back"
+                    },
+                    {
+                        "type": "string",
+                        "const": "confirm_role"
+                    },
+                    {
+                        "type": "string",
+                        "const": "submit_language_profile"
+                    },
+                    {
+                        "type": "string",
+                        "const": "exit_onboarding"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        },
+        "supportedVariants": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "const": "default"
+                    },
+                    {
+                        "type": "string",
+                        "const": "guided"
+                    },
+                    {
+                        "type": "string",
+                        "const": "compact"
+                    }
+                ]
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        },
+        "supportedExtensions": {
+            "type": "array",
+            "items": {
+                "$ref": "ExtensionCapability.json"
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+        },
+        "supportedLocales": {
+            "type": "array",
+            "items": {
+                "$ref": "LanguageTag.json"
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "contractMajor",
+        "platform",
+        "applicationVersion",
+        "requestedPresentationLocale",
+        "documentSchemaVersions",
+        "supportedComponents",
+        "supportedActions",
+        "supportedVariants",
+        "supportedLocales"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Capabilities used by the server to select one compatible semantic document."
+}

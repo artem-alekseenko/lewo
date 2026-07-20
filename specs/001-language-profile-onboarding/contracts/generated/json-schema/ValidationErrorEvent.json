@@ -1,0 +1,95 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ValidationErrorEvent.json",
+    "type": "object",
+    "properties": {
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "schemaVersion": {
+            "$ref": "SchemaVersion.json"
+        },
+        "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "platform": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "web"
+                },
+                {
+                    "type": "string",
+                    "const": "android"
+                },
+                {
+                    "type": "string",
+                    "const": "ios"
+                }
+            ]
+        },
+        "applicationVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "eventType": {
+            "type": "string",
+            "const": "validation_error"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "preventedAction": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "advance"
+                },
+                {
+                    "type": "string",
+                    "const": "save"
+                }
+            ]
+        },
+        "issues": {
+            "type": "array",
+            "items": {
+                "$ref": "ProfileValidationIssue.json"
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+        },
+        "experiment": {
+            "$ref": "ExperimentEventContext.json"
+        }
+    },
+    "required": [
+        "eventId",
+        "schemaVersion",
+        "occurredAt",
+        "onboardingSessionId",
+        "platform",
+        "applicationVersion",
+        "screenDocumentId",
+        "correlationId",
+        "eventType",
+        "operationId",
+        "preventedAction",
+        "issues"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

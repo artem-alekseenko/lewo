@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "UnsupportedLanguageError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "unsupported_language"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "context": {
+            "$ref": "ApiErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,0 +1,117 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LearningLanguageSelectionSection.json",
+    "type": "object",
+    "properties": {
+        "sectionType": {
+            "type": "string",
+            "const": "learning_language_selection"
+        },
+        "sectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "primary": {
+            "type": "object",
+            "properties": {
+                "componentType": {
+                    "type": "string",
+                    "const": "language_role_selector"
+                },
+                "variant": {
+                    "type": "string",
+                    "const": "guided"
+                },
+                "componentId": {
+                    "$ref": "SemanticId.json"
+                },
+                "role": {
+                    "type": "string",
+                    "const": "learning"
+                },
+                "prompt": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "catalogSnapshotId": {
+                    "$ref": "CatalogSnapshotId.json"
+                },
+                "selectionMode": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "single"
+                        },
+                        {
+                            "type": "string",
+                            "const": "multiple_up_to_five"
+                        }
+                    ]
+                },
+                "confirmAction": {
+                    "type": "object",
+                    "properties": {
+                        "actionId": {
+                            "$ref": "SemanticId.json"
+                        },
+                        "actionType": {
+                            "type": "string",
+                            "const": "confirm_role"
+                        },
+                        "label": {
+                            "$ref": "LocalizedCopy.json"
+                        },
+                        "emphasis": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "const": "primary"
+                                },
+                                {
+                                    "type": "string",
+                                    "const": "secondary"
+                                },
+                                {
+                                    "type": "string",
+                                    "const": "quiet"
+                                }
+                            ]
+                        }
+                    },
+                    "required": [
+                        "actionId",
+                        "actionType",
+                        "label",
+                        "emphasis"
+                    ],
+                    "unevaluatedProperties": {
+                        "not": {}
+                    }
+                }
+            },
+            "required": [
+                "componentType",
+                "variant",
+                "componentId",
+                "role",
+                "prompt",
+                "catalogSnapshotId",
+                "selectionMode",
+                "confirmAction"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "fallback": {
+            "$ref": "LearningLanguageSelectorFallbackComponent.json"
+        }
+    },
+    "required": [
+        "sectionType",
+        "sectionId",
+        "primary",
+        "fallback"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

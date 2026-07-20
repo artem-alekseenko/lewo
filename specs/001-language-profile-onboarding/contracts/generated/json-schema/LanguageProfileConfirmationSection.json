@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LanguageProfileConfirmationSection.json",
+    "type": "object",
+    "properties": {
+        "sectionType": {
+            "type": "string",
+            "const": "language_profile_confirmation"
+        },
+        "sectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "primary": {
+            "$ref": "LanguageProfileConfirmationComponent.json"
+        },
+        "fallback": {
+            "$ref": "ProfileSummaryFallbackComponent.json"
+        }
+    },
+    "required": [
+        "sectionType",
+        "sectionId",
+        "primary",
+        "fallback"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

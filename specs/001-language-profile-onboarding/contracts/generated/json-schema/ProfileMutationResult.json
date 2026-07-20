@@ -1,0 +1,12 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/profile-mutation-result.schema.json",
+    "oneOf": [
+        {
+            "$ref": "ProfileMutationAccepted.json"
+        },
+        {
+            "$ref": "ProfileMutationUnchanged.json"
+        }
+    ]
+}

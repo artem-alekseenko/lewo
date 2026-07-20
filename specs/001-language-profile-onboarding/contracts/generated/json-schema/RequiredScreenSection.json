@@ -1,0 +1,27 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "RequiredScreenSection.json",
+    "oneOf": [
+        {
+            "$ref": "RoleExplanationSection.json"
+        },
+        {
+            "$ref": "NativeLanguageSelectionSection.json"
+        },
+        {
+            "$ref": "LearningLanguageSelectionSection.json"
+        },
+        {
+            "$ref": "TargetLanguagesSelectionSection.json"
+        },
+        {
+            "$ref": "CompactLanguageProfileSelectionSection.json"
+        },
+        {
+            "$ref": "LanguageProfileConfirmationSection.json"
+        },
+        {
+            "$ref": "LanguageProfileSubmissionSection.json"
+        }
+    ]
+}

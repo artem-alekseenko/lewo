@@ -1,0 +1,64 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ProfileValidationIssue.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "native_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "learning_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "native_language_is_target"
+                },
+                {
+                    "type": "string",
+                    "const": "target_language_required"
+                },
+                {
+                    "type": "string",
+                    "const": "target_language_limit_exceeded"
+                },
+                {
+                    "type": "string",
+                    "const": "duplicate_target_language"
+                },
+                {
+                    "type": "string",
+                    "const": "unsupported_language"
+                },
+                {
+                    "type": "string",
+                    "const": "writing_system_required"
+                }
+            ]
+        },
+        "field": {
+            "$ref": "FieldPath.json"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "arguments": {
+            "type": "array",
+            "items": {
+                "$ref": "MessageArgument.json"
+            },
+            "maxItems": 16
+        }
+    },
+    "required": [
+        "code",
+        "field",
+        "messageId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

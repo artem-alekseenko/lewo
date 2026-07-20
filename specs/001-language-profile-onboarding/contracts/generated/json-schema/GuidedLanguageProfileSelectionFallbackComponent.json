@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "GuidedLanguageProfileSelectionFallbackComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "guided_language_profile_selection_fallback"
+        },
+        "variant": {
+            "type": "string",
+            "const": "guided"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "nativeLanguageSelector": {
+            "$ref": "NativeLanguageSelectorFallbackComponent.json"
+        },
+        "learningLanguageSelector": {
+            "$ref": "LearningLanguageSelectorFallbackComponent.json"
+        },
+        "targetLanguagesSelector": {
+            "$ref": "TargetLanguageSelectorFallbackComponent.json"
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "nativeLanguageSelector",
+        "learningLanguageSelector",
+        "targetLanguagesSelector"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

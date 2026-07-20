@@ -1,0 +1,92 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "CompactLanguageProfileSelectorComponent.json",
+    "type": "object",
+    "properties": {
+        "componentType": {
+            "type": "string",
+            "const": "compact_language_profile_selector"
+        },
+        "variant": {
+            "type": "string",
+            "const": "compact"
+        },
+        "componentId": {
+            "$ref": "SemanticId.json"
+        },
+        "heading": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "nativeLanguagePrompt": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "learningLanguagePrompt": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "targetLanguagesPrompt": {
+            "$ref": "LocalizedCopy.json"
+        },
+        "catalogSnapshotId": {
+            "$ref": "CatalogSnapshotId.json"
+        },
+        "maxTargetLanguages": {
+            "type": "number",
+            "const": 5
+        },
+        "advanceAction": {
+            "type": "object",
+            "properties": {
+                "actionId": {
+                    "$ref": "SemanticId.json"
+                },
+                "actionType": {
+                    "type": "string",
+                    "const": "advance"
+                },
+                "label": {
+                    "$ref": "LocalizedCopy.json"
+                },
+                "emphasis": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "const": "primary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "secondary"
+                        },
+                        {
+                            "type": "string",
+                            "const": "quiet"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "actionId",
+                "actionType",
+                "label",
+                "emphasis"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        }
+    },
+    "required": [
+        "componentType",
+        "variant",
+        "componentId",
+        "heading",
+        "nativeLanguagePrompt",
+        "learningLanguagePrompt",
+        "targetLanguagesPrompt",
+        "catalogSnapshotId",
+        "maxTargetLanguages",
+        "advanceAction"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

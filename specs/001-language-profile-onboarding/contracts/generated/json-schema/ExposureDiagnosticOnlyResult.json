@@ -1,0 +1,67 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExposureDiagnosticOnlyResult.json",
+    "type": "object",
+    "properties": {
+        "kind": {
+            "type": "string",
+            "const": "diagnostic_only"
+        },
+        "eventId": {
+            "$ref": "EventId.json"
+        },
+        "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "reason": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "anchor_invalid"
+                },
+                {
+                    "type": "string",
+                    "const": "anchor_expired"
+                },
+                {
+                    "type": "string",
+                    "const": "anchor_binding_mismatch"
+                },
+                {
+                    "type": "string",
+                    "const": "elapsed_out_of_range"
+                },
+                {
+                    "type": "string",
+                    "const": "derived_time_in_future"
+                },
+                {
+                    "type": "string",
+                    "const": "retry_window_exceeded"
+                },
+                {
+                    "type": "string",
+                    "const": "clock_discontinuity"
+                },
+                {
+                    "type": "string",
+                    "const": "assignment_not_found"
+                },
+                {
+                    "type": "string",
+                    "const": "variant_mismatch"
+                }
+            ]
+        }
+    },
+    "required": [
+        "kind",
+        "eventId",
+        "receivedAt",
+        "reason"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

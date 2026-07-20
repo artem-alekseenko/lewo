@@ -1,0 +1,53 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/profile-mutation-request.schema.json",
+    "type": "object",
+    "properties": {
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "screenDocumentId": {
+            "$ref": "ScreenDocumentId.json"
+        },
+        "onboardingSessionId": {
+            "$ref": "OnboardingSessionId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "observedVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Absent only when the user has no current profile."
+        },
+        "nativeLanguageOptionId": {
+            "$ref": "LanguageOptionId.json"
+        },
+        "learningLanguageOptionId": {
+            "$ref": "LanguageOptionId.json"
+        },
+        "targetLanguageOptionIds": {
+            "type": "array",
+            "items": {
+                "$ref": "LanguageOptionId.json"
+            },
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "operationId",
+        "screenDocumentId",
+        "onboardingSessionId",
+        "correlationId",
+        "nativeLanguageOptionId",
+        "learningLanguageOptionId",
+        "targetLanguageOptionIds"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Request bound to the operation authorization issued with its ScreenDocument."
+}

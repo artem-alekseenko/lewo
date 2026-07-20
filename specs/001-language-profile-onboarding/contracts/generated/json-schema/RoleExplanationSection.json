@@ -1,0 +1,30 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "RoleExplanationSection.json",
+    "type": "object",
+    "properties": {
+        "sectionType": {
+            "type": "string",
+            "const": "role_explanation"
+        },
+        "sectionId": {
+            "$ref": "SemanticId.json"
+        },
+        "primary": {
+            "$ref": "RoleExplanationComponent.json"
+        },
+        "fallback": {
+            "$ref": "TextNoticeFallbackComponent.json"
+        }
+    },
+    "required": [
+        "sectionType",
+        "sectionId",
+        "primary",
+        "fallback"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Typed primary/fallback pair for the guided role explanation."
+}
