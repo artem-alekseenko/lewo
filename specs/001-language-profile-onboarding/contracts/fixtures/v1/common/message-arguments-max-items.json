@@ -1,0 +1,91 @@
+{
+  "messageId": "msg.bad.max",
+  "fallbackText": "Hello",
+  "arguments": [
+    {
+      "kind": "integer",
+      "name": "n0",
+      "value": 0
+    },
+    {
+      "kind": "integer",
+      "name": "n1",
+      "value": 1
+    },
+    {
+      "kind": "integer",
+      "name": "n2",
+      "value": 2
+    },
+    {
+      "kind": "integer",
+      "name": "n3",
+      "value": 3
+    },
+    {
+      "kind": "integer",
+      "name": "n4",
+      "value": 4
+    },
+    {
+      "kind": "integer",
+      "name": "n5",
+      "value": 5
+    },
+    {
+      "kind": "integer",
+      "name": "n6",
+      "value": 6
+    },
+    {
+      "kind": "integer",
+      "name": "n7",
+      "value": 7
+    },
+    {
+      "kind": "integer",
+      "name": "n8",
+      "value": 8
+    },
+    {
+      "kind": "integer",
+      "name": "n9",
+      "value": 9
+    },
+    {
+      "kind": "integer",
+      "name": "n10",
+      "value": 10
+    },
+    {
+      "kind": "integer",
+      "name": "n11",
+      "value": 11
+    },
+    {
+      "kind": "integer",
+      "name": "n12",
+      "value": 12
+    },
+    {
+      "kind": "integer",
+      "name": "n13",
+      "value": 13
+    },
+    {
+      "kind": "integer",
+      "name": "n14",
+      "value": 14
+    },
+    {
+      "kind": "integer",
+      "name": "n15",
+      "value": 15
+    },
+    {
+      "kind": "integer",
+      "name": "n16",
+      "value": 16
+    }
+  ]
+}

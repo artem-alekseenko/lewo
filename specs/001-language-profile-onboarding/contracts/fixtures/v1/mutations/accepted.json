@@ -1,0 +1,46 @@
+{
+  "kind": "accepted",
+  "changed": true,
+  "operationId": "00000000-0000-4000-8000-000000000003",
+  "terminalAt": "2026-07-20T12:10:00Z",
+  "profile": {
+    "productUserId": "00000000-0000-4000-8000-000000000002",
+    "languageSetId": "00000000-0000-4000-8000-000000000011",
+    "version": 1,
+    "acceptedCatalogVersion": 1,
+    "nativeLanguage": {
+      "optionId": "en",
+      "tag": "en",
+      "direction": "ltr",
+      "supportStatus": "supported",
+      "displayName": {
+        "messageId": "language.en.name",
+        "fallbackText": "EN"
+      }
+    },
+    "learningLanguage": {
+      "optionId": "es",
+      "tag": "es",
+      "direction": "ltr",
+      "supportStatus": "supported",
+      "displayName": {
+        "messageId": "language.es.name",
+        "fallbackText": "ES"
+      }
+    },
+    "targetLanguages": [
+      {
+        "optionId": "de",
+        "tag": "de",
+        "direction": "ltr",
+        "supportStatus": "supported",
+        "displayName": {
+          "messageId": "language.de.name",
+          "fallbackText": "DE"
+        }
+      }
+    ],
+    "updatedAt": "2026-07-20T12:00:00Z"
+  },
+  "createdFirstLanguageSet": true
+}

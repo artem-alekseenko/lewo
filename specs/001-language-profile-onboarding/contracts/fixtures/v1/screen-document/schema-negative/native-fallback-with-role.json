@@ -1,0 +1,20 @@
+{
+  "componentType": "native_language_selector_fallback",
+  "variant": "default",
+  "componentId": "native_language_fallback",
+  "prompt": {
+    "messageId": "onboarding.native.prompt",
+    "fallbackText": "Choose your native language."
+  },
+  "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+  "confirmAction": {
+    "actionId": "confirm_native_fallback",
+    "actionType": "confirm_role",
+    "label": {
+      "messageId": "action.confirm",
+      "fallbackText": "Confirm"
+    },
+    "emphasis": "primary"
+  },
+  "role": "native"
+}

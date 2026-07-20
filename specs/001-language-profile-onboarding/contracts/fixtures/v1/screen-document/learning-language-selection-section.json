@@ -8,7 +8,7 @@
     "role": "learning",
     "prompt": {
       "messageId": "onboarding.learning.prompt",
-      "fallbackText": "Choose the language you are learning."
+      "fallbackText": "Choose learning language."
     },
     "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
     "selectionMode": "single",

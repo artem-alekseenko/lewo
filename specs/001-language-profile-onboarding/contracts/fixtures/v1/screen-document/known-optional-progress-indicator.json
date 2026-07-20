@@ -1,0 +1,11 @@
+{
+  "componentType": "progress_indicator",
+  "variant": "default",
+  "componentId": "progress",
+  "currentStep": 2,
+  "totalSteps": 6,
+  "accessibleLabel": {
+    "messageId": "progress.label",
+    "fallbackText": "Step 2 of 6"
+  }
+}

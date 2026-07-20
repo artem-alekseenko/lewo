@@ -2,14 +2,34 @@
   "version": "0.13.1.dev0",
   "integration_state_schema": 1,
   "installed_integrations": [
-    "codex"
+    "codex",
+    "cursor-agent",
+    "claude",
+    "gemini",
+    "cline"
   ],
   "integration_settings": {
     "codex": {
       "script": "sh",
       "invoke_separator": "-"
+    },
+    "cursor-agent": {
+      "script": "sh",
+      "invoke_separator": "-"
+    },
+    "claude": {
+      "script": "sh",
+      "invoke_separator": "-"
+    },
+    "gemini": {
+      "script": "sh",
+      "invoke_separator": "."
+    },
+    "cline": {
+      "script": "sh",
+      "invoke_separator": "-"
     }
   },
-  "integration": "codex",
-  "default_integration": "codex"
+  "integration": "cursor-agent",
+  "default_integration": "cursor-agent"
 }

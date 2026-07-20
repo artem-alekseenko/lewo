@@ -1,7 +1,13 @@
 # v1 fixture policy
 
-Add positive and negative JSON fixtures here during implementation. Every
-positive fixture must validate against the generated v1 JSON Schema; every
+Machine-readable expectations for every JSON file in this tree (except
+`README.md` and `manifest.json`) live in [`manifest.json`](manifest.json):
+`path`, `rootSchema`, `expected`, `rejectionLayer`, `errorOrInvariantId`, and
+`rationale`. Rust (`contract_typespec_schema_validation.rs`) and web contract
+tests validate fixtures against generated JSON Schema and declared application
+invariants.
+
+Every positive fixture must validate against the generated v1 JSON Schema; every
 negative fixture must name the violated invariant and be rejected either by
 schema validation or by the application rule identified in the fixture
 manifest.

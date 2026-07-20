@@ -1,0 +1,13 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000100",
+  "schemaVersion": "1",
+  "occurredAt": "not-a-datetime",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000020",
+  "platform": "web",
+  "applicationVersion": "0.1.0",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000021",
+  "correlationId": "00000000-0000-4000-8000-000000000022",
+  "eventType": "onboarding_started",
+  "operationId": "00000000-0000-4000-8000-000000000002",
+  "meaning": "first_interactive_content_operable"
+}

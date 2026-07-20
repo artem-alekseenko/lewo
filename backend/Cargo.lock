@@ -1691,6 +1691,8 @@ dependencies = [
  "jsonschema",
  "language_profile",
  "onboarding",
+ "serde",
+ "serde_json",
  "shared_kernel",
  "test_support",
  "tokio",

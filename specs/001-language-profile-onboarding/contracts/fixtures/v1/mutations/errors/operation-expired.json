@@ -1,0 +1,9 @@
+{
+  "code": "operation_expired",
+  "messageId": "error.operation_expired",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "context": {
+    "operationId": "00000000-0000-4000-8000-000000000003",
+    "retryable": false
+  }
+}

@@ -1,0 +1,52 @@
+import accountAccessUnavailableErrorSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/AccountAccessUnavailableError.json";
+import apiErrorSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ApiError.json";
+import clientCapabilitiesSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ClientCapabilities.json";
+import languageProfileViewSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/LanguageProfileView.json";
+import onboardingEventSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/OnboardingEvent.json";
+import onboardingEventIngestionResultSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/OnboardingEventIngestionResult.json";
+import optionalExtensionScreenSectionSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/OptionalExtensionScreenSection.json";
+import profileMutationRequestSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationRequest.json";
+import profileMutationResultSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationResult.json";
+import screenDocumentSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ScreenDocument.json";
+
+type SchemaDocument = { readonly $id?: string };
+
+function requireGeneratedId(schema: SchemaDocument, label: string): string {
+  const id = schema.$id;
+  if (typeof id !== "string" || id.trim() === "") {
+    throw new Error(`generated contract schema missing required $id: ${label}`);
+  }
+  return id;
+}
+
+/** Publication root schema identifiers from generated TypeSpec JSON Schema `$id` values. */
+export const contractSchemaIds = {
+  accountAccessUnavailableError: requireGeneratedId(
+    accountAccessUnavailableErrorSchema,
+    "AccountAccessUnavailableError.json",
+  ),
+  apiError: requireGeneratedId(apiErrorSchema, "ApiError.json"),
+  clientCapabilities: requireGeneratedId(clientCapabilitiesSchema, "ClientCapabilities.json"),
+  languageProfileView: requireGeneratedId(languageProfileViewSchema, "LanguageProfileView.json"),
+  profileMutationRequest: requireGeneratedId(
+    profileMutationRequestSchema,
+    "ProfileMutationRequest.json",
+  ),
+  profileMutationResult: requireGeneratedId(
+    profileMutationResultSchema,
+    "ProfileMutationResult.json",
+  ),
+  onboardingEvent: requireGeneratedId(onboardingEventSchema, "OnboardingEvent.json"),
+  onboardingEventIngestionResult: requireGeneratedId(
+    onboardingEventIngestionResultSchema,
+    "OnboardingEventIngestionResult.json",
+  ),
+  optionalExtensionScreenSection: requireGeneratedId(
+    optionalExtensionScreenSectionSchema,
+    "OptionalExtensionScreenSection.json",
+  ),
+  screenDocument: requireGeneratedId(screenDocumentSchema, "ScreenDocument.json"),
+} as const;
+
+export type ContractSchemaId =
+  (typeof contractSchemaIds)[keyof typeof contractSchemaIds];

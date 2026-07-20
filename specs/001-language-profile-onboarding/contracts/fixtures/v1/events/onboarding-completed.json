@@ -1,0 +1,15 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000023",
+  "schemaVersion": "1",
+  "occurredAt": "2026-07-20T12:05:00Z",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000005",
+  "platform": "web",
+  "applicationVersion": "0.1.0-fixture",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000004",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "eventType": "onboarding_completed",
+  "operationId": "00000000-0000-4000-8000-000000000003",
+  "languageSetId": "00000000-0000-4000-8000-000000000011",
+  "languageSetVersion": 1,
+  "meaning": "accepted_first_language_set"
+}

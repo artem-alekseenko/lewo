@@ -1,0 +1,64 @@
+{
+  "componentType": "guided_language_profile_selection_fallback",
+  "variant": "default",
+  "componentId": "guided_profile_fallback",
+  "nativeLanguageSelector": {
+    "componentType": "native_language_selector_fallback",
+    "variant": "default",
+    "componentId": "guided_native",
+    "prompt": {
+      "messageId": "onboarding.native.prompt",
+      "fallbackText": "Choose your native language."
+    },
+    "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+    "confirmAction": {
+      "actionId": "confirm_native_fallback",
+      "actionType": "confirm_role",
+      "label": {
+        "messageId": "action.confirm",
+        "fallbackText": "Confirm"
+      },
+      "emphasis": "primary"
+    }
+  },
+  "learningLanguageSelector": {
+    "componentType": "learning_language_selector_fallback",
+    "variant": "default",
+    "componentId": "guided_learning",
+    "role": "learning",
+    "prompt": {
+      "messageId": "onboarding.learning.prompt",
+      "fallbackText": "Choose the language you are learning."
+    },
+    "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+    "confirmAction": {
+      "actionId": "confirm_learning_fallback",
+      "actionType": "confirm_role",
+      "label": {
+        "messageId": "action.confirm",
+        "fallbackText": "Confirm"
+      },
+      "emphasis": "primary"
+    }
+  },
+  "targetLanguagesSelector": {
+    "componentType": "target_language_selector_fallback",
+    "variant": "default",
+    "componentId": "guided_target",
+    "prompt": {
+      "messageId": "onboarding.target.prompt",
+      "fallbackText": "Choose target languages."
+    },
+    "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+    "maxTargetLanguages": 5,
+    "confirmAction": {
+      "actionId": "confirm_target_fallback",
+      "actionType": "confirm_role",
+      "label": {
+        "messageId": "action.confirm",
+        "fallbackText": "Confirm"
+      },
+      "emphasis": "primary"
+    }
+  }
+}

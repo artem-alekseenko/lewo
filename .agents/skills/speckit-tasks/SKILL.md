@@ -197,7 +197,8 @@ Every task MUST strictly follow this format:
    - Map each canonical TypeSpec contract to the user story it serves
    - Create pinned-generation and stable-output tasks. Add CI regeneration checks that
      fail on any unexplained repository diff
-   - Create schema fixture and consumer compatibility tasks before implementation
+   - TypeSpec generation and compatibility fixtures precede consumers; create schema
+     fixture and consumer compatibility tasks before implementation
    - Generated artifacts MUST NOT be edited manually
 
 3. **From Data Model**:

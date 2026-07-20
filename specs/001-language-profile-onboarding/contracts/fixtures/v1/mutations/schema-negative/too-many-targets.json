@@ -1,0 +1,16 @@
+{
+  "operationId": "00000000-0000-4000-8000-000000000070",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000021",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000020",
+  "correlationId": "00000000-0000-4000-8000-000000000022",
+  "nativeLanguageOptionId": "opt-en",
+  "learningLanguageOptionId": "opt-es",
+  "targetLanguageOptionIds": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f"
+  ]
+}

@@ -1,9 +1,11 @@
 {
   "contractMajor": 1,
   "platform": "web",
-  "applicationVersion": "0.0.0-planning",
+  "applicationVersion": "0.0.0-fixture",
   "requestedPresentationLocale": "en",
-  "documentSchemaVersions": ["1"],
+  "documentSchemaVersions": [
+    "1"
+  ],
   "supportedComponents": [
     "role_explanation",
     "text_notice_fallback",
@@ -25,6 +27,12 @@
     "submit_language_profile",
     "exit_onboarding"
   ],
-  "supportedVariants": ["default", "guided"],
-  "supportedLocales": ["en"]
+  "supportedVariants": [
+    "default",
+    "guided"
+  ],
+  "supportedLocales": [
+    "en",
+    "ar"
+  ]
 }

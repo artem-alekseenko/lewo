@@ -1,0 +1,28 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000021",
+  "schemaVersion": "1",
+  "occurredAt": "2026-07-20T12:05:00Z",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000005",
+  "platform": "web",
+  "applicationVersion": "0.1.0-fixture",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000004",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "eventType": "experiment_variant_rendered",
+  "operationId": "00000000-0000-4000-8000-000000000003",
+  "experiment": {
+    "experimentKey": "onboarding_layout",
+    "experimentVersion": "2026-q3",
+    "assignmentId": "00000000-0000-4000-8000-000000000013",
+    "variant": "guided"
+  },
+  "renderEvidence": {
+    "visible": true,
+    "inAccessibilityTree": true,
+    "operable": true,
+    "timing": {
+      "anchorId": "00000000-0000-4000-8000-000000000012",
+      "token": "opaque-timing-token-v1-fixture",
+      "elapsedMilliseconds": 1500
+    }
+  }
+}

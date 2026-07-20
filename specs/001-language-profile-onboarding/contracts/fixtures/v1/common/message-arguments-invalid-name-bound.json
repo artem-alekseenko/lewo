@@ -1,0 +1,11 @@
+{
+  "messageId": "msg.bad.name",
+  "fallbackText": "Hello",
+  "arguments": [
+    {
+      "kind": "text",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "value": "y"
+    }
+  ]
+}

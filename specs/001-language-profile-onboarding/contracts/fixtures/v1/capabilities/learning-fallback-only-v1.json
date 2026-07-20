@@ -1,0 +1,32 @@
+{
+  "contractMajor": 1,
+  "platform": "web",
+  "applicationVersion": "0.0.0-fixture",
+  "requestedPresentationLocale": "en",
+  "documentSchemaVersions": [
+    "1"
+  ],
+  "supportedComponents": [
+    "text_notice_fallback",
+    "native_language_selector_fallback",
+    "learning_language_selector_fallback",
+    "target_language_selector_fallback",
+    "guided_language_profile_selection_fallback",
+    "profile_summary_fallback",
+    "submission_fallback"
+  ],
+  "supportedActions": [
+    "advance",
+    "go_back",
+    "confirm_role",
+    "submit_language_profile",
+    "exit_onboarding"
+  ],
+  "supportedVariants": [
+    "default",
+    "guided"
+  ],
+  "supportedLocales": [
+    "en"
+  ]
+}

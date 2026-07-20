@@ -1,0 +1,11 @@
+{
+  "messageId": "msg.bad.kind",
+  "fallbackText": "Hello",
+  "arguments": [
+    {
+      "kind": "html",
+      "name": "x",
+      "value": "<b>x</b>"
+    }
+  ]
+}

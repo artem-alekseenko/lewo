@@ -1,0 +1,533 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "path": "errors/account-access-unavailable.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Canonical HTTP 409 account_access_unavailable error envelope."
+    },
+    {
+      "path": "errors/account-access-unavailable-get-language-profile.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Protected operation getLanguageProfile may return account_access_unavailable before business logic."
+    },
+    {
+      "path": "errors/account-access-unavailable-resolve-screen-document.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Protected operation resolveOnboardingScreenDocument may return account_access_unavailable before business logic."
+    },
+    {
+      "path": "errors/account-access-unavailable-mutate-language-profile.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Protected operation mutateLanguageProfile returns HTTP 409 account_access_unavailable when identity mapping conflicts before mutation business logic."
+    },
+    {
+      "path": "errors/account-access-unavailable-ingest-onboarding-event.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Protected operation ingestOnboardingEvent may return account_access_unavailable before business logic."
+    },
+    {
+      "path": "errors/account-access-unavailable-context-extra-issuer.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FM-AUTH-008.context.no-mapping-details",
+      "rationale": "Context must not disclose issuer or other mapping details."
+    },
+    {
+      "path": "errors/account-access-unavailable-context-extra-subject.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FM-AUTH-008.context.no-mapping-details",
+      "rationale": "Context must not disclose external subject identifiers."
+    },
+    {
+      "path": "errors/account-access-unavailable-context-retryable-true.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FM-AUTH-008.context.retryable-false",
+      "rationale": "Account access conflict is not retryable with an unchanged automatic retry."
+    },
+    {
+      "path": "profile/language-profile-view-valid.json",
+      "rootSchema": "v1/language-profile-view.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Canonical language profile projection for getLanguageProfile 200 responses."
+    },
+    {
+      "path": "mutations/request-valid.json",
+      "rootSchema": "v1/profile-mutation-request.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Valid profile mutation request bound to issued operation identifiers."
+    },
+    {
+      "path": "mutations/accepted.json",
+      "rootSchema": "v1/profile-mutation-result.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Accepted mutation outcome with changed=true."
+    },
+    {
+      "path": "mutations/unchanged.json",
+      "rootSchema": "v1/profile-mutation-result.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Unchanged mutation outcome with changed=false."
+    },
+    {
+      "path": "mutations/errors/native-language-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "native_language_required",
+      "rationale": "Typed API error code native_language_required for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/learning-language-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "learning_language_required",
+      "rationale": "Typed API error code learning_language_required for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/native-language-is-target.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "native_language_is_target",
+      "rationale": "Typed API error code native_language_is_target for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/target-language-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "target_language_required",
+      "rationale": "Typed API error code target_language_required for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/target-language-limit-exceeded.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "target_language_limit_exceeded",
+      "rationale": "Typed API error code target_language_limit_exceeded for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/duplicate-target-language.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "duplicate_target_language",
+      "rationale": "Typed API error code duplicate_target_language for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/unsupported-language.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "unsupported_language",
+      "rationale": "Typed API error code unsupported_language for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/writing-system-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "writing_system_required",
+      "rationale": "Typed API error code writing_system_required for mutateLanguageProfile responses."
+    },
+    {
+      "path": "mutations/errors/language-set-version-conflict.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "language_set_version_conflict",
+      "rationale": "Stale/optimistic LanguageSet version conflict (language_set_version_conflict) for mutateLanguageProfile when observedVersion does not match currentVersion."
+    },
+    {
+      "path": "mutations/errors/operation-identifier-reused.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "operation_identifier_reused",
+      "rationale": "Changed-payload operation-ID reuse outcome (operation_identifier_reused) for mutateLanguageProfile when the same operationId is replayed with a different payload."
+    },
+    {
+      "path": "mutations/schema-negative/empty-target-language-option-ids.json",
+      "rootSchema": "v1/profile-mutation-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "DM-003.targetLanguages.minItems",
+      "rationale": "Mutation request requires at least one target language option id."
+    },
+    {
+      "path": "events/onboarding-started.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "First interactive onboarding event."
+    },
+    {
+      "path": "events/experiment-variant-rendered.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Experiment exposure event with anchored timing evidence."
+    },
+    {
+      "path": "events/validation-error.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Client-side validation prevented action event."
+    },
+    {
+      "path": "events/onboarding-completed.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Successful first language set acceptance event."
+    },
+    {
+      "path": "events/onboarding-exited.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "User-initiated onboarding exit event."
+    },
+    {
+      "path": "events/safe-fallback-rendered.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Local safe fallback became operable."
+    },
+    {
+      "path": "events/synchronization-failed-account-access-unavailable.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Sync failure carrying account_access_unavailable result code."
+    },
+    {
+      "path": "events/schema-negative/unknown-event-type.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "DM-010.event.closed-variants",
+      "rationale": "OnboardingEvent union accepts exactly seven eventType variants."
+    },
+    {
+      "path": "ingestion/recorded.json",
+      "rootSchema": "v1/onboarding-event-ingestion-result.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Non-exposure event recorded."
+    },
+    {
+      "path": "ingestion/counted.json",
+      "rootSchema": "v1/onboarding-event-ingestion-result.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Canonical experiment exposure counted."
+    },
+    {
+      "path": "ingestion/diagnostic-only.json",
+      "rootSchema": "v1/onboarding-event-ingestion-result.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Exposure evidence stored for diagnostics only."
+    },
+    {
+      "path": "ingestion/schema-negative/invalid-kind.json",
+      "rootSchema": "v1/onboarding-event-ingestion-result.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "DM-011.ingestion.closed-kinds",
+      "rationale": "Ingestion result kind must be recorded, counted, or diagnostic_only."
+    },
+    {
+      "path": "screen-document/guided-assigned-with-timing-anchor.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Assigned experiment delivery includes a timing anchor."
+    },
+    {
+      "path": "screen-document/guided-without-assignment-no-timing-anchor.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Guided-without-assignment delivery omits timing anchor."
+    },
+    {
+      "path": "screen-document/rtl-locale.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "RTL locale and direction pairing for Arabic presentation."
+    },
+    {
+      "path": "screen-document/compact-with-guided-fallback.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Compact section fallback embeds guided selectors with learning_language_selector_fallback/default."
+    },
+    {
+      "path": "screen-document/learning-language-selection-section.json",
+      "rootSchema": "LearningLanguageSelectionSection.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Learning section primary/fallback tuple uses learning_language_selector_fallback/default."
+    },
+    {
+      "path": "screen-document/optional-extension-skippable.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Known optional extension section with skippable=true text-only copy."
+    },
+    {
+      "path": "screen-document/application-negative/timing-anchor-without-assignment.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "INV-SCR-timing-anchor-assigned-only",
+      "rationale": "Timing anchor is present only when experimentDelivery.kind is assigned."
+    },
+    {
+      "path": "screen-document/application-negative/invalid-bcp47-locale.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "INV-LS-bcp47-canonical",
+      "rationale": "Document locale must canonicalize to valid BCP 47 after schema validation."
+    },
+    {
+      "path": "screen-document/schema-negative/selection-mode-multi.json",
+      "rootSchema": "LearningLanguageSelectionSection.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-LRS-selectionMode",
+      "rationale": "LanguageRoleSelector selectionMode must be single or multiple_up_to_five, not multi."
+    },
+    {
+      "path": "screen-document/schema-negative/native-fallback-with-role.json",
+      "rootSchema": "NativeLanguageSelectorFallbackComponent.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-NativeLanguageSelectorFallback.no-role",
+      "rationale": "NativeLanguageSelectorFallback must not include a role field."
+    },
+    {
+      "path": "screen-document/schema-negative/guided-fallback-variant-default.json",
+      "rootSchema": "GuidedLanguageProfileSelectionFallbackComponent.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-GuidedLanguageProfileSelectionFallback.variant-guided",
+      "rationale": "GuidedLanguageProfileSelectionFallback variant must be guided."
+    },
+    {
+      "path": "capabilities/baseline-v1.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Baseline v1 client capability matrix including learning fallback independence."
+    },
+    {
+      "path": "capabilities/learning-fallback-only-v1.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Client supports learning_language_selector_fallback without language_role_selector/guided."
+    },
+    {
+      "path": "capabilities/compact-capable-v1.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Client supports compact delivery and compact variant."
+    },
+    {
+      "path": "errors/operation-expired.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "operation_expired",
+      "rationale": "Valid operation_expired API error for protected mutation/resolution when the server-issued operation authorization has expired."
+    },
+    {
+      "path": "mutations/errors/operation-expired.json",
+      "rootSchema": "OperationExpiredError.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "operation_expired",
+      "rationale": "Typed operation_expired leaf for mutateLanguageProfile Gone/expired authorization outcome."
+    },
+    {
+      "path": "errors/screen-compatibility-unavailable.json",
+      "rootSchema": "ScreenCompatibilityUnavailableError.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "screen_compatibility_unavailable",
+      "rationale": "No-compatible-document outcome: typed screen_compatibility_unavailable including server-issued screenDocumentId and onboardingSessionId for safe-fallback reporting without mutation authorization."
+    },
+    {
+      "path": "screen-document/known-optional-progress-indicator.json",
+      "rootSchema": "ProgressIndicatorComponent.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Known typed optional section progress_indicator/default."
+    },
+    {
+      "path": "screen-document/unknown-skippable-extension-beta-notice.json",
+      "rootSchema": "OptionalExtensionScreenSection.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Unknown text-only skippable extension envelope (beta_notice) with skippable=true; no actions/HTML/URLs."
+    },
+    {
+      "path": "capabilities/downgrade-compact-to-guided-fallback.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Capability downgrade matrix: client omits compact_language_profile_selector and relies on guided_language_profile_selection_fallback with independently supportable learning_language_selector_fallback/default."
+    },
+    {
+      "path": "screen-document/schema-negative/same-primary-fallback-component-variant.json",
+      "rootSchema": "LearningLanguageSelectionSection.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-SCR-007.independent-fallback-tuple",
+      "rationale": "Primary and fallback must not reuse the same component/variant tuple; fallback must be learning_language_selector_fallback/default."
+    },
+    {
+      "path": "screen-document/application-negative/unsupported-required-no-independent-fallback.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "INV-SCR-unsupported-required-no-fallback",
+      "rationale": "Schema-valid document that a compact-only client cannot render: required sections lack an independently supportable fallback for the client's capabilities; resolution must yield screen_compatibility_unavailable."
+    },
+    {
+      "path": "screen-document/application-negative/same-unsupported-primary-fallback-capability.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "INV-SCR-same-unsupported-primary-fallback-tuple",
+      "rationale": "Application forbids issuing a required section when the client's unsupported component/variant tuple is effectively the only path for both primary and fallback support (no independent fallback)."
+    },
+    {
+      "path": "common/message-arguments-valid.json",
+      "rootSchema": "LocalizedCopy.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Typed message arguments: text, integer, and number kinds."
+    },
+    {
+      "path": "common/message-arguments-invalid-kind.json",
+      "rootSchema": "LocalizedCopy.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "MessageArgument.oneOf.kind",
+      "rationale": "Unknown message argument kind (html) is outside the closed union."
+    },
+    {
+      "path": "common/message-arguments-invalid-name-bound.json",
+      "rootSchema": "LocalizedCopy.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "MessageArgumentName.maxLength",
+      "rationale": "Argument name exceeds MessageArgumentName maxLength 40."
+    },
+    {
+      "path": "common/message-arguments-max-items.json",
+      "rootSchema": "LocalizedCopy.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "LocalizedCopy.arguments.maxItems",
+      "rationale": "Message arguments array exceeds maxItems 16."
+    },
+    {
+      "path": "events/schema-negative/malformed-occurred-at.json",
+      "rootSchema": "v1/onboarding-event.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "format.date-time",
+      "rationale": "Malformed utcDateTime for occurredAt is rejected by schema format."
+    },
+    {
+      "path": "common/schema-negative/overlong-message-id.json",
+      "rootSchema": "LocalizedCopy.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "MessageId.maxLength",
+      "rationale": "Overlong bounded MessageId string rejected."
+    },
+    {
+      "path": "mutations/schema-negative/too-many-targets.json",
+      "rootSchema": "v1/profile-mutation-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "targetLanguageOptionIds.maxItems",
+      "rationale": "Excessive bounded targetLanguageOptionIds array (maxItems 5)."
+    },
+    {
+      "path": "common/schema-negative/malformed-correlation-id.json",
+      "rootSchema": "CorrelationId.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "format.uuid",
+      "rationale": "Malformed UUID rejected by CorrelationId format."
+    }
+  ]
+}

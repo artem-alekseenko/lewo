@@ -1,0 +1,449 @@
+{
+  "contractMajor": 1,
+  "documentVersion": 1,
+  "schemaVersion": "1",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000004",
+  "operationId": "00000000-0000-4000-8000-000000000003",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000005",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "productUserId": "00000000-0000-4000-8000-000000000002",
+  "issuedAt": "2026-07-20T12:00:00Z",
+  "expiresAt": "2026-07-21T12:00:00Z",
+  "operationExpiresAt": "2026-07-27T12:00:00Z",
+  "cacheUntil": "2026-07-21T12:00:00Z",
+  "locale": "en",
+  "direction": "ltr",
+  "allowlists": {
+    "version": 1,
+    "components": [
+      "role_explanation",
+      "text_notice_fallback",
+      "language_role_selector",
+      "native_language_selector_fallback",
+      "learning_language_selector_fallback",
+      "target_language_selector_fallback",
+      "guided_language_profile_selection_fallback",
+      "compact_language_profile_selector",
+      "language_profile_confirmation",
+      "profile_summary_fallback",
+      "language_profile_submission",
+      "submission_fallback",
+      "progress_indicator",
+      "validation_summary"
+    ],
+    "variants": [
+      "default",
+      "guided",
+      "compact"
+    ],
+    "actions": [
+      "advance",
+      "go_back",
+      "confirm_role",
+      "submit_language_profile",
+      "exit_onboarding"
+    ]
+  },
+  "catalog": {
+    "snapshotId": "00000000-0000-4000-8000-000000000010",
+    "version": 1,
+    "generatedAt": "2026-07-20T12:00:00Z",
+    "languages": [
+      {
+        "optionId": "en",
+        "tag": "en",
+        "baseLanguage": "en",
+        "direction": "ltr",
+        "supportedRoles": [
+          "native",
+          "learning",
+          "target"
+        ],
+        "supportStatus": "supported",
+        "requiresExplicitScript": false,
+        "displayName": {
+          "messageId": "language.en.name",
+          "fallbackText": "EN"
+        }
+      },
+      {
+        "optionId": "es",
+        "tag": "es",
+        "baseLanguage": "es",
+        "direction": "ltr",
+        "supportedRoles": [
+          "native",
+          "learning",
+          "target"
+        ],
+        "supportStatus": "supported",
+        "requiresExplicitScript": false,
+        "displayName": {
+          "messageId": "language.es.name",
+          "fallbackText": "ES"
+        }
+      },
+      {
+        "optionId": "ar",
+        "tag": "ar",
+        "baseLanguage": "ar",
+        "direction": "rtl",
+        "supportedRoles": [
+          "native",
+          "learning",
+          "target"
+        ],
+        "supportStatus": "supported",
+        "requiresExplicitScript": false,
+        "displayName": {
+          "messageId": "language.ar.name",
+          "fallbackText": "AR"
+        }
+      },
+      {
+        "optionId": "de",
+        "tag": "de",
+        "baseLanguage": "de",
+        "direction": "ltr",
+        "supportedRoles": [
+          "native",
+          "learning",
+          "target"
+        ],
+        "supportStatus": "supported",
+        "requiresExplicitScript": false,
+        "displayName": {
+          "messageId": "language.de.name",
+          "fallbackText": "DE"
+        }
+      }
+    ]
+  },
+  "experimentDelivery": {
+    "kind": "guided_without_assignment",
+    "variant": "guided",
+    "reason": "not_eligible"
+  },
+  "requiredSections": [
+    {
+      "sectionType": "role_explanation",
+      "sectionId": "role_explanation",
+      "primary": {
+        "componentType": "role_explanation",
+        "variant": "guided",
+        "componentId": "role_explanation_primary",
+        "heading": {
+          "messageId": "onboarding.roles.heading",
+          "fallbackText": "Language roles"
+        },
+        "body": {
+          "messageId": "onboarding.roles.body",
+          "fallbackText": "Each language has a role."
+        },
+        "advanceAction": {
+          "actionId": "advance_roles",
+          "actionType": "advance",
+          "label": {
+            "messageId": "action.continue",
+            "fallbackText": "Continue"
+          },
+          "emphasis": "primary"
+        }
+      },
+      "fallback": {
+        "componentType": "text_notice_fallback",
+        "variant": "default",
+        "componentId": "role_explanation_fallback",
+        "heading": {
+          "messageId": "onboarding.roles.heading",
+          "fallbackText": "Language roles"
+        },
+        "body": {
+          "messageId": "onboarding.roles.body",
+          "fallbackText": "Each language has a role."
+        },
+        "advanceAction": {
+          "actionId": "advance_roles_fallback",
+          "actionType": "advance",
+          "label": {
+            "messageId": "action.continue",
+            "fallbackText": "Continue"
+          },
+          "emphasis": "primary"
+        }
+      }
+    },
+    {
+      "sectionType": "native_language_selection",
+      "sectionId": "native_language_selection",
+      "primary": {
+        "componentType": "language_role_selector",
+        "variant": "guided",
+        "componentId": "native_language_primary",
+        "role": "native",
+        "prompt": {
+          "messageId": "onboarding.native.prompt",
+          "fallbackText": "Choose native language."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "selectionMode": "single",
+        "confirmAction": {
+          "actionId": "confirm_native",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      },
+      "fallback": {
+        "componentType": "native_language_selector_fallback",
+        "variant": "default",
+        "componentId": "native_language_fallback",
+        "prompt": {
+          "messageId": "onboarding.native.prompt",
+          "fallbackText": "Choose your native language."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "confirmAction": {
+          "actionId": "confirm_native_fallback",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      }
+    },
+    {
+      "sectionType": "learning_language_selection",
+      "sectionId": "learning_language_selection",
+      "primary": {
+        "componentType": "language_role_selector",
+        "variant": "guided",
+        "componentId": "learning_language_primary",
+        "role": "learning",
+        "prompt": {
+          "messageId": "onboarding.learning.prompt",
+          "fallbackText": "Choose learning language."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "selectionMode": "single",
+        "confirmAction": {
+          "actionId": "confirm_learning",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      },
+      "fallback": {
+        "componentType": "learning_language_selector_fallback",
+        "variant": "default",
+        "componentId": "learning_language_fallback",
+        "role": "learning",
+        "prompt": {
+          "messageId": "onboarding.learning.prompt",
+          "fallbackText": "Choose the language you are learning."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "confirmAction": {
+          "actionId": "confirm_learning_fallback",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      }
+    },
+    {
+      "sectionType": "target_languages_selection",
+      "sectionId": "target_languages_selection",
+      "primary": {
+        "componentType": "language_role_selector",
+        "variant": "guided",
+        "componentId": "target_languages_primary",
+        "role": "target",
+        "prompt": {
+          "messageId": "onboarding.target.prompt",
+          "fallbackText": "Choose target language."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "selectionMode": "multiple_up_to_five",
+        "confirmAction": {
+          "actionId": "confirm_target",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      },
+      "fallback": {
+        "componentType": "target_language_selector_fallback",
+        "variant": "default",
+        "componentId": "target_languages_fallback",
+        "prompt": {
+          "messageId": "onboarding.target.prompt",
+          "fallbackText": "Choose target languages."
+        },
+        "catalogSnapshotId": "00000000-0000-4000-8000-000000000010",
+        "maxTargetLanguages": 5,
+        "confirmAction": {
+          "actionId": "confirm_target_fallback",
+          "actionType": "confirm_role",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        }
+      }
+    },
+    {
+      "sectionType": "language_profile_confirmation",
+      "sectionId": "language_profile_confirmation",
+      "primary": {
+        "componentType": "language_profile_confirmation",
+        "variant": "default",
+        "componentId": "profile_confirmation_primary",
+        "heading": {
+          "messageId": "onboarding.confirm.heading",
+          "fallbackText": "Confirm profile"
+        },
+        "nativeLanguageLabel": {
+          "messageId": "onboarding.confirm.native",
+          "fallbackText": "Native"
+        },
+        "learningLanguageLabel": {
+          "messageId": "onboarding.confirm.learning",
+          "fallbackText": "Learning"
+        },
+        "targetLanguagesLabel": {
+          "messageId": "onboarding.confirm.targets",
+          "fallbackText": "Targets"
+        },
+        "confirmAction": {
+          "actionId": "confirm_profile",
+          "actionType": "advance",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        },
+        "backAction": {
+          "actionId": "back_profile",
+          "actionType": "go_back",
+          "label": {
+            "messageId": "action.back",
+            "fallbackText": "Back"
+          },
+          "emphasis": "secondary"
+        }
+      },
+      "fallback": {
+        "componentType": "profile_summary_fallback",
+        "variant": "default",
+        "componentId": "profile_summary_fallback",
+        "heading": {
+          "messageId": "onboarding.confirm.heading",
+          "fallbackText": "Confirm profile"
+        },
+        "confirmAction": {
+          "actionId": "confirm_profile_fallback",
+          "actionType": "advance",
+          "label": {
+            "messageId": "action.confirm",
+            "fallbackText": "Confirm"
+          },
+          "emphasis": "primary"
+        },
+        "backAction": {
+          "actionId": "back_profile_fallback",
+          "actionType": "go_back",
+          "label": {
+            "messageId": "action.back",
+            "fallbackText": "Back"
+          },
+          "emphasis": "secondary"
+        }
+      }
+    },
+    {
+      "sectionType": "language_profile_submission",
+      "sectionId": "language_profile_submission",
+      "primary": {
+        "componentType": "language_profile_submission",
+        "variant": "default",
+        "componentId": "profile_submission_primary",
+        "heading": {
+          "messageId": "onboarding.submit.heading",
+          "fallbackText": "Submit profile"
+        },
+        "body": {
+          "messageId": "onboarding.submit.body",
+          "fallbackText": "Save your language profile."
+        },
+        "submitAction": {
+          "actionId": "submit_profile",
+          "actionType": "submit_language_profile",
+          "label": {
+            "messageId": "action.submit",
+            "fallbackText": "Submit"
+          },
+          "emphasis": "primary"
+        },
+        "exitAction": {
+          "actionId": "exit_onboarding",
+          "actionType": "exit_onboarding",
+          "label": {
+            "messageId": "action.exit",
+            "fallbackText": "Exit"
+          },
+          "emphasis": "quiet"
+        }
+      },
+      "fallback": {
+        "componentType": "submission_fallback",
+        "variant": "default",
+        "componentId": "submission_fallback",
+        "body": {
+          "messageId": "onboarding.submit.body",
+          "fallbackText": "Save your language profile."
+        },
+        "submitAction": {
+          "actionId": "submit_profile_fallback",
+          "actionType": "submit_language_profile",
+          "label": {
+            "messageId": "action.submit",
+            "fallbackText": "Submit"
+          },
+          "emphasis": "primary"
+        },
+        "exitAction": {
+          "actionId": "exit_onboarding_fallback",
+          "actionType": "exit_onboarding",
+          "label": {
+            "messageId": "action.exit",
+            "fallbackText": "Exit"
+          },
+          "emphasis": "quiet"
+        }
+      }
+    }
+  ],
+  "timingAnchor": {
+    "anchorId": "00000000-0000-4000-8000-000000000012",
+    "anchoredAt": "2026-07-20T12:00:00Z",
+    "expiresAt": "2026-07-27T12:00:00Z",
+    "token": "opaque-timing-token-v1-fixture"
+  }
+}

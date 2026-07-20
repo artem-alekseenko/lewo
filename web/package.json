@@ -11,10 +11,13 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:contract": "vitest run tests/contract",
     "test:e2e": "playwright test",
     "test:a11y": "vitest run --dir tests/accessibility"
   },
   "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "firebase": "12.16.0",
     "vue": "3.5.40"
   },

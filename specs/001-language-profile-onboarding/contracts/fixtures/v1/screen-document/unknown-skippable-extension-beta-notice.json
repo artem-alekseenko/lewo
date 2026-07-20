@@ -1,0 +1,11 @@
+{
+  "extensionId": "beta_notice",
+  "componentType": "beta_notice",
+  "extensionVersion": 1,
+  "variant": "default",
+  "skippable": true,
+  "copy": {
+    "messageId": "ext.beta_notice",
+    "fallbackText": "Beta preview tip."
+  }
+}

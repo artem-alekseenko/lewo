@@ -1,0 +1,10 @@
+{
+  "code": "screen_compatibility_unavailable",
+  "messageId": "error.screen_compatibility_unavailable",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "screenDocumentId": "00000000-0000-4000-8000-000000000004",
+  "onboardingSessionId": "00000000-0000-4000-8000-000000000005",
+  "context": {
+    "retryable": false
+  }
+}

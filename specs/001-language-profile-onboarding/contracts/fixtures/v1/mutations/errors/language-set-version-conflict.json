@@ -1,0 +1,9 @@
+{
+  "code": "language_set_version_conflict",
+  "messageId": "error.language_set_version_conflict",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "context": {
+    "observedVersion": 1,
+    "currentVersion": 2
+  }
+}

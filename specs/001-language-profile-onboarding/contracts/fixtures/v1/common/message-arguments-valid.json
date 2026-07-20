@@ -1,0 +1,21 @@
+{
+  "messageId": "msg.with.args",
+  "fallbackText": "Hello",
+  "arguments": [
+    {
+      "kind": "text",
+      "name": "name",
+      "value": "Ada"
+    },
+    {
+      "kind": "integer",
+      "name": "count",
+      "value": 3
+    },
+    {
+      "kind": "number",
+      "name": "ratio",
+      "value": 0.5
+    }
+  ]
+}

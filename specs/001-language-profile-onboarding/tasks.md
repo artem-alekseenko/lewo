@@ -103,10 +103,10 @@
 
 **Purpose**: Executable regeneration and fixture validation; never edit generated artifacts.
 
-- [ ] T031 Add `scripts/contracts/verify-generated.sh` that removes `specs/001-language-profile-onboarding/contracts/generated/`, regenerates from the lockfile, fails on `git diff --exit-code`, fails on unexpected untracked generated files, and compares a second temp project-copy by path and byte hash (refs: contracts/README.md, quickstart §1, ADR-0003) (depends: T001)
-- [ ] T032 Complete fixtures under `specs/001-language-profile-onboarding/contracts/fixtures/v1/` for `account_access_unavailable`, seven events, mutation outcomes, capability matrices, and independently supportable fallbacks including `learning_language_selector_fallback`/`default` (refs: contracts/fixtures/v1/README.md, FR-SCR-007..009, FM-AUTH-008) (depends: T031)
-- [ ] T033 Implement `backend/crates/lewo_tests/tests/contract_typespec_schema_validation.rs` with `contract_*` test functions validating fixtures against generated JSON Schema using the pinned validator (refs: ADR-0003, quickstart §1) (depends: T026, T020, T032)
-- [ ] T034 [P] Implement `web/src/shared/contracts/` modules that derive or validate wire types from generated OpenAPI/JSON Schema without editing generated artifacts (refs: ADR-0003, FR-SCR-011) (depends: T011, T031)
+- [x] T031 Add `scripts/contracts/verify-generated.sh` that removes `specs/001-language-profile-onboarding/contracts/generated/`, regenerates from the lockfile, fails on `git diff --exit-code`, fails on unexpected untracked generated files, and compares a second temp project-copy by path and byte hash (refs: contracts/README.md, quickstart §1, ADR-0003) (depends: T001)
+- [x] T032 Complete fixtures under `specs/001-language-profile-onboarding/contracts/fixtures/v1/` for `account_access_unavailable`, seven events, mutation outcomes, capability matrices, and independently supportable fallbacks including `learning_language_selector_fallback`/`default` (refs: contracts/fixtures/v1/README.md, FR-SCR-007..009, FM-AUTH-008) (depends: T031)
+- [x] T033 Implement `backend/crates/lewo_tests/tests/contract_typespec_schema_validation.rs` with `contract_*` test functions validating fixtures against generated JSON Schema using the pinned validator (refs: ADR-0003, quickstart §1) (depends: T026, T020, T032)
+- [x] T034 [P] Implement `web/src/shared/contracts/` modules that derive or validate wire types from generated OpenAPI/JSON Schema without editing generated artifacts (refs: ADR-0003, FR-SCR-011) (depends: T011, T031)
 
 **Checkpoint**: `verify-generated.sh` and `contract_*` schema validation tests pass.
 
