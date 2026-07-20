@@ -1,0 +1,766 @@
+# Tasks: Authenticated Language Profile Onboarding
+
+**Input**: Design documents from `/specs/001-language-profile-onboarding/`
+
+**Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/`, `adrs/`, `quickstart.md`, `checklists/requirements.md`, and `.specify/memory/constitution.md`
+
+**Tests**: Every test task traces to an invariant, acceptance criterion, failure mode, fixture family, risk, ADR, or quickstart section. Backend integration tests live under `backend/crates/lewo_tests/tests/` and every test function uses the **exact** quickstart libtest filter prefix. Filter discovery with `--list` runs only after every referenced suite exists.
+
+**Organization**: Dependency-ordered phases. User-story labels `[US1]`–`[US5]` mark story increments. Setup, foundation, delivery, and rollout-gate phases have no story label.
+
+**Selected foundations**:
+
+- **Standalone dependency probes**: `backend/dependency-probes/` bins executed before gate records; Firebase candidate SDK added before its probe.
+- **Exact quickstart filters**: `contract_`, `architecture_`, `auth_`, `identity_`, `eligibility_`, `rate_limit_`, `profile_domain_`, `profile_postgres_`, `profile_concurrency_`, `operation_replay_`, `operation_resurrection_`, `screen_document_`, `offline_sync_`, `analytics_delivery_fault_`, `experiment_assignment_`, `exposure_timing_`, `onboarding_event_idempotency_`, `experiment_analysis_`, `observability_`, `fault_injection_`, `owner_export_`, `retention_`, `deletion_contribution_`.
+- **Guided runnable backend**: `composition/guided_application.rs` plus `bin/guided_server.rs` (exact command `cargo run -p api_runtime --bin guided_server`); online e2e depends on it. Full `composition/application.rs` extends guided composition.
+- **Application-layer composition**: `resolve_onboarding_screen.rs` uses only module application ports/services; architecture tests reject cross-module `infrastructure` imports in composition.
+- **Feature vs experiment bootstrap**: feature seed migration `002_seed_language_profile_onboarding_feature.sql` before guided readiness; experiment seed migration `003_seed_language_profile_onboarding_experiment.sql` only in experiment-extension phase.
+- **Profile outbox protocol**: claim/deliver/ack through language_profile and onboarding application ports; `api_runtime` workers never query private tables.
+- **Catalogue bootstrap**: SQLx catalogue repository before import; `migrate` and `import_catalogue` binaries.
+- **Web token boundary**: provider-neutral `auth_token_provider.ts`; no registration/sign-in UI.
+- **Vue shell**: `index.html`/`main.ts`/`App.vue`/`OnboardingView.vue`; service-worker registration only after SW modules exist.
+- **Retention ownership**: module-owned `cleanup_retention.rs` services; runtime worker only schedules.
+
+**Contract rules**:
+
+- TypeSpec under `specs/001-language-profile-onboarding/contracts/` remains canonical.
+- Generated OpenAPI/JSON Schema under `contracts/generated/` are never edited manually.
+- Backend and web wire models are derived from or validated against TypeSpec.
+- All four protected operations support HTTP 409 `account_access_unavailable`.
+- Every required screen section has an independently supportable fallback.
+- Baseline learning-language fallback is `learning_language_selector_fallback` / `default`.
+- Generated-artifact reproducibility checks detect changed, deleted, untracked, and nondeterministic output.
+
+**Out of scope (no tasks)**: registration UI/workflow; consent/age collection; account-policy administration; production Policy Principal Provisioning Boundary producer; catalogue administration; generalized platforms; Redis/Kafka/Kubernetes/microservices/replicas; AI/media/billing/LearningUnit; Android/iOS UI; parent/teacher/child-account management; generalized export/deletion orchestration beyond module contributions; generalized feature-flag/experimentation administration platform.
+
+## Format: `[ID] [P?] [Story?] Description`
+
+- **[P]**: Parallelizable only when the task does not edit shared registration files at the same time as another task. Prefer parallel implementation files followed by a sequential registration task.
+- **[Story]**: `[US1]`…`[US5]` on story-phase tasks only.
+- Every task names exact path(s), cites refs, states depends, and has an observable completion condition.
+- Every backend test task states the required exact quickstart test-function prefix.
+
+---
+
+## Phase 1: Repository, Crate Manifests, and Minimal Binary Skeleton
+
+**Purpose**: Create an empty compilable workspace; do not claim runtime behavior works yet.
+
+- [x] T001 Create directories `backend/crates/`, `backend/migrations/{identity_access,language_profile,onboarding}/`, `backend/migrations/_roles/`, `backend/bootstrap/language-catalogue/`, and `deploy/{otel,k6,scripts,cost}/`, and `backend/dependency-probes/src/bin/` (refs: plan Project Structure) (depends: none)
+- [x] T002 [P] Create directories `web/src/{app/auth,features/onboarding/{domain,application,infrastructure,interface},shared/{contracts,i18n,accessibility},service-worker}/`, `web/tests/{contract,component,e2e,offline,accessibility}/`, and `web/public/` (refs: plan Project Structure) (depends: none)
+- [x] T003 Create workspace root `backend/Cargo.toml` for Rust 1.97.1 edition 2024 with members `shared_kernel`, `identity_access`, `language_profile`, `onboarding`, `api_runtime`, `test_support`, and `lewo_tests` (refs: plan Technical Context, ADR-0001) (depends: T001)
+- [x] T004 Create `backend/rustfmt.toml` and configure workspace clippy deny-warnings in `backend/Cargo.toml` (refs: quickstart §2) (depends: T003)
+- [x] T005 Create `backend/crates/shared_kernel/Cargo.toml` and `backend/crates/shared_kernel/src/lib.rs` exporting opaque `ProductUserId` and server-time abstractions only (refs: ADR-0001, DM-002) (depends: T003)
+- [x] T006 [P] Create `backend/crates/identity_access/Cargo.toml` and `backend/crates/identity_access/src/lib.rs` with empty module declarations only (refs: ADR-0001) (depends: T005)
+- [x] T007 [P] Create `backend/crates/language_profile/Cargo.toml` and `backend/crates/language_profile/src/lib.rs` with empty module declarations only (refs: ADR-0001) (depends: T005)
+- [x] T008 [P] Create `backend/crates/onboarding/Cargo.toml` and `backend/crates/onboarding/src/lib.rs` with empty module declarations only (refs: ADR-0001) (depends: T005)
+- [x] T009 Create `backend/crates/api_runtime/Cargo.toml` and `backend/crates/api_runtime/src/lib.rs` declaring empty `composition`, `config`, `http`, `workers`, and `observability` modules (refs: ADR-0001, ADR-0006) (depends: T006, T007, T008)
+- [x] T010 Create minimal compilable entrypoint `backend/crates/api_runtime/src/main.rs` that only starts a process and exits or parks without loading config, constructing routes, starting workers, serving Vue assets, emitting telemetry, or performing graceful drain (refs: plan Project Structure) (depends: T009)
+- [x] T011 [P] Create `web/package.json`, `web/tsconfig.json`, and `web/vite.config.ts` pinning Node 24.18.0 LTS, Vue 3.5.40, TypeScript 6.0.3, Vite 8.1.5, Vitest, Playwright, and axe-core (refs: plan Technical Context) (depends: T002)
+- [x] T012 Write `specs/001-language-profile-onboarding/IMPLEMENTATION.md` stating implementation entry is `tasks.md` and `contracts/` remains canonical (refs: plan Design Artifact Map) (depends: T001, T002)
+- [x] T013 Verify `cargo check --workspace` succeeds for the empty skeletons created in this phase (refs: quickstart §2) (depends: T004, T010)
+
+**Checkpoint**: Empty workspace members and a minimal `api_runtime` binary compile; no claim that config, routes, workers, assets, telemetry, or graceful drain work.
+
+---
+
+## Phase 2: Pre-Implementation Dependency Gates with Standalone Probes
+
+**Purpose**: Close SQLx, JWT, JSON Schema, and Firebase web SDK gates using an independently executable probe workspace and an ordered Firebase SDK probe.
+
+- [ ] T014 Create standalone probe workspace `backend/dependency-probes/Cargo.toml` with bins `backend/dependency-probes/src/bin/sqlx_pg18.rs`, `jwt_rs256.rs`, and `json_schema_draft2020.rs`; pin candidate dependency versions; expose exact commands `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18`, `--bin jwt_rs256`, and `--bin json_schema_draft2020`; remain test/probe-only and never a production dependency (refs: research §14 dependency gates) (depends: T001, T013)
+- [ ] T015 Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18` against PostgreSQL 18.4 for nullable, enum, array, transaction, locking, and migration queries (refs: research §14 SQLx gate) (depends: T014)
+- [ ] T016 Record SQLx gate decision in `artifacts/rollout/sqlx-pg18-gate.md` after the T015 probe execution (refs: research §14 SQLx gate) (depends: T015)
+- [ ] T017 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin jwt_rs256` for RS256/PEM/malformed-input validation (refs: research §14 jsonwebtoken gate, ADR-0004) (depends: T014)
+- [ ] T018 Record JWT dependency acceptance or approved replacement in `artifacts/rollout/jsonwebtoken-gate.md` after the T017 probe execution (refs: research §14 jsonwebtoken gate) (depends: T017)
+- [ ] T019 [P] Execute `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin json_schema_draft2020` for Draft 2020-12 and relative `$id` validation (refs: research §14 schema validator, contracts/README.md) (depends: T014)
+- [ ] T020 Record JSON Schema validator pin and `$id` policy in `artifacts/rollout/schema-validator-gate.md` after the T019 probe execution (refs: research §14 schema validator) (depends: T019)
+- [ ] T021 Add the exact candidate Firebase web JS SDK version to `web/package.json` (and install so the probe can import it) without registration/login UI (refs: FR-AUTH-011, scope controls) (depends: T011)
+- [ ] T022 Create and execute Firebase ID-token acquisition probe `web/tests/contract/firebase_token_probe.test.ts` against the candidate SDK from T021 (refs: FR-AUTH-011) (depends: T021)
+- [ ] T023 Record Firebase web SDK acceptance or replacement in `artifacts/rollout/firebase-web-sdk-gate.md` after the T022 probe execution, then commit the accepted exact version and lockfile (refs: FR-AUTH-011) (depends: T022)
+- [ ] T024 Encode accepted SQLx, JWT, and JSON Schema dependency versions from the Phase 2 gate decisions into the real backend workspace manifests (`backend/Cargo.toml` / crate manifests) (refs: research §14, plan Technical Context) (depends: T003, T016, T018, T020)
+
+**Checkpoint**: Gate Markdown records results after probe execution; accepted versions are encoded into the real workspace; retained regressions follow later.
+
+---
+
+## Phase 3: Runnable Test Package and Quickstart Filter Registry
+
+**Purpose**: Create runnable test packages and register authoritative quickstart filters; do not claim all filters already discover tests.
+
+- [ ] T025 Create `backend/crates/test_support/Cargo.toml` and `backend/crates/test_support/src/lib.rs` with PostgreSQL container helpers, fixture loaders, controllable clocks, test JWT/HMAC keys, HTTP clients, and synthetic owners (test-only) (refs: data-model Fixture Map, quickstart Prerequisites) (depends: T003, T024, T016)
+- [ ] T026 Create runnable test package `backend/crates/lewo_tests/Cargo.toml` depending on workspace crates, `test_support`, and the pinned JSON Schema validator accepted in T020 (refs: quickstart §1–§5) (depends: T009, T025, T020, T024)
+- [ ] T027 Document the authoritative quickstart filter registry in `backend/crates/lewo_tests/README.md` listing exact filters `contract_`, `architecture_`, `auth_`, `identity_`, `eligibility_`, `rate_limit_`, `profile_domain_`, `profile_postgres_`, `profile_concurrency_`, `operation_replay_`, `operation_resurrection_`, `screen_document_`, `offline_sync_`, `analytics_delivery_fault_`, `experiment_assignment_`, `exposure_timing_`, `onboarding_event_idempotency_`, `experiment_analysis_`, `observability_`, `fault_injection_`, `owner_export_`, `retention_`, and `deletion_contribution_` (refs: quickstart cargo test prefixes) (depends: T026)
+- [ ] T028 Implement `deploy/scripts/verify-quickstart-filters.sh` containing the authoritative filter list; for each filter run `cargo test --workspace <filter> -- --list`, fail when discovered test count is zero, and support subsequent execution of the actual filtered suites; do not execute it as a gate until every referenced suite exists (refs: quickstart §1–§5, Constitution XI) (depends: T027)
+- [ ] T029 Document in `backend/crates/lewo_tests/README.md` that CI/acceptance must run `deploy/scripts/verify-quickstart-filters.sh` for every quickstart filter, fail on zero discoveries, then execute the real filtered suites—only after all suites exist (refs: Constitution XI) (depends: T028)
+- [ ] T030 Port or invoke the retained SQLx/JWT/JSON Schema/Firebase probe checks from `backend/crates/lewo_tests/tests/contract_dependency_probes.rs` with `contract_*` functions and the Firebase web probe as automated regressions (refs: research §14) (depends: T026, T016, T018, T020, T023)
+
+**Checkpoint**: Filter registry and `deploy/scripts/verify-quickstart-filters.sh` exist; discovery execution is deferred until every suite is implemented.
+
+---
+
+## Phase 4: TypeSpec Consumer and Generated-Contract Validation
+
+**Purpose**: Executable regeneration and fixture validation; never edit generated artifacts.
+
+- [ ] T031 Add `scripts/contracts/verify-generated.sh` that removes `specs/001-language-profile-onboarding/contracts/generated/`, regenerates from the lockfile, fails on `git diff --exit-code`, fails on unexpected untracked generated files, and compares a second temp project-copy by path and byte hash (refs: contracts/README.md, quickstart §1, ADR-0003) (depends: T001)
+- [ ] T032 Complete fixtures under `specs/001-language-profile-onboarding/contracts/fixtures/v1/` for `account_access_unavailable`, seven events, mutation outcomes, capability matrices, and independently supportable fallbacks including `learning_language_selector_fallback`/`default` (refs: contracts/fixtures/v1/README.md, FR-SCR-007..009, FM-AUTH-008) (depends: T031)
+- [ ] T033 Implement `backend/crates/lewo_tests/tests/contract_typespec_schema_validation.rs` with `contract_*` test functions validating fixtures against generated JSON Schema using the pinned validator (refs: ADR-0003, quickstart §1) (depends: T026, T020, T032)
+- [ ] T034 [P] Implement `web/src/shared/contracts/` modules that derive or validate wire types from generated OpenAPI/JSON Schema without editing generated artifacts (refs: ADR-0003, FR-SCR-011) (depends: T011, T031)
+
+**Checkpoint**: `verify-generated.sh` and `contract_*` schema validation tests pass.
+
+---
+
+## Phase 5: Module Layers and Architecture Enforcement
+
+**Purpose**: Module namespaces and architecture tests including application-layer SQL prohibition.
+
+- [ ] T035 [P] Create `backend/crates/identity_access/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T006)
+- [ ] T036 [P] Create `backend/crates/language_profile/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T007)
+- [ ] T037 [P] Create `backend/crates/onboarding/src/{domain,application,infrastructure,interface}/mod.rs` with port trait placeholders and no framework types in domain (refs: ADR-0001) (depends: T008)
+- [ ] T038 Create `backend/crates/api_runtime/src/{composition,config,http,workers,observability}/mod.rs` (refs: ADR-0001, ADR-0006) (depends: T009)
+- [ ] T039 Implement `backend/crates/lewo_tests/tests/architecture_module_boundaries.rs` with `architecture_*` tests rejecting domain imports of Axum, SQLx, Serde wire models, Firebase, and OpenTelemetry (refs: Constitution V, ADR-0001) (depends: T026, T035, T036, T037)
+- [ ] T040 Implement `backend/crates/lewo_tests/tests/architecture_schema_sql_boundaries.rs` with `architecture_*` tests asserting schema-scoped pools/roles and rejecting SQLx/SQL imports from any `*/application/**` path and rejecting `api_runtime` composition imports of another module's `infrastructure` namespace (refs: ADR-0001, ADR-0002) (depends: T026, T035, T036, T037)
+
+**Checkpoint**: Architecture suites reject forbidden imports and SQLx/SQL in application directories.
+
+---
+
+## Phase 6: Runtime Building Blocks (Config, Pools, Router Shell)
+
+**Purpose**: Implement runtime components as library modules; do not claim the binary is fully wired yet.
+
+- [ ] T041 Implement structured configuration loading in `backend/crates/api_runtime/src/config/settings.rs` for limits, retention, Firebase trust, trusted-proxy peer, purpose-separated key material paths, and catalogue requirements (refs: ADR-0006, FR-SEC-002, CL-001/CL-002) (depends: T038, T016)
+- [ ] T042 Implement schema-scoped SQLx pools in `backend/crates/api_runtime/src/config/database.rs` using the SQLx version decided in T015 (refs: ADR-0002, plan Storage) (depends: T041, T016)
+- [ ] T043 Implement Axum router shell in `backend/crates/api_runtime/src/http/router.rs` capable of composing middleware and route modules once registered (refs: plan External Contracts) (depends: T038)
+- [ ] T044 Implement static Vue asset service module in `backend/crates/api_runtime/src/http/static_assets.rs` without wiring it into `main.rs` yet (refs: ADR-0006, plan Delivery) (depends: T043)
+- [ ] T045 [P] Implement worker registry module skeleton in `backend/crates/api_runtime/src/workers/mod.rs` without starting workers from `main.rs` yet (refs: ADR-0006) (depends: T038)
+- [ ] T046 [P] Implement liveness/readiness module skeleton in `backend/crates/api_runtime/src/http/health.rs` without full dependency checks yet (refs: ADR-0006) (depends: T043)
+
+**Checkpoint**: Config, pools, and router shell compile as library APIs; final binary composition comes later.
+
+---
+
+## Phase 7: PostgreSQL Migrations, Roles, and Migration Runner Binary
+
+**Purpose**: Reviewed schemas plus an executable migration runner for Compose one-shot use.
+
+- [ ] T047 Author `backend/migrations/identity_access/` migrations for `policy_principals`, `account_policy_states`, `product_users`, `external_identity_mappings`, `deleted_identity_tombstones`, and `identity_audit_records` (refs: data-model identity_access, ADR-0002) (depends: T016, T035)
+- [ ] T048 [P] Author `backend/migrations/language_profile/` migrations for catalogue versions/options, profile head, language sets/targets, operations/tombstones, audits, and outbox (refs: data-model language_profile, ADR-0002) (depends: T016, T036)
+- [ ] T049 [P] Author `backend/migrations/onboarding/` migrations for sessions, document attempts, feature/experiment config, assignments, events, product facts, exposures, completions, analysis snapshots, and audits (refs: data-model onboarding, ADR-0002) (depends: T016, T037)
+- [ ] T050 Author `backend/migrations/_roles/001_schema_roles.sql` granting each runtime role usage only on its owning schema (refs: ADR-0002, quickstart §2) (depends: T047, T048, T049)
+- [ ] T051 Implement migration runner library in `backend/crates/api_runtime/src/composition/migrate.rs` applying reviewed SQL migrations in order (refs: ADR-0002, ADR-0006) (depends: T042, T050)
+- [ ] T052 Create executable migration binary `backend/crates/api_runtime/src/bin/migrate.rs` and register `[[bin]] name="migrate"` in `backend/crates/api_runtime/Cargo.toml` (refs: ADR-0006, quickstart §2) (depends: T051)
+- [ ] T053 Implement `backend/crates/lewo_tests/tests/profile_migration_smoke.rs` with `profile_postgres_*` test functions applying migrations through the migrate binary/library on PostgreSQL 18.4 (refs: Migration Requirements, quickstart §2) (depends: T026, T052)
+
+**Checkpoint**: Migrations apply via `api_runtime` migrate binary on PostgreSQL 18.4; roles deny cross-schema DML.
+
+---
+
+## Phase 8: Language Catalogue Bootstrap (Repository Before Import)
+
+**Purpose**: Dependency-correct catalogue bootstrap with executable import binary.
+
+- [ ] T054 Define catalogue bootstrap schema in `backend/bootstrap/language-catalogue/schema.json` and digest rules in `backend/bootstrap/language-catalogue/README.md` (refs: spec Assumptions versioned catalogue) (depends: T001)
+- [ ] T055 Author approved catalogue source `backend/bootstrap/language-catalogue/v1.json` with stable option IDs, role support, BCP 47 tags, script/region/direction, and NFC text (refs: FR-LS-009..012, FR-A11Y-006..008) (depends: T054)
+- [ ] T056 Implement catalogue domain validation in `backend/crates/language_profile/src/domain/catalogue.rs` (refs: FR-LS-009..012, FR-A11Y-007) (depends: T036, T055)
+- [ ] T057 Define catalogue repository port in `backend/crates/language_profile/src/application/ports/catalogue_repository.rs` (refs: data-model language_catalogue_versions, ADR-0001) (depends: T036)
+- [ ] T058 Implement SQLx catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/catalogue_repository.rs` (refs: ADR-0002) (depends: T048, T042, T057, T056)
+- [ ] T059 Register catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T058)
+- [ ] T060 Implement catalogue import application service in `backend/crates/language_profile/src/application/import_catalogue.rs` publishing exactly one active catalogue version through the catalogue repository port (refs: data-model language_catalogue_versions) (depends: T058, T056)
+- [ ] T061 Create executable catalogue import binary `backend/crates/api_runtime/src/bin/import_catalogue.rs` and register `[[bin]] name="import_catalogue"` in `backend/crates/api_runtime/Cargo.toml` (refs: ADR-0006, quickstart §2) (depends: T060, T052)
+- [ ] T062 Wire Compose-facing wrapper `deploy/scripts/import-catalogue.sh` that invokes the `import_catalogue` binary after migrate succeeds (refs: ADR-0006) (depends: T061)
+- [ ] T063 Implement `backend/crates/lewo_tests/tests/profile_catalogue_bootstrap.rs` with `profile_postgres_*` test functions for initial bootstrap, idempotent reload, changed digest, unsupported-option evolution, and rollback using the import binary and catalogue repository (refs: AC-US2-004, FR-LS-012) (depends: T026, T058, T061, T053)
+- [ ] T064 Extend readiness checks in `backend/crates/api_runtime/src/http/health.rs` to fail when no valid active catalogue exists (full readiness composition finalized later) (refs: spec Assumptions catalogue required, ADR-0006) (depends: T058, T046)
+
+**Checkpoint**: Active catalogue published via import binary; bootstrap tests depend on repository + executable.
+
+---
+
+## Phase 9: Firebase Verification and Auth Middleware
+
+**Purpose**: Authenticate Firebase ID tokens and attach bearer middleware.
+
+- [ ] T065 Define `ExternalTokenVerifier` in `backend/crates/identity_access/src/application/ports/external_token_verifier.rs` (refs: FR-AUTH-001..003, FR-AUTH-011, ADR-0004) (depends: T035, T018)
+- [ ] T066 Implement Firebase RS256 verifier `backend/crates/identity_access/src/infrastructure/firebase/jwt_verifier.rs` using the JWT dependency accepted in T017 (refs: FR-AUTH-002, ADR-0004, RISK-001) (depends: T065, T018)
+- [ ] T067 Implement certificate cache `backend/crates/identity_access/src/infrastructure/firebase/certificate_cache.rs` with single-flight, jitter, freshness bounds, and `authentication_unavailable` fail-closed behavior (refs: FR-AUTH-003, ADR-0004) (depends: T066)
+- [ ] T068 Register Firebase infrastructure modules in `backend/crates/identity_access/src/infrastructure/mod.rs` (refs: ADR-0001) (depends: T067)
+- [ ] T069 Implement bearer middleware `backend/crates/api_runtime/src/http/auth_middleware.rs` enforcing one bearer credential and the 16 KiB JWT size limit (refs: FR-AUTH-001, FR-SEC-002) (depends: T066, T043)
+- [ ] T070 Implement `backend/crates/lewo_tests/tests/auth_jwt_trust_matrix.rs` with `auth_*` test functions for fixture family `auth/jwt-trust-matrix` (refs: FM-AUTH-001..003, RISK-001, quickstart §3) (depends: T026, T067, T025)
+
+**Checkpoint**: JWT trust-matrix suite with `auth_*` functions passes.
+
+---
+
+## Phase 10: Identity Persistence Adapters, Digest Crypto, and Policy-Principal Port
+
+**Purpose**: Identity repositories, deleted-identity digest, and provisioning port.
+
+- [ ] T071 Implement deleted-identity digest in `backend/crates/identity_access/src/infrastructure/crypto/deleted_identity_digest.rs` with versioned length-prefixed issuer/subject encoding, HMAC-SHA-256, stored key ID, verification against active and retained keys for the complete 180-day non-rebinding horizon, and no raw subject leakage (refs: FR-AUTH-009, ADR-0002, CL-001) (depends: T035, T041)
+- [ ] T072 [P] Implement SQLx policy-principal and account-policy-state repository in `backend/crates/identity_access/src/infrastructure/repositories/policy_repository.rs` (refs: data-model policy_principals/account_policy_states, ADR-0002) (depends: T047, T042, T035)
+- [ ] T073 [P] Implement SQLx ProductUser and mapping repository in `backend/crates/identity_access/src/infrastructure/repositories/mapping_repository.rs` supporting create and concurrency-loser resolution (refs: DM-001/002, ADR-0002) (depends: T047, T042)
+- [ ] T074 [P] Implement SQLx deleted-identity tombstone repository in `backend/crates/identity_access/src/infrastructure/repositories/tombstone_repository.rs` using the deleted-identity digest (refs: FR-AUTH-009, ADR-0002) (depends: T047, T042, T071)
+- [ ] T075 [P] Define identity audit port in `backend/crates/identity_access/src/application/ports/identity_audit.rs` (refs: FR-SEC-004, ADR-0001) (depends: T035)
+- [ ] T076 [P] Implement SQLx identity audit repository in `backend/crates/identity_access/src/infrastructure/repositories/identity_audit_repository.rs` (refs: FR-SEC-004, data-model identity_audit_records) (depends: T047, T042, T075)
+- [ ] T077 Register identity repositories and crypto modules in `backend/crates/identity_access/src/infrastructure/{repositories/mod.rs,mod.rs}` (refs: ADR-0001) (depends: T072, T073, T074, T076, T071)
+- [ ] T078 Define `ProvisionPolicyPrincipal` port in `backend/crates/identity_access/src/application/ports/provision_policy_principal.rs` and implement `backend/crates/identity_access/src/application/provision_policy_principal.rs` writing only through identity repositories (refs: plan External Dependencies, ADR-0001) (depends: T072, T077)
+- [ ] T079 [P] Add synthetic policy-principal fixtures under `backend/crates/lewo_tests/fixtures/policy_principals/` for allowed+satisfied, denied, unsatisfied consent, unknown/unavailable access/consent, disabled/deleted, and adult-eligibility states (refs: quickstart Prerequisites, eligibility/decision-cross-product) (depends: T078)
+- [ ] T080 Implement `backend/crates/lewo_tests/tests/identity_policy_principal_port.rs` with `identity_*` functions proving missing/stale/ambiguous provisioning fails closed and a bare Firebase token never creates allowed access or satisfied consent (refs: FR-AUTH-007, RISK-019) (depends: T026, T078, T070, T079)
+- [ ] T081 Document in `backend/crates/identity_access/src/application/ports/provision_policy_principal.rs` that the production Policy Principal Provisioning Boundary producer remains outside this feature (refs: plan External Dependencies, research §14) (depends: T078)
+- [ ] T082 Implement `backend/crates/lewo_tests/tests/security_deleted_identity_digest.rs` with `identity_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, binding-mismatch, and 180-day retention-horizon cases for the deleted-identity key family only (refs: FR-AUTH-009, CL-001) (depends: T026, T071, T074)
+
+**Checkpoint**: Policy-principal port fails closed; deleted-identity digest verifies across 180-day horizon.
+
+---
+
+## Phase 11: ProductUser Resolution, Lifecycle Authorization, and Identity Audit Wiring
+
+**Purpose**: US1 identity use cases with audits integrated into the actual flows.
+
+- [ ] T083 [P] [US1] Implement identity domain types in `backend/crates/identity_access/src/domain/{product_user,external_identity,eligibility,mapping_conflict}.rs` (refs: FR-AUTH-004..008, DM-001/002) (depends: T035)
+- [ ] T084 [US1] Register identity domain modules in `backend/crates/identity_access/src/domain/mod.rs` (refs: ADR-0001) (depends: T083)
+- [ ] T085 [US1] Implement identity audit application policy in `backend/crates/identity_access/src/application/audit_policy.rs` covering mapping conflict, denied/unknown access and consent, lifecycle denial, deletion instruction, and policy provisioning changes (refs: FR-SEC-004/005, FR-OBS-004) (depends: T075, T084)
+- [ ] T086 [US1] Implement mapping-conflict security alert emitter in `backend/crates/identity_access/src/application/mapping_conflict_alert.rs` writing through the identity audit port without exposing mapping details (refs: FR-SEC-004, FR-OBS-004, FM-AUTH-008) (depends: T076, T085)
+- [ ] T087 [US1] Implement `ResolveProductUser` in `backend/crates/identity_access/src/application/resolve_product_user.rs` using policy/mapping/tombstone repositories and audit policy (no direct SQL), returning `account_access_unavailable` on conflict (refs: FR-AUTH-005..008, data-model Identity resolution) (depends: T072, T073, T074, T085, T086)
+- [ ] T088 [US1] Implement `AuthorizeActiveUser` in `backend/crates/identity_access/src/application/authorize_active_user.rs` returning `account_disabled`/`account_deleted` and recording lifecycle denials through the audit policy (refs: FR-AUTH-008, FM-AUTH-006/007) (depends: T072, T087, T085)
+- [ ] T089 [US1] Wire identity audit calls into `provision_policy_principal.rs` for policy provisioning changes (refs: FR-SEC-004) (depends: T078, T085)
+- [ ] T090 [US1] Map identity errors to TypeSpec envelopes in `backend/crates/api_runtime/src/http/error_map.rs` including HTTP 409 `account_access_unavailable` for every protected operation union (refs: contracts/v1/errors.tsp, FR-AUTH-003) (depends: T087, T069)
+- [ ] T091 [P] [US1] Implement `backend/crates/lewo_tests/tests/identity_first_access_100.rs` with `identity_*` test functions for AC-US1-001/002 (refs: AC-US1-001, AC-US1-002, RISK-002) (depends: T026, T087, T025)
+- [ ] T092 [P] [US1] Implement `backend/crates/lewo_tests/tests/eligibility_decision_cross_product.rs` with `eligibility_*` test functions for fail-closed access/consent and guided-without-assignment adult states (refs: AC-US1-004/005, RISK-019/020, FM-DEPENDENCY-001, FM-EXP-006) (depends: T026, T087, T079)
+- [ ] T093 [P] [US1] Implement `backend/crates/lewo_tests/tests/identity_lifecycle_and_conflict.rs` with `identity_*` test functions asserting HTTP 409 `account_access_unavailable`, audit/alert emission from wired use cases, and non-resolution by unchanged automatic retry (refs: FM-AUTH-008, FR-OBS-004, RISK-012) (depends: T026, T087, T086, T088)
+
+**Checkpoint**: Identity suites asserting audits depend on wired use cases.
+
+---
+
+## Phase 12: LanguageSet Domain, Profile Digests, Mutation, Compaction, and Profile Audit Wiring
+
+**Purpose**: US1/US2 profile mutation with operation digests and compaction before resurrection tests.
+
+- [ ] T094 [P] [US1] Implement LanguageSet domain in `backend/crates/language_profile/src/domain/language_set.rs` (catalogue domain already exists from bootstrap) (refs: FR-LS-001, FR-LS-007..012, DM-003..008, RISK-004) (depends: T036, T056)
+- [ ] T095 [US1] Register language_profile domain modules in `backend/crates/language_profile/src/domain/mod.rs` (refs: ADR-0001) (depends: T094, T056)
+- [ ] T096 [US1] Implement profile-operation digest in `backend/crates/language_profile/src/infrastructure/crypto/operation_digest.rs` with canonical normalized payload serialization, versioned length-prefixing, HMAC-SHA-256, stored digest-version and key ID, and verification for the complete operation lifetime and replay window (refs: FR-OFF-002/003/011, ADR-0005) (depends: T036, T041)
+- [ ] T097 [US1] Implement SQLx profile head and immutable LanguageSet repository in `backend/crates/language_profile/src/infrastructure/repositories/profile_repository.rs` (refs: FR-LS-002..004, ADR-0002) (depends: T048, T042, T094)
+- [ ] T098 [P] [US1] Implement SQLx operation authorization/result/tombstone repository in `backend/crates/language_profile/src/infrastructure/repositories/operation_repository.rs` using the operation digest (refs: FR-OFF-002/011, ADR-0002) (depends: T048, T042, T096)
+- [ ] T099 [P] [US1] Define profile audit port in `backend/crates/language_profile/src/application/ports/profile_audit.rs` (refs: FR-SEC-004, ADR-0001) (depends: T036)
+- [ ] T100 [P] [US1] Implement SQLx profile audit and outbox repositories in `backend/crates/language_profile/src/infrastructure/repositories/{profile_audit_repository,outbox_repository}.rs` (refs: FR-SEC-004, ADR-0002) (depends: T048, T042, T099)
+- [ ] T101 [US1] Register language_profile repositories and crypto in `backend/crates/language_profile/src/infrastructure/{repositories/mod.rs,mod.rs}` (catalogue already registered) (refs: ADR-0001) (depends: T059, T097, T098, T100, T096)
+- [ ] T102 [US1] Implement profile audit application policy in `backend/crates/language_profile/src/application/audit_policy.rs` covering operation authorization, accepted/unchanged/rejected/expired/reused/version-conflict mutations, compaction, and export/deletion actions (refs: FR-SEC-004/005) (depends: T099)
+- [ ] T103 [US1] Implement `AuthorizeProfileOperation` in `backend/crates/language_profile/src/application/authorize_profile_operation.rs` recording authorization audits through the audit policy (refs: FR-OFF-002, ADR-0005) (depends: T098, T102)
+- [ ] T104 [US1] Define and implement `ReadLanguageProfile` in `backend/crates/language_profile/src/application/read_language_profile.rs` with port definitions as needed, returning the active immutable profile plus current catalogue support annotations without exposing SQLx rows (refs: FR-LS-002, ADR-0001) (depends: T097, T058)
+- [ ] T105 [US1] Define and implement `ReadCatalogue` in `backend/crates/language_profile/src/application/read_catalogue.rs` with port definitions as needed, returning the active published catalogue snapshot without exposing SQLx rows (refs: FR-LS-009..012, ADR-0001) (depends: T058)
+- [ ] T106 [US1] Implement `MutateLanguageProfile` in `backend/crates/language_profile/src/application/mutate_language_profile.rs` with operation→head lock order, operation digest verification, public result precedence, and mutation-outcome audits (refs: FR-LS-002..006, FR-OFF-003/005/008/011, FM-OFF-001/002/005, FM-LS-004) (depends: T097, T098, T100, T103, T096, T102)
+- [ ] T107 [US4] Implement operation compaction application service `backend/crates/language_profile/src/application/compact_operations.rs` that replaces eligible full operation records with the minimal active-account integrity record, preserves owner and original expiry, remains idempotent, ensures the operation ID can never become new, participates in export and deletion, uses server time, and records compaction audits (refs: CL-001, FR-OFF-011, data-model Retention) (depends: T098, T102)
+- [ ] T108 [US1] Expose `GET /api/v1/language-profile` and `POST /api/v1/language-profile/mutations` in `backend/crates/api_runtime/src/http/routes/language_profile.rs` calling `ReadLanguageProfile` and `MutateLanguageProfile` application services only, with TypeSpec-aligned bodies and 409 `account_access_unavailable` (mutation body size limit applied later) (refs: contracts/v1/service.tsp, FR-AUTH-010) (depends: T106, T104, T090, T069)
+- [ ] T109 [US1] Register language_profile routes in `backend/crates/api_runtime/src/http/routes/mod.rs` (refs: ADR-0001) (depends: T108)
+- [ ] T110 [P] [US1] Implement `backend/crates/lewo_tests/tests/profile_role_invariants.rs` with `profile_domain_*` test functions for fixture family `profile/role-invariants` (refs: DM-003..008, RISK-004) (depends: T026, T094)
+- [ ] T111 [P] [US1] Implement `backend/crates/lewo_tests/tests/profile_first_save.rs` with `profile_postgres_*` test functions for AC-US1-003/005 (refs: FR-LS-002, AC-US1-003) (depends: T026, T108, T092)
+- [ ] T112 [P] [US2] Implement `backend/crates/lewo_tests/tests/profile_sequential_10000.rs` with `profile_postgres_*` test functions for AC-US2-001/002 (refs: AC-US2-001/002, quickstart §5) (depends: T026, T108)
+- [ ] T113 [P] [US2] Implement `backend/crates/lewo_tests/tests/profile_two_client_race_1000.rs` with `profile_concurrency_*` test functions (`cargo test --workspace profile_concurrency_ -- --test-threads=1`) for AC-US2-003 (refs: AC-US2-003, RISK-004) (depends: T026, T108)
+- [ ] T114 [P] [US4] Implement `backend/crates/lewo_tests/tests/operation_replay.rs` with `operation_replay_*` test functions for AC-US4-002 and exact replay semantics (refs: AC-US4-002, SC-004, quickstart §5) (depends: T026, T108)
+- [ ] T115 [P] [US4] Implement `backend/crates/lewo_tests/tests/operation_resurrection.rs` with `operation_resurrection_*` test functions for AC-US4-003 and RISK-010, depending on compaction behavior from `compact_operations.rs` (refs: AC-US4-003, RISK-010, quickstart §5) (depends: T026, T108, T107)
+- [ ] T116 [P] [US1] Implement `backend/crates/lewo_tests/tests/identity_authorization_two_owner.rs` with `identity_*` test functions returning non-enumerating `resource_not_found` (refs: FR-AUTH-010, FM-OWN-001, RISK-003) (depends: T026, T108)
+- [ ] T117 [P] [US2] Implement `backend/crates/lewo_tests/tests/profile_catalogue_support_change.rs` with `profile_postgres_*` test functions proving stored versions remain immutable when support annotations change (refs: AC-US2-004, FR-LS-012) (depends: T026, T058, T097)
+- [ ] T118 [P] [US1] Implement `backend/crates/lewo_tests/tests/operation_digest_crypto.rs` with `operation_replay_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, and retention-horizon cases for the profile-operation key family only (refs: FR-OFF-002/011, ADR-0005) (depends: T026, T096, T098)
+
+**Checkpoint**: Mutation, compaction, and resurrection suites with `profile_*`/`operation_*` prefixes pass.
+
+---
+
+## Phase 13: Guided Baseline Screen Workflow (No Experiment Extension)
+
+**Purpose**: Dependency-complete guided ScreenDocument delivery with feature enablement, application-layer reads/resolution, and a runnable guided backend—without assignment, timing anchors, or exposure.
+
+- [ ] T119 [US3] Implement SQLx onboarding session and document-attempt repository in `backend/crates/onboarding/src/infrastructure/repositories/session_document_repository.rs` (refs: data-model onboarding sessions/documents, ADR-0002) (depends: T049, T042, T037)
+- [ ] T120 [US3] Define feature-configuration repository port in `backend/crates/onboarding/src/application/ports/feature_configuration_repository.rs` (refs: FR-EXP-001, ADR-0005, ADR-0001) (depends: T037)
+- [ ] T121 [US3] Implement SQLx feature-configuration repository in `backend/crates/onboarding/src/infrastructure/repositories/feature_configuration_repository.rs` separate from experiment configuration (refs: FR-EXP-001, ADR-0002) (depends: T049, T042, T120)
+- [ ] T122 [US3] Author reviewed onboarding-owned seed migration `backend/migrations/onboarding/002_seed_language_profile_onboarding_feature.sql` creating or updating only feature key `language-profile-onboarding-enabled`, reviewed enabled state, guided default behavior, and configuration version; idempotent or fail-safe on conflicting unexpected state; preserve matching reviewed configuration; reject or expose drift rather than silently overwriting incompatible configuration (refs: FR-EXP-001, ADR-0005, ADR-0002) (depends: T049, T121)
+- [ ] T123 [P] [US3] Implement `backend/crates/lewo_tests/tests/screen_document_feature_configuration.rs` with `screen_document_*` test functions covering enabled, disabled, missing, and malformed feature configuration after the feature seed migration is applied via the migrate binary (refs: FR-EXP-001, quickstart §6) (depends: T026, T122, T052)
+- [ ] T124 [P] [US3] Implement ScreenDocument domain assembly in `backend/crates/onboarding/src/domain/screen_document.rs` with allowlists only (refs: FR-SCR-001..005, ADR-0003) (depends: T037, T094)
+- [ ] T125 [US3] Register onboarding domain, session repository, and feature-configuration modules in `backend/crates/onboarding/src/{domain,infrastructure/repositories}/mod.rs` (refs: ADR-0001) (depends: T119, T121, T124)
+- [ ] T126 [P] [US3] Define onboarding audit port in `backend/crates/onboarding/src/application/ports/onboarding_audit.rs` (refs: FR-SEC-004, ADR-0001) (depends: T037)
+- [ ] T127 [P] [US3] Implement SQLx onboarding audit repository in `backend/crates/onboarding/src/infrastructure/repositories/onboarding_audit_repository.rs` (refs: FR-SEC-004/005) (depends: T049, T042, T126)
+- [ ] T128 [US3] Implement onboarding audit application policy in `backend/crates/onboarding/src/application/audit_policy.rs` covering compatibility failure, assignment and guided fallback, timing-evidence rejection, event reuse, experiment stop, and retention/deletion actions (refs: FR-SEC-004/005) (depends: T126)
+- [ ] T129 [US3] Implement capability negotiation in `backend/crates/onboarding/src/application/negotiate_screen_document.rs` selecting highest mutual schema and independently supportable fallbacks including `learning_language_selector_fallback`/`default` (refs: FR-SCR-006..009, contracts/v1/screen-document.tsp) (depends: T124, T128)
+- [ ] T130 [US3] Implement `create_or_resume_screen_resolution` in `backend/crates/onboarding/src/application/create_or_resume_screen_resolution.rs` owning resolution-state transitions through onboarding repository ports (refs: FR-SCR-001, ADR-0001) (depends: T119, T125)
+- [ ] T131 [US3] Implement `finalize_screen_resolution` in `backend/crates/onboarding/src/application/finalize_screen_resolution.rs` (refs: FR-SCR-001, ADR-0001) (depends: T130)
+- [ ] T132 [US3] Implement `record_compatibility_failure` in `backend/crates/onboarding/src/application/record_compatibility_failure.rs` recording compatibility-failure audits (refs: FM-SCR-001..003, FR-SEC-004) (depends: T130, T128)
+- [ ] T133 [US3] Implement guided baseline composition workflow `backend/crates/api_runtime/src/composition/resolve_onboarding_screen.rs` depending only on public application services/ports from `identity_access`, `language_profile` (`ReadLanguageProfile`, `ReadCatalogue`, `AuthorizeProfileOperation`), and `onboarding` (`create_or_resume_screen_resolution`, `negotiate_screen_document`, `finalize_screen_resolution`, `record_compatibility_failure`, feature-configuration), enforcing feature enablement independently of experiment activation, with no assignment, no timing anchor, no exposure, and no imports of another module's `infrastructure` or SQLx row types (refs: data-model Semantic delivery, ADR-0001, FR-SCR-001..009, FR-SEC-002, FR-EXP-001) (depends: T087, T088, T104, T105, T103, T129, T130, T131, T132, T122, T090)
+- [ ] T134 [US3] Expose `POST /api/v1/onboarding/screen-documents:resolve` in `backend/crates/api_runtime/src/http/routes/onboarding_screens.rs` calling the guided baseline composition workflow with 406 compatibility IDs and 409 conflict unions (refs: contracts/v1/service.tsp, FM-SCR-001..003) (depends: T133, T043)
+- [ ] T135 [US3] Register onboarding screen routes in `backend/crates/api_runtime/src/http/routes/mod.rs` (refs: ADR-0001) (depends: T134, T109)
+- [ ] T136 [US3] Enforce 64 KiB profile mutation body limit before deserialization in `backend/crates/api_runtime/src/http/routes/language_profile.rs` (refs: FR-SEC-002) (depends: T108)
+- [ ] T137 [US3] Enforce ScreenDocument serialized response limit (256 KiB) and JWT header/bearer size limit (16 KiB) for guided routes (refs: FR-SEC-002, FR-AUTH-001) (depends: T134, T069)
+- [ ] T138 [US3] Implement decode/collection limits in `backend/crates/api_runtime/src/http/decode_limits.rs` (refs: FR-SEC-002) (depends: T043)
+- [ ] T139 [US3] Implement trusted-proxy Forwarded parsing in `backend/crates/api_runtime/src/http/trusted_proxy.rs` accepting one trusted hop and rejecting `X-Forwarded-For` for abuse scope (refs: FR-SEC-003, ADR-0004) (depends: T041, T043)
+- [ ] T140 [US3] Implement guided-route GCRA rate limiters in `backend/crates/api_runtime/src/http/rate_limit.rs` for profile and screen-resolve routes plus pre-auth scope, and register them with decode limits and trusted-proxy middleware in the router (refs: FR-SEC-003, CL-002, ADR-0004) (depends: T138, T139, T108, T134, T069)
+- [ ] T141 [US3] Implement guided runtime composition `backend/crates/api_runtime/src/composition/guided_application.rs` wiring validated config, schema-scoped pools, auth middleware, identity/access/consent resolution, profile read/mutation routes, guided ScreenDocument resolution, active catalogue, the static Vue asset service module, liveness and guided-MVP readiness (including feature seed `language-profile-onboarding-enabled` + active catalogue checks), guided-route input bounds/rate limits/trusted-proxy controls, and graceful startup/shutdown—without experiment delivery, event ingestion, workers, retention, or full observability (refs: ADR-0006, plan Delivery, FR-EXP-001, FR-SEC-002/003) (depends: T041, T042, T043, T044, T069, T109, T135, T133, T064, T122, T136, T137, T140)
+- [ ] T142 [US3] Create guided executable binary `backend/crates/api_runtime/src/bin/guided_server.rs` (register `[[bin]] name="guided_server"`) that runs `composition/guided_application.rs`; exact local command `cargo run -p api_runtime --bin guided_server` (refs: ADR-0006, quickstart §4) (depends: T141)
+- [ ] T143 [P] [US3] Implement `backend/crates/lewo_tests/tests/screen_document_capability_and_forbidden.rs` with `screen_document_*` test functions against the guided screen endpoint for older/current/newer/future matrices and independent fallbacks (refs: AC-US3-001, RISK-006, quickstart §6) (depends: T026, T134, T142)
+- [ ] T144 [P] [US3] Implement `backend/crates/lewo_tests/tests/screen_document_safe_fallback.rs` with `screen_document_*` test functions proving forbidden actions never execute and 406 returns document/session/correlation IDs without mutation authorization (refs: FM-SCR-003, FR-SCR-009) (depends: T026, T134)
+- [ ] T145 [P] [US3] Implement `backend/crates/lewo_tests/tests/screen_document_oversized.rs` with `screen_document_*` test functions proving the server refuses to issue a ScreenDocument over 256 KiB (refs: FR-SEC-002, FM-SEC-001) (depends: T026, T134)
+- [ ] T146 [P] Implement `backend/crates/lewo_tests/tests/architecture_composition_boundaries.rs` with `architecture_*` test functions rejecting `api_runtime` composition imports of another module's `infrastructure` namespace or SQLx row types (refs: ADR-0001) (depends: T026, T133, T039)
+
+**Checkpoint**: Guided resolve endpoint, guided server, and `screen_document_*` suites pass without experiment dependencies.
+
+---
+
+## Phase 14: Experiment Extension: Assignment, Timing Anchors, and Extended Composition
+
+**Purpose**: Bootstrap experiment configuration and extend screen composition with sticky assignment and timing anchors after guided baseline exists.
+
+- [ ] T147 [P] [US3] Define experiment-configuration repository port in `backend/crates/onboarding/src/application/ports/experiment_configuration_repository.rs` separate from feature configuration (refs: FR-EXP-002, ADR-0005) (depends: T037)
+- [ ] T148 [US3] Implement SQLx experiment-configuration repository in `backend/crates/onboarding/src/infrastructure/repositories/experiment_config_repository.rs` (refs: FR-EXP-002, ADR-0002) (depends: T049, T042, T147)
+- [ ] T149 [US3] Author reviewed onboarding-owned seed migration `backend/migrations/onboarding/003_seed_language_profile_onboarding_experiment.sql` creating or updating only experiment ID `language-profile-onboarding-layout`, version `1`, guided weight `5000`, compact weight `5000`, assignment-rule version, and initial non-active status; idempotent or fail-safe on conflicting unexpected state; preserve matching reviewed configuration; reject or expose drift rather than silently overwriting incompatible configuration; not a guided-MVP dependency (refs: FR-EXP-002..004, ADR-0005, ADR-0002) (depends: T049, T148)
+- [ ] T150 [P] [US3] Implement SQLx sticky-assignment repository in `backend/crates/onboarding/src/infrastructure/repositories/assignment_repository.rs` (refs: FR-EXP-004, DM-010) (depends: T049, T042)
+- [ ] T151 [US3] Register experiment repositories in `backend/crates/onboarding/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T125, T148, T150, T127)
+- [ ] T152 [US3] Implement sticky assignment service in `backend/crates/onboarding/src/application/assign_experiment.rs` with SHA-256 rule and guided_without_assignment for non-confirmed adult eligibility, recording assignment and guided-fallback audits (refs: FR-EXP-004/005, RISK-007/009/020) (depends: T148, T150, T087, T128)
+- [ ] T153 [US3] Implement timing-anchor infrastructure in `backend/crates/onboarding/src/infrastructure/crypto/timing_anchor.rs` supporting both issuance and verification of algorithm, type, issuer, audience, purpose, key ID, document/user/session/correlation/assignment/variant/expiry bindings, current and retained keys, online/offline timing bounds, and key rotation; issue HS256 anchors only for assigned delivery (refs: FR-EXP-016, ADR-0005, RISK-016) (depends: T041, T152)
+- [ ] T154 [US3] Extend composition workflow `backend/crates/api_runtime/src/composition/resolve_onboarding_screen.rs` to evaluate experiment activation independently from feature enablement, obtain or reuse sticky assignment, issue the assigned variant, issue a timing anchor only for assigned delivery, force guided delivery after stop/protection state, and preserve exact retry behavior—still using only module application ports (refs: FR-EXP-001..006/015, ADR-0005) (depends: T133, T152, T153, T149)
+- [ ] T155 [P] [US3] Implement `backend/crates/lewo_tests/tests/experiment_assignment_and_timing.rs` with `experiment_assignment_*` test functions proving assigned documents include assignment+bound anchor, feature-enabled/experiment-inactive delivers guided without assignment, feature-disabled/experiment-active delivers no onboarding, stopped experiments deliver guided without new assignments, and missing/malformed experiment configuration fail-safes to guided with audit (refs: AC-US3-002/003/005, FR-EXP-001/006/015, RISK-007) (depends: T026, T134, T154, T122, T149)
+- [ ] T156 [P] [US3] Implement `backend/crates/lewo_tests/tests/experiment_assignment_timing_anchor_crypto.rs` with `experiment_assignment_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, binding-mismatch, and online/offline bound cases for the timing-anchor key family only (refs: FR-EXP-016, RISK-016) (depends: T026, T153)
+
+**Checkpoint**: Assignment/timing-anchor suites pass; guided baseline remains independently usable without experiment config.
+
+---
+
+## Phase 15: Onboarding Event Ingestion, Event Digest, and Exposure Classification
+
+**Purpose**: US3 event API with purpose-separated event digests and counted vs diagnostic_only exposure.
+
+- [ ] T157 [US3] Implement event digest in `backend/crates/onboarding/src/infrastructure/crypto/event_digest.rs` with canonical event serialization, HMAC-SHA-256, key ID/version persistence, exact retry versus changed-payload detection, and verification through the complete event-deduplication period (refs: FR-EXP-010/011, ADR-0002) (depends: T037, T041)
+- [ ] T158 [US3] Implement SQLx event ingestion and replay repository in `backend/crates/onboarding/src/infrastructure/repositories/event_repository.rs` using the event digest (refs: FR-EXP-010/011, ADR-0002) (depends: T049, T042, T157)
+- [ ] T159 [P] [US3] Implement SQLx product-fact and counted-exposure repositories in `backend/crates/onboarding/src/infrastructure/repositories/{product_fact_repository,exposure_repository}.rs` (refs: FR-EXP-008, DM-010) (depends: T049, T042)
+- [ ] T160 [US3] Register event/exposure repositories and event digest in `backend/crates/onboarding/src/infrastructure/{repositories/mod.rs,mod.rs}` (refs: ADR-0001) (depends: T151, T158, T159, T157, T153)
+- [ ] T161 [US3] Implement event ingestion service `backend/crates/onboarding/src/application/ingest_onboarding_event.rs` for all seven TypeSpec variants, verifying timing anchors and event digests, and recording event-reuse audits (refs: FR-EXP-009..011, contracts/v1/events.tsp) (depends: T158, T159, T153, T157, T128)
+- [ ] T162 [US3] Implement exposure classification `backend/crates/onboarding/src/application/classify_exposure.rs` for online, anchored offline, and diagnostic-only reasons using timing-anchor verification (refs: FR-EXP-007/008/016, FM-EXP-001/002/004, RISK-016) (depends: T161, T153)
+- [ ] T163 [US3] Expose `POST /api/v1/onboarding/events` in `backend/crates/api_runtime/src/http/routes/onboarding_events.rs` with TypeSpec-aligned bodies and 409 `account_access_unavailable` | `event_identifier_reused` (event body size limit applied later) (refs: contracts/v1/service.tsp) (depends: T162, T090, T069, T043)
+- [ ] T164 [US3] Register onboarding event routes in `backend/crates/api_runtime/src/http/routes/mod.rs` (refs: ADR-0001) (depends: T163, T135)
+- [ ] T165 [P] [US3] Implement `backend/crates/lewo_tests/tests/onboarding_event_idempotency.rs` with `onboarding_event_idempotency_*` test functions (refs: FR-EXP-011, AC-US3-004/007, quickstart §8) (depends: T026, T163)
+- [ ] T166 [P] [US3] Implement `backend/crates/lewo_tests/tests/exposure_timing.rs` with `exposure_timing_*` test functions for the online/offline/skew/forged/out-of-range matrix (refs: AC-US3-006, quickstart §8, RISK-016) (depends: T026, T163)
+- [ ] T167 [P] [US3] Implement `backend/crates/lewo_tests/tests/contract_synchronization_failure_codes.rs` with `contract_*` test functions asserting `account_access_unavailable` is a valid `SynchronizationFailureCode` (refs: contracts/v1/events.tsp, FM-AUTH-008) (depends: T026, T033, T163)
+- [ ] T168 [P] [US3] Implement `backend/crates/lewo_tests/tests/onboarding_event_digest_crypto.rs` with `onboarding_event_idempotency_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, and changed-payload detection for the event key family only (refs: FR-EXP-010/011) (depends: T026, T157, T158)
+
+**Checkpoint**: Exposure timing and event idempotency suites with exact quickstart prefixes pass.
+
+---
+
+## Phase 16: Profile Outbox Protocol, Completion Projection, and Experiment Decision Lifecycle
+
+**Purpose**: Cross-module profile-outbox claim/deliver/ack through application ports; analysis worker; no private-table access from api_runtime.
+
+- [ ] T169 [US3] Emit `FirstLanguageSetAcceptedV1` in the same transaction as first accepted LanguageSet via `backend/crates/language_profile/src/application/mutate_language_profile.rs` outbox append (refs: ADR-0001, ADR-0002, RISK-017) (depends: T106, T100)
+- [ ] T170 [US3] Implement public language_profile outbox application surface in `backend/crates/language_profile/src/application/profile_outbox.rs` with bounded operations to claim available `FirstLanguageSetAcceptedV1` events, return a versioned event envelope, acknowledge successful delivery, release or record bounded failure for retry, and expose eligible backlog/watermark information—SQL and `FOR UPDATE SKIP LOCKED` remain in language_profile infrastructure (refs: ADR-0001, ADR-0002, RISK-017) (depends: T169, T100)
+- [ ] T171 [P] [US3] Implement SQLx completion-projection and analysis-snapshot repositories in `backend/crates/onboarding/src/infrastructure/repositories/{completion_repository,analysis_snapshot_repository}.rs` (refs: data-model experiment_analysis_snapshots, DM-012) (depends: T049, T042)
+- [ ] T172 [US3] Register completion/analysis repositories in `backend/crates/onboarding/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T160, T171)
+- [ ] T173 [US3] Implement onboarding delivery port/service `backend/crates/onboarding/src/application/deliver_profile_event.rs` that accepts the versioned event through its public application port, idempotently creates the completion projection, and returns a bounded delivery result (refs: FR-EXP-017, DM-012, ADR-0001) (depends: T170, T171, T161)
+- [ ] T174 [US3] Implement outcome derivation `backend/crates/onboarding/src/application/derive_experiment_outcomes.rs` enforcing completion/abandonment exclusivity and exit-not-independent-outcome (refs: FR-EXP-017, FM-EXP-005, RISK-018, CL-003) (depends: T173)
+- [ ] T175 [US3] Implement experiment decision engine `backend/crates/onboarding/src/application/decide_experiment.rs` producing immutable analysis snapshots with server cutoff, outbox-backlog watermark, versioned Newcombe–Wilson 95% interval, ≥100 exposures/variant, ≥5pp uplift, lower bound >0, guardrails, and decisions `compact_winner` | `inconclusive` | `safety_stopped` (refs: FR-EXP-013..015, CL-003, ADR-0005, RISK-008) (depends: T174, T171)
+- [ ] T176 [US3] Implement `ReadExperimentReport` port and service in `backend/crates/onboarding/src/application/{ports/read_experiment_report.rs,read_experiment_report.rs}` returning persisted decision inputs, algorithm version, interval, guardrails, and result (refs: data-model Ownership ReadExperimentReport) (depends: T175)
+- [ ] T177 [US3] Implement immediate stop of new experimental delivery after confirmed protection regression in `backend/crates/onboarding/src/application/stop_experiment_delivery.rs`, forcing guided without new assignments and recording experiment-stop audits (refs: FR-EXP-014/015, FM-EXP-003) (depends: T148, T152, T128, T154)
+- [ ] T178 [US3] Implement outbox worker loop `backend/crates/api_runtime/src/workers/outbox_worker.rs` that orchestrates (1) claim through language_profile `profile_outbox`, (2) deliver through onboarding `deliver_profile_event`, (3) acknowledge success or release/fail for retry, (4) emit bounded backlog and retry signals—and MUST NOT query either module's private tables directly (refs: ADR-0006, FR-OBS-002, ADR-0001) (depends: T170, T173, T045)
+- [ ] T179 [US3] Register outbox worker in `backend/crates/api_runtime/src/workers/mod.rs` (refs: ADR-0001) (depends: T178)
+- [ ] T180 [US3] Implement experiment-analysis worker `backend/crates/api_runtime/src/workers/experiment_analysis_worker.rs` that waits for mature outcome windows, verifies the outbox/backlog watermark, invokes `decide_experiment`, persists one immutable result per cutoff, invokes experiment delivery stop when the decision is `safety_stopped`, and remains idempotent on restart (refs: FR-EXP-013..015, ADR-0006) (depends: T175, T177, T170, T045)
+- [ ] T181 [US3] Register experiment-analysis worker in `backend/crates/api_runtime/src/workers/mod.rs` after the outbox worker (refs: ADR-0001) (depends: T179, T180)
+- [ ] T182 [P] [US3] Implement `backend/crates/lewo_tests/tests/experiment_analysis_outcomes.rs` with `experiment_analysis_*` test functions covering completion/abandonment exclusivity and exit-not-independent-outcome (refs: AC-US3-007, RISK-018, quickstart §8) (depends: T026, T174)
+- [ ] T183 [P] [US3] Implement `backend/crates/lewo_tests/tests/experiment_analysis_decisions.rs` with `experiment_analysis_*` test functions covering compact winner, insufficient sample, uplift below threshold, interval crossing zero, each guardrail failure, protection regression, incomplete windows, pending outbox backlog, no counted exposure, and repeated analysis at the same cutoff (refs: FR-EXP-013..015, CL-003, RISK-008, quickstart §8) (depends: T026, T175, T177, T180)
+- [ ] T184 [P] [US3] Implement `backend/crates/lewo_tests/tests/offline_sync_outbox_protocol.rs` with `offline_sync_*` test functions for duplicate delivery, crash after onboarding projection before acknowledgement, acknowledgement retry, poison event and bounded retry, backlog watermark, and completion association during delayed delivery (refs: FR-EXP-017, RISK-017, quickstart §7) (depends: T026, T178, T173, T170)
+- [ ] T185 [P] [US4] Implement `backend/crates/lewo_tests/tests/analytics_delivery_fault.rs` with `analytics_delivery_fault_*` test functions proving valid profile mutation succeeds when the outbox worker/exposure ingestion is unavailable (refs: AC-US4-005, FR-OFF-010, FM-OFF-006, RISK-017, quickstart §8) (depends: T026, T108, T163, T178)
+
+**Checkpoint**: Outbox protocol, experiment analysis, and analytics-fault suites with exact quickstart prefixes pass.
+
+---
+
+## Phase 17: Authenticated Web Token Provider Boundary
+
+**Purpose**: Provider-neutral ID-token access without registration/sign-in UI.
+
+- [ ] T186 [US1] Define provider-neutral port `web/src/app/auth/auth_token_provider.ts` exposing getValidIdToken, refresh, and provider-neutral error types (refs: FR-AUTH-001/011, scope controls) (depends: T023, T034)
+- [ ] T187 [US1] Implement Firebase adapter `web/src/app/auth/firebase_auth_token_provider.ts` reading the current Firebase session and obtaining/refreshing an ID token without registration, login, consent, age, or account-admin UI (refs: FR-AUTH-011, artifacts/rollout/firebase-web-sdk-gate.md) (depends: T186, T023)
+- [ ] T188 [P] [US1] Implement deterministic fake adapter `web/src/app/auth/fake_auth_token_provider.ts` for unit, contract, and e2e tests (refs: quickstart §3–§4 test isolation) (depends: T186)
+- [ ] T189 [US1] Implement authenticated HTTP client `web/src/shared/contracts/api_client.ts` attaching exactly one bearer token from the auth port and never persisting tokens in IndexedDB or the service worker (refs: FR-AUTH-001, FR-OFF-006, ADR-0005) (depends: T186, T034)
+
+**Checkpoint**: Fake and Firebase adapters satisfy resolve/mutation/event/reconnect clients.
+
+---
+
+## Phase 18: Vue Application Shell, Renderer, Resolve Client, and Submit Orchestration
+
+**Purpose**: Runnable Vue application composing onboarding; resolve client before submit; e2e depends on root composition.
+
+- [ ] T190 [US3] Create Vue application shell files `web/index.html`, `web/src/main.ts`, and `web/src/App.vue` (refs: plan Delivery, ADR-0006) (depends: T011)
+- [ ] T191 [US1] Implement runtime environment validation in `web/src/app/env.ts` failing fast on missing required public configuration (refs: FR-AUTH-011, ADR-0006) (depends: T190)
+- [ ] T192 [US1] Implement Firebase app/auth initialization without sign-in UI in `web/src/app/firebase_init.ts` (refs: FR-AUTH-011, scope controls) (depends: T191, T023)
+- [ ] T193 [US1] Implement dependency injection selecting the production Firebase token provider or deterministic test adapter in `web/src/app/di.ts` (refs: FR-AUTH-011, quickstart §3–§4) (depends: T187, T188, T192)
+- [ ] T194 [US3] Configure Vite dev/preview settings used by Playwright in `web/vite.config.ts` and `web/playwright.config.ts` base URL wiring (refs: plan Technical Context, quickstart §4) (depends: T011, T190)
+- [ ] T195 [US3] Implement renderer registry and unknown/forbidden component handling in `web/src/features/onboarding/interface/renderer/registry.ts` (refs: FR-SCR-004/005, FM-SCR-001..003) (depends: T134, T034)
+- [ ] T196 [P] [US3] Implement role-explanation and text-notice fallback components in `web/src/features/onboarding/interface/components/{role_explanation,text_notice_fallback}.vue` (refs: FR-SCR-003, contracts screen-document) (depends: T195)
+- [ ] T197 [P] [US3] Implement native/learning/target selectors and baseline fallbacks including `learning_language_selector_fallback` in `web/src/features/onboarding/interface/components/{native_language_selector_fallback,learning_language_selector_fallback,target_language_selector_fallback,language_role_selector}.vue` (refs: FR-SCR-007..009, contracts learning_language_selector_fallback) (depends: T195)
+- [ ] T198 [US3] Implement guided fallback composition in `web/src/features/onboarding/interface/components/guided_language_profile_selection_fallback.vue` (refs: FR-SCR-009) (depends: T195, T197)
+- [ ] T199 [US3] Implement compact selector component in `web/src/features/onboarding/interface/components/compact_language_profile_selector.vue` (refs: FR-EXP-003) (depends: T195, T197)
+- [ ] T200 [P] [US3] Implement confirmation and submission components in `web/src/features/onboarding/interface/components/{language_profile_confirmation,language_profile_submission,profile_summary_fallback,submission_fallback}.vue` (refs: FR-SCR-003, contracts screen-document) (depends: T195)
+- [ ] T201 [P] [US3] Implement progress and validation-summary components in `web/src/features/onboarding/interface/components/{progress_indicator,validation_summary}.vue` (refs: FR-SCR-003, contracts optional sections) (depends: T195)
+- [ ] T202 [US3] Register guided-baseline onboarding components in the renderer registry index without introducing a router or global state library (refs: FR-SCR-004, plan UI) (depends: T196, T197, T198, T200, T201)
+- [ ] T203 [US3] Register the compact selector component in the renderer registry index (refs: FR-EXP-003, FR-SCR-004) (depends: T202, T199)
+- [ ] T204 [US3] Implement semantic action dispatch in `web/src/features/onboarding/application/action_dispatch.ts` limited to allowlisted actions (refs: FR-SCR-004/005) (depends: T195)
+- [ ] T205 [P] [US1] Implement language-profile form domain state in `web/src/features/onboarding/domain/language_profile_form.ts` (refs: FR-LS-001, FR-SCR-003) (depends: T034)
+- [ ] T206 [US1] Implement normalized local validation in `web/src/features/onboarding/domain/language_profile_validation.ts` (refs: FR-LS-007..010, FM-LS-001..003) (depends: T205)
+- [ ] T207 [US1] Implement OperationId lifecycle helper in `web/src/features/onboarding/application/operation_id.ts` creating the ID before document resolve (refs: FR-OFF-002, ADR-0005) (depends: T189)
+- [ ] T208 [US3] Implement screen resolve client in `web/src/features/onboarding/application/resolve_screen.ts` using capabilities reporting and the authenticated API client (refs: FR-SCR-006, contracts ClientCapabilities) (depends: T189, T134, T195)
+- [ ] T209 [US1] Implement profile API client in `web/src/features/onboarding/infrastructure/profile_api.ts` depending on `api_client.ts` (refs: contracts profile ops, FR-AUTH-010) (depends: T189, T108)
+- [ ] T210 [US1] Implement mutation result/error mapping in `web/src/features/onboarding/application/mutation_result_map.ts` (refs: contracts errors, FR-OFF-003/005) (depends: T209)
+- [ ] T211 [US1] Implement submit orchestration in `web/src/features/onboarding/application/submit_profile_mutation.ts` composing provider-neutral API client, OperationId lifecycle, screen resolve client, form validation, profile mutation client, and result/error mapping (refs: FR-OFF-002, FR-LS-002, AC-US1-003) (depends: T206, T207, T208, T209, T210)
+- [ ] T212 [US3] Implement event emitters in `web/src/features/onboarding/application/events.ts` for all seven event variants via the authenticated API client (refs: FR-EXP-009/010) (depends: T189, T163)
+- [ ] T213 [US3] Implement exposure gate in `web/src/features/onboarding/application/exposure_gate.ts` requiring visible, accessibility-tree, and operable evidence before `experiment_variant_rendered` (refs: FR-EXP-007, RISK-007) (depends: T212)
+- [ ] T214 [US3] Implement onboarding application controller/state machine in `web/src/features/onboarding/application/onboarding_controller.ts` with observable states resolving, rendering, editing, submitting, completed, compatibility fallback, authentication paused, reconnect required, and terminal failure; guided baseline path MUST NOT require assignment, timing anchors, events, or exposure (refs: FR-SCR-001..009, FR-OFF-006, AC-US1-003) (depends: T208, T211, T204)
+- [ ] T215 [US3] Implement top-level onboarding view `web/src/features/onboarding/interface/OnboardingView.vue` composing resolve client, renderer, form state, actions, and submit orchestration through the controller for the guided baseline path (refs: FR-SCR-001..009, plan UI) (depends: T214, T202, T193)
+- [ ] T216 [US3] Compose `OnboardingView` into `web/src/App.vue` and boot the application from `web/src/main.ts` without importing or invoking any service-worker module (refs: plan Delivery, ADR-0006) (depends: T215, T190)
+- [ ] T217 [US3] Extend onboarding controller and `OnboardingView.vue` to compose event emitters and the exposure gate for experiment-capable documents after the guided baseline path works (refs: FR-EXP-007/009/010, RISK-007) (depends: T214, T215, T212, T213)
+- [ ] T218 [P] [US5] Add presentation styles with logical CSS properties in `web/src/features/onboarding/interface/styles/onboarding.css` sufficient for WCAG layout without introducing a new styling architecture (refs: FR-A11Y-001/008/009) (depends: T195)
+- [ ] T219 [P] [US3] Implement component-level contract tests in `web/tests/contract/screen_components.test.ts` (refs: ADR-0003, AC-US3-001) (depends: T202, T203)
+- [ ] T220 [P] [US3] Implement `web/tests/component/screen_fallbacks.test.ts` proving unsupported required sections use declared fallbacks and forbidden actions never execute (refs: AC-US3-001, FM-SCR-002/003) (depends: T195, T197)
+- [ ] T221 [P] [US3] Implement `web/tests/component/onboarding_root_flow.test.ts` covering controller states for loading/error/reconnect/fixed-safe-fallback against the composed root view (refs: AC-US1-003, FR-SCR-009) (depends: T215, T214)
+- [ ] T222 [US1] Implement Playwright online onboarding e2e `web/tests/e2e/onboarding-online.spec.ts` creating LanguageSet v1 through the composed Vue application against the guided backend started with exact command `cargo run -p api_runtime --bin guided_server`, using the fake auth token provider (refs: AC-US1-003, quickstart §4) (depends: T216, T211, T208, T188, T111, T194, T142, T122)
+- [ ] T223 [P] [US3] Implement `web/tests/contract/oversized_screen_document.test.ts` proving the client invokes fixed safe local fallback when an invalid oversized ScreenDocument is encountered (refs: FR-SEC-002, FM-SCR-003) (depends: T195, T034)
+- [ ] T224 [US3] Verify `npm run build` succeeds for the guided Vue application (without service-worker registration) and record the build command in `web/package.json` (refs: plan Delivery) (depends: T216, T011)
+
+**Checkpoint**: Online guided first-save e2e against the composed App passes.
+
+---
+
+## Phase 19: Account-Partitioned Offline Store and Service Worker
+
+**Purpose**: US4 bounded offline recovery with SW registration from the application entrypoint.
+
+- [ ] T225 [US4] Implement IndexedDB partition store in `web/src/features/onboarding/infrastructure/offline_store.ts` holding document/catalogue, one pending mutation, timing anchor, and events—never JWTs (refs: FR-OFF-001/004/009, ADR-0005) (depends: T211)
+- [ ] T226 [US4] Implement reconnect orchestrator in `web/src/features/onboarding/application/reconnect.ts` pausing while the token provider has no valid token, attempting exposure first, then mutation, with 10-attempt/7-day exposure bound (refs: FR-OFF-006/010, AC-US4-005) (depends: T225, T189, T213)
+- [ ] T227 [US4] Implement account-switch cleanup in `web/src/features/onboarding/application/account_guard.ts` closing old partitions immediately (refs: FR-OFF-004, AC-US4-004, RISK-011) (depends: T225)
+- [ ] T228 [US4] Wire reconnect and authentication-paused states into `onboarding_controller.ts` (refs: FR-OFF-006, AC-US4-001) (depends: T214, T226)
+- [ ] T229 [US4] Implement service worker `web/src/service-worker/sw.ts` caching only hashed static shell assets (refs: ADR-0005, FR-OFF-001) (depends: T011, T224)
+- [ ] T230 [US4] Implement service-worker registration module `web/src/app/register_service_worker.ts` (refs: ADR-0005) (depends: T229)
+- [ ] T231 [US4] Update `web/src/main.ts` to register the service worker via `register_service_worker.ts` only after that module exists (refs: ADR-0005) (depends: T230, T216)
+- [ ] T232 [US4] Verify `npm run build` succeeds after service-worker registration is wired into `web/src/main.ts` (refs: plan Delivery, ADR-0005) (depends: T231, T224)
+- [ ] T233 [P] [US4] Implement `web/tests/offline/service_worker_cache.test.ts` proving only hashed shell assets are cached and authenticated APIs/tokens are never cached (refs: ADR-0005, FR-OFF-001) (depends: T229, T231)
+- [ ] T234 [P] [US4] Implement offline e2e `web/tests/e2e/offline.spec.ts` for queue/retry/expiry/token-pause/account-switch against the composed Vue application with `offline_sync_*`-aligned client behavior evidence (refs: AC-US4-001..004, quickstart §7, RISK-010/011) (depends: T228, T227, T188, T216, T231)
+- [ ] T235 [P] [US4] Implement `web/tests/offline/reconnect_ordering.test.ts` for exposure-outage non-blocking mutation (refs: AC-US4-005, RISK-017) (depends: T226)
+
+**Checkpoint**: Offline e2e and reconnect ordering suites pass; SW caches only hashed shell assets.
+
+---
+
+## Phase 20: Accessibility, Localization, and Browser/AT Procedure Preparation
+
+**Purpose**: US5 automated a11y/locale plus browser/AT procedure templates only; execution waits for the RC image.
+
+- [ ] T236 [P] [US5] Implement i18n catalogs in `web/src/shared/i18n/` consuming ScreenDocument message IDs with plural/number formatting (refs: FR-A11Y-006/007/010, ADR-0003) (depends: T195)
+- [ ] T237 [US5] Implement focus management in `web/src/features/onboarding/interface/focus.ts` (refs: FR-A11Y-002..005) (depends: T195)
+- [ ] T238 [US5] Implement RTL logical reading/focus behavior in `web/src/features/onboarding/interface/rtl.ts` coordinated with `onboarding.css` (refs: FR-A11Y-008/009) (depends: T218, T236)
+- [ ] T239 [P] [US5] Implement `web/tests/accessibility/onboarding_a11y.test.ts` for guided/compact/fallback WCAG 2.2 AA automated checks (refs: FR-A11Y-001, AC-US5-001/002, RISK-015) (depends: T237, T196, T198, T199, T203)
+- [ ] T240 [P] [US5] Implement localization/RTL/NFC/script/region e2e `web/tests/e2e/localization.spec.ts` against the composed Vue application (refs: AC-US5-003/004, FR-LS-011, quickstart §9) (depends: T238, T222)
+- [ ] T241 [US5] Configure automated Playwright projects in `web/playwright.config.ts` for Chromium, Firefox, and WebKit as supporting automation only (refs: FR-A11Y-011, CL-002) (depends: T194)
+- [ ] T242 [P] [US5] Prepare real Chrome and Edge latest-two-major evidence procedure and result schema in `artifacts/browser/chrome-edge-procedure.md` (execution records are produced only after the RC image exists) (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T241)
+- [ ] T243 [P] [US5] Prepare Firefox latest-two-major evidence procedure and result schema in `artifacts/browser/firefox-procedure.md` (execution records are produced only after the RC image exists) (refs: FR-A11Y-011, CL-002) (depends: T241)
+- [ ] T244 [P] [US5] Prepare real Safari latest-two-major evidence procedure and result schema on macOS or an approved provider in `artifacts/browser/safari-procedure.md`, stating Playwright WebKit is supporting only (execution after RC image) (refs: FR-A11Y-011, research §14 Safari gate) (depends: T241)
+- [ ] T245 [P] [US5] Prepare assistive-technology evidence procedure and result schema in `artifacts/browser/assistive-technology-procedure.md` requiring exact browser, version, OS, and AT names (execution after RC image) (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T239)
+
+**Checkpoint**: Automated a11y/locale suites pass; browser/AT procedure schemas exist without claiming execution evidence.
+
+---
+
+## Phase 21: Event-Route Limits Extension and Rate-Limit Verification
+
+**Purpose**: Extend guided security controls to event routes after all four protected routes exist; verify with `rate_limit_*` suites.
+
+- [ ] T246 [P] Document reverse-proxy request/connection bounds as external Ansible configuration requirements in `deploy/PROXY_BOUNDS.md` without implementing the proxy in this repository (refs: ADR-0004, ADR-0006, research §14 TLS proxy) (depends: T001)
+- [ ] T247 Enforce 16 KiB event request body limit before deserialization in `backend/crates/api_runtime/src/http/routes/onboarding_events.rs` and extend rate limiters from guided routes to all four protected routes (refs: FR-SEC-002/003) (depends: T163, T140)
+- [ ] T248 Register the extended four-route rate-limit and input-limit middleware set in `backend/crates/api_runtime/src/http/router.rs` used by full composition (refs: ADR-0001, FR-SEC-002/003) (depends: T247, T140, T164)
+- [ ] T249 [P] Implement `backend/crates/lewo_tests/tests/rate_limit_and_input_limits.rs` with `rate_limit_*` test functions depending on event limit, mutation limit, ScreenDocument response limit, JWT header limit, decode/collection limits, trusted-proxy parser, rate limiter, and middleware/router registration (refs: FM-SEC-001/002, quickstart §3) (depends: T026, T136, T137, T138, T139, T140, T247, T248)
+
+**Checkpoint**: Rate and input-limit suites with `rate_limit_*` prefixes pass for every protected route.
+
+---
+
+## Phase 22: Export/Deletion Adapters, Module Retention Ownership, Observability, and Final Runtime Composition
+
+**Purpose**: Infrastructure-owned SQL for export/deletion; module-owned cleanup; full composition extends guided composition.
+
+- [ ] T250 [P] Implement identity_access export application service in `backend/crates/identity_access/src/application/export_contribution.rs` defining owner-scoped ports only (no SQLx) (refs: FR-SEC-006, RISK-012, ADR-0001) (depends: T072, T073, T074, T076)
+- [ ] T251 [P] Implement identity_access export SQLx repository in `backend/crates/identity_access/src/infrastructure/repositories/export_repository.rs` (refs: FR-SEC-006, ADR-0002) (depends: T250, T042)
+- [ ] T252 [P] Implement identity_access deletion application service in `backend/crates/identity_access/src/application/deletion_contribution.rs` including immediate access denial hooks and idempotent cleanup/de-identification behavior (no SQLx) (refs: FR-SEC-007, CL-001, ADR-0001) (depends: T072, T073, T074, T076, T085)
+- [ ] T253 [P] Implement identity_access deletion SQLx repository in `backend/crates/identity_access/src/infrastructure/repositories/deletion_repository.rs` including irreversible de-identification, tombstone retention, and audit-link cleanup (refs: FR-SEC-007, CL-001, ADR-0002) (depends: T252, T071, T042)
+- [ ] T254 [P] Implement language_profile export application service in `backend/crates/language_profile/src/application/export_contribution.rs` (no SQLx) (refs: FR-SEC-006, ADR-0001) (depends: T097, T098, T100, T107)
+- [ ] T255 [P] Implement language_profile export SQLx repository in `backend/crates/language_profile/src/infrastructure/repositories/export_repository.rs` (refs: FR-SEC-006, ADR-0002) (depends: T254, T042)
+- [ ] T256 [P] Implement language_profile deletion application service in `backend/crates/language_profile/src/application/deletion_contribution.rs` including operation tombstone handling (no SQLx) (refs: FR-SEC-007, FR-OFF-011, ADR-0001) (depends: T097, T098, T100, T102)
+- [ ] T257 [P] Implement language_profile deletion SQLx repository in `backend/crates/language_profile/src/infrastructure/repositories/deletion_repository.rs` (refs: FR-SEC-007, ADR-0002) (depends: T256, T042)
+- [ ] T258 [P] Implement onboarding export application service in `backend/crates/onboarding/src/application/export_contribution.rs` (no SQLx) (refs: FR-SEC-006, ADR-0001) (depends: T119, T158, T159, T171)
+- [ ] T259 [P] Implement onboarding export SQLx repository in `backend/crates/onboarding/src/infrastructure/repositories/export_repository.rs` (refs: FR-SEC-006, ADR-0002) (depends: T258, T042)
+- [ ] T260 [P] Implement onboarding deletion application service in `backend/crates/onboarding/src/application/deletion_contribution.rs` recording retention/deletion audits (no SQLx) (refs: FR-SEC-007, ADR-0001) (depends: T119, T158, T159, T171, T128)
+- [ ] T261 [P] Implement onboarding deletion SQLx repository in `backend/crates/onboarding/src/infrastructure/repositories/deletion_repository.rs` (refs: FR-SEC-007, ADR-0002) (depends: T260, T042)
+- [ ] T262 Register export/deletion repositories in each module's `infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T251, T253, T255, T257, T259, T261, T077, T101, T172)
+- [ ] T263 [P] Implement identity_access infrastructure retention adapter `backend/crates/identity_access/src/infrastructure/repositories/retention_repository.rs` with the time-based queries required by identity cleanup; deletion repositories remain account-deletion only (refs: CL-001, ADR-0002) (depends: T253, T042)
+- [ ] T264 [P] Implement language_profile infrastructure retention adapter `backend/crates/language_profile/src/infrastructure/repositories/retention_repository.rs` with the time-based queries required by profile cleanup; deletion repositories remain account-deletion only (refs: CL-001, ADR-0002) (depends: T257, T042)
+- [ ] T265 [P] Implement onboarding infrastructure retention adapter `backend/crates/onboarding/src/infrastructure/repositories/retention_repository.rs` with the time-based queries required by onboarding cleanup; deletion repositories remain account-deletion only (refs: CL-001, ADR-0002) (depends: T261, T042)
+- [ ] T266 Register retention repositories in each module's `infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T263, T264, T265, T262)
+- [ ] T267 Implement identity_access cleanup application service `backend/crates/identity_access/src/application/cleanup_retention.rs` owning identity cleanup rules through the retention repository port (refs: CL-001, FR-SEC-007, ADR-0001) (depends: T263, T266, T074)
+- [ ] T268 Implement language_profile cleanup application service `backend/crates/language_profile/src/application/cleanup_retention.rs` that invokes operation compaction and profile-owned audit cleanup through declared ports including the retention repository (refs: CL-001, FR-OFF-011, ADR-0001) (depends: T107, T264, T266, T102)
+- [ ] T269 Implement onboarding cleanup application service `backend/crates/onboarding/src/application/cleanup_retention.rs` depending on repositories for sessions/documents, assignments/configuration, events, product facts, exposures, completion projections, analysis snapshots, onboarding audits, and the retention repository (refs: CL-001, FR-SEC-007, ADR-0001) (depends: T265, T266, T119, T148, T150, T158, T159, T171, T127)
+- [ ] T270 Implement retention scheduler worker in `backend/crates/api_runtime/src/workers/retention_worker.rs` that only schedules and observes bounded cleanup batches by calling module-owned cleanup services (refs: CL-001, FR-SEC-007, data-model Retention, ADR-0001) (depends: T267, T268, T269, T045)
+- [ ] T271 Register retention worker in `backend/crates/api_runtime/src/workers/mod.rs` after outbox and experiment-analysis workers (refs: ADR-0001) (depends: T270, T181)
+- [ ] T272 Implement JSON tracing and OTLP setup in `backend/crates/api_runtime/src/observability/telemetry.rs` (refs: FR-OBS-001, ADR-0006) (depends: T038, T041)
+- [ ] T273 Instrument bounded metrics/logs/traces across HTTP routes, auth/policy decisions, profile outcomes, fallback/compatibility, assignment/exposure, sync failures, outbox/retention workers, experiment decisions, and graceful shutdown in `backend/crates/api_runtime/src/observability/signals.rs` (refs: FR-OBS-002/003, ADR-0006) (depends: T272, T108, T134, T163, T178, T175)
+- [ ] T274 [P] Implement `backend/crates/lewo_tests/tests/observability_metric_label_prohibition.rs` with `observability_*` test functions rejecting user, subject, operation, event, session, assignment, correlation, and trace IDs as metric labels (refs: FR-OBS-003, RISK-013) (depends: T026, T273)
+- [ ] T275 Expand readiness in `backend/crates/api_runtime/src/http/health.rs` to require validated config, PostgreSQL connectivity, expected migration version, usable Firebase signing keys, active catalogue, and required purpose-separated signing/digest key material (policy-principal producer availability is not a network readiness dependency) (refs: ADR-0006, quickstart §2) (depends: T064, T067, T042, T071, T096, T157, T153, T273, T122)
+- [ ] T276 Implement graceful shutdown and drain in `backend/crates/api_runtime/src/composition/lifecycle.rs` (refs: ADR-0006) (depends: T045, T043, T272)
+- [ ] T277 Implement final application composition in `backend/crates/api_runtime/src/composition/application.rs` by extending `guided_application.rs` with experiment delivery, event ingestion, workers (outbox, experiment-analysis, retention), full observability, and full readiness—without duplicating guided route construction (refs: ADR-0006, plan Delivery) (depends: T141, T154, T164, T181, T271, T273, T275, T276, T248)
+- [ ] T278 Update binary entrypoint `backend/crates/api_runtime/src/main.rs` to run only through `composition/application.rs` (refs: ADR-0006, plan Delivery) (depends: T277, T010)
+- [ ] T279 [P] Implement `backend/crates/lewo_tests/tests/owner_export.rs` with `owner_export_*` test functions for fixture family export contributions and cross-owner isolation (refs: FR-SEC-006, RISK-012, quickstart §11) (depends: T026, T251, T255, T259)
+- [ ] T280 [P] Implement `backend/crates/lewo_tests/tests/deletion_contribution.rs` with `deletion_contribution_*` test functions for owner-scoped deletion and de-identification (refs: FR-SEC-007, RISK-012, quickstart §11) (depends: T026, T253, T257, T261)
+- [ ] T281 [P] Implement `backend/crates/lewo_tests/tests/retention_cleanup.rs` with `retention_*` test functions depending on all module cleanup services, retention adapters, and the retention scheduler (refs: CL-001, RISK-012, quickstart §11) (depends: T026, T267, T263, T268, T264, T269, T265, T270)
+- [ ] T282 [P] Implement `backend/crates/lewo_tests/tests/fault_injection.rs` with `fault_injection_*` test functions for mapping-conflict alert, five consecutive sync failures, and >5%/20/24h fallback threshold hooks (refs: FR-OBS-004, RISK-013, quickstart §10) (depends: T026, T086, T273, T249)
+- [ ] T283 Extend architecture tests in `architecture_schema_sql_boundaries.rs` and `architecture_composition_boundaries.rs` to reject SQL/SQLx imports from any `*/application/**` path and reject `api_runtime` composition imports of another module's `infrastructure` namespace (refs: ADR-0001, ADR-0002) (depends: T040, T146, T250, T252, T254, T256, T258, T260)
+
+**Checkpoint**: Export/deletion/retention suites with exact quickstart prefixes pass; `main.rs` runs full composition extending guided.
+
+---
+
+## Phase 23: Container, Compose, Collector, Recovery Tooling, and Separated Capacity Evidence
+
+**Purpose**: Delivery tooling with Compose depending on real migrate/import binaries and configuration bootstrap; separated latency, cost, and zero-AI evidence.
+
+- [ ] T284 Author multi-stage non-root `deploy/Containerfile` building web assets via successful Vue production build and the `api_runtime` binary for same-origin serving (refs: ADR-0006, Constitution XII) (depends: T278, T011, T044, T232)
+- [ ] T285 Author `deploy/compose.yaml` with app, PostgreSQL 18.4, local OTLP collector, migrate one-shot invoking the `migrate` binary, catalogue-import one-shot invoking the `import_catalogue` binary, applying reviewed onboarding seed migrations for feature and experiment configuration through the migrate binary (refs: ADR-0006, quickstart §2) (depends: T284, T052, T061, T062, T050, T122, T149)
+- [ ] T286 [P] Author local OpenTelemetry Collector config `deploy/otel/otel-collector.yaml` (refs: ADR-0006, FR-OBS-001) (depends: T272)
+- [ ] T287 Author local smoke script `deploy/scripts/smoke-local.sh` checking `/live`, `/ready`, non-root user, migrate-before-app, catalogue bootstrap order, and onboarding feature seed migration presence (refs: quickstart §2) (depends: T285, T275)
+- [ ] T288 Author Compose recovery profile and restore-test script `deploy/scripts/restore-test.sh` plus `deploy/compose.recovery.yaml` (refs: Migration Requirements, quickstart §11) (depends: T285)
+- [ ] T289 Implement backup/restore integration test `backend/crates/lewo_tests/tests/capacity_backup_restore.rs` with `retention_*` test function `retention_backup_restore_rpo_rto_hooks` that executes exact command `deploy/scripts/restore-test.sh` against an isolated database and asserts RPO≤24h and RTO≤4h measurement hooks (refs: quickstart §11, fixture migration/rollback-restore) (depends: T026, T288)
+- [ ] T290 [P] Author migration rollback test tooling `deploy/scripts/migration-rollback-rehearsal.sh` and `backend/crates/lewo_tests/tests/profile_migration_rollback.rs` with `profile_postgres_*` test functions preserving accepted versions/operations/assignments/exposures (refs: FR-SCR-010, Migration Requirements) (depends: T026, T053, T285)
+- [ ] T291 [P] Author k6 scenario file `deploy/k6/onboarding_capacity.js` for 25 concurrent onboarding sessions (refs: SC-007, FR-COST-002, quickstart §10) (depends: T285)
+- [ ] T292 Author Compose load profile / wrapper `deploy/scripts/run-k6.sh` invoking the k6 scenario against the local topology (refs: quickstart §10) (depends: T291, T285)
+- [ ] T293 [P] Author capacity result parser `deploy/scripts/parse-k6-thresholds.py` failing only when measured load/latency thresholds are exceeded (p95 interactive ≥2s or p99 save ≥2s); it MUST NOT decide monthly cost or AI/media absence (refs: SC-007, FR-COST-002, RISK-014) (depends: T291)
+- [ ] T294 [P] Author versioned cost-input file `deploy/cost/feature-cost-inputs.yaml` accounting for VPS, PostgreSQL storage, off-host backups, DNS/TLS where applicable, telemetry sinks, and browser-provider cost where applicable (refs: FR-COST-001, RISK-014) (depends: T001)
+- [ ] T295 Author cost validator `deploy/scripts/validate-feature-cost.py` that fails when the approved total in `deploy/cost/feature-cost-inputs.yaml` exceeds USD 100/month (refs: FR-COST-001, RISK-014) (depends: T294)
+- [ ] T296 Author zero-AI/media evidence checker `deploy/scripts/verify-zero-ai-media.py` verifying no AI/media dependency or provider configuration was added, no AI/media request metric or recorded invocation exists in the capacity run, and the cost report records zero paid per-request AI/media operations (refs: FR-COST-001, scope controls) (depends: T292, T295)
+- [ ] T297 Build the non-root application image, record the immutable image digest in `artifacts/security/image-digest.txt`, and run local/staging smoke validation via `deploy/scripts/smoke-local.sh` (refs: ADR-0006, quickstart §2) (depends: T284, T287)
+
+**Checkpoint**: Compose bring-up, recovery profile, k6 scenario, cost validator, and zero-AI checks are invocable; immutable image digest can be recorded.
+
+---
+
+## Phase 24: CI Workflow and Security Scanning
+
+**Purpose**: Create the CI workflow and explicitly wire every claimed scan; suite-filter discovery runs only after all suites exist.
+
+- [ ] T298 Create CI workflow `.github/workflows/ci.yml` running deterministic TypeSpec regeneration via `scripts/contracts/verify-generated.sh`, fixture schema validation, Rust fmt/clippy/tests, architecture tests, web typecheck/unit/contract tests, and generated-file drift/untracked-output checks—without yet claiming SBOM/secret/image scans or full filter discovery (refs: Constitution II/XI/XII, contracts/README.md, quickstart §1–§2) (depends: T031, T033, T039, T011)
+- [ ] T299 [P] Add SBOM generation step/script `deploy/scripts/generate-sbom.sh` producing application image and dependency SBOMs under `artifacts/security/sbom/` (refs: ADR-0006, FR-SEC-005) (depends: T284)
+- [ ] T300 Wire SBOM generation into `.github/workflows/ci.yml` (refs: FR-SEC-005, ADR-0006) (depends: T298, T299)
+- [ ] T301 Add Rust and JavaScript dependency advisory/license checks in `deploy/scripts/dependency-advisories.sh` and wire them into `.github/workflows/ci.yml` (refs: research §14, FR-SEC-005) (depends: T298, T016, T018, T023)
+- [ ] T302 [P] Add repository and image secret scanning in `deploy/scripts/secret-scan.sh` failing on detected secrets according to documented policy in `deploy/SECURITY_SCAN_POLICY.md` (refs: FR-SEC-005, ADR-0006) (depends: T284)
+- [ ] T303 Wire repository/image secret scanning into `.github/workflows/ci.yml` (refs: FR-SEC-005) (depends: T298, T302)
+- [ ] T304 Add final-image vulnerability scan in `deploy/scripts/image-vuln-scan.sh` recording the immutable image digest and failing per severity/exception policy in `deploy/SECURITY_SCAN_POLICY.md` (refs: ADR-0006, quickstart Acceptance Record) (depends: T284, T299)
+- [ ] T305 Wire final-image vulnerability scanning and immutable image-digest recording into `.github/workflows/ci.yml` (refs: ADR-0006, FR-SEC-005) (depends: T298, T304, T297)
+- [ ] T306 Wire `deploy/scripts/verify-quickstart-filters.sh` into `.github/workflows/ci.yml` so every authoritative filter is executed with `cargo test --workspace <filter> -- --list`, CI fails when any filter discovers zero tests, then the real filtered suites run—depending on every suite that supplies a quickstart filter (refs: quickstart §1–§11, Constitution XI) (depends: T298, T028, T033, T039, T070, T080, T091, T092, T110, T111, T112, T113, T114, T115, T143, T155, T165, T166, T183, T184, T185, T249, T274, T279, T280, T281, T282)
+
+**Checkpoint**: CI workflow invokes regeneration, tests, advisories, SBOM, secret scan, image vuln scan, digest recording, and post-suite filter discovery.
+
+---
+
+## Phase 25: Cross-Story Acceptance Evidence Execution
+
+**Purpose**: Run implemented suites and tooling after the RC image exists for real-browser/AT execution; combine latency, cost, and zero-AI reports only in the final acceptance record.
+
+- [ ] T307 Execute the filter-discovery utility with `--list` for every authoritative quickstart filter, fail on zero discoveries, then execute the real filtered suites; store the report in `artifacts/tests/quickstart-filter-discovery.txt` (refs: quickstart §1–§11, Constitution XI) (depends: T306)
+- [ ] T308 [P] Execute `scripts/contracts/verify-generated.sh` and store the report in `artifacts/contracts/regen-report.txt` (refs: quickstart §1, ADR-0003) (depends: T031, T033)
+- [ ] T309 [P] Execute `cargo test --workspace architecture_` and store evidence in `artifacts/architecture/report.txt` (refs: ADR-0001, quickstart §2) (depends: T039, T040, T283, T146)
+- [ ] T310 [P] Execute identity/eligibility/profile/operation suites from quickstart §3–§5 using exact filters `identity_`, `eligibility_`, `profile_domain_`, `profile_postgres_`, `profile_concurrency_`, `operation_replay_`, and `operation_resurrection_`; store logs under `artifacts/integration/` (refs: AC-US1/US2/US4, data-model Fixture Map) (depends: T091, T092, T093, T110, T111, T112, T113, T114, T115)
+- [ ] T311 [P] Execute screen/experiment/exposure/event/analysis suites from quickstart §6/§8 using exact filters `screen_document_`, `experiment_assignment_`, `exposure_timing_`, `onboarding_event_idempotency_`, `experiment_analysis_`, and `analytics_delivery_fault_`; store under `artifacts/experiment/` (refs: AC-US3-001..007) (depends: T143, T155, T165, T166, T182, T183, T185)
+- [ ] T312 [P] Execute web online/offline/a11y/localization suites from quickstart §4/§7/§9 and store under `artifacts/web/` (refs: AC-US4, AC-US5, RISK-015) (depends: T222, T234, T239, T240)
+- [ ] T313 [P] Execute `rate_limit_`, `observability_`, and `fault_injection_` suites from quickstart §3/§10 and store under `artifacts/security/` (refs: RISK-001/013, FM-AUTH-008) (depends: T070, T249, T274, T282)
+- [ ] T314 [P] Execute `owner_export_`, `retention_`, and `deletion_contribution_` suites from quickstart §11 and store under `artifacts/privacy/` (refs: RISK-012, quickstart §11) (depends: T279, T280, T281)
+- [ ] T315 Execute backup/restore harness and store RPO/RTO evidence in `artifacts/recovery/restore-report.md` (refs: quickstart §11) (depends: T289)
+- [ ] T316 [P] Execute migration rollback rehearsal and store evidence in `artifacts/recovery/rollback-report.md` (refs: FR-SCR-010, Migration Requirements) (depends: T290)
+- [ ] T317 Execute `deploy/scripts/run-k6.sh` and `deploy/scripts/parse-k6-thresholds.py`; store latency evidence in `artifacts/capacity/latency-report.md` (refs: SC-007, FR-COST-002, RISK-014, quickstart §10) (depends: T292, T293)
+- [ ] T318 Execute `deploy/scripts/validate-feature-cost.py` and store cost evidence in `artifacts/capacity/cost-report.md` (refs: FR-COST-001, RISK-014) (depends: T295)
+- [ ] T319 Execute `deploy/scripts/verify-zero-ai-media.py` and store zero-AI/media evidence in `artifacts/capacity/zero-ai-media-report.md` (refs: FR-COST-001, scope controls) (depends: T296, T317)
+- [ ] T320 [US5] Execute and record Chrome and Edge latest-two-major real-browser results against the RC image digest in `artifacts/browser/chrome-edge-execution.md` with exact browser/version, OS/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T242, T297, T222, T232)
+- [ ] T321 [US5] Execute and record Firefox latest-two-major real-browser results against the RC image digest in `artifacts/browser/firefox-execution.md` with the same required execution fields (refs: FR-A11Y-011, CL-002) (depends: T243, T297, T222)
+- [ ] T322 [US5] Execute and record real Safari latest-two-major results against the RC image digest in `artifacts/browser/safari-execution.md` with the same required execution fields on real macOS or an approved browser provider (refs: FR-A11Y-011, research §14 Safari gate) (depends: T244, T297, T222)
+- [ ] T323 [US5] Execute and record assistive-technology matrix results against the RC image digest in `artifacts/browser/assistive-technology-execution.md` with exact browser/version, OS/version, AT/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T245, T239, T297)
+- [ ] T324 Write acceptance record `artifacts/acceptance/record.md` linking all artifact directories and combining the separate latency, cost, and zero-AI reports (refs: quickstart Acceptance Record) (depends: T307, T308, T309, T310, T311, T312, T313, T314, T315, T316, T317, T318, T319, T320, T321, T322, T323)
+
+**Checkpoint**: Acceptance record links stored evidence for all quickstart areas including post-image browser/AT execution.
+
+---
+
+## Phase 26: External Rollout Gates and Release Evidence
+
+**Purpose**: Production gates distinct from code completion; browser rollout depends on post-image execution records, not templates.
+
+- [ ] T325 Record Policy Principal Provisioning Boundary gate status in `artifacts/rollout/policy-principal-gate.md` requiring the external producer to call the identity_access port only; keep synthetic fixtures for non-prod; block production guided onboarding until access/consent evidence is reliable (refs: plan External Dependencies, research §14, FR-AUTH-007) (depends: T081, T324)
+- [ ] T326 [P] Record approved active catalogue rollout gate in `artifacts/rollout/catalogue-gate.md` confirming an approved active catalogue exists before guided onboarding is enabled (refs: spec Assumptions catalogue required) (depends: T063, T324)
+- [ ] T327 [P] Record production TLS proxy and telemetry sink acceptance in `artifacts/rollout/ansible-sinks-gate.md` against retention, alerts, redaction, and cost ceiling (refs: research §14, ADR-0006) (depends: T246, T272, T324)
+- [ ] T328 Record complete latest-two-major browser evidence gate in `artifacts/rollout/browser-matrix-gate.md` covering Chrome, Edge, Firefox, and real Safari plus assistive-technology execution records against the RC image digest; keep Playwright WebKit supporting-only; MUST NOT accept procedure templates alone (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T320, T321, T322, T323, T324)
+- [ ] T329 [P] Record Firebase revocation-latency and adult-evidence privacy acceptance in `artifacts/rollout/firebase-privacy-gate.md` (refs: ADR-0004, research §14, FR-SEC-008) (depends: T067, T092, T324)
+- [ ] T330 Record experiment activation gate in `artifacts/rollout/experiment-activation-gate.md` requiring contract/security/a11y/localization/instrumentation/protection evidence plus confirmed-adult reliability; failed experiment gate must not block ordinary guided onboarding (refs: FR-EXP-013..015, CL-003/004, RISK-020) (depends: T324, T325, T183)
+- [ ] T331 [P] Reference Phase 2 gate evidence from `artifacts/rollout/{sqlx-pg18,jsonwebtoken,schema-validator,firebase-web-sdk}-gate.md` and the retained probe tests in `artifacts/rollout/early-dependency-gates-index.md` without reopening those decisions (refs: research §14) (depends: T016, T018, T020, T023, T030, T324)
+- [ ] T332 Publish release-candidate summary `artifacts/rollout/rc-summary.md` stating implementation complete versus gates open/closed and confirming no registration/consent/age/admin/catalogue-admin/production policy-principal producer was implemented (refs: Scope controls, quickstart Acceptance Record) (depends: T325, T326, T327, T328, T329, T330, T331)
+
+**Checkpoint**: RC summary states code-complete vs gates open/closed; no out-of-scope producer implemented.
+
+---
+
+## Dependencies and Execution Order
+
+### Phase dependencies
+
+```text
+P1 → P2 → P3 → P4
+P1 → P5 → P6 → P7 → P8
+P2(JWT/probes) → P9 → P10 → P11 → P12 → P13 (guided + feature bootstrap + guided_server)
+P13 → P14 (experiment bootstrap/extension) → P15 → P16 (outbox protocol + analysis worker)
+P2(Firebase web) → P17 → P18 (Vue shell; npm build before SW) → P19 (SW registration) → P20 (procedures only)
+P12+P13 guided routes → P21 → P22 (full composition extends guided) → P23 (RC image) → P24 → P25 → P26
+P23 RC image + smoke → P25 browser/AT execution → P26 browser gate
+All quickstart suites → P24 filter-discovery wiring → P25 filter-discovery execution
+```
+
+### Guided MVP (dependency-complete)
+
+Phases **1–13** including feature-configuration bootstrap, application-layer read/resolution services, guided ScreenDocument resolution, **runnable guided backend** (`guided_application.rs` + `guided_server` via `cargo run -p api_runtime --bin guided_server`) and feature seed migration, and guided-route security controls; Phase **17** token provider; guided subset of Phase **18** (Vue shell, resolve-before-submit, controller/view without event/exposure/SW wiring, guided `npm run build`, online e2e against guided server). Identity/profile audits wired into use cases. Excluded: experiment extension (P14), events/exposure (P15), outbox/analysis (P16), service worker (P19), offline, retention/full composition, and post-image browser evidence. No MVP task depends on an omitted phase.
+
+### User story order
+
+1. **US1**: Phases 11–12 + token provider + guided Vue/online path + guided server.
+2. **US2**: Profile change/race/catalogue-immutability tests in Phase 12.
+3. **US3**: Phases 13–16 + renderer/events (experiment after guided).
+4. **US4**: Compaction/resurrection in Phase 12; offline Phase 19; analytics-fault suite.
+5. **US5**: Phase 20 procedures + Phase 25 post-image browser/AT execution.
+
+### Parallel examples
+
+```text
+# After identity repositories exist (before shared mod.rs registration):
+parallel repository implementation files, then sequential registration
+
+# After guided endpoint + guided_server:
+screen_document_* suites in parallel
+
+# After experiment extension:
+experiment_assignment_* suites
+```
+
+---
+
+## Traceability and Completeness
+
+### Quickstart Cargo filter → test-function prefix mapping
+
+| Quickstart filter | Required test-function prefix / suites |
+|-------------------|----------------------------------------|
+| `contract_` | `contract_*` — TypeSpec/schema/probe/sync-failure contract suites |
+| `architecture_` | `architecture_*` — module, schema/SQL, and composition boundary suites |
+| `auth_` | `auth_*` — JWT trust-matrix suite |
+| `identity_` | `identity_*` — policy-principal, first-access, lifecycle/conflict, two-owner, digest suites |
+| `eligibility_` | `eligibility_*` — access/consent cross-product suite |
+| `rate_limit_` | `rate_limit_*` — rate and input-limit suite |
+| `profile_domain_` | `profile_domain_*` — role/domain invariant suite |
+| `profile_postgres_` | `profile_postgres_*` — migration, catalogue bootstrap, first-save, sequential, support-change, rollback suites |
+| `profile_concurrency_` | `profile_concurrency_*` — two-client race suite |
+| `operation_replay_` | `operation_replay_*` — operation replay and operation-digest crypto suites |
+| `operation_resurrection_` | `operation_resurrection_*` — operation resurrection suite (after compaction) |
+| `screen_document_` | `screen_document_*` — capability/fallback/oversized/feature-configuration suites |
+| `offline_sync_` | `offline_sync_*` — outbox claim/deliver/ack protocol suite |
+| `analytics_delivery_fault_` | `analytics_delivery_fault_*` — mutation success while worker unavailable suite |
+| `experiment_assignment_` | `experiment_assignment_*` — assignment/timing and experiment-config fail-safe suites |
+| `exposure_timing_` | `exposure_timing_*` — online/offline/skew/forged/out-of-range exposure suite |
+| `onboarding_event_idempotency_` | `onboarding_event_idempotency_*` — event idempotency and event-digest crypto suites |
+| `experiment_analysis_` | `experiment_analysis_*` — outcome exclusivity and analysis decision suites |
+| `observability_` | `observability_*` — metric-label prohibition suite |
+| `fault_injection_` | `fault_injection_*` — mapping-conflict/sync-failure/fallback-threshold suite |
+| `owner_export_` | `owner_export_*` — owner export contribution suite |
+| `retention_` | `retention_*` — module cleanup/retention suite |
+| `deletion_contribution_` | `deletion_contribution_*` — owner deletion contribution suite |
+
+### Functional requirements → tasks
+
+| Requirement family | Primary tasks |
+|--------------------|---------------|
+| FR-AUTH-001..011 | identity/auth phases through guided server; web token provider |
+| FR-LS-001..012 | catalogue bootstrap; `ReadLanguageProfile`/`ReadCatalogue`; mutation/compaction |
+| FR-SCR-001..011 | resolution services; guided composition; `screen_document_*` suites; Vue renderer |
+| FR-EXP-001..017 | feature bootstrap (P13); experiment bootstrap/extension (P14); events; outbox protocol; analysis worker |
+| FR-OFF-001..011 | operation digests/compaction; offline store; SW after guided build |
+| FR-SEC-001..009 | guided-route limits; export/deletion adapters; CI scan wiring |
+| FR-OBS-001..004 | telemetry; `observability_*` / `fault_injection_*` |
+| FR-COST-001..002 | separated latency/cost/zero-AI evidence |
+| FR-A11Y-001..011 | a11y/locale; procedures in P20; execution in P25; browser gate |
+
+### Early gates (probe code + evidence Markdown)
+
+| Gate | Probe path | Evidence | Retained as |
+|------|------------|----------|-------------|
+| SQLx / PostgreSQL 18 | `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18` | sqlx-pg18-gate.md | `contract_dependency_probes.rs` |
+| JWT RS256/PEM/malformed | `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin jwt_rs256` | jsonwebtoken-gate.md | `contract_dependency_probes.rs` |
+| Draft 2020-12 JSON Schema + `$id` | `cargo run --manifest-path backend/dependency-probes/Cargo.toml --bin json_schema_draft2020` | schema-validator-gate.md | `contract_dependency_probes.rs` |
+| Firebase web token acquisition | candidate SDK in `web/package.json` then `web/tests/contract/firebase_token_probe.test.ts` | firebase-web-sdk-gate.md | retained contract probe |
+
+### External rollout gates (not code completion)
+
+Final rollout phase. Browser gate depends on post-RC-image execution records, not procedure templates. Production Policy Principal Provisioning Boundary **producer** remains out of scope.
+
+### Unmapped items
+
+None. All FR families, RISK-001..020 (**no RISK-005** in the authoritative current specification), AC-US1..US5, ADR-0001..0006, and quickstart validation areas map to tasks. Every authoritative quickstart Cargo filter maps to at least one explicitly named test-function prefix.
+
+### Scope confirmation
+
+No task introduces registration UI, consent/age collection, account-policy admin UI, catalogue administration, production provisioning producer, Android/iOS apps, AI/media, LearningUnits, Redis/Kafka/Kubernetes/microservices, generalized platforms, or a generalized feature-flag/experimentation administration platform.
+
+### Format and graph validation
+
+All 332 tasks use `- [ ]`, sequential IDs T001–T332, optional `[P]`, story labels only where applicable, exact paths, refs, and depends. Dependency edges are backward-only; topological sort visits every task (acyclic).
+
+---
+
+## Task Count Summary
+
+| Phase | Tasks | Count |
+|-------|-------|------:|
+| 1 Repository, Crate Manifests, and Minimal Binary Skeleton | T001–T013 | 13 |
+| 2 Pre-Implementation Dependency Gates with Standalone Probes | T014–T024 | 11 |
+| 3 Runnable Test Package and Quickstart Filter Registry | T025–T030 | 6 |
+| 4 TypeSpec Consumer and Generated-Contract Validation | T031–T034 | 4 |
+| 5 Module Layers and Architecture Enforcement | T035–T040 | 6 |
+| 6 Runtime Building Blocks (Config, Pools, Router Shell) | T041–T046 | 6 |
+| 7 PostgreSQL Migrations, Roles, and Migration Runner Binary | T047–T053 | 7 |
+| 8 Language Catalogue Bootstrap (Repository Before Import) | T054–T064 | 11 |
+| 9 Firebase Verification and Auth Middleware | T065–T070 | 6 |
+| 10 Identity Persistence Adapters, Digest Crypto, and Policy-Principal Port | T071–T082 | 12 |
+| 11 ProductUser Resolution, Lifecycle Authorization, and Identity Audit Wiring | T083–T093 | 11 |
+| 12 LanguageSet Domain, Profile Digests, Mutation, Compaction, and Profile Audit Wiring | T094–T118 | 25 |
+| 13 Guided Baseline Screen Workflow (No Experiment Extension) | T119–T146 | 28 |
+| 14 Experiment Extension: Assignment, Timing Anchors, and Extended Composition | T147–T156 | 10 |
+| 15 Onboarding Event Ingestion, Event Digest, and Exposure Classification | T157–T168 | 12 |
+| 16 Profile Outbox Protocol, Completion Projection, and Experiment Decision Lifecycle | T169–T185 | 17 |
+| 17 Authenticated Web Token Provider Boundary | T186–T189 | 4 |
+| 18 Vue Application Shell, Renderer, Resolve Client, and Submit Orchestration | T190–T224 | 35 |
+| 19 Account-Partitioned Offline Store and Service Worker | T225–T235 | 11 |
+| 20 Accessibility, Localization, and Browser/AT Procedure Preparation | T236–T245 | 10 |
+| 21 Event-Route Limits Extension and Rate-Limit Verification | T246–T249 | 4 |
+| 22 Export/Deletion Adapters, Module Retention Ownership, Observability, and Final Runtime Composition | T250–T283 | 34 |
+| 23 Container, Compose, Collector, Recovery Tooling, and Separated Capacity Evidence | T284–T297 | 14 |
+| 24 CI Workflow and Security Scanning | T298–T306 | 9 |
+| 25 Cross-Story Acceptance Evidence Execution | T307–T324 | 18 |
+| 26 External Rollout Gates and Release Evidence | T325–T332 | 8 |
+| **Total** | **T001–T332** | **332** |
+
+**By user story (story-labeled tasks only)**: US1 44 · US2 3 · US3 89 · US4 15 · US5 15
+
+**`[P]` tasks**: 122
+
+**Test discovery/filtering strategy**: exact quickstart function-name prefixes; `deploy/scripts/verify-quickstart-filters.sh` runs `cargo test --workspace <filter> -- --list` after all suites exist, fails on zero discoveries, then executes real filtered suites.
+
+**Guided backend**: `backend/crates/api_runtime/src/composition/guided_application.rs` + `backend/crates/api_runtime/src/bin/guided_server.rs` via `cargo run -p api_runtime --bin guided_server`.
+
+**Migration / catalogue-import executables**: `backend/crates/api_runtime/src/bin/migrate.rs`, `backend/crates/api_runtime/src/bin/import_catalogue.rs`.
+
+**Only file modified by this revision**: `specs/001-language-profile-onboarding/tasks.md`
