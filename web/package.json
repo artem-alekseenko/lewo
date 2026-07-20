@@ -1,0 +1,31 @@
+{
+  "name": "lewo-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "24.18.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:a11y": "vitest run --dir tests/accessibility"
+  },
+  "dependencies": {
+    "vue": "3.5.40"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.54.1",
+    "@vitejs/plugin-vue": "6.0.1",
+    "@vue/test-utils": "2.4.6",
+    "axe-core": "4.10.3",
+    "jsdom": "26.1.0",
+    "typescript": "6.0.3",
+    "vite": "8.1.5",
+    "vitest": "3.2.4",
+    "vue-tsc": "3.0.1"
+  }
+}

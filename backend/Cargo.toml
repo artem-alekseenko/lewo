@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/shared_kernel",
+    "crates/identity_access",
+    "crates/language_profile",
+    "crates/onboarding",
+    "crates/api_runtime",
+    "crates/test_support",
+    "crates/lewo_tests",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97.1"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
