@@ -18,4 +18,5 @@ yarn-error.log*
 
 /backend/target/
 /backend/dependency-probes/target/
+/backend/dependency-probes/target-regression/
 /web/dist/

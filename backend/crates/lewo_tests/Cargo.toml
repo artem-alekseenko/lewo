@@ -5,10 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "Integration-test package. No product implementation."
 
 [dependencies]
-# Accepted in artifacts/rollout/schema-validator-gate.md (T020 / T024).
+test_support = { path = "../test_support" }
+shared_kernel = { path = "../shared_kernel" }
+identity_access = { path = "../identity_access" }
+language_profile = { path = "../language_profile" }
+onboarding = { path = "../onboarding" }
+api_runtime = { path = "../api_runtime" }
 jsonschema = { workspace = true }
+tokio = { version = "1.51.4", features = ["rt-multi-thread", "macros"] }
+anyhow = "1.0.99"
 
 [lints]
 workspace = true
