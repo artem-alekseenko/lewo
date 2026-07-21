@@ -508,7 +508,7 @@ fn runtime_settings_accept_three_distinct_database_roles() {
 }
 
 #[test]
-fn runtime_settings_reject_duplicate_identity_profile_database_roles() {
+fn runtime_settings_reject_duplicate_database_role_owners() {
     let mut source = runtime_settings_fixture();
     source.insert(
         "LEWO_DATABASE_LANGUAGE_PROFILE_URL",
@@ -777,7 +777,7 @@ fn runtime_settings_reject_http_limit_ceilings_plus_one() {
 }
 
 #[test]
-fn runtime_settings_reject_exposure_and_rate_limit_ceilings_plus_one() {
+fn runtime_settings_reject_exposure_and_request_quota_ceilings_plus_one() {
     assert_ceiling_rejected("LEWO_EXPOSURE_RETRY_MAX_ATTEMPTS", "11");
     assert_ceiling_rejected("LEWO_EXPOSURE_RETRY_WINDOW_DAYS", "8");
     assert_ceiling_rejected(

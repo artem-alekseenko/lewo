@@ -2427,7 +2427,7 @@ async fn profile_postgres_start_exit_session_requirement() -> Result<()> {
 }
 
 #[tokio::test]
-async fn profile_postgres_deletion_retention_compatible() -> Result<()> {
+async fn profile_postgres_deletion_and_lifecycle_compatible() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env.create_isolated_database("mig_retention").await?;
     migrate(&db).await?;

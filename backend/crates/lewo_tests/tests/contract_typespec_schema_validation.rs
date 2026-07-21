@@ -104,7 +104,7 @@ fn contract_typespec_onboarding_event_and_ingestion_fixtures() -> Result<()> {
 }
 
 #[test]
-fn contract_typespec_screen_document_capability_fixtures() -> Result<()> {
+fn contract_typespec_capability_fixtures_for_screen_documents() -> Result<()> {
     run_manifest_subset(|entry| {
         entry.path.starts_with("screen-document/") || entry.path.starts_with("capabilities/")
     })

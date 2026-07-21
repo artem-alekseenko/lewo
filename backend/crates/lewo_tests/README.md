@@ -6,12 +6,37 @@ This package hosts backend integration tests. It depends on `test_support` and t
 workspace crates, plus the pinned JSON Schema validator. It contains **no** product
 implementation.
 
+The test packages grow as later suites land; this README documents the Phase 3 registry
+and verification semantics, not an exhaustive current inventory.
+
 ## Authoritative quickstart filter registry
 
-Filter matching is based on **Rust test-function names**, not test filenames.
+The registry lists **23 Rust/libtest filter prefixes** mirrored from quickstart acceptance
+commands. Filenames and module paths do not determine suite membership.
 
-Every future test function MUST begin with its applicable exact filter prefix from this
-list:
+### Prefix semantics
+
+- Cargo/libtest's positional test filter uses **substring matching** against the **full
+  qualified test name**.
+- Substring matching alone is **not** authoritative suite membership.
+- Authoritative membership is determined from the **leaf test-function component** of each
+  discovered libtest name.
+- For a qualified libtest name such as `module_name::auth_rejects_expired_token`, the leaf
+  component is `auth_rejects_expired_token`.
+- That leaf component must begin with **exactly one** applicable registered prefix.
+- A registered prefix appearing only in the middle of a leaf name does **not** count.
+- A registered prefix appearing in a module or other qualified path component is also a
+  **collision**, because Cargo's substring filter would still execute that test.
+- Rustdoc `--list` entries (`src/lib.rs - example (line N): test`) are ignored for registry
+  membership; they must not satisfy prefixes or create collisions.
+- Supplemental tests whose leaf names use no registered prefix (for example `runtime_`) remain
+  valid workspace tests but are outside the 23 quickstart acceptance registry.
+- `deploy/scripts/verify-quickstart-filters.sh` validates leaf-prefix membership and
+  qualified-name collisions from one workspace `cargo test --locked --workspace -- --list`
+  preflight.
+
+Every future authoritative test function MUST begin its leaf name with its applicable exact
+filter prefix from this list:
 
 | Filter prefix | Purpose |
 | --- | --- |
@@ -39,8 +64,9 @@ list:
 | `retention_` | Retention windows |
 | `deletion_contribution_` | Deletion contributions |
 
-Phase 3 creates this registry and the verification script. **It does not claim that every
-filter already discovers tests.**
+Phase 3 creates this registry and the hardened verification script. **It does not claim
+that every filter already has valid members, and `verify-quickstart-filters.sh --list` is
+not currently green.**
 
 ## CI / acceptance sequence (after all suites exist)
 
@@ -48,7 +74,7 @@ Constitution XI / quickstart require the following sequence for CI and acceptanc
 creates the mechanism but does **not** claim complete filter coverage.
 
 1. Execute `deploy/scripts/verify-quickstart-filters.sh --list`
-2. Fail when any filter discovers zero tests
+2. Fail when any filter has zero valid leaf-prefix members or substring collisions
 3. Execute `deploy/scripts/verify-quickstart-filters.sh --run`
 4. Fail when any actual suite fails
 
@@ -57,13 +83,61 @@ later CI/acceptance tasks after every referenced suite exists.
 
 ## Retained dependency-probe regressions
 
-Rust functions in `tests/contract_dependency_probes.rs` use the `contract_` prefix and
-invoke the standalone Phase 2 probes.
+### Rust regression boundary
 
-Firebase web SDK regression remains the Vitest probe (not invoked from Rust):
+Rust functions in `tests/contract_dependency_probes.rs` use the `contract_` prefix and
+invoke the standalone Phase 2 probes:
+
+- SQLx PostgreSQL 18.4 probe
+- JWT RS256 probe
+- JSON Schema Draft 2020-12 probe
+
+They are discoverable through the Rust `contract_` registry prefix.
+
+### Firebase boundary
+
+The Firebase probe is also an automated regression, but it is a separate web Vitest suite:
 
 ```bash
-cd web
-npm ci
-npm test -- --run tests/contract/firebase_token_probe.test.ts
+npm ci --prefix web
+npm test --prefix web -- --run tests/contract/firebase_token_probe.test.ts
 ```
+
+It is:
+
+- not a Rust test;
+- not discoverable through `cargo test contract_`;
+- not part of `verify-quickstart-filters.sh`;
+- not yet evidence that the final combined CI/acceptance workflow invokes it.
+
+Complete CI wiring for the Firebase regression remains assigned to the later web/CI
+acceptance tasks already present in `tasks.md`.
+
+## Non-Rust regressions
+
+The authoritative 23-prefix registry covers **Rust/libtest suites only**.
+
+Future web contract, component, e2e, offline, and accessibility suites use npm/Vitest/
+Playwright entry points rather than Rust prefixes. The Firebase Vitest command above is the
+current non-Rust regression entry point.
+
+## Supplemental Rust regressions
+
+Suites such as `runtime_` are implementation-phase supplemental regression families. They
+are intentionally **not** part of the 23 quickstart acceptance-prefix registry because
+that registry mirrors the approved quickstart commands.
+
+Invoke them separately, for example:
+
+```bash
+cd backend
+cargo test --locked --workspace runtime_
+```
+
+A complete workspace test run still includes them:
+
+```bash
+cargo test --locked --workspace
+```
+
+Do not add `runtime_` to the authoritative quickstart registry.
