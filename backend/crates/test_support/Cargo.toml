@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Test-only helpers. Production crates must not depend on this package."
 
 [dependencies]
+api_runtime = { path = "../api_runtime" }
 shared_kernel = { path = "../shared_kernel" }
 sqlx = { workspace = true }
 tokio = { version = "1.51.4", features = [

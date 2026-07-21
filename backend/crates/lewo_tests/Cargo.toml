@@ -14,10 +14,18 @@ identity_access = { path = "../identity_access" }
 language_profile = { path = "../language_profile" }
 onboarding = { path = "../onboarding" }
 api_runtime = { path = "../api_runtime" }
+axum = { version = "=0.8.9", default-features = false, features = [
+    "http1",
+    "tokio",
+    "query",
+    "json",
+] }
+http-body-util = "0.1.4"
 jsonschema = { workspace = true }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
-tokio = { version = "1.51.4", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.51.4", features = ["rt-multi-thread", "macros", "fs"] }
+tower = { version = "=0.5.3", features = ["util"] }
 anyhow = "1.0.99"
 
 [lints]

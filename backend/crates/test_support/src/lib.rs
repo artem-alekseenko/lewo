@@ -10,6 +10,9 @@ pub mod http;
 pub mod identity;
 pub mod postgres;
 pub mod process;
+pub mod runtime_settings;
+
+pub use runtime_settings::runtime_settings_fixture;
 
 pub use clock::{ControllableClock, FixedClock};
 pub use crypto::{TestHmacKey, load_probe_jwt_public_pem};

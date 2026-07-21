@@ -131,12 +131,12 @@
 
 **Purpose**: Implement runtime components as library modules; do not claim the binary is fully wired yet.
 
-- [ ] T041 Implement structured configuration loading in `backend/crates/api_runtime/src/config/settings.rs` for limits, retention, Firebase trust, trusted-proxy peer, purpose-separated key material paths, and catalogue requirements (refs: ADR-0006, FR-SEC-002, CL-001/CL-002) (depends: T038, T016)
-- [ ] T042 Implement schema-scoped SQLx pools in `backend/crates/api_runtime/src/config/database.rs` using the SQLx version decided in T015 (refs: ADR-0002, plan Storage) (depends: T041, T016)
-- [ ] T043 Implement Axum router shell in `backend/crates/api_runtime/src/http/router.rs` capable of composing middleware and route modules once registered (refs: plan External Contracts) (depends: T038)
-- [ ] T044 Implement static Vue asset service module in `backend/crates/api_runtime/src/http/static_assets.rs` without wiring it into `main.rs` yet (refs: ADR-0006, plan Delivery) (depends: T043)
-- [ ] T045 [P] Implement worker registry module skeleton in `backend/crates/api_runtime/src/workers/mod.rs` without starting workers from `main.rs` yet (refs: ADR-0006) (depends: T038)
-- [ ] T046 [P] Implement liveness/readiness module skeleton in `backend/crates/api_runtime/src/http/health.rs` without full dependency checks yet (refs: ADR-0006) (depends: T043)
+- [x] T041 Implement structured configuration loading in `backend/crates/api_runtime/src/config/settings.rs` for limits, retention, Firebase trust, trusted-proxy peer, purpose-separated key material paths, and catalogue requirements (refs: ADR-0006, FR-SEC-002, CL-001/CL-002) (depends: T038, T016)
+- [x] T042 Implement schema-scoped SQLx pools in `backend/crates/api_runtime/src/config/database.rs` using the SQLx version decided in T015 (refs: ADR-0002, plan Storage) (depends: T041, T016)
+- [x] T043 Implement Axum router shell in `backend/crates/api_runtime/src/http/router.rs` capable of composing middleware and route modules once registered (refs: plan External Contracts) (depends: T038)
+- [x] T044 Implement static Vue asset service module in `backend/crates/api_runtime/src/http/static_assets.rs` without wiring it into `main.rs` yet (refs: ADR-0006, plan Delivery) (depends: T043)
+- [x] T045 [P] Implement worker registry module skeleton in `backend/crates/api_runtime/src/workers/mod.rs` without starting workers from `main.rs` yet (refs: ADR-0006) (depends: T038)
+- [x] T046 [P] Implement liveness/readiness module skeleton in `backend/crates/api_runtime/src/http/health.rs` without full dependency checks yet (refs: ADR-0006) (depends: T043)
 
 **Checkpoint**: Config, pools, and router shell compile as library APIs; final binary composition comes later.
 
