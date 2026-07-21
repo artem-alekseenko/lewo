@@ -146,13 +146,13 @@
 
 **Purpose**: Reviewed schemas plus an executable migration runner for Compose one-shot use.
 
-- [ ] T047 Author `backend/migrations/identity_access/` migrations for `policy_principals`, `account_policy_states`, `product_users`, `external_identity_mappings`, `deleted_identity_tombstones`, and `identity_audit_records` (refs: data-model identity_access, ADR-0002) (depends: T016, T035)
-- [ ] T048 [P] Author `backend/migrations/language_profile/` migrations for catalogue versions/options, profile head, language sets/targets, operations/tombstones, audits, and outbox (refs: data-model language_profile, ADR-0002) (depends: T016, T036)
-- [ ] T049 [P] Author `backend/migrations/onboarding/` migrations for sessions, document attempts, feature/experiment config, assignments, events, product facts, exposures, completions, analysis snapshots, and audits (refs: data-model onboarding, ADR-0002) (depends: T016, T037)
-- [ ] T050 Author `backend/migrations/_roles/001_schema_roles.sql` granting each runtime role usage only on its owning schema (refs: ADR-0002, quickstart §2) (depends: T047, T048, T049)
-- [ ] T051 Implement migration runner library in `backend/crates/api_runtime/src/composition/migrate.rs` applying reviewed SQL migrations in order (refs: ADR-0002, ADR-0006) (depends: T042, T050)
-- [ ] T052 Create executable migration binary `backend/crates/api_runtime/src/bin/migrate.rs` and register `[[bin]] name="migrate"` in `backend/crates/api_runtime/Cargo.toml` (refs: ADR-0006, quickstart §2) (depends: T051)
-- [ ] T053 Implement `backend/crates/lewo_tests/tests/profile_migration_smoke.rs` with `profile_postgres_*` test functions applying migrations through the migrate binary/library on PostgreSQL 18.4 (refs: Migration Requirements, quickstart §2) (depends: T026, T052)
+- [x] T047 Author `backend/migrations/identity_access/` migrations for `policy_principals`, `account_policy_states`, `product_users`, `external_identity_mappings`, `deleted_identity_tombstones`, and `identity_audit_records` (refs: data-model identity_access, ADR-0002) (depends: T016, T035)
+- [x] T048 [P] Author `backend/migrations/language_profile/` migrations for catalogue versions/options, profile head, language sets/targets, operations/tombstones, audits, and outbox (refs: data-model language_profile, ADR-0002) (depends: T016, T036)
+- [x] T049 [P] Author `backend/migrations/onboarding/` migrations for sessions, document attempts, feature/experiment config, assignments, events, product facts, exposures, completions, analysis snapshots, and audits (refs: data-model onboarding, ADR-0002) (depends: T016, T037)
+- [x] T050 Author `backend/migrations/_roles/001_schema_roles.sql` granting each runtime role usage only on its owning schema (refs: ADR-0002, quickstart §2) (depends: T047, T048, T049)
+- [x] T051 Implement migration runner library in `backend/crates/api_runtime/src/composition/migrate.rs` applying reviewed SQL migrations in order (refs: ADR-0002, ADR-0006) (depends: T042, T050)
+- [x] T052 Create executable migration binary `backend/crates/api_runtime/src/bin/migrate.rs` and register `[[bin]] name="migrate"` in `backend/crates/api_runtime/Cargo.toml` (refs: ADR-0006, quickstart §2) (depends: T051)
+- [x] T053 Implement `backend/crates/lewo_tests/tests/profile_migration_smoke.rs` with `profile_postgres_*` test functions applying migrations through the migrate binary/library on PostgreSQL 18.4 (refs: Migration Requirements, quickstart §2) (depends: T026, T052)
 
 **Checkpoint**: Migrations apply via `api_runtime` migrate binary on PostgreSQL 18.4; roles deny cross-schema DML.
 

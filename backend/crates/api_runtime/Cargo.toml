@@ -31,6 +31,15 @@ tokio-util = { version = "0.7.18", default-features = false, features = ["io"] }
 tower = { version = "=0.5.3", features = ["util"] }
 url = "2.5.8"
 
+[features]
+default = []
+# Test-only synthetic migrator helpers for lewo_tests. Not enabled in production binaries.
+migration-test-harness = []
+
+[[bin]]
+name = "migrate"
+path = "src/bin/migrate.rs"
+
 [dev-dependencies]
 http-body-util = "0.1.4"
 tokio = { version = "1.51.4", features = [
