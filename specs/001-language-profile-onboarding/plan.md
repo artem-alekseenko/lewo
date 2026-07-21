@@ -205,6 +205,11 @@ tracked baselines; they are not Git-ignored.
 
 ### Source Code (repository root)
 
+Target structure after the relevant foundational phases (Phase 1 scaffold plus later
+module, test-package, and migration work). Phase 1 creates compilable crate manifests,
+minimal stubs, and directory placeholders; not every physical subdirectory below exists
+until the phase that introduces that layer or suite.
+
 ```text
 backend/
 ├── Cargo.toml
@@ -213,9 +218,11 @@ backend/
 │   ├── identity_access/src/{domain,application,infrastructure,interface}/
 │   ├── language_profile/src/{domain,application,infrastructure,interface}/
 │   ├── onboarding/src/{domain,application,infrastructure,interface}/
-│   └── api_runtime/src/{composition,config,http,workers,observability}/
+│   ├── api_runtime/src/{composition,config,http,workers,observability}/
+│   ├── test_support/src/              # test-only helpers; production must not depend
+│   └── lewo_tests/tests/              # integration suites; quickstart filter prefixes
 ├── migrations/{identity_access,language_profile,onboarding}/
-└── tests/{architecture,contract,integration,security,capacity}/
+└── dependency-probes/                 # standalone gate workspace; not a workspace member
 
 web/
 ├── src/

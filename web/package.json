@@ -11,6 +11,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "typecheck": "vue-tsc --noEmit",
+    "test:unit": "vitest run",
     "test:contract": "vitest run tests/contract",
     "test:e2e": "playwright test",
     "test:a11y": "vitest run --dir tests/accessibility"
