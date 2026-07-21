@@ -130,6 +130,20 @@ Justification:
 Yanked/unmaintained: `jsonwebtoken 10.4.0` was not yanked; `cargo deny` advisories check
 passed with the exception above (`yanked = "deny"`, `unmaintained = "workspace"`).
 
+## Production workspace follow-up (T018 / T024)
+
+- **T018** accepts the documented `RUSTSEC-2023-0071` exception as **temporary and narrowly
+  scoped**.
+- **T024** carries the accepted `jsonwebtoken` **10.4.0** pin into the production workspace
+  manifests.
+- Ongoing production advisory enforcement belongs to the already-planned dependency
+  advisory/security task in `tasks.md`.
+- Raw `cargo audit` against the production lockfile remains **expected to report**
+  `RUSTSEC-2023-0071` until a safe compatible resolution exists.
+- The accepted `cargo-deny` policy in this probe workspace documents and triages the
+  exception; it **does not eliminate** the advisory and must not be described as making
+  `cargo audit` pass globally.
+
 ## Decision
 
 **Selected version: `jsonwebtoken` 10.4.0** with

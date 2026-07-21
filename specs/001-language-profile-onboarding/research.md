@@ -53,6 +53,28 @@ telemetry, and required test evidence.
 - A third-party Firebase Rust SDK was rejected because Firebase has no official Admin
   SDK for Rust and the required JWT verification path is small and auditable.
 
+### Post-gate resolution (2026-07-20)
+
+Pre-implementation dependency gates closed the following versions. Gate evidence lives under
+`artifacts/rollout/`:
+
+| Gate | Accepted version | Record |
+|------|------------------|--------|
+| SQLx / PostgreSQL 18.4 | `sqlx` = 0.9.0 | [sqlx-pg18-gate.md](../../artifacts/rollout/sqlx-pg18-gate.md) |
+| jsonwebtoken | `jsonwebtoken` = 10.4.0 | [jsonwebtoken-gate.md](../../artifacts/rollout/jsonwebtoken-gate.md) |
+| JSON Schema validator | `jsonschema` = 0.48.1 | [schema-validator-gate.md](../../artifacts/rollout/schema-validator-gate.md) |
+| Firebase web SDK | `firebase` = 12.16.0 | [firebase-web-sdk-gate.md](../../artifacts/rollout/firebase-web-sdk-gate.md) |
+
+**Validator strategy**
+
+- Rust `jsonschema` is the accepted backend/integration fixture validator.
+- The web client uses its separately pinned AJV consumer boundary.
+- Both consume the canonical generated JSON Schema from TypeSpec.
+- Neither validator becomes a canonical contract source.
+
+This note records post-gate decisions only; it does not rewrite the pre-gate rationale
+above as though these exact versions were known before the standalone probes ran.
+
 ## 2. Modular-Monolith Boundaries
 
 ### Decision
