@@ -179,6 +179,28 @@ redaction, schema and relational invariants, publication/immutability constraint
 capability-role privilege matrix, and live schema-scoped pool `search_path`.
 
 `profile_postgres_` is an authoritative multi-phase family. Later files such as
-`profile_catalogue_bootstrap.rs`, `profile_first_save.rs`, `profile_sequential_10000.rs`,
-`profile_catalogue_support_change.rs`, and `profile_migration_rollback.rs` extend the same
-family in later phases when those tasks land.
+`profile_first_save.rs`, `profile_sequential_10000.rs`, `profile_catalogue_support_change.rs`,
+and `profile_migration_rollback.rs` extend the same family in later phases when those
+tasks land.
+
+### Phase 8 language catalogue bootstrap
+
+Phase 8 provider of `profile_postgres_*` tests:
+
+- `backend/crates/lewo_tests/tests/profile_catalogue_bootstrap.rs`
+
+Phase-local gate:
+
+```bash
+cd backend
+cargo test --locked -p lewo_tests \
+  --test profile_catalogue_bootstrap \
+  profile_postgres_ \
+  -- --nocapture
+```
+
+Coverage includes reviewed embedded source validation and digest, domain rejection,
+repository-before-import publication, idempotent reload, version/digest/stable-identity
+conflicts, unsupported-option evolution with immutable history, publication rollback,
+concurrent publication, publisher least privilege, importer binary, wrapper preflight,
+and catalogue-aware readiness.

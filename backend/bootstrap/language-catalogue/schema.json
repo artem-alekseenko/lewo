@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "language-catalogue.schema.json",
+  "title": "Lewo Language Catalogue Bootstrap",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "catalogueVersion",
+    "contentDigest",
+    "options"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "catalogueVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "contentDigest": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "options": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "languageOptionId",
+          "languageSubtag",
+          "scriptSubtag",
+          "regionSubtag",
+          "bcp47Tag",
+          "direction",
+          "nativeSupported",
+          "learningSupported",
+          "targetSupported",
+          "requiresScriptSelection",
+          "localizedNameKey",
+          "autonymNfc"
+        ],
+        "properties": {
+          "languageOptionId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "languageSubtag": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 8,
+            "pattern": "^[a-z]{2,8}$"
+          },
+          "scriptSubtag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 4,
+            "maxLength": 4,
+            "pattern": "^[A-Z][a-z]{3}$"
+          },
+          "regionSubtag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 3,
+            "pattern": "^(?:[A-Z]{2}|[0-9]{3})$"
+          },
+          "bcp47Tag": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 35
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "nativeSupported": {
+            "type": "boolean"
+          },
+          "learningSupported": {
+            "type": "boolean"
+          },
+          "targetSupported": {
+            "type": "boolean"
+          },
+          "requiresScriptSelection": {
+            "type": "boolean"
+          },
+          "localizedNameKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "autonymNfc": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    }
+  }
+}

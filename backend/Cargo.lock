@@ -53,6 +53,7 @@ dependencies = [
  "axum",
  "http",
  "http-body-util",
+ "language_profile",
  "mime_guess",
  "serde",
  "serde_json",
@@ -1690,7 +1691,15 @@ dependencies = [
 name = "language_profile"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "hex",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "sqlx",
+ "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]

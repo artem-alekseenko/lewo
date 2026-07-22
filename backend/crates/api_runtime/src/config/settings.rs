@@ -192,10 +192,12 @@ impl fmt::Debug for KeyMaterialSettings {
     }
 }
 
-/// Language catalogue bootstrap source requirements.
+/// Language catalogue activation/readiness policy.
+///
+/// Runtime settings do not select the publication source. The production importer embeds
+/// the reviewed catalogue at compile time (Phase 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogueSettings {
-    pub source_path: PathBuf,
     pub activation_required: bool,
 }
 
@@ -340,7 +342,6 @@ const KEY_OPERATION_DIGEST: &str = "LEWO_KEY_OPERATION_DIGEST_HMAC_PATH";
 const KEY_EVENT_DIGEST: &str = "LEWO_KEY_EVENT_DIGEST_HMAC_PATH";
 const KEY_TIMING_ANCHOR: &str = "LEWO_KEY_TIMING_ANCHOR_HMAC_PATH";
 
-const KEY_CATALOGUE_PATH: &str = "LEWO_CATALOGUE_SOURCE_PATH";
 const KEY_CATALOGUE_REQUIRED: &str = "LEWO_CATALOGUE_ACTIVATION_REQUIRED";
 
 const KEY_DB_IDENTITY: &str = "LEWO_DATABASE_IDENTITY_ACCESS_URL";
@@ -539,7 +540,6 @@ impl RuntimeSettings {
         ensure_distinct_key_paths(&key_material)?;
 
         let catalogue = CatalogueSettings {
-            source_path: require_nonempty_path(source, KEY_CATALOGUE_PATH)?,
             activation_required: optional_bool(source, KEY_CATALOGUE_REQUIRED, true)?,
         };
 
@@ -610,13 +610,6 @@ fn require_nonempty(
         }),
         None => Err(SettingsError::Missing(key)),
     }
-}
-
-fn require_nonempty_path(
-    source: &dyn SettingsSource,
-    key: &'static str,
-) -> Result<PathBuf, SettingsError> {
-    Ok(PathBuf::from(require_nonempty(source, key)?))
 }
 
 fn require_absolute_path(
@@ -1116,7 +1109,6 @@ pub(crate) fn injected_map_settings_for_unit_tests() -> MapSettingsSource {
         .with(KEY_OPERATION_DIGEST, "/secrets/operation-digest.hmac")
         .with(KEY_EVENT_DIGEST, "/secrets/event-digest.hmac")
         .with(KEY_TIMING_ANCHOR, "/secrets/timing-anchor.hmac")
-        .with(KEY_CATALOGUE_PATH, "/catalogue/v1.json")
         .with(
             KEY_DB_IDENTITY,
             "postgres://identity_role:unit-test-secret-a@127.0.0.1:5432/lewo",

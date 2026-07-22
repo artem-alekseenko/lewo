@@ -132,6 +132,42 @@ fn runtime_settings_load_approved_defaults_from_injected_source() {
         settings.rate_limits.pre_authenticated_requests_per_minute,
         DEFAULT_PREAUTH_REQUESTS_PER_MINUTE
     );
+    assert!(settings.catalogue.activation_required);
+}
+
+#[test]
+fn runtime_settings_load_without_catalogue_source_path() {
+    let settings = RuntimeSettings::load(&runtime_settings_fixture()).expect("load");
+    assert!(settings.catalogue.activation_required);
+}
+
+#[test]
+fn runtime_settings_catalogue_activation_required_defaults_true() {
+    let settings = RuntimeSettings::load(&runtime_settings_fixture()).expect("load");
+    assert!(settings.catalogue.activation_required);
+}
+
+#[test]
+fn runtime_settings_catalogue_activation_required_accepts_bounded_override() {
+    let mut source = runtime_settings_fixture();
+    source.insert("LEWO_CATALOGUE_ACTIVATION_REQUIRED", "false");
+    let settings = RuntimeSettings::load(&source).expect("override");
+    assert!(!settings.catalogue.activation_required);
+
+    source.insert("LEWO_CATALOGUE_ACTIVATION_REQUIRED", "true");
+    let settings = RuntimeSettings::load(&source).expect("explicit true");
+    assert!(settings.catalogue.activation_required);
+}
+
+#[test]
+fn runtime_settings_catalogue_activation_diagnostics_remain_secret_safe() {
+    let mut source = runtime_settings_fixture();
+    source.insert("LEWO_CATALOGUE_ACTIVATION_REQUIRED", "maybe");
+    let err = RuntimeSettings::load(&source).expect_err("invalid bool");
+    let msg = err.to_string();
+    assert!(matches!(err, SettingsError::Invalid { .. }));
+    assert!(!msg.contains("fixture-secret-a"));
+    assert!(!msg.contains("fixture-secret-b"));
 }
 
 #[test]

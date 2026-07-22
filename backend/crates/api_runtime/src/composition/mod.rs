@@ -3,4 +3,5 @@
 //! Wires public module-facing application and interface APIs.
 //! Must not import another module's private `infrastructure` namespace.
 
+pub mod catalogue_import;
 pub mod migrate;

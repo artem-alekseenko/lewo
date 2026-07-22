@@ -50,6 +50,9 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
     ("onboarding", "screen_document_resolutions"),
 ];
 
+const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] =
+    &[1001, 1002, 2001, 2002, 3001, 3002, 4001, 4002];
+
 fn unique_suffix() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -328,6 +331,14 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
             .migrations
             .len()
     );
+    assert_eq!(
+        report.reviewed_count,
+        EXPECTED_REVIEWED_MIGRATION_VERSIONS.len()
+    );
+    assert_eq!(
+        report.versions.as_slice(),
+        EXPECTED_REVIEWED_MIGRATION_VERSIONS
+    );
 
     let pool = db.connect_pool().await?;
     let tables: Vec<(String, String)> = sqlx::query_as(
@@ -390,6 +401,11 @@ async fn profile_postgres_migration_versions_are_globally_unique_and_ordered() {
     assert!(seen.iter().any(|v| *v / 1000 == 2));
     assert!(seen.iter().any(|v| *v / 1000 == 3));
     assert!(seen.iter().any(|v| *v / 1000 == 4));
+    let observed_versions: Vec<_> = seen.into_iter().collect();
+    assert_eq!(
+        observed_versions.as_slice(),
+        EXPECTED_REVIEWED_MIGRATION_VERSIONS
+    );
 }
 
 #[tokio::test]

@@ -2,3 +2,6 @@
 //!
 //! Future home for HTTP and other inbound adapters.
 //! Must not define domain rules; those belong in `domain`.
+
+pub mod catalogue_runtime;
+pub mod catalogue_source;

@@ -131,7 +131,7 @@
 
 **Purpose**: Implement runtime components as library modules; do not claim the binary is fully wired yet.
 
-- [x] T041 Implement structured configuration loading in `backend/crates/api_runtime/src/config/settings.rs` for request/response and collection limits, retention and retry horizons, rate-limit configuration, Firebase project/issuer/certificate trust configuration, exact trusted reverse-proxy peer configuration, purpose-separated key-material paths, catalogue source and activation requirements, three module-specific database role URLs and pool tuning, static-asset root configuration, and fail-closed loading with secret-redacted diagnostics; T041 configures only the trusted immediate proxy peer and does not parse or trust `Forwarded` or `X-Forwarded-For` request headers—trusted-proxy `Forwarded` parsing remains T139 (refs: ADR-0006, FR-SEC-002, CL-001/CL-002) (depends: T038, T016)
+- [x] T041 Implement structured configuration loading in `backend/crates/api_runtime/src/config/settings.rs` for request/response and collection limits, retention and retry horizons, rate-limit configuration, Firebase project/issuer/certificate trust configuration, exact trusted reverse-proxy peer configuration, purpose-separated key-material paths, catalogue activation/readiness requirements (`LEWO_CATALOGUE_ACTIVATION_REQUIRED` only; no runtime publication source path—the embedded reviewed catalogue remains Phase 8 import scope), three module-specific database role URLs and pool tuning, static-asset root configuration, and fail-closed loading with secret-redacted diagnostics; T041 configures only the trusted immediate proxy peer and does not parse or trust `Forwarded` or `X-Forwarded-For` request headers—trusted-proxy `Forwarded` parsing remains T139 (refs: ADR-0006, FR-SEC-002, CL-001/CL-002) (depends: T038, T016)
 - [x] T042 Implement schema-scoped SQLx pools in `backend/crates/api_runtime/src/config/database.rs` using the SQLx version decided in T015: distinct typed pools for `identity_access`, `language_profile`, and `onboarding`; fixed compile-time owning-schema metadata; construction from the corresponding role-specific settings; an `after_connect` hook using reviewed constant SQL `SET search_path TO <owning_schema>, pg_catalog`; lazy pool construction usable by library-level tests; and redacted diagnostics that do not expose connection credentials; Phase 6 verifies typed/lazy construction, fixed schema metadata, and reviewed `after_connect` configuration but does not by itself prove the effective `search_path` of a live PostgreSQL session, GRANT/ROLE isolation, or cross-schema denial—live PostgreSQL migration/role evidence belongs to the Phase 7 `profile_postgres_*` suite through T053 and the reviewed role migrations (refs: ADR-0002, plan Storage) (depends: T041, T016)
 - [x] T043 Implement Axum router shell in `backend/crates/api_runtime/src/http/router.rs` capable of composing middleware and route modules once registered, with deterministic unmatched-route behavior and without registering business routes, auth, CORS, rate limiting, or body limits (refs: plan External Contracts) (depends: T038)
 - [x] T044 Implement static Vue asset service module in `backend/crates/api_runtime/src/http/static_assets.rs` as a library service unwired from `main.rs` (refs: ADR-0006, plan Delivery) (depends: T043)
@@ -171,19 +171,37 @@ This exact test target proves reviewed migrations apply on PostgreSQL 18.4, reru
 
 **Purpose**: Dependency-correct catalogue bootstrap with executable import binary.
 
-- [ ] T054 Define catalogue bootstrap schema in `backend/bootstrap/language-catalogue/schema.json` and digest rules in `backend/bootstrap/language-catalogue/README.md` (refs: spec Assumptions versioned catalogue) (depends: T001)
-- [ ] T055 Author approved catalogue source `backend/bootstrap/language-catalogue/v1.json` with stable option IDs, role support, BCP 47 tags, script/region/direction, and NFC text (refs: FR-LS-009..012, FR-A11Y-006..008) (depends: T054)
-- [ ] T056 Implement catalogue domain validation in `backend/crates/language_profile/src/domain/catalogue.rs` (refs: FR-LS-009..012, FR-A11Y-007) (depends: T036, T055)
-- [ ] T057 Define catalogue repository port in `backend/crates/language_profile/src/application/ports/catalogue_repository.rs` (refs: data-model language_catalogue_versions, ADR-0001) (depends: T036)
-- [ ] T058 Implement SQLx catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/catalogue_repository.rs` (refs: ADR-0002) (depends: T048, T042, T057, T056)
-- [ ] T059 Register catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T058)
-- [ ] T060 Implement catalogue import application service in `backend/crates/language_profile/src/application/import_catalogue.rs` publishing exactly one active catalogue version through the catalogue repository port (refs: data-model language_catalogue_versions) (depends: T058, T056)
-- [ ] T061 Create executable catalogue import binary `backend/crates/api_runtime/src/bin/import_catalogue.rs` and register `[[bin]] name="import_catalogue"` in `backend/crates/api_runtime/Cargo.toml` (refs: ADR-0006, quickstart §2) (depends: T060, T052)
-- [ ] T062 Wire Compose-facing wrapper `deploy/scripts/import-catalogue.sh` that invokes the `import_catalogue` binary after migrate succeeds (refs: ADR-0006) (depends: T061)
-- [ ] T063 Implement `backend/crates/lewo_tests/tests/profile_catalogue_bootstrap.rs` with `profile_postgres_*` test functions for initial bootstrap, idempotent reload, changed digest, unsupported-option evolution, and rollback using the import binary and catalogue repository (refs: AC-US2-004, FR-LS-012) (depends: T026, T058, T061, T053)
-- [ ] T064 Extend readiness checks in `backend/crates/api_runtime/src/http/health.rs` to fail when no valid active catalogue exists (full readiness composition finalized later) (refs: spec Assumptions catalogue required, ADR-0006) (depends: T058, T046)
+- [x] T054 Define catalogue bootstrap schema in `backend/bootstrap/language-catalogue/schema.json` and digest rules in `backend/bootstrap/language-catalogue/README.md` (refs: spec Assumptions versioned catalogue) (depends: T001)
+- [x] T055 Author approved catalogue source `backend/bootstrap/language-catalogue/v1.json` with stable option IDs, role support, BCP 47 tags, script/region/direction, and NFC text (refs: FR-LS-009..012, FR-A11Y-006..008) (depends: T054)
+- [x] T056 Implement catalogue domain validation in `backend/crates/language_profile/src/domain/catalogue.rs` (refs: FR-LS-009..012, FR-A11Y-007) (depends: T036, T055)
+- [x] T057 Define catalogue repository port in `backend/crates/language_profile/src/application/ports/catalogue_repository.rs` (refs: data-model language_catalogue_versions, ADR-0001) (depends: T036)
+- [x] T058 Implement SQLx catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/catalogue_repository.rs` and the globally ordered reviewed migration `backend/migrations/_roles/4002_catalogue_publisher_role.sql` creating the NOLOGIN `lewo_catalogue_publisher` capability with only the catalogue read/insert and reviewed publication-state update privileges required by the SQLx adapter, denying cross-schema access, migration-ledger writes, ownership, CREATE, and TEMPORARY, while leaving LOGIN-role creation, CONNECT grants, and credentials to deployment/test setup (refs: ADR-0002) (depends: T048, T042, T057, T056)
+- [x] T059 Register catalogue repository in `backend/crates/language_profile/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T058)
+- [x] T060 Implement catalogue import application service in `backend/crates/language_profile/src/application/import_catalogue.rs` publishing exactly one active catalogue version through the catalogue repository port (refs: data-model language_catalogue_versions) (depends: T058, T056)
+- [x] T061 Create executable catalogue import binary `backend/crates/api_runtime/src/bin/import_catalogue.rs` and register `[[bin]] name="import_catalogue"` in `backend/crates/api_runtime/Cargo.toml`; the binary loads only `LEWO_DATABASE_CATALOGUE_PUBLISH_URL`, uses the compile-time embedded reviewed source through the module-owned catalogue interface, performs no runtime source-path lookup, starts no migrations, HTTP server, workers, Firebase, static assets, or generic application composition, and emits credential-safe bounded results (refs: ADR-0006, quickstart §2) (depends: T060, T052)
+- [x] T062 Wire Compose-facing wrapper `deploy/scripts/import-catalogue.sh` that accepts absolute executable override paths only, verifies both migrate and import binaries are regular executable files before execution, executes migrate first, stops if migrate fails, replaces itself with the importer only after successful migration, and quotes paths without evaluating shell content (refs: ADR-0006) (depends: T061)
+- [x] T063 Implement `backend/crates/lewo_tests/tests/profile_catalogue_bootstrap.rs` as the Phase 8 catalogue bootstrap acceptance provider for the authoritative `profile_postgres_*` family, covering at a bounded level reviewed schema/source and digest, domain rejection cases, initial publication, exact reload, version/digest/stable-identity conflicts, unsupported-option evolution with immutable history, publication rollback, concurrent publication, publisher least privilege and live search path, importer binary, wrapper sequencing and executable preflight, and catalogue readiness and digest-drift failure (refs: AC-US2-004, FR-LS-012) (depends: T026, T058, T061, T053)
+- [x] T064 Extend readiness checks in `backend/crates/api_runtime/src/http/health.rs` with a catalogue-aware health-router constructor that preserves an existing not-ready reason, validates the complete active snapshot through the module-owned public facade, maps missing, unavailable, incomplete, or corrupt catalogue state to one bounded `language_catalogue_unavailable` reason, and remains unwired from `main.rs`; T141 wires catalogue-aware guided readiness and T275 completes full readiness (refs: spec Assumptions catalogue required, ADR-0006) (depends: T058, T046)
 
-**Checkpoint**: Active catalogue published via import binary; bootstrap tests depend on repository + executable.
+**Checkpoint**:
+
+```bash
+cd backend
+cargo test --locked -p lewo_tests \
+  --test profile_catalogue_bootstrap \
+  profile_postgres_ \
+  -- --nocapture
+```
+
+The phase-local suite proves reviewed embedded source validation and deterministic digest,
+repository-before-import publication, exactly one valid active catalogue, idempotent exact
+reload, conflict and rollback behavior, least-privileged publisher capability,
+migrate-before-import wrapper behavior, importer binary operation, and catalogue-aware
+readiness behavior.
+
+It does not prove guided server wiring, full application readiness, Compose one-shot
+execution, Phase 12 current-support annotations and mutation behavior, or production
+rollout approval. Those remain later tasks.
 
 ---
 
@@ -605,7 +623,7 @@ This exact test target proves reviewed migrations apply on PostgreSQL 18.4, reru
 **Purpose**: Production gates distinct from code completion; browser rollout depends on post-image execution records, not templates.
 
 - [ ] T325 Record Policy Principal Provisioning Boundary gate status in `artifacts/rollout/policy-principal-gate.md` requiring the external producer to call the identity_access port only; keep synthetic fixtures for non-prod; block production guided onboarding until access/consent evidence is reliable (refs: plan External Dependencies, research §14, FR-AUTH-007) (depends: T081, T324)
-- [ ] T326 [P] Record approved active catalogue rollout gate in `artifacts/rollout/catalogue-gate.md` confirming an approved active catalogue exists before guided onboarding is enabled (refs: spec Assumptions catalogue required) (depends: T063, T324)
+- [ ] T326 [P] Record the approved active catalogue rollout gate in `artifacts/rollout/catalogue-gate.md`, confirming before guided onboarding is enabled that: exactly one valid active catalogue exists; its catalogue version and content digest match the reviewed release source; the approved product language-option matrix covers the required native, learning, and target roles, reviewed script/region variants, and required LTR/RTL metadata; catalogue-aware readiness is included in the release evidence; and any mismatch keeps the rollout gate closed (refs: spec Assumptions catalogue required) (depends: T063, T324)
 - [ ] T327 [P] Record production TLS proxy and telemetry sink acceptance in `artifacts/rollout/ansible-sinks-gate.md` against retention, alerts, redaction, and cost ceiling (refs: research §14, ADR-0006) (depends: T246, T272, T324)
 - [ ] T328 Record complete latest-two-major browser evidence gate in `artifacts/rollout/browser-matrix-gate.md` covering Chrome, Edge, Firefox, and real Safari plus assistive-technology execution records against the RC image digest; keep Playwright WebKit supporting-only; MUST NOT accept procedure templates alone (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T320, T321, T322, T323, T324)
 - [ ] T329 [P] Record Firebase revocation-latency and adult-evidence privacy acceptance in `artifacts/rollout/firebase-privacy-gate.md` (refs: ADR-0004, research §14, FR-SEC-008) (depends: T067, T092, T324)

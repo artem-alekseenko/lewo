@@ -5,3 +5,5 @@
 //!
 //! Must not import Axum, SQLx, Serde wire-model derives, Firebase, OpenTelemetry,
 //! HTTP, database, runtime configuration, or other modules' infrastructure/interface.
+
+pub mod catalogue;

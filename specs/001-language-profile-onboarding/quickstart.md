@@ -128,6 +128,20 @@ cargo test --locked -p lewo_tests \
 Targeting `--test profile_migration_smoke` keeps the Phase 7 checkpoint independent of
 later test files that also use the `profile_postgres_*` prefix.
 
+Phase 8 catalogue bootstrap gate (PostgreSQL 18.4 via Testcontainers; requires Docker):
+
+```bash
+cd backend
+cargo test --locked -p lewo_tests \
+  --test profile_catalogue_bootstrap \
+  profile_postgres_ \
+  -- --nocapture
+```
+
+The `import_catalogue` binary publishes the compile-time embedded approved source only.
+No catalogue source-path environment variable exists. Compose catalogue-import execution
+remains deferred until T285 creates `deploy/compose.yaml`.
+
 Future deployment topology (available only after T285 creates `deploy/compose.yaml`; not
 part of the Phase 7 checkpoint; Compose migration execution is not yet validated):
 
@@ -230,9 +244,11 @@ npm run test:e2e:onboarding-online --prefix web
 ```
 
 The broad `profile_postgres_` command is the cross-phase PostgreSQL acceptance family.
-It will later include catalogue bootstrap, first-save, sequential-update, support-change,
-and rollback suites as those tasks land. For the Phase 7 migration/role gate alone, use
-the `--test profile_migration_smoke` command from §2.
+The Phase 7 migration/role suite and Phase 8 catalogue bootstrap suite are present;
+first-save, sequential-update, support-change, and rollback suites remain future work.
+For the Phase 7 migration/role gate alone, use the `--test profile_migration_smoke`
+command from §2. For the Phase 8 catalogue bootstrap gate alone, use the
+`--test profile_catalogue_bootstrap` command from §2.
 
 Use the canonical valid/invalid language fixtures to exercise:
 

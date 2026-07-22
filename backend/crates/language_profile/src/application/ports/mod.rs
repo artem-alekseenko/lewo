@@ -1,6 +1,5 @@
 //! Application ports for `language_profile`.
 //!
-//! Concrete catalogue, LanguageSet, mutation, operation-digest, outbox, and
-//! persistence ports are introduced by later tasks. This namespace reserves the
-//! dependency-direction boundary without placeholder traits that would later need
-//! removal.
+//! Concrete ports are owned by the application layer and implemented by adapters.
+
+pub mod catalogue_repository;

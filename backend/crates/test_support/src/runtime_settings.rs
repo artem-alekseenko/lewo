@@ -27,7 +27,6 @@ pub fn runtime_settings_fixture() -> MapSettingsSource {
             "LEWO_KEY_TIMING_ANCHOR_HMAC_PATH",
             "/secrets/timing-anchor.hmac",
         )
-        .with("LEWO_CATALOGUE_SOURCE_PATH", "/catalogue/v1.json")
         .with(
             "LEWO_DATABASE_IDENTITY_ACCESS_URL",
             "postgres://identity_role:fixture-secret-a@127.0.0.1:5432/lewo",

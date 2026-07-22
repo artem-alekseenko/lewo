@@ -5,7 +5,8 @@ pub mod router;
 pub mod static_assets;
 
 pub use health::{
-    REASON_DEPENDENCIES_NOT_CONFIGURED, ReadinessHandle, ReadinessState, health_routes,
+    REASON_DEPENDENCIES_NOT_CONFIGURED, REASON_LANGUAGE_CATALOGUE_UNAVAILABLE, ReadinessHandle,
+    ReadinessState, health_routes, health_routes_with_catalogue,
 };
 pub use router::{router_shell, router_shell_with_static_assets, with_route, with_routes};
 pub use static_assets::{StaticAssetError, StaticAssetService};

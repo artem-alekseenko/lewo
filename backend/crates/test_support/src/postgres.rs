@@ -11,7 +11,10 @@ use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
 use tokio::time::timeout;
 use url::Url;
 
-const PG_IMAGE_TAG: &str = "18.4";
+/// Accepted Phase 7 PostgreSQL image pin. `ImageExt::with_tag` renders this as
+/// `postgres:18.4@sha256:...`, so both the reviewed release and immutable manifest apply.
+pub const PG_IMAGE_TAG: &str =
+    "18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a";
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
