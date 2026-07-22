@@ -36,34 +36,37 @@ never accepted as evidence that the production verifier is correct.
 
 ## 1. Contract Reproducibility and Compatibility
 
-From the repository root, future CI and local validation MUST perform the equivalent of:
+From the repository root, Phase 4 validation uses three entry points:
 
 ```bash
-CONTRACTS=specs/001-language-profile-onboarding/contracts
-GENERATED="$CONTRACTS/generated"
+bash scripts/contracts/verify-generated.sh
 
-# 1. Remove the generated output directory.
-rm -rf "$GENERATED"
+cd backend
+cargo test --locked --workspace contract_
+cd ..
 
-# 2. Regenerate from the lockfile and pinned configuration.
-npm ci --prefix "$CONTRACTS"
-npm run check --prefix "$CONTRACTS"
-npm run generate --prefix "$CONTRACTS"
+npm run test:contract --prefix web
+```
 
-# 3. Fail when tracked generated files changed or were deleted.
-git diff --exit-code -- "$GENERATED"
+The authoritative executable regeneration gate is
+`bash scripts/contracts/verify-generated.sh`. It is the only canonical executable
+implementation of the complete procedure. Future CI MUST invoke that script and
+fail on unexplained drift or nondeterminism. Do not create the CI workflow during
+planning; keep the committed baseline honest.
 
-# 4. Fail when any unexpected untracked generated file appears.
-test -z "$(git ls-files --others --exclude-standard -- "$GENERATED")"
+The script verifies lockfile installation, compiler-only `npm run check` before
+both generations, clean regeneration, required OpenAPI and JSON Schema outputs,
+unstaged and staged generated drift, unexpected untracked generated files, a second
+clean temporary project copy, and comparison of the **complete** generated tree by
+relative paths and SHA-256 hashes. That tree includes `generated/openapi/`,
+`generated/json-schema/`, and any other reviewed generated output.
 
-# 5. Generate a second time in a clean temporary project copy and compare
-#    relative file paths and byte hashes with the regenerated baseline.
-TMP_CONTRACTS="$(mktemp -d)"
-rsync -a --exclude node_modules --exclude generated "$CONTRACTS/" "$TMP_CONTRACTS/"
-npm ci --prefix "$TMP_CONTRACTS"
-npm run generate --prefix "$TMP_CONTRACTS"
-# Compare paths and SHA-256 hashes under openapi/ and json-schema/;
-# fail on any mismatch, then remove "$TMP_CONTRACTS".
+Both the repository project and the clean temporary copy run:
+
+```bash
+npm ci
+npm run check
+npm run generate
 ```
 
 `check` performs compiler-only validation with warnings treated as errors; `generate`
@@ -72,15 +75,12 @@ emits OpenAPI 3.1 under `generated/openapi/` and JSON Schema under
 Git-ignored. The contract fixture suite validates canonical examples against those
 schemas, including `account_access_unavailable` and
 `learning_language_selector_fallback`. Generated OpenAPI, schemas, SDK inputs, and
-documentation must not be edited to make this check pass. Do not create the CI workflow
-during planning; keep this procedure as the exact future gate.
+documentation must not be edited to make this check pass.
 
-Run consumer compatibility separately:
-
-```bash
-cargo test --workspace contract_
-npm run test:contract --prefix web
-```
+`npm run test:contract --prefix web` also executes the retained Phase 2 regression
+`web/tests/contract/firebase_token_probe.test.ts`; Phase 4 web contract coverage is
+provided by `fixture_validation.test.ts`, `schema_registration.test.ts`, and
+`extension_classification.test.ts`.
 
 Expected evidence:
 

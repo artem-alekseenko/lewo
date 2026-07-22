@@ -1,3 +1,4 @@
+/** Conformance tests for artifacts/rollout/schema-validator-gate.md (Consumer conformance). */
 import { describe, expect, it } from "vitest";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";

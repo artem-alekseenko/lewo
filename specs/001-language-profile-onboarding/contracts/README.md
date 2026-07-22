@@ -7,49 +7,69 @@ authentication; identity-provider token details are intentionally outside the
 wire contract. The only user identifier exposed here is the product-owned
 `ProductUserId`.
 
-Run `npm ci` followed by `npm run generate` to produce OpenAPI 3.1 and JSON
-Schema artifacts under `generated/openapi/` and `generated/json-schema/`.
-Those files, SDK inputs, and derived documentation are generated artifacts: do
-not edit them manually. Commit the complete generated trees; they are not Git-
-ignored. Run `npm run check` for a compiler-only validation with warnings
-treated as errors.
+Run `npm ci` followed by `npm run check` and `npm run generate` to produce
+OpenAPI 3.1 and JSON Schema artifacts under `generated/openapi/` and
+`generated/json-schema/`. Those files, SDK inputs, and derived documentation are
+generated artifacts: do not edit them manually. Commit the complete generated
+trees; they are not Git-ignored. TypeSpec source in this directory remains the
+canonical external wire-contract source.
 
 ## Generated-artifact reproducibility gate
 
-Future CI MUST perform the equivalent of this procedure and fail on any
-unexplained drift or nondeterminism. Do not create the workflow in this planning
-revision; document and keep the committed baseline honest.
+The authoritative executable regeneration and reproducibility gate is:
 
 ```bash
-CONTRACTS=specs/001-language-profile-onboarding/contracts
-GENERATED="$CONTRACTS/generated"
-
-# 1. Remove the generated output directory.
-rm -rf "$GENERATED"
-
-# 2. Regenerate from the lockfile and pinned configuration.
-npm ci --prefix "$CONTRACTS"
-npm run generate --prefix "$CONTRACTS"
-
-# 3. Fail when tracked generated files changed or were deleted.
-git diff --exit-code -- "$GENERATED"
-
-# 4. Fail when any unexpected untracked generated file appears.
-test -z "$(git ls-files --others --exclude-standard -- "$GENERATED")"
-
-# 5. Generate a second time in a clean temporary project copy and compare
-#    relative file paths and byte hashes with the regenerated baseline.
-TMP_CONTRACTS="$(mktemp -d)"
-rsync -a --exclude node_modules --exclude generated "$CONTRACTS/" "$TMP_CONTRACTS/"
-npm ci --prefix "$TMP_CONTRACTS"
-npm run generate --prefix "$TMP_CONTRACTS"
-# Compare relative paths and SHA-256 hashes under
-# "$TMP_CONTRACTS/generated/openapi" and ".../json-schema"
-# against "$GENERATED/openapi" and "$GENERATED/json-schema".
-# Fail on any path or hash mismatch, then remove "$TMP_CONTRACTS".
+bash scripts/contracts/verify-generated.sh
 ```
 
-`npm run check` is compiler-only; it does not satisfy the regeneration gate.
+Run it from the repository root. The script is the only canonical executable
+implementation of the complete procedure. Future CI MUST invoke this script and
+fail on any unexplained drift or nondeterminism. Do not create the workflow in
+this planning revision; document and keep the committed baseline honest.
+
+The script verifies, in order:
+
+1. lockfile installation (`npm ci`);
+2. compiler-only `npm run check` (warnings as errors);
+3. clean regeneration after removing `generated/`;
+4. required OpenAPI and JSON Schema outputs;
+5. unstaged generated drift (`git diff --exit-code`);
+6. staged generated drift (`git diff --cached --exit-code`);
+7. unexpected untracked generated files;
+8. second clean temporary-copy compiler check (`npm ci`, `npm run check`);
+9. second clean generation in the temporary copy;
+10. complete generated-tree relative-path comparison;
+11. byte-hash (SHA-256) comparison of the complete generated tree, including
+    `generated/openapi/`, `generated/json-schema/`, and any other reviewed
+    generated output.
+
+Illustrative local sequence (defer to the script for the authoritative gate):
+
+```bash
+npm ci --prefix specs/001-language-profile-onboarding/contracts
+npm run check --prefix specs/001-language-profile-onboarding/contracts
+npm run generate --prefix specs/001-language-profile-onboarding/contracts
+bash scripts/contracts/verify-generated.sh
+```
+
+`npm run check` alone does not satisfy the regeneration gate.
+
+## Runtime wire validation
+
+Generated JSON Schema is the runtime structural authority for validating untrusted
+wire payloads in Rust (`jsonschema`) and web (AJV 2020) consumers. Fixture
+examples under `fixtures/v1/` are validated against those schemas through the
+Phase 4 consumer suites. Schema validation covers structural contract shape only.
+
+## Static TypeScript representation
+
+The web contract boundary validates payloads at runtime before returning bounded
+parser results. Some broad wire payload aliases may remain
+`Record<string, unknown>` after successful runtime validation in Phase 4. Generated
+OpenAPI remains committed as SDK, documentation, and future-client input; Phase 4
+does not claim TypeScript model code generation from OpenAPI or JSON Schema.
+Hand-maintained TypeScript definitions must not become a competing canonical
+contract source.
 
 The application remains responsible for invariants that TypeSpec cannot fully
 express, including BCP 47 canonicalization, NFC normalization, unordered target

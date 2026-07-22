@@ -1,7 +1,9 @@
 //! Contract fixture validation against generated TypeSpec JSON Schema (T033).
 //!
-//! Uses pinned `jsonschema` 0.48.1 with the local `$id` + unique basename alias policy
-//! from `artifacts/rollout/schema-validator-gate.md`.
+//! Uses pinned `jsonschema` 0.48.1 with the normative local schema-store publication
+//! policy from `artifacts/rollout/schema-validator-gate.md` (Consumer conformance).
+//! This Rust implementation is one of three independent conforming consumers; alignment
+//! is enforced by probe and web schema-registration tests, not a shared library.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

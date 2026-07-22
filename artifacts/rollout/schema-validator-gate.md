@@ -73,6 +73,31 @@ export CONTRACTS_JSON_SCHEMA_DIR=specs/001-language-profile-onboarding/contracts
 
 Overall: `json_schema_draft2020: PASS`
 
+## Consumer conformance
+
+This document is the single normative policy for:
+
+- generated schema `$id` registration;
+- exact-key lookup;
+- `./`-trimmed lookup;
+- unique basename aliases;
+- ambiguous basename fail-closed behavior;
+- relative `$ref` resolution;
+- remote HTTP/HTTPS retrieval rejection.
+
+The policy is implemented independently by:
+
+- `backend/dependency-probes/src/bin/json_schema_draft2020.rs` (Phase 2 dependency gate probe; not production runtime code);
+- `backend/crates/lewo_tests/tests/contract_typespec_schema_validation.rs`;
+- `web/src/shared/contracts/loadSchemas.ts`.
+
+Independent implementations are required because the consumers use different languages
+and validator libraries. They must remain behaviorally aligned through conformance tests
+in the probe, Rust `contract_*` schema-store tests, and web
+`web/tests/contract/schema_registration.test.ts`.
+
+Do not introduce a generalized cross-language schema-store package for this feature.
+
 ## Decision
 
 **Selected validator: `jsonschema` 0.48.1**

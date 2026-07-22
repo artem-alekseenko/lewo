@@ -1,3 +1,9 @@
+/**
+ * AJV 2020 schema registration for generated TypeSpec JSON Schema.
+ * Normative publication policy: artifacts/rollout/schema-validator-gate.md
+ * (Consumer conformance). Independent of the Rust probe and lewo_tests store;
+ * alignment is enforced by schema_registration contract tests.
+ */
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { AnySchema, AnySchemaObject } from "ajv/dist/types";
