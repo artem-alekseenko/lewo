@@ -55,6 +55,7 @@ const IMPORT_OK: &str = r#"#!/bin/sh
 set -eu
 printf '%s\n' import >> "$LEWO_WRAPPER_TEST_LOG"
 "#;
+const CUSTOM_NOT_READY_REASON: &str = "phase8_custom_not_ready_fixture";
 
 static TEMP_DIRECTORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 static IMPORT_BINARY: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();
@@ -399,6 +400,37 @@ fn profile_postgres_catalogue_wrapper_rejects_relative_paths() -> Result<()> {
         String::from_utf8_lossy(&relative_import.stderr)
             .contains("catalogue-import path must be absolute")
     );
+    assert_eq!(read_optional(&log)?, "");
+    Ok(())
+}
+
+#[test]
+fn profile_postgres_catalogue_wrapper_rejects_missing_migrate_executable() -> Result<()> {
+    let directory = TestDirectory::new("wrapper-missing-migrate")?;
+    let log = directory.path().join("order.log");
+    let migrate = directory.path().join("missing_migrate");
+    let import = directory.path().join("import_catalogue");
+    write_executable(&import, IMPORT_OK)?;
+
+    let output = run_wrapper(&migrate, &import, &log, directory.path())?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("migration executable is missing"));
+    assert_eq!(read_optional(&log)?, "");
+    Ok(())
+}
+
+#[test]
+fn profile_postgres_catalogue_wrapper_rejects_non_executable_migrate_file() -> Result<()> {
+    let directory = TestDirectory::new("wrapper-non-executable-migrate")?;
+    let log = directory.path().join("order.log");
+    let migrate = directory.path().join("migrate");
+    let import = directory.path().join("import_catalogue");
+    fs::write(&migrate, MIGRATE_OK).with_context(|| format!("write {}", migrate.display()))?;
+    write_executable(&import, IMPORT_OK)?;
+
+    let output = run_wrapper(&migrate, &import, &log, directory.path())?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("migration file is not executable"));
     assert_eq!(read_optional(&log)?, "");
     Ok(())
 }
@@ -1209,6 +1241,38 @@ async fn profile_postgres_readiness_succeeds_with_valid_active_catalogue() -> Re
     );
     assert_eq!(
         unsupported_body.pointer("/reason").and_then(Value::as_str),
+        Some(REASON_LANGUAGE_CATALOGUE_UNAVAILABLE)
+    );
+    database.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_catalogue_readiness_preserves_existing_not_ready_reason() -> Result<()> {
+    let (_environment, database, admin) =
+        migrated_database("catalogue-ready-preserve-reason").await?;
+    let publisher_url = create_publisher_url(&admin, &database).await?;
+    let runtime = publisher_runtime(&publisher_url).await?;
+    publish_v1(&runtime).await?;
+    let router = health_routes_with_catalogue(
+        ReadinessHandle::new(ReadinessState::NotReady {
+            reason: CUSTOM_NOT_READY_REASON,
+        }),
+        runtime,
+    );
+
+    let (status, body) = route_response(router, "/ready").await?;
+    assert_eq!(status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body.pointer("/status").and_then(Value::as_str),
+        Some("not_ready")
+    );
+    assert_eq!(
+        body.pointer("/reason").and_then(Value::as_str),
+        Some(CUSTOM_NOT_READY_REASON)
+    );
+    assert_ne!(
+        body.pointer("/reason").and_then(Value::as_str),
         Some(REASON_LANGUAGE_CATALOGUE_UNAVAILABLE)
     );
     database.cleanup().await?;
