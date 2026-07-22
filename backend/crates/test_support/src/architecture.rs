@@ -1,6 +1,11 @@
 //! Source-policy helpers for `architecture_*` integration suites.
 //!
-//! Production crates must not depend on this module.
+//! Shared test-only source-policy engine used by
+//! `lewo_tests/tests/architecture_module_boundaries.rs` and
+//! `lewo_tests/tests/architecture_schema_sql_boundaries.rs`.
+//! Production crates must not depend on this module; it is not a production architecture
+//! framework. Phase 5 enforces source dependency and SQL/schema-reference policies only;
+//! it is not a complete Cargo dependency-graph verifier.
 
 use std::collections::HashMap;
 use std::fs;

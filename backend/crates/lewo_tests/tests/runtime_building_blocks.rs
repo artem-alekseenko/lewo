@@ -1,4 +1,7 @@
 //! Phase 6 runtime building-block suite (`runtime_*`).
+//!
+//! Supplemental regression for T041–T046 library APIs. Uses injected settings from
+//! `test_support::runtime_settings`. Outside the 23 authoritative quickstart prefixes.
 
 use std::fs;
 use std::path::{Path, PathBuf};

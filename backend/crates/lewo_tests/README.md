@@ -127,14 +127,30 @@ Suites such as `runtime_` are implementation-phase supplemental regression famil
 are intentionally **not** part of the 23 quickstart acceptance-prefix registry because
 that registry mirrors the approved quickstart commands.
 
-Invoke them separately, for example:
+### Phase 6 runtime building blocks
+
+Supplemental coverage for Phase 6 library APIs lives in:
+
+- `backend/crates/lewo_tests/tests/runtime_building_blocks.rs`
+- `backend/crates/test_support/src/runtime_settings.rs`
+
+The `runtime_*` suite covers Phase 6 library boundaries:
+
+- settings loading/defaults/fail-closed validation/redaction;
+- typed lazy schema-scoped pool construction;
+- router shell composition and deterministic 404;
+- static asset behavior and filesystem security boundaries;
+- worker registry ordering/duplicate/no-start semantics;
+- liveness and baseline readiness behavior.
 
 ```bash
 cd backend
-cargo test --locked --workspace runtime_
+cargo test --locked --workspace runtime_ -- --nocapture
 ```
 
-A complete workspace test run still includes them:
+`runtime_` is a supplemental Rust regression family, intentionally outside the 23
+authoritative quickstart acceptance prefixes, and must not be added to
+`verify-quickstart-filters.sh`. A complete workspace test run still includes it:
 
 ```bash
 cargo test --locked --workspace

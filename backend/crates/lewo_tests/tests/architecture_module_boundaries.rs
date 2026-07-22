@@ -1,6 +1,8 @@
 //! Module-boundary architecture suite (T039).
 //!
-//! Rejects forbidden framework coupling in domain sources and asserts layer namespaces.
+//! Applies the shared test-only policy engine in `test_support::architecture` to the
+//! real repository and synthetic scanner edge cases. Rejects forbidden framework coupling
+//! in domain sources and asserts layer namespaces.
 
 use std::fs;
 use std::path::Path;

@@ -105,10 +105,10 @@ Expected evidence:
 Build and verify the Rust workspace and Vue client before creating containers:
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo test --workspace architecture_
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+cargo test --locked --workspace architecture_
 npm ci --prefix web
 npm run typecheck --prefix web
 npm run test:unit --prefix web
@@ -133,8 +133,17 @@ Pass conditions:
   and readiness becomes false during graceful shutdown; and
 - configuration contains the approved limits/retention periods in one structured source,
   while secret values are injected at runtime and are absent from images and logs; and
-- architecture tests reject forbidden crate dependencies and cross-schema SQL, and each
-  runtime database role is denied access to the other modules' private schemas.
+- **Architecture evidence**: `cargo test --locked --workspace architecture_` proves
+  source-level dependency direction, application SQL prohibition, module schema reference
+  ownership, and composition boundaries. Phase 5 enforces source dependency and
+  SQL/schema-reference policies only; it is not a complete Cargo dependency-graph verifier.
+  Cargo compilation and workspace manifests remain separate evidence. Adding a
+  `cargo metadata` graph policy requires a concrete new invariant and is not part of the
+  Phase 5 architecture gate.
+- **PostgreSQL privilege evidence**: the Phase 7 `profile_postgres_*` migration/role tests
+  prove that authenticated runtime roles cannot access another module's private PostgreSQL
+  schema or perform forbidden database operations. A static Rust source scan does not
+  verify PostgreSQL grants.
 
 Resetting local test volumes is destructive and intentionally omitted. Use the
 repository's documented recoverable test-environment reset procedure only after verifying

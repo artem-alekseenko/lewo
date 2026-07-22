@@ -1,4 +1,8 @@
 //! Schema / SQL / composition boundary architecture suite (T040).
+//!
+//! Applies the shared test-only policy engine in `test_support::architecture` to the
+//! real repository and synthetic scanner edge cases. Source-level architecture only;
+//! runtime pools/roles are Phase 6/7 evidence.
 
 use anyhow::{Result, bail};
 use test_support::architecture::{

@@ -1,4 +1,7 @@
 //! Injected runtime-settings fixtures for integration tests only.
+//!
+//! Deterministic `MapSettingsSource` for the Phase 6 supplemental `runtime_*` suite in
+//! `lewo_tests/tests/runtime_building_blocks.rs`.
 
 use api_runtime::config::settings::MapSettingsSource;
 
