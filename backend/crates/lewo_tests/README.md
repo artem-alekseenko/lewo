@@ -157,3 +157,28 @@ cargo test --locked --workspace
 ```
 
 Do not add `runtime_` to the authoritative quickstart registry.
+
+### Phase 7 PostgreSQL migration and role acceptance
+
+Phase 7 provider of `profile_postgres_*` tests:
+
+- `backend/crates/lewo_tests/tests/profile_migration_smoke.rs`
+
+Phase-local gate:
+
+```bash
+cd backend
+cargo test --locked -p lewo_tests \
+  --test profile_migration_smoke \
+  profile_postgres_ \
+  -- --nocapture
+```
+
+Coverage includes migration ledger mechanics, binary/library behavior, credential
+redaction, schema and relational invariants, publication/immutability constraints,
+capability-role privilege matrix, and live schema-scoped pool `search_path`.
+
+`profile_postgres_` is an authoritative multi-phase family. Later files such as
+`profile_catalogue_bootstrap.rs`, `profile_first_save.rs`, `profile_sequential_10000.rs`,
+`profile_catalogue_support_change.rs`, and `profile_migration_rollback.rs` extend the same
+family in later phases when those tasks land.

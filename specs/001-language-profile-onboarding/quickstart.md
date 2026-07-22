@@ -115,7 +115,21 @@ npm run test:unit --prefix web
 npm run build --prefix web
 ```
 
-Start the same application and PostgreSQL images used by integration tests:
+Phase 7 migration and role gate (PostgreSQL 18.4 via Testcontainers; requires Docker):
+
+```bash
+cd backend
+cargo test --locked -p lewo_tests \
+  --test profile_migration_smoke \
+  profile_postgres_ \
+  -- --nocapture
+```
+
+Targeting `--test profile_migration_smoke` keeps the Phase 7 checkpoint independent of
+later test files that also use the `profile_postgres_*` prefix.
+
+Future deployment topology (available only after T285 creates `deploy/compose.yaml`; not
+part of the Phase 7 checkpoint; Compose migration execution is not yet validated):
 
 ```bash
 docker compose -f deploy/compose.yaml up --build -d postgres
@@ -140,10 +154,11 @@ Pass conditions:
   Cargo compilation and workspace manifests remain separate evidence. Adding a
   `cargo metadata` graph policy requires a concrete new invariant and is not part of the
   Phase 5 architecture gate.
-- **PostgreSQL privilege evidence**: the Phase 7 `profile_postgres_*` migration/role tests
-  prove that authenticated runtime roles cannot access another module's private PostgreSQL
-  schema or perform forbidden database operations. A static Rust source scan does not
-  verify PostgreSQL grants.
+- **PostgreSQL privilege evidence**: the Phase 7 gate above (`--test profile_migration_smoke
+  profile_postgres_`) proves reviewed migrations, idempotent rerun, capability-role least
+  privilege, cross-schema DML denial, live schema-scoped pool `search_path`, and
+  credential-redacted migration failures on PostgreSQL 18.4. A static Rust source scan does
+  not verify PostgreSQL grants.
 
 Resetting local test volumes is destructive and intentionally omitted. Use the
 repository's documented recoverable test-environment reset procedure only after verifying
@@ -209,10 +224,15 @@ limit; an aggregate limit is never inferred solely from member bounds.
 ## 4. Core User Stories and Profile Invariants
 
 ```bash
-cargo test --workspace profile_domain_
-cargo test --workspace profile_postgres_
+cargo test --locked --workspace profile_domain_
+cargo test --locked --workspace profile_postgres_
 npm run test:e2e:onboarding-online --prefix web
 ```
+
+The broad `profile_postgres_` command is the cross-phase PostgreSQL acceptance family.
+It will later include catalogue bootstrap, first-save, sequential-update, support-change,
+and rollback suites as those tasks land. For the Phase 7 migration/role gate alone, use
+the `--test profile_migration_smoke` command from §2.
 
 Use the canonical valid/invalid language fixtures to exercise:
 

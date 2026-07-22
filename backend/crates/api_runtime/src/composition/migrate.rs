@@ -1,9 +1,11 @@
 //! Reviewed-migration runner (Phase 7 / T051).
 //!
-//! Embeds the four reviewed migration groups at compile time into one globally ordered
-//! SQLx ledger. Never starts HTTP, workers, static assets, telemetry, Firebase, or
-//! catalogue import. Migration-owner credentials stay outside ordinary
-//! [`crate::config::settings::RuntimeSettings`].
+//! Compile-time embeds the four reviewed migration directories into one globally ordered
+//! SQLx ledger; rejects duplicate migration versions; uses migration locking; preserves
+//! SQLx checksum enforcement; returns credential-redacted errors. Does not discover
+//! migrations from the runtime filesystem. Never starts HTTP, workers, static assets,
+//! telemetry, Firebase, or catalogue import. Migration-owner credentials stay outside
+//! ordinary [`crate::config::settings::RuntimeSettings`].
 
 use std::collections::BTreeSet;
 use std::fmt;

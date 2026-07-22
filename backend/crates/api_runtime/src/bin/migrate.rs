@@ -1,8 +1,10 @@
 //! One-shot migration binary (Phase 7 / T052).
 //!
-//! Loads only migration-owner configuration and applies compile-time embedded reviewed
-//! migrations. Does not load ordinary server settings and does not start application
-//! lifecycle. Does not look up a runtime source-tree migrations path.
+//! Accepts the dedicated migration-owner URL through `LEWO_DATABASE_MIGRATION_URL`, invokes
+//! only the reviewed migration library, and reports deterministic first-run versus no-op
+//! rerun outcomes without exposing credentials. Does not load ordinary runtime settings
+//! and does not start HTTP, workers, static assets, or full application composition.
+//! Compose one-shot wiring remains T285.
 
 use std::process::ExitCode;
 

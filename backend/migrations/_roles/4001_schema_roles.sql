@@ -1,5 +1,7 @@
 -- Schema capability roles and least-privilege grants (Phase 7 / T050)
--- Version band: 4xxx. Filename uses 4001 for globally unique SQLx ledger ordering.
+-- Version band: 4xxx after 1xxx identity_access, 2xxx language_profile, 3xxx onboarding.
+-- Filename uses 4001 for globally unique SQLx ledger ordering.
+-- Does not create production LOGIN credentials; deployment/test LOGIN membership is external.
 --
 -- search_path (defense-in-depth vs runtime sessions):
 --   ALTER ROLE ... SET search_path on NOLOGIN capability roles below is

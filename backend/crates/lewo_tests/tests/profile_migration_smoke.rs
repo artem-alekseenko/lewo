@@ -1,6 +1,6 @@
-//! Phase 7 PostgreSQL 18.4 migration smoke suite (`profile_postgres_*`).
+//! Phase 7 PostgreSQL migration and role acceptance suite (`profile_postgres_*`).
 //!
-//! Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
+//! PostgreSQL 18.4. Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
 //! irreversible catalogue publication, composite session/document/assignment/event/exposure
 //! FKs, counted-exposure-to-counted-event binding, start/exit session requirements,
 //! language_sets / onboarding append-only mutation rules, column-level UPDATE grants, the
