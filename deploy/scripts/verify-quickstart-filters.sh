@@ -130,13 +130,11 @@ parse_test_list_line() {
 append_collision_line() {
   local filter="$1"
   local qualified="$2"
-  local leaf="$3"
-  local match_site="$4"
 
   if [[ -n "${COLLISION_LINES[${filter}]}" ]]; then
     COLLISION_LINES["${filter}"]+=$'\n'
   fi
-  COLLISION_LINES["${filter}"]+="  collision prefix=${filter} qualified=${qualified} leaf=${leaf} match_site=${match_site}"
+  COLLISION_LINES["${filter}"]+="  collision prefix=${filter} qualified=${qualified}"
 }
 
 classify_qualified_name() {
@@ -148,13 +146,17 @@ classify_qualified_name() {
   leaf="$(leaf_name "${qualified}")"
 
   for filter in "${FILTERS[@]}"; do
-    if starts_with_filter_prefix "${leaf}" "${filter}"; then
-      prefix_count=$((prefix_count + 1))
-      if [[ -n "${matching_prefixes}" ]]; then
-        matching_prefixes+=","
+    if contains_filter_substring "${qualified}" "${filter}"; then
+      if starts_with_filter_prefix "${leaf}" "${filter}"; then
+        prefix_count=$((prefix_count + 1))
+        if [[ -n "${matching_prefixes}" ]]; then
+          matching_prefixes+=","
+        fi
+        matching_prefixes+="${filter}"
+        VALID_COUNT["${filter}"]=$((VALID_COUNT["${filter}"] + 1))
+      else
+        append_collision_line "${filter}" "${qualified}"
       fi
-      matching_prefixes+="${filter}"
-      VALID_COUNT["${filter}"]=$((VALID_COUNT["${filter}"] + 1))
     fi
   done
 
@@ -163,19 +165,6 @@ classify_qualified_name() {
       "  ambiguous qualified=${qualified} leaf=${leaf} prefixes=${matching_prefixes}"
     )
   fi
-
-  for filter in "${FILTERS[@]}"; do
-    if starts_with_filter_prefix "${leaf}" "${filter}"; then
-      continue
-    fi
-    if contains_filter_substring "${qualified}" "${filter}"; then
-      if contains_filter_substring "${leaf}" "${filter}"; then
-        append_collision_line "${filter}" "${qualified}" "${leaf}" "leaf"
-      else
-        append_collision_line "${filter}" "${qualified}" "${leaf}" "qualified_path"
-      fi
-    fi
-  done
 }
 
 collect_workspace_test_list() {
@@ -233,7 +222,7 @@ validate_registry_membership() {
     fi
 
     if [[ -n "${COLLISION_LINES[${filter}]}" ]]; then
-      echo "error: filter '${filter}' has qualified-name substring collisions (Cargo would execute unrelated tests):" >&2
+      echo "error: filter '${filter}' has substring collisions (qualified test name contains the prefix without authoritative leaf-prefix membership):" >&2
       printf '%s\n' "${COLLISION_LINES[${filter}]}" >&2
       failed=1
     fi

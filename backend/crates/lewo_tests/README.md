@@ -35,6 +35,36 @@ commands. Filenames and module paths do not determine suite membership.
   qualified-name collisions from one workspace `cargo test --locked --workspace -- --list`
   preflight.
 
+### Test-author naming rule
+
+1. Cargo/libtest substring filtering applies to the full qualified test name.
+2. An authoritative test belongs to a quickstart family only when its leaf function name
+   begins with exactly one registered prefix.
+3. A registered prefix appearing elsewhere in the leaf name or in another qualified module
+   component is a collision, because Cargo would still select the test by substring.
+4. When naming a test for one family, authors must not embed any other exact registered
+   prefix token, including its trailing underscore, anywhere in the qualified test name.
+5. Domain terminology may still be used when it does not reproduce a foreign registered
+   prefix token. For example:
+
+```text
+Allowed:
+profile_postgres_catalogue_existing_semantics_new_option_id_rejected
+profile_postgres_catalogue_stable_option_id_rebinding_rejected
+
+Forbidden:
+profile_postgres_catalogue_identity_id_change_rejected
+profile_postgres_catalogue_stable_id_identity_change_rejected
+```
+
+6. The authoritative registered-prefix list remains the existing 23-prefix list in this
+   README and in `deploy/scripts/verify-quickstart-filters.sh`.
+7. Supplemental families such as `runtime_` remain outside this authoritative registry.
+8. Do not add a static table of current member counts, zero-member counts, or collision
+   counts. Those values change as phases land and must be obtained from the verifier.
+9. Do not document a partial-green mode. `--list` remains fail-closed on both zero-member
+   authoritative families and collisions.
+
 Every future authoritative test function MUST begin its leaf name with its applicable exact
 filter prefix from this list:
 

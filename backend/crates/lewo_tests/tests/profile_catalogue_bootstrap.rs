@@ -675,7 +675,7 @@ async fn profile_postgres_catalogue_lower_version_rejected() -> Result<()> {
 }
 
 #[tokio::test]
-async fn profile_postgres_catalogue_stable_id_identity_change_rejected() -> Result<()> {
+async fn profile_postgres_catalogue_stable_option_id_rebinding_rejected() -> Result<()> {
     let (_environment, database, admin) = migrated_database("catalogue-id-change").await?;
     let publisher_url = create_publisher_url(&admin, &database).await?;
     let runtime = publisher_runtime(&publisher_url).await?;
@@ -706,7 +706,7 @@ async fn profile_postgres_catalogue_stable_id_identity_change_rejected() -> Resu
 }
 
 #[tokio::test]
-async fn profile_postgres_catalogue_identity_id_change_rejected() -> Result<()> {
+async fn profile_postgres_catalogue_existing_semantics_new_option_id_rejected() -> Result<()> {
     let (_environment, database, admin) = migrated_database("catalogue-identity-id").await?;
     let publisher_url = create_publisher_url(&admin, &database).await?;
     let runtime = publisher_runtime(&publisher_url).await?;
