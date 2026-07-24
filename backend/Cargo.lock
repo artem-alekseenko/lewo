@@ -53,6 +53,7 @@ dependencies = [
  "axum",
  "http",
  "http-body-util",
+ "identity_access",
  "language_profile",
  "mime_guess",
  "serde",
@@ -1486,8 +1487,16 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "identity_access"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "base64",
  "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "shared_kernel",
  "sqlx",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1717,10 +1726,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "api_runtime",
+ "async-trait",
  "axum",
+ "base64",
  "http-body-util",
  "identity_access",
  "jsonschema",
+ "jsonwebtoken",
  "language_profile",
  "onboarding",
  "serde",

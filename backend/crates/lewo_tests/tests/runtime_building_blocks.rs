@@ -11,10 +11,10 @@ use anyhow::{Result, bail};
 use api_runtime::config::database::{OwnedSchema, SchemaScopedPoolSet};
 use api_runtime::config::settings::{
     DEFAULT_AUTH_EVENTS_PER_MINUTE, DEFAULT_AUTH_MUTATIONS_PER_MINUTE,
-    DEFAULT_AUTH_READS_PER_MINUTE, DEFAULT_EVENT_ENVELOPE_MAX_BYTES, DEFAULT_JWT_MAX_BYTES,
-    DEFAULT_MAX_TARGET_LANGUAGES, DEFAULT_PREAUTH_REQUESTS_PER_MINUTE,
-    DEFAULT_PROFILE_MUTATION_MAX_BYTES, DEFAULT_SCREEN_DOCUMENT_MAX_BYTES, MapSettingsSource,
-    RuntimeSettings, SettingsError,
+    DEFAULT_AUTH_READS_PER_MINUTE, DEFAULT_EVENT_ENVELOPE_MAX_BYTES,
+    DEFAULT_FIREBASE_CERTIFICATES_URL, DEFAULT_JWT_MAX_BYTES, DEFAULT_MAX_TARGET_LANGUAGES,
+    DEFAULT_PREAUTH_REQUESTS_PER_MINUTE, DEFAULT_PROFILE_MUTATION_MAX_BYTES,
+    DEFAULT_SCREEN_DOCUMENT_MAX_BYTES, MapSettingsSource, RuntimeSettings, SettingsError,
 };
 use api_runtime::http::health::{
     REASON_DEPENDENCIES_NOT_CONFIGURED, ReadinessHandle, ReadinessState, health_routes,
@@ -275,6 +275,37 @@ fn runtime_settings_reject_non_https_firebase_endpoint() {
         RuntimeSettings::load(&source),
         Err(SettingsError::Invalid { .. })
     ));
+}
+
+#[test]
+fn runtime_settings_accept_only_the_exact_firebase_certificate_endpoint() {
+    let mut accepted = runtime_settings_fixture();
+    accepted.insert(
+        "LEWO_FIREBASE_CERTIFICATES_URL",
+        DEFAULT_FIREBASE_CERTIFICATES_URL,
+    );
+    let settings = RuntimeSettings::load(&accepted).expect("exact approved endpoint");
+    assert_eq!(
+        settings.firebase_trust.certificates_url.as_str(),
+        DEFAULT_FIREBASE_CERTIFICATES_URL
+    );
+
+    for rejected in [
+        "https://certificates.example.invalid/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+        "https://www.googleapis.com/robot/v1/metadata/x509/other",
+        "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com?x=1",
+        "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com#fragment",
+        "https://user:password@www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+        "https://www.googleapis.com:443/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+        "https://www.googleapis.com:8443/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+    ] {
+        let mut source = runtime_settings_fixture();
+        source.insert("LEWO_FIREBASE_CERTIFICATES_URL", rejected);
+        assert!(
+            RuntimeSettings::load(&source).is_err(),
+            "runtime accepted alternate trust endpoint: {rejected}"
+        );
+    }
 }
 
 #[tokio::test]

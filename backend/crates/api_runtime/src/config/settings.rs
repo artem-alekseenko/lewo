@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
+use identity_access::interface::firebase_verifier::FIREBASE_CERTIFICATES_URL;
 use thiserror::Error;
 use url::Url;
 
@@ -303,8 +304,7 @@ pub const DEFAULT_DB_ACQUIRE_TIMEOUT_SECS: u64 = 5;
 pub const DEFAULT_DB_IDLE_TIMEOUT_SECS: u64 = 300;
 pub const DEFAULT_DB_CONNECT_TIMEOUT_SECS: u64 = 5;
 
-pub const DEFAULT_FIREBASE_CERTIFICATES_URL: &str =
-    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+pub const DEFAULT_FIREBASE_CERTIFICATES_URL: &str = FIREBASE_CERTIFICATES_URL;
 
 const KEY_JWT_MAX: &str = "LEWO_HTTP_JWT_MAX_BYTES";
 const KEY_MUTATION_MAX: &str = "LEWO_HTTP_PROFILE_MUTATION_MAX_BYTES";
@@ -507,12 +507,11 @@ impl RuntimeSettings {
 
         let project_id =
             validate_firebase_project_id(require_nonempty(source, KEY_FIREBASE_PROJECT)?)?;
-        let certificates_url = parse_https_url(
+        let certificates_url = parse_firebase_certificates_url(
             source
                 .get(KEY_FIREBASE_CERTS)
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| DEFAULT_FIREBASE_CERTIFICATES_URL.to_owned()),
-            KEY_FIREBASE_CERTS,
         )?;
         let issuer_url = match source.get(KEY_FIREBASE_ISSUER) {
             Some(raw) if !raw.trim().is_empty() => parse_https_url(raw, KEY_FIREBASE_ISSUER)?,
@@ -919,6 +918,16 @@ fn parse_https_url(raw: String, key: &'static str) -> Result<Url, SettingsError>
         });
     }
     Ok(url)
+}
+
+fn parse_firebase_certificates_url(raw: String) -> Result<Url, SettingsError> {
+    if raw != DEFAULT_FIREBASE_CERTIFICATES_URL {
+        return Err(SettingsError::Invalid {
+            setting: KEY_FIREBASE_CERTS,
+            reason: "must equal the approved Firebase certificate endpoint",
+        });
+    }
+    parse_https_url(raw, KEY_FIREBASE_CERTS)
 }
 
 fn parse_trusted_proxy(raw: String) -> Result<TrustedProxyPeer, SettingsError> {

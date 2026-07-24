@@ -1,4 +1,5 @@
 //! Infrastructure adapters for `identity_access`.
 //!
-//! Future home for persistence and external-service adapters.
-//! Must not define domain rules; those belong in `domain`.
+//! Infrastructure remains private behind module-owned construction boundaries.
+
+pub(crate) mod firebase;

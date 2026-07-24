@@ -280,9 +280,7 @@ fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
     if !missing.is_empty() || !unexpected.is_empty() {
         missing.sort();
         unexpected.sort();
-        bail!(
-            "ApiError fixture coverage mismatch: missing={missing:?}, unexpected={unexpected:?}"
-        );
+        bail!("ApiError fixture coverage mismatch: missing={missing:?}, unexpected={unexpected:?}");
     }
 
     for (code, paths) in &code_to_paths {
