@@ -1,0 +1,6 @@
+{
+  "code": "eligibility_unavailable",
+  "messageId": "error.eligibility_unavailable",
+  "correlationId": "00000000-0000-4000-8000-00000000001e",
+  "decisionKind": "product_access"
+}

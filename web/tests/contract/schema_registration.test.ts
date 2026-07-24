@@ -29,6 +29,23 @@ describe("generated schema registration policy", () => {
     ).toThrow(/duplicate exact schema key/i);
   });
 
+  it("throws on duplicate identical exact key with distinct owners", () => {
+    const ajv = new Ajv2020();
+    addFormats(ajv);
+    const identicalSchema = {
+      $id: "shared.schema.json",
+      type: "object",
+      properties: { ok: { type: "boolean" } },
+      required: ["ok"],
+    };
+    expect(() =>
+      registerGeneratedSchemas(ajv, {
+        "OwnerA.json": identicalSchema,
+        "OwnerB.json": { ...identicalSchema },
+      }),
+    ).toThrow(/duplicate exact schema key 'shared\.schema\.json' claimed by 'OwnerA\.json' and 'OwnerB\.json'/);
+  });
+
   it("throws on duplicate basename alias across distinct $id values", () => {
     const ajv = new Ajv2020();
     addFormats(ajv);

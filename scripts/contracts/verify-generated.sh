@@ -105,7 +105,11 @@ fi
 
 status "second clean generation (temporary project copy)"
 TMP_CONTRACTS="$(mktemp -d "${TMPDIR:-/tmp}/lewo-contracts-XXXXXX")"
-if command -v rsync >/dev/null 2>&1; then
+if [[ "${LEWO_VERIFY_GENERATED_FORCE_CP_FALLBACK:-}" == "1" ]] || ! command -v rsync >/dev/null 2>&1; then
+  cp -a "${CONTRACTS}/." "${TMP_CONTRACTS}/"
+  rm -rf "${TMP_CONTRACTS}/node_modules" "${TMP_CONTRACTS}/generated"
+  find "${TMP_CONTRACTS}" \( -name '.DS_Store' -o -name '*.swp' -o -name '*~' -o -name '.*.tmp' \) -delete
+else
   rsync -a \
     --exclude node_modules \
     --exclude generated \
@@ -114,17 +118,6 @@ if command -v rsync >/dev/null 2>&1; then
     --exclude '*~' \
     --exclude '.*.tmp' \
     "${CONTRACTS}/" "${TMP_CONTRACTS}/"
-else
-  mkdir -p "${TMP_CONTRACTS}"
-  cp "${CONTRACTS}/package.json" "${CONTRACTS}/package-lock.json" \
-    "${CONTRACTS}/main.tsp" "${CONTRACTS}/tspconfig.yaml" "${TMP_CONTRACTS}/"
-  cp -a "${CONTRACTS}/v1" "${TMP_CONTRACTS}/v1"
-  if [[ -d "${CONTRACTS}/fixtures" ]]; then
-    cp -a "${CONTRACTS}/fixtures" "${TMP_CONTRACTS}/fixtures"
-  fi
-  if [[ -f "${CONTRACTS}/README.md" ]]; then
-    cp "${CONTRACTS}/README.md" "${TMP_CONTRACTS}/README.md"
-  fi
 fi
 
 status "lockfile installation (temporary copy)"

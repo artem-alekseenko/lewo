@@ -1,0 +1,9 @@
+{
+  "code": "event_payload_invalid",
+  "messageId": "error.event_payload_invalid",
+  "correlationId": "00000000-0000-4000-8000-00000000001b",
+  "context": {
+    "field": "payload",
+    "retryable": false
+  }
+}

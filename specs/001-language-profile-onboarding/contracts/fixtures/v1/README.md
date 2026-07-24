@@ -7,38 +7,63 @@ Machine-readable expectations for every JSON file in this tree (except
 tests validate fixtures against generated JSON Schema and declared application
 invariants.
 
-Every positive fixture must validate against the generated v1 JSON Schema; every
-negative fixture must name the violated invariant and be rejected either by
-schema validation or by the application rule identified in the fixture
-manifest.
+Fixtures are not an alternate contract source. Generated schemas and fixture
+expectations must never be edited as substitutes for changing the TypeSpec
+source.
 
-At minimum, fixture coverage must include:
+## Phase 4 structural fixture baseline
 
-- all `ScreenDocument` component/fallback semantic variants, including
-  `learning_language_selector_fallback` / `default` as the learning-language
-  and compact guided-fallback selector, assigned and guided-without-assignment
-  reasons, optional timing-anchor presence, direction, and known/unknown
-  skippable text-extension tuples;
-- client capability matrices proving every required section has a fallback
-  whose component type, variant, and actions are independently supportable by
-  the requesting client (no required section may reuse the same unsupported
-  component/variant tuple as both primary and fallback);
-- accepted and unchanged profile mutation outcomes plus every typed 422 and
-  non-validation error code, including HTTP 409 `account_access_unavailable`
-  for every protected operation and as a `SynchronizationFailureCode` on
-  `synchronization_failed`;
-- `account_access_unavailable` fixtures whose context contains no issuer,
-  external subject, competing `ProductUser` identifiers, or other mapping
-  details, and whose retry guidance is that an unchanged automatic retry does
-  not resolve the conflict;
+Phase 4 must provide:
+
+- a manifest entry for every JSON fixture;
+- structurally valid positive fixtures;
+- schema-negative fixtures;
+- schema-valid application-negative fixtures;
+- all `ScreenDocument` semantic component/fallback variants required by the
+  current T032, including `learning_language_selector_fallback` / `default`;
+- capability matrices and independent fallback tuples;
+- all 27 variants of the current `ApiError` union;
+- four operation-specific `account_access_unavailable` fixtures;
+- no mapping details and no `retryable: true` in `account_access_unavailable`
+  context;
 - all seven onboarding event variants and all three ingestion outcomes;
-- exact operation/event replay, changed-payload reuse, expiry boundaries, stale
-  versions, target-language limits, and BCP 47/NFC application validation;
-- valid, expired, mismatched, discontinuous, and replayed timing evidence;
-- capability downgrade, unknown optional sections, provider-neutral platform
-  values, and no-compatible-document behavior with server-issued document,
-  session, and correlation identifiers.
+- provider-neutral platform values `web`, `android`, and `ios`;
+- known and unknown skippable extension examples;
+- schema-level bounds and discriminator negatives.
 
-Planning examples under this directory illustrate required shapes; they are not
-an alternate contract source. Generated schemas and fixture expectations must
-never be edited as substitutes for changing the TypeSpec source.
+Every negative fixture must identify the violated contract or application
+invariant through `errorOrInvariantId`. Schema-negative fixtures must fail
+generated-schema validation. Application-negative fixtures must remain
+schema-valid and identify the deferred application rule responsible for their
+future rejection.
+
+For negative fixtures:
+
+- `schema-negative` entries must not pass generated JSON Schema validation;
+- `application-negative` entries must pass generated JSON Schema validation;
+- application-negative fixtures are not evidence of already implemented runtime
+  rejection;
+- `errorOrInvariantId` is required for both negative categories.
+
+Phase 4 verifies application-negative fixtures only for schema validity and
+correct manifest classification. Phase 4 does not assert that future
+application/runtime implementation already rejects these payloads.
+
+## Deferred behavioral evidence
+
+The following checks are required by later phases but are not conditions for
+completing T032:
+
+- exact operation replay, changed-payload operation-ID reuse, and operation
+  expiry boundary — T114, T118;
+- operation resurrection after compaction — T107, T115;
+- exact event replay, changed-payload event-ID reuse, and event idempotency —
+  T165, T168;
+- timing evidence: expired, mismatched, discontinuous, and replayed — T156,
+  T166;
+- BCP 47 canonicalization, NFC normalization, and web normalized validation —
+  T206, T240;
+- HTTP endpoint rejection, ownership, and digest semantics — corresponding
+  Phase 11–15 tasks.
+
+These later tasks are not claimed complete by Phase 4 fixture coverage.

@@ -185,6 +185,121 @@ fn contract_typespec_application_negative_fixtures_are_schema_valid_and_labeled(
 }
 
 #[test]
+fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
+    // Executable coverage assertion aligned with `v1/errors.tsp` ApiError union (27 codes).
+    const EXPECTED_API_ERROR_CODES: &[&str] = &[
+        "authentication_required",
+        "token_expired",
+        "invalid_token",
+        "identity_not_mappable",
+        "consent_required",
+        "account_disabled",
+        "account_deleted",
+        "account_access_unavailable",
+        "resource_not_found",
+        "screen_compatibility_unavailable",
+        "language_set_version_conflict",
+        "operation_identifier_reused",
+        "event_identifier_reused",
+        "operation_expired",
+        "input_limit_exceeded",
+        "native_language_required",
+        "learning_language_required",
+        "native_language_is_target",
+        "target_language_required",
+        "target_language_limit_exceeded",
+        "duplicate_target_language",
+        "unsupported_language",
+        "writing_system_required",
+        "event_payload_invalid",
+        "rate_limit_exceeded",
+        "authentication_unavailable",
+        "eligibility_unavailable",
+    ];
+    const API_ERROR_ROOT_SCHEMA: &str = "v1/api-error.schema.json";
+    const MULTI_FIXTURE_CODE: &str = "account_access_unavailable";
+
+    let loader = FixtureLoader::from_repo_root()?;
+    let manifest = load_manifest(&loader)?;
+
+    let mut code_to_paths: HashMap<String, Vec<String>> = HashMap::new();
+
+    for entry in &manifest.fixtures {
+        if entry.expected != ExpectedOutcome::Valid {
+            continue;
+        }
+        if entry.root_schema != API_ERROR_ROOT_SCHEMA {
+            continue;
+        }
+
+        let invariant = entry
+            .error_or_invariant_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let Some(invariant) = invariant else {
+            bail!(
+                "ApiError fixture `{}` must declare non-empty errorOrInvariantId",
+                entry.path
+            );
+        };
+
+        let rel = format!("{FIXTURES_V1}/{}", entry.path);
+        let value: Value = loader
+            .read_json(contract_fixtures_root(), &rel)
+            .map_err(|err: FixtureError| anyhow::Error::from(err))?;
+        let Some(code) = value.get("code").and_then(Value::as_str) else {
+            bail!(
+                "ApiError fixture `{}` missing string payload code field",
+                entry.path
+            );
+        };
+
+        if invariant != code {
+            bail!(
+                "ApiError fixture `{}` errorOrInvariantId `{invariant}` must equal payload code `{code}`",
+                entry.path
+            );
+        }
+
+        code_to_paths
+            .entry(code.to_owned())
+            .or_default()
+            .push(entry.path.clone());
+    }
+
+    let observed: HashSet<_> = code_to_paths.keys().cloned().collect();
+    let expected: HashSet<_> = EXPECTED_API_ERROR_CODES
+        .iter()
+        .map(|code| (*code).to_owned())
+        .collect();
+
+    let mut missing: Vec<_> = expected.difference(&observed).cloned().collect();
+    let mut unexpected: Vec<_> = observed.difference(&expected).cloned().collect();
+
+    if !missing.is_empty() || !unexpected.is_empty() {
+        missing.sort();
+        unexpected.sort();
+        bail!(
+            "ApiError fixture coverage mismatch: missing={missing:?}, unexpected={unexpected:?}"
+        );
+    }
+
+    for (code, paths) in &code_to_paths {
+        if code == MULTI_FIXTURE_CODE {
+            continue;
+        }
+        if paths.len() > 1 {
+            bail!(
+                "ApiError code `{code}` must have exactly one v1/api-error.schema.json fixture; found: {paths:?}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
 fn contract_typespec_schema_store_rejects_missing_id() {
     let schema = serde_json::json!({
         "type": "object"

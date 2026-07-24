@@ -1,0 +1,5 @@
+{
+  "code": "rate_limit_exceeded",
+  "messageId": "error.rate_limit_exceeded",
+  "correlationId": "00000000-0000-4000-8000-00000000001c"
+}

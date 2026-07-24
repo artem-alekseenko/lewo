@@ -35,7 +35,11 @@ function readFixture(relativePath: string): unknown {
   return JSON.parse(readFileSync(join(FIXTURES_ROOT, relativePath), "utf8"));
 }
 
-function validateByRootSchema(rootSchema: string, value: unknown) {
+function validateByRootSchema(
+  rootSchema: string,
+  value: unknown,
+  sharedAjv?: ReturnType<typeof createContractAjv>,
+) {
   switch (rootSchema) {
     case contractSchemaIds.accountAccessUnavailableError:
     case "AccountAccessUnavailableError.json":
@@ -53,7 +57,7 @@ function validateByRootSchema(rootSchema: string, value: unknown) {
     case "v1/profile-mutation-result.schema.json":
       return parseProfileMutationResult(value);
     default: {
-      const ajv = createContractAjv();
+      const ajv = sharedAjv ?? createContractAjv();
       const validate = ajv.getSchema(rootSchema);
       if (!validate) {
         throw new Error(`Missing registered schema: ${rootSchema}`);
@@ -76,6 +80,7 @@ function validateByRootSchema(rootSchema: string, value: unknown) {
 
 describe("contract fixture validation", () => {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as FixtureManifest;
+  const sharedManifestAjv = createContractAjv();
 
   it("loads manifest v1", () => {
     expect(manifest.version).toBe(1);
@@ -85,7 +90,11 @@ describe("contract fixture validation", () => {
   for (const entry of manifest.fixtures) {
     it(`${entry.expected}/${entry.rejectionLayer ?? "none"} ${entry.path}`, () => {
       const value = readFixture(entry.path);
-      const result = validateByRootSchema(entry.rootSchema, value);
+      const result = validateByRootSchema(
+        entry.rootSchema,
+        value,
+        sharedManifestAjv,
+      );
 
       if (entry.expected === "valid") {
         expect(result.ok, JSON.stringify(result)).toBe(true);

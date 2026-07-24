@@ -1,0 +1,9 @@
+{
+  "code": "event_identifier_reused",
+  "messageId": "error.event_identifier_reused",
+  "correlationId": "00000000-0000-4000-8000-000000000018",
+  "context": {
+    "eventId": "00000000-0000-4000-8000-000000000019",
+    "retryable": false
+  }
+}

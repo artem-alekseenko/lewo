@@ -6,7 +6,7 @@
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
-      "errorOrInvariantId": null,
+      "errorOrInvariantId": "account_access_unavailable",
       "rationale": "Canonical HTTP 409 account_access_unavailable error envelope."
     },
     {
@@ -14,7 +14,7 @@
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
-      "errorOrInvariantId": null,
+      "errorOrInvariantId": "account_access_unavailable",
       "rationale": "Protected operation getLanguageProfile may return account_access_unavailable before business logic."
     },
     {
@@ -22,7 +22,7 @@
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
-      "errorOrInvariantId": null,
+      "errorOrInvariantId": "account_access_unavailable",
       "rationale": "Protected operation resolveOnboardingScreenDocument may return account_access_unavailable before business logic."
     },
     {
@@ -30,7 +30,7 @@
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
-      "errorOrInvariantId": null,
+      "errorOrInvariantId": "account_access_unavailable",
       "rationale": "Protected operation mutateLanguageProfile returns HTTP 409 account_access_unavailable when identity mapping conflicts before mutation business logic."
     },
     {
@@ -38,7 +38,7 @@
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
-      "errorOrInvariantId": null,
+      "errorOrInvariantId": "account_access_unavailable",
       "rationale": "Protected operation ingestOnboardingEvent may return account_access_unavailable before business logic."
     },
     {
@@ -378,6 +378,22 @@
       "rationale": "Baseline v1 client capability matrix including learning fallback independence."
     },
     {
+      "path": "capabilities/android-baseline-v1.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Provider-neutral wire shape accepts platform=android; does not assert an Android UI implementation."
+    },
+    {
+      "path": "capabilities/ios-baseline-v1.json",
+      "rootSchema": "v1/client-capabilities.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Provider-neutral wire shape accepts platform=ios; does not assert an iOS UI implementation."
+    },
+    {
       "path": "capabilities/learning-fallback-only-v1.json",
       "rootSchema": "v1/client-capabilities.schema.json",
       "expected": "valid",
@@ -411,11 +427,123 @@
     },
     {
       "path": "errors/screen-compatibility-unavailable.json",
-      "rootSchema": "ScreenCompatibilityUnavailableError.json",
+      "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",
       "rejectionLayer": null,
       "errorOrInvariantId": "screen_compatibility_unavailable",
       "rationale": "No-compatible-document outcome: typed screen_compatibility_unavailable including server-issued screenDocumentId and onboardingSessionId for safe-fallback reporting without mutation authorization."
+    },
+    {
+      "path": "errors/authentication-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "authentication_required",
+      "rationale": "Valid authentication_required ApiError for missing or absent credentials on protected routes."
+    },
+    {
+      "path": "errors/token-expired.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "token_expired",
+      "rationale": "Valid token_expired ApiError when the presented bearer token is expired."
+    },
+    {
+      "path": "errors/invalid-token.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "invalid_token",
+      "rationale": "Valid invalid_token ApiError for malformed or unverifiable bearer tokens."
+    },
+    {
+      "path": "errors/identity-not-mappable.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "identity_not_mappable",
+      "rationale": "Valid identity_not_mappable ApiError when external identity cannot be mapped to a ProductUser."
+    },
+    {
+      "path": "errors/consent-required.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "consent_required",
+      "rationale": "Valid consent_required ApiError when required consent is not yet satisfied."
+    },
+    {
+      "path": "errors/account-disabled.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "account_disabled",
+      "rationale": "Valid account_disabled ApiError when the ProductUser account is disabled."
+    },
+    {
+      "path": "errors/account-deleted.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "account_deleted",
+      "rationale": "Valid account_deleted ApiError when the ProductUser account is deleted."
+    },
+    {
+      "path": "errors/resource-not-found.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "resource_not_found",
+      "rationale": "Valid resource_not_found ApiError when a referenced resource does not exist."
+    },
+    {
+      "path": "errors/event-identifier-reused.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "event_identifier_reused",
+      "rationale": "Valid event_identifier_reused ApiError with bounded context referencing the reused eventId."
+    },
+    {
+      "path": "errors/input-limit-exceeded.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "input_limit_exceeded",
+      "rationale": "Valid input_limit_exceeded ApiError with bounded field and maxAllowed context."
+    },
+    {
+      "path": "errors/event-payload-invalid.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "event_payload_invalid",
+      "rationale": "Valid event_payload_invalid ApiError for semantically invalid onboarding event payloads."
+    },
+    {
+      "path": "errors/rate-limit-exceeded.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "rate_limit_exceeded",
+      "rationale": "Valid rate_limit_exceeded ApiError when request rate limits are exceeded."
+    },
+    {
+      "path": "errors/authentication-unavailable.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "authentication_unavailable",
+      "rationale": "Valid authentication_unavailable ApiError when authentication dependencies are unavailable."
+    },
+    {
+      "path": "errors/eligibility-unavailable.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "eligibility_unavailable",
+      "rationale": "Valid eligibility_unavailable ApiError with required decisionKind when eligibility cannot be determined."
     },
     {
       "path": "screen-document/known-optional-progress-indicator.json",
