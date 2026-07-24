@@ -3,8 +3,9 @@
 //! PostgreSQL 18.4. Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
 //! irreversible catalogue publication, composite session/document/assignment/event/exposure
 //! FKs, counted-exposure-to-counted-event binding, start/exit session requirements,
-//! language_sets / onboarding append-only mutation rules, column-level UPDATE grants, the
-//! schema-scoped pool search_path, and the full least-privilege role matrix.
+//! language_sets / onboarding append-only mutation rules, column-level UPDATE grants
+//! (including blocked-until-only deleted-identity re-arm), the schema-scoped pool
+//! search_path, and the full least-privilege role matrix.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -51,7 +52,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] =
-    &[1001, 1002, 2001, 2002, 3001, 3002, 4001, 4002];
+    &[1001, 1002, 2001, 2002, 3001, 3002, 4001, 4002, 4003];
 
 fn unique_suffix() -> String {
     SystemTime::now()
@@ -2661,6 +2662,18 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
 
     admin_exec(
         &admin,
+        "INSERT INTO identity_access.deleted_identity_tombstones(
+            identity_digest, digest_key_id, blocked_until, created_at)
+         VALUES (
+            decode(repeat('17', 32), 'hex'),
+            'synthetic-rearm-key-v1',
+            TIMESTAMPTZ '2026-01-02 00:00:00+00',
+            TIMESTAMPTZ '2026-01-01 00:00:00+00')",
+    )
+    .await?;
+
+    admin_exec(
+        &admin,
         &format!(
             "INSERT INTO language_profile.language_profiles(
                 product_user_id, active_language_set_id, active_version, updated_at)
@@ -2755,6 +2768,100 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         ),
     )
     .await?;
+
+    // identity tombstone: only the authoritative protection boundary may be advanced.
+    admin_exec(
+        &identity,
+        "UPDATE identity_access.deleted_identity_tombstones
+            SET blocked_until = TIMESTAMPTZ '2026-01-03 00:00:00+00'
+          WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+    )
+    .await?;
+    assert!(
+        admin_exec_err(
+            &identity,
+            "UPDATE identity_access.deleted_identity_tombstones
+                SET created_at = TIMESTAMPTZ '2025-12-31 00:00:00+00'
+              WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+        )
+        .await,
+        "identity runtime role must not update tombstone created_at"
+    );
+    assert!(
+        admin_exec_err(
+            &identity,
+            "UPDATE identity_access.deleted_identity_tombstones
+                SET identity_digest = decode(repeat('18', 32), 'hex')
+              WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+        )
+        .await,
+        "identity runtime role must not update tombstone identity_digest"
+    );
+    assert!(
+        admin_exec_err(
+            &identity,
+            "UPDATE identity_access.deleted_identity_tombstones
+                SET digest_key_id = 'synthetic-rearm-key-v2'
+              WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+        )
+        .await,
+        "identity runtime role must not update tombstone digest_key_id"
+    );
+    assert!(
+        admin_exec_err(
+            &identity,
+            "DELETE FROM identity_access.deleted_identity_tombstones
+              WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+        )
+        .await,
+        "identity runtime role must not delete tombstones"
+    );
+
+    let tombstone: (String, String, i64, i64) = sqlx::query_as(
+        "SELECT encode(identity_digest, 'hex'),
+                digest_key_id,
+                (EXTRACT(EPOCH FROM blocked_until) * 1000000)::bigint,
+                (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint
+           FROM identity_access.deleted_identity_tombstones
+          WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(tombstone.0, "17".repeat(32));
+    assert_eq!(tombstone.1, "synthetic-rearm-key-v1");
+    assert_eq!(tombstone.2, 1_767_398_400_000_000);
+    assert_eq!(tombstone.3, 1_767_225_600_000_000);
+
+    let column_privileges: (bool, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.deleted_identity_tombstones',
+                'blocked_until',
+                'UPDATE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.deleted_identity_tombstones',
+                'created_at',
+                'UPDATE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.deleted_identity_tombstones',
+                'identity_digest',
+                'UPDATE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.deleted_identity_tombstones',
+                'digest_key_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_identity_access',
+                'identity_access.deleted_identity_tombstones',
+                'DELETE')",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(column_privileges, (true, false, false, false, false));
 
     // profile: forbidden columns on language_profiles / profile_operations.
     assert!(

@@ -52,6 +52,7 @@ impl FixtureLoader {
     /// Approved roots:
     /// - `specs/001-language-profile-onboarding/contracts/fixtures`
     /// - `backend/dependency-probes/fixtures`
+    /// - `backend/crates/lewo_tests/fixtures`
     pub fn read_text(&self, approved_root: &str, relative: &str) -> Result<String, FixtureError> {
         let path = self.resolve(approved_root, relative)?;
         fs::read_to_string(&path).map_err(|source| FixtureError::Read { path, source })
@@ -92,9 +93,10 @@ impl FixtureLoader {
 
 const CONTRACT_FIXTURES: &str = "specs/001-language-profile-onboarding/contracts/fixtures";
 const PROBE_FIXTURES: &str = "backend/dependency-probes/fixtures";
+const LEWO_TEST_FIXTURES: &str = "backend/crates/lewo_tests/fixtures";
 
 fn validate_approved_root(root: &str) -> Result<(), FixtureError> {
-    if root == CONTRACT_FIXTURES || root == PROBE_FIXTURES {
+    if root == CONTRACT_FIXTURES || root == PROBE_FIXTURES || root == LEWO_TEST_FIXTURES {
         Ok(())
     } else {
         Err(FixtureError::UnapprovedRoot {
@@ -162,4 +164,10 @@ pub fn contract_fixtures_root() -> &'static str {
 #[must_use]
 pub fn probe_fixtures_root() -> &'static str {
     PROBE_FIXTURES
+}
+
+/// Approved integration-test fixture root (repository-relative).
+#[must_use]
+pub fn lewo_test_fixtures_root() -> &'static str {
+    LEWO_TEST_FIXTURES
 }

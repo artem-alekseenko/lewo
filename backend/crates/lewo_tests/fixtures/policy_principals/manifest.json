@@ -1,0 +1,28 @@
+{
+  "fixtureFamily": "policy_principals",
+  "clockUnixMicros": 1800000000000000,
+  "valid": [
+    "valid/allowed_satisfied.json",
+    "valid/product_access_denied.json",
+    "valid/required_consent_unsatisfied.json",
+    "valid/product_access_unknown.json",
+    "valid/product_access_unavailable.json",
+    "valid/required_consent_unknown.json",
+    "valid/required_consent_unavailable.json",
+    "valid/lifecycle_disabled.json",
+    "valid/lifecycle_deleted.json",
+    "valid/adult_confirmed.json",
+    "valid/adult_ineligible.json",
+    "valid/adult_unknown.json",
+    "valid/adult_unavailable.json"
+  ],
+  "invalid": [
+    "invalid/stale_policy_evidence.json",
+    "invalid/ambiguous_adult_evidence.json",
+    "invalid/conflicting_decision_time.json",
+    "invalid/missing_source_version.json"
+  ],
+  "identityOnly": [
+    "identity_only/bare_verified_firebase_identity.json"
+  ]
+}

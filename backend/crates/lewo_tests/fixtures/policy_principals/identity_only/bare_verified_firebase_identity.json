@@ -1,0 +1,6 @@
+{
+  "fixtureId": "bare-verified-firebase-identity",
+  "projectId": "synthetic-policy",
+  "issuer": "https://securetoken.google.com/synthetic-policy",
+  "subject": "synthetic-bare-firebase-subject"
+}

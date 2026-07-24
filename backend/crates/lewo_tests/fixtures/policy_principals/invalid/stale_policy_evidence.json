@@ -1,0 +1,14 @@
+{
+  "fixtureId": "policy-stale-evidence",
+  "issuer": "https://securetoken.google.com/synthetic-policy",
+  "subject": "synthetic-policy-stale-evidence",
+  "sourceVersion": "synthetic-source-v1",
+  "lifecycle": "active",
+  "productAccess": "allowed",
+  "requiredConsent": "satisfied",
+  "adultEligibility": "unknown",
+  "adultEvidence": null,
+  "policyVersion": "synthetic-policy-v1",
+  "decidedAtMicros": 1799913600000000,
+  "validUntilMicros": 1800000000000000
+}

@@ -1,0 +1,17 @@
+{
+  "fixtureId": "policy-adult-confirmed",
+  "issuer": "https://securetoken.google.com/synthetic-policy",
+  "subject": "synthetic-policy-adult-confirmed",
+  "sourceVersion": "synthetic-source-v1",
+  "lifecycle": "active",
+  "productAccess": "allowed",
+  "requiredConsent": "satisfied",
+  "adultEligibility": "confirmed",
+  "adultEvidence": {
+    "kind": "internal_verified_age",
+    "version": "synthetic-age-evidence-v1"
+  },
+  "policyVersion": "synthetic-policy-v1",
+  "decidedAtMicros": 1799999999000000,
+  "validUntilMicros": 1800086400000000
+}

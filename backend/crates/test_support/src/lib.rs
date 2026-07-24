@@ -16,7 +16,10 @@ pub use runtime_settings::runtime_settings_fixture;
 
 pub use clock::{ControllableClock, FixedClock};
 pub use crypto::{TestHmacKey, load_probe_jwt_public_pem};
-pub use fixtures::{FixtureError, FixtureLoader, contract_fixtures_root, probe_fixtures_root};
+pub use fixtures::{
+    FixtureError, FixtureLoader, contract_fixtures_root, lewo_test_fixtures_root,
+    probe_fixtures_root,
+};
 pub use http::TestHttpClient;
 pub use identity::{SyntheticAccount, synthetic_account, synthetic_owner};
 pub use postgres::{IsolatedDatabase, PostgresTestEnv};

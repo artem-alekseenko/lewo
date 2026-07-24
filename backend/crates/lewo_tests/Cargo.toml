@@ -10,7 +10,10 @@ description = "Integration-test package. No product implementation."
 [dependencies]
 test_support = { path = "../test_support" }
 shared_kernel = { path = "../shared_kernel" }
-identity_access = { path = "../identity_access", features = ["firebase-test-support"] }
+identity_access = { path = "../identity_access", features = [
+    "firebase-test-support",
+    "phase10-test-support",
+] }
 language_profile = { path = "../language_profile" }
 onboarding = { path = "../onboarding" }
 api_runtime = { path = "../api_runtime", features = ["migration-test-harness"] }

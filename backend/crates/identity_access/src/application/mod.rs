@@ -7,3 +7,6 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod ports;
+pub mod provision_policy_principal;
+
+pub use provision_policy_principal::PolicyPrincipalProvisioner;

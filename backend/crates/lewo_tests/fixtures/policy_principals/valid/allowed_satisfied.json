@@ -1,0 +1,14 @@
+{
+  "fixtureId": "policy-allowed-satisfied",
+  "issuer": "https://securetoken.google.com/synthetic-policy",
+  "subject": "synthetic-policy-allowed-satisfied",
+  "sourceVersion": "synthetic-source-v1",
+  "lifecycle": "active",
+  "productAccess": "allowed",
+  "requiredConsent": "satisfied",
+  "adultEligibility": "unknown",
+  "adultEvidence": null,
+  "policyVersion": "synthetic-policy-v1",
+  "decidedAtMicros": 1799999999000000,
+  "validUntilMicros": 1800086400000000
+}

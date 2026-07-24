@@ -152,6 +152,17 @@ impl ExternalIdentity {
         })
     }
 
+    /// Construct a bounded synthetic identity for non-production tests.
+    ///
+    /// Production callers must obtain this value from [`VerifiedExternalPrincipal`].
+    #[cfg(feature = "firebase-test-support")]
+    pub fn synthetic_for_tests(
+        issuer: String,
+        subject: String,
+    ) -> Result<Self, SyntheticExternalIdentityError> {
+        Self::from_verified(issuer, subject).map_err(|_| SyntheticExternalIdentityError)
+    }
+
     #[must_use]
     pub fn issuer(&self) -> &ExternalIssuer {
         &self.issuer
@@ -162,6 +173,12 @@ impl ExternalIdentity {
         &self.subject
     }
 }
+
+/// Invalid synthetic external identity used by the non-production test seam.
+#[cfg(feature = "firebase-test-support")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("synthetic external identity is invalid")]
+pub struct SyntheticExternalIdentityError;
 
 impl fmt::Debug for ExternalIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

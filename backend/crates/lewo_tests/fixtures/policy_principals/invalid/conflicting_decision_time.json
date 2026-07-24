@@ -1,0 +1,14 @@
+{
+  "fixtureId": "policy-conflicting-decision-time",
+  "issuer": "https://securetoken.google.com/synthetic-policy",
+  "subject": "synthetic-policy-conflicting-decision-time",
+  "sourceVersion": "synthetic-source-v1",
+  "lifecycle": "active",
+  "productAccess": "allowed",
+  "requiredConsent": "satisfied",
+  "adultEligibility": "unknown",
+  "adultEvidence": null,
+  "policyVersion": "synthetic-policy-v1",
+  "decidedAtMicros": 1800000001000000,
+  "validUntilMicros": 1800086400000000
+}

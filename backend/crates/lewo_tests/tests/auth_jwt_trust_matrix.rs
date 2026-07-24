@@ -363,7 +363,7 @@ fn auth_injected_certificate_constructor_is_non_default_test_only() -> Result<()
     assert!(identity_manifest.contains("firebase-test-support = []"));
 
     let test_manifest = std::fs::read_to_string(repo.join("backend/crates/lewo_tests/Cargo.toml"))?;
-    assert!(test_manifest.contains("features = [\"firebase-test-support\"]"));
+    assert!(test_manifest.contains("\"firebase-test-support\""));
     for relative in [
         "backend/crates/api_runtime/Cargo.toml",
         "backend/crates/shared_kernel/Cargo.toml",
