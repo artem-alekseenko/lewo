@@ -30,8 +30,9 @@ use identity_access::application::ports::{
 };
 use identity_access::interface::firebase_verifier::test_support::{
     CertificateHttpResponse, CertificateHttpSource, CertificateHttpSourceError,
-    FixedCertificateRefreshJitter, TestCertificateCachePolicy,
+    FixedCertificateRefreshJitter, ProductionCertificateRedirectPolicy, TestCertificateCachePolicy,
     build_firebase_verifier_with_dependencies, build_firebase_verifier_with_policy,
+    production_certificate_transport_evidence,
 };
 use identity_access::interface::firebase_verifier::{
     FIREBASE_CERTIFICATES_URL, FirebaseVerifierHandle, FirebaseVerifierSettings,
@@ -53,6 +54,10 @@ const FALLBACK_CORRELATION_ID: &str = "00000000-0000-4000-8000-000000000090";
 const TEST_PRIVATE_KEY: &str =
     include_str!("../../../dependency-probes/fixtures/jwt/private_pkcs8.pem");
 const TEST_CERTIFICATE: &str = include_str!("../../../dependency-probes/fixtures/jwt/cert.pem");
+const MAX_PROTECTED_HEADER_SEGMENT_BYTES: usize = 4 * 1024;
+const MAX_PAYLOAD_SEGMENT_BYTES: usize = 12 * 1024;
+const ATTACKER_JKU: &str = "https://attacker.example.invalid/jwks.json";
+const ATTACKER_X5U: &str = "https://attacker.example.invalid/evil-cert.pem";
 
 #[derive(Clone)]
 enum FakeReply {
@@ -272,6 +277,104 @@ fn raw_signed_token(header_json: &[u8], payload_json: &[u8]) -> String {
     let signature = jsonwebtoken::crypto::sign(message.as_bytes(), &key, Algorithm::RS256)
         .expect("sign synthetic compact token");
     format!("{message}.{signature}")
+}
+
+fn rs256_token_with_extra_header_fields(
+    key_id: &str,
+    claims: &Value,
+    extra_fields: &str,
+) -> String {
+    let header = format!(r#"{{"alg":"RS256","typ":"JWT","kid":"{key_id}",{extra_fields}}}"#);
+    raw_signed_token(
+        header.as_bytes(),
+        &serde_json::to_vec(claims).expect("claims JSON"),
+    )
+}
+
+fn craft_encoded_segment(
+    build_json: impl Fn(usize) -> Vec<u8>,
+    target_encoded_len: usize,
+) -> String {
+    let mut pad_len = 0_usize;
+    loop {
+        let encoded = URL_SAFE_NO_PAD.encode(build_json(pad_len));
+        match encoded.len().cmp(&target_encoded_len) {
+            std::cmp::Ordering::Equal => return encoded,
+            std::cmp::Ordering::Less => pad_len += 1,
+            std::cmp::Ordering::Greater => {
+                pad_len += 1;
+                assert!(
+                    pad_len <= 65_536,
+                    "could not reach encoded segment length {target_encoded_len}"
+                );
+            }
+        }
+    }
+}
+
+fn craft_valid_header_json(pad_len: usize) -> Vec<u8> {
+    format!(
+        r#"{{"alg":"RS256","typ":"JWT","kid":"{KEY_A}","_pad":"{}"}}"#,
+        "a".repeat(pad_len)
+    )
+    .into_bytes()
+}
+
+fn craft_valid_payload_json(pad_len: usize) -> Vec<u8> {
+    format!(
+        r#"{{"iss":"{ISSUER}","aud":"{PROJECT_ID}","sub":"Case-Sensitive_Subject-001","exp":{},"iat":{},"auth_time":{},"nbf":{},"_pad":"{}"}}"#,
+        NOW_SECONDS + 3_600,
+        NOW_SECONDS,
+        NOW_SECONDS - 30,
+        NOW_SECONDS - 60,
+        "b".repeat(pad_len)
+    )
+    .into_bytes()
+}
+
+fn compact_token_with_encoded_segments(
+    header_encoded_len: usize,
+    payload_encoded_len: usize,
+) -> String {
+    let header = craft_encoded_segment(craft_valid_header_json, header_encoded_len);
+    let payload = craft_encoded_segment(craft_valid_payload_json, payload_encoded_len);
+    let message = format!("{header}.{payload}");
+    let key =
+        EncodingKey::from_rsa_pem(TEST_PRIVATE_KEY.as_bytes()).expect("synthetic private key");
+    let signature = jsonwebtoken::crypto::sign(message.as_bytes(), &key, Algorithm::RS256)
+        .expect("sign bounded compact token");
+    format!("{message}.{signature}")
+}
+
+fn oversized_encoded_segment(len: usize) -> String {
+    assert!(len > 0, "oversized encoded segment must be non-empty");
+    "A".repeat(len)
+}
+
+fn compact_token_with_oversized_encoded_header(header_encoded_len: usize) -> String {
+    let header = oversized_encoded_segment(header_encoded_len);
+    let payload = URL_SAFE_NO_PAD.encode(craft_valid_payload_json(0));
+    format!("{header}.{payload}.invalidsignature")
+}
+
+fn compact_token_with_oversized_encoded_payload(payload_encoded_len: usize) -> String {
+    let header = URL_SAFE_NO_PAD.encode(craft_valid_header_json(0));
+    let payload = oversized_encoded_segment(payload_encoded_len);
+    format!("{header}.{payload}.invalidsignature")
+}
+
+fn assert_no_attacker_urls_in_diagnostics(
+    harness: &Harness,
+    error: ExternalTokenVerificationError,
+    forbidden: &[&str],
+) {
+    let diagnostics = format!("{:?} {error:?}", harness.verifier);
+    for marker in forbidden {
+        assert!(
+            !diagnostics.contains(marker),
+            "diagnostics leaked token-controlled URL or trust input: {marker:?}"
+        );
+    }
 }
 
 fn claims_with(mutator: impl FnOnce(&mut Map<String, Value>)) -> Value {
@@ -1449,6 +1552,322 @@ async fn auth_successful_refresh_without_requested_kid_is_invalid() {
         "successful scheduled refresh still lacks requested key",
     );
     assert_eq!(harness.source.request_count(), 2);
+}
+
+#[tokio::test]
+async fn auth_jku_header_is_ignored_and_fixed_certificate_source_is_used() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = rs256_token_with_extra_header_fields(
+        KEY_A,
+        &base_claims(),
+        &format!(r#""jku":"{ATTACKER_JKU}""#),
+    );
+    harness
+        .verify(token.clone())
+        .await
+        .expect("valid token with ignored jku");
+    assert_eq!(
+        harness.source.request_count(),
+        1,
+        "fixed certificate source serves exactly one request and never follows jku"
+    );
+    assert_no_attacker_urls_in_diagnostics(
+        &harness,
+        ExternalTokenVerificationError::InvalidCredential,
+        &[ATTACKER_JKU, "attacker.example.invalid"],
+    );
+}
+
+#[tokio::test]
+async fn auth_x5u_header_is_ignored_and_fixed_certificate_source_is_used() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = rs256_token_with_extra_header_fields(
+        KEY_A,
+        &base_claims(),
+        &format!(r#""x5u":"{ATTACKER_X5U}""#),
+    );
+    harness
+        .verify(token.clone())
+        .await
+        .expect("valid token with ignored x5u");
+    assert_eq!(
+        harness.source.request_count(),
+        1,
+        "fixed certificate source serves exactly one request and never follows x5u"
+    );
+    assert_no_attacker_urls_in_diagnostics(
+        &harness,
+        ExternalTokenVerificationError::InvalidCredential,
+        &[ATTACKER_X5U, "attacker.example.invalid"],
+    );
+}
+
+#[tokio::test]
+async fn auth_jku_and_x5u_cannot_override_kid_resolution() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = rs256_token_with_extra_header_fields(
+        KEY_A,
+        &base_claims(),
+        &format!(r#""jku":"{ATTACKER_JKU}","x5u":"{ATTACKER_X5U}""#),
+    );
+    harness
+        .verify(token.clone())
+        .await
+        .expect("known kid resolves through fixed certificate set despite attacker URLs");
+    assert_eq!(harness.source.request_count(), 1);
+    assert_no_attacker_urls_in_diagnostics(
+        &harness,
+        ExternalTokenVerificationError::InvalidCredential,
+        &[ATTACKER_JKU, ATTACKER_X5U],
+    );
+}
+
+#[tokio::test]
+async fn auth_unknown_kid_with_jku_and_x5u_is_invalid_and_network_silent() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    harness
+        .verify(rs256_token(KEY_A, &base_claims()))
+        .await
+        .expect("prime fresh certificate cache");
+    assert_eq!(harness.source.request_count(), 1);
+
+    let token = rs256_token_with_extra_header_fields(
+        "attacker-controlled-kid",
+        &base_claims(),
+        &format!(r#""jku":"{ATTACKER_JKU}","x5u":"{ATTACKER_X5U}""#),
+    );
+    assert_error(
+        harness.verify(token.clone()).await,
+        ExternalTokenVerificationError::InvalidCredential,
+        "unknown kid with token-controlled key URLs",
+    );
+    assert_eq!(
+        harness.source.request_count(),
+        1,
+        "fresh unknown kid performs no additional certificate request"
+    );
+    assert_no_attacker_urls_in_diagnostics(
+        &harness,
+        ExternalTokenVerificationError::InvalidCredential,
+        &[ATTACKER_JKU, ATTACKER_X5U, "attacker-controlled-kid"],
+    );
+}
+
+#[tokio::test]
+async fn auth_encoded_protected_header_segment_at_accepted_bound_reaches_fixed_certificate_source()
+{
+    // Bounds apply to encoded compact-JWT segment bytes, not decoded JSON bytes.
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = compact_token_with_encoded_segments(
+        MAX_PROTECTED_HEADER_SEGMENT_BYTES,
+        URL_SAFE_NO_PAD.encode(craft_valid_payload_json(0)).len(),
+    );
+    harness
+        .verify(token)
+        .await
+        .expect("encoded protected-header segment exactly at 4 KiB bound");
+    assert_eq!(harness.source.request_count(), 1);
+}
+
+#[tokio::test]
+async fn auth_encoded_protected_header_segment_one_byte_over_bound_is_invalid_credential() {
+    // Bounds apply to encoded compact-JWT segment bytes, not decoded JSON bytes.
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = compact_token_with_oversized_encoded_header(MAX_PROTECTED_HEADER_SEGMENT_BYTES + 1);
+    assert_error(
+        harness.verify(token).await,
+        ExternalTokenVerificationError::InvalidCredential,
+        "encoded protected-header segment one byte over 4 KiB bound",
+    );
+    assert_eq!(
+        harness.source.request_count(),
+        0,
+        "oversized encoded header is rejected before certificate retrieval"
+    );
+}
+
+#[tokio::test]
+async fn auth_encoded_payload_segment_at_accepted_bound_reaches_fixed_certificate_source() {
+    // Bounds apply to encoded compact-JWT segment bytes, not decoded JSON bytes.
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = compact_token_with_encoded_segments(
+        URL_SAFE_NO_PAD.encode(craft_valid_header_json(0)).len(),
+        MAX_PAYLOAD_SEGMENT_BYTES,
+    );
+    harness
+        .verify(token)
+        .await
+        .expect("encoded payload segment exactly at 12 KiB bound");
+    assert_eq!(harness.source.request_count(), 1);
+}
+
+#[tokio::test]
+async fn auth_encoded_payload_segment_one_byte_over_bound_is_invalid_credential() {
+    // Bounds apply to encoded compact-JWT segment bytes, not decoded JSON bytes.
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let token = compact_token_with_oversized_encoded_payload(MAX_PAYLOAD_SEGMENT_BYTES + 1);
+    assert_error(
+        harness.verify(token).await,
+        ExternalTokenVerificationError::InvalidCredential,
+        "encoded payload segment one byte over 12 KiB bound",
+    );
+    assert_eq!(
+        harness.source.request_count(),
+        0,
+        "oversized encoded payload is rejected before certificate retrieval or signature verification"
+    );
+}
+
+#[tokio::test]
+async fn auth_firebase_emulator_token_is_rejected() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let emulator_claims = claims_with(|claims| {
+        claims.insert(
+            "iss".to_owned(),
+            Value::String(format!(
+                "http://127.0.0.1:9099/securetoken.google.com/{PROJECT_ID}"
+            )),
+        );
+    });
+    assert_error(
+        harness.verify(rs256_token(KEY_A, &emulator_claims)).await,
+        ExternalTokenVerificationError::InvalidCredential,
+        "non-production emulator issuer",
+    );
+}
+
+#[tokio::test]
+async fn auth_firebase_custom_token_shape_is_rejected() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let custom_token_claims = json!({
+        "iss": "firebase-adminsdk-synthetic@test-project.iam.gserviceaccount.com",
+        "sub": "firebase-adminsdk-synthetic@test-project.iam.gserviceaccount.com",
+        "aud": "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+        "uid": "representative-firebase-uid",
+        "iat": NOW_SECONDS,
+        "exp": NOW_SECONDS + 3_600,
+    });
+    assert_error(
+        harness
+            .verify(rs256_token(KEY_A, &custom_token_claims))
+            .await,
+        ExternalTokenVerificationError::InvalidCredential,
+        "representative Firebase custom-token claim shape",
+    );
+}
+
+#[tokio::test]
+async fn auth_certificate_response_with_duplicate_max_age_is_unavailable() {
+    for cache_control in ["max-age=3600, max-age=3600", "max-age=3600, max-age=60"] {
+        let harness = Harness::new(FakeReply::raw(
+            200,
+            Some(cache_control),
+            Some("0"),
+            certificate_body(&[KEY_A]),
+        ));
+        assert_error(
+            harness.verify(rs256_token(KEY_A, &base_claims())).await,
+            ExternalTokenVerificationError::Unavailable,
+            &format!("duplicate Cache-Control max-age: {cache_control}"),
+        );
+        let diagnostics = format!(
+            "{:?} {:?}",
+            harness.verifier,
+            ExternalTokenVerificationError::Unavailable
+        );
+        for forbidden in [
+            cache_control,
+            TEST_CERTIFICATE,
+            KEY_A,
+            FIREBASE_CERTIFICATES_URL,
+            "www.googleapis.com",
+        ] {
+            assert!(
+                !diagnostics.contains(forbidden),
+                "duplicate max-age diagnostics leaked {forbidden:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn auth_production_certificate_transport_policy_disables_redirects_and_enforces_timeouts() {
+    use std::time::Duration;
+
+    let evidence = production_certificate_transport_evidence();
+    assert_eq!(
+        evidence.redirect_policy(),
+        ProductionCertificateRedirectPolicy::Disabled
+    );
+    assert!(evidence.https_only());
+    assert_eq!(evidence.connect_timeout(), Duration::from_secs(2));
+    assert_eq!(evidence.request_timeout(), Duration::from_secs(5));
+    assert_eq!(evidence.approved_endpoint(), FIREBASE_CERTIFICATES_URL);
+}
+
+#[test]
+fn auth_production_certificate_http_source_constructor_accepts_no_url() -> Result<()> {
+    let repo = test_support::FixtureLoader::from_repo_root()?
+        .repo_root()
+        .to_path_buf();
+    let source =
+        std::fs::read_to_string(repo.join(
+            "backend/crates/identity_access/src/infrastructure/firebase/certificate_cache.rs",
+        ))?;
+    let production = std::fs::read_to_string(
+        repo.join("backend/crates/identity_access/src/infrastructure/firebase/mod.rs"),
+    )?;
+
+    assert!(source.contains("fn firebase_production("));
+    assert!(!source.contains("fn from_firebase_production("));
+    assert!(source.contains("fn new(policy: CertificateCachePolicy)"));
+    assert!(
+        !source.contains("certificates_url: &str"),
+        "production HTTP source must not accept a certificate URL parameter"
+    );
+    assert!(source.contains("FIREBASE_CERTIFICATES_URL"));
+    assert!(
+        !production
+            .contains("ReqwestCertificateHttpSource::new(\n        FIREBASE_CERTIFICATES_URL"),
+        "build_production_verifier must not pass a URL into the HTTP source constructor"
+    );
+    assert!(production.contains("ReqwestCertificateHttpSource::new(policy)"));
+    Ok(())
+}
+
+#[test]
+fn auth_production_certificate_transport_factory_and_evidence_share_one_settings_path() -> Result<()>
+{
+    let repo = test_support::FixtureLoader::from_repo_root()?
+        .repo_root()
+        .to_path_buf();
+    let source =
+        std::fs::read_to_string(repo.join(
+            "backend/crates/identity_access/src/infrastructure/firebase/certificate_cache.rs",
+        ))?;
+
+    assert!(source.contains("CertificateTransportSettings::firebase_production(policy)?"));
+    assert!(source.contains(
+        "CertificateTransportSettings::firebase_production(\n        CertificateCachePolicy::firebase_default(),"
+    ));
+    assert!(source.contains("enum CertificateRedirectPolicy"));
+    assert!(
+        source.contains("Self::Disabled => builder.redirect(reqwest::redirect::Policy::none())")
+    );
+    assert!(!source.contains("redirects_disabled"));
+    assert!(!source.contains("debug_assert!("));
+    Ok(())
+}
+
+#[test]
+fn auth_production_certificate_transport_evidence_matches_http_source_factory() {
+    let evidence = production_certificate_transport_evidence();
+    assert_eq!(
+        evidence.redirect_policy(),
+        ProductionCertificateRedirectPolicy::Disabled
+    );
+    assert!(evidence.https_only());
+    assert_eq!(evidence.approved_endpoint(), FIREBASE_CERTIFICATES_URL);
 }
 
 fn certificate_body(key_ids: &[&str]) -> Vec<u8> {

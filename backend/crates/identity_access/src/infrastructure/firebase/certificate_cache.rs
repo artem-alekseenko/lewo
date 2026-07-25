@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use jsonwebtoken::DecodingKey;
 use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_LENGTH};
-use reqwest::{Client, Url};
+use reqwest::{Client, ClientBuilder, Url};
 use serde::Deserializer;
 use serde::de::{MapAccess, Visitor};
 use shared_kernel::ServerClock;
@@ -506,6 +506,97 @@ fn parse_certificate_map(
     Ok(certificates)
 }
 
+/// Production Firebase certificate HTTPS transport settings (ADR-0004).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CertificateRedirectPolicy {
+    Disabled,
+}
+
+impl CertificateRedirectPolicy {
+    fn apply(self, builder: ClientBuilder) -> ClientBuilder {
+        match self {
+            Self::Disabled => builder.redirect(reqwest::redirect::Policy::none()),
+        }
+    }
+}
+
+/// Production Firebase certificate HTTPS transport settings (ADR-0004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CertificateTransportSettings {
+    https_only: bool,
+    redirect_policy: CertificateRedirectPolicy,
+    connect_timeout: Duration,
+    request_timeout: Duration,
+    endpoint: Url,
+    response_body_max_bytes: usize,
+}
+
+impl CertificateTransportSettings {
+    fn firebase_production(
+        policy: CertificateCachePolicy,
+    ) -> Result<Self, FirebaseVerifierBuildError> {
+        let endpoint = Url::parse(crate::interface::firebase_verifier::FIREBASE_CERTIFICATES_URL)
+            .map_err(|_| FirebaseVerifierBuildError::InvalidSettings)?;
+        if endpoint.scheme() != "https" {
+            return Err(FirebaseVerifierBuildError::InvalidSettings);
+        }
+        Ok(Self {
+            https_only: true,
+            redirect_policy: CertificateRedirectPolicy::Disabled,
+            connect_timeout: policy.connect_timeout(),
+            request_timeout: policy.request_timeout(),
+            endpoint,
+            response_body_max_bytes: policy.response_body_max_bytes(),
+        })
+    }
+
+    fn build_reqwest_client(&self) -> Result<Client, FirebaseVerifierBuildError> {
+        let builder = Client::builder().https_only(self.https_only);
+        self.redirect_policy
+            .apply(builder)
+            .connect_timeout(self.connect_timeout)
+            .timeout(self.request_timeout)
+            .build()
+            .map_err(|_| FirebaseVerifierBuildError::TransportConstruction)
+    }
+}
+
+/// Redirect policy value exposed to the test-support evidence seam.
+#[cfg(feature = "firebase-test-support")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CertificateRedirectPolicyEvidence {
+    Disabled,
+}
+
+/// Transport policy snapshot exposed to the test-support evidence seam.
+#[cfg(feature = "firebase-test-support")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CertificateTransportEvidenceSnapshot {
+    pub(crate) redirect_policy: CertificateRedirectPolicyEvidence,
+    pub(crate) https_only: bool,
+    pub(crate) connect_timeout: Duration,
+    pub(crate) request_timeout: Duration,
+    pub(crate) approved_endpoint: String,
+}
+
+#[cfg(feature = "firebase-test-support")]
+pub(crate) fn production_certificate_transport_evidence() -> CertificateTransportEvidenceSnapshot {
+    let settings = CertificateTransportSettings::firebase_production(
+        CertificateCachePolicy::firebase_default(),
+    )
+    .expect("production certificate transport settings");
+    let redirect_policy = match settings.redirect_policy {
+        CertificateRedirectPolicy::Disabled => CertificateRedirectPolicyEvidence::Disabled,
+    };
+    CertificateTransportEvidenceSnapshot {
+        redirect_policy,
+        https_only: settings.https_only,
+        connect_timeout: settings.connect_timeout,
+        request_timeout: settings.request_timeout,
+        approved_endpoint: settings.endpoint.to_string(),
+    }
+}
+
 pub(super) struct ReqwestCertificateHttpSource {
     client: Client,
     url: Url,
@@ -513,26 +604,13 @@ pub(super) struct ReqwestCertificateHttpSource {
 }
 
 impl ReqwestCertificateHttpSource {
-    pub(super) fn new(
-        certificates_url: &str,
-        policy: CertificateCachePolicy,
-    ) -> Result<Self, FirebaseVerifierBuildError> {
-        let url = Url::parse(certificates_url)
-            .map_err(|_| FirebaseVerifierBuildError::InvalidSettings)?;
-        if url.scheme() != "https" {
-            return Err(FirebaseVerifierBuildError::InvalidSettings);
-        }
-        let client = Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(policy.connect_timeout())
-            .timeout(policy.request_timeout())
-            .build()
-            .map_err(|_| FirebaseVerifierBuildError::TransportConstruction)?;
+    pub(super) fn new(policy: CertificateCachePolicy) -> Result<Self, FirebaseVerifierBuildError> {
+        let transport = CertificateTransportSettings::firebase_production(policy)?;
+        let client = transport.build_reqwest_client()?;
         Ok(Self {
             client,
-            url,
-            response_body_max_bytes: policy.response_body_max_bytes(),
+            url: transport.endpoint,
+            response_body_max_bytes: transport.response_body_max_bytes,
         })
     }
 }

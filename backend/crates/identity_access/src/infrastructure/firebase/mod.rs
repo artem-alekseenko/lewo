@@ -7,8 +7,7 @@ use shared_kernel::ServerClock;
 use crate::application::ports::ExternalTokenVerifier;
 use crate::interface::firebase_verifier::{
     CertificateCachePolicy, CertificateHttpSource, CertificateRefreshJitter,
-    FIREBASE_CERTIFICATES_URL, FirebaseVerifierBuildError, FirebaseVerifierHandle,
-    FirebaseVerifierSettings,
+    FirebaseVerifierBuildError, FirebaseVerifierHandle, FirebaseVerifierSettings,
 };
 
 mod certificate_cache;
@@ -19,15 +18,21 @@ use certificate_cache::{
 };
 use jwt_verifier::FirebaseJwtVerifier;
 
+#[cfg(feature = "firebase-test-support")]
+pub(crate) use certificate_cache::CertificateRedirectPolicyEvidence;
+
+#[cfg(feature = "firebase-test-support")]
+pub(crate) fn production_certificate_transport_evidence_for_test()
+-> certificate_cache::CertificateTransportEvidenceSnapshot {
+    certificate_cache::production_certificate_transport_evidence()
+}
+
 pub(crate) fn build_production_verifier(
     settings: FirebaseVerifierSettings,
     clock: Arc<dyn ServerClock + Send + Sync>,
     policy: CertificateCachePolicy,
 ) -> Result<Arc<FirebaseVerifierHandle>, FirebaseVerifierBuildError> {
-    let source = Arc::new(ReqwestCertificateHttpSource::new(
-        FIREBASE_CERTIFICATES_URL,
-        policy,
-    )?);
+    let source = Arc::new(ReqwestCertificateHttpSource::new(policy)?);
     build_verifier(
         settings,
         source,

@@ -475,6 +475,68 @@ pub mod test_support {
         )
     }
 
+    /// Production certificate redirect policy evidence.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ProductionCertificateRedirectPolicy {
+        Disabled,
+    }
+
+    /// Production certificate transport policy evidence (redirects, timeouts, HTTPS, endpoint).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProductionCertificateTransportEvidence {
+        redirect_policy: ProductionCertificateRedirectPolicy,
+        https_only: bool,
+        connect_timeout: Duration,
+        request_timeout: Duration,
+        approved_endpoint: String,
+    }
+
+    impl ProductionCertificateTransportEvidence {
+        #[must_use]
+        pub fn redirect_policy(&self) -> ProductionCertificateRedirectPolicy {
+            self.redirect_policy
+        }
+
+        #[must_use]
+        pub fn https_only(&self) -> bool {
+            self.https_only
+        }
+
+        #[must_use]
+        pub fn connect_timeout(&self) -> Duration {
+            self.connect_timeout
+        }
+
+        #[must_use]
+        pub fn request_timeout(&self) -> Duration {
+            self.request_timeout
+        }
+
+        #[must_use]
+        pub fn approved_endpoint(&self) -> &str {
+            &self.approved_endpoint
+        }
+    }
+
+    /// Return the exact production certificate transport settings used by reqwest.
+    #[must_use]
+    pub fn production_certificate_transport_evidence() -> ProductionCertificateTransportEvidence {
+        let evidence =
+            crate::infrastructure::firebase::production_certificate_transport_evidence_for_test();
+        let redirect_policy = match evidence.redirect_policy {
+            crate::infrastructure::firebase::CertificateRedirectPolicyEvidence::Disabled => {
+                ProductionCertificateRedirectPolicy::Disabled
+            }
+        };
+        ProductionCertificateTransportEvidence {
+            redirect_policy,
+            https_only: evidence.https_only,
+            connect_timeout: evidence.connect_timeout,
+            request_timeout: evidence.request_timeout,
+            approved_endpoint: evidence.approved_endpoint,
+        }
+    }
+
     /// Construct a verifier with deterministic dependencies and parser bounds.
     pub fn build_firebase_verifier_with_policy(
         settings: FirebaseVerifierSettings,
