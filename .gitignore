@@ -20,3 +20,6 @@ yarn-error.log*
 /backend/dependency-probes/target/
 /backend/dependency-probes/target-regression/
 /web/dist/
+
+__pycache__/
+*.py[cod]

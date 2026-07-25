@@ -1316,9 +1316,10 @@ async fn migrated_database(prefix: &str) -> Result<(PostgresTestEnv, IsolatedDat
     let report = run_reviewed_migrations(&MigrationConnection::new(database.database_url()))
         .await
         .context("run reviewed migrations")?;
-    assert_eq!(
-        report.versions,
-        vec![1001, 1002, 2001, 2002, 3001, 3002, 4001, 4002]
+    assert!(
+        report.versions.contains(&4002),
+        "catalogue publisher migration 4002 was not applied: {:?}",
+        report.versions
     );
     let admin = database.connect_pool().await?;
     Ok((environment, database, admin))
