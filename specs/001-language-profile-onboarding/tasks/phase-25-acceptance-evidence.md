@@ -1,0 +1,27 @@
+## Phase 25: Cross-Story Acceptance Evidence Execution
+
+**Purpose**: Run implemented suites and tooling after the RC image exists for real-browser/AT execution; combine latency, cost, and zero-AI reports only in the final acceptance record.
+
+- [ ] T307 Execute `deploy/scripts/verify-quickstart-filters.sh --list` once, capture the complete discovery output in `artifacts/tests/quickstart-filter-discovery.txt`, fail on zero members, substring collisions, or ambiguous multi-prefix membership, then execute `deploy/scripts/verify-quickstart-filters.sh --run` only after discovery succeeds and capture the resulting authoritative suite execution evidence as already intended by the acceptance phase (refs: quickstart §1–§11, Constitution XI) (depends: T306)
+- [ ] T308 [P] Execute the full Phase 4 evidence gate from the repository root, recording each command, stdout/stderr, and exit status in a single report at `artifacts/contracts/phase4-report.txt`: `bash scripts/contracts/verify-generated.sh`; `(cd backend && cargo test --locked --workspace contract_ -- --nocapture)`; `npm run test:contract --prefix web` (refs: quickstart §1, ADR-0003) (depends: T031, T033, T034)
+- [ ] T309 [P] Execute `cargo test --workspace architecture_` and store evidence in `artifacts/architecture/report.txt` (refs: ADR-0001, quickstart §2) (depends: T039, T040, T283, T146)
+- [ ] T310 [P] Execute identity/eligibility/profile/operation suites from quickstart §3–§5 using exact filters `identity_`, `eligibility_`, `profile_domain_`, `profile_postgres_`, `profile_concurrency_`, `operation_replay_`, and `operation_resurrection_`; store logs under `artifacts/integration/` (refs: AC-US1/US2/US4, data-model Fixture Map) (depends: T091, T092, T093, T110, T111, T112, T113, T114, T115)
+- [ ] T311 [P] Execute screen/experiment/exposure/event/analysis suites from quickstart §6/§8 using exact filters `screen_document_`, `experiment_assignment_`, `exposure_timing_`, `onboarding_event_idempotency_`, `experiment_analysis_`, and `analytics_delivery_fault_`; store under `artifacts/experiment/` (refs: AC-US3-001..007) (depends: T143, T155, T165, T166, T182, T183, T185)
+- [ ] T312 [P] Execute web online/offline/a11y/localization suites from quickstart §4/§7/§9 and store under `artifacts/web/` (refs: AC-US4, AC-US5, RISK-015) (depends: T222, T234, T239, T240)
+- [ ] T313 [P] Execute `rate_limit_`, `observability_`, and `fault_injection_` suites from quickstart §3/§10 and store under `artifacts/security/` (refs: RISK-001/013, FM-AUTH-008) (depends: T070, T249, T274, T282)
+- [ ] T314 [P] Execute `owner_export_`, `retention_`, and `deletion_contribution_` suites from quickstart §11 and store under `artifacts/privacy/` (refs: RISK-012, quickstart §11) (depends: T279, T280, T281)
+- [ ] T315 Execute backup/restore harness and store RPO/RTO evidence in `artifacts/recovery/restore-report.md` (refs: quickstart §11) (depends: T289)
+- [ ] T316 [P] Execute migration rollback rehearsal and store evidence in `artifacts/recovery/rollback-report.md` (refs: FR-SCR-010, Migration Requirements) (depends: T290)
+- [ ] T317 Execute `deploy/scripts/run-k6.sh` and `deploy/scripts/parse-k6-thresholds.py`; store latency evidence in `artifacts/capacity/latency-report.md` (refs: SC-007, FR-COST-002, RISK-014, quickstart §10) (depends: T292, T293)
+- [ ] T318 Execute `deploy/scripts/validate-feature-cost.py` and store cost evidence in `artifacts/capacity/cost-report.md` (refs: FR-COST-001, RISK-014) (depends: T295)
+- [ ] T319 Execute `deploy/scripts/verify-zero-ai-media.py` and store zero-AI/media evidence in `artifacts/capacity/zero-ai-media-report.md` (refs: FR-COST-001, scope controls) (depends: T296, T317)
+- [ ] T320 [US5] Execute and record Chrome and Edge latest-two-major real-browser results against the RC image digest in `artifacts/browser/chrome-edge-execution.md` with exact browser/version, OS/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T242, T297, T222, T232)
+- [ ] T321 [US5] Execute and record Firefox latest-two-major real-browser results against the RC image digest in `artifacts/browser/firefox-execution.md` with the same required execution fields (refs: FR-A11Y-011, CL-002) (depends: T243, T297, T222)
+- [ ] T322 [US5] Execute and record real Safari latest-two-major results against the RC image digest in `artifacts/browser/safari-execution.md` with the same required execution fields on real macOS or an approved browser provider (refs: FR-A11Y-011, research §14 Safari gate) (depends: T244, T297, T222)
+- [ ] T323 [US5] Execute and record assistive-technology matrix results against the RC image digest in `artifacts/browser/assistive-technology-execution.md` with exact browser/version, OS/version, AT/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T245, T239, T297)
+- [ ] T324 Write acceptance record `artifacts/acceptance/record.md` linking all artifact directories and combining the separate latency, cost, and zero-AI reports (refs: quickstart Acceptance Record) (depends: T307, T308, T309, T310, T311, T312, T313, T314, T315, T316, T317, T318, T319, T320, T321, T322, T323)
+
+**Checkpoint**: Acceptance record links stored evidence for all quickstart areas including post-image browser/AT execution.
+
+---
+

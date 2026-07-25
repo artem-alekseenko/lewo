@@ -4,8 +4,10 @@
 
 ## Authoritative entry points
 
-- **Task execution**: [`tasks.md`](./tasks.md) is the ordered implementation entry.
-  Execute tasks in dependency order; do not invent work outside that list.
+- **Task execution**: [`tasks.md`](./tasks.md) is the compact implementation entry.
+  Editable task sources live under [`tasks/`](./tasks/); the full assembled view is
+  [`tasks.generated.md`](./tasks.generated.md) (regenerate from sources — do not edit
+  manually). Execute tasks in dependency order; do not invent work outside that list.
 - **Wire contracts**: [`contracts/`](./contracts/) remains the canonical TypeSpec source.
   Generated OpenAPI, JSON Schema, SDK inputs, and documentation under
   `contracts/generated/` are derived artifacts and must never be hand-edited to satisfy
