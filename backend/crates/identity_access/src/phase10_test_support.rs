@@ -4,6 +4,8 @@
 //! interfaces/factories rather than importing concrete persistence or crypto
 //! types. This module exists only when the test-support feature is enabled.
 
+#[cfg(feature = "phase10-test-support")]
+pub use crate::application::ForcedAuditBuildFailure;
 pub use crate::infrastructure::crypto::deleted_identity_digest::{
     ActiveDeletedIdentityKey, DELETED_IDENTITY_DIGEST_BYTES,
     DELETED_IDENTITY_DIGEST_ENCODING_VERSION, DeletedIdentityDigest,
@@ -11,7 +13,11 @@ pub use crate::infrastructure::crypto::deleted_identity_digest::{
     DigestKeyId, DigestKeyMaterial, DigestKeyPurpose, RetainedDeletedIdentityKey,
     StoredDeletedIdentityDigest,
 };
-pub use crate::infrastructure::repositories::identity_audit_repository::SqlxIdentityAuditRepository;
-pub use crate::infrastructure::repositories::mapping_repository::SqlxMappingRepository;
-pub use crate::infrastructure::repositories::policy_repository::SqlxPolicyRepository;
-pub use crate::infrastructure::repositories::tombstone_repository::SqlxTombstoneRepository;
+#[cfg(feature = "phase10-test-support")]
+pub use crate::infrastructure::repositories::IdentityResolutionTestHooks;
+#[cfg(feature = "phase10-test-support")]
+pub use crate::infrastructure::repositories::PolicyProvisioningTestHooks;
+pub use crate::infrastructure::repositories::{
+    SqlxIdentityAuditRepository, SqlxIdentityResolutionUnitOfWork, SqlxMappingRepository,
+    SqlxPolicyProvisioningTransaction, SqlxPolicyRepository, SqlxTombstoneRepository,
+};

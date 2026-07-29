@@ -186,7 +186,7 @@ fn contract_typespec_application_negative_fixtures_are_schema_valid_and_labeled(
 
 #[test]
 fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
-    // Executable coverage assertion aligned with `v1/errors.tsp` ApiError union (27 codes).
+    // Executable coverage assertion aligned with `v1/errors.tsp` ApiError union (28 codes).
     const EXPECTED_API_ERROR_CODES: &[&str] = &[
         "authentication_required",
         "token_expired",
@@ -214,6 +214,7 @@ fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
         "event_payload_invalid",
         "rate_limit_exceeded",
         "authentication_unavailable",
+        "identity_unavailable",
         "eligibility_unavailable",
     ];
     const API_ERROR_ROOT_SCHEMA: &str = "v1/api-error.schema.json";
@@ -293,6 +294,198 @@ fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
             );
         }
     }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn contract_typespec_runtime_identity_error_envelopes_match_generated_schemas() -> Result<()>
+{
+    use api_runtime::http::{
+        RequestCorrelationId, authorize_active_user_error_response,
+        resolve_product_user_error_response,
+    };
+    use axum::http::StatusCode;
+    use axum::response::Response;
+    use http_body_util::BodyExt;
+    use identity_access::application::AuthorizeActiveUserError;
+    use identity_access::application::ports::identity_resolution_unit_of_work::IdentityResolutionApplicationError;
+    use identity_access::domain::eligibility::EligibilityDecisionKind;
+
+    let loader = FixtureLoader::from_repo_root()?;
+    let store = load_schema_store(&loader)?;
+    let correlation = RequestCorrelationId::new("11111111-2222-4333-8444-555555555555".to_owned())
+        .expect("valid correlation id");
+
+    async fn body_json(response: Response) -> (StatusCode, Value) {
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
+        (status, serde_json::from_slice(&bytes).expect("json body"))
+    }
+
+    let cases: Vec<(StatusCode, &'static str, &'static str, Value, Response)> = vec![
+        (
+            StatusCode::CONFLICT,
+            "account_access_unavailable",
+            "AccountAccessUnavailableError.json",
+            serde_json::json!({
+                "code": "account_access_unavailable",
+                "messageId": "error.account_access_unavailable",
+                "correlationId": "11111111-2222-4333-8444-555555555555",
+                "context": { "retryable": false }
+            }),
+            resolve_product_user_error_response(
+                IdentityResolutionApplicationError::MappingConflict,
+                &correlation,
+            ),
+        ),
+        (
+            StatusCode::FORBIDDEN,
+            "account_disabled",
+            "AccountDisabledError.json",
+            serde_json::json!({
+                "code": "account_disabled",
+                "messageId": "error.account_disabled",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            authorize_active_user_error_response(AuthorizeActiveUserError::Disabled, &correlation),
+        ),
+        (
+            StatusCode::FORBIDDEN,
+            "account_deleted",
+            "AccountDeletedError.json",
+            serde_json::json!({
+                "code": "account_deleted",
+                "messageId": "error.account_deleted",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            authorize_active_user_error_response(AuthorizeActiveUserError::Deleted, &correlation),
+        ),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "identity_unavailable",
+            "IdentityUnavailableError.json",
+            serde_json::json!({
+                "code": "identity_unavailable",
+                "messageId": "error.identity_unavailable",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            resolve_product_user_error_response(
+                IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+                &correlation,
+            ),
+        ),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "eligibility_unavailable",
+            "EligibilityUnavailableError.json",
+            serde_json::json!({
+                "code": "eligibility_unavailable",
+                "messageId": "error.eligibility_unavailable",
+                "correlationId": "11111111-2222-4333-8444-555555555555",
+                "decisionKind": "product_access"
+            }),
+            resolve_product_user_error_response(
+                IdentityResolutionApplicationError::EligibilityUnavailable(
+                    EligibilityDecisionKind::ProductAccess,
+                ),
+                &correlation,
+            ),
+        ),
+    ];
+
+    for (expected_status, expected_code, schema_name, expected_body, response) in cases {
+        let (status, body) = body_json(response).await;
+        assert_eq!(status, expected_status, "status for {expected_code}");
+        assert_eq!(body, expected_body, "exact envelope for {expected_code}");
+
+        let schema = store
+            .get_exact(schema_name)
+            .with_context(|| format!("generated schema `{schema_name}`"))?;
+        let validator = build_validator(schema, &store)?;
+        validator.validate(&body).map_err(|err| {
+            anyhow::anyhow!("{expected_code} failed schema `{schema_name}`: {err}")
+        })?;
+
+        let mut unexpected = expected_body.clone();
+        unexpected.as_object_mut().expect("object").insert(
+            "unexpectedField".to_owned(),
+            Value::String("leak".to_owned()),
+        );
+        assert!(
+            validator.validate(&unexpected).is_err(),
+            "{expected_code} schema must reject unexpected fields"
+        );
+
+        let serialized = body.to_string().to_lowercase();
+        for leaked in [
+            "sql",
+            "issuer",
+            "subject",
+            "mapping",
+            "productuser",
+            "internal",
+            "postgres",
+            "select ",
+        ] {
+            assert!(
+                !serialized.contains(leaked),
+                "{expected_code} must not leak internal detail `{leaked}`"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn contract_typespec_identity_unavailable_in_every_protected_503_union() -> Result<()> {
+    let loader = FixtureLoader::from_repo_root()?;
+    let openapi_path = loader.repo_root().join(
+        "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
+    );
+    let openapi = fs::read_to_string(&openapi_path)
+        .with_context(|| format!("read {}", openapi_path.display()))?;
+
+    const PROTECTED_OPERATIONS: &[&str] = &[
+        "getLanguageProfile",
+        "mutateLanguageProfile",
+        "ingestOnboardingEvent",
+        "resolveOnboardingScreenDocument",
+    ];
+
+    for operation in PROTECTED_OPERATIONS {
+        let marker = format!("operationId: {operation}");
+        let start = openapi
+            .find(&marker)
+            .with_context(|| format!("missing operationId `{operation}`"))?;
+        let rest = &openapi[start..];
+        let end = rest
+            .find("\n  /")
+            .or_else(|| rest.find("\nsecurity:"))
+            .unwrap_or(rest.len());
+        let operation_block = &rest[..end];
+        assert!(
+            operation_block.contains("'503':"),
+            "`{operation}` must declare a 503 response"
+        );
+        assert!(
+            operation_block.contains("$ref: '#/components/schemas/UnavailableApiError'"),
+            "`{operation}` 503 must use UnavailableApiError"
+        );
+    }
+
+    assert!(
+        openapi.contains(
+            "UnavailableApiError:\n      anyOf:\n        - $ref: '#/components/schemas/AuthenticationUnavailableError'\n        - $ref: '#/components/schemas/IdentityUnavailableError'\n        - $ref: '#/components/schemas/EligibilityUnavailableError'"
+        ),
+        "UnavailableApiError must include IdentityUnavailableError for every protected 503 union"
+    );
 
     Ok(())
 }

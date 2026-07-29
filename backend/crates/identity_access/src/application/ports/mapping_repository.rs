@@ -5,6 +5,7 @@ use shared_kernel::ProductUserId;
 use thiserror::Error;
 
 use super::policy_repository::PolicyPrincipalId;
+use crate::domain::mapping_conflict::MappingConflictKind;
 
 /// Bounded mapping-rule version accepted by the repository.
 #[derive(Clone, PartialEq, Eq)]
@@ -42,6 +43,44 @@ pub enum MappingCreateOutcome {
 pub struct MappingResolution {
     pub product_user_id: ProductUserId,
     pub outcome: MappingCreateOutcome,
+}
+
+/// Authoritative mapping-repository failure classification for resolution flows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MappingRepositoryFailure {
+    Conflict(MappingConflictKind),
+    StorageUnavailable,
+    InvalidInternalState,
+}
+
+/// Classify a mapping lookup failure for identity resolution.
+#[must_use]
+pub const fn classify_find_error(error: MappingRepositoryError) -> MappingRepositoryFailure {
+    match error {
+        MappingRepositoryError::CorruptStoredState => {
+            MappingRepositoryFailure::Conflict(MappingConflictKind::AmbiguousMapping)
+        }
+        MappingRepositoryError::Conflict => {
+            MappingRepositoryFailure::Conflict(MappingConflictKind::UnresolvableWinner)
+        }
+        MappingRepositoryError::Unavailable => MappingRepositoryFailure::StorageUnavailable,
+        MappingRepositoryError::InvalidInput => MappingRepositoryFailure::InvalidInternalState,
+    }
+}
+
+/// Classify a mapping create/converge failure for identity resolution.
+#[must_use]
+pub const fn classify_create_error(error: MappingRepositoryError) -> MappingRepositoryFailure {
+    match error {
+        MappingRepositoryError::CorruptStoredState => {
+            MappingRepositoryFailure::Conflict(MappingConflictKind::CorruptState)
+        }
+        MappingRepositoryError::Conflict => {
+            MappingRepositoryFailure::Conflict(MappingConflictKind::UnresolvableWinner)
+        }
+        MappingRepositoryError::Unavailable => MappingRepositoryFailure::StorageUnavailable,
+        MappingRepositoryError::InvalidInput => MappingRepositoryFailure::InvalidInternalState,
+    }
 }
 
 /// Bounded conflict and availability outcomes.

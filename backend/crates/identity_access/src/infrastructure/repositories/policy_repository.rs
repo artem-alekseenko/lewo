@@ -16,6 +16,22 @@ use crate::application::ports::provision_policy_principal::{
 
 use super::{generate_uuid_v4, parse_uuid_text, uuid_text};
 
+#[cfg(feature = "phase10-test-support")]
+use std::sync::Arc;
+#[cfg(feature = "phase10-test-support")]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "phase10-test-support")]
+use tokio::sync::Notify;
+
+/// Narrow lock-attempt coordination for provisioning race proofs (`phase10-test-support` only).
+#[cfg(feature = "phase10-test-support")]
+#[derive(Clone)]
+pub(crate) struct PolicyRowLockCoordination {
+    pub before_attempt: Arc<Notify>,
+    pub after_acquired: Arc<Notify>,
+    pub held: Arc<AtomicBool>,
+}
+
 /// PostgreSQL implementation of the policy repository port.
 #[derive(Clone)]
 pub struct SqlxPolicyRepository {
@@ -66,153 +82,192 @@ impl PolicyRepository for SqlxPolicyRepository {
         &self,
         provision: &ValidatedPolicyProvision,
     ) -> Result<PolicyRepositoryWriteResult, PolicyRepositoryError> {
-        let command = provision.command();
         let mut transaction = self
             .pool
             .begin()
             .await
             .map_err(|_| PolicyRepositoryError::Unavailable)?;
-
-        let mut principal = load_principal(
+        let result = provision_within_transaction(
             &mut transaction,
-            command.external_identity.issuer().as_str(),
-            command.external_identity.subject().as_str(),
-            true,
+            provision,
+            #[cfg(feature = "phase10-test-support")]
+            None,
         )
         .await?;
-
-        if principal.is_none() {
-            let generated = PolicyPrincipalId::from_bytes(generate_uuid_v4());
-            let inserted = sqlx::query(
-                "INSERT INTO identity_access.policy_principals(
-                    policy_principal_id, issuer, subject, source_version, created_at, updated_at)
-                 VALUES (
-                    $1::uuid, $2, $3, $4,
-                    TIMESTAMPTZ 'epoch' + $5 * INTERVAL '1 microsecond',
-                    TIMESTAMPTZ 'epoch' + $5 * INTERVAL '1 microsecond')
-                 ON CONFLICT (issuer, subject) DO NOTHING",
-            )
-            .bind(uuid_text(&generated.as_bytes()))
-            .bind(command.external_identity.issuer().as_str())
-            .bind(command.external_identity.subject().as_str())
-            .bind(&command.source_version)
-            .bind(provision.recorded_at().as_unix_micros())
-            .execute(&mut *transaction)
-            .await
-            .map_err(classify_write_error)?
-            .rows_affected();
-
-            if inserted == 1 {
-                insert_policy_state(&mut transaction, generated, provision).await?;
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|_| PolicyRepositoryError::Unavailable)?;
-                return Ok(PolicyRepositoryWriteResult::Created);
-            }
-            if inserted != 0 {
-                return Err(PolicyRepositoryError::CorruptStoredState);
-            }
-
-            principal = load_principal(
-                &mut transaction,
-                command.external_identity.issuer().as_str(),
-                command.external_identity.subject().as_str(),
-                true,
-            )
-            .await?;
-        }
-
-        let principal = principal.ok_or(PolicyRepositoryError::Conflict)?;
-        let existing = load_snapshot(&mut transaction, principal).await?;
-        if snapshot_matches(&existing, provision) {
-            transaction
-                .commit()
-                .await
-                .map_err(|_| PolicyRepositoryError::Unavailable)?;
-            return Ok(PolicyRepositoryWriteResult::Unchanged);
-        }
-
-        if existing.policy_version == command.policy_version
-            || command.decided_at <= existing.decided_at
-            || existing
-                .lifecycle
-                .transition_to(command.lifecycle)
-                .is_none()
-        {
-            return Err(PolicyRepositoryError::Conflict);
-        }
-
-        let principal_updated = sqlx::query(
-            "UPDATE identity_access.policy_principals
-                SET source_version = $2,
-                    updated_at = TIMESTAMPTZ 'epoch' + $3 * INTERVAL '1 microsecond'
-              WHERE policy_principal_id = $1::uuid",
-        )
-        .bind(uuid_text(&existing.policy_principal_id.as_bytes()))
-        .bind(&command.source_version)
-        .bind(provision.recorded_at().as_unix_micros())
-        .execute(&mut *transaction)
-        .await
-        .map_err(classify_write_error)?
-        .rows_affected();
-        if principal_updated != 1 {
-            return Err(PolicyRepositoryError::CorruptStoredState);
-        }
-
-        let evidence = command.adult_evidence.as_ref();
-        let state_updated = sqlx::query(
-            "UPDATE identity_access.account_policy_states
-                SET lifecycle_status = $2,
-                    product_access = $3,
-                    required_consent = $4,
-                    adult_experiment_eligibility = $5,
-                    adult_evidence_kind = $6,
-                    adult_evidence_version = $7,
-                    policy_version = $8,
-                    decided_at = TIMESTAMPTZ 'epoch' + $9 * INTERVAL '1 microsecond',
-                    valid_until = TIMESTAMPTZ 'epoch' + $10 * INTERVAL '1 microsecond',
-                    updated_at = TIMESTAMPTZ 'epoch' + $11 * INTERVAL '1 microsecond'
-              WHERE policy_principal_id = $1::uuid",
-        )
-        .bind(uuid_text(&existing.policy_principal_id.as_bytes()))
-        .bind(command.lifecycle.as_str())
-        .bind(command.product_access.as_str())
-        .bind(command.required_consent.as_str())
-        .bind(command.adult_eligibility.as_str())
-        .bind(evidence.map(|item| item.kind.as_str()))
-        .bind(evidence.map(|item| item.version.as_str()))
-        .bind(&command.policy_version)
-        .bind(command.decided_at.as_unix_micros())
-        .bind(command.valid_until.as_unix_micros())
-        .bind(provision.recorded_at().as_unix_micros())
-        .execute(&mut *transaction)
-        .await
-        .map_err(classify_write_error)?
-        .rows_affected();
-        if state_updated != 1 {
-            return Err(PolicyRepositoryError::CorruptStoredState);
-        }
-
         transaction
             .commit()
             .await
             .map_err(|_| PolicyRepositoryError::Unavailable)?;
-        Ok(PolicyRepositoryWriteResult::Updated)
+        Ok(result)
     }
 }
 
+/// Persist one validated provisioning command inside an open transaction.
+pub(crate) async fn provision_within_transaction(
+    connection: &mut PgConnection,
+    provision: &ValidatedPolicyProvision,
+    #[cfg(feature = "phase10-test-support")] lock_hooks: Option<PolicyRowLockCoordination>,
+) -> Result<PolicyRepositoryWriteResult, PolicyRepositoryError> {
+    let command = provision.command();
+    let mut principal = load_principal_for_provision(
+        connection,
+        command.external_identity.issuer().as_str(),
+        command.external_identity.subject().as_str(),
+        #[cfg(feature = "phase10-test-support")]
+        lock_hooks.as_ref(),
+    )
+    .await?;
+
+    if principal.is_none() {
+        let generated = PolicyPrincipalId::from_bytes(generate_uuid_v4());
+        let inserted = sqlx::query(
+            "INSERT INTO identity_access.policy_principals(
+                policy_principal_id, issuer, subject, source_version, created_at, updated_at)
+             VALUES (
+                $1::uuid, $2, $3, $4,
+                TIMESTAMPTZ 'epoch' + $5 * INTERVAL '1 microsecond',
+                TIMESTAMPTZ 'epoch' + $5 * INTERVAL '1 microsecond')
+             ON CONFLICT (issuer, subject) DO NOTHING",
+        )
+        .bind(uuid_text(&generated.as_bytes()))
+        .bind(command.external_identity.issuer().as_str())
+        .bind(command.external_identity.subject().as_str())
+        .bind(&command.source_version)
+        .bind(provision.recorded_at().as_unix_micros())
+        .execute(&mut *connection)
+        .await
+        .map_err(classify_write_error)?
+        .rows_affected();
+
+        if inserted == 1 {
+            insert_policy_state(connection, generated, provision).await?;
+            return Ok(PolicyRepositoryWriteResult::Created);
+        }
+        if inserted != 0 {
+            return Err(PolicyRepositoryError::CorruptStoredState);
+        }
+
+        principal = load_principal_for_provision(
+            connection,
+            command.external_identity.issuer().as_str(),
+            command.external_identity.subject().as_str(),
+            #[cfg(feature = "phase10-test-support")]
+            lock_hooks.as_ref(),
+        )
+        .await?;
+    }
+
+    let principal = principal.ok_or(PolicyRepositoryError::Conflict)?;
+    let existing = load_snapshot(connection, principal).await?;
+    if snapshot_matches(&existing, provision) {
+        return Ok(PolicyRepositoryWriteResult::Unchanged);
+    }
+
+    if existing.policy_version == command.policy_version
+        || command.decided_at <= existing.decided_at
+        || existing
+            .lifecycle
+            .transition_to(command.lifecycle)
+            .is_none()
+    {
+        return Err(PolicyRepositoryError::Conflict);
+    }
+
+    let principal_updated = sqlx::query(
+        "UPDATE identity_access.policy_principals
+            SET source_version = $2,
+                updated_at = TIMESTAMPTZ 'epoch' + $3 * INTERVAL '1 microsecond'
+          WHERE policy_principal_id = $1::uuid",
+    )
+    .bind(uuid_text(&existing.policy_principal_id.as_bytes()))
+    .bind(&command.source_version)
+    .bind(provision.recorded_at().as_unix_micros())
+    .execute(&mut *connection)
+    .await
+    .map_err(classify_write_error)?
+    .rows_affected();
+    if principal_updated != 1 {
+        return Err(PolicyRepositoryError::CorruptStoredState);
+    }
+
+    let evidence = command.adult_evidence.as_ref();
+    let state_updated = sqlx::query(
+        "UPDATE identity_access.account_policy_states
+            SET lifecycle_status = $2,
+                product_access = $3,
+                required_consent = $4,
+                adult_experiment_eligibility = $5,
+                adult_evidence_kind = $6,
+                adult_evidence_version = $7,
+                policy_version = $8,
+                decided_at = TIMESTAMPTZ 'epoch' + $9 * INTERVAL '1 microsecond',
+                valid_until = TIMESTAMPTZ 'epoch' + $10 * INTERVAL '1 microsecond',
+                updated_at = TIMESTAMPTZ 'epoch' + $11 * INTERVAL '1 microsecond'
+          WHERE policy_principal_id = $1::uuid",
+    )
+    .bind(uuid_text(&existing.policy_principal_id.as_bytes()))
+    .bind(command.lifecycle.as_str())
+    .bind(command.product_access.as_str())
+    .bind(command.required_consent.as_str())
+    .bind(command.adult_eligibility.as_str())
+    .bind(evidence.map(|item| item.kind.as_str()))
+    .bind(evidence.map(|item| item.version.as_str()))
+    .bind(&command.policy_version)
+    .bind(command.decided_at.as_unix_micros())
+    .bind(command.valid_until.as_unix_micros())
+    .bind(provision.recorded_at().as_unix_micros())
+    .execute(&mut *connection)
+    .await
+    .map_err(classify_write_error)?
+    .rows_affected();
+    if state_updated != 1 {
+        return Err(PolicyRepositoryError::CorruptStoredState);
+    }
+
+    Ok(PolicyRepositoryWriteResult::Updated)
+}
+
 #[derive(Clone)]
-struct StoredPrincipal {
+pub(crate) struct StoredPrincipal {
     policy_principal_id: PolicyPrincipalId,
     source_version: String,
 }
 
-async fn load_principal(
+pub(crate) async fn load_principal(
     connection: &mut PgConnection,
     issuer: &str,
     subject: &str,
     for_update: bool,
+) -> Result<Option<StoredPrincipal>, PolicyRepositoryError> {
+    load_principal_inner(connection, issuer, subject, for_update, None).await
+}
+
+#[cfg(feature = "phase10-test-support")]
+async fn load_principal_for_provision(
+    connection: &mut PgConnection,
+    issuer: &str,
+    subject: &str,
+    lock_hooks: Option<&PolicyRowLockCoordination>,
+) -> Result<Option<StoredPrincipal>, PolicyRepositoryError> {
+    load_principal_inner(connection, issuer, subject, true, lock_hooks).await
+}
+
+#[cfg(not(feature = "phase10-test-support"))]
+async fn load_principal_for_provision(
+    connection: &mut PgConnection,
+    issuer: &str,
+    subject: &str,
+) -> Result<Option<StoredPrincipal>, PolicyRepositoryError> {
+    load_principal_inner(connection, issuer, subject, true, None).await
+}
+
+async fn load_principal_inner(
+    connection: &mut PgConnection,
+    issuer: &str,
+    subject: &str,
+    for_update: bool,
+    #[cfg(feature = "phase10-test-support")] lock_hooks: Option<&PolicyRowLockCoordination>,
+    #[cfg(not(feature = "phase10-test-support"))] _lock_hooks: Option<()>,
 ) -> Result<Option<StoredPrincipal>, PolicyRepositoryError> {
     let statement = if for_update {
         "SELECT policy_principal_id::pg_catalog.text AS policy_principal_id, source_version
@@ -226,12 +281,26 @@ async fn load_principal(
           WHERE issuer = $1 AND subject = $2
           LIMIT 2"
     };
+
+    #[cfg(feature = "phase10-test-support")]
+    if for_update && let Some(hooks) = lock_hooks {
+        hooks.held.store(false, Ordering::SeqCst);
+        hooks.before_attempt.notify_one();
+    }
+
     let rows = sqlx::query(statement)
         .bind(issuer)
         .bind(subject)
         .fetch_all(connection)
         .await
         .map_err(|_| PolicyRepositoryError::Unavailable)?;
+
+    #[cfg(feature = "phase10-test-support")]
+    if for_update && let Some(hooks) = lock_hooks {
+        hooks.held.store(true, Ordering::SeqCst);
+        hooks.after_acquired.notify_one();
+    }
+
     match rows.as_slice() {
         [] => Ok(None),
         [row] => Ok(Some(principal_from_row(row)?)),
@@ -253,7 +322,7 @@ fn principal_from_row(row: &PgRow) -> Result<StoredPrincipal, PolicyRepositoryEr
     })
 }
 
-async fn load_snapshot(
+pub(crate) async fn load_snapshot(
     connection: &mut PgConnection,
     principal: StoredPrincipal,
 ) -> Result<PolicyPrincipalSnapshot, PolicyRepositoryError> {

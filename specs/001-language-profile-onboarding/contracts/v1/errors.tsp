@@ -74,6 +74,13 @@ model EventPayloadInvalidError is ApiErrorEnvelope<"event_payload_invalid">;
 model RateLimitExceededError is ApiErrorEnvelope<"rate_limit_exceeded">;
 
 model AuthenticationUnavailableError is ApiErrorEnvelope<"authentication_unavailable">;
+/**
+ * Identity-resolution infrastructure is unavailable after authentication succeeded.
+ * Used when persisted policy, tombstone, mapping, audit, or other identity-owned
+ * dependencies fail closed without an unreliable product-access or required-consent
+ * decision. Never exposes internal error names, SQL, or identity material.
+ */
+model IdentityUnavailableError is ApiErrorEnvelope<"identity_unavailable">;
 model EligibilityUnavailableError {
   code: "eligibility_unavailable";
   messageId: MessageId;
@@ -110,6 +117,7 @@ union ApiError {
   eventPayloadInvalid: EventPayloadInvalidError,
   rateLimitExceeded: RateLimitExceededError,
   authenticationUnavailable: AuthenticationUnavailableError,
+  identityUnavailable: IdentityUnavailableError,
   eligibilityUnavailable: EligibilityUnavailableError,
 }
 
@@ -172,6 +180,7 @@ union ProfileValidationApiError {
 @TypeSpec.JsonSchema.oneOf
 union UnavailableApiError {
   authenticationUnavailable: AuthenticationUnavailableError,
+  identityUnavailable: IdentityUnavailableError,
   eligibilityUnavailable: EligibilityUnavailableError,
 }
 

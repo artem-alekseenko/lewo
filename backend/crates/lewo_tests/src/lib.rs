@@ -9,3 +9,5 @@
 //! npm ci
 //! npm test -- --run tests/contract/firebase_token_probe.test.ts
 //! ```
+
+pub mod identity_phase11;

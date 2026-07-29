@@ -6,7 +6,19 @@
 //! Must not depend on SQLx, PostgreSQL clients, Axum, Firebase SDK types,
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
+pub mod audit_policy;
+pub mod authorize_active_user;
+pub mod mapping_conflict_alert;
 pub mod ports;
 pub mod provision_policy_principal;
+pub mod resolve_product_user;
 
+#[cfg(feature = "phase10-test-support")]
+pub use audit_policy::ForcedAuditBuildFailure;
+pub use audit_policy::{IdentityAuditPolicy, PolicyProvisioningAudit};
+pub use authorize_active_user::{
+    AuthorizeActiveUser, AuthorizeActiveUserError, LifecycleAuthorizationPlan,
+};
+pub use mapping_conflict_alert::MappingConflictAlert;
 pub use provision_policy_principal::PolicyPrincipalProvisioner;
+pub use resolve_product_user::{ResolveProductUser, ResolveProductUserError, ResolvedProductUser};

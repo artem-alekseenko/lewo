@@ -6,12 +6,17 @@ use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use thiserror::Error;
 
+// Canonical external-identity value objects now live in the domain layer; these
+// re-exports preserve the accepted `application::ports` public surface.
+#[cfg(feature = "firebase-test-support")]
+pub use crate::domain::external_identity::SyntheticExternalIdentityError;
+pub use crate::domain::external_identity::{
+    ExternalIdentity, ExternalIssuer, ExternalSubject, MAX_EXTERNAL_ISSUER_CHARS,
+    MAX_EXTERNAL_SUBJECT_CHARS,
+};
+
 /// Maximum accepted bearer-token representation (FR-SEC-002).
 pub const MAX_SECRET_BEARER_TOKEN_BYTES: usize = 16 * 1024;
-/// Bound shared with the accepted identity persistence schema.
-pub const MAX_EXTERNAL_ISSUER_CHARS: usize = 512;
-/// Firebase UID bound selected by ADR-0004.
-pub const MAX_EXTERNAL_SUBJECT_CHARS: usize = 128;
 
 /// A validated bearer credential whose plaintext is never formatted.
 #[derive(PartialEq, Eq)]
@@ -65,128 +70,6 @@ fn validate_token_bytes(bytes: &[u8]) -> Result<(), SecretBearerTokenError> {
         return Err(SecretBearerTokenError::ForbiddenCharacter);
     }
     Ok(())
-}
-
-/// Exact verified external issuer.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ExternalIssuer(Box<str>);
-
-impl ExternalIssuer {
-    pub(crate) fn from_verified(value: String) -> Result<Self, ExternalIdentityValueError> {
-        validate_identity_value(&value, MAX_EXTERNAL_ISSUER_CHARS)?;
-        Ok(Self(value.into_boxed_str()))
-    }
-
-    /// Exact provider value; callers must not normalize it.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for ExternalIssuer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ExternalIssuer(VERIFIED_REDACTED)")
-    }
-}
-
-/// Exact verified external subject.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ExternalSubject(Box<str>);
-
-impl ExternalSubject {
-    pub(crate) fn from_verified(value: String) -> Result<Self, ExternalIdentityValueError> {
-        validate_identity_value(&value, MAX_EXTERNAL_SUBJECT_CHARS)?;
-        Ok(Self(value.into_boxed_str()))
-    }
-
-    /// Exact provider value for the later mapping boundary; never log this value.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for ExternalSubject {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ExternalSubject(VERIFIED_REDACTED)")
-    }
-}
-
-fn validate_identity_value(
-    value: &str,
-    max_chars: usize,
-) -> Result<(), ExternalIdentityValueError> {
-    if value.is_empty() {
-        return Err(ExternalIdentityValueError::Empty);
-    }
-    if value.chars().count() > max_chars {
-        return Err(ExternalIdentityValueError::TooLong);
-    }
-    Ok(())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub(crate) enum ExternalIdentityValueError {
-    #[error("verified identity value is empty")]
-    Empty,
-    #[error("verified identity value exceeds its accepted bound")]
-    TooLong,
-}
-
-/// Canonical mapping identity: the exact issuer-subject pair.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ExternalIdentity {
-    issuer: ExternalIssuer,
-    subject: ExternalSubject,
-}
-
-impl ExternalIdentity {
-    pub(crate) fn from_verified(
-        issuer: String,
-        subject: String,
-    ) -> Result<Self, ExternalIdentityValueError> {
-        Ok(Self {
-            issuer: ExternalIssuer::from_verified(issuer)?,
-            subject: ExternalSubject::from_verified(subject)?,
-        })
-    }
-
-    /// Construct a bounded synthetic identity for non-production tests.
-    ///
-    /// Production callers must obtain this value from [`VerifiedExternalPrincipal`].
-    #[cfg(feature = "firebase-test-support")]
-    pub fn synthetic_for_tests(
-        issuer: String,
-        subject: String,
-    ) -> Result<Self, SyntheticExternalIdentityError> {
-        Self::from_verified(issuer, subject).map_err(|_| SyntheticExternalIdentityError)
-    }
-
-    #[must_use]
-    pub fn issuer(&self) -> &ExternalIssuer {
-        &self.issuer
-    }
-
-    #[must_use]
-    pub fn subject(&self) -> &ExternalSubject {
-        &self.subject
-    }
-}
-
-/// Invalid synthetic external identity used by the non-production test seam.
-#[cfg(feature = "firebase-test-support")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("synthetic external identity is invalid")]
-pub struct SyntheticExternalIdentityError;
-
-impl fmt::Debug for ExternalIdentity {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ExternalIdentity")
-            .field("issuer", &"VERIFIED_REDACTED")
-            .field("subject", &"VERIFIED_REDACTED")
-            .finish()
-    }
 }
 
 /// Explicitly allowlisted provider-neutral trusted claims.

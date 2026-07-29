@@ -1097,6 +1097,30 @@ components:
           $ref: '#/components/schemas/ApiErrorContext'
       unevaluatedProperties:
         not: {}
+    IdentityUnavailableError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          type: string
+          enum:
+            - identity_unavailable
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/ApiErrorContext'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Identity-resolution infrastructure is unavailable after authentication succeeded.
+        Used when persisted policy, tombstone, mapping, audit, or other identity-owned
+        dependencies fail closed without an unreliable product-access or required-consent
+        decision. Never exposes internal error names, SQL, or identity material.
     InputLimitExceededError:
       type: object
       required:
@@ -3300,6 +3324,7 @@ components:
     UnavailableApiError:
       anyOf:
         - $ref: '#/components/schemas/AuthenticationUnavailableError'
+        - $ref: '#/components/schemas/IdentityUnavailableError'
         - $ref: '#/components/schemas/EligibilityUnavailableError'
     UnsupportedLanguageError:
       type: object

@@ -81,6 +81,9 @@
             "$ref": "AuthenticationUnavailableError.json"
         },
         {
+            "$ref": "IdentityUnavailableError.json"
+        },
+        {
             "$ref": "EligibilityUnavailableError.json"
         }
     ]

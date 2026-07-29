@@ -36,7 +36,30 @@ impl PostgresTestEnv {
     /// Uses the standard Docker environment (`DOCKER_HOST`, CLI on `PATH`, etc.).
     /// Does not hard-code a platform-specific Docker binary path and does not reuse
     /// developer probe containers.
+    ///
+    /// Retries once when the published port is allocated but the admin database is not
+    /// connectable within [`READY_TIMEOUT`]. That failure mode appears under concurrent
+    /// Testcontainers load on Docker Desktop/WSL and is not a product regression.
     pub async fn start() -> Result<Self> {
+        match Self::start_once().await {
+            Ok(env) => Ok(env),
+            Err(first_error) => {
+                let message = format!("{first_error:#}");
+                if message.contains("not ready within") {
+                    Self::start_once().await.with_context(|| {
+                        format!(
+                            "PostgreSQL testcontainer retry after readiness failure also failed \
+                             (first error: {message})"
+                        )
+                    })
+                } else {
+                    Err(first_error)
+                }
+            }
+        }
+    }
+
+    async fn start_once() -> Result<Self> {
         // Configure Postgres credentials before ImageExt wrappers like `with_tag`.
         let image = Postgres::default()
             .with_user("lewo_test")
@@ -69,14 +92,21 @@ impl PostgresTestEnv {
         let mut admin_url = Url::parse("postgres://localhost/postgres")?;
         let _ = admin_url.set_username("lewo_test");
         let _ = admin_url.set_password(Some("lewo_test"));
-        let _ = admin_url.set_host(Some(&host));
+        // Prefer IPv4 loopback when Testcontainers reports localhost; WSL/Docker Desktop
+        // occasionally fails IPv6 localhost connects against an IPv4-only published port.
+        let connect_host = if host == "localhost" || host == "127.0.0.1" {
+            "127.0.0.1"
+        } else {
+            host.as_str()
+        };
+        let _ = admin_url.set_host(Some(connect_host));
         let _ = admin_url.set_port(Some(port));
         admin_url.set_path("/postgres");
 
         let env = Self {
             container,
             admin_url,
-            host,
+            host: connect_host.to_owned(),
             port,
         };
         env.wait_until_ready().await?;

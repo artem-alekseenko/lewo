@@ -138,7 +138,7 @@ impl MappingRepository for SqlxMappingRepository {
     }
 }
 
-async fn load_mapping(
+pub(crate) async fn load_mapping(
     connection: &mut PgConnection,
     policy_principal_id: PolicyPrincipalId,
 ) -> Result<Option<ProductUserId>, MappingRepositoryError> {
@@ -166,7 +166,7 @@ async fn load_mapping(
     }
 }
 
-fn is_principal_unique_conflict(error: &sqlx::Error) -> bool {
+pub(crate) fn is_principal_unique_conflict(error: &sqlx::Error) -> bool {
     match error {
         sqlx::Error::Database(database) => {
             database.code().as_deref() == Some("23505")
@@ -176,7 +176,7 @@ fn is_principal_unique_conflict(error: &sqlx::Error) -> bool {
     }
 }
 
-fn classify_mapping_write(error: sqlx::Error) -> MappingRepositoryError {
+pub(crate) fn classify_mapping_write(error: sqlx::Error) -> MappingRepositoryError {
     match &error {
         sqlx::Error::Database(database)
             if matches!(

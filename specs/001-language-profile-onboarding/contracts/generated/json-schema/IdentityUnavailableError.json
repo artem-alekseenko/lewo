@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "IdentityUnavailableError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "identity_unavailable"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "context": {
+            "$ref": "ApiErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Identity-resolution infrastructure is unavailable after authentication succeeded.\nUsed when persisted policy, tombstone, mapping, audit, or other identity-owned\ndependencies fail closed without an unreliable product-access or required-consent\ndecision. Never exposes internal error names, SQL, or identity material."
+}

@@ -54,6 +54,15 @@ impl SqlxTombstoneRepository {
             coverage_validation_lock: Arc::new(Mutex::new(())),
         })
     }
+
+    pub fn coverage_validated_handle(&self) -> Arc<AtomicBool> {
+        self.coverage_validated.clone()
+    }
+
+    #[must_use]
+    pub fn digest(&self) -> DeletedIdentityDigest {
+        self.digest.clone()
+    }
 }
 
 #[async_trait]
@@ -282,6 +291,64 @@ impl TombstoneRepository for SqlxTombstoneRepository {
             .map_err(|_| TombstoneRepositoryError::Unavailable)?;
         Ok(result)
     }
+}
+
+/// Tombstone protection lookup inside an open transaction.
+///
+/// Requires the same readiness evidence as [`TombstoneRepository::lookup`].
+pub(crate) async fn lookup_tombstone_blocked_in_connection(
+    connection: &mut PgConnection,
+    digest: &DeletedIdentityDigest,
+    external_identity: &ExternalIdentity,
+    coverage_validated: &AtomicBool,
+) -> Result<bool, TombstoneRepositoryError> {
+    if !coverage_validated.load(Ordering::Acquire) {
+        return Err(TombstoneRepositoryError::VerificationCoverageGap);
+    }
+    let now = digest.now();
+    let known_key_ids = digest.verifiable_key_ids_at(now);
+    let candidates = digest
+        .lookup_candidates_at(external_identity, now)
+        .map_err(map_crypto)?;
+    ensure_no_unknown_active_keys(connection, now, &known_key_ids).await?;
+
+    let mut query = QueryBuilder::new(
+        "SELECT identity_digest, digest_key_id,
+                (EXTRACT(EPOCH FROM blocked_until) * 1000000)::bigint
+                    AS blocked_until_micros
+           FROM identity_access.deleted_identity_tombstones
+          WHERE blocked_until > TIMESTAMPTZ 'epoch' + ",
+    );
+    query.push_bind(now.as_unix_micros());
+    query.push(" * INTERVAL '1 microsecond' AND (");
+    for (index, candidate) in candidates.iter().enumerate() {
+        if index > 0 {
+            query.push(" OR ");
+        }
+        query.push("identity_digest = ");
+        query.push_bind(candidate.digest_bytes().as_slice());
+    }
+    query.push(") ORDER BY blocked_until DESC LIMIT ");
+    query.push_bind(i64::try_from(MAXIMUM_LOOKUP_KEYS + 1).unwrap_or(33));
+    let rows = query
+        .build()
+        .fetch_all(connection)
+        .await
+        .map_err(|_| TombstoneRepositoryError::Unavailable)?;
+    if rows.len() > MAXIMUM_LOOKUP_KEYS {
+        return Err(TombstoneRepositoryError::CorruptStoredState);
+    }
+
+    let mut blocked_until = None;
+    for row in rows {
+        let row = stored_row_from_pg(&row)?;
+        verify_stored_row(digest, &row, external_identity)?;
+        let value = ServerInstant::from_unix_micros(row.blocked_until_micros);
+        blocked_until =
+            Some(blocked_until.map_or(value, |current: ServerInstant| current.max(value)));
+    }
+
+    Ok(blocked_until.is_some())
 }
 
 struct StoredTombstoneRow {

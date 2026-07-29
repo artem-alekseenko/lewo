@@ -538,6 +538,14 @@
       "rationale": "Valid authentication_unavailable ApiError when authentication dependencies are unavailable."
     },
     {
+      "path": "errors/identity-unavailable.json",
+      "rootSchema": "v1/api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "identity_unavailable",
+      "rationale": "Valid identity_unavailable ApiError when identity-owned infrastructure fails after authentication without an unreliable eligibility decision."
+    },
+    {
       "path": "errors/eligibility-unavailable.json",
       "rootSchema": "v1/api-error.schema.json",
       "expected": "valid",

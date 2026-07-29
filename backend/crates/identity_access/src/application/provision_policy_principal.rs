@@ -5,8 +5,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use shared_kernel::{ServerClock, ServerInstant};
 
-use super::ports::policy_repository::{
-    PolicyRepository, PolicyRepositoryError, PolicyRepositoryWriteResult,
+use super::audit_policy::{IdentityAuditPolicy, PolicyProvisioningAudit};
+use super::ports::policy_provisioning_transaction::{
+    PolicyProvisioningTransaction, PolicyProvisioningTransactionError, ProvisioningAuditPlan,
 };
 use super::ports::provision_policy_principal::{
     AdultEligibilityDecision, AdultPolicyEvidence, ProvisionPolicyPrincipal,
@@ -22,17 +23,24 @@ const MAX_ADULT_EVIDENCE_VERSION_CHARS: usize = 128;
 /// Application service invoked explicitly by the trusted external producer.
 #[derive(Clone)]
 pub struct PolicyPrincipalProvisioner {
-    repository: Arc<dyn PolicyRepository>,
+    transaction: Arc<dyn PolicyProvisioningTransaction>,
     clock: Arc<dyn ServerClock + Send + Sync>,
+    audit_policy: IdentityAuditPolicy,
 }
 
 impl PolicyPrincipalProvisioner {
+    /// Construct a production provisioner that atomically persists provisioning audits.
     #[must_use]
     pub fn new(
-        repository: Arc<dyn PolicyRepository>,
+        transaction: Arc<dyn PolicyProvisioningTransaction>,
         clock: Arc<dyn ServerClock + Send + Sync>,
+        audit_policy: IdentityAuditPolicy,
     ) -> Self {
-        Self { repository, clock }
+        Self {
+            transaction,
+            clock,
+            audit_policy,
+        }
     }
 
     pub async fn provision(
@@ -52,11 +60,31 @@ impl ProvisionPolicyPrincipal for PolicyPrincipalProvisioner {
         let now = self.clock.now();
         validate_command(&command, now)?;
         let provision = ValidatedPolicyProvision::new(command, now);
-        self.repository
-            .provision(&provision)
+        let audit_plan = ProvisioningAuditPlan {
+            template: provisioning_audit_attributes(provision.command()),
+            actor_kind: self.audit_policy.actor_kind().clone(),
+            rule_version: self.audit_policy.rule_version().clone(),
+            correlation_id: None,
+        };
+
+        self.transaction
+            .provision(&provision, audit_plan)
             .await
-            .map(map_write_result)
-            .map_err(map_repository_error)
+            .map_err(map_transaction_error)
+    }
+}
+
+fn provisioning_audit_attributes(
+    command: &ProvisionPolicyPrincipalCommand,
+) -> PolicyProvisioningAudit {
+    PolicyProvisioningAudit {
+        result: ProvisionPolicyPrincipalResult::Unchanged,
+        lifecycle: command.lifecycle,
+        product_access: command.product_access,
+        required_consent: command.required_consent,
+        adult_eligibility: command.adult_eligibility,
+        source_version: command.source_version.clone(),
+        policy_version: command.policy_version.clone(),
     }
 }
 
@@ -112,19 +140,18 @@ fn validate_required_text(
     Ok(())
 }
 
-fn map_write_result(result: PolicyRepositoryWriteResult) -> ProvisionPolicyPrincipalResult {
-    match result {
-        PolicyRepositoryWriteResult::Created => ProvisionPolicyPrincipalResult::Created,
-        PolicyRepositoryWriteResult::Updated => ProvisionPolicyPrincipalResult::Updated,
-        PolicyRepositoryWriteResult::Unchanged => ProvisionPolicyPrincipalResult::Unchanged,
-    }
-}
-
-fn map_repository_error(error: PolicyRepositoryError) -> ProvisionPolicyPrincipalError {
+fn map_transaction_error(
+    error: PolicyProvisioningTransactionError,
+) -> ProvisionPolicyPrincipalError {
     match error {
-        PolicyRepositoryError::Unavailable => ProvisionPolicyPrincipalError::RepositoryUnavailable,
-        PolicyRepositoryError::Conflict => ProvisionPolicyPrincipalError::PersistenceConflict,
-        PolicyRepositoryError::CorruptStoredState => {
+        PolicyProvisioningTransactionError::RepositoryUnavailable
+        | PolicyProvisioningTransactionError::AuditUnavailable => {
+            ProvisionPolicyPrincipalError::RepositoryUnavailable
+        }
+        PolicyProvisioningTransactionError::PersistenceConflict => {
+            ProvisionPolicyPrincipalError::PersistenceConflict
+        }
+        PolicyProvisioningTransactionError::StoredStateInvalid => {
             ProvisionPolicyPrincipalError::StoredStateInvalid
         }
     }

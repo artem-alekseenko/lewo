@@ -8,7 +8,6 @@ use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrat
 use api_runtime::config::database::SchemaScopedPoolSet;
 use api_runtime::config::settings::RuntimeSettings;
 use async_trait::async_trait;
-use identity_access::application::PolicyPrincipalProvisioner;
 use identity_access::application::ports::{
     AdultEligibilityDecision, AdultPolicyEvidence, AppendIdentityAuditRecord, ExternalIdentity,
     ExternalTokenVerifier, IdentityAudit, IdentityAuditDetail, IdentityAuditDetailValue,
@@ -17,6 +16,7 @@ use identity_access::application::ports::{
     ProvisionPolicyPrincipalCommand, ProvisionPolicyPrincipalError, ProvisionPolicyPrincipalResult,
     RequiredConsentDecision, SecretBearerToken,
 };
+use identity_access::application::{IdentityAuditPolicy, PolicyPrincipalProvisioner};
 use identity_access::interface::firebase_verifier::test_support::{
     CertificateHttpResponse, CertificateHttpSource, CertificateHttpSourceError,
     FixedCertificateRefreshJitter, build_firebase_verifier_with_dependencies,
@@ -25,7 +25,8 @@ use identity_access::interface::firebase_verifier::{
     FIREBASE_CERTIFICATES_URL, FirebaseVerifierSettings,
 };
 use identity_access::phase10_test_support::{
-    SqlxIdentityAuditRepository, SqlxMappingRepository, SqlxPolicyRepository,
+    SqlxIdentityAuditRepository, SqlxMappingRepository, SqlxPolicyProvisioningTransaction,
+    SqlxPolicyRepository,
 };
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::Deserialize;
@@ -241,7 +242,22 @@ fn make_provisioner(
 ) {
     let repository = Arc::new(SqlxPolicyRepository::new(pool.clone()));
     let clock = Arc::new(FixedClock::from_unix_micros(NOW_MICROS));
-    let provisioner = PolicyPrincipalProvisioner::new(repository.clone(), clock.clone());
+    let provisioner = PolicyPrincipalProvisioner::new(
+        Arc::new(SqlxPolicyProvisioningTransaction::new(
+            pool.clone(),
+            clock.clone(),
+        )),
+        clock.clone(),
+        IdentityAuditPolicy::new(
+            Arc::new(SqlxIdentityAuditRepository::new(
+                pool.clone(),
+                clock.clone(),
+            )),
+            "synthetic_producer",
+            "audit-rule-v1",
+        )
+        .expect("audit policy"),
+    );
     (repository, provisioner, clock)
 }
 
@@ -733,4 +749,188 @@ async fn identity_bare_verified_firebase_identity_creates_no_policy_or_positive_
     .await?;
     assert_eq!(positive_states, 0);
     database.cleanup().await
+}
+
+#[tokio::test]
+async fn identity_policy_provisioning_change_is_audited_through_the_real_flow() -> Result<()> {
+    let database = IdentityDatabase::start("identity_policy_audit").await?;
+    let clock = Arc::new(FixedClock::from_unix_micros(NOW_MICROS));
+    let audit: Arc<dyn IdentityAudit> = Arc::new(SqlxIdentityAuditRepository::new(
+        database.identity.clone(),
+        clock.clone(),
+    ));
+    let audit_policy = IdentityAuditPolicy::new(audit, "synthetic_producer", "audit-rule-v1")
+        .expect("audit policy");
+    let provisioner = PolicyPrincipalProvisioner::new(
+        Arc::new(SqlxPolicyProvisioningTransaction::new(
+            database.identity.clone(),
+            clock.clone(),
+        )),
+        clock,
+        audit_policy,
+    );
+    let fixture = load_policy_fixture("valid/allowed_satisfied.json")?;
+
+    assert_eq!(
+        provisioner
+            .provision(command_from_fixture(&fixture))
+            .await?,
+        ProvisionPolicyPrincipalResult::Created
+    );
+    let provisioning_audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM identity_access.identity_audit_records
+          WHERE category = 'policy_provisioning' AND outcome = 'created'",
+    )
+    .fetch_one(&database.admin)
+    .await?;
+    assert_eq!(
+        provisioning_audits, 1,
+        "a Created provisioning change must emit exactly one audit record"
+    );
+
+    assert_eq!(
+        provisioner
+            .provision(command_from_fixture(&fixture))
+            .await?,
+        ProvisionPolicyPrincipalResult::Unchanged
+    );
+    let after_idempotent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM identity_access.identity_audit_records
+          WHERE category = 'policy_provisioning'",
+    )
+    .fetch_one(&database.admin)
+    .await?;
+    assert_eq!(
+        after_idempotent, 1,
+        "an idempotent no-op provisioning is not a change and is not audited"
+    );
+    database.cleanup().await
+}
+
+#[tokio::test]
+async fn identity_policy_provisioning_audit_failure_leaves_no_committed_change() -> Result<()> {
+    let database = IdentityDatabase::start("identity_policy_audit_failure").await?;
+    sqlx::raw_sql(
+        "CREATE FUNCTION identity_access.reject_policy_provisioning_audit()
+         RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.category = 'policy_provisioning' THEN
+             RAISE EXCEPTION 'synthetic policy provisioning audit failure';
+           END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER reject_policy_provisioning_audit
+         BEFORE INSERT ON identity_access.identity_audit_records
+         FOR EACH ROW EXECUTE FUNCTION identity_access.reject_policy_provisioning_audit();",
+    )
+    .execute(&database.admin)
+    .await?;
+
+    let clock = Arc::new(FixedClock::from_unix_micros(NOW_MICROS));
+    let audit: Arc<dyn IdentityAudit> = Arc::new(SqlxIdentityAuditRepository::new(
+        database.identity.clone(),
+        clock.clone(),
+    ));
+    let audit_policy = IdentityAuditPolicy::new(audit, "synthetic_producer", "audit-rule-v1")
+        .expect("audit policy");
+    let provisioner = PolicyPrincipalProvisioner::new(
+        Arc::new(SqlxPolicyProvisioningTransaction::new(
+            database.identity.clone(),
+            clock.clone(),
+        )),
+        clock,
+        audit_policy,
+    );
+    let fixture = load_policy_fixture("valid/allowed_satisfied.json")?;
+
+    let error = provisioner
+        .provision(command_from_fixture(&fixture))
+        .await
+        .expect_err("provisioning audit failure must fail closed");
+    assert_eq!(
+        error,
+        ProvisionPolicyPrincipalError::RepositoryUnavailable,
+        "audit persistence failure must roll back the provisioning transaction"
+    );
+    assert_eq!(database.count("policy_principals").await?, 0);
+    assert_eq!(database.count("account_policy_states").await?, 0);
+    assert_eq!(
+        database.count("identity_audit_records").await?,
+        0,
+        "rejected provisioning audit rows must not be persisted"
+    );
+
+    sqlx::raw_sql(
+        "DROP TRIGGER IF EXISTS reject_policy_provisioning_audit
+             ON identity_access.identity_audit_records;
+         DROP FUNCTION IF EXISTS identity_access.reject_policy_provisioning_audit();",
+    )
+    .execute(&database.admin)
+    .await?;
+
+    assert_eq!(
+        provisioner
+            .provision(command_from_fixture(&fixture))
+            .await?,
+        ProvisionPolicyPrincipalResult::Created
+    );
+    assert_eq!(database.count("policy_principals").await?, 1);
+    assert_eq!(database.count("account_policy_states").await?, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint
+               FROM identity_access.identity_audit_records
+              WHERE category = 'policy_provisioning'",
+        )
+        .fetch_one(&database.admin)
+        .await?,
+        1
+    );
+
+    assert_eq!(
+        provisioner
+            .provision(command_from_fixture(&fixture))
+            .await?,
+        ProvisionPolicyPrincipalResult::Unchanged
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint
+               FROM identity_access.identity_audit_records
+              WHERE category = 'policy_provisioning'",
+        )
+        .fetch_one(&database.admin)
+        .await?,
+        1,
+        "exact replay must not duplicate provisioning audit"
+    );
+    database.cleanup().await
+}
+
+#[test]
+fn architecture_policy_provisioner_requires_mandatory_audit_plan() -> Result<()> {
+    let repo_root = find_repo_root()?;
+    let provisioner_source = std::fs::read_to_string(
+        repo_root
+            .join("backend/crates/identity_access/src/application/provision_policy_principal.rs"),
+    )?;
+    assert!(
+        !provisioner_source.contains("new_for_tests_without_audit"),
+        "production provisioner must not expose unaudited constructors"
+    );
+    assert!(
+        !provisioner_source.contains("audit_policy: Option"),
+        "production provisioner must require audit policy"
+    );
+
+    let port_source = std::fs::read_to_string(repo_root.join(
+        "backend/crates/identity_access/src/application/ports/policy_provisioning_transaction.rs",
+    ))?;
+    assert!(
+        !port_source.contains("Option<ProvisioningAuditPlan>"),
+        "production provisioning transaction must require audit plans"
+    );
+    Ok(())
 }

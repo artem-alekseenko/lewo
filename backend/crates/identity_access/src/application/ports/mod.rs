@@ -5,7 +5,9 @@
 
 pub mod external_token_verifier;
 pub mod identity_audit;
+pub mod identity_resolution_unit_of_work;
 pub mod mapping_repository;
+pub mod policy_provisioning_transaction;
 pub mod policy_repository;
 pub mod provision_policy_principal;
 pub mod tombstone_repository;
@@ -23,9 +25,18 @@ pub use identity_audit::{
     IdentityAuditDetail, IdentityAuditDetailValue, IdentityAuditError, IdentityAuditLabel,
     IdentityAuditVersion,
 };
+pub use identity_resolution_unit_of_work::{
+    IdentityResolutionApplicationError, IdentityResolutionExecutionContext,
+    IdentityResolutionTransaction, IdentityResolutionUnitOfWork, LockedPolicyView,
+    MappingConflictRecordBuilder, MappingResolutionState, MappingWriteResult,
+    TombstoneDecisionInput,
+};
 pub use mapping_repository::{
-    MappingCreateOutcome, MappingRepository, MappingRepositoryError, MappingResolution,
-    MappingRuleVersion,
+    MappingCreateOutcome, MappingRepository, MappingRepositoryError, MappingRepositoryFailure,
+    MappingResolution, MappingRuleVersion, classify_create_error, classify_find_error,
+};
+pub use policy_provisioning_transaction::{
+    PolicyProvisioningTransaction, PolicyProvisioningTransactionError, ProvisioningAuditPlan,
 };
 pub use policy_repository::{
     PolicyPrincipalId, PolicyPrincipalSnapshot, PolicyRepository, PolicyRepositoryError,
