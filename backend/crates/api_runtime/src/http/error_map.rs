@@ -183,9 +183,23 @@ mod tests {
     use super::*;
     use http_body_util::BodyExt;
 
+    const CORRELATION: &str = "11111111-2222-4333-8444-555555555555";
+    const DISCLOSURE_FORBIDDEN: &[&str] = &[
+        "error",
+        "internalError",
+        "sql",
+        "issuer",
+        "subject",
+        "token",
+        "mapping",
+        "mappingConflict",
+        "productUserId",
+        "lifecycle",
+        "policyPrincipalId",
+    ];
+
     fn correlation() -> RequestCorrelationId {
-        RequestCorrelationId::new("11111111-2222-4333-8444-555555555555".to_owned())
-            .expect("valid correlation id")
+        RequestCorrelationId::new(CORRELATION.to_owned()).expect("valid correlation id")
     }
 
     async fn body_json(response: Response) -> (StatusCode, serde_json::Value) {
@@ -197,6 +211,182 @@ mod tests {
             .expect("body")
             .to_bytes();
         (status, serde_json::from_slice(&bytes).expect("json body"))
+    }
+
+    fn assert_no_disclosure(body: &serde_json::Value) {
+        let object = body.as_object().expect("object");
+        for key in DISCLOSURE_FORBIDDEN {
+            assert!(
+                !object.contains_key(*key),
+                "public envelope must omit `{key}`"
+            );
+        }
+        let serialized = body.to_string().to_lowercase();
+        for leaked in [
+            "internalerror",
+            "sql",
+            "issuer",
+            "subject",
+            "token",
+            "mappingconflict",
+            "productuserid",
+            "lifecycle",
+            "policyprincipalid",
+            "postgres",
+            "select ",
+        ] {
+            assert!(
+                !serialized.contains(leaked),
+                "public envelope must not leak `{leaked}`"
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_product_user_mapping_matrix_is_exhaustive() {
+        let cases: &[(
+            IdentityResolutionApplicationError,
+            StatusCode,
+            &str,
+            &str,
+            EnvelopeShape,
+        )] = &[
+            (
+                IdentityResolutionApplicationError::ProductAccessDenied,
+                StatusCode::FORBIDDEN,
+                "identity_not_mappable",
+                "error.identity_not_mappable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::RequiredConsentUnsatisfied,
+                StatusCode::FORBIDDEN,
+                "consent_required",
+                "error.consent_required",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::AccountDisabled,
+                StatusCode::FORBIDDEN,
+                "account_disabled",
+                "error.account_disabled",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::AccountDeleted,
+                StatusCode::FORBIDDEN,
+                "account_deleted",
+                "error.account_deleted",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::MappingConflict,
+                StatusCode::CONFLICT,
+                "account_access_unavailable",
+                "error.account_access_unavailable",
+                EnvelopeShape::NonRetryableConflict,
+            ),
+            (
+                IdentityResolutionApplicationError::EligibilityUnavailable(
+                    EligibilityDecisionKind::ProductAccess,
+                ),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "eligibility_unavailable",
+                "error.eligibility_unavailable",
+                EnvelopeShape::Eligibility(EligibilityDecisionKind::ProductAccess),
+            ),
+            (
+                IdentityResolutionApplicationError::EligibilityUnavailable(
+                    EligibilityDecisionKind::RequiredConsent,
+                ),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "eligibility_unavailable",
+                "error.eligibility_unavailable",
+                EnvelopeShape::Eligibility(EligibilityDecisionKind::RequiredConsent),
+            ),
+            (
+                IdentityResolutionApplicationError::PolicyDecisionUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::TombstoneDependencyUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::MappingStorageUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::TransactionFinalizationUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+            (
+                IdentityResolutionApplicationError::InvalidInternalState,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+                EnvelopeShape::Base,
+            ),
+        ];
+
+        for (error, status, code, message_id, shape) in cases {
+            let mapping = map_resolve_product_user_error(*error);
+            assert_eq!(mapping.status, *status, "status for {error:?}");
+            assert_eq!(mapping.code, *code, "code for {error:?}");
+            assert_eq!(mapping.message_id, *message_id, "messageId for {error:?}");
+            assert_eq!(mapping.shape, *shape, "shape for {error:?}");
+        }
+    }
+
+    #[test]
+    fn authorize_active_user_mapping_matrix_is_exhaustive() {
+        let cases: &[(AuthorizeActiveUserError, StatusCode, &str, &str)] = &[
+            (
+                AuthorizeActiveUserError::Disabled,
+                StatusCode::FORBIDDEN,
+                "account_disabled",
+                "error.account_disabled",
+            ),
+            (
+                AuthorizeActiveUserError::Deleted,
+                StatusCode::FORBIDDEN,
+                "account_deleted",
+                "error.account_deleted",
+            ),
+            (
+                AuthorizeActiveUserError::AuditPersistenceUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "identity_unavailable",
+                "error.identity_unavailable",
+            ),
+        ];
+
+        for (error, status, code, message_id) in cases {
+            let mapping = map_authorize_active_user_error(*error);
+            assert_eq!(mapping.status, *status, "status for {error:?}");
+            assert_eq!(mapping.code, *code, "code for {error:?}");
+            assert_eq!(mapping.message_id, *message_id, "messageId for {error:?}");
+            assert_eq!(mapping.shape, EnvelopeShape::Base, "shape for {error:?}");
+        }
     }
 
     #[test]
@@ -212,6 +402,7 @@ mod tests {
             let mapping = map_resolve_product_user_error(error);
             assert_eq!(mapping.code, "identity_unavailable");
             assert_eq!(mapping.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(mapping.shape, EnvelopeShape::Base);
         }
     }
 
@@ -225,6 +416,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolve_and_authorize_responses_share_canonical_vocabulary() {
+        let resolve_disabled = resolve_product_user_error_response(
+            IdentityResolutionApplicationError::AccountDisabled,
+            &correlation(),
+        );
+        let authorize_disabled = authorize_active_user_error_response(
+            AuthorizeActiveUserError::Disabled,
+            &correlation(),
+        );
+        let (resolve_status, resolve_body) = body_json(resolve_disabled).await;
+        let (authorize_status, authorize_body) = body_json(authorize_disabled).await;
+        assert_eq!(resolve_status, authorize_status);
+        assert_eq!(resolve_body, authorize_body);
+
+        let resolve_deleted = resolve_product_user_error_response(
+            IdentityResolutionApplicationError::AccountDeleted,
+            &correlation(),
+        );
+        let authorize_deleted =
+            authorize_active_user_error_response(AuthorizeActiveUserError::Deleted, &correlation());
+        let (_, resolve_body) = body_json(resolve_deleted).await;
+        let (_, authorize_body) = body_json(authorize_deleted).await;
+        assert_eq!(resolve_body, authorize_body);
+
+        let resolve_unavailable = resolve_product_user_error_response(
+            IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+            &correlation(),
+        );
+        let authorize_unavailable = authorize_active_user_error_response(
+            AuthorizeActiveUserError::AuditPersistenceUnavailable,
+            &correlation(),
+        );
+        let (_, resolve_body) = body_json(resolve_unavailable).await;
+        let (_, authorize_body) = body_json(authorize_unavailable).await;
+        assert_eq!(resolve_body, authorize_body);
+    }
+
+    #[tokio::test]
     async fn mapping_conflict_body_is_non_retryable_without_details() {
         let response = resolve_product_user_error_response(
             IdentityResolutionApplicationError::MappingConflict,
@@ -233,7 +462,50 @@ mod tests {
         let (status, body) = body_json(response).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["code"], "account_access_unavailable");
+        assert_eq!(body["messageId"], "error.account_access_unavailable");
+        assert_eq!(body["correlationId"], CORRELATION);
         assert_eq!(body["context"]["retryable"], false);
         assert_eq!(body.as_object().expect("object").len(), 4);
+        assert_no_disclosure(&body);
+    }
+
+    #[tokio::test]
+    async fn every_resolve_response_preserves_correlation_and_omits_internal_fields() {
+        let errors = [
+            IdentityResolutionApplicationError::ProductAccessDenied,
+            IdentityResolutionApplicationError::RequiredConsentUnsatisfied,
+            IdentityResolutionApplicationError::AccountDisabled,
+            IdentityResolutionApplicationError::AccountDeleted,
+            IdentityResolutionApplicationError::MappingConflict,
+            IdentityResolutionApplicationError::EligibilityUnavailable(
+                EligibilityDecisionKind::ProductAccess,
+            ),
+            IdentityResolutionApplicationError::EligibilityUnavailable(
+                EligibilityDecisionKind::RequiredConsent,
+            ),
+            IdentityResolutionApplicationError::PolicyDecisionUnavailable,
+            IdentityResolutionApplicationError::TombstoneDependencyUnavailable,
+            IdentityResolutionApplicationError::MappingStorageUnavailable,
+            IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+            IdentityResolutionApplicationError::TransactionFinalizationUnavailable,
+            IdentityResolutionApplicationError::InvalidInternalState,
+        ];
+
+        for error in errors {
+            let (status, body) =
+                body_json(resolve_product_user_error_response(error, &correlation())).await;
+            assert!(
+                !status.is_success(),
+                "{error:?} must map to an error status"
+            );
+            assert_eq!(body["correlationId"], CORRELATION, "{error:?}");
+            assert_no_disclosure(&body);
+            let code = body["code"].as_str().expect("code");
+            assert_eq!(
+                body["messageId"],
+                format!("error.{code}"),
+                "{error:?} messageId must match TypeSpec"
+            );
+        }
     }
 }

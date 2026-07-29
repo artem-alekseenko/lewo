@@ -832,83 +832,170 @@ async fn identity_deleted_identity_rebinding_is_blocked_and_audited() -> Result<
 #[tokio::test]
 async fn identity_mapped_http_errors_match_generated_contract_envelopes() -> Result<()> {
     let correlation = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
+    const DISCLOSURE_FORBIDDEN: &[&str] = &[
+        "error",
+        "internalError",
+        "sql",
+        "issuer",
+        "subject",
+        "token",
+        "mapping",
+        "mappingConflict",
+        "productUserId",
+        "lifecycle",
+        "policyPrincipalId",
+    ];
 
-    let (conflict_status, conflict_body) = body_json(resolve_product_user_error_response(
-        ResolveProductUserError::MappingConflict,
-        &correlation_header(),
-    ))
-    .await;
-    assert_eq!(conflict_status, StatusCode::CONFLICT);
-    assert_eq!(conflict_body["code"], "account_access_unavailable");
-    assert_eq!(
-        conflict_body["messageId"],
-        "error.account_access_unavailable"
-    );
-    assert_eq!(conflict_body["correlationId"], correlation);
-    assert_eq!(conflict_body["context"]["retryable"], false);
-    assert_eq!(conflict_body.as_object().expect("object").len(), 4);
+    struct MappedCase {
+        status: StatusCode,
+        code: &'static str,
+        message_id: &'static str,
+        decision_kind: Option<&'static str>,
+        retryable: Option<bool>,
+        response: Response,
+    }
 
-    let (eligibility_status, eligibility_body) = body_json(resolve_product_user_error_response(
-        ResolveProductUserError::EligibilityUnavailable(
-            identity_access::domain::eligibility::EligibilityDecisionKind::ProductAccess,
-        ),
-        &correlation_header(),
-    ))
-    .await;
-    assert_eq!(eligibility_status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(eligibility_body["code"], "eligibility_unavailable");
-    assert_eq!(
-        eligibility_body["messageId"],
-        "error.eligibility_unavailable"
-    );
-    assert_eq!(eligibility_body["correlationId"], correlation);
-    assert_eq!(eligibility_body["decisionKind"], "product_access");
-    assert_eq!(eligibility_body.as_object().expect("object").len(), 4);
+    let cases = vec![
+        MappedCase {
+            status: StatusCode::CONFLICT,
+            code: "account_access_unavailable",
+            message_id: "error.account_access_unavailable",
+            decision_kind: None,
+            retryable: Some(false),
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::MappingConflict,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::FORBIDDEN,
+            code: "identity_not_mappable",
+            message_id: "error.identity_not_mappable",
+            decision_kind: None,
+            retryable: None,
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::ProductAccessDenied,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::FORBIDDEN,
+            code: "consent_required",
+            message_id: "error.consent_required",
+            decision_kind: None,
+            retryable: None,
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::RequiredConsentUnsatisfied,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::FORBIDDEN,
+            code: "account_disabled",
+            message_id: "error.account_disabled",
+            decision_kind: None,
+            retryable: None,
+            response: authorize_active_user_error_response(
+                AuthorizeActiveUserError::Disabled,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::FORBIDDEN,
+            code: "account_deleted",
+            message_id: "error.account_deleted",
+            decision_kind: None,
+            retryable: None,
+            response: authorize_active_user_error_response(
+                AuthorizeActiveUserError::Deleted,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "eligibility_unavailable",
+            message_id: "error.eligibility_unavailable",
+            decision_kind: Some("product_access"),
+            retryable: None,
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::EligibilityUnavailable(
+                    identity_access::domain::eligibility::EligibilityDecisionKind::ProductAccess,
+                ),
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "eligibility_unavailable",
+            message_id: "error.eligibility_unavailable",
+            decision_kind: Some("required_consent"),
+            retryable: None,
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::EligibilityUnavailable(
+                    identity_access::domain::eligibility::EligibilityDecisionKind::RequiredConsent,
+                ),
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "identity_unavailable",
+            message_id: "error.identity_unavailable",
+            decision_kind: None,
+            retryable: None,
+            response: resolve_product_user_error_response(
+                ResolveProductUserError::AuditPersistenceUnavailable,
+                &correlation_header(),
+            ),
+        },
+        MappedCase {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "identity_unavailable",
+            message_id: "error.identity_unavailable",
+            decision_kind: None,
+            retryable: None,
+            response: authorize_active_user_error_response(
+                AuthorizeActiveUserError::AuditPersistenceUnavailable,
+                &correlation_header(),
+            ),
+        },
+    ];
 
-    let (identity_status, identity_body) = body_json(authorize_active_user_error_response(
-        AuthorizeActiveUserError::AuditPersistenceUnavailable,
-        &correlation_header(),
-    ))
-    .await;
-    assert_eq!(identity_status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(identity_body["code"], "identity_unavailable");
-    assert_eq!(identity_body["messageId"], "error.identity_unavailable");
-    assert_eq!(identity_body["correlationId"], correlation);
-    assert_eq!(identity_body.as_object().expect("object").len(), 3);
-
-    let (disabled_status, disabled_body) = body_json(authorize_active_user_error_response(
-        AuthorizeActiveUserError::Disabled,
-        &correlation_header(),
-    ))
-    .await;
-    assert_eq!(disabled_status, StatusCode::FORBIDDEN);
-    assert_eq!(disabled_body["code"], "account_disabled");
-    assert_eq!(disabled_body["messageId"], "error.account_disabled");
-    assert_eq!(disabled_body["correlationId"], correlation);
-    assert_eq!(disabled_body.as_object().expect("object").len(), 3);
-
-    let (deleted_status, deleted_body) = body_json(authorize_active_user_error_response(
-        AuthorizeActiveUserError::Deleted,
-        &correlation_header(),
-    ))
-    .await;
-    assert_eq!(deleted_status, StatusCode::FORBIDDEN);
-    assert_eq!(deleted_body["code"], "account_deleted");
-    assert_eq!(deleted_body["messageId"], "error.account_deleted");
-    assert_eq!(deleted_body["correlationId"], correlation);
-    assert_eq!(deleted_body.as_object().expect("object").len(), 3);
-
-    for body in [
-        &conflict_body,
-        &eligibility_body,
-        &identity_body,
-        &disabled_body,
-        &deleted_body,
-    ] {
-        assert!(
-            !body.as_object().expect("object").contains_key("error"),
-            "public envelope must not expose internal error names"
-        );
+    for case in cases {
+        let (status, body) = body_json(case.response).await;
+        assert_eq!(status, case.status, "{}", case.code);
+        assert_eq!(body["code"], case.code, "{}", case.code);
+        assert_eq!(body["messageId"], case.message_id, "{}", case.code);
+        assert_eq!(body["correlationId"], correlation, "{}", case.code);
+        match case.decision_kind {
+            Some(kind) => assert_eq!(body["decisionKind"], kind, "{}", case.code),
+            None => assert!(
+                body.get("decisionKind").is_none(),
+                "{} must not carry decisionKind",
+                case.code
+            ),
+        }
+        match case.retryable {
+            Some(false) => {
+                assert_eq!(body["context"]["retryable"], false, "{}", case.code);
+                assert_eq!(body.as_object().expect("object").len(), 4, "{}", case.code);
+            }
+            Some(true) => panic!("mapping conflict must never be retryable"),
+            None if case.decision_kind.is_some() => {
+                assert_eq!(body.as_object().expect("object").len(), 4, "{}", case.code);
+            }
+            None => {
+                assert_eq!(body.as_object().expect("object").len(), 3, "{}", case.code);
+            }
+        }
+        let object = body.as_object().expect("object");
+        for key in DISCLOSURE_FORBIDDEN {
+            assert!(
+                !object.contains_key(*key),
+                "{} must omit internal field `{key}`",
+                case.code
+            );
+        }
     }
     Ok(())
 }

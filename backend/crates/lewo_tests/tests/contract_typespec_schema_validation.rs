@@ -328,114 +328,230 @@ async fn contract_typespec_runtime_identity_error_envelopes_match_generated_sche
         (status, serde_json::from_slice(&bytes).expect("json body"))
     }
 
-    let cases: Vec<(StatusCode, &'static str, &'static str, Value, Response)> = vec![
-        (
-            StatusCode::CONFLICT,
-            "account_access_unavailable",
-            "AccountAccessUnavailableError.json",
-            serde_json::json!({
+    struct RuntimeCase {
+        label: &'static str,
+        expected_status: StatusCode,
+        expected_code: &'static str,
+        schema_name: &'static str,
+        expected_body: Value,
+        response: Response,
+    }
+
+    let cases = vec![
+        RuntimeCase {
+            label: "account_access_unavailable",
+            expected_status: StatusCode::CONFLICT,
+            expected_code: "account_access_unavailable",
+            schema_name: "AccountAccessUnavailableError.json",
+            expected_body: serde_json::json!({
                 "code": "account_access_unavailable",
                 "messageId": "error.account_access_unavailable",
                 "correlationId": "11111111-2222-4333-8444-555555555555",
                 "context": { "retryable": false }
             }),
-            resolve_product_user_error_response(
+            response: resolve_product_user_error_response(
                 IdentityResolutionApplicationError::MappingConflict,
                 &correlation,
             ),
-        ),
-        (
-            StatusCode::FORBIDDEN,
-            "account_disabled",
-            "AccountDisabledError.json",
-            serde_json::json!({
+        },
+        RuntimeCase {
+            label: "identity_not_mappable",
+            expected_status: StatusCode::FORBIDDEN,
+            expected_code: "identity_not_mappable",
+            schema_name: "IdentityNotMappableError.json",
+            expected_body: serde_json::json!({
+                "code": "identity_not_mappable",
+                "messageId": "error.identity_not_mappable",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            response: resolve_product_user_error_response(
+                IdentityResolutionApplicationError::ProductAccessDenied,
+                &correlation,
+            ),
+        },
+        RuntimeCase {
+            label: "consent_required",
+            expected_status: StatusCode::FORBIDDEN,
+            expected_code: "consent_required",
+            schema_name: "ConsentRequiredError.json",
+            expected_body: serde_json::json!({
+                "code": "consent_required",
+                "messageId": "error.consent_required",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            response: resolve_product_user_error_response(
+                IdentityResolutionApplicationError::RequiredConsentUnsatisfied,
+                &correlation,
+            ),
+        },
+        RuntimeCase {
+            label: "account_disabled",
+            expected_status: StatusCode::FORBIDDEN,
+            expected_code: "account_disabled",
+            schema_name: "AccountDisabledError.json",
+            expected_body: serde_json::json!({
                 "code": "account_disabled",
                 "messageId": "error.account_disabled",
                 "correlationId": "11111111-2222-4333-8444-555555555555"
             }),
-            authorize_active_user_error_response(AuthorizeActiveUserError::Disabled, &correlation),
-        ),
-        (
-            StatusCode::FORBIDDEN,
-            "account_deleted",
-            "AccountDeletedError.json",
-            serde_json::json!({
+            response: authorize_active_user_error_response(
+                AuthorizeActiveUserError::Disabled,
+                &correlation,
+            ),
+        },
+        RuntimeCase {
+            label: "account_deleted",
+            expected_status: StatusCode::FORBIDDEN,
+            expected_code: "account_deleted",
+            schema_name: "AccountDeletedError.json",
+            expected_body: serde_json::json!({
                 "code": "account_deleted",
                 "messageId": "error.account_deleted",
                 "correlationId": "11111111-2222-4333-8444-555555555555"
             }),
-            authorize_active_user_error_response(AuthorizeActiveUserError::Deleted, &correlation),
-        ),
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "identity_unavailable",
-            "IdentityUnavailableError.json",
-            serde_json::json!({
-                "code": "identity_unavailable",
-                "messageId": "error.identity_unavailable",
-                "correlationId": "11111111-2222-4333-8444-555555555555"
-            }),
-            resolve_product_user_error_response(
-                IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+            response: authorize_active_user_error_response(
+                AuthorizeActiveUserError::Deleted,
                 &correlation,
             ),
-        ),
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "eligibility_unavailable",
-            "EligibilityUnavailableError.json",
-            serde_json::json!({
+        },
+        RuntimeCase {
+            label: "eligibility_unavailable/product_access",
+            expected_status: StatusCode::SERVICE_UNAVAILABLE,
+            expected_code: "eligibility_unavailable",
+            schema_name: "EligibilityUnavailableError.json",
+            expected_body: serde_json::json!({
                 "code": "eligibility_unavailable",
                 "messageId": "error.eligibility_unavailable",
                 "correlationId": "11111111-2222-4333-8444-555555555555",
                 "decisionKind": "product_access"
             }),
-            resolve_product_user_error_response(
+            response: resolve_product_user_error_response(
                 IdentityResolutionApplicationError::EligibilityUnavailable(
                     EligibilityDecisionKind::ProductAccess,
                 ),
                 &correlation,
             ),
-        ),
+        },
+        RuntimeCase {
+            label: "eligibility_unavailable/required_consent",
+            expected_status: StatusCode::SERVICE_UNAVAILABLE,
+            expected_code: "eligibility_unavailable",
+            schema_name: "EligibilityUnavailableError.json",
+            expected_body: serde_json::json!({
+                "code": "eligibility_unavailable",
+                "messageId": "error.eligibility_unavailable",
+                "correlationId": "11111111-2222-4333-8444-555555555555",
+                "decisionKind": "required_consent"
+            }),
+            response: resolve_product_user_error_response(
+                IdentityResolutionApplicationError::EligibilityUnavailable(
+                    EligibilityDecisionKind::RequiredConsent,
+                ),
+                &correlation,
+            ),
+        },
+        RuntimeCase {
+            label: "identity_unavailable",
+            expected_status: StatusCode::SERVICE_UNAVAILABLE,
+            expected_code: "identity_unavailable",
+            schema_name: "IdentityUnavailableError.json",
+            expected_body: serde_json::json!({
+                "code": "identity_unavailable",
+                "messageId": "error.identity_unavailable",
+                "correlationId": "11111111-2222-4333-8444-555555555555"
+            }),
+            response: resolve_product_user_error_response(
+                IdentityResolutionApplicationError::AuditPersistenceUnavailable,
+                &correlation,
+            ),
+        },
     ];
 
-    for (expected_status, expected_code, schema_name, expected_body, response) in cases {
-        let (status, body) = body_json(response).await;
-        assert_eq!(status, expected_status, "status for {expected_code}");
-        assert_eq!(body, expected_body, "exact envelope for {expected_code}");
+    for case in cases {
+        let (status, body) = body_json(case.response).await;
+        assert_eq!(status, case.expected_status, "status for {}", case.label);
+        assert_eq!(
+            body, case.expected_body,
+            "exact envelope for {}",
+            case.label
+        );
+        assert_eq!(body["code"], case.expected_code, "code for {}", case.label);
+        assert_eq!(
+            body["correlationId"], "11111111-2222-4333-8444-555555555555",
+            "correlation for {}",
+            case.label
+        );
 
         let schema = store
-            .get_exact(schema_name)
-            .with_context(|| format!("generated schema `{schema_name}`"))?;
+            .get_exact(case.schema_name)
+            .with_context(|| format!("generated schema `{}`", case.schema_name))?;
         let validator = build_validator(schema, &store)?;
         validator.validate(&body).map_err(|err| {
-            anyhow::anyhow!("{expected_code} failed schema `{schema_name}`: {err}")
+            anyhow::anyhow!("{} failed schema `{}`: {err}", case.label, case.schema_name)
         })?;
 
-        let mut unexpected = expected_body.clone();
+        let mut unexpected = case.expected_body.clone();
         unexpected.as_object_mut().expect("object").insert(
             "unexpectedField".to_owned(),
             Value::String("leak".to_owned()),
         );
         assert!(
             validator.validate(&unexpected).is_err(),
-            "{expected_code} schema must reject unexpected fields"
+            "{} schema must reject unexpected fields",
+            case.label
         );
+
+        if case.expected_code == "account_access_unavailable" {
+            assert_eq!(body["context"]["retryable"], false, "{}", case.label);
+        }
+        if case.label.starts_with("eligibility_unavailable/") {
+            let expected_kind = case.label.rsplit('/').next().expect("decision kind");
+            assert_eq!(body["decisionKind"], expected_kind, "{}", case.label);
+        }
+        if case.expected_code == "identity_unavailable" {
+            assert!(
+                body.get("decisionKind").is_none(),
+                "identity_unavailable must not carry decisionKind"
+            );
+        }
+
+        let object = body.as_object().expect("object");
+        for key in [
+            "error",
+            "internalError",
+            "sql",
+            "issuer",
+            "subject",
+            "token",
+            "mapping",
+            "mappingConflict",
+            "productUserId",
+            "lifecycle",
+            "policyPrincipalId",
+        ] {
+            assert!(
+                !object.contains_key(key),
+                "{} must omit internal field `{key}`",
+                case.label
+            );
+        }
 
         let serialized = body.to_string().to_lowercase();
         for leaked in [
             "sql",
             "issuer",
             "subject",
-            "mapping",
-            "productuser",
-            "internal",
+            "mappingconflict",
+            "productuserid",
+            "internalerror",
             "postgres",
             "select ",
+            "policyprincipalid",
         ] {
             assert!(
                 !serialized.contains(leaked),
-                "{expected_code} must not leak internal detail `{leaked}`"
+                "{} must not leak internal detail `{leaked}`",
+                case.label
             );
         }
     }
@@ -444,39 +560,205 @@ async fn contract_typespec_runtime_identity_error_envelopes_match_generated_sche
 }
 
 #[test]
-fn contract_typespec_identity_unavailable_in_every_protected_503_union() -> Result<()> {
+fn contract_typespec_every_protected_operation_includes_account_access_unavailable() -> Result<()> {
     let loader = FixtureLoader::from_repo_root()?;
+    let service_path = loader
+        .repo_root()
+        .join("specs/001-language-profile-onboarding/contracts/v1/service.tsp");
+    let errors_path = loader
+        .repo_root()
+        .join("specs/001-language-profile-onboarding/contracts/v1/errors.tsp");
     let openapi_path = loader.repo_root().join(
         "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
     );
+
+    let service = fs::read_to_string(&service_path)
+        .with_context(|| format!("read {}", service_path.display()))?;
+    let errors = fs::read_to_string(&errors_path)
+        .with_context(|| format!("read {}", errors_path.display()))?;
     let openapi = fs::read_to_string(&openapi_path)
         .with_context(|| format!("read {}", openapi_path.display()))?;
 
-    const PROTECTED_OPERATIONS: &[&str] = &[
-        "getLanguageProfile",
-        "mutateLanguageProfile",
-        "ingestOnboardingEvent",
-        "resolveOnboardingScreenDocument",
+    assert!(
+        service.contains("@useAuth(BearerAuth)"),
+        "service.tsp must declare BearerAuth; all ops in that namespace are protected"
+    );
+
+    let protected_ops = protected_operations_from_typespec(&service)?;
+    if protected_ops.is_empty() {
+        bail!("TypeSpec service.tsp declared no protected operations");
+    }
+
+    let conflict_body_unions = [
+        (
+            "ProfileReadConflictErrorResponse",
+            "ProfileReadConflictApiError",
+        ),
+        (
+            "ScreenResolutionConflictErrorResponse",
+            "ScreenResolutionConflictApiError",
+        ),
+        (
+            "ProfileMutationConflictErrorResponse",
+            "ProfileMutationConflictApiError",
+        ),
+        ("EventConflictErrorResponse", "EventConflictApiError"),
     ];
 
-    for operation in PROTECTED_OPERATIONS {
-        let marker = format!("operationId: {operation}");
-        let start = openapi
-            .find(&marker)
-            .with_context(|| format!("missing operationId `{operation}`"))?;
-        let rest = &openapi[start..];
-        let end = rest
-            .find("\n  /")
-            .or_else(|| rest.find("\nsecurity:"))
-            .unwrap_or(rest.len());
-        let operation_block = &rest[..end];
+    for (response_alias, body_union) in conflict_body_unions {
+        assert!(
+            errors.contains(&format!("model {response_alias}")),
+            "errors.tsp must define `{response_alias}`"
+        );
+        assert!(
+            conflict_union_includes_account_access(&errors, body_union),
+            "`{body_union}` must include AccountAccessUnavailableError"
+        );
+    }
+
+    assert!(
+        errors.contains("union ForbiddenApiError")
+            && errors.contains("identityNotMappable: IdentityNotMappableError")
+            && errors.contains("consentRequired: ConsentRequiredError")
+            && errors.contains("accountDisabled: AccountDisabledError")
+            && errors.contains("accountDeleted: AccountDeletedError"),
+        "ForbiddenApiError must expose the four identity 403 outcomes"
+    );
+    assert!(
+        errors.contains("union UnavailableApiError")
+            && errors.contains("identityUnavailable: IdentityUnavailableError")
+            && errors.contains("eligibilityUnavailable: EligibilityUnavailableError")
+            && errors.contains("IdentityUnavailableError is ApiErrorEnvelope"),
+        "UnavailableApiError must expose identity and eligibility unavailable outcomes"
+    );
+    let identity_unavailable_block = typespec_model_block(&errors, "IdentityUnavailableError")
+        .context("IdentityUnavailableError model missing from errors.tsp")?;
+    assert!(
+        !identity_unavailable_block.contains("decisionKind"),
+        "IdentityUnavailableError must not carry decisionKind"
+    );
+    let eligibility_block = typespec_model_block(&errors, "EligibilityUnavailableError")
+        .context("EligibilityUnavailableError model missing from errors.tsp")?;
+    assert!(
+        eligibility_block.contains("decisionKind"),
+        "EligibilityUnavailableError must carry decisionKind"
+    );
+    let account_access_block = typespec_model_block(&errors, "AccountAccessUnavailableError")
+        .context("AccountAccessUnavailableError model missing from errors.tsp")?;
+    assert!(
+        account_access_block.contains("AccountAccessUnavailableContext"),
+        "AccountAccessUnavailableError must carry non-retryable conflict context"
+    );
+    assert!(
+        errors.contains("retryable: false"),
+        "AccountAccessUnavailableContext must fix retryable to false"
+    );
+
+    for op in &protected_ops {
+        let conflict_member = op
+            .response_members
+            .iter()
+            .find(|member| {
+                conflict_body_unions
+                    .iter()
+                    .any(|(response_alias, _)| response_alias == member)
+            })
+            .with_context(|| {
+                format!(
+                    "protected operation `{}` must include a conflict error response that carries account_access_unavailable",
+                    op.operation_id
+                )
+            })?;
+
+        assert!(
+            op.response_members
+                .iter()
+                .any(|member| member == "ForbiddenErrorResponse"),
+            "`{}` must expose ForbiddenApiError identity outcomes",
+            op.operation_id
+        );
+        assert!(
+            op.response_members
+                .iter()
+                .any(|member| member == "ServiceUnavailableErrorResponse"),
+            "`{}` must expose UnavailableApiError identity outcomes",
+            op.operation_id
+        );
+
+        let openapi_block = openapi_operation_block(&openapi, &op.operation_id)?;
+        assert!(
+            openapi_block.contains("'409':"),
+            "OpenAPI operation `{}` must declare HTTP 409",
+            op.operation_id
+        );
+        let schema_name = openapi_409_schema_name(openapi_block).with_context(|| {
+            format!(
+                "OpenAPI operation `{}` 409 response missing schema $ref",
+                op.operation_id
+            )
+        })?;
+        assert!(
+            openapi_schema_includes_account_access(&openapi, &schema_name),
+            "OpenAPI operation `{}` 409 schema `{schema_name}` (from TypeSpec `{conflict_member}`) must include AccountAccessUnavailableError",
+            op.operation_id
+        );
+        assert!(
+            openapi_block.contains("$ref: '#/components/schemas/ForbiddenApiError'"),
+            "OpenAPI operation `{}` must reference ForbiddenApiError",
+            op.operation_id
+        );
+        assert!(
+            openapi_block.contains("$ref: '#/components/schemas/UnavailableApiError'"),
+            "OpenAPI operation `{}` must reference UnavailableApiError",
+            op.operation_id
+        );
+    }
+
+    let openapi_ops = openapi_operation_ids(&openapi)?;
+    let typespec_ids: HashSet<_> = protected_ops
+        .iter()
+        .map(|op| op.operation_id.clone())
+        .collect();
+    let openapi_ids: HashSet<_> = openapi_ops.into_iter().collect();
+    if typespec_ids != openapi_ids {
+        let mut missing: Vec<_> = typespec_ids.difference(&openapi_ids).cloned().collect();
+        let mut unexpected: Vec<_> = openapi_ids.difference(&typespec_ids).cloned().collect();
+        missing.sort();
+        unexpected.sort();
+        bail!(
+            "protected operation set drift between TypeSpec and OpenAPI: missing_in_openapi={missing:?}, unexpected_in_openapi={unexpected:?}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn contract_typespec_identity_unavailable_in_every_protected_503_union() -> Result<()> {
+    let loader = FixtureLoader::from_repo_root()?;
+    let service_path = loader
+        .repo_root()
+        .join("specs/001-language-profile-onboarding/contracts/v1/service.tsp");
+    let openapi_path = loader.repo_root().join(
+        "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
+    );
+    let service = fs::read_to_string(&service_path)
+        .with_context(|| format!("read {}", service_path.display()))?;
+    let openapi = fs::read_to_string(&openapi_path)
+        .with_context(|| format!("read {}", openapi_path.display()))?;
+
+    let protected_ops = protected_operations_from_typespec(&service)?;
+    for op in protected_ops {
+        let operation_block = openapi_operation_block(&openapi, &op.operation_id)?;
         assert!(
             operation_block.contains("'503':"),
-            "`{operation}` must declare a 503 response"
+            "`{}` must declare a 503 response",
+            op.operation_id
         );
         assert!(
             operation_block.contains("$ref: '#/components/schemas/UnavailableApiError'"),
-            "`{operation}` 503 must use UnavailableApiError"
+            "`{}` 503 must use UnavailableApiError",
+            op.operation_id
         );
     }
 
@@ -701,6 +983,290 @@ where
             .with_context(|| format!("fixture `{}` ({})", entry.path, entry.root_schema))?;
     }
     Ok(())
+}
+
+#[derive(Debug, Clone)]
+struct ProtectedOperation {
+    operation_id: String,
+    response_members: Vec<String>,
+}
+
+fn protected_operations_from_typespec(service: &str) -> Result<Vec<ProtectedOperation>> {
+    let mut ops = Vec::new();
+    let mut remaining = service;
+    while let Some(op_idx) = remaining.find("op ") {
+        let after_op = &remaining[op_idx + 3..];
+        let name_end = after_op
+            .find(|c: char| c == '(' || c.is_whitespace())
+            .unwrap_or(after_op.len());
+        let operation_id = after_op[..name_end].trim().to_owned();
+        if operation_id.is_empty() {
+            remaining = &after_op[name_end..];
+            continue;
+        }
+
+        let Some(return_idx) = after_op.find("):") else {
+            bail!("operation `{operation_id}` missing return type");
+        };
+        let after_return = &after_op[return_idx + 2..];
+        let Some(end_idx) = after_return.find(';') else {
+            bail!("operation `{operation_id}` missing terminating semicolon");
+        };
+        let return_block = &after_return[..end_idx];
+        let response_members: Vec<String> = return_block
+            .split('|')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .filter(|part| !part.starts_with("JsonOkResponse<"))
+            .map(ToOwned::to_owned)
+            .collect();
+
+        ops.push(ProtectedOperation {
+            operation_id,
+            response_members,
+        });
+        remaining = &after_return[end_idx + 1..];
+    }
+    Ok(ops)
+}
+
+fn conflict_union_includes_account_access(errors: &str, union_name: &str) -> bool {
+    let marker = format!("union {union_name}");
+    let Some(start) = errors.find(&marker) else {
+        // Collapsed single-member unions may be emitted as a model alias body that still
+        // names AccountAccessUnavailableError, or as `union X { accountAccessUnavailable: ... }`.
+        return errors.contains(union_name)
+            && errors.contains("accountAccessUnavailable: AccountAccessUnavailableError");
+    };
+    let rest = &errors[start..];
+    let end = rest.find("\nunion ").unwrap_or_else(|| {
+        rest.find("\n@error")
+            .or_else(|| rest.find("\nmodel "))
+            .unwrap_or(rest.len())
+    });
+    let block = &rest[..end];
+    block.contains("accountAccessUnavailable: AccountAccessUnavailableError")
+        || block.contains("AccountAccessUnavailableError")
+}
+
+fn typespec_model_block<'a>(source: &'a str, model_name: &str) -> Result<&'a str> {
+    let markers = [
+        format!("model {model_name} "),
+        format!("model {model_name}{{"),
+        format!("model {model_name}\n"),
+    ];
+    let start = markers
+        .iter()
+        .find_map(|marker| source.find(marker))
+        .with_context(|| format!("model `{model_name}` not found"))?;
+    let rest = &source[start..];
+    if rest.contains(&format!("model {model_name} is ")) {
+        let line_end = rest.find('\n').unwrap_or(rest.len());
+        return Ok(&rest[..line_end]);
+    }
+    let Some(open) = rest.find('{') else {
+        bail!("model `{model_name}` missing body");
+    };
+    let mut depth = 0usize;
+    for (idx, ch) in rest[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(&rest[..open + idx + 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+    bail!("model `{model_name}` body was not closed")
+}
+
+fn openapi_operation_block<'a>(openapi: &'a str, operation_id: &str) -> Result<&'a str> {
+    let marker = format!("operationId: {operation_id}");
+    let start = openapi
+        .find(&marker)
+        .with_context(|| format!("missing operationId `{operation_id}`"))?;
+    let rest = &openapi[start..];
+    let end = rest
+        .find("\n  /")
+        .or_else(|| rest.find("\nsecurity:"))
+        .unwrap_or(rest.len());
+    Ok(&rest[..end])
+}
+
+fn openapi_operation_ids(openapi: &str) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    for line in openapi.lines() {
+        let trimmed = line.trim();
+        if let Some(id) = trimmed.strip_prefix("operationId: ") {
+            ids.push(id.trim().to_owned());
+        }
+    }
+    if ids.is_empty() {
+        bail!("OpenAPI document contained no operationId entries");
+    }
+    Ok(ids)
+}
+
+fn openapi_409_schema_name(operation_block: &str) -> Option<String> {
+    let start = operation_block.find("'409':")?;
+    let block = &operation_block[start..];
+    let end = [
+        block.find("\n        '4"),
+        block.find("\n        '5"),
+        block.find("\n      requestBody:"),
+        block.find("\n  /"),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(block.len());
+    let section = &block[..end];
+    for line in section.lines() {
+        if let Some(idx) = line.find("$ref: '#/components/schemas/") {
+            let after = &line[idx + "$ref: '#/components/schemas/".len()..];
+            let name = after.trim_end_matches('\'').trim();
+            if !name.is_empty() {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn openapi_schema_includes_account_access(openapi: &str, schema_name: &str) -> bool {
+    if schema_name == "AccountAccessUnavailableError" {
+        return true;
+    }
+    let marker = format!("    {schema_name}:");
+    let Some(start) = openapi.find(&marker) else {
+        return false;
+    };
+    let rest = &openapi[start..];
+    let end = next_openapi_component_schema_offset(rest, marker.len()).unwrap_or(rest.len());
+    let block = &rest[..end];
+    block.contains("$ref: '#/components/schemas/AccountAccessUnavailableError'")
+        || block.contains("AccountAccessUnavailableError")
+}
+
+/// Return the byte offset of the newline that precedes the next OpenAPI
+/// `components.schemas` entry declared at exactly four-space indentation.
+///
+/// Nested property lines (more than four leading spaces) are ignored. When the
+/// inspected schema is the final component, returns [`None`].
+///
+/// The previous byte-index scanner used `while idx + 5 <= len` and then read
+/// `bytes[idx + 5]`, which is out of bounds when `idx + 5 == len` (for example a
+/// buffer ending in `"\n    "`). This line/offset parser never indexes past the
+/// buffer.
+fn next_openapi_component_schema_offset(block: &str, from: usize) -> Option<usize> {
+    let mut search_from = from.min(block.len());
+    while search_from < block.len() {
+        let Some(rel_newline) = block[search_from..].find('\n') else {
+            return None;
+        };
+        let newline_at = search_from + rel_newline;
+        let line_start = newline_at + 1;
+        let Some(line) = block.get(line_start..) else {
+            return None;
+        };
+        let line_body = match line.split_once('\n') {
+            Some((body, _)) => body,
+            None => line,
+        };
+        if let Some(after_indent) = line_body.strip_prefix("    ") {
+            if after_indent.chars().next().is_some_and(|ch| ch != ' ') {
+                return Some(newline_at);
+            }
+        }
+        search_from = line_start;
+    }
+    None
+}
+
+#[test]
+fn contract_typespec_openapi_component_offset_handles_final_schema() {
+    let fragment = "\
+    FinalSchema:
+      type: object
+      properties:
+        ok:
+          type: boolean
+";
+    let from = "    FinalSchema:".len();
+    assert_eq!(
+        next_openapi_component_schema_offset(fragment, from),
+        None,
+        "final component must not invent a following schema offset"
+    );
+    let end = next_openapi_component_schema_offset(fragment, from).unwrap_or(fragment.len());
+    let block = &fragment[..end];
+    assert!(block.contains("FinalSchema:"));
+    assert!(block.contains("type: boolean"));
+    assert_eq!(block, fragment);
+
+    // Boundary that panicked under `while idx + 5 <= len` + `bytes[idx + 5]`:
+    // the buffer ends with newline + exactly four spaces and nothing after.
+    let trailing_four_spaces = format!("{fragment}\n    ");
+    assert_eq!(
+        next_openapi_component_schema_offset(&trailing_four_spaces, from),
+        None,
+        "trailing four-space line must not panic or count as a component"
+    );
+    let trailing_end = next_openapi_component_schema_offset(&trailing_four_spaces, from)
+        .unwrap_or(trailing_four_spaces.len());
+    assert!(
+        trailing_four_spaces[..trailing_end].contains("FinalSchema:"),
+        "final schema block must remain inspectable when no next component exists"
+    );
+}
+
+#[test]
+fn contract_typespec_openapi_component_offset_finds_following_schema() {
+    let fragment = "\
+    CurrentSchema:
+      type: object
+    NextSchema:
+      type: string
+";
+    let from = "    CurrentSchema:".len();
+    let offset = next_openapi_component_schema_offset(fragment, from)
+        .expect("following component must be detected");
+    let expected = fragment
+        .find("\n    NextSchema:")
+        .expect("fixture must contain NextSchema");
+    assert_eq!(offset, expected);
+    assert_eq!(&fragment[offset..=offset], "\n");
+    assert!(fragment[offset + 1..].starts_with("    NextSchema:"));
+}
+
+#[test]
+fn contract_typespec_openapi_component_offset_ignores_nested_properties() {
+    let fragment = "\
+    CurrentSchema:
+      type: object
+      properties:
+        nested:
+          type: string
+    NextSchema:
+      type: string
+";
+    let from = "    CurrentSchema:".len();
+    let offset = next_openapi_component_schema_offset(fragment, from)
+        .expect("following component must still be detected");
+    let nested_at = fragment
+        .find("\n        nested:")
+        .expect("fixture must contain nested property");
+    let next_at = fragment
+        .find("\n    NextSchema:")
+        .expect("fixture must contain NextSchema");
+    assert_ne!(
+        offset, nested_at,
+        "nested property indented beyond four spaces must not be a component boundary"
+    );
+    assert_eq!(offset, next_at);
 }
 
 fn load_manifest(loader: &FixtureLoader) -> Result<FixtureManifest> {
