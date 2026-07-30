@@ -1164,22 +1164,18 @@ fn openapi_schema_includes_account_access(openapi: &str, schema_name: &str) -> b
 fn next_openapi_component_schema_offset(block: &str, from: usize) -> Option<usize> {
     let mut search_from = from.min(block.len());
     while search_from < block.len() {
-        let Some(rel_newline) = block[search_from..].find('\n') else {
-            return None;
-        };
+        let rel_newline = block[search_from..].find('\n')?;
         let newline_at = search_from + rel_newline;
         let line_start = newline_at + 1;
-        let Some(line) = block.get(line_start..) else {
-            return None;
-        };
+        let line = block.get(line_start..)?;
         let line_body = match line.split_once('\n') {
             Some((body, _)) => body,
             None => line,
         };
-        if let Some(after_indent) = line_body.strip_prefix("    ") {
-            if after_indent.chars().next().is_some_and(|ch| ch != ' ') {
-                return Some(newline_at);
-            }
+        if let Some(after_indent) = line_body.strip_prefix("    ")
+            && after_indent.chars().next().is_some_and(|ch| ch != ' ')
+        {
+            return Some(newline_at);
         }
         search_from = line_start;
     }
