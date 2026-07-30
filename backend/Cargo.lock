@@ -1705,11 +1705,14 @@ name = "language_profile"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64",
  "hex",
+ "hmac 0.12.1",
  "jsonschema",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "shared_kernel",
  "sqlx",
  "thiserror",
  "unicode-normalization",
@@ -2896,6 +2899,9 @@ dependencies = [
 [[package]]
 name = "shared_kernel"
 version = "0.1.0"
+dependencies = [
+ "rand 0.8.7",
+]
 
 [[package]]
 name = "shlex"
