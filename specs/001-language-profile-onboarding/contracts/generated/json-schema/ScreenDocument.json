@@ -27,8 +27,9 @@
         "correlationId": {
             "$ref": "CorrelationId.json"
         },
-        "productUserId": {
-            "$ref": "ProductUserId.json"
+        "accountBindingId": {
+            "$ref": "AccountBindingId.json",
+            "description": "Server-issued pseudonymous partition identifier for the authenticated owner.\nNot ProductUserId and not authorization authority."
         },
         "issuedAt": {
             "type": "string",
@@ -115,7 +116,7 @@
         "operationId",
         "onboardingSessionId",
         "correlationId",
-        "productUserId",
+        "accountBindingId",
         "issuedAt",
         "expiresAt",
         "operationExpiresAt",
@@ -130,5 +131,5 @@
     "unevaluatedProperties": {
         "not": {}
     },
-    "description": "A server-resolved, cache-bounded semantic UI document."
+    "description": "A server-resolved, cache-bounded semantic UI document.\nWhen `currentProfile` is present, `accountBindingId` MUST equal\n`currentProfile.accountBindingId` (application invariant)."
 }

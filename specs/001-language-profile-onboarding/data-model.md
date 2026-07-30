@@ -22,16 +22,19 @@ Three representations are intentionally separate:
 | Persistence model | Module-owned PostgreSQL schemas and repositories described here | Transactions, uniqueness, immutable history, replay, retention, and projections | External API compatibility decisions or cross-module table access |
 | Wire model | TypeSpec v1 under [contracts/](contracts/) | External HTTP requests/results, semantic screens, events, mutations, and typed errors | Database tables, internal eligibility ports, provider-specific identity types, or pixel/layout implementation |
 
-Wire identifiers named `ProductUserId` always contain the product-generated identifier.
-The Firebase UID is only the `subject` component of an `ExternalIdentity`; it never keys a
-profile, assignment, event fact, or future learning entity.
+Wire identifiers named `AccountBindingId` always contain the server-generated
+pseudonymous partition UUID. Internal domain and persistence identifiers named
+`ProductUserId` remain the product-generated owner authority and are not part of the
+public TypeSpec v1 surface. The Firebase UID is only the `subject` component of an
+`ExternalIdentity`; it never keys a profile, assignment, event fact, or future learning
+entity.
 
 ## Ownership and Dependency Direction
 
 | Owner | Domain responsibility | PostgreSQL schema | Public application surface |
 |-------|-----------------------|-------------------|----------------------------|
 | `identity_access` | Internal product identity, exact external-principal mapping, lifecycle, product-access policy, required consent, adult experiment evidence, deleted-identity non-rebinding, identity/policy audit | `identity_access` | `AuthenticateExternalIdentity`, `ResolveProductUser`, `EvaluateEligibility`, `AuthorizeActiveUser`, policy-principal provisioning command/port for the external Policy Principal Provisioning Boundary, owner export/deletion contribution |
-| `language_profile` | Versioned language catalogue, immutable `LanguageSet` history, active profile head, pre-authorized/idempotent profile operations, profile audit, profile domain outbox | `language_profile` | `ReadLanguageProfile`, `AuthorizeProfileOperation`, `MutateLanguageProfile`, `ReadCatalogue`, profile export/deletion contribution |
+| `language_profile` | Versioned language catalogue, immutable `LanguageSet` history, active profile head with stable `AccountBindingId`, pre-authorized/idempotent profile operations, profile audit, profile domain outbox | `language_profile` | `ReadLanguageProfile`, `AuthorizeProfileOperation`, `MutateLanguageProfile`, `ReadCatalogue`, profile export/deletion contribution |
 | `onboarding` | Onboarding sessions, semantic document delivery metadata, one experiment configuration and sticky assignment, event ingestion, counted exposure, completion projection, screen/experiment audit, outcome analysis | `onboarding` | `ResolveScreenDocument`, `IngestOnboardingEvent`, `ConsumeProfileEvent`, `ReadExperimentReport`, onboarding export/deletion contribution |
 | `api_runtime` | Axum composition, authentication middleware, provider adapters, configuration, transaction-independent workflow orchestration, worker lifecycle, health, tracing and metrics | none | HTTP v1 adapter and process lifecycle only |
 | **Policy Principal Provisioning Boundary** (external) | Future registration/account-policy capability that provisions exact verified issuer-subject policy input before onboarding | none owned here | Calls the provider-neutral `identity_access` application port or command only. MUST NOT write private PostgreSQL tables. Production authz/ops interface deferred to that feature. Tests use bounded synthetic fixtures. Missing/stale/ambiguous/unreliable provisioning fails closed. No Firebase token alone creates allowed access or satisfied consent. |
@@ -55,9 +58,29 @@ account resolution.
 
 ## Shared Conventions
 
-- `ProductUserId`, `LanguageSetId`, `OperationId`, `OnboardingSessionId`, `DocumentId`,
-  `AssignmentId`, and `EventId` are distinct domain types. Their initial physical form is
-  UUID, but interchangeability is forbidden.
+- `ProductUserId`, `AccountBindingId`, `LanguageSetId`, `OperationId`,
+  `OnboardingSessionId`, `DocumentId`, `AssignmentId`, and `EventId` are distinct domain
+  types. Their initial physical form is UUID, but interchangeability is forbidden.
+  `AccountBindingId` is represented in the shared kernel and owned by `language_profile`
+  (ADR 0007). A `ProductUser` may have no binding before a language-profile head is
+  initialized; each head has exactly one binding that remains stable while the head
+  exists; binding is not pre-created in `identity_access`. The system MUST NOT
+  intentionally reuse, recycle, or assign a previously stored `AccountBindingId` to
+  another `ProductUser`. Each new binding is generated independently with a CSPRNG as
+  UUIDv4. After deletion the old value is not retained solely as a permanent reuse
+  registry. Accidental equality is bounded by UUIDv4 collision probability and is not
+  treated as an authorization property. Every request remains authorized by
+  `ProductUserId`, never by `AccountBindingId`.
+- Additive binding schema migrations fail closed on legacy rows and MUST NOT silently
+  backfill or synthesize bindings (ADR 0007):
+  - `language_profile/2003_add_account_binding_id.sql` requires empty
+    `language_profiles` and `profile_operations`, then atomically adds
+    `account_binding_id` columns without a permanent `DEFAULT gen_random_uuid()`;
+  - `onboarding/3003_add_account_binding_id.sql` requires empty
+    `screen_document_resolutions`, then adds nullable `account_binding_id` with the
+    draft/compatibility_unavailable/issued state constraint.
+  Binding creation remains application/repository head initialization. Onboarding must
+  not read private `language_profile` tables to invent binding for old resolutions.
 - All server timestamps are PostgreSQL `timestamptz` in UTC. Commit ordering, document
   expiry, operation expiry, ingestion time, and outcome windows use server time.
 - Client `occurredAt` is diagnostic unless a rule explicitly accepts it. It never orders
@@ -71,6 +94,8 @@ account resolution.
   tokens, issuer strings, and external subjects are never normalized.
 - Canonical request hashes use a versioned, length-prefixed serialization and a dedicated
   keyed HMAC so low-entropy language choices cannot be guessed from a stored digest.
+  Version-1 profile-operation digests include the stored `AccountBindingId` as exact
+  16 UUID bytes in network/RFC order and exclude `ProductUserId`.
 - Foreign keys never cross schema ownership. Cross-module identifiers are copied as
   typed references and validated through public ports/events.
 - All per-user rows participate in owner export and deletion unless specifically marked
@@ -257,14 +282,24 @@ read port exposes only published snapshots.
 #### `language_profile.language_profiles`
 
 This stable per-owner head row is created idempotently when the first profile operation is
-authorized, so first-save transactions have a row to lock.
+authorized, so first-save transactions have a row to lock. First authorization also
+assigns the owner's stable `AccountBindingId`.
 
 | Field | PostgreSQL mapping | Rule |
 |-------|--------------------|------|
 | `product_user_id` | `uuid` PK | Owner reference; validated through `identity_access` port |
+| `account_binding_id` | `uuid` NOT NULL UNIQUE | Server-generated UUIDv4; stable for the owner; never derived from `product_user_id` |
 | `active_language_set_id` | nullable `uuid` unique | Null before first accepted save |
 | `active_version` | `bigint` | `0` before first save, then the active version |
 | `updated_at` | `timestamptz` | Commit-time server timestamp |
+
+Head creation:
+
+1. look up by `ProductUserId`;
+2. if absent, generate a new UUIDv4 binding;
+3. insert head and binding atomically;
+4. uniqueness races converge to one committed row and discard the losing candidate;
+5. an existing head never receives a new binding on ordinary retry.
 
 The head pointer is the only active-status source. Historical rows do not carry a mutable
 `active` flag, eliminating partial two-row active transitions.
@@ -301,6 +336,7 @@ failure or version conflict; corrections require a new operation ID.
 |-------|--------------------|------|
 | `operation_id` | `uuid` PK | Client-generated stable ID |
 | `product_user_id` | `uuid` | Owner; composite index with operation ID for non-enumerating lookup |
+| `account_binding_id` | `uuid` NOT NULL | Authoritative binding copied from the locked profile head at authorization |
 | `onboarding_session_id`, `document_id`, `correlation_id` | `uuid` | Cross-module typed references copied through the authorization port |
 | `authorized_at`, `expires_at` | `timestamptz` | Server-issued; expiry is exactly the configured 7-day lifetime |
 | `state` | constrained text | `authorized` or `terminal`; an expired operation is never re-authorized |
@@ -312,12 +348,15 @@ failure or version conflict; corrections require a new operation ID.
 | `result_contract_major` | nullable small integer | Allows the supported adapter to re-encode the logical result |
 | `completed_at` | nullable `timestamptz` | Server time |
 
-No raw mutation body is retained in this table. Before expiry, an exact HMAC match returns
-the recorded logical result and a different HMAC returns `operation_identifier_reused`.
-At or after expiry, every owner request returns `operation_expired`, even if a prior result
-exists; the old result is not replayed. Profile payload-HMAC verification keys remain
-available through every operation created under them for at least its seven-day lifetime;
-after expiry the server checks the immutable expiry before any payload comparison.
+No raw mutation body is retained in this table. The stored `account_binding_id` is the
+only binding used for the version-1 canonical digest and is retained only on the full
+operation row through expiry for digest verification and exact replay. Before expiry, an
+exact HMAC match returns the recorded logical result and a different HMAC returns
+`operation_identifier_reused`. At or after expiry, every owner request returns
+`operation_expired`, even if a prior result exists; the old result is not replayed.
+Profile payload-HMAC verification keys remain available through every operation created
+under them for at least its seven-day lifetime; after expiry the server checks the
+immutable expiry before any payload comparison.
 
 #### `language_profile.operation_nonreuse_tombstones`
 
@@ -327,10 +366,14 @@ after expiry the server checks the immutable expiry before any payload compariso
 | `product_user_id` | `uuid` | Owner-only check and export/deletion contribution |
 | `expired_at` | `timestamptz` | Original immutable expiry |
 
-After 90 days, a full operation row may compact to this minimum record. The tombstone is
-retained while its account remains active because FR-OFF-011 forbids later resurrection;
-it is removed or irreversibly de-identified under account deletion. It carries no payload,
-language choices, result, session, document, or external identity.
+After 90 days, a full operation row may compact to this minimum record. Compaction
+atomically replaces the full row and drops copied `AccountBindingId`, digest, key ID,
+normalized choices, result payload, and session/document/correlation identifiers. The
+tombstone is retained while its account remains active because FR-OFF-011 forbids later
+resurrection; it is removed or irreversibly de-identified under account deletion. It
+carries no binding, payload, language choices, result, session, document, or external
+identity. After compaction, digest verification is not performed; the operation ID still
+never becomes new.
 
 #### `language_profile.profile_outbox`
 
@@ -370,10 +413,15 @@ owner's identifiers.
    `resource_not_found`.
 2. Lock `profile_operations`. Evaluate `clock_timestamp()` after lock acquisition. At or
    after `expires_at`, return `operation_expired` without replay or mutation.
-3. If terminal and before expiry, compare the canonical payload HMAC: exact returns the
-   recorded result, changed returns `operation_identifier_reused`.
+3. If terminal and before expiry, compare the canonical payload HMAC built from the
+   stored operation `account_binding_id` (raw 16 UUID bytes) plus normalized language
+   inputs: exact returns the recorded result, changed returns
+   `operation_identifier_reused`. Request bodies never supply authoritative binding.
 4. For the first well-formed submission, claim the HMAC and lock the owner's
-   `language_profiles` head. Validate catalogue roles and normalized set semantics.
+   `language_profiles` head. If the locked head binding unexpectedly diverges from the
+   operation's stored binding for the same owner, fail closed with security audit and
+   non-disclosing `account_access_unavailable`. Validate catalogue roles and normalized
+   set semantics.
 5. An invalid request or stale observed version records a terminal logical result on the
    operation and leaves the head unchanged.
 6. An unchanged semantic set records `unchanged` and creates no version.
@@ -404,14 +452,19 @@ A document resolution request carries a client-generated `OperationId`; the serv
 the session, document-attempt, and correlation identifiers. The composition flow first
 persists a draft resolution. If capabilities have no valid required fallback, it finalizes
 that attempt as `compatibility_unavailable` and returns the three server identifiers so a
-safe local fallback event can be owner-validated; no profile operation is authorized. A
-compatible flow authorizes the operation through the `language_profile` port, finalizes
-the issued document metadata, and only then returns the document. If finalization fails
-after authorization, the retained draft and operation binding let an exact retry safely
-finish the same resolution. Reservation at successful authorization starts the one
-logical operation for FR-OFF-007; an expired cached document cannot reserve a new one,
-while the already reserved operation keeps its separate seven-day delivery/replay
-lifetime.
+safe local fallback event can be owner-validated; no profile operation is authorized and
+no public `AccountBindingId` is issued. A compatible flow calls
+`language_profile.AuthorizeProfileOperation`, which creates or reuses the profile head and
+stable binding, persists the operation with `ProductUserId` plus copied
+`AccountBindingId`, and returns the binding through the public application result.
+Onboarding finalizes issued document metadata with that binding in the same state
+transition that moves the resolution from `draft` to `issued`, and only then returns the
+document (preferred atomic-finalization). Draft rows keep `account_binding_id` null. If
+finalization fails after authorization, the retained draft (still null binding) and the
+profile-operation binding let an exact retry safely finish the same resolution.
+Reservation at successful authorization starts the one logical operation for FR-OFF-007;
+an expired cached document cannot reserve a new one, while the already reserved operation
+keeps its separate seven-day delivery/replay lifetime.
 
 ### Logical tables
 
@@ -443,6 +496,7 @@ This single-purpose row is not a generalized feature-flag platform.
 |-------|--------------------|------|
 | `document_id` | `uuid` PK | Server-generated attempt/document identity, including a compatibility failure |
 | `onboarding_session_id`, `product_user_id`, `operation_id`, `correlation_id` | `uuid` | Owner/session/request binding; operation ID is unique to one resolution attempt |
+| `account_binding_id` | nullable `uuid` | Required for `issued` from `AuthorizeProfileOperation`; null for `draft` and `compatibility_unavailable` (atomic-finalization: set only on `draft` → `issued`) |
 | `capabilities_digest`, `capability_rule_version` | fixed `bytea`, bounded text | Exact retry and compatibility-decision evidence without retaining an unbounded request |
 | `resolution_state`, `failure_reason` | constrained text, nullable constrained text | `draft`, `issued`, or `compatibility_unavailable`; reason required only for the latter |
 | `schema_version`, `document_version` | nullable bounded text, nullable integer | Required when issued; initial schema 1 and versioned semantic contract |
@@ -457,10 +511,11 @@ An exact retry of the same operation and capabilities returns the stored logical
 document or compatibility failure. Changed capabilities use a new operation ID; no
 changed-payload reuse silently changes a prior resolution and the old ID returns
 `operation_identifier_reused`. A compatibility failure never
-authorizes a mutation. The database stores validation metadata rather than relying on the
-browser's copy. The complete successful document is reproducible from versioned
-catalogue/configuration and remains canonical only as a TypeSpec wire value, not a
-persistence entity.
+authorizes a mutation and never receives a public binding. The database stores validation
+metadata rather than relying on the browser's copy. The complete successful document is
+reproducible from versioned catalogue/configuration and remains canonical only as a
+TypeSpec wire value, not a persistence entity. Onboarding obtains
+`AccountBindingId` only through the public `AuthorizeProfileOperation` result.
 
 #### `onboarding.experiment_configurations`
 
@@ -658,15 +713,18 @@ protected workflow resolves and authorizes the current `ProductUser` through
 The four v1 workflows compose ports in this order:
 
 1. Profile read: authenticate -> resolve active owner and access/consent ->
-   `language_profile.ReadLanguageProfile`.
+   `language_profile.ReadLanguageProfile` (returns public `AccountBindingId`, never
+   `ProductUserId`).
 2. Screen resolution: authenticate -> resolve active owner and independent policy
    decisions -> read profile/onboarding status through `language_profile` -> create the
    `onboarding` session/resolution draft -> negotiate required fallbacks (finalize a typed
-   compatibility failure with server IDs when impossible) -> select any eligible
-   assignment -> `language_profile.AuthorizeProfileOperation` -> finalize/return the
-   semantic document.
+   compatibility failure with server IDs and no binding when impossible) -> select any
+   eligible assignment -> `language_profile.AuthorizeProfileOperation` (create/reuse head
+   binding; persist operation with owner + binding; return `AccountBindingId`) ->
+   finalize/return the semantic document carrying that binding.
 3. Profile mutation: authenticate -> active-owner check ->
-   `language_profile.MutateLanguageProfile`; analytics and telemetry are not on its commit
+   `language_profile.MutateLanguageProfile` (lookup by `ProductUserId` + `OperationId`;
+   digest uses stored operation binding); analytics and telemetry are not on its commit
    dependency path.
 4. Event ingestion: authenticate -> active-owner check ->
    `onboarding.IngestOnboardingEvent`; it validates all copied module references rather
@@ -685,10 +743,11 @@ shutdown.
 |-----------|--------------------|------------------|
 | External identity mapping | absent -> mapped | Reliable access/consent, active lifecycle, no non-rebind tombstone; unique race resolves one winner |
 | Product user access | active -> disabled/deletion_pending/deleted | Immediately deny all protected reads/writes; deletion workflow later removes/de-identifies owned rows |
-| Profile head | version 0 -> 1 -> 2 ... | Only a changed valid mutation at the locked current version; no backward transition |
-| Profile operation | authorized -> terminal | First well-formed canonical payload claims operation; terminal result is immutable |
+| Profile head | absent -> version 0 head with stable `AccountBindingId` | First operation authorization creates head idempotently; uniqueness race discards loser binding; no routine rotation |
+| Profile head | version 0 -> 1 -> 2 ... | Only a changed valid mutation at the locked current version; no backward transition; binding unchanged |
+| Profile operation | authorized -> terminal | First well-formed canonical payload claims operation; terminal result is immutable; stored binding retained |
 | Profile operation public state | authorized/terminal -> expired outcome | Server time at or after immutable expiry; never transitions back or replays |
-| Screen resolution | draft -> issued/compatibility_unavailable | Required fallbacks resolve before operation authorization; failure returns server IDs but authorizes no mutation |
+| Screen resolution | draft -> issued/compatibility_unavailable | Required fallbacks resolve before operation authorization; `draft` and `compatibility_unavailable` keep null binding; `issued` sets binding in the same UPDATE as the state transition; failure returns server IDs and authorizes no mutation |
 | Onboarding session | open -> exited | Explicit exit fact; session may still later complete |
 | Onboarding session | open/exited -> completed | Accepted first LanguageSet; completion dominates experiment outcome |
 | Onboarding session | open/exited -> expired | Server cleanup after bounded journey when not completed |
@@ -713,7 +772,7 @@ workers and telemetry deployment consume the same reviewed values.
 
 | Data | Retention / deletion rule | Notes |
 |------|---------------------------|-------|
-| Active ProductUser and immutable LanguageSet history | While account is active | Exportable; inaccessible immediately on lifecycle denial and removed/de-identified within 30 days of valid deletion instruction |
+| Active ProductUser, immutable LanguageSet history, and profile-head `AccountBindingId` | While account is active | Exportable; inaccessible immediately on lifecycle denial and removed/de-identified within 30 days of valid deletion instruction. The system MUST NOT intentionally reuse, recycle, or assign a previously stored `AccountBindingId` to another `ProductUser`. Each new binding is generated independently with a CSPRNG as UUIDv4. After deletion the old value is not retained solely as a permanent reuse registry. Accidental equality is bounded by UUIDv4 collision probability and is not an authorization property. Every request remains authorized by `ProductUserId`, never by `AccountBindingId`. |
 | Raw external identity mapping/policy principal association | While active; deletion deadline 30 days | Raw subject never appears in logs/traces/events |
 | Deleted identity non-rebind digest | 180 days | Pseudonymous, no ProductUser link; dedicated access and key policy |
 | Full operation, event ingestion, product fact, assignment, exposure, completion, document metadata, analysis snapshot, outbox/dedup rows | 90 days unless still required by an active 7-day retry | Onboarding analytics/dedup retention; operation compacts to minimum nonreuse tombstone afterward |
@@ -721,15 +780,20 @@ workers and telemetry deployment consume the same reviewed values.
 | Module-owned identity, profile, and onboarding security audit | 365 days | On deletion, personal links are removed/de-identified within 30 days while bounded non-personal security facts may remain |
 | Structured logs | 60 days | External sink; redacted |
 | Distributed traces | 14 days | External sink; redacted |
-| Screen/catalogue cache in browser | At most 24 hours | Account partition; purge on terminal flow, incompatibility, or account switch |
+| Screen/catalogue cache in browser | At most 24 hours | Partitioned by `(AccountBindingId, OnboardingSessionId)`; purge on terminal flow, incompatibility, or account switch |
 | Pending browser mutation | Until terminal result or operation expiry, at most 7 days | One per active session; no bearer token stored |
 | Pending browser exposure | 10 attempts or 7 days, whichever first | Diagnostic after exhaustion; never blocks mutation |
 | PostgreSQL backups | Daily encrypted off-host, at most 90 days | Account data ages out by backup deadline; quarterly restore evidence |
 
 Language catalogue revisions remain while referenced by canonical profile history. Timing
 anchor verification keys remain at least nine days. Retention jobs delete in bounded,
-observable batches and are safe to retry. Export queries run through each module's owner
-port; deletion orchestration itself remains outside this slice.
+observable batches and are safe to retry. Time-based compaction of a full operation to a
+tombstone removes copied `account_binding_id` with the full row; retention queries MUST
+NOT return binding in telemetry; active operations before expiry are not compacted. Export
+queries run through each module's owner port and include profile-head mapping plus copied
+bindings from still-existing full operation rows (tombstones have no binding to export);
+deletion orchestration itself remains outside this slice and MUST remove profile-head and
+copied full-operation bindings without leaving binding in audit/outbox/error details.
 
 ## Fixture and Test Evidence Map
 
@@ -754,7 +818,7 @@ the representation is a wire value.
 | `event/idempotency-natural-keys` | ingestion and product facts | Exact event retry returns one result; changed ID payload rejects; start/exit/fallback/sync natural keys count once; validation attempts remain distinct (FR-EXP-011) |
 | `exposure/render-and-time` | document, assignment, signed anchor, ingestion, exposure | Receipt/cache creates zero exposure; online, valid anchored offline, delayed, skewed, restarted, forged, mismatched, and out-of-range inputs produce expected counted/diagnostic result (AC-US3-003/004/006, RISK-016) |
 | `outcome/exit-completion-window` | exposure, exit fact, completion projection | Exit retries count once; in-window completion wins; out-of-window and mature no-completion derive one abandonment; no exposure means exclusion (AC-US3-007, DM-012, RISK-018) |
-| `offline/account-reconnect` | browser partition, operation, exposure, profile | One pending mutation, token-expiry pause, account isolation, exposure-first attempt, mutation independence, 10-attempt/7-day bound (AC-US4-001..005, RISK-011/017) |
+| `offline/account-reconnect` | browser partition `(AccountBindingId, OnboardingSessionId)`, operation, exposure, profile | One pending mutation, token-expiry pause, account isolation on binding change, exposure-first attempt, mutation independence, 10-attempt/7-day bound (AC-US4-001..005, RISK-011/017) |
 | `retention/export-delete` | every owned personal-data table | Owner export includes only that owner; configured boundaries compact/delete correctly; active data is inaccessible/deleted in 30 days and backup deadline is 90 days (RISK-012) |
 | `observability/faults-and-rate` | application ports and workers | Bounded signals/redaction, exact quotas, mapping conflict alert, 5 consecutive sync failures, and >5% across 20/24h thresholds (RISK-013) |
 | `a11y-localization-browser` | wire semantics plus Vue rendering | Guided/compact/fallback pass WCAG 2.2 AA, keyboard, screen-reader, RTL, NFC, plural/number, script/region, and latest-two browser matrix (RISK-015) |

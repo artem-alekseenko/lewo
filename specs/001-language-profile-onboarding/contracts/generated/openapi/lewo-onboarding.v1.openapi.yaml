@@ -344,6 +344,16 @@ components:
           $ref: '#/components/schemas/AccountAccessUnavailableContext'
       unevaluatedProperties:
         not: {}
+    AccountBindingId:
+      type: string
+      format: uuid
+      description: |-
+        Server-generated pseudonymous account partition identifier.
+        It is a server-generated UUIDv4, opaque to clients, and used only for local account
+        partitioning and related public profile/screen responses.
+        It is not ProductUserId, an authentication credential, authorization evidence, or a
+        telemetry label. UUID version 4 remains an application invariant beyond TypeSpec
+        `@format("uuid")` structural shape.
     AccountDeletedError:
       type: object
       required:
@@ -1469,7 +1479,7 @@ components:
     LanguageProfileView:
       type: object
       required:
-        - productUserId
+        - accountBindingId
         - languageSetId
         - version
         - acceptedCatalogVersion
@@ -1478,8 +1488,11 @@ components:
         - targetLanguages
         - updatedAt
       properties:
-        productUserId:
-          $ref: '#/components/schemas/ProductUserId'
+        accountBindingId:
+          $ref: '#/components/schemas/AccountBindingId'
+          description: |-
+            Server-issued pseudonymous partition identifier for this owner.
+            Not ProductUserId and not authorization authority.
         languageSetId:
           $ref: '#/components/schemas/LanguageSetId'
         version:
@@ -2182,10 +2195,6 @@ components:
       description: |-
         Forward-compatible text-only extension. Clients skip unsupported component/version/variant
         tuples. No action, URL, navigation, script, markup, or opaque data field is available.
-    ProductUserId:
-      type: string
-      format: uuid
-      description: Product-owned canonical user identifier. External identity-provider IDs are never exposed.
     ProfileMutationAccepted:
       type: object
       required:
@@ -2735,7 +2744,7 @@ components:
         - operationId
         - onboardingSessionId
         - correlationId
-        - productUserId
+        - accountBindingId
         - issuedAt
         - expiresAt
         - operationExpiresAt
@@ -2764,8 +2773,11 @@ components:
           $ref: '#/components/schemas/OnboardingSessionId'
         correlationId:
           $ref: '#/components/schemas/CorrelationId'
-        productUserId:
-          $ref: '#/components/schemas/ProductUserId'
+        accountBindingId:
+          $ref: '#/components/schemas/AccountBindingId'
+          description: |-
+            Server-issued pseudonymous partition identifier for the authenticated owner.
+            Not ProductUserId and not authorization authority.
         issuedAt:
           type: string
           format: date-time
@@ -2821,7 +2833,10 @@ components:
           uniqueItems: true
       unevaluatedProperties:
         not: {}
-      description: A server-resolved, cache-bounded semantic UI document.
+      description: |-
+        A server-resolved, cache-bounded semantic UI document.
+        When `currentProfile` is present, `accountBindingId` MUST equal
+        `currentProfile.accountBindingId` (application invariant).
     ScreenDocumentId:
       type: string
       format: uuid

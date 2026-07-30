@@ -23,7 +23,11 @@ model SelectedLanguageOptionView {
 
 /** Canonical product language profile. Target-language ordering has no semantic meaning. */
 model LanguageProfileView {
-  productUserId: ProductUserId;
+  /**
+   * Server-issued pseudonymous partition identifier for this owner.
+   * Not ProductUserId and not authorization authority.
+   */
+  accountBindingId: AccountBindingId;
   languageSetId: LanguageSetId;
   version: uint32;
   acceptedCatalogVersion: uint32;

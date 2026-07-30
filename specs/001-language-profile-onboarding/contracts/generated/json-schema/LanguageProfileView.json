@@ -3,8 +3,9 @@
     "$id": "v1/language-profile-view.schema.json",
     "type": "object",
     "properties": {
-        "productUserId": {
-            "$ref": "ProductUserId.json"
+        "accountBindingId": {
+            "$ref": "AccountBindingId.json",
+            "description": "Server-issued pseudonymous partition identifier for this owner.\nNot ProductUserId and not authorization authority."
         },
         "languageSetId": {
             "$ref": "LanguageSetId.json"
@@ -40,7 +41,7 @@
         }
     },
     "required": [
-        "productUserId",
+        "accountBindingId",
         "languageSetId",
         "version",
         "acceptedCatalogVersion",

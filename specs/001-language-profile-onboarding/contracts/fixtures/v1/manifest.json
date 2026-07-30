@@ -295,7 +295,7 @@
       "expected": "valid",
       "rejectionLayer": null,
       "errorOrInvariantId": null,
-      "rationale": "Guided-without-assignment delivery omits timing anchor."
+      "rationale": "Guided-without-assignment delivery omits timing anchor; currentProfile present with matching accountBindingId."
     },
     {
       "path": "screen-document/rtl-locale.json",
@@ -602,6 +602,14 @@
       "rationale": "Application forbids issuing a required section when the client's unsupported component/variant tuple is effectively the only path for both primary and fallback support (no independent fallback)."
     },
     {
+      "path": "screen-document/application-negative/account-binding-current-profile-mismatch.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "TS-ScreenDocument-accountBindingId-currentProfile-match",
+      "rationale": "When currentProfile is present, its accountBindingId must equal the containing ScreenDocument accountBindingId."
+    },
+    {
       "path": "common/message-arguments-valid.json",
       "rootSchema": "LocalizedCopy.json",
       "expected": "valid",
@@ -664,6 +672,54 @@
       "rejectionLayer": "schema",
       "errorOrInvariantId": "format.uuid",
       "rationale": "Malformed UUID rejected by CorrelationId format."
+    },
+    {
+      "path": "profile/schema-negative/malformed-account-binding-id.json",
+      "rootSchema": "v1/language-profile-view.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-AccountBindingId-format",
+      "rationale": "LanguageProfileView.accountBindingId must be a UUID-shaped string."
+    },
+    {
+      "path": "profile/schema-negative/non-uuid-account-binding-id.json",
+      "rootSchema": "v1/language-profile-view.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-AccountBindingId-format",
+      "rationale": "LanguageProfileView.accountBindingId rejects empty non-UUID values."
+    },
+    {
+      "path": "profile/schema-negative/missing-account-binding-id.json",
+      "rootSchema": "v1/language-profile-view.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-LanguageProfileView-accountBindingId-required",
+      "rationale": "LanguageProfileView requires accountBindingId."
+    },
+    {
+      "path": "screen-document/schema-negative/malformed-account-binding-id.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-AccountBindingId-format",
+      "rationale": "ScreenDocument.accountBindingId must be a UUID-shaped string."
+    },
+    {
+      "path": "screen-document/schema-negative/non-uuid-account-binding-id.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-AccountBindingId-format",
+      "rationale": "ScreenDocument.accountBindingId rejects non-UUID values."
+    },
+    {
+      "path": "screen-document/schema-negative/missing-account-binding-id.json",
+      "rootSchema": "v1/screen-document.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "TS-ScreenDocument-accountBindingId-required",
+      "rationale": "ScreenDocument requires accountBindingId."
     }
   ]
 }

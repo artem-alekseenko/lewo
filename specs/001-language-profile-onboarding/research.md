@@ -255,10 +255,12 @@ in export/deletion handling, and is deleted within the account-deletion window.
 
 Canonical mutation and event payload digests use versioned, length-prefixed HMAC-SHA-256
 so low-entropy language selections are not guessable from stored digests. Persist the
-digest key ID. Operation-digest keys remain usable for every seven-day operation they
-issued; event-digest keys remain usable for the 90-day exact-event deduplication period.
-These key rings are separate from Firebase verification, deleted-identity tombstones, and
-timing anchors.
+digest key ID. Version-1 profile-operation digests include the server-resolved
+`AccountBindingId` as its raw 16 UUID bytes and exclude `ProductUserId` and any
+client-supplied binding (ADR 0007). Operation-digest keys remain usable for every
+seven-day operation they issued; event-digest keys remain usable for the 90-day
+exact-event deduplication period. These key rings are separate from Firebase
+verification, deleted-identity tombstones, and timing anchors.
 
 ### Rationale
 
@@ -377,10 +379,17 @@ the catalogue snapshot prevents offline and stale-document ambiguity.
 
 Use the `idb` wrapper over IndexedDB for exactly one pending mutation per active
 onboarding session, its ScreenDocument/catalogue snapshot, and bounded pending client
-events. Partition records by the server-issued internal account binding. Store no
-Firebase token in IndexedDB. On a changed or uncertain authenticated principal, close and
-hide the old partition and require online server re-resolution before exposing or
-submitting cached data. The server independently checks `ProductUserId` ownership.
+events. Partition key is the exact pair `(AccountBindingId, OnboardingSessionId)`.
+`AccountBindingId` is a server-generated UUIDv4 stored on the `language_profile` profile
+head, copied into authorized operations and issued screen resolutions, and returned on
+public profile/screen responses. A `ProductUser` may have no binding before a
+language-profile head is initialized; each head has exactly one binding that remains
+stable for that `ProductUser` while the head exists. Binding is not pre-created in
+`identity_access`. The client never stores `ProductUserId`, JWT, or Firebase UID. There
+is no routine binding rotation across login/logout or new onboarding sessions. On a changed or uncertain authenticated principal, or when online re-resolution
+returns a different binding, close and hide the old partition and require online server
+re-resolution before exposing or submitting cached data. The server independently
+authorizes every request from authenticated `ProductUserId`.
 
 A small first-party service worker caches only content-addressed static application shell
 assets. It never caches authenticated API responses or JWTs and does not use Background
@@ -393,12 +402,19 @@ browser defenses.
 ### Rationale
 
 This supports the one specified offline mutation without inventing a generalized sync
-engine. Server-issued account binding plus a mandatory online switch prevents accidental
-cross-account presentation while retaining server-side authorization as the real trust
-boundary.
+engine. A stable server-issued `AccountBindingId` plus mandatory online re-resolution
+prevents accidental cross-account presentation while retaining server-side
+`ProductUserId` authorization as the real trust boundary (ADR 0007).
 
 ### Alternatives considered
 
+- Exposing `ProductUserId` as the public partition key was rejected because it reveals
+  the internal owner identifier and couples the browser to backend authority.
+- Deriving the binding from `ProductUserId` (copy, hash, or HMAC) was rejected because a
+  rename or keyed transform either remains recoverable as the owner key or couples
+  partition stability to key rotation.
+- Per-session or client-generated bindings were rejected because they cannot define
+  stable account-level owner boundaries.
 - A generalized offline command log or CRDT was rejected because only one bounded
   mutation is required.
 - Service-worker Background Sync was rejected because it is not consistently available

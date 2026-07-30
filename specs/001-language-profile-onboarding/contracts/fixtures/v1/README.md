@@ -57,6 +57,9 @@ completing T032:
 - exact operation replay, changed-payload operation-ID reuse, and operation
   expiry boundary — T114, T118;
 - operation resurrection after compaction — T107, T115;
+- ScreenDocument `accountBindingId` / `currentProfile.accountBindingId` match —
+  T124, T143; the mismatch fixture is schema-valid and correctly classified as
+  application-negative; runtime/domain rejection is owned by those tasks;
 - exact event replay, changed-payload event-ID reuse, and event idempotency —
   T165, T168;
 - timing evidence: expired, mismatched, discontinuous, and replayed — T156,

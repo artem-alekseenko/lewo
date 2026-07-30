@@ -3,9 +3,16 @@ namespace Lewo.Contracts.AuthenticatedLanguageProfileOnboarding.V1;
 /** Contract major carried on documents and events. */
 alias ContractMajor = 1;
 
-/** Product-owned canonical user identifier. External identity-provider IDs are never exposed. */
+/**
+ * Server-generated pseudonymous account partition identifier.
+ * It is a server-generated UUIDv4, opaque to clients, and used only for local account
+ * partitioning and related public profile/screen responses.
+ * It is not ProductUserId, an authentication credential, authorization evidence, or a
+ * telemetry label. UUID version 4 remains an application invariant beyond TypeSpec
+ * `@format("uuid")` structural shape.
+ */
 @format("uuid")
-scalar ProductUserId extends string;
+scalar AccountBindingId extends string;
 
 /** Client-generated identifier for one authorized profile-mutation attempt. */
 @format("uuid")

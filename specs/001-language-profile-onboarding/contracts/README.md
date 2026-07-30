@@ -4,8 +4,9 @@ This TypeSpec project is the canonical external wire-contract source for API v1,
 `ScreenDocument`, language-profile mutations, onboarding events, ingestion
 results, and typed errors. The service uses provider-neutral bearer
 authentication; identity-provider token details are intentionally outside the
-wire contract. The only user identifier exposed here is the product-owned
-`ProductUserId`.
+wire contract. The only account-scoped identifier exposed publicly is the
+pseudonymous `AccountBindingId`. `ProductUserId` remains internal to backend
+authorization and persistence.
 
 Run `npm ci` followed by `npm run check` and `npm run generate` to produce
 OpenAPI 3.1 and JSON Schema artifacts under `generated/openapi/` and
@@ -76,7 +77,13 @@ express, including BCP 47 canonicalization, NFC normalization, unordered target
 language uniqueness, native/target separation, operation ownership and expiry,
 payload-hash equality on replay, timing-anchor verification, the rule that a
 timing anchor exists only for assigned experiment delivery, experiment
-eligibility, and aggregate body-size limits. The interface must reject JWTs
+eligibility, aggregate body-size limits, and
+`TS-ScreenDocument-accountBindingId-currentProfile-match` (when `currentProfile`
+is present, top-level and nested `accountBindingId` must be equal). The
+fixture `screen-document/application-negative/account-binding-current-profile-mismatch.json`
+is schema-valid and correctly classified as application-negative.
+Runtime/domain rejection is owned by T124 and its `screen_document_*`
+regression task. The interface must reject JWTs
 over 16 KiB, profile-mutation bodies over 64 KiB, event envelopes over 16 KiB,
 and `ScreenDocument` values over 256 KiB before expensive processing. The
 schema bounds extension count, variants, copy, and localization arguments;
@@ -110,15 +117,17 @@ from `operation_identifier_reused`, `event_identifier_reused`, and
 `language_set_version_conflict`.
 
 Resolving a document preauthorizes the request's client-generated `operationId`
-for the authenticated `ProductUserId`, server-generated onboarding session,
-returned document, and server-issued operation expiry before the document is
-returned. Retrying resolution with the same operation ID and capabilities
-returns the same logical resolution outcome and, when successful, the same
-authorization. Reusing that ID with changed capabilities returns
-`operation_identifier_reused`. A compatibility failure returns server-generated
-identifiers for safe-fallback reporting but authorizes no mutation. The
-operation ID is not an external identity and cannot be rebound by a later
-account.
+for the authenticated internal `ProductUserId`, server-generated onboarding
+session, returned document, and server-issued operation expiry before the
+document is returned. The issued document carries the server-resolved
+`AccountBindingId` for client partitioning; mutation requests never accept a
+client-supplied binding as authority. Retrying resolution with the same
+operation ID and capabilities returns the same logical resolution outcome and,
+when successful, the same authorization. Reusing that ID with changed
+capabilities returns `operation_identifier_reused`. A compatibility failure
+returns server-generated identifiers for safe-fallback reporting but authorizes
+no mutation and issues no public binding. The operation ID is not an external
+identity and cannot be rebound by a later account.
 
 Mutation result precedence is part of v1 semantics: authenticate and verify
 account ownership first; at or after the server-issued operation expiry return

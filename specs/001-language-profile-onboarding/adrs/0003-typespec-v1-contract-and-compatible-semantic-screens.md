@@ -67,9 +67,13 @@ another canonical source.
 
 `ScreenDocument` contains document and schema versions, catalogue snapshot/version,
 issue and expiry times, the separately authorized operation expiry, presentation locale
-and direction, allowlist versions, assignment delivery state, ordered sections, and the
-opaque server timing anchor. It never carries a token, raw external identity, CSS,
-arbitrary HTML, script, URL, platform view class, or unrestricted navigation command.
+and direction, allowlist versions, assignment delivery state, ordered sections, the
+pseudonymous server-issued `AccountBindingId`, and the opaque server timing anchor. It
+never carries a token, raw external identity, internal `ProductUserId`, CSS, arbitrary
+HTML, script, URL, platform view class, or unrestricted navigation command.
+`LanguageProfileView` likewise exposes `AccountBindingId` rather than `ProductUserId`.
+TypeSpec remains the sole canonical external contract source for these shapes
+(ADR 0007).
 
 Required sections are a closed union of allowlisted semantic components and always carry
 a typed fallback from the same supported set whose component type, variant, and actions
@@ -167,9 +171,10 @@ increase configuration without changing behavior.
   fixtures run keyboard, screen-reader, RTL, and locale matrices.
 - **Accidental breaking change**: prior-client fixtures compare both wire shape and
   semantic component/action support; breaking changes cannot ship under v1.
-- **Sensitive data in schemas or examples**: fixtures use synthetic identities and
-  languages; bearer tokens and raw provider subjects never appear in documents, generated
-  examples, logs, or diagnostics.
+- **Sensitive data in schemas or examples**: fixtures use synthetic pseudonymous
+  `AccountBindingId` values and languages; bearer tokens, raw provider subjects, and
+  internal `ProductUserId` never appear in public documents, generated examples, logs, or
+  diagnostics.
 
 ## Constitutional compliance
 

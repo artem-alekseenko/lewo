@@ -44,9 +44,10 @@ Implement one Rust modular monolith with three domain modules and one compositio
    guided onboarding remains blocked until the real producer and its access/consent
    evidence are operational.
 2. `language_profile` owns the versioned language catalogue view used for validation,
-   the active profile head, immutable `LanguageSet` versions, profile mutation
-   authorization and idempotency state, its profile/operation audit records, and the
-   feature-local profile outbox.
+   the active profile head, the stable server-issued `AccountBindingId` mapping on that
+   head, immutable `LanguageSet` versions, profile mutation authorization and
+   idempotency state, its profile/operation audit records, and the feature-local
+   profile outbox.
 3. `onboarding` owns onboarding sessions, capability negotiation, document-resolution
    attempts and issued `ScreenDocument` metadata, the one named experiment and its
    assignments, onboarding event ingestion, counted exposures, completion association,
@@ -61,7 +62,8 @@ Implement one Rust modular monolith with three domain modules and one compositio
 Each domain module is represented as a separate Cargo workspace crate. Inside each crate,
 `domain`, `application`, `infrastructure`, and `interface` namespaces make dependency
 direction explicit. Domain code may depend only on its own value types and a deliberately
-small shared kernel containing product-generated identifiers and server-time abstractions.
+small shared kernel containing product-generated identifiers—including opaque
+`ProductUserId` and `AccountBindingId` representations—and server-time abstractions.
 Axum, Tower, SQLx, Serde wire models, Firebase models, and OpenTelemetry types do not enter
 domain entities or rules.
 
@@ -74,11 +76,18 @@ module ownership, and production database roles prevent a module adapter from re
 writing another module's private tables. Automated architecture tests reject forbidden
 crate dependencies and cross-schema SQL.
 
-`ProductUserId` is a product-generated UUID and is the canonical owner and experiment
-assignment unit. An external identity is the exact configured issuer plus subject pair;
-the provider UID is only the subject half of that mapping and never becomes an entity
-identifier. Policy principals and mappings remain internal to `identity_access`.
-Conflicting mappings that prevent safe account resolution surface publicly as HTTP 409
+`ProductUserId` is a product-generated UUID and remains the canonical internal owner and
+experiment assignment unit. It is never replaced by `AccountBindingId` for backend
+authorization or persistence. `AccountBindingId` is a distinct server-generated UUIDv4
+owned by `language_profile` and shared only as an opaque representation through the
+shared kernel; it is the public offline partition alias, not an authority key (ADR 0007).
+A `ProductUser` may have no binding before a language-profile head is initialized; each
+head has exactly one binding that remains stable while the head exists. Binding is not
+pre-created in `identity_access`.
+An external identity is the exact configured issuer plus subject pair; the provider UID
+is only the subject half of that mapping and never becomes an entity identifier. Policy
+principals and mappings remain internal to `identity_access`. Conflicting mappings that
+prevent safe account resolution surface publicly as HTTP 409
 `account_access_unavailable` without issuer, subject, or competing ProductUser details.
 
 The eligibility and consent boundary remains an in-process application interface. Product
@@ -130,17 +139,19 @@ message broker, cache server, or dependency-injection framework is introduced.
 
 - **Boundary erosion**: architecture tests, schema-scoped database roles, and review rules
   reject imports and SQL that bypass public ports.
-- **Shared-kernel growth**: only opaque identifiers and server-time abstractions are
-  admitted; shared business rules stay with an owner module.
+- **Shared-kernel growth**: only opaque identifiers (including `ProductUserId` and
+  `AccountBindingId` representations) and server-time abstractions are admitted; shared
+  business rules, binding generation, and persistence stay with an owner module.
 - **Policy outage fails closed**: the policy data is stored in the same PostgreSQL
   deployment and read through a narrow port; readiness and fault tests verify explicit
   `eligibility_unavailable` outcomes.
 - **Cross-module event lag biases experiment results**: the profile outbox is durable,
   consumer handling is idempotent, analysis excludes windows with eligible backlog, and
   lag is measured and alerted.
-- **Privacy leakage through module APIs**: ports carry `ProductUserId` and bounded
-  decisions, never raw tokens, raw external subjects, selected-language metric labels, or
-  unrelated policy evidence.
+- **Privacy leakage through module APIs**: ports carry `ProductUserId` for internal
+  authority, may return public `AccountBindingId` where the wire contract requires it,
+  and never carry raw tokens, raw external subjects, selected-language metric labels,
+  binding values as telemetry labels, or unrelated policy evidence.
 
 ## Constitutional compliance
 

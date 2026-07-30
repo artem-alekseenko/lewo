@@ -542,8 +542,20 @@ and localization matrices.
   every use MUST return `operation_expired`. It MUST NOT create, change, or replay a
   `LanguageSet` result.
 - **FR-OFF-004**: A pending mutation MUST be bound to the `ProductUser` that created it.
-  Another account MUST NOT view it, submit it, or receive its stored result. The binding
-  mechanism is deferred to planning.
+  Another account MUST NOT view it, submit it, or receive its stored result. The public
+  client partition key is a server-generated stable UUIDv4 `AccountBindingId` owned by
+  `language_profile`, independent of `ProductUserId`, and never derived from it. A
+  `ProductUser` MAY have no `AccountBindingId` before a language-profile head is
+  initialized. Each language-profile head MUST have exactly one `AccountBindingId`.
+  After the first successful profile-operation authorization creates the head, that
+  binding MUST remain stable for the `ProductUser` while the head exists. Binding MUST
+  NOT be pre-created in `identity_access`. The client MAY store only a schema-valid
+  server-issued binding and MUST treat it as an opaque offline partition alias, not as
+  authorization authority. Server authorization MUST always use the authenticated
+  `ProductUserId` after JWT verification and identity resolution. On a newly resolved
+  binding that differs from the open partition, or when the authenticated principal is
+  uncertain, the client MUST immediately close and hide the prior IndexedDB partition
+  and MUST NOT submit a pending mutation until online re-resolution.
 - **FR-OFF-005**: A stale observed `LanguageSet` version MUST return
   `language_set_version_conflict`. The system MUST NOT silently merge or use last-write-wins.
 - **FR-OFF-006**: An expired identity token MUST pause synchronization. Retry MAY resume
@@ -574,8 +586,11 @@ and localization matrices.
 first. At or after operation expiry, every use returns `operation_expired`. It is not
 applied or replayed. Before expiry, a known exact payload returns its original logical
 result. A known changed payload returns `operation_identifier_reused`. A first valid use
-proceeds to validation and stale-base version checks. This rule defines public outcomes.
-It does not prescribe service or storage structure.
+proceeds to validation and stale-base version checks. Canonical payload comparison uses
+the server-owned operation record's stored `AccountBindingId` raw UUID bytes together
+with the normalized language choices; the client MUST NOT supply the binding as mutation
+authority. This rule defines public outcomes. It does not prescribe service or storage
+structure.
 
 #### Security, Accessibility, Observability, and Cost
 
@@ -696,7 +711,9 @@ It does not prescribe service or storage structure.
   MAY transition once from active to inactive.
 - **DM-008**: A current catalogue support annotation MUST NOT rewrite stored version data.
 - **DM-009**: Before operation expiry (**7 days**), one user, `OperationId`, and canonical
-  payload MUST produce one logical mutation result. At or after expiry, the identifier
+  payload MUST produce one logical mutation result. The canonical payload includes the
+  server-resolved `AccountBindingId` captured at operation authorization and MUST NOT
+  include `ProductUserId` or a client-supplied binding. At or after expiry, the identifier
   MUST produce only `operation_expired`. It MUST NOT later be accepted as a new operation.
 - **DM-010**: One user and experiment version MUST have at most one assignment and one
   counted exposure.
@@ -740,7 +757,7 @@ pattern.
 | FM-EXP-006 | Product access is allowed and required consent is satisfied, but adult experiment eligibility is not confirmed | Return guided onboarding outside the experiment | No assignment or exposure; the user and profile flow remain available | Re-evaluate on a later onboarding request | Guided onboarding |
 | FM-OFF-001 | Commit succeeds but response is lost | Replay exact operation result before operation expiry | At most one version is created | Retry the same ID and payload before operation expiry | Save appears once |
 | FM-OFF-002 | Before operation expiry, an Operation ID is reused with a changed canonical payload | Reject reuse | Profile unchanged | Use a new ID after correction | `operation_identifier_reused` |
-| FM-OFF-003 | Another account opens the client | Hide and block pending operation | Neither account changes | Return to original account | No cross-account data |
+| FM-OFF-003 | Another account opens the client or a different `AccountBindingId` is resolved | Hide and block pending operation; close the prior IndexedDB partition | Neither account changes | Return to original account and re-resolve online | No cross-account data |
 | FM-OFF-004 | Screen cache is expired or incompatible | Do not start a mutation | Existing profile unchanged | Reconnect and fetch a document | Safe reconnect screen |
 | FM-OFF-005 | Operation expiry has passed | Reject without create, change, or replay; prevent later acceptance as new | Profile and prior result remain unchanged | Fetch current profile before creating a new operation ID | `operation_expired` |
 | FM-OFF-006 | Exposure ingestion is delayed or unavailable while a valid profile mutation synchronizes | Complete the mutation independently and keep the exposure queued under the approved bound (10 attempts/7 days) | Do not roll back the accepted profile; exclude an unassociated outcome | Retry exposure and associate it later through correlation fields | The valid save succeeds |
@@ -856,7 +873,9 @@ Client wall-clock time MAY contribute to `occurredAt`. It MUST NOT establish an 
 identity mapping, eligibility, provider neutrality, and owner-only access.
 
 **Ownership and Input Validation**: FR-AUTH-010, FR-OFF-004, and FR-SEC-002 are canonical.
-External fields use typed schemas with bounded strings and collections.
+External fields use typed schemas with bounded strings and collections. Public wire
+models expose `AccountBindingId` rather than `ProductUserId`. Mutation requests MUST NOT
+accept a client-supplied account binding as authorization input.
 
 **Abuse Controls**: FR-SEC-003 and FR-SEC-004 require rate limits and slice-specific audit
 signals. Exact limit values per CL-002: **60 reads, 10 mutations, 60 events** per user/min;
@@ -868,8 +887,11 @@ its deletion property (**30 days active, 90 days backup**). No existing data-rig
 is assumed. Request intake, orchestration, legal policy, and implementation are deferred.
 Durations per CL-001.
 
-**Retention and Redaction**: FR-SEC-005 defines redaction. CL-001 contains every approved
-retention and deletion period. All periods are centrally configurable.
+**Retention and Redaction**: FR-SEC-005 defines redaction. `AccountBindingId` is
+pseudonymous personal data: it MUST NOT appear as a metric label, span attribute,
+ordinary log field, error context, or audit detail, and participates in owner-scoped
+`language_profile` export and deletion. CL-001 contains every approved retention and
+deletion period. All periods are centrally configurable.
 
 **Child, Parent, and Teacher Access**: The product is adult-only. Known-child status is not
 evaluated. Parent and teacher relationships are outside this feature. CL-004 selects the
@@ -1065,7 +1087,7 @@ localization test rows below.
 |---------------------|-----------|-----------------------------|-------------------|
 | DM-003 through DM-009, FR-LS-001 through FR-LS-012, AC-US1-003, AC-US2-001 through AC-US2-004, FM-LS-001 through FM-LS-004, RISK-004 | Domain and storage integration tests | Valid, invalid, unchanged, versioned, catalogue-change, and two-client race operations | Every invariant and public result passes |
 | FR-AUTH-001 through FR-AUTH-009, AC-US1-001, AC-US1-002, AC-US1-004, FM-AUTH-001 through FM-AUTH-008, FM-DEPENDENCY-001, RISK-001, RISK-002, RISK-019 | Authentication and fault-injection tests | JWT trust, concurrency, disabled, deleted, and mapping conflict; each allowed, denied, unknown, or unavailable product-access state with satisfied consent; each satisfied, unsatisfied, unknown, or unavailable consent state with allowed access | Exact typed result; fail closed for unsafe access or consent; one mapping only when both checks pass |
-| FR-AUTH-010, FR-OFF-004, AC-US4-004, FM-OWN-001, FM-OFF-003, RISK-003, RISK-011 | Authorization tests | Two users across read, mutation, retry, and pending-operation flows | Zero cross-user data or result disclosure |
+| FR-AUTH-010, FR-OFF-004, AC-US4-004, FM-OWN-001, FM-OFF-003, RISK-003, RISK-011 | Authorization tests | Two users across read, mutation, retry, and pending-operation flows; account-switch with distinct `AccountBindingId` partitions | Zero cross-user data or result disclosure; old partition closed on binding change |
 | Required TypeSpec surfaces, FR-AUTH-006, FR-AUTH-007, FR-SCR-001, FR-SCR-010, FR-EXP-010, FR-EXP-016, FR-OFF-002, FR-OFF-003, FR-OFF-010, FR-OFF-011, FM-SCR-001 through FM-SCR-003 | Contract tests | Client-visible eligibility outcomes and errors, the selected internal or cross-process eligibility-boundary placement, valid and invalid v1 requests, event times, exposure results, operation expiry, and screens | Client-visible outcomes remain TypeSpec; a wire boundary uses TypeSpec, while an internal boundary uses a documented application contract outside the external TypeSpec source set |
 | AC-US1-001 through AC-US1-005, AC-US3-001 through AC-US3-007, AC-US4-001 through AC-US4-005 | End-to-end onboarding tests | First allowed access through guided and compact, unknown-adult guided fallback, online and temporarily offline completion, exit, and analytics outage | One internal user and active profile when allowed; zero assignment for fallback users; correct experiment outcome and mutation result |
 | FR-SCR-004 through FR-SCR-009, AC-US3-001, FM-SCR-001 through FM-SCR-003, RISK-006 | Schema and compatibility tests | Forbidden content, older, current, newer, and future-native capability fixtures | Highest mutual schema or exact safe fallback |

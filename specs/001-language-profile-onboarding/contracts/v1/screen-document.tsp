@@ -389,7 +389,11 @@ model ScreenAllowlists {
   extensions?: ExtensionCapability[];
 }
 
-/** A server-resolved, cache-bounded semantic UI document. */
+/**
+ * A server-resolved, cache-bounded semantic UI document.
+ * When `currentProfile` is present, `accountBindingId` MUST equal
+ * `currentProfile.accountBindingId` (application invariant).
+ */
 model ScreenDocument {
   contractMajor: ContractMajor;
   documentVersion: uint32;
@@ -398,7 +402,11 @@ model ScreenDocument {
   operationId: OperationId;
   onboardingSessionId: OnboardingSessionId;
   correlationId: CorrelationId;
-  productUserId: ProductUserId;
+  /**
+   * Server-issued pseudonymous partition identifier for the authenticated owner.
+   * Not ProductUserId and not authorization authority.
+   */
+  accountBindingId: AccountBindingId;
   issuedAt: utcDateTime;
 
   /** Screen content expiry; server time is authoritative. */

@@ -36,7 +36,7 @@
 | FR-LS-001..012 | catalogue bootstrap; `ReadLanguageProfile`/`ReadCatalogue`; mutation/compaction |
 | FR-SCR-001..011 | resolution services; guided composition; `screen_document_*` suites; Vue renderer |
 | FR-EXP-001..017 | feature bootstrap (P13); experiment bootstrap/extension (P14); events; outbox protocol; analysis worker |
-| FR-OFF-001..011 | operation digests/compaction; offline store; SW after guided build |
+| FR-OFF-001..011 | operation digest with `AccountBindingId`; profile/operation binding persistence; screen-resolution copied binding; IndexedDB partition by `(AccountBindingId, OnboardingSessionId)`; SW after guided build (ADR-0007) |
 | FR-SEC-001..009 | guided-route limits; export/deletion adapters; CI scan wiring |
 | FR-OBS-001..004 | telemetry; `observability_*` / `fault_injection_*` |
 | FR-COST-001..002 | separated latency/cost/zero-AI evidence |

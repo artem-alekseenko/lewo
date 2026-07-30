@@ -95,7 +95,8 @@ Only the assigned variant can count, and the product counting key remains unique
 ### Bounded client persistence and synchronization
 
 The Vue client uses `idb` 8.0.3 as a small typed wrapper over IndexedDB. One partition is
-bound to the server-issued internal `ProductUserId` and onboarding session. It may hold:
+keyed by the exact pair `(AccountBindingId, OnboardingSessionId)` from a schema-valid
+server response (ADR 0007). It may hold:
 
 - one compatible `ScreenDocument` and its catalogue snapshot until document expiry;
 - one server-preauthorized, client-generated `OperationId`, canonical mutation payload,
@@ -103,12 +104,14 @@ bound to the server-issued internal `ProductUserId` and onboarding session. It m
 - the related exposure event with its original event ID, anchor, attempt count, and
   seven-day deadline.
 
-No JWT, refresh token, Firebase UID, raw external subject, trust key, password, or unrelated
-profile history is stored. On authentication-principal change, sign-out, or account
-ambiguity, the client closes and hides the prior partition and requires an online server
-resolution before reopening any pending work. It never guesses account equality from a
-Firebase UID. The server independently enforces operation ownership from the authenticated
-`ProductUser` and returns no cross-owner result.
+No JWT, refresh token, Firebase UID, `ProductUserId`, raw external subject, trust key,
+password, or unrelated profile history is stored. On a newly resolved `AccountBindingId`
+that differs from the open partition, authentication-principal change, sign-out, or
+account ambiguity, the client immediately closes and hides the prior partition and
+requires online server re-resolution before reopening any pending work. It never guesses
+account equality from a Firebase UID or an old binding. The server independently enforces
+operation ownership from the authenticated `ProductUserId` and returns no cross-owner
+result.
 
 A first-party service worker caches only versioned, content-hashed static application
 assets. It does not cache authenticated API responses or tokens and does not perform the

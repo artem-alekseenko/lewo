@@ -1,0 +1,39 @@
+{
+  "accountBindingId": "not-a-uuid",
+  "languageSetId": "00000000-0000-4000-8000-000000000011",
+  "version": 1,
+  "acceptedCatalogVersion": 1,
+  "nativeLanguage": {
+    "optionId": "en",
+    "tag": "en",
+    "direction": "ltr",
+    "supportStatus": "supported",
+    "displayName": {
+      "messageId": "language.en.name",
+      "fallbackText": "EN"
+    }
+  },
+  "learningLanguage": {
+    "optionId": "es",
+    "tag": "es",
+    "direction": "ltr",
+    "supportStatus": "supported",
+    "displayName": {
+      "messageId": "language.es.name",
+      "fallbackText": "ES"
+    }
+  },
+  "targetLanguages": [
+    {
+      "optionId": "de",
+      "tag": "de",
+      "direction": "ltr",
+      "supportStatus": "supported",
+      "displayName": {
+        "messageId": "language.de.name",
+        "fallbackText": "DE"
+      }
+    }
+  ],
+  "updatedAt": "2026-07-20T12:00:00Z"
+}

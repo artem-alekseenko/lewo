@@ -1,0 +1,7 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "AccountBindingId.json",
+    "type": "string",
+    "format": "uuid",
+    "description": "Server-generated pseudonymous account partition identifier.\nIt is a server-generated UUIDv4, opaque to clients, and used only for local account\npartitioning and related public profile/screen responses.\nIt is not ProductUserId, an authentication credential, authorization evidence, or a\ntelemetry label. UUID version 4 remains an application invariant beyond TypeSpec\n`@format(\"uuid\")` structural shape."
+}

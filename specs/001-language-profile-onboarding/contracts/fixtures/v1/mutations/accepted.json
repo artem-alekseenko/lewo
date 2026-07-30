@@ -4,7 +4,7 @@
   "operationId": "00000000-0000-4000-8000-000000000003",
   "terminalAt": "2026-07-20T12:10:00Z",
   "profile": {
-    "productUserId": "00000000-0000-4000-8000-000000000002",
+    "accountBindingId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     "languageSetId": "00000000-0000-4000-8000-000000000011",
     "version": 1,
     "acceptedCatalogVersion": 1,

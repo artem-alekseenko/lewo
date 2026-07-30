@@ -6,7 +6,7 @@
   "operationId": "00000000-0000-4000-8000-000000000003",
   "onboardingSessionId": "00000000-0000-4000-8000-000000000005",
   "correlationId": "00000000-0000-4000-8000-000000000001",
-  "productUserId": "00000000-0000-4000-8000-000000000002",
+  "accountBindingId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   "issuedAt": "2026-07-20T12:00:00Z",
   "expiresAt": "2026-07-21T12:00:00Z",
   "operationExpiresAt": "2026-07-27T12:00:00Z",
@@ -439,5 +439,44 @@
         }
       }
     }
-  ]
+  ],
+  "currentProfile": {
+    "accountBindingId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "languageSetId": "00000000-0000-4000-8000-000000000011",
+    "version": 1,
+    "acceptedCatalogVersion": 1,
+    "nativeLanguage": {
+      "optionId": "en",
+      "tag": "en",
+      "direction": "ltr",
+      "supportStatus": "supported",
+      "displayName": {
+        "messageId": "language.en.name",
+        "fallbackText": "EN"
+      }
+    },
+    "learningLanguage": {
+      "optionId": "es",
+      "tag": "es",
+      "direction": "ltr",
+      "supportStatus": "supported",
+      "displayName": {
+        "messageId": "language.es.name",
+        "fallbackText": "ES"
+      }
+    },
+    "targetLanguages": [
+      {
+        "optionId": "de",
+        "tag": "de",
+        "direction": "ltr",
+        "supportStatus": "supported",
+        "displayName": {
+          "messageId": "language.de.name",
+          "fallbackText": "DE"
+        }
+      }
+    ],
+    "updatedAt": "2026-07-20T12:00:00Z"
+  }
 }
