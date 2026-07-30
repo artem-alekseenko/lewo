@@ -280,7 +280,7 @@ rollout approval. Those remain later tasks.
 **Purpose**: US1/US2 profile mutation with operation digests and compaction before resurrection tests.
 
 - [x] T094 [P] [US1] Implement LanguageSet domain in `backend/crates/language_profile/src/domain/language_set.rs` (catalogue domain already exists from bootstrap) (refs: FR-LS-001, FR-LS-007..012, DM-003..008, RISK-004) (depends: T036, T056)
-- [ ] T095 [US1] Register language_profile domain modules in `backend/crates/language_profile/src/domain/mod.rs` (refs: ADR-0001) (depends: T094, T056)
+- [x] T095 [US1] Register language_profile domain modules in `backend/crates/language_profile/src/domain/mod.rs` (refs: ADR-0001) (depends: T094, T056)
 - [ ] T096 [US1] Implement profile-operation digest in `backend/crates/language_profile/src/infrastructure/crypto/operation_digest.rs` with canonical normalized payload serialization, versioned length-prefixing, HMAC-SHA-256, stored digest-version and key ID, and verification for the complete operation lifetime and replay window (refs: FR-OFF-002/003/011, ADR-0005) (depends: T036, T041)
 - [ ] T097 [US1] Implement SQLx profile head and immutable LanguageSet repository in `backend/crates/language_profile/src/infrastructure/repositories/profile_repository.rs` (refs: FR-LS-002..004, ADR-0002) (depends: T048, T042, T094)
 - [ ] T098 [P] [US1] Implement SQLx operation authorization/result/tombstone repository in `backend/crates/language_profile/src/infrastructure/repositories/operation_repository.rs` using the operation digest (refs: FR-OFF-002/011, ADR-0002) (depends: T048, T042, T096)

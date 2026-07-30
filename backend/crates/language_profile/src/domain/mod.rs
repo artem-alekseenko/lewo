@@ -7,3 +7,4 @@
 //! HTTP, database, runtime configuration, or other modules' infrastructure/interface.
 
 pub mod catalogue;
+pub mod language_set;
