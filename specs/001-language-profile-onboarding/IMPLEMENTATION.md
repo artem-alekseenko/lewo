@@ -12,6 +12,9 @@
   Generated OpenAPI, JSON Schema, SDK inputs, and documentation under
   `contracts/generated/` are derived artifacts and must never be hand-edited to satisfy
   checks.
+- **Agent process policies**: [`../../.agent/README.md`](../../.agent/README.md) defines
+  executor/reviewer evidence rules and report schemas. It does not replace tasks,
+  contracts, ADRs, or the constitution.
 
 ## Supporting artifacts (do not replace tasks or contracts)
 

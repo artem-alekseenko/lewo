@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "T097",
+  "policy_version": "1.0.0",
+  "verdict": "blocked",
+  "summary": "Illustrative blocked review: the assigned task depends on Docker-backed PostgreSQL evidence, and the environment cannot run that required gate. Artifact paths are illustrative.",
+  "findings": [
+    {
+      "id": "F001",
+      "rule_id": "RV-TEST-008",
+      "severity": "high",
+      "category": "testing",
+      "blocking": true,
+      "file": null,
+      "line_start": null,
+      "line_end": null,
+      "problem": "Required migration suite cannot be executed in this environment.",
+      "evidence": "Implementation report marks the profile_postgres_ migration command as not_run with Docker unavailable.",
+      "required_fix": "Provision Docker Engine with PostgreSQL 18.4 Testcontainers capacity, then re-run the required migration suite."
+    }
+  ],
+  "scope_violations": [],
+  "commands_reviewed": [
+    {
+      "command": "git diff --check",
+      "status": "passed",
+      "required": true,
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-git-diff-check.txt"
+    },
+    {
+      "command": "cd backend && cargo test --locked -p lewo_tests --test profile_migration_smoke profile_postgres_ -- --nocapture",
+      "status": "not_run",
+      "required": true,
+      "exit_code": null,
+      "output_ref": null,
+      "notes": "Environment blocker; not an implementation defect."
+    }
+  ],
+  "residual_risks": [],
+  "external_blockers": [
+    {
+      "description": "Docker Engine unavailable; required PostgreSQL migration evidence cannot be produced.",
+      "category": "environment",
+      "rule_id": "RV-TEST-008"
+    }
+  ]
+}

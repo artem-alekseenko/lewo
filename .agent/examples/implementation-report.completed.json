@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "POLICY-EXAMPLE-SYNTH",
+  "status": "completed",
+  "summary": "Illustrative synthetic report for a tiny change set: one note file added under .agent/examples/. Artifact output_ref paths are illustrative and are not claimed to exist in the current checkout.",
+  "initial_git_state": {
+    "clean": true,
+    "status_short": "",
+    "notes": "Synthetic example assumes a clean tree."
+  },
+  "changed_files": [
+    {
+      "path": ".agent/examples/synthetic-policy-note.md",
+      "change_type": "added",
+      "notes": "Sole file in this illustrative change set."
+    }
+  ],
+  "requirement_mapping": [
+    {
+      "requirement_ref": "RV-IMPL-014",
+      "satisfaction": "satisfied",
+      "evidence": "Structured implementation report emitted for the synthetic task.",
+      "required": true
+    },
+    {
+      "requirement_ref": "RV-TEST-004",
+      "satisfaction": "satisfied",
+      "evidence": "Required verifier command recorded with exit code and output ref.",
+      "required": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "python3 scripts/verify-agent-policies.py",
+      "status": "passed",
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-verify-agent-policies.txt",
+      "notes": "Illustrative passed gate record.",
+      "required": true
+    },
+    {
+      "command": "git diff --check",
+      "status": "passed",
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-git-diff-check.txt",
+      "notes": "Illustrative whitespace check record.",
+      "required": true
+    }
+  ],
+  "generated_artifacts": [
+    {
+      "path": "specs/001-language-profile-onboarding/tasks.generated.md",
+      "action": "unchanged",
+      "notes": "Synthetic example does not regenerate task aggregates."
+    }
+  ],
+  "deviations": [],
+  "blockers": [],
+  "git": {
+    "commit_created": false,
+    "commit_sha": null
+  }
+}

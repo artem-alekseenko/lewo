@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "POLICY-EXAMPLE-SYNTH",
+  "policy_version": "1.0.0",
+  "verdict": "accepted",
+  "summary": "Illustrative accepted review for a synthetic change set. Required verifier commands passed, scope stayed inside the declared note file, and no blocking findings remain. Artifact paths are illustrative.",
+  "findings": [],
+  "scope_violations": [],
+  "commands_reviewed": [
+    {
+      "command": "python3 scripts/verify-agent-policies.py",
+      "status": "passed",
+      "required": true,
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-verify-agent-policies.txt"
+    },
+    {
+      "command": "git diff --check",
+      "status": "passed",
+      "required": true,
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-git-diff-check.txt"
+    }
+  ],
+  "residual_risks": [
+    {
+      "description": "Future orchestrator stages are not yet implemented; humans must still enforce stage separation manually.",
+      "severity": "low",
+      "rule_id": "RV-CORE-012"
+    }
+  ],
+  "external_blockers": []
+}

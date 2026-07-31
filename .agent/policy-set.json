@@ -1,0 +1,224 @@
+{
+  "schema_version": "1.0.0",
+  "policy_version": "1.0.0",
+  "policies": [
+    {
+      "id": "core",
+      "version": "1.0.0",
+      "path": ".agent/policies/core.md",
+      "applies_to": ["executor", "reviewer", "all_stages"],
+      "rule_id_prefix": "RV-CORE",
+      "purpose": "Source authority, scope discipline, evidence rules, and separated implementation-status / review-verdict semantics"
+    },
+    {
+      "id": "implementation",
+      "version": "1.0.0",
+      "path": ".agent/policies/implementation.md",
+      "applies_to": ["executor"],
+      "rule_id_prefix": "RV-IMPL",
+      "purpose": "Executor study order, minimal diff, generated-file handling, and implementation report duties"
+    },
+    {
+      "id": "review",
+      "version": "1.0.0",
+      "path": ".agent/policies/review.md",
+      "applies_to": ["reviewer"],
+      "rule_id_prefix": "RV-REVIEW",
+      "purpose": "Independent review duties, severity model, and verdict constraints"
+    },
+    {
+      "id": "testing",
+      "version": "1.0.0",
+      "path": ".agent/policies/testing.md",
+      "applies_to": ["executor", "reviewer"],
+      "rule_id_prefix": "RV-TEST",
+      "purpose": "Required-command selection, evidence triad, and anti-concealment testing rules"
+    },
+    {
+      "id": "contracts",
+      "version": "1.0.0",
+      "path": ".agent/policies/contracts.md",
+      "applies_to": ["executor", "reviewer"],
+      "rule_id_prefix": "RV-CONTRACT",
+      "purpose": "TypeSpec canonicity, generated-contract drift, and compatibility review"
+    },
+    {
+      "id": "migrations",
+      "version": "1.0.0",
+      "path": ".agent/policies/migrations.md",
+      "applies_to": ["executor", "reviewer"],
+      "rule_id_prefix": "RV-MIG",
+      "purpose": "Fail-closed migration preconditions, ordering, privileges, and migration tests"
+    },
+    {
+      "id": "security",
+      "version": "1.0.0",
+      "path": ".agent/policies/security.md",
+      "applies_to": ["executor", "reviewer"],
+      "rule_id_prefix": "RV-SEC",
+      "purpose": "Fail-closed authz, secret handling, trust boundaries, and crypto verification discipline"
+    },
+    {
+      "id": "git",
+      "version": "1.0.0",
+      "path": ".agent/policies/git.md",
+      "applies_to": ["executor", "reviewer", "commit_stage"],
+      "rule_id_prefix": "RV-GIT",
+      "purpose": "Dirty-tree handling, destructive-git bans, and post-acceptance commit rules"
+    }
+  ],
+  "schemas": [
+    {
+      "id": "implementation-report",
+      "version": "1.0.0",
+      "path": ".agent/schemas/implementation-report.schema.json",
+      "purpose": "JSON Schema for executor implementation reports"
+    },
+    {
+      "id": "review-result",
+      "version": "1.0.0",
+      "path": ".agent/schemas/review-result.schema.json",
+      "purpose": "JSON Schema for independent review results"
+    }
+  ],
+  "examples": [
+    {
+      "id": "implementation-report-completed",
+      "path": ".agent/examples/implementation-report.completed.json",
+      "schema_id": "implementation-report",
+      "expected_status": "completed"
+    },
+    {
+      "id": "implementation-report-blocked",
+      "path": ".agent/examples/implementation-report.blocked.json",
+      "schema_id": "implementation-report",
+      "expected_status": "blocked"
+    },
+    {
+      "id": "review-result-accepted",
+      "path": ".agent/examples/review-result.accepted.json",
+      "schema_id": "review-result",
+      "expected_verdict": "accepted"
+    },
+    {
+      "id": "review-result-changes-required",
+      "path": ".agent/examples/review-result.changes-required.json",
+      "schema_id": "review-result",
+      "expected_verdict": "changes_required"
+    },
+    {
+      "id": "review-result-blocked",
+      "path": ".agent/examples/review-result.blocked.json",
+      "schema_id": "review-result",
+      "expected_verdict": "blocked"
+    }
+  ],
+  "authoritative_sources": [
+    {
+      "id": "constitution",
+      "path": ".specify/memory/constitution.md",
+      "role": "normative_governance"
+    },
+    {
+      "id": "feature-spec",
+      "path": "specs/001-language-profile-onboarding/spec.md",
+      "role": "normative_requirements"
+    },
+    {
+      "id": "feature-plan",
+      "path": "specs/001-language-profile-onboarding/plan.md",
+      "role": "normative_design"
+    },
+    {
+      "id": "feature-research",
+      "path": "specs/001-language-profile-onboarding/research.md",
+      "role": "normative_decisions"
+    },
+    {
+      "id": "feature-data-model",
+      "path": "specs/001-language-profile-onboarding/data-model.md",
+      "role": "normative_data_model"
+    },
+    {
+      "id": "feature-tasks-compact",
+      "path": "specs/001-language-profile-onboarding/tasks.md",
+      "role": "editable_task_sources"
+    },
+    {
+      "id": "feature-tasks-dir",
+      "path": "specs/001-language-profile-onboarding/tasks",
+      "role": "editable_task_sources"
+    },
+    {
+      "id": "feature-adrs",
+      "path": "specs/001-language-profile-onboarding/adrs",
+      "role": "accepted_adrs"
+    },
+    {
+      "id": "feature-contracts-main",
+      "path": "specs/001-language-profile-onboarding/contracts/main.tsp",
+      "role": "canonical_contracts"
+    },
+    {
+      "id": "feature-contracts-v1",
+      "path": "specs/001-language-profile-onboarding/contracts/v1",
+      "role": "canonical_contracts"
+    }
+  ],
+  "operational_sources": [
+    {
+      "id": "feature-quickstart",
+      "path": "specs/001-language-profile-onboarding/quickstart.md",
+      "role": "validation_entry_points"
+    },
+    {
+      "id": "feature-implementation-entry",
+      "path": "specs/001-language-profile-onboarding/IMPLEMENTATION.md",
+      "role": "implementation_entry"
+    },
+    {
+      "id": "feature-requirements-checklist",
+      "path": "specs/001-language-profile-onboarding/checklists/requirements.md",
+      "role": "spec_quality_checklist"
+    },
+    {
+      "id": "feature-contracts-readme",
+      "path": "specs/001-language-profile-onboarding/contracts/README.md",
+      "role": "contracts_tooling_and_regeneration"
+    }
+  ],
+  "derived_artifacts": [
+    {
+      "id": "generated-tasks-aggregate",
+      "path": "specs/001-language-profile-onboarding/tasks.generated.md",
+      "role": "generated_derived"
+    },
+    {
+      "id": "generated-contracts",
+      "path": "specs/001-language-profile-onboarding/contracts/generated",
+      "role": "generated_derived"
+    }
+  ],
+  "validation_gates": [
+    {
+      "id": "contracts-verify-script",
+      "path": "scripts/contracts/verify-generated.sh",
+      "role": "validation_gate"
+    },
+    {
+      "id": "tasks-generate-script",
+      "path": "scripts/tasks/generate-language-profile-onboarding-tasks.py",
+      "role": "validation_gate"
+    },
+    {
+      "id": "tasks-verify-script",
+      "path": "scripts/tasks/verify-language-profile-onboarding-tasks.py",
+      "role": "validation_gate"
+    },
+    {
+      "id": "agent-policy-verifier",
+      "path": "scripts/verify-agent-policies.py",
+      "role": "validation_gate"
+    }
+  ]
+}

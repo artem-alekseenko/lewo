@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lewo.local/schemas/agent/review-result.schema.json",
+  "title": "Agent review result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "policy_version",
+    "verdict",
+    "summary",
+    "findings",
+    "scope_violations",
+    "commands_reviewed",
+    "residual_risks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^T[0-9]{3,}$|^POLICY-[A-Z0-9-]+$"
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["accepted", "changes_required", "blocked"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rule_id",
+          "severity",
+          "category",
+          "blocking",
+          "file",
+          "line_start",
+          "line_end",
+          "problem",
+          "evidence",
+          "required_fix"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^F[0-9]{3,}$"
+          },
+          "rule_id": {
+            "type": "string",
+            "pattern": "^RV-[A-Z]+-[0-9]{3}$"
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium", "low", "info"]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "correctness",
+              "security",
+              "contract",
+              "migration",
+              "testing",
+              "scope",
+              "process",
+              "maintainability",
+              "other"
+            ]
+          },
+          "blocking": { "type": "boolean" },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "line_start": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "line_end": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "problem": { "type": "string", "minLength": 1 },
+          "evidence": { "type": "string", "minLength": 1 },
+          "required_fix": { "type": "string", "minLength": 1 }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "severity": { "enum": ["critical", "high", "medium"] }
+              },
+              "required": ["severity"]
+            },
+            "then": {
+              "properties": { "blocking": { "const": true } }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "severity": { "enum": ["low", "info"] }
+              },
+              "required": ["severity"]
+            },
+            "then": {
+              "properties": { "blocking": { "const": false } }
+            }
+          }
+        ]
+      }
+    },
+    "scope_violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "description"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "rule_id": { "type": "string" }
+        }
+      }
+    },
+    "commands_reviewed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "status", "required", "exit_code", "output_ref"],
+        "properties": {
+          "command": { "type": "string", "minLength": 1 },
+          "status": {
+            "type": "string",
+            "enum": ["passed", "failed", "not_run"]
+          },
+          "required": { "type": "boolean" },
+          "exit_code": { "type": ["integer", "null"] },
+          "output_ref": { "type": ["string", "null"] },
+          "notes": { "type": "string" }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "status": { "const": "passed" } },
+              "required": ["status"]
+            },
+            "then": {
+              "properties": {
+                "exit_code": { "const": 0 },
+                "output_ref": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "status": { "const": "failed" } },
+              "required": ["status"]
+            },
+            "then": {
+              "properties": {
+                "exit_code": { "type": "integer", "not": { "const": 0 } },
+                "output_ref": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "status": { "const": "not_run" } },
+              "required": ["status"]
+            },
+            "then": {
+              "required": ["notes"],
+              "properties": {
+                "exit_code": { "type": "null" },
+                "output_ref": { "type": "null" },
+                "notes": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "residual_risks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "severity"],
+        "properties": {
+          "description": { "type": "string", "minLength": 1 },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium", "low", "info"]
+          },
+          "rule_id": { "type": "string" }
+        }
+      }
+    },
+    "external_blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "category", "rule_id"],
+        "properties": {
+          "description": { "type": "string", "minLength": 1 },
+          "category": {
+            "type": "string",
+            "enum": [
+              "normative_conflict",
+              "missing_prerequisite",
+              "environment",
+              "external_dependency",
+              "other"
+            ]
+          },
+          "rule_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^RV-[A-Z]+-[0-9]{3}$"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "verdict": { "const": "blocked" } },
+        "required": ["verdict"]
+      },
+      "then": {
+        "required": ["external_blockers"],
+        "properties": {
+          "external_blockers": { "type": "array", "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": { "enum": ["accepted", "changes_required"] }
+        },
+        "required": ["verdict"]
+      },
+      "then": {
+        "properties": {
+          "external_blockers": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "verdict": { "const": "accepted" } },
+        "required": ["verdict"]
+      },
+      "then": {
+        "properties": {
+          "commands_reviewed": {
+            "type": "array",
+            "minItems": 1,
+            "contains": {
+              "type": "object",
+              "required": ["required"],
+              "properties": {
+                "required": { "const": true }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

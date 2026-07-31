@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "T097",
+  "status": "blocked",
+  "summary": "Illustrative blocked report: Docker is unavailable, so the required PostgreSQL migration fail-closed suite cannot be executed. No schema files were modified. Artifact paths are illustrative.",
+  "initial_git_state": {
+    "clean": false,
+    "status_short": "?? debug.log",
+    "notes": "Foreign untracked debug.log left untouched."
+  },
+  "changed_files": [],
+  "requirement_mapping": [
+    {
+      "requirement_ref": "task T097 acceptance: fail-closed migration tests",
+      "satisfaction": "blocked",
+      "evidence": "Required cargo test filter not_run due to missing Docker engine.",
+      "required": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "git diff --check",
+      "status": "passed",
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-git-diff-check.txt",
+      "notes": "No textual diff yet.",
+      "required": true
+    },
+    {
+      "command": "cd backend && cargo test --locked -p lewo_tests --test profile_migration_smoke profile_postgres_ -- --nocapture",
+      "status": "not_run",
+      "exit_code": null,
+      "output_ref": null,
+      "notes": "Docker Engine unavailable; environment blocker recorded.",
+      "required": true
+    }
+  ],
+  "generated_artifacts": [],
+  "deviations": [],
+  "blockers": [
+    {
+      "description": "Docker Engine is not available, so the required PostgreSQL 18.4 Testcontainers migration suite cannot run. This is an environment prerequisite, not an implementation defect.",
+      "category": "environment",
+      "rule_id": "RV-TEST-008"
+    }
+  ],
+  "git": {
+    "commit_created": false,
+    "commit_sha": null
+  }
+}

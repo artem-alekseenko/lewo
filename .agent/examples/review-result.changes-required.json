@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "T097",
+  "policy_version": "1.0.0",
+  "verdict": "changes_required",
+  "summary": "Illustrative review: implementation is reviewable, but a generated contract file was hand-edited and a required migration fail-closed test is missing. Artifact paths are illustrative.",
+  "findings": [
+    {
+      "id": "F001",
+      "rule_id": "RV-CONTRACT-002",
+      "severity": "high",
+      "category": "contract",
+      "blocking": true,
+      "file": "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
+      "line_start": 12,
+      "line_end": 18,
+      "problem": "Generated OpenAPI output was edited manually.",
+      "evidence": "Diff changes generated YAML without a corresponding TypeSpec source edit or verify-generated.sh run.",
+      "required_fix": "Revert hand edits, change TypeSpec source if needed, then run bash scripts/contracts/verify-generated.sh."
+    },
+    {
+      "id": "F002",
+      "rule_id": "RV-MIG-012",
+      "severity": "medium",
+      "category": "migration",
+      "blocking": true,
+      "file": "backend/crates/lewo_tests/tests/profile_migration_smoke.rs",
+      "line_start": null,
+      "line_end": null,
+      "problem": "Fail-closed precondition path is not covered by an executable test.",
+      "evidence": "Implementation report commands list only a success-path filter; no failing-precondition case.",
+      "required_fix": "Add and run a test that leaves legacy rows, expects migration failure, and asserts schema unchanged."
+    }
+  ],
+  "scope_violations": [],
+  "commands_reviewed": [
+    {
+      "command": "git diff --check",
+      "status": "passed",
+      "required": true,
+      "exit_code": 0,
+      "output_ref": "artifacts/agent/illustrative-git-diff-check.txt"
+    },
+    {
+      "command": "bash scripts/contracts/verify-generated.sh",
+      "status": "failed",
+      "required": true,
+      "exit_code": 1,
+      "output_ref": "artifacts/contracts/illustrative-verify-generated.txt",
+      "notes": "Fails after hand-edited generated OpenAPI."
+    }
+  ],
+  "residual_risks": [
+    {
+      "description": "Until fail-closed coverage exists, empty-table assumptions remain unverified under legacy rows.",
+      "severity": "medium",
+      "rule_id": "RV-MIG-002"
+    }
+  ],
+  "external_blockers": []
+}
