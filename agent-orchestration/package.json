@@ -1,0 +1,41 @@
+{
+  "name": "@lewo/agent-orchestration",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (bootstrap only in TA002)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "engines": {
+    "node": ">=24.18.0 <25",
+    "npm": ">=11.16.0 <12"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24.18.0 <25",
+      "onFail": "error"
+    },
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.16.0 <12",
+      "onFail": "error"
+    }
+  },
+  "packageManager": "npm@11.16.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify:sdk-pins": "node scripts/verify-temporal-sdk-pins.cjs",
+    "check": "npm run verify:sdk-pins && npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "@temporalio/activity": "1.21.1",
+    "@temporalio/client": "1.21.1",
+    "@temporalio/worker": "1.21.1",
+    "@temporalio/workflow": "1.21.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "typescript": "6.0.3"
+  }
+}

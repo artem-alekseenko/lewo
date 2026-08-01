@@ -1,22 +1,41 @@
-# Quickstart (Design Preview): Agent Orchestration
+# Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: Design preview for TA001 — **implementation does not exist yet**
+**Status**: TA002 TypeScript workspace bootstrap available; Temporal runtime still planned
 
-This guide describes the **planned** local developer flow after future tasks TA002–TA005.
-Commands marked `planned` must not be treated as currently runnable entry points.
+This guide describes what is runnable after TA002 and the **planned** local developer
+flow for TA003–TA005. Commands marked `planned` must not be treated as currently
+runnable entry points.
 
-## Current state (TA001)
+## Current state (after TA002)
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
+- `agent-orchestration/` TypeScript bootstrap (standalone private npm package).
+- Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`).
+- `npm ci --prefix agent-orchestration` / `npm --prefix agent-orchestration run check`.
 
-Not available yet:
+Still not available:
 
-- Temporal Compose stack, Workers, Workflow binaries, npm workspace, Codex integration.
+- Temporal Compose / local stack — TA003
+- Actual Workers / `RunTaskWorkflow` — TA004
+- Integration / replay suite — TA005
+- Codex integration — TA008
+
+## TA002 bootstrap validation
+
+From the repository root (Node 24 / npm 11; see `agent-orchestration/.nvmrc`):
+
+```bash
+npm ci --prefix agent-orchestration
+npm --prefix agent-orchestration run check
+```
+
+Temporal Server is **not** required for these commands. `check` verifies SDK pins,
+typechecks, and builds the bootstrap package only.
 
 ## Planned local topology
 
@@ -65,20 +84,20 @@ Expected local endpoints (confirm at TA003): Frontend `localhost:7233`, UI
 ### 2. Start Workers — `planned`
 
 ```bash
-# planned after TA002/TA004
-# npm --prefix <orchestrator-workspace> run worker:orchestration
-# npm --prefix <orchestrator-workspace> run worker:workspace
-# npm --prefix <orchestrator-workspace> run worker:executor
-# npm --prefix <orchestrator-workspace> run worker:validation
-# npm --prefix <orchestrator-workspace> run worker:report-validator
-# npm --prefix <orchestrator-workspace> run worker:reviewer
+# planned after TA004
+# npm --prefix agent-orchestration run worker:orchestration
+# npm --prefix agent-orchestration run worker:workspace
+# npm --prefix agent-orchestration run worker:executor
+# npm --prefix agent-orchestration run worker:validation
+# npm --prefix agent-orchestration run worker:report-validator
+# npm --prefix agent-orchestration run worker:reviewer
 ```
 
 ### 3. Start stub workflow — `planned`
 
 ```bash
 # planned after TA004
-# npm --prefix <orchestrator-workspace> run workflow:start -- \
+# npm --prefix agent-orchestration run workflow:start -- \
 #   --repository-key <canonical-key> --task-key <canonical-key> \
 #   --base-revision <sha> \
 #   --request-correlation-id <uuid-v4> \
@@ -123,11 +142,11 @@ Confirm `IMPLEMENTATION_REPORT_VALIDATING`, `REVIEW_SNAPSHOT_PREPARING`, and
 ### 5. Query result — `planned`
 
 ```bash
-# planned
-# npm --prefix <orchestrator-workspace> run workflow:query -- getRunStatus
-# npm --prefix <orchestrator-workspace> run workflow:query -- getCurrentStage
-# npm --prefix <orchestrator-workspace> run workflow:query -- getArtifactRefs
-# npm --prefix <orchestrator-workspace> run workflow:query -- getAttemptSummary
+# planned after TA004
+# npm --prefix agent-orchestration run workflow:query -- getRunStatus
+# npm --prefix agent-orchestration run workflow:query -- getCurrentStage
+# npm --prefix agent-orchestration run workflow:query -- getArtifactRefs
+# npm --prefix agent-orchestration run workflow:query -- getAttemptSummary
 ```
 
 Open-run Signal/Update: `requestCancellation` only.
@@ -135,15 +154,15 @@ Open-run Signal/Update: `requestCancellation` only.
 ### 6. Cancel execution — `planned`
 
 ```bash
-# planned
-# npm --prefix <orchestrator-workspace> run workflow:cancel -- <workflow-id>
+# planned after TA004
+# npm --prefix agent-orchestration run workflow:cancel -- <workflow-id>
 ```
 
 ### 7. Authorized rerun after terminal — `planned`
 
 ```bash
-# planned — Client start, not a Signal on closed Workflow
-# npm --prefix <orchestrator-workspace> run workflow:authorize-rerun -- \
+# planned after TA004 — Client start, not a Signal on closed Workflow
+# npm --prefix agent-orchestration run workflow:authorize-rerun -- \
 #   --repository-key <key> --task-key <key> \
 #   --request-correlation-id <new-uuid-v4> \
 #   --orchestration-policy-version 1.0.0 \
@@ -157,8 +176,8 @@ Same local key with a different `canonicalInputDigest` fails closed.
 
 ```bash
 # planned after TA005
-# npm --prefix <orchestrator-workspace> test
-# npm --prefix <orchestrator-workspace> run test:replay
+# npm --prefix agent-orchestration test
+# npm --prefix agent-orchestration run test:replay
 ```
 
 Planned acceptance cases include:
@@ -186,25 +205,22 @@ same local idempotency key with different input digest fails closed
 
 Do not point reset procedures at product PostgreSQL volumes.
 
-## Validation available today (TA001)
+## Validation available today
 
 From repository root:
 
 ```bash
+# TA002 TypeScript bootstrap (no Temporal Server required)
+npm ci --prefix agent-orchestration
+npm --prefix agent-orchestration run check
+
+# Existing .agent policy package gates
 python3 scripts/verify-agent-policies.py
 git status --short
-git add --intent-to-add specs/002-agent-orchestration
 git diff --check
-git diff --stat
-git reset specs/002-agent-orchestration
-git status --short
-git diff --stat
-rg -n '[[:blank:]]$' specs/002-agent-orchestration
 ```
 
-These do **not** start Temporal and do **not** prove Worker behavior. After reset, the
-package remains untracked until an explicit commit is requested. Intent-to-add `git diff
---stat` must show full insertions for the untracked package.
+These do **not** start Temporal and do **not** prove Worker behavior.
 
 ## Safety reminders
 
