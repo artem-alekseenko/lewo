@@ -2,7 +2,7 @@
   "name": "@lewo/agent-orchestration",
   "version": "0.0.0",
   "private": true,
-  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (bootstrap only in TA002)",
+  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (local Temporal stack in TA003)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "engines": {
@@ -26,7 +26,13 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify:sdk-pins": "node scripts/verify-temporal-sdk-pins.cjs",
-    "check": "npm run verify:sdk-pins && npm run typecheck && npm run build"
+    "check": "npm run verify:sdk-pins && npm run typecheck && npm run build",
+    "temporal:config": "node scripts/temporal-stack.cjs config",
+    "temporal:up": "node scripts/temporal-stack.cjs up",
+    "temporal:down": "node scripts/temporal-stack.cjs down",
+    "temporal:reset": "node scripts/temporal-stack.cjs reset",
+    "temporal:status": "node scripts/temporal-stack.cjs status",
+    "temporal:verify": "node scripts/temporal-stack.cjs verify"
   },
   "dependencies": {
     "@temporalio/activity": "1.21.1",
