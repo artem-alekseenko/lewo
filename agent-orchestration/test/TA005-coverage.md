@@ -25,11 +25,11 @@ current TA004 production SUT versus a later owner.
 | Stub `RunTaskWorkflow` start / query / cancel against Temporal | **executable in TA005** | `test:integration` |
 | Ordinary start conflict + closed reuse rejection | **executable in TA005** | unit constants + integration against test server |
 | Committed history replay nondeterminism gate | **executable in TA005** | `test:replay` + fixtures |
-| Wrong-scope implementation candidate semantic rejection | deferred → **TA006** | needs `validateImplementationReport` |
+| Wrong-scope implementation candidate semantic rejection | **executable in TA006** | `validateImplementationReport` unit gates (AC-ORCH-159–161); see `TA006-coverage.md` |
 | Different-but-valid evidence-set pre-model rejection | deferred → **TA010** (trusted reviewer wrapper) | needs production evidence equality checks |
 | Authorization canonicalization replay | deferred → **TA007** | needs canonical serialization / digest codecs |
-| Review artifact TOCTOU byte verification | deferred → **TA006** / later review wiring | needs trusted validation Activities |
-| Full validate-review idempotency | deferred → **TA006** / **TA010** | needs validate-review / reviewer path |
+| Review artifact TOCTOU byte verification | **executable in TA006** (core) / later TA010 wiring | `validateReviewResult` re-reads `candidate.review` bytes; Activity wiring remains later |
+| Full validate-review idempotency | deferred → **TA006** foundations / **TA010** wiring | validation core exists; idempotency store + reviewer path remain |
 | Authorized-rerun idempotency isolation | deferred → **future `authorizeRerun` + TA007 store** | ordinary start must remain non-rerun |
 | Changed-evidence idempotency | deferred → **TA007** / **TA010** | needs run-local store + evidence path |
 

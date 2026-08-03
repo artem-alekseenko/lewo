@@ -3,6 +3,7 @@ import type {
   CompletedImplementationReportCandidateEnvelope,
   ImplementationReportCandidateEnvelope,
 } from "../contracts/candidates.js";
+import type { CandidateAgentPolicyVersion } from "../contracts/enums.js";
 import {
   decodeArtifactBinding,
   decodeExecutionScopeKey,
@@ -13,6 +14,36 @@ import {
   decodeExecutorBlockedImplementationSource,
   decodePassedValidationImplementationSource,
 } from "./sources.js";
+
+/**
+ * Same SemVer-compatible pattern as scripts/verify-agent-policies.py SEMVER_RE.
+ * Does NOT require equality with SUPPORTED_AGENT_POLICY_VERSION.
+ */
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
+
+export function brandCandidateAgentPolicyVersion(
+  value: string,
+): CandidateAgentPolicyVersion {
+  return value as CandidateAgentPolicyVersion;
+}
+
+/**
+ * Decode observed candidate policy version: non-empty SemVer-compatible string.
+ * Supported/current equality is enforced later by validateImplementationReport.
+ */
+export function decodeCandidateAgentPolicyVersion(
+  value: unknown,
+  label: string,
+): CandidateAgentPolicyVersion {
+  if (typeof value !== "string" || value.length === 0) {
+    failDecode(`${label}: must be non-empty SemVer-compatible string`);
+  }
+  if (!SEMVER_RE.test(value)) {
+    failDecode(`${label}: must be SemVer-compatible string`);
+  }
+  return brandCandidateAgentPolicyVersion(value);
+}
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
   if (
@@ -35,6 +66,7 @@ function decodeCandidateBaseFields(
   sourceTaskKey: string;
   sourceRequestCorrelationId: string;
   logicalImplementationAttempt: number;
+  policyVersion: CandidateAgentPolicyVersion;
 } {
   if (typeof value.sourceTaskKey !== "string") {
     failDecode(`${label}.sourceTaskKey: must be string`);
@@ -53,6 +85,10 @@ function decodeCandidateBaseFields(
     logicalImplementationAttempt: decodeLogicalAttempt(
       value.logicalImplementationAttempt,
       `${label}.logicalImplementationAttempt`,
+    ),
+    policyVersion: decodeCandidateAgentPolicyVersion(
+      value.policyVersion,
+      `${label}.policyVersion`,
     ),
   };
 }

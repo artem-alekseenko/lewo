@@ -4,7 +4,11 @@ import type {
   ValidatedImplementationProvenance,
   ValidatedImplementationReport,
 } from "../contracts/validation.js";
-import type { ExternalWorkflowBlockCode } from "../contracts/enums.js";
+import {
+  SUPPORTED_AGENT_POLICY_VERSION,
+  type AgentPolicyVersion,
+  type ExternalWorkflowBlockCode,
+} from "../contracts/enums.js";
 import {
   decodeArtifactBinding,
   decodeExecutionScopeKey,
@@ -50,7 +54,7 @@ function decodeValidatedImplementationProvenanceBase(
   value: Record<string, unknown>,
   label: string,
 ): Omit<ValidatedImplementationProvenance, "source"> & {
-  policyVersion: string;
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
 } {
   if (typeof value.taskKey !== "string") {
@@ -59,8 +63,10 @@ function decodeValidatedImplementationProvenanceBase(
   if (typeof value.requestCorrelationId !== "string") {
     failDecode(`${label}.requestCorrelationId: must be string`);
   }
-  if (typeof value.policyVersion !== "string" || value.policyVersion.length === 0) {
-    failDecode(`${label}.policyVersion: must be non-empty string`);
+  if (value.policyVersion !== SUPPORTED_AGENT_POLICY_VERSION) {
+    failDecode(
+      `${label}.policyVersion: unsupported AgentPolicyVersion (supported=${SUPPORTED_AGENT_POLICY_VERSION})`,
+    );
   }
   if (typeof value.schemaVersion !== "string" || value.schemaVersion.length === 0) {
     failDecode(`${label}.schemaVersion: must be non-empty string`);
@@ -85,7 +91,7 @@ function decodeValidatedImplementationProvenanceBase(
       value.reviewerEvidenceSet,
       `${label}.reviewerEvidenceSet`,
     ),
-    policyVersion: value.policyVersion,
+    policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
     schemaVersion: value.schemaVersion,
   };
 }

@@ -1,4 +1,7 @@
-import type { NonEmptyExternalBlockCodes } from "./enums.js";
+import type {
+  AgentPolicyVersion,
+  NonEmptyExternalBlockCodes,
+} from "./enums.js";
 import type { ArtifactBinding } from "./artifacts.js";
 import type { EvidenceSetDigest } from "./digests.js";
 import type {
@@ -31,7 +34,8 @@ export interface ValidatedImplementationProvenance {
 export interface ValidatedCompletedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "completed";
-  policyVersion: string;
+  /** Copied from trusted candidate envelope after expected equality succeeds. */
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes?: never;
 }
@@ -39,7 +43,8 @@ export interface ValidatedCompletedImplementationReport
 export interface ValidatedBlockedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "blocked";
-  policyVersion: string;
+  /** Copied from trusted candidate envelope after expected equality succeeds. */
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes: NonEmptyExternalBlockCodes;
 }

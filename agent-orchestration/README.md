@@ -4,29 +4,32 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA005)
+## Current status (TA006)
 
-TA005 adds the Temporal integration / replay testing foundation on top of the
-TA004 stub `RunTaskWorkflow` and TA003 local Temporal stack:
+TA006 adds the runtime report-validation foundation on top of TA004/TA005:
+
+- `validateImplementationReport` / `validateReviewResult` production core
+- trusted `ReviewerEvidenceSet` construction + deterministic canonicalization
+- `ArtifactBinding` byte verification via injected `ArtifactByteReader`
+- local `report:validate` CLI (thin adapter; explicit opaque-ref mapping only)
+- executable wrong-scope implementation gates and review TOCTOU byte checks
+- coverage notes: `test/TA006-coverage.md` (TA005 deferred matrix updated)
+
+Still available from TA005:
 
 - `@temporalio/testing` pinned exactly at `1.21.1` (devDependency)
 - `test:unit` / `test:integration` / `test:replay` distinguishable suites
-- `TestWorkflowEnvironment.createLocal` + real Worker integration coverage for
-  the TA004 stub boundary (start, queries, cancel, identity policies)
-- committed Event History fixtures under `test/fixtures/replay/`
-- `Worker.runReplayHistory` nondeterminism gate (`test:replay`)
-- `npm check` includes integration + replay (FR-ORCH-036)
+- committed Event History fixtures + `Worker.runReplayHistory` gate
 - TA005 coverage / deferred-ownership matrix: `test/TA005-coverage.md`
 
-Still not available (TA006+):
+Still not available:
 
-- real Activities (workspace, executor, validation, report-validator, reviewer)
-- ArtifactStore / snapshot persistence
-- Codex / model integration
-- ReadyForCommit path (structural decode exists; pipeline not wired)
+- TA007 ArtifactStore / workspace / snapshot persistence / authorization codecs
+- real Temporal Activity wiring for report-validator Worker (entry remains fail-fast)
+- TA008 Codex / model integration
+- TA010 `runReviewer` / pre-model evidence equality / full blocked code chain
+- ReadyForCommit path / correction loop
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
-- TA006+ semantic validators (`validateImplementationReport`, reviewer evidence
-  equality, authorization canonicalization, review TOCTOU, etc.)
 
 ## Requirements
 
@@ -192,6 +195,48 @@ npm --prefix agent-orchestration run worker:orchestration
 - registers **no** Activities
 - graceful SIGINT/SIGTERM shutdown
 
+### Report validation CLI (TA006)
+
+Thin adapter around the same production validation core. Opaque `ArtifactRef`
+values are resolved only through an explicit local mapping under a configured
+root (not ArtifactStore; not path-from-ref).
+
+```bash
+npm --prefix agent-orchestration run build
+
+# Validate an implementation candidate
+npm --prefix agent-orchestration run report:validate -- implementation \
+  --input /path/to/validate-implementation-input.json \
+  --artifact-map /path/to/artifact-map.json
+
+# Validate a review candidate
+npm --prefix agent-orchestration run report:validate -- review \
+  --input /path/to/validate-review-input.json \
+  --artifact-map /path/to/artifact-map.json
+```
+
+Artifact map shape (array entries preserve duplicates for fail-closed detection):
+
+```json
+{
+  "rootDirectory": "/abs/or/relative/to/map/file",
+  "mappings": [
+    {
+      "ref": "opaque-ref-token",
+      "path": "relative/path/under/root.bin"
+    }
+  ]
+}
+```
+
+Duplicate exact entries and same-ref/different-path conflicts are rejected at
+decode time (exit code `2`). Absolute paths, `..` escapes, symlink escapes, and
+missing/unreadable targets also fail closed at the CLI adapter.
+
+Exit codes: `0` valid, `1` typed validation rejection (`WorkflowFailureCode`),
+`2` CLI/config/decode error. Outputs are bounded JSON and never dump artifact
+bytes.
+
 ### Future activity-role Workers (fail fast)
 
 ```bash
@@ -204,6 +249,8 @@ npm --prefix agent-orchestration run worker:reviewer
 
 These entrypoints preserve queue identity but exit with
 `role activities not implemented` instead of registering fake Activities.
+The report-validator Worker is **not** production-runnable yet — TA006 provides
+the validation library/CLI only.
 
 ### Start / query / cancel stub workflow
 
@@ -233,10 +280,13 @@ Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling
 - `workflowIdReusePolicy: "REJECT_DUPLICATE"` — start after a closed/terminal
   execution is rejected (ordinary start is **not** `authorizeRerun`)
 
-Supported `policyVersion` / AgentPolicyVersion is `1.0.0` (committed `.agent`
-package). Unknown versions raise typed `StartRejectionError` with
+Supported start-authority `AgentPolicyVersion` is `1.0.0` (committed `.agent`
+package). Unknown versions at start raise typed `StartRejectionError` with
 `StartRejectionCode.unknown_agent_policy_version` **before** any Temporal start
-RPC. Orchestration policy version remains a separate check
+RPC. Assembled implementation candidates carry an observed SemVer
+(`CandidateAgentPolicyVersion`); inequality with the closed expected version is
+classified as `agent_policy_version_mismatch` by `validateImplementationReport`
+(FR-ORCH-075). Orchestration policy version remains a separate check
 (`unknown_orchestration_policy_version`).
 
 `authorizeRerun` remains planned: new UUIDv4 `requestCorrelationId`, auditable
@@ -253,7 +303,8 @@ It does **not** emit `ready_for_commit`, fake reports, or fake `ArtifactBinding`
 | Package | Pin |
 |---------|-----|
 | `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.21.1` |
-| `@noble/hashes` | exact `1.8.0` (Workflow-safe SHA-256 for ExecutionScopeKey) |
+| `@noble/hashes` | exact `1.8.0` (Workflow-safe SHA-256 for ExecutionScopeKey / digests) |
+| `ajv` | exact `8.20.0` (Draft 2020-12 runtime validation of committed `.agent` schemas) |
 
 ### SDK pin invariant
 
@@ -266,9 +317,9 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA006 | Runtime report validation |
 | TA007 | Workspace + ArtifactStore + snapshots |
 | TA008 | Codex / model integration |
+| TA010 | Independent reviewer / pre-model evidence equality |
 | TA013 | Production self-hosting (Ansible), not this local Compose |
 
 Architecture authority remains in `specs/002-agent-orchestration/` (spec, plan,

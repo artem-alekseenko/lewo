@@ -261,12 +261,23 @@ interface ExecutorBlockedImplementationSource {
   workspaceMeasurement: WorkspaceRevisionMeasurement;
 }
 
+/** Observed SemVer on an assembled candidate (not the closed supported type). */
+type CandidateAgentPolicyVersion = string & {
+  readonly __brand: "CandidateAgentPolicyVersion";
+};
+
 interface ImplementationReportCandidateBase {
   report: ArtifactBinding;
   executionScopeKey: ExecutionScopeKey;
   sourceTaskKey: string;
   sourceRequestCorrelationId: string;
   logicalImplementationAttempt: number;
+  /**
+   * Observed SemVer from trusted assembly — not raw `.agent` JSON.
+   * Structural decode accepts any SemVer-compatible string; equality with the
+   * closed supported AgentPolicyVersion is enforced by validateImplementationReport.
+   */
+  policyVersion: CandidateAgentPolicyVersion;
   source: ImplementationSourceProvenance;
 }
 
@@ -296,7 +307,7 @@ interface ValidateImplementationReportInput {
   expectedTaskKey: string;
   expectedRequestCorrelationId: string;
   expectedLogicalImplementationAttempt: number;
-  expectedAgentPolicyVersion: string;
+  expectedAgentPolicyVersion: AgentPolicyVersion;
 }
 
 interface ValidatedImplementationProvenance {
@@ -317,7 +328,7 @@ type ValidatedImplementationReport =
 interface ValidatedCompletedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "completed";
-  policyVersion: string;
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes?: never;
 }
@@ -325,7 +336,7 @@ interface ValidatedCompletedImplementationReport
 interface ValidatedBlockedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "blocked";
-  policyVersion: string;
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes: NonEmptyExternalBlockCodes;
 }
@@ -677,9 +688,20 @@ Softened alternative-choice wording is forbidden.
 | Unknown OrchestrationPolicyVersion before start | `StartRejectionCode.unknown_orchestration_policy_version` | no | reject start |
 | Agent policy expected by run became unavailable | `WorkflowFailureCode.agent_policy_unavailable` | no | `FailedResult` |
 | Assembled impl malformed/schema-invalid | `WorkflowFailureCode.implementation_report_invalid` | no | `FailedResult` |
-| Impl otherwise valid but policyVersion ≠ expected | `WorkflowFailureCode.agent_policy_version_mismatch` | no | `FailedResult` |
+| Impl otherwise valid but trusted candidate observed SemVer `policyVersion` ≠ expected | `WorkflowFailureCode.agent_policy_version_mismatch` | no | `FailedResult` |
 | Review candidate policyVersion ≠ expected | invalid reviewer render | retry then fail | `FailedResult` / `review_result_invalid` |
 | Real normative conflict | `ExternalWorkflowBlockCode.normative_conflict` | yes | `ExternalBlockedResult` |
+
+Raw `.agent` implementation JSON has no `policy_version` authority. Authority flow:
+
+```text
+candidate observed SemVer (CandidateAgentPolicyVersion)
+  → structural decode (SemVer only; not closed supported equality)
+  → compare with supported AgentPolicyVersion (expectedAgentPolicyVersion)
+  → mismatch = agent_policy_version_mismatch
+  → equality = ValidatedImplementationReport.policyVersion
+       := expectedAgentPolicyVersion
+```
 
 Workflow ID: `lewo:v1:<repositoryKey>:<taskKey>` computed by trusted Client.
 

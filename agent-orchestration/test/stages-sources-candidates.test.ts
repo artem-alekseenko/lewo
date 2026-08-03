@@ -181,9 +181,11 @@ describe("candidate envelope decoding", () => {
       sourceTaskKey: "demo-task",
       sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
       logicalImplementationAttempt: 0,
+      policyVersion: "1.0.0",
       source: passedSource,
     });
     assert.equal(envelope.status, "completed");
+    assert.equal(envelope.policyVersion, "1.0.0");
   });
 
   it("rejects completed candidate with blocked source", () => {
@@ -196,6 +198,7 @@ describe("candidate envelope decoding", () => {
           sourceTaskKey: "demo-task",
           sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
           logicalImplementationAttempt: 0,
+          policyVersion: "1.0.0",
           source: blockedSource,
         }),
       DecodeError,
@@ -212,6 +215,7 @@ describe("candidate envelope decoding", () => {
           sourceTaskKey: "demo-task",
           sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
           logicalImplementationAttempt: 0,
+          policyVersion: "1.0.0",
           source: passedSource,
         }),
       DecodeError,
@@ -226,8 +230,40 @@ describe("candidate envelope decoding", () => {
       sourceTaskKey: "demo-task",
       sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
       logicalImplementationAttempt: 0,
+      policyVersion: "1.0.0",
       source: blockedSource,
     });
     assert.equal(envelope.status, "blocked");
+  });
+
+  it("decodes non-supported SemVer candidate policyVersion (mismatch deferred to validate)", () => {
+    const envelope = decodeImplementationReportCandidateEnvelope({
+      status: "completed",
+      report: binding("report-1"),
+      executionScopeKey: SCOPE,
+      sourceTaskKey: "demo-task",
+      sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
+      logicalImplementationAttempt: 0,
+      policyVersion: "9.9.9",
+      source: passedSource,
+    });
+    assert.equal(envelope.policyVersion, "9.9.9");
+  });
+
+  it("rejects non-SemVer candidate policyVersion at decode", () => {
+    assert.throws(
+      () =>
+        decodeImplementationReportCandidateEnvelope({
+          status: "completed",
+          report: binding("report-1"),
+          executionScopeKey: SCOPE,
+          sourceTaskKey: "demo-task",
+          sourceRequestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
+          logicalImplementationAttempt: 0,
+          policyVersion: "not-a-version",
+          source: passedSource,
+        }),
+      DecodeError,
+    );
   });
 });

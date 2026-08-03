@@ -825,6 +825,11 @@ carry `validationResult: ArtifactBinding`.
 ### ImplementationReportCandidateEnvelope (discriminated)
 
 ```ts
+/** Observed SemVer on an assembled candidate (not the closed supported type). */
+type CandidateAgentPolicyVersion = string & {
+  readonly __brand: "CandidateAgentPolicyVersion";
+};
+
 interface ImplementationReportCandidateBase {
   report: ArtifactBinding;
 
@@ -832,6 +837,13 @@ interface ImplementationReportCandidateBase {
   sourceTaskKey: string;
   sourceRequestCorrelationId: string;
   logicalImplementationAttempt: number;
+
+  /**
+   * Observed SemVer from trusted assembly — not raw report authority.
+   * Decode accepts SemVer-compatible strings; closed AgentPolicyVersion
+   * equality is enforced by validateImplementationReport (FR-ORCH-075).
+   */
+  policyVersion: CandidateAgentPolicyVersion;
 
   source: ImplementationSourceProvenance;
 }
@@ -861,6 +873,21 @@ Created by trusted `assembleImplementationReport` code. Raw `.agent` JSON cannot
 envelope metadata. Blocked↔completed status swap contradicts both runtime checks and the
 typed source branch.
 
+Policy-version authority (exact):
+
+```text
+.agent implementation JSON
+  → owns schema / status / task data
+  → NO policyVersion authority (committed schema has no policy_version)
+
+candidate observed SemVer (CandidateAgentPolicyVersion)
+  → structural decode (non-empty SemVer; NOT closed supported equality)
+  → compare with supported AgentPolicyVersion (expectedAgentPolicyVersion)
+  → mismatch = agent_policy_version_mismatch
+  → equality = ValidatedImplementationReport.policyVersion
+       := expectedAgentPolicyVersion
+```
+
 ### ValidateImplementationReportInput
 
 ```ts
@@ -874,7 +901,7 @@ interface ValidateImplementationReportInput {
   expectedTaskKey: string;
   expectedRequestCorrelationId: string;
   expectedLogicalImplementationAttempt: number;
-  expectedAgentPolicyVersion: string;
+  expectedAgentPolicyVersion: AgentPolicyVersion;
 }
 ```
 
@@ -937,7 +964,9 @@ Also:
 ```text
 actual digest(candidate.report.ref bytes) == candidate.report.digest
 candidate task/correlation/attempt == expected
-raw report task_id / policy_version / status compatible with expected context
+raw report task_id / status compatible with expected context
+  (policyVersion is NOT read from raw implementation JSON)
+candidate.policyVersion == expectedAgentPolicyVersion
 raw report status matches source branch:
   validation passed → completed
   validation blocked_external → blocked
@@ -1263,19 +1292,43 @@ candidate.sourceImplementationReport
   (exact ArtifactBinding equality: ref + digest)
 
 candidate.reviewSnapshotRef == expectedReviewSnapshotRef
+  (identity fields; TreeRevision classified separately)
 
 candidate.snapshotContentDigest
   == expectedReviewSnapshotRef.authorization.objectRef.contentDigest
-  and, when snapshot object bytes are re-read:
-  actual digest == SnapshotObjectRef.contentDigest
-  (mismatch → artifact_digest_mismatch)
+  (metadata inequality → orchestration_invariant_failed;
+   TA007 owns authorization/content byte re-hash → artifact_digest_mismatch)
 
 candidate.snapshotAuthorizationDigest
   == expectedReviewSnapshotRef.authorizationDigest
-  and, when the authorization payload is re-hashed:
-  actual digest(canonical ReviewSnapshotAuthorizationPayloadV1 serialization)
-    == AuthorizationDigest
-  (mismatch → artifact_digest_mismatch)
+  (metadata inequality → orchestration_invariant_failed;
+   TA007 owns authorization payload re-hash → artifact_digest_mismatch)
+
+candidate.reviewSnapshotRef.authorization.sourceImplementationReport
+  == expectedImplementationReport
+
+candidate.reviewSnapshotRef.authorization.createdForExecutionScopeKey
+  == expectedExecutionScopeKey
+
+candidate.reviewSnapshotRef.authorization.createdForTaskKey
+  == expectedTaskKey
+
+candidate.reviewSnapshotRef.authorization.createdForRequestCorrelationId
+  == expectedRequestCorrelationId
+
+candidate.reviewSnapshotRef.authorization.createdForLogicalReviewAttempt
+  == expectedLogicalReviewAttempt
+
+TreeRevision predicates only → review_revision_mismatch
+All other snapshot/context metadata mismatches → orchestration_invariant_failed
+
+After successful equality, populate reviewedSnapshotId /
+reviewedSnapshotContentDigest / reviewedSnapshotAuthorizationDigest from
+expectedReviewSnapshotRef (not unchecked candidate fields).
+
+implementation.status == blocked AND review.verdict == accepted
+  → review_result_invalid (FR-ORCH-058)
+changes_required MAY remain allowed when otherwise valid.
 
 candidate task/correlation/logicalReviewAttempt/renderAttempt == expected context
 ```
@@ -1306,7 +1359,8 @@ type ValidatedImplementationReport =
 interface ValidatedCompletedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "completed";
-  policyVersion: string;
+  /** Copied from trusted candidate envelope after expected equality. */
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes?: never;
   // source: PassedValidationImplementationSource
@@ -1315,7 +1369,8 @@ interface ValidatedCompletedImplementationReport
 interface ValidatedBlockedImplementationReport
   extends ValidatedImplementationProvenance {
   status: "blocked";
-  policyVersion: string;
+  /** Copied from trusted candidate envelope after expected equality. */
+  policyVersion: AgentPolicyVersion;
   schemaVersion: string;
   declaredExternalBlockCodes: NonEmptyExternalBlockCodes;
   // source: ExecutorBlockedImplementationSource

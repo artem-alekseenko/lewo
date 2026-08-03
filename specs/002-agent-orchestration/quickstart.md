@@ -1,14 +1,13 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA005 integration/replay suite runnable on top of the TA004 stub
-`RunTaskWorkflow` and TA003 local Temporal stack
+**Status**: TA006 runtime report validation CLI runnable on top of the TA004 stub
+`RunTaskWorkflow` and TA005 integration/replay suite
 
-This guide describes what is runnable after TA005 and what remains planned for
-TA006+. Commands marked `planned` must not be treated as currently runnable
-entry points.
+This guide describes what is runnable after TA006 and what remains planned.
+Commands marked `planned` must not be treated as currently runnable entry points.
 
-## Current state (after TA005)
+## Current state (after TA006)
 
 Available now:
 
@@ -16,9 +15,15 @@ Available now:
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
 - `agent-orchestration/` TypeScript package with TA004 contracts/decoders/stub
-  Workflow plus TA005 Temporal integration and replay gates.
+  Workflow, TA005 Temporal integration/replay gates, and TA006 report validation.
+- Runtime `validateImplementationReport` / `validateReviewResult` core
+- Trusted `ReviewerEvidenceSet` construction + evidence-set canonicalization
+- `ArtifactBinding` byte verification (injected reader; ArtifactRef stays opaque)
+- Local CLI: `npm --prefix agent-orchestration run report:validate -- …`
+  (artifact-map uses `mappings: [{ ref, path }, …]` array entries)
+- Executable wrong-scope implementation gate and review artifact TOCTOU gate
 - Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`, including
-  `@temporalio/testing`).
+  `@temporalio/testing`); `ajv@8.20.0` for Draft 2020-12 `.agent` schemas
 - `npm ci --prefix agent-orchestration`
 - Distinguishable suites:
   - `npm --prefix agent-orchestration run test:unit`
@@ -33,17 +38,17 @@ Available now:
 - Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
   definition changes; regeneration is explicit only).
-- Coverage / deferred matrix: `agent-orchestration/test/TA005-coverage.md`.
+- Coverage matrices: `agent-orchestration/test/TA005-coverage.md`,
+  `agent-orchestration/test/TA006-coverage.md`.
 
 Still not available:
 
-- Real Activities / ArtifactStore / snapshot persistence — TA006–TA010
-- Codex integration — TA008
+- TA007 ArtifactStore / workspace / snapshot persistence / authorization codecs
+- Production-runnable report-validator Temporal Worker (library/CLI only in TA006)
+- Codex / model integration — TA008
+- TA010 `runReviewer` / pre-model evidence equality / full blocked code equality
 - ReadyForCommit path / correction loop — later tasks
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
-- TA006+ semantic validators (wrong-scope impl candidate, evidence-set pre-model
-  rejection, authorization canonicalization, review TOCTOU, full validate-review
-  / authorized-rerun idempotency)
 
 ## Static + Temporal test validation
 

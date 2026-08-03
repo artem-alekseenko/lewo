@@ -46,13 +46,26 @@ export type StartRejectionCode =
 export type OrchestrationPolicyVersion = "1.0.0";
 
 /**
- * Supported AgentPolicyVersion corresponding to the committed `.agent`
- * policy package (`policy_version` / package `1.0.0`). This constant is the
- * Client/start authority — Workflow code must not read `.agent/**`.
+ * Supported / current start-authority AgentPolicyVersion corresponding to the
+ * committed `.agent` policy package (`policy_version` / package `1.0.0`).
+ * This constant is the Client/start authority — Workflow code must not read
+ * `.agent/**`.
  */
 export type AgentPolicyVersion = "1.0.0";
 
 export const SUPPORTED_AGENT_POLICY_VERSION: AgentPolicyVersion = "1.0.0";
+
+/**
+ * SemVer-compatible policy version observed on an assembled implementation
+ * candidate envelope. Distinct from the closed supported
+ * {@link AgentPolicyVersion}: structural decode accepts any non-empty SemVer
+ * string so `validateImplementationReport` can emit the normative
+ * `agent_policy_version_mismatch` when it differs from
+ * `expectedAgentPolicyVersion` (FR-ORCH-075).
+ */
+export type CandidateAgentPolicyVersion = string & {
+  readonly __brand: "CandidateAgentPolicyVersion";
+};
 
 export interface OrchestrationPolicyV1 {
   version: "1.0.0";

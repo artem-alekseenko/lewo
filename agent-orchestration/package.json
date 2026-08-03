@@ -2,7 +2,7 @@
   "name": "@lewo/agent-orchestration",
   "version": "0.0.0",
   "private": true,
-  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (RunTaskWorkflow stub + local Temporal stack)",
+  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (RunTaskWorkflow stub, report validation CLI, local Temporal stack)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "engines": {
@@ -42,6 +42,7 @@
     "workflow:start": "node dist/client/cli.js start",
     "workflow:query": "node dist/client/cli.js query",
     "workflow:cancel": "node dist/client/cli.js cancel",
+    "report:validate": "node dist/cli/report-validate.js",
     "temporal:config": "node scripts/temporal-stack.cjs config",
     "temporal:up": "node scripts/temporal-stack.cjs up",
     "temporal:down": "node scripts/temporal-stack.cjs down",
@@ -54,7 +55,8 @@
     "@temporalio/activity": "1.21.1",
     "@temporalio/client": "1.21.1",
     "@temporalio/worker": "1.21.1",
-    "@temporalio/workflow": "1.21.1"
+    "@temporalio/workflow": "1.21.1",
+    "ajv": "8.20.0"
   },
   "devDependencies": {
     "@temporalio/testing": "1.21.1",
