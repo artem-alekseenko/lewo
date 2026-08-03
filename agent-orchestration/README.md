@@ -4,32 +4,29 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA004)
+## Current status (TA005)
 
-TA004 adds the contract foundation, deterministic pure helpers, a stub
-`RunTaskWorkflow`, and Worker/client entrypoints on top of the TA003 local
-Temporal stack:
+TA005 adds the Temporal integration / replay testing foundation on top of the
+TA004 stub `RunTaskWorkflow` and TA003 local Temporal stack:
 
-- nominal digest kinds + runtime decoders
-- nominal `ExecutionScopeKey` derivation (Workflow-safe SHA-256 + RFC 4648 Base32)
-- `ArtifactBinding` authority model (no parallel ref+digest fields)
-- discriminated source/candidate/result contracts + structural union decoders
-- local-idempotency input-digest guard (contract only; no store yet)
-- exact terminal failure classifier (digest > revision > invariant)
-- Workflow-only orchestration Worker on task queue `agent-orchestration`
-- operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`
-- ordinary `workflow:start` rejects running conflicts **and** closed-Workflow reuse
-- unknown `AgentPolicyVersion` / `OrchestrationPolicyVersion` rejected before Temporal start
-- future activity-role Workers fail fast (no fake Activities)
+- `@temporalio/testing` pinned exactly at `1.21.1` (devDependency)
+- `test:unit` / `test:integration` / `test:replay` distinguishable suites
+- `TestWorkflowEnvironment.createLocal` + real Worker integration coverage for
+  the TA004 stub boundary (start, queries, cancel, identity policies)
+- committed Event History fixtures under `test/fixtures/replay/`
+- `Worker.runReplayHistory` nondeterminism gate (`test:replay`)
+- `npm check` includes integration + replay (FR-ORCH-036)
+- TA005 coverage / deferred-ownership matrix: `test/TA005-coverage.md`
 
-Still not available (TA005+):
+Still not available (TA006+):
 
-- Temporal replay / integration matrix
 - real Activities (workspace, executor, validation, report-validator, reviewer)
 - ArtifactStore / snapshot persistence
 - Codex / model integration
 - ReadyForCommit path (structural decode exists; pipeline not wired)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
+- TA006+ semantic validators (`validateImplementationReport`, reviewer evidence
+  equality, authorization canonicalization, review TOCTOU, etc.)
 
 ## Requirements
 
@@ -39,6 +36,7 @@ Still not available (TA005+):
 | npm | `11.16.0` |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
+| Temporal CLI (`temporal`) | required to regenerate replay fixtures |
 
 Supported Node/npm are enforced by the combination of:
 
@@ -58,21 +56,34 @@ From the repository root:
 npm ci --prefix agent-orchestration
 ```
 
-## Static validation (no Temporal runtime required)
+## Validation commands
 
 ```bash
+# Full gate (SDK pins, typecheck, unit, integration, replay, build)
 npm --prefix agent-orchestration run check
+
+# Suites (distinguishable)
+npm --prefix agent-orchestration run test:unit
+npm --prefix agent-orchestration run test:integration
+npm --prefix agent-orchestration run test:replay
+
+# Aggregate alias used by quickstart
+npm --prefix agent-orchestration test
 ```
 
-`check` runs:
+`check` / `test:integration` / `test:replay` exercise the Temporal TypeScript
+test server (`TestWorkflowEnvironment.createLocal`). They do **not** require the
+Compose stack on `localhost:7233`.
 
-1. `verify:sdk-pins` — exact, uniform `@temporalio/*` pins at `1.21.1`; rejects the deprecated `temporalio` meta-package and range specifiers
-2. `typecheck` — package sources
-3. `typecheck:types` — nominal digest assignability negatives
-4. `test:unit` — TA004 pure/decoder unit tests
-5. `build` — emit to `dist/`
+Replay fixtures live in `test/fixtures/replay/` and gate Workflow-definition
+changes via `Worker.runReplayHistory`. `test:replay` enumerates every committed
+`*.history.json` (fail-closed; no omit-via-allowlist), validates Event History
+safety (including Base64-decoded Temporal payloads), and never overwrites
+fixtures. Regeneration is explicit only:
 
-Runtime Compose availability is intentionally **not** part of `check`.
+```bash
+npm --prefix agent-orchestration run replay:fixtures:generate -- --force
+```
 
 ## Local Temporal stack (TA003)
 
@@ -118,7 +129,7 @@ to the public Internet. This topology is **not** suitable for production (see TA
 
 ### Namespace precondition (required for Workers / CLI)
 
-TA004 defaults to namespace `lewo-agent-dev`. Create it once against the local
+Defaults to namespace `lewo-agent-dev`. Create it once against the local
 Frontend (do not silently fall back to `default` — namespace is part of
 `ExecutionScopeKey`):
 
@@ -166,7 +177,7 @@ lifecycle commands fail closed instead of silently changing the canonical ports.
 Host convenience `temporal server start-dev` remains allowed for individuals, but
 the committed Compose file is the repository-canonical local topology.
 
-## Runnable Worker / workflow commands (TA004)
+## Runnable Worker / workflow commands
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
@@ -181,7 +192,7 @@ npm --prefix agent-orchestration run worker:orchestration
 - registers **no** Activities
 - graceful SIGINT/SIGTERM shutdown
 
-### Future activity-role Workers (fail fast in TA004)
+### Future activity-role Workers (fail fast)
 
 ```bash
 npm --prefix agent-orchestration run worker:workspace
@@ -192,7 +203,7 @@ npm --prefix agent-orchestration run worker:reviewer
 ```
 
 These entrypoints preserve queue identity but exit with
-`role activities not implemented in TA004` instead of registering fake Activities.
+`role activities not implemented` instead of registering fake Activities.
 
 ### Start / query / cancel stub workflow
 
@@ -229,9 +240,9 @@ RPC. Orchestration policy version remains a separate check
 (`unknown_orchestration_policy_version`).
 
 `authorizeRerun` remains planned: new UUIDv4 `requestCorrelationId`, auditable
-Client path, new Temporal Run ID. It is **not** implemented in TA004.
+Client path, new Temporal Run ID. It is **not** implemented in TA005.
 
-### TA004 stub behavior
+### TA004 stub behavior (still current Workflow SUT)
 
 `RunTaskWorkflow` remains in `STARTED` with zero attempts and no authoritative
 artifacts until `requestCancellation`, then terminates as typed `CancelledResult`.
@@ -241,20 +252,20 @@ It does **not** emit `ready_for_commit`, fake reports, or fake `ArtifactBinding`
 
 | Package | Pin |
 |---------|-----|
-| `@temporalio/*` | exact `1.21.1` |
+| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.21.1` |
 | `@noble/hashes` | exact `1.8.0` (Workflow-safe SHA-256 for ExecutionScopeKey) |
 
 ### SDK pin invariant
 
-All direct `@temporalio/*` dependencies must share one exact version (`1.21.1` for
-TA002/TA003/TA004). Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
-`scripts/verify-temporal-sdk-pins.cjs`.
+All direct `@temporalio/*` dependencies must share one exact version (`1.21.1`).
+Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
+`scripts/verify-temporal-sdk-pins.cjs`. The deprecated `temporalio` meta-package
+is forbidden.
 
 ## What comes next
 
 | Task | Scope |
 |------|--------|
-| TA005 | Integration / replay suite |
 | TA006 | Runtime report validation |
 | TA007 | Workspace + ArtifactStore + snapshots |
 | TA008 | Codex / model integration |

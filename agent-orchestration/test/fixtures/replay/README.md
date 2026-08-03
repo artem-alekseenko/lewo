@@ -1,0 +1,44 @@
+# Replay Event History fixtures
+
+Committed Temporal Event Histories for `RunTaskWorkflow` replay gating
+(FR-ORCH-036).
+
+## Rules
+
+- Histories come from real executions via `scripts/generate-replay-fixtures.cjs`.
+- `test:replay` **loads** fixtures only; it never regenerates or overwrites them.
+- Regeneration is an explicit developer operation (requires host `temporal` CLI):
+
+  ```bash
+  npm --prefix agent-orchestration run replay:fixtures:generate -- --force
+  ```
+
+- Fixtures must not contain secrets, credentials, Task Tokens, prompts, raw
+  artifact bytes, or machine-specific absolute paths (FR-ORCH-019 / FR-ORCH-035).
+  Safety validation is shared between generation (before write) and `test:replay`:
+  it inspects raw history text and every Temporal Payload after **strict**
+  canonical Base64 decode. Payload `metadata.encoding` must be present, valid,
+  and an explicitly supported inspectable encoding (TA005 fixtures use
+  `json/plain`). Missing, malformed, or unsupported/non-inspectable encodings
+  fail closed — the gate does not claim safety for opaque payload bytes.
+
+## Fail-closed discovery invariant
+
+`test:replay` enumerates `test/fixtures/replay/*.history.json` from the
+filesystem (sorted), requires at least the TA005 minimum population below, and
+replays **every** discovered file with `Worker.runReplayHistory`.
+
+Workflow IDs are taken from each history’s `WorkflowExecutionStarted` attributes.
+There is no hard-coded allowlist that can omit a committed `*.history.json`
+while keeping `test:replay` green: an additional committed history is discovered
+and must replay successfully.
+
+## Current fixtures (TA005 minimum population)
+
+| File | Scenario | Policies | Scope notes |
+|------|----------|----------|-------------|
+| `run-task-cancel-scope-a.history.json` | TA004 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-a` / correlation A |
+| `run-task-cancel-scope-b.history.json` | TA004 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-b` / correlation B |
+
+Policy versions are asserted in `test:replay` by decoding the
+`WorkflowExecutionStarted` input payload (not README metadata alone).

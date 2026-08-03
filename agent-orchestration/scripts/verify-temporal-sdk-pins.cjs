@@ -8,6 +8,7 @@ const EXPECTED_VERSION = "1.21.1";
 const REQUIRED_PACKAGES = [
   "@temporalio/activity",
   "@temporalio/client",
+  "@temporalio/testing",
   "@temporalio/worker",
   "@temporalio/workflow",
 ];

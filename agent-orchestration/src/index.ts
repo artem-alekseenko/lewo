@@ -1,5 +1,5 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004).
+ * Public export surface for @lewo/agent-orchestration (TA004/TA005).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, and decoders for library use.

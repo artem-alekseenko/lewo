@@ -780,16 +780,18 @@ TA004
 - stage-result decoders; discriminated source/candidate contracts
 
 TA005
-- wrong-scope implementation candidate tests
-- different-valid-evidence-set pre-model rejection test
-- cross-scope replay tests
-- changed-evidence idempotency tests
-- same-key/different-input tests
-- authorization canonicalization replay tests
-- review artifact TOCTOU/digest replay scenarios
-- validate-review idempotency tests
-- multi-failure precedence replay tests
-- authorized-rerun idempotency isolation tests
+- integration/replay foundation on the TA004 SUT (Temporal test server,
+  Workflow-only orchestration Worker, committed Event History fixtures,
+  Worker.runReplayHistory deployment gate in check)
+- executable coverage for scenarios whose production SUT already exists in
+  TA004 (start/query/cancel, ordinary-start identity policies, ExecutionScopeKey
+  observation, queue isolation, input-digest guard, multi-failure precedence
+  classification, supported policy-version rejection/replay for 1.0.0 cancel
+  histories)
+- does NOT fake executable gates whose production SUT lands later; those
+  acceptance scenarios remain normative and become executable when their owning
+  production phase lands (see TA006/TA007/TA010 and
+  agent-orchestration/test/TA005-coverage.md)
 
 TA006
 - validateImplementationReport exact scope check
@@ -800,6 +802,9 @@ TA006
 - exact candidate/expected implementation binding equality
 - validateImplementationReport source/code equality
 - ArtifactBinding byte verification
+- executable wrong-scope implementation candidate tests (once SUT exists)
+- review artifact TOCTOU/digest byte verification wiring (+ later TA010)
+- validate-review path foundations shared with TA010
 
 TA007
 - authorization payload storage
@@ -811,6 +816,8 @@ TA007
 - workspace measurement ArtifactBinding
 - canonical sourceBindingDigest serialization
 - execution-scoped local idempotency store
+- executable authorization canonicalization replay gates (once codecs/store exist)
+- changed-evidence idempotency gates shared with TA010
 
 TA009
 - ValidationStageResult bindings and blocked_external codes
@@ -824,6 +831,11 @@ TA010
 - runReviewer atomic publish + review ArtifactBinding
 - source/implementation/review code equality
 - current review attempt/snapshot terminal checks
+- executable different-valid-evidence-set pre-model rejection gate
+- full validate-review idempotency gates shared with TA006
+
+Future authorizeRerun + run-local store (beyond ordinary start)
+- authorized-rerun idempotency isolation tests (ordinary start must not substitute)
 
 TA011
 - new evidence set and review authorization per correction iteration

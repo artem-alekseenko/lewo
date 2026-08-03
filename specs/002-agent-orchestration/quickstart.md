@@ -1,38 +1,51 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA004 stub `RunTaskWorkflow` + orchestration Worker runnable on the TA003 local Temporal stack
+**Status**: TA005 integration/replay suite runnable on top of the TA004 stub
+`RunTaskWorkflow` and TA003 local Temporal stack
 
-This guide describes what is runnable after TA004 and what remains planned for
-TA005+. Commands marked `planned` must not be treated as currently runnable
+This guide describes what is runnable after TA005 and what remains planned for
+TA006+. Commands marked `planned` must not be treated as currently runnable
 entry points.
 
-## Current state (after TA004)
+## Current state (after TA005)
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
-- `agent-orchestration/` TypeScript package with TA004 contracts, decoders, and
-  pure helpers.
-- Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`).
-- `npm ci --prefix agent-orchestration` / `npm --prefix agent-orchestration run check`
-  (includes TA004 unit/type gates; no live Temporal required).
+- `agent-orchestration/` TypeScript package with TA004 contracts/decoders/stub
+  Workflow plus TA005 Temporal integration and replay gates.
+- Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`, including
+  `@temporalio/testing`).
+- `npm ci --prefix agent-orchestration`
+- Distinguishable suites:
+  - `npm --prefix agent-orchestration run test:unit`
+  - `npm --prefix agent-orchestration run test:integration`
+  - `npm --prefix agent-orchestration run test:replay`
+  - `npm --prefix agent-orchestration test` (all three)
+  - `npm --prefix agent-orchestration run check` (pins + typecheck + all suites + build)
 - Local Temporal Server + UI via `agent-orchestration/compose.yaml`.
 - Lifecycle: `temporal:up` / `temporal:down` / `temporal:reset` / `temporal:status` /
   `temporal:verify`.
 - Workflow-only Worker: `worker:orchestration` hosting stub `RunTaskWorkflow`.
 - Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
+- Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
+  definition changes; regeneration is explicit only).
+- Coverage / deferred matrix: `agent-orchestration/test/TA005-coverage.md`.
 
 Still not available:
 
-- Integration / replay suite — TA005
 - Real Activities / ArtifactStore / snapshot persistence — TA006–TA010
 - Codex integration — TA008
 - ReadyForCommit path / correction loop — later tasks
+- `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
+- TA006+ semantic validators (wrong-scope impl candidate, evidence-set pre-model
+  rejection, authorization canonicalization, review TOCTOU, full validate-review
+  / authorized-rerun idempotency)
 
-## TA002/TA004 static validation
+## Static + Temporal test validation
 
 From the repository root (Node 24 / npm 11; see `agent-orchestration/.nvmrc`):
 
@@ -41,7 +54,11 @@ npm ci --prefix agent-orchestration
 npm --prefix agent-orchestration run check
 ```
 
-Temporal Server is **not** required for these commands.
+`check` runs SDK pin verification, typechecks, unit/integration/replay suites,
+and build. Integration/replay use the Temporal TypeScript test server and do
+**not** require the Compose stack.
+
+Compose Temporal Server is **not** required for `check`.
 
 ## Local topology
 
@@ -49,12 +66,12 @@ Temporal Server is **not** required for these commands.
 Temporal Service (samples-server based Compose; SQLite file persistence)
 Temporal UI (127.0.0.1:8233 only)
 TypeScript Workers:
-  agent-orchestration          (runnable TA004; Workflow only; Temporal only; no artifact FS)
-  agent-workspace              (entry exists; activities not implemented in TA004 — fail fast)
-  agent-executor               (entry exists; activities not implemented in TA004 — fail fast)
-  agent-validation             (entry exists; activities not implemented in TA004 — fail fast)
-  agent-report-validator       (entry exists; activities not implemented in TA004 — fail fast)
-  agent-reviewer               (entry exists; activities not implemented in TA004 — fail fast)
+  agent-orchestration          (runnable; Workflow only; Temporal only; no artifact FS)
+  agent-workspace              (entry exists; activities not implemented — fail fast)
+  agent-executor               (entry exists; activities not implemented — fail fast)
+  agent-validation             (entry exists; activities not implemented — fail fast)
+  agent-report-validator       (entry exists; activities not implemented — fail fast)
+  agent-reviewer               (entry exists; activities not implemented — fail fast)
 Filesystem artifact store scoped by ExecutionScopeKey   (planned TA007)
 + global content-addressed SnapshotObject store         (planned TA007)
 + run-local ReviewSnapshotRef auth records              (planned TA007)
@@ -132,7 +149,7 @@ Trusted start boundary / Workflow derives nominal `ExecutionScopeKey` from names
 workflowId + requestCorrelationId (not a caller-controlled input field).
 Numeric budgets are **not** CLI flags; they come from `OrchestrationPolicyV1`.
 
-TA004 stub lifecycle:
+TA004 stub lifecycle (still current Workflow SUT):
 
 ```text
 RunTaskWorkflow
@@ -183,7 +200,7 @@ Returns typed `CancelledResult` for the TA004 stub.
 ### 7. Authorized rerun after terminal — `planned`
 
 ```bash
-# planned after TA004+ authorize-rerun client path matures
+# planned after authorize-rerun client path matures
 # npm --prefix agent-orchestration run workflow:authorize-rerun -- \
 #   --repository-key <key> --task-key <key> \
 #   --request-correlation-id <new-uuid-v4> \
@@ -196,19 +213,22 @@ Same local key with a different `canonicalInputDigest` fails closed.
 
 ### 8. Run tests
 
-TA004 unit/type gates (no Temporal Server):
-
 ```bash
 npm --prefix agent-orchestration run test:unit
+npm --prefix agent-orchestration run test:integration
+npm --prefix agent-orchestration run test:replay
+npm --prefix agent-orchestration test
 npm --prefix agent-orchestration run typecheck:types
 ```
 
-Integration / replay suite remains planned:
+Replay fixtures gate Workflow definition changes:
+
+- location: `agent-orchestration/test/fixtures/replay/`
+- normal `test:replay` only loads fixtures (never regenerates)
+- explicit regeneration:
 
 ```bash
-# planned after TA005
-# npm --prefix agent-orchestration test
-# npm --prefix agent-orchestration run test:replay
+npm --prefix agent-orchestration run replay:fixtures:generate -- --force
 ```
 
 ### 9. Reset local Temporal state
@@ -226,7 +246,7 @@ Artifact-store cleanup (when TA007 lands) remains separate from Temporal reset.
 From repository root:
 
 ```bash
-# TA004 TypeScript package gates (no Temporal Server required)
+# TA005 TypeScript package gates (integration/replay use Temporal test server)
 npm ci --prefix agent-orchestration
 npm --prefix agent-orchestration run check
 
@@ -241,7 +261,7 @@ git status --short
 git diff --check
 ```
 
-`check` does **not** start Temporal and does **not** prove Worker behavior.
+`check` does **not** start the Compose Temporal stack.
 `temporal:verify` proves local Frontend health and UI reachability only.
 Manual Worker/CLI smoke is optional after namespace creation.
 
@@ -257,3 +277,4 @@ Manual Worker/CLI smoke is optional after namespace creation.
 - Never treat agent-policy version mismatch as `ReviewVerdict.blocked`.
 - Never claim single-VPS topology as HA.
 - Never register fake/no-op Activities to pretend future queues are implemented.
+- Never silently overwrite committed replay histories during normal test runs.

@@ -7,9 +7,10 @@ import {
 /**
  * Future activity-role Worker entrypoint.
  *
- * TA004 does not implement role Activities. An empty activity-only Worker is
- * not a meaningful configuration here (SDK would register nothing useful),
- * so this entrypoint fails fast instead of registering fake/no-op Activities.
+ * Role Activities are not implemented yet (TA006+). An empty activity-only
+ * Worker is not a meaningful configuration here (SDK would register nothing
+ * useful), so this entrypoint fails fast instead of registering fake/no-op
+ * Activities.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
   return (ACTIVITY_WORKER_ROLES as readonly string[]).includes(value);
@@ -27,7 +28,7 @@ function main(argv: string[]): void {
 
   const taskQueue = taskQueueForActivityRole(roleArg);
   console.error(
-    `role activities not implemented in TA004 (role=${roleArg} taskQueue=${taskQueue})`,
+    `role activities not implemented (role=${roleArg} taskQueue=${taskQueue})`,
   );
   process.exitCode = 1;
 }

@@ -3,6 +3,10 @@ import { NativeConnection, Worker } from "@temporalio/worker";
 import { loadTemporalRuntimeConfig } from "../runtime/config.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import { installWorkerSignalShutdown } from "./graceful-shutdown.js";
+import {
+  assertOrchestrationWorkerIsWorkflowOnly,
+  buildOrchestrationWorkerOptions,
+} from "./orchestration-worker-options.js";
 
 /**
  * Workflow-only orchestration Worker.
@@ -15,14 +19,14 @@ async function main(): Promise<void> {
   });
 
   const workflowsPath = path.join(__dirname, "../workflows/index.js");
-
-  const worker = await Worker.create({
+  const workerOptions = buildOrchestrationWorkerOptions({
     connection,
     namespace: config.namespace,
-    taskQueue: TASK_QUEUES.orchestration,
     workflowsPath,
-    // Explicitly no activities — Workflow-only trust boundary.
   });
+  assertOrchestrationWorkerIsWorkflowOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
 
   installWorkerSignalShutdown(worker);
 

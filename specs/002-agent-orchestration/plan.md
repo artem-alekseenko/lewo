@@ -350,7 +350,9 @@ Acceptance scenarios (minimum additions):
 21. Blocked implementation codes ≠ source codes → implementation report invalid.
 22. Reviewer codes ≠ implementation/source codes → terminal result not created.
 23. Tree revision mismatch always → `review_revision_mismatch`.
-24. Snapshot authorization mismatch with matching revision → `orchestration_invariant_failed`.
+24. Snapshot authorization-payload/hash mismatch against `AuthorizationDigest`
+    (with matching revision) → `artifact_digest_mismatch` (FR-ORCH-095 / AC-ORCH-126 /
+    FM-ORCH-030; not `orchestration_invariant_failed`).
 25. Digest + revision both violated → `artifact_digest_mismatch` by precedence.
 26. Completed validation source cannot contain externalBlockCodes.
 27. `runReviewer` returns `review: ArtifactBinding`.
@@ -385,13 +387,23 @@ classifier and precedence; `ReviewCandidateEnvelope` binding contracts;
 `FailedResult.failureEvidence` binding; stage-result decoders; discriminated
 source/candidate contracts.
 
-### TA005 — Integration + replay tests
+### TA005 — Integration + replay foundation (TA004 SUT)
 
-Wrong-scope implementation candidate tests; different-valid-evidence-set pre-model
-rejection test; cross-scope replay tests; changed-evidence idempotency tests;
-same-key/different-input tests; authorization canonicalization replay tests; review
-artifact TOCTOU/digest replay; validate-review idempotency; multi-failure precedence
-replay; authorized-rerun isolation; policy-version replay; queue isolation.
+Owns the Temporal integration/replay testing foundation and the replay deployment
+gate (`Worker.runReplayHistory` in `check`) for the current TA004 stub SUT:
+start/query/cancel; ordinary-start identity policies; ExecutionScopeKey observation;
+exact queue isolation; input-digest guard / same-key different-input;
+multi-failure precedence classification; supported policy-version `1.0.0` replay on
+committed cancel histories; committed Event History safety validation.
+
+Acceptance scenarios whose production SUT belongs to later phases remain normative
+and MUST become executable gates when that owning production phase lands — TA005
+does not fake them. Deferred examples: wrong-scope implementation validation
+(TA006); authorization canonicalization (TA007); review artifact byte/TOCTOU
+verification (TA006/later wiring); pre-model evidence equality (TA010); full
+validate-review idempotency (TA006/TA010); authorized-rerun isolation (future
+`authorizeRerun` + run-local store); changed-evidence idempotency (TA007/TA010).
+See `agent-orchestration/test/TA005-coverage.md`.
 
 ### TA006 — Runtime report validation CLI
 
@@ -399,7 +411,9 @@ replay; authorized-rerun isolation; policy-version replay; queue isolation.
 construction; evidence-set canonicalization; `ValidateReviewResult` evidence/scope
 checks; `validateReviewResult` ArtifactBinding verification; exact candidate/expected
 implementation binding equality; `validateImplementationReport` source/code equality;
-ArtifactBinding byte verification.
+ArtifactBinding byte verification. Executable wrong-scope implementation candidate
+tests and review TOCTOU/byte verification gates land with this SUT (shared where
+noted with TA010).
 
 ### TA007 — Workspace + ArtifactStore + snapshots
 
@@ -408,7 +422,9 @@ verification against Temporal context; authorization/evidence digest codecs;
 `SnapshotContentDigest` / `AuthorizationDigest` encoding; digest-bound snapshot and
 authorization verification; workspace measurement `ArtifactBinding`; canonical
 `sourceBindingDigest` serialization; execution-scoped local store; global
-`SnapshotObject` vs run-local authorization storage.
+`SnapshotObject` vs run-local authorization storage. Executable authorization
+canonicalization replay and changed-evidence idempotency gates land with this SUT
+(shared where noted with TA010).
 
 ### TA008 — Codex executor
 
@@ -423,6 +439,8 @@ invocation; pre-model evidence-set verification; reviewer key includes `Evidence
 candidate/validated review evidence provenance; `runReviewer` atomic publish + review
 `ArtifactBinding`; source/implementation/review code equality; current review
 attempt/snapshot terminal checks; `ValidatedReviewResult` discriminated union.
+Executable pre-model evidence-equality and full validate-review idempotency gates
+land with this SUT (shared where noted with TA006).
 
 ### TA011 — Correction loop with policy budgets
 

@@ -75,7 +75,7 @@ export async function startRunTaskWorkflow(
       throw new Error(
         `ordinary workflow:start rejected for workflowId=${workflowId}: ` +
           `running-Workflow conflict or closed-Workflow reuse is not allowed on this path ` +
-          `(authorizeRerun is planned; not implemented in TA004)`,
+          `(authorizeRerun is planned; not implemented)`,
       );
     }
     throw error;

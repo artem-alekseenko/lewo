@@ -133,18 +133,26 @@ runReviewer evidenceSet equality; ActivityInputDigest classifier wording)
 - [x] TA004: ValidateImplementationReportInput.expectedExecutionScopeKey;
   validated implementation scope invariant; nominal digest / ExecutionScopeKey types;
   authorization payload/envelope; terminal fields; LocalIdempotencyRecord; decoders
-- [x] TA005: wrong-scope implementation candidate tests;
-  different-valid-evidence-set pre-model rejection test; cross-scope / changed-evidence /
-  same-key-different-input / authorization canonicalization replay tests
+- [x] TA005: integration/replay foundation + executable coverage for the TA004 SUT
+  (Temporal test server, Workflow-only Worker, committed histories,
+  `Worker.runReplayHistory` deployment gate, start/query/cancel identity policies,
+  scope observation, queue isolation, input-digest guard, precedence classification,
+  policy-version `1.0.0` cancel-history replay). Acceptance scenarios whose
+  production SUT is TA006/TA007/TA010/`authorizeRerun` remain normative and become
+  executable gates when that owning production phase lands — not faked in TA005
+  (see `agent-orchestration/test/TA005-coverage.md`)
 - [x] TA006: validateImplementationReport exact scope check;
   trusted ReviewerEvidenceSet construction; evidence-set canonicalization;
-  ValidateReviewResult evidence/scope checks
+  ValidateReviewResult evidence/scope checks; executable wrong-scope /
+  review-TOCTOU gates when this SUT lands
 - [x] TA007: authorization payload storage; canonical authorization serialization;
-  ExecutionScopeKey vs Temporal context; authorization/evidence digest codecs
+  ExecutionScopeKey vs Temporal context; authorization/evidence digest codecs;
+  executable authorization-canonicalization / changed-evidence gates when this SUT lands
 - [x] TA009: ValidationStageResult bindings and blocked_external codes
 - [x] TA010: RunReviewerInput.evidenceSet == implementation.reviewerEvidenceSet
   before model invocation; pre-model evidence-set verification; reviewer key includes
-  EvidenceSetDigest; candidate/validated review evidence provenance
+  EvidenceSetDigest; candidate/validated review evidence provenance; executable
+  pre-model evidence-equality / validate-review idempotency gates when this SUT lands
 - [x] TA011: new evidence set and review authorization per correction iteration
 
 ## Alternatives / Ansible / no implementation

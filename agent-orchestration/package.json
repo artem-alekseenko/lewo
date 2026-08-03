@@ -26,9 +26,13 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:types": "tsc -p tsconfig.type-tests.json --noEmit",
-    "test:unit": "tsc -p tsconfig.test.json && node --test dist-test/test/**/*.test.js",
+    "test:unit": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "test:integration": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/integration/*.test.js",
+    "test:replay": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/replay/*.test.js",
+    "test": "npm run test:unit && npm run test:integration && npm run test:replay",
+    "replay:fixtures:generate": "npm run build && node scripts/generate-replay-fixtures.cjs",
     "verify:sdk-pins": "node scripts/verify-temporal-sdk-pins.cjs",
-    "check": "npm run verify:sdk-pins && npm run typecheck && npm run typecheck:types && npm run test:unit && npm run build",
+    "check": "npm run verify:sdk-pins && npm run typecheck && npm run typecheck:types && npm run test:unit && npm run test:integration && npm run test:replay && npm run build",
     "worker:orchestration": "node dist/workers/run-orchestration.js",
     "worker:workspace": "node dist/workers/run-activity-role.js workspace",
     "worker:executor": "node dist/workers/run-activity-role.js executor",
@@ -53,6 +57,7 @@
     "@temporalio/workflow": "1.21.1"
   },
   "devDependencies": {
+    "@temporalio/testing": "1.21.1",
     "@types/node": "24.13.3",
     "typescript": "6.0.3"
   }
