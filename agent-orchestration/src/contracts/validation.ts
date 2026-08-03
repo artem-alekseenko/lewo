@@ -1,0 +1,49 @@
+import type { NonEmptyExternalBlockCodes } from "./enums.js";
+import type { ArtifactBinding } from "./artifacts.js";
+import type { EvidenceSetDigest } from "./digests.js";
+import type {
+  ExecutionScopeKey,
+  TreeRevision,
+} from "./identifiers.js";
+import type { ImplementationSourceProvenance } from "./sources.js";
+
+export interface ReviewerEvidenceSetPayloadV1 {
+  schemaVersion: "reviewer-evidence-set/1";
+  items: readonly [ArtifactBinding, ...ArtifactBinding[]];
+}
+
+export interface ReviewerEvidenceSet {
+  payload: ReviewerEvidenceSetPayloadV1;
+  digest: EvidenceSetDigest;
+}
+
+export interface ValidatedImplementationProvenance {
+  report: ArtifactBinding;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  logicalImplementationAttempt: number;
+  source: ImplementationSourceProvenance;
+  validatedTreeRevision: TreeRevision;
+  reviewerEvidenceSet: ReviewerEvidenceSet;
+}
+
+export interface ValidatedCompletedImplementationReport
+  extends ValidatedImplementationProvenance {
+  status: "completed";
+  policyVersion: string;
+  schemaVersion: string;
+  declaredExternalBlockCodes?: never;
+}
+
+export interface ValidatedBlockedImplementationReport
+  extends ValidatedImplementationProvenance {
+  status: "blocked";
+  policyVersion: string;
+  schemaVersion: string;
+  declaredExternalBlockCodes: NonEmptyExternalBlockCodes;
+}
+
+export type ValidatedImplementationReport =
+  | ValidatedCompletedImplementationReport
+  | ValidatedBlockedImplementationReport;

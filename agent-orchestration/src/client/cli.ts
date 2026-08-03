@@ -1,0 +1,139 @@
+import { randomUUID } from "node:crypto";
+import { createTemporalClient } from "./connection.js";
+import { requestRunTaskCancellation } from "./cancel.js";
+import { parseQueryName, queryRunTaskWorkflow } from "./query.js";
+import { isStartRejectionError } from "../contracts/start-rejection.js";
+import { startRunTaskWorkflow } from "./start.js";
+
+function usage(): never {
+  console.error(`usage:
+  workflow:start --repository-key <k> --task-key <k> --base-revision <sha> --request-correlation-id <uuid-v4> --orchestration-policy-version 1.0.0 --policy-version <v>
+  workflow:query -- <workflow-id> <getRunStatus|getCurrentStage|getArtifactRefs|getAttemptSummary>
+  workflow:cancel -- <workflow-id>`);
+  process.exit(2);
+}
+
+function parseFlags(argv: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === undefined || !token.startsWith("--")) {
+      continue;
+    }
+    const key = token.slice(2);
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--")) {
+      throw new Error(`missing value for --${key}`);
+    }
+    out[key] = value;
+    i += 1;
+  }
+  return out;
+}
+
+async function cmdStart(argv: string[]): Promise<void> {
+  const flags = parseFlags(argv);
+  const required = [
+    "repository-key",
+    "task-key",
+    "base-revision",
+    "request-correlation-id",
+    "orchestration-policy-version",
+    "policy-version",
+  ] as const;
+  for (const key of required) {
+    if (!(key in flags)) {
+      throw new Error(`missing --${key}`);
+    }
+  }
+
+  // Reject budget overrides if present on CLI.
+  for (const banned of [
+    "max-correction-attempts",
+    "max-executor-render-attempts",
+    "max-review-render-attempts",
+    "execution-scope-key",
+  ] as const) {
+    if (banned in flags) {
+      throw new Error(`forbidden flag --${banned}`);
+    }
+  }
+
+  const { client, config, connection } = await createTemporalClient();
+  try {
+    const result = await startRunTaskWorkflow(client, config, {
+      repositoryKey: flags["repository-key"]!,
+      taskKey: flags["task-key"]!,
+      baseRevision: flags["base-revision"]!,
+      requestCorrelationId: flags["request-correlation-id"]!,
+      orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
+      policyVersion: flags["policy-version"]!,
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdQuery(argv: string[]): Promise<void> {
+  const workflowId = argv[0];
+  const queryNameRaw = argv[1];
+  if (!workflowId || !queryNameRaw) {
+    usage();
+  }
+  const queryName = parseQueryName(queryNameRaw);
+  const { client, connection } = await createTemporalClient();
+  try {
+    const result = await queryRunTaskWorkflow(client, workflowId, queryName);
+    console.log(JSON.stringify(result, null, 2));
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdCancel(argv: string[]): Promise<void> {
+  const workflowId = argv[0];
+  if (!workflowId) {
+    usage();
+  }
+  const { client, connection } = await createTemporalClient();
+  try {
+    const result = await requestRunTaskCancellation(client, workflowId);
+    console.log(JSON.stringify(result, null, 2));
+  } finally {
+    await connection.close();
+  }
+}
+
+async function main(): Promise<void> {
+  const [, , command, ...rest] = process.argv;
+  // Allow `npm run workflow:query -- getRunStatus` callers that pass `--`.
+  const args = rest[0] === "--" ? rest.slice(1) : rest;
+
+  switch (command) {
+    case "start":
+      await cmdStart(args);
+      return;
+    case "query":
+      await cmdQuery(args);
+      return;
+    case "cancel":
+      await cmdCancel(args);
+      return;
+    case "gen-correlation-id":
+      // Developer helper; not a substitute for start validation.
+      console.log(randomUUID());
+      return;
+    default:
+      usage();
+  }
+}
+
+main().catch((error: unknown) => {
+  if (isStartRejectionError(error)) {
+    console.error(JSON.stringify({ startRejectionCode: error.code, message: error.message }));
+  } else {
+    console.error(error instanceof Error ? error.message : String(error));
+  }
+  process.exitCode = 1;
+});

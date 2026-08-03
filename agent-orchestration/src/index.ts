@@ -1,13 +1,16 @@
 /**
- * TA002 bootstrap probe only.
+ * Public export surface for @lewo/agent-orchestration (TA004).
  *
- * Type-only imports confirm the pinned Temporal SDK packages resolve under
- * TypeScript. No Client, Worker, Workflow, Activity, filesystem, or network
- * side effects are introduced here.
+ * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
+ * This module exports contracts, pure helpers, and decoders for library use.
  */
-import type {} from "@temporalio/activity";
-import type {} from "@temporalio/client";
-import type {} from "@temporalio/worker";
-import type {} from "@temporalio/workflow";
 
-export {};
+export * from "./contracts/index.js";
+export * from "./decode/index.js";
+export * from "./pure/index.js";
+export * from "./runtime/task-queues.js";
+export {
+  DEFAULT_TEMPORAL_ADDRESS,
+  DEFAULT_TEMPORAL_NAMESPACE,
+  loadTemporalRuntimeConfig,
+} from "./runtime/config.js";

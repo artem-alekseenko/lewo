@@ -1,34 +1,38 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA003 local Temporal stack available; Workers / `RunTaskWorkflow` still planned (TA004+)
+**Status**: TA004 stub `RunTaskWorkflow` + orchestration Worker runnable on the TA003 local Temporal stack
 
-This guide describes what is runnable after TA003 and the **planned** local developer
-flow for TA004–TA005. Commands marked `planned` must not be treated as currently
-runnable entry points.
+This guide describes what is runnable after TA004 and what remains planned for
+TA005+. Commands marked `planned` must not be treated as currently runnable
+entry points.
 
-## Current state (after TA003)
+## Current state (after TA004)
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
-- `agent-orchestration/` TypeScript bootstrap (standalone private npm package).
+- `agent-orchestration/` TypeScript package with TA004 contracts, decoders, and
+  pure helpers.
 - Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`).
-- `npm ci --prefix agent-orchestration` / `npm --prefix agent-orchestration run check`.
-- Local Temporal Server + UI via `agent-orchestration/compose.yaml` (samples-server
-  development pattern; pinned `temporalio/temporal:1.8.2`, Server `1.31.2`).
+- `npm ci --prefix agent-orchestration` / `npm --prefix agent-orchestration run check`
+  (includes TA004 unit/type gates; no live Temporal required).
+- Local Temporal Server + UI via `agent-orchestration/compose.yaml`.
 - Lifecycle: `temporal:up` / `temporal:down` / `temporal:reset` / `temporal:status` /
   `temporal:verify`.
+- Workflow-only Worker: `worker:orchestration` hosting stub `RunTaskWorkflow`.
+- Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
 
 Still not available:
 
-- Actual Workers / `RunTaskWorkflow` — TA004
 - Integration / replay suite — TA005
+- Real Activities / ArtifactStore / snapshot persistence — TA006–TA010
 - Codex integration — TA008
+- ReadyForCommit path / correction loop — later tasks
 
-## TA002 bootstrap validation
+## TA002/TA004 static validation
 
 From the repository root (Node 24 / npm 11; see `agent-orchestration/.nvmrc`):
 
@@ -37,24 +41,23 @@ npm ci --prefix agent-orchestration
 npm --prefix agent-orchestration run check
 ```
 
-Temporal Server is **not** required for these commands. `check` verifies SDK pins,
-typechecks, and builds the bootstrap package only.
+Temporal Server is **not** required for these commands.
 
-## Local topology (TA003)
+## Local topology
 
 ```text
 Temporal Service (samples-server based Compose; SQLite file persistence)
 Temporal UI (127.0.0.1:8233 only)
-TypeScript Workers (planned TA004; each needs Temporal endpoint; role-specific egress):
-  agent-orchestration          (Workflow only; Temporal only; no artifact FS)
-  agent-workspace              (WorkspaceRef; WorkspaceRevisionMeasurement; SnapshotObject + ReviewSnapshotRef)
-  agent-executor               (mutable worktree; no TreeRevision in result)
-  agent-validation             (assemble → Completed*|Blocked* candidate envelopes)
-  agent-report-validator       (expectedSource + exact snapshot identity; artifact RO)
-  agent-reviewer               (authorized ReviewSnapshotRef / SnapshotObject RO)
-Filesystem artifact store scoped by ExecutionScopeKey
-+ global content-addressed SnapshotObject store
-+ run-local ReviewSnapshotRef auth records
+TypeScript Workers:
+  agent-orchestration          (runnable TA004; Workflow only; Temporal only; no artifact FS)
+  agent-workspace              (entry exists; activities not implemented in TA004 — fail fast)
+  agent-executor               (entry exists; activities not implemented in TA004 — fail fast)
+  agent-validation             (entry exists; activities not implemented in TA004 — fail fast)
+  agent-report-validator       (entry exists; activities not implemented in TA004 — fail fast)
+  agent-reviewer               (entry exists; activities not implemented in TA004 — fail fast)
+Filesystem artifact store scoped by ExecutionScopeKey   (planned TA007)
++ global content-addressed SnapshotObject store         (planned TA007)
++ run-local ReviewSnapshotRef auth records              (planned TA007)
 ```
 
 Authority for committed Compose: official
@@ -74,58 +77,54 @@ npm --prefix agent-orchestration run temporal:up
 npm --prefix agent-orchestration run temporal:verify
 ```
 
-`temporal:up` starts the Compose service detached and fails if readiness is not
-reached within a bounded timeout. `temporal:verify` checks WorkflowService health
-and that the Temporal UI responds on loopback.
-
 Endpoints:
 
 - Frontend: `localhost:7233` (`127.0.0.1:7233` only)
 - UI: `http://localhost:8233` (`127.0.0.1:8233` only)
 
-Namespace design for later Worker work: `lewo-agent-dev` (not created by TA003).
+### 1b. Create local namespace (required once)
 
-Status:
+Workers/CLI default to `lewo-agent-dev`. Create it explicitly (do not fall back to
+`default`; namespace participates in `ExecutionScopeKey`):
+
+```bash
+docker exec lewo-agent-orchestration-temporal-1 \
+  temporal operator namespace create --namespace lewo-agent-dev --address 127.0.0.1:7233
+```
+
+Status / shutdown:
 
 ```bash
 npm --prefix agent-orchestration run temporal:status
-```
-
-Shutdown (preserves Temporal SQLite volume):
-
-```bash
 npm --prefix agent-orchestration run temporal:down
 ```
 
-Optional host convenience (not the committed topology):
+### 2. Start orchestration Worker
 
 ```bash
-# convenience only — not production; prefer temporal:up
-# temporal server start-dev
+npm --prefix agent-orchestration run build
+npm --prefix agent-orchestration run worker:orchestration
 ```
 
-### 2. Start Workers — `planned`
+Future role Workers (fail fast until their Activities land):
 
 ```bash
-# planned after TA004
-# npm --prefix agent-orchestration run worker:orchestration
-# npm --prefix agent-orchestration run worker:workspace
-# npm --prefix agent-orchestration run worker:executor
-# npm --prefix agent-orchestration run worker:validation
-# npm --prefix agent-orchestration run worker:report-validator
-# npm --prefix agent-orchestration run worker:reviewer
+npm --prefix agent-orchestration run worker:workspace
+npm --prefix agent-orchestration run worker:executor
+npm --prefix agent-orchestration run worker:validation
+npm --prefix agent-orchestration run worker:report-validator
+npm --prefix agent-orchestration run worker:reviewer
 ```
 
-### 3. Start stub workflow — `planned`
+### 3. Start stub workflow
 
 ```bash
-# planned after TA004
-# npm --prefix agent-orchestration run workflow:start -- \
-#   --repository-key <canonical-key> --task-key <canonical-key> \
-#   --base-revision <sha> \
-#   --request-correlation-id <uuid-v4> \
-#   --orchestration-policy-version 1.0.0 \
-#   --policy-version 1.0.0
+npm --prefix agent-orchestration run workflow:start -- \
+  --repository-key <canonical-key> --task-key <canonical-key> \
+  --base-revision <sha> \
+  --request-correlation-id <uuid-v4> \
+  --orchestration-policy-version 1.0.0 \
+  --policy-version 1.0.0
 ```
 
 Trusted Client computes `workflowId = lewo:v1:<repositoryKey>:<taskKey>`.
@@ -133,58 +132,58 @@ Trusted start boundary / Workflow derives nominal `ExecutionScopeKey` from names
 workflowId + requestCorrelationId (not a caller-controlled input field).
 Numeric budgets are **not** CLI flags; they come from `OrchestrationPolicyV1`.
 
-Planned stage sequence:
+TA004 stub lifecycle:
 
 ```text
 RunTaskWorkflow
-→ ValidationStageResult.passed
-  → CompletedImplementationReportCandidateEnvelope
-  OR ValidationStageResult.blocked_external
-  → BlockedImplementationReportCandidateEnvelope
-  OR ExecutionStageResult.blocked (blockerEvidence binding + codes)
-  → WorkspaceRevisionMeasurement (measurement binding + executionScopeKey)
-  → BlockedImplementationReportCandidateEnvelope (executor_blocked)
-→ validateImplementationReport(expectedSource; byte-verify; compose ReviewerEvidenceSet)
-→ prepareReviewSnapshot → ReviewSnapshotRef { authorization payload, authorizationDigest }
-→ runReviewer (scope/auth/evidence-set checks; atomic publish → review ArtifactBinding)
-→ ReviewCandidateEnvelope (review + sourceImplementationReport + evidence/scope)
-→ validateReviewResult(expected implementation/evidence/scope/snapshot/attempts)
+→ STARTED (queries: open, zero attempts, no authoritative artifacts)
+→ requestCancellation
+→ CancelledResult
+```
+
+Later stages (validation/review/ReadyForCommit) remain planned:
+
+```text
+→ ValidationStageResult.passed / blocked_external / executor blocked …
+→ validateImplementationReport …
+→ prepareReviewSnapshot …
+→ runReviewer …
+→ validateReviewResult …
 → ReadyForCommitResult | ExternalBlockedResult | …
 ```
 
 Workflow obtains digests from Activity result `ArtifactBinding`s and never reads artifacts.
-Workflow forwards validated `reviewerEvidenceSet` without recomputing its digest.
 `getArtifactRefs` Query results are observational only and must not drive transitions.
 
+### 4. Inspect UI
 
-### 4. Inspect UI — `planned`
+Confirm the stub execution is visible for Workflow ID
+`lewo:v1:<repositoryKey>:<taskKey>`. Full stage Search Attributes /
+`REVIEW_SNAPSHOT_PREPARING` observability remain later work.
 
-Confirm `IMPLEMENTATION_REPORT_VALIDATING`, `REVIEW_SNAPSHOT_PREPARING`, and
-`REVIEW_RESULT_VALIDATING`. Search Attributes use `RepositoryKey` / `TaskKey`.
-
-### 5. Query result — `planned`
+### 5. Query result
 
 ```bash
-# planned after TA004
-# npm --prefix agent-orchestration run workflow:query -- getRunStatus
-# npm --prefix agent-orchestration run workflow:query -- getCurrentStage
-# npm --prefix agent-orchestration run workflow:query -- getArtifactRefs
-# npm --prefix agent-orchestration run workflow:query -- getAttemptSummary
+npm --prefix agent-orchestration run workflow:query -- <workflow-id> getRunStatus
+npm --prefix agent-orchestration run workflow:query -- <workflow-id> getCurrentStage
+npm --prefix agent-orchestration run workflow:query -- <workflow-id> getArtifactRefs
+npm --prefix agent-orchestration run workflow:query -- <workflow-id> getAttemptSummary
 ```
 
 Open-run Signal/Update: `requestCancellation` only.
 
-### 6. Cancel execution — `planned`
+### 6. Cancel execution
 
 ```bash
-# planned after TA004
-# npm --prefix agent-orchestration run workflow:cancel -- <workflow-id>
+npm --prefix agent-orchestration run workflow:cancel -- <workflow-id>
 ```
+
+Returns typed `CancelledResult` for the TA004 stub.
 
 ### 7. Authorized rerun after terminal — `planned`
 
 ```bash
-# planned after TA004 — Client start, not a Signal on closed Workflow
+# planned after TA004+ authorize-rerun client path matures
 # npm --prefix agent-orchestration run workflow:authorize-rerun -- \
 #   --repository-key <key> --task-key <key> \
 #   --request-correlation-id <new-uuid-v4> \
@@ -195,27 +194,21 @@ Open-run Signal/Update: `requestCancellation` only.
 New correlation ⇒ new ExecutionScopeKey ⇒ no reuse of prior run-local idempotency records.
 Same local key with a different `canonicalInputDigest` fails closed.
 
-### 8. Run tests — `planned`
+### 8. Run tests
+
+TA004 unit/type gates (no Temporal Server):
+
+```bash
+npm --prefix agent-orchestration run test:unit
+npm --prefix agent-orchestration run typecheck:types
+```
+
+Integration / replay suite remains planned:
 
 ```bash
 # planned after TA005
 # npm --prefix agent-orchestration test
 # npm --prefix agent-orchestration run test:replay
-```
-
-Planned acceptance cases include:
-
-```text
-executor-blocked candidate does not require a validation-result binding
-completed/blocked status incompatible with source branch rejected
-workspace measurement wrong correlation/attempt rejected
-Ready/ExternalBlocked stale attempt/evidence or wrong snapshot authorization rejected
-authorized rerun isolates ExecutionScopeKey local records
-SnapshotObject may reuse across scopes; ReviewSnapshotRef must not
-authorization digest is payload-only (no self-reference)
-cross-scope ReviewSnapshotRef rejected before model invocation
-changed evidence set changes reviewer idempotency identity
-same local idempotency key with different input digest fails closed
 ```
 
 ### 9. Reset local Temporal state
@@ -233,7 +226,7 @@ Artifact-store cleanup (when TA007 lands) remains separate from Temporal reset.
 From repository root:
 
 ```bash
-# TA002 TypeScript bootstrap (no Temporal Server required)
+# TA004 TypeScript package gates (no Temporal Server required)
 npm ci --prefix agent-orchestration
 npm --prefix agent-orchestration run check
 
@@ -250,6 +243,7 @@ git diff --check
 
 `check` does **not** start Temporal and does **not** prove Worker behavior.
 `temporal:verify` proves local Frontend health and UI reachability only.
+Manual Worker/CLI smoke is optional after namespace creation.
 
 ## Safety reminders
 
@@ -262,3 +256,4 @@ git diff --check
 - Never accept caller-supplied numeric correction/render budgets.
 - Never treat agent-policy version mismatch as `ReviewVerdict.blocked`.
 - Never claim single-VPS topology as HA.
+- Never register fake/no-op Activities to pretend future queues are implemented.

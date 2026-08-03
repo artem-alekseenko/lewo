@@ -2,7 +2,7 @@
   "name": "@lewo/agent-orchestration",
   "version": "0.0.0",
   "private": true,
-  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (local Temporal stack in TA003)",
+  "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (RunTaskWorkflow stub + local Temporal stack)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "engines": {
@@ -25,8 +25,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:types": "tsc -p tsconfig.type-tests.json --noEmit",
+    "test:unit": "tsc -p tsconfig.test.json && node --test dist-test/test/**/*.test.js",
     "verify:sdk-pins": "node scripts/verify-temporal-sdk-pins.cjs",
-    "check": "npm run verify:sdk-pins && npm run typecheck && npm run build",
+    "check": "npm run verify:sdk-pins && npm run typecheck && npm run typecheck:types && npm run test:unit && npm run build",
+    "worker:orchestration": "node dist/workers/run-orchestration.js",
+    "worker:workspace": "node dist/workers/run-activity-role.js workspace",
+    "worker:executor": "node dist/workers/run-activity-role.js executor",
+    "worker:validation": "node dist/workers/run-activity-role.js validation",
+    "worker:report-validator": "node dist/workers/run-activity-role.js report-validator",
+    "worker:reviewer": "node dist/workers/run-activity-role.js reviewer",
+    "workflow:start": "node dist/client/cli.js start",
+    "workflow:query": "node dist/client/cli.js query",
+    "workflow:cancel": "node dist/client/cli.js cancel",
     "temporal:config": "node scripts/temporal-stack.cjs config",
     "temporal:up": "node scripts/temporal-stack.cjs up",
     "temporal:down": "node scripts/temporal-stack.cjs down",
@@ -35,6 +46,7 @@
     "temporal:verify": "node scripts/temporal-stack.cjs verify"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "@temporalio/activity": "1.21.1",
     "@temporalio/client": "1.21.1",
     "@temporalio/worker": "1.21.1",

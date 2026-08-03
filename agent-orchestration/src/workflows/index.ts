@@ -1,0 +1,14 @@
+/**
+ * Workflow bundle entrypoint.
+ *
+ * Must remain Workflow-sandbox compatible: no Node fs/process/network,
+ * no worker/client imports.
+ */
+export { RunTaskWorkflow } from "./run-task.js";
+export {
+  getArtifactRefs,
+  getAttemptSummary,
+  getCurrentStage,
+  getRunStatus,
+  requestCancellation,
+} from "./definitions.js";
