@@ -1,0 +1,393 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { NonEmptyExternalBlockCodes } from "../contracts/enums.js";
+import { decodeNonEmptyExternalBlockCodes } from "../decode/block-codes.js";
+import { assertExactKeys, assertObject, DecodeError } from "../decode/errors.js";
+import { failBoundary } from "../storage/errors.js";
+import { isInsideRoot } from "../storage/safe-path.js";
+
+const OUTCOME_MAX_BYTES = 512 * 1024;
+
+/** Narrow reserved executor control namespace at the owned worktree root. */
+export const RESERVED_OUTCOME_LEAF_PATTERN =
+  /^\.lewo-executor-outcome-v1-\d+-\d+\.json$/;
+
+export type AgentOutcomeParsed =
+  | {
+      outcome: "draft_ready";
+      summary: string;
+      draftMarkdown: string;
+    }
+  | {
+      outcome: "blocked";
+      summary: string;
+      draftMarkdown: string;
+      externalBlockCodes: NonEmptyExternalBlockCodes;
+    };
+
+/**
+ * Trusted per-attempt reserved outcome leaf at the owned worktree root.
+ * Never a nested agent-controlled directory.
+ */
+export function executorOutcomeLeafName(input: {
+  logicalImplementationAttempt: number;
+  renderAttempt: number;
+}): string {
+  assertNonNegativeInt(
+    input.logicalImplementationAttempt,
+    "logicalImplementationAttempt",
+  );
+  assertNonNegativeInt(input.renderAttempt, "renderAttempt");
+  return `.lewo-executor-outcome-v1-${input.logicalImplementationAttempt}-${input.renderAttempt}.json`;
+}
+
+/**
+ * Before spawn: the exact reserved leaf must not already exist.
+ */
+export function assertReservedOutcomeAbsent(input: {
+  workspaceAbsPath: string;
+  relativeLeafName: string;
+}): void {
+  const leafAbs = resolveOutcomeLeafAbs(input);
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(leafAbs);
+  } catch (error) {
+    if (isEnoent(error)) {
+      return;
+    }
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome leaf preflight failed",
+    );
+  }
+  void st;
+  failBoundary(
+    "orchestration_invariant_failed",
+    "executor reserved outcome leaf already exists",
+  );
+}
+
+/**
+ * Read/decode agent-written outcome from the exact reserved leaf.
+ * Does not remove the leaf — caller removes in a trusted finally path.
+ */
+export function readAgentOutcome(input: {
+  workspaceAbsPath: string;
+  relativeLeafName: string;
+}): AgentOutcomeParsed {
+  const leafAbs = resolveOutcomeLeafAbs(input);
+  const workspaceReal = realpathOrFail(
+    input.workspaceAbsPath,
+    "owned workspace unavailable",
+  );
+
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(leafAbs);
+  } catch (error) {
+    if (isEnoent(error)) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "executor outcome file missing",
+      );
+    }
+    throw error;
+  }
+
+  if (st.isSymbolicLink()) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome path must not be a symlink",
+    );
+  }
+  if (!st.isFile()) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome path is not a regular file",
+    );
+  }
+  if (st.size > OUTCOME_MAX_BYTES) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome file exceeds size bound",
+    );
+  }
+
+  // Prove resolved path remains under the exact owned workspace (no escape).
+  let leafReal: string;
+  try {
+    leafReal = fs.realpathSync(leafAbs);
+  } catch {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome path unavailable",
+    );
+  }
+  if (!isInsideRoot(leafReal, workspaceReal)) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome path escapes owned workspace",
+    );
+  }
+  if (path.dirname(leafReal) !== workspaceReal) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome leaf must remain at worktree root",
+    );
+  }
+
+  const text = fs.readFileSync(leafAbs, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome JSON malformed",
+    );
+  }
+
+  try {
+    return decodeAgentOutcome(parsed);
+  } catch (error) {
+    if (error instanceof DecodeError) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "executor outcome schema invalid",
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Remove the reserved outcome leaf if present. Best-effort on ENOENT;
+ * fail closed on unexpected removal errors. Never follows symlinks.
+ */
+export function removeReservedOutcomeLeaf(input: {
+  workspaceAbsPath: string;
+  relativeLeafName: string;
+}): void {
+  unlinkReservedRootLeaf(input.workspaceAbsPath, input.relativeLeafName);
+}
+
+/**
+ * List worktree-root filenames in the reserved executor-outcome namespace.
+ * Uses directory entries only — never follows symlinks.
+ */
+export function listReservedOutcomeLeaves(workspaceAbsPath: string): string[] {
+  const workspaceAbs = path.resolve(workspaceAbsPath);
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(workspaceAbs, { withFileTypes: true });
+  } catch {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome namespace inspect failed",
+    );
+  }
+  const matched: string[] = [];
+  for (const entry of entries) {
+    if (!RESERVED_OUTCOME_LEAF_PATTERN.test(entry.name)) {
+      continue;
+    }
+    // Root leaf names only (readdir already excludes path separators).
+    matched.push(entry.name);
+  }
+  return matched.sort();
+}
+
+/**
+ * After the current-attempt leaf has been removed: if any reserved
+ * executor-outcome leaves remain, unlink those root leaves (never follow
+ * symlinks) and fail closed. Successful publication requires a clean namespace.
+ */
+export function assertReservedOutcomeNamespaceClean(
+  workspaceAbsPath: string,
+): void {
+  const remaining = listReservedOutcomeLeaves(workspaceAbsPath);
+  if (remaining.length === 0) {
+    return;
+  }
+  for (const name of remaining) {
+    unlinkReservedRootLeaf(workspaceAbsPath, name);
+  }
+  failBoundary(
+    "orchestration_invariant_failed",
+    "executor reserved outcome namespace not clean after agent termination",
+  );
+}
+
+/**
+ * Best-effort removal of every reserved executor-outcome root leaf.
+ * Used on failure paths so control artifacts do not survive into measurement.
+ */
+export function removeAllReservedOutcomeLeaves(workspaceAbsPath: string): void {
+  for (const name of listReservedOutcomeLeaves(workspaceAbsPath)) {
+    try {
+      unlinkReservedRootLeaf(workspaceAbsPath, name);
+    } catch {
+      // Prefer caller's original error when used from catch paths.
+    }
+  }
+}
+
+/**
+ * Unlink a reserved root leaf by name. Uses lstat + unlink of the leaf itself
+ * — never follows a symlink to an outside target.
+ */
+function unlinkReservedRootLeaf(
+  workspaceAbsPath: string,
+  relativeLeafName: string,
+): void {
+  const leafAbs = resolveOutcomeLeafAbs({
+    workspaceAbsPath,
+    relativeLeafName,
+  });
+  try {
+    const st = fs.lstatSync(leafAbs);
+    if (st.isSymbolicLink() || st.isFile()) {
+      fs.unlinkSync(leafAbs);
+      return;
+    }
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome cleanup refused non-file path",
+    );
+  } catch (error) {
+    if (isEnoent(error)) {
+      return;
+    }
+    if (
+      error !== null &&
+      typeof error === "object" &&
+      "name" in error &&
+      (error as { name: unknown }).name === "OrchestrationBoundaryError"
+    ) {
+      throw error;
+    }
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome leaf cleanup failed",
+    );
+  }
+}
+
+export function decodeAgentOutcome(value: unknown): AgentOutcomeParsed {
+  assertObject(value, "executorAgentOutcome");
+  assertExactKeys(
+    value,
+    [
+      "schemaVersion",
+      "outcome",
+      "summary",
+      "draftMarkdown",
+      "externalBlockCodes",
+    ],
+    "executorAgentOutcome",
+  );
+  if (value.schemaVersion !== "executor-agent-outcome/1") {
+    throw new DecodeError("executorAgentOutcome.schemaVersion unsupported");
+  }
+  if (typeof value.summary !== "string") {
+    throw new DecodeError("executorAgentOutcome.summary must be string");
+  }
+  if (typeof value.draftMarkdown !== "string") {
+    throw new DecodeError("executorAgentOutcome.draftMarkdown must be string");
+  }
+  if (value.outcome === "draft_ready") {
+    if (
+      !Array.isArray(value.externalBlockCodes) ||
+      value.externalBlockCodes.length !== 0
+    ) {
+      throw new DecodeError(
+        "executorAgentOutcome.externalBlockCodes must be [] for draft_ready",
+      );
+    }
+    if (value.draftMarkdown.trim().length === 0) {
+      throw new DecodeError(
+        "executorAgentOutcome.draftMarkdown required for draft_ready",
+      );
+    }
+    return {
+      outcome: "draft_ready",
+      summary: value.summary,
+      draftMarkdown: value.draftMarkdown,
+    };
+  }
+  if (value.outcome === "blocked") {
+    const codes = decodeNonEmptyExternalBlockCodes(
+      value.externalBlockCodes,
+      "executorAgentOutcome.externalBlockCodes",
+    );
+    return {
+      outcome: "blocked",
+      summary: value.summary,
+      draftMarkdown: value.draftMarkdown,
+      externalBlockCodes: codes,
+    };
+  }
+  throw new DecodeError("executorAgentOutcome.outcome invalid");
+}
+
+function resolveOutcomeLeafAbs(input: {
+  workspaceAbsPath: string;
+  relativeLeafName: string;
+}): string {
+  assertSafeOutcomeLeafName(input.relativeLeafName);
+  const workspaceAbs = path.resolve(input.workspaceAbsPath);
+  const leafAbs = path.resolve(workspaceAbs, input.relativeLeafName);
+  if (path.dirname(leafAbs) !== workspaceAbs) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome leaf must be a worktree-root relative name",
+    );
+  }
+  return leafAbs;
+}
+
+function assertSafeOutcomeLeafName(name: string): void {
+  if (
+    !RESERVED_OUTCOME_LEAF_PATTERN.test(name) ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("\0")
+  ) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "executor outcome leaf name invalid",
+    );
+  }
+}
+
+function assertNonNegativeInt(value: number, label: string): void {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    !Number.isSafeInteger(value)
+  ) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      `${label} must be a non-negative integer`,
+    );
+  }
+}
+
+function realpathOrFail(absPath: string, message: string): string {
+  try {
+    return fs.realpathSync(absPath);
+  } catch {
+    failBoundary("orchestration_invariant_failed", message);
+  }
+}
+
+function isEnoent(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error as { code: unknown }).code === "ENOENT"
+  );
+}

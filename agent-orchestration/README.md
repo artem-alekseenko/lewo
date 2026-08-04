@@ -4,25 +4,34 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA007)
+## Current status (TA008)
 
-TA007 adds production workspace/storage foundations on top of TA004–TA006:
+TA008 makes `agent-executor` production-runnable for one implementation attempt
+on top of TA004–TA007:
 
-- filesystem `ArtifactStore` (opaque `ArtifactRef` + digest-bound `ArtifactBinding`)
-- execution-scoped persistent `LocalIdempotencyStore`
-- real `agent-workspace` Activities:
-  `prepareWorkspace`, `measureWorkspaceRevision`, `prepareReviewSnapshot`,
-  `cleanupWorkspace`
-- trusted `TreeRevision` measurement (temp `GIT_INDEX_FILE` / `write-tree`)
-- global content-addressed immutable `SnapshotObject` store
-- run-local `ReviewSnapshotRef` authorization records
-- type-specific canonical `AuthorizationDigest` / `SourceBindingDigest` /
-  `ActivityInputDigest` helpers + pure activity key builders
-- `ReviewSnapshotAuthorizationPayloadV1` closed exact field set (unknown
-  fields rejected before `AuthorizationDigest` hashing)
-- `ExecutionScopeKey` verification against Temporal Activity context
-- coverage: `test/TA007-coverage.md` (TA005 deferred matrix updated; status
-  remains correction pass / not accepted until final review)
+- provider-neutral `AgentExecutor` with closed backends `codex` | `cursor`
+- real `runExecutor` Activity on task queue `agent-executor`
+- operates on the exact TA007 `WorkspaceRef` (trusted registry + owned worktree)
+- returns provider-neutral `ExecutionStageResult` (`ArtifactBinding`s only; never
+  `TreeRevision`)
+- wall-clock timeout + Temporal Activity cancellation fully await process-group
+  cleanup (SIGTERM → grace → SIGKILL) before settling
+- bounded stdout/stderr capture; persisted evidence keeps bounds/sha256 only
+  (no raw stream text); allowlisted credential values are redacted from agent text
+- execution-scoped idempotency key
+  `<scope>:executor:<logical-implementation-attempt>:render:<render-attempt>`
+- atomic exclusive physical-attempt claim (`O_CREAT|O_EXCL`) so cross-Worker
+  retries cannot silently spawn duplicate coding agents
+- per-attempt reserved outcome leaf at worktree root (removed before
+  `workspaceChange` / TA007 measurement); successful publish requires exit 0
+- coverage: `test/TA008-coverage.md`
+
+Still available from TA007:
+
+- filesystem `ArtifactStore`, execution-scoped `LocalIdempotencyStore`
+- real `agent-workspace` Activities
+- trusted `TreeRevision` measurement / SnapshotObject / ReviewSnapshotRef
+- coverage: `test/TA007-coverage.md`
 
 Conceptual storage layout:
 
@@ -31,6 +40,7 @@ Conceptual storage layout:
   runs/<ExecutionScopeKey>/
     artifacts/
     idempotency/
+    executor-attempts/
     workspaces/
     workspace-registry/
     snapshot-authorizations/
@@ -41,16 +51,8 @@ Conceptual storage layout:
 `RunTaskWorkflow` remains the TA004 stub (not the full executor→review pipeline).
 Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
-Still available from TA005/TA006:
-
-- `@temporalio/testing` pinned exactly at `1.21.1` (devDependency)
-- report validation core + `report:validate` CLI
-- `test:unit` / `test:integration` / `test:replay` distinguishable suites
-- committed Event History fixtures + `Worker.runReplayHistory` gate
-
 Still not available:
 
-- TA008 Codex / executor Activity
 - TA009 deterministic validation Worker
 - real Temporal Activity wiring for report-validator / reviewer Workers
   (entries remain fail-fast)
@@ -283,10 +285,38 @@ npm --prefix agent-orchestration run worker:workspace
 - graceful SIGINT/SIGTERM shutdown
 - no public network requirements beyond Temporal
 
+### Executor Worker (TA008 — real)
+
+```bash
+# Required env (fail-closed if missing/invalid):
+#   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
+#   LEWO_EXECUTOR_BACKEND          codex | cursor
+# Optional:
+#   LEWO_EXECUTOR_CODEX_MODEL      Codex `-m` model
+#   LEWO_EXECUTOR_CURSOR_MODEL     Cursor `agent --model`
+#   LEWO_EXECUTOR_TIMEOUT_MS       child wall-clock timeout (default 30m)
+#   LEWO_EXECUTOR_MAX_STDOUT_BYTES / LEWO_EXECUTOR_MAX_STDERR_BYTES
+#   LEWO_EXECUTOR_CODEX_EXECUTABLE (default: codex)
+#   LEWO_EXECUTOR_CURSOR_EXECUTABLE (default: agent)
+# Plus Temporal:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE
+
+npm --prefix agent-orchestration run worker:executor
+```
+
+- task queue: `agent-executor`
+- registers only `runExecutor` (Activity-only; no Workflow definitions)
+- discovered non-interactive CLIs (host versions at implementation time):
+  - Codex (`codex-cli 0.146.0`):
+    `codex exec --color never --sandbox workspace-write [-m MODEL] -C <workspace> -- <prompt>`
+  - Cursor Agent (`agent`, not the IDE `cursor` binary):
+    `agent --print --output-format text --trust --force [--model MODEL] --workspace <workspace> -- <prompt>`
+- spawn uses executable + argv array (no shell); one child process per physical attempt
+- provider/model selection is Worker configuration, not Workflow input
+
 ### Other activity-role Workers (still fail fast)
 
 ```bash
-npm --prefix agent-orchestration run worker:executor
 npm --prefix agent-orchestration run worker:validation
 npm --prefix agent-orchestration run worker:report-validator
 npm --prefix agent-orchestration run worker:reviewer
@@ -368,7 +398,6 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA008 | Codex / executor Activity |
 | TA009 | Deterministic validation Worker |
 | TA010 | Independent reviewer / pre-model evidence equality |
 | TA011–TA012 | Correction loop + commit Workflow |

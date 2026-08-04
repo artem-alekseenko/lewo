@@ -1,0 +1,28 @@
+import type { AgentPolicyVersion } from "./enums.js";
+import type { ExecutionScopeKey, WorkspaceRef } from "./identifiers.js";
+import type { ExecutionStageResult } from "./stages.js";
+
+/**
+ * Provider-neutral runExecutor Activity input.
+ * Raw filesystem paths MUST NOT appear here.
+ */
+export interface RunExecutorInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  logicalImplementationAttempt: number;
+  renderAttempt: number;
+  /** Closed agent-policy identity for the executor prompt (not provider config). */
+  agentPolicyVersion: AgentPolicyVersion;
+}
+
+export type { ExecutionStageResult };
+
+/** Closed executor backend selection (Worker configuration, not Workflow input). */
+export type ExecutorBackend = "codex" | "cursor";
+
+export const EXECUTOR_BACKENDS: readonly ExecutorBackend[] = [
+  "codex",
+  "cursor",
+] as const;

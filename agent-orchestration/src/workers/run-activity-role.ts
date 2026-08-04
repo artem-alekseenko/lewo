@@ -10,15 +10,23 @@ import {
   assertWorkspaceWorkerIsActivityOnly,
   buildWorkspaceWorkerOptions,
 } from "./workspace-worker-options.js";
+import {
+  assertExecutorWorkerIsActivityOnly,
+  buildExecutorWorkerOptions,
+} from "./executor-worker-options.js";
 import { createWorkspaceActivities } from "../workspace/activities.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { WorkspaceService } from "../workspace/service.js";
+import { createExecutorActivities } from "../executor/activities.js";
+import { loadExecutorRuntimeConfig } from "../executor/config.js";
+import { ExecutorService } from "../executor/service.js";
 
 /**
  * Activity-role Worker entrypoint.
  *
  * TA007: `workspace` registers real agent-workspace Activities.
+ * TA008: `executor` registers real agent-executor Activities.
  * Other roles remain fail-fast until their production phase.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
@@ -58,6 +66,36 @@ async function runWorkspaceWorker(): Promise<void> {
   }
 }
 
+async function runExecutorWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const executorConfig = loadExecutorRuntimeConfig();
+  const service = new ExecutorService({ config: executorConfig });
+  const activities = createExecutorActivities(service);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildExecutorWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertExecutorWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `executor worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
 function main(argv: string[]): void {
   const roleArg = argv[2];
   if (roleArg === undefined || !isActivityWorkerRole(roleArg)) {
@@ -72,6 +110,16 @@ function main(argv: string[]): void {
     runWorkspaceWorker().catch((error: unknown) => {
       console.error(
         error instanceof Error ? error.message : "workspace worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (roleArg === "executor") {
+    runExecutorWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "executor worker failed",
       );
       process.exitCode = 1;
     });

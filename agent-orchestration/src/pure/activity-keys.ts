@@ -67,3 +67,11 @@ export function validateReviewActivityKey(input: {
 export function cleanupActivityKey(scope: ExecutionScopeKey): string {
   return `${scope}:cleanup`;
 }
+
+export function executorActivityKey(input: {
+  executionScopeKey: ExecutionScopeKey;
+  logicalImplementationAttempt: number;
+  renderAttempt: number;
+}): string {
+  return `${input.executionScopeKey}:executor:${input.logicalImplementationAttempt}:render:${input.renderAttempt}`;
+}

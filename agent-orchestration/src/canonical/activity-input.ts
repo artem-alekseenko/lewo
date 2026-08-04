@@ -1,5 +1,6 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type { ActivityInputDigest } from "../contracts/digests.js";
+import type { RunExecutorInput } from "../contracts/executor.js";
 import type {
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
@@ -102,6 +103,25 @@ export function digestCleanupWorkspaceInput(
   input: CleanupWorkspaceInput,
 ): ActivityInputDigest {
   return sha256ActivityInputDigest(canonicalizeCleanupWorkspaceInput(input));
+}
+
+export function canonicalizeRunExecutorInput(input: RunExecutorInput): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/run-executor/1",
+    workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
+    executionScopeKey: input.executionScopeKey,
+    taskKey: input.taskKey,
+    requestCorrelationId: input.requestCorrelationId,
+    logicalImplementationAttempt: input.logicalImplementationAttempt,
+    renderAttempt: input.renderAttempt,
+    agentPolicyVersion: input.agentPolicyVersion,
+  });
+}
+
+export function digestRunExecutorInput(
+  input: RunExecutorInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(canonicalizeRunExecutorInput(input));
 }
 
 function canonicalizeWorkspaceRef(ref: WorkspaceRef): { id: string } {

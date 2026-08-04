@@ -1,0 +1,105 @@
+import type { AgentPolicyVersion } from "../contracts/enums.js";
+import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
+import type { RunExecutorInput } from "../contracts/executor.js";
+import type { ExecutionStageResult } from "../contracts/stages.js";
+import {
+  assertValidTaskKey,
+  assertValidUuidV4,
+} from "../pure/keys.js";
+import {
+  decodeExecutionScopeKey,
+  decodeNormativeWorkspaceRef,
+} from "./artifacts.js";
+import { assertExactKeys, assertObject, failDecode } from "./errors.js";
+import { decodeExecutionStageResult } from "./stages.js";
+
+function decodeLogicalAttempt(value: unknown, label: string): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    failDecode(`${label}: must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function decodeAgentPolicyVersion(
+  value: unknown,
+  label: string,
+): AgentPolicyVersion {
+  if (value !== SUPPORTED_AGENT_POLICY_VERSION) {
+    failDecode(
+      `${label}: unsupported AgentPolicyVersion (supported=${SUPPORTED_AGENT_POLICY_VERSION})`,
+    );
+  }
+  return SUPPORTED_AGENT_POLICY_VERSION;
+}
+
+export function decodeRunExecutorInput(
+  value: unknown,
+  label = "RunExecutorInput",
+): RunExecutorInput {
+  assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "workspaceRef",
+      "executionScopeKey",
+      "taskKey",
+      "requestCorrelationId",
+      "logicalImplementationAttempt",
+      "renderAttempt",
+      "agentPolicyVersion",
+    ],
+    label,
+  );
+  if (typeof value.taskKey !== "string") {
+    failDecode(`${label}.taskKey: must be string`);
+  }
+  if (typeof value.requestCorrelationId !== "string") {
+    failDecode(`${label}.requestCorrelationId: must be string`);
+  }
+  assertValidTaskKey(value.taskKey);
+  assertValidUuidV4(value.requestCorrelationId);
+
+  // Reject raw filesystem path smuggling in Temporal inputs.
+  for (const banned of ["workspacePath", "cwd", "absolutePath", "path"] as const) {
+    if (banned in value) {
+      failDecode(`${label}: must not contain filesystem path field ${banned}`);
+    }
+  }
+
+  return {
+    workspaceRef: decodeNormativeWorkspaceRef(
+      value.workspaceRef,
+      `${label}.workspaceRef`,
+    ),
+    executionScopeKey: decodeExecutionScopeKey(
+      value.executionScopeKey,
+      `${label}.executionScopeKey`,
+    ),
+    taskKey: value.taskKey,
+    requestCorrelationId: value.requestCorrelationId,
+    logicalImplementationAttempt: decodeLogicalAttempt(
+      value.logicalImplementationAttempt,
+      `${label}.logicalImplementationAttempt`,
+    ),
+    renderAttempt: decodeLogicalAttempt(
+      value.renderAttempt,
+      `${label}.renderAttempt`,
+    ),
+    agentPolicyVersion: decodeAgentPolicyVersion(
+      value.agentPolicyVersion,
+      `${label}.agentPolicyVersion`,
+    ),
+  };
+}
+
+export function decodeCachedExecutionStageResult(
+  value: unknown,
+  label = "cached ExecutionStageResult",
+): ExecutionStageResult {
+  return decodeExecutionStageResult(value, label);
+}

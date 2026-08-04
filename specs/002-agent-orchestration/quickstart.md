@@ -1,20 +1,21 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA007 workspace/storage foundations runnable on top of the TA004 stub
-`RunTaskWorkflow`, TA005 integration/replay suite, and TA006 report validation
+**Status**: TA008 executor Worker runnable on top of TA007 workspace/storage,
+TA004 stub `RunTaskWorkflow`, TA005 integration/replay suite, and TA006 report
+validation
 
-This guide describes what is runnable after TA007 and what remains planned.
+This guide describes what is runnable after TA008 and what remains planned.
 Commands marked `planned` must not be treated as currently runnable entry points.
 
-## Current state (after TA007)
+## Current state (after TA008)
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
-- `agent-orchestration/` TypeScript package with TA004–TA007 foundations.
+- `agent-orchestration/` TypeScript package with TA004–TA008 foundations.
 - Runtime `validateImplementationReport` / `validateReviewResult` core (TA006)
 - Filesystem ArtifactStore + execution-scoped LocalIdempotencyStore (TA007)
 - Global content-addressed SnapshotObject store + run-local ReviewSnapshot
@@ -22,6 +23,9 @@ Available now:
 - Real `worker:workspace` on `agent-workspace` with:
   `prepareWorkspace`, `measureWorkspaceRevision`, `prepareReviewSnapshot`,
   `cleanupWorkspace`
+- Real `worker:executor` on `agent-executor` with `runExecutor` (TA008):
+  closed backends `codex` | `cursor`, one child process per physical attempt,
+  provider-neutral `ExecutionStageResult` (no `TreeRevision`)
 - Opaque `WorkspaceRef` / `ArtifactRef`; payload-only `AuthorizationDigest`;
   canonical `SourceBindingDigest` + activity key builders
 - Local CLI: `npm --prefix agent-orchestration run report:validate -- …`
@@ -40,14 +44,15 @@ Available now:
 - Workflow-only Worker: `worker:orchestration` hosting stub `RunTaskWorkflow`.
 - Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
-  definition changes; regeneration is explicit only; unchanged by TA007).
-- Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`.
+  definition changes; regeneration is explicit only; unchanged by TA008).
+- Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
+  `TA008-coverage.md`.
 
 Still not available:
 
-- Production-runnable report-validator / reviewer / executor / validation Workers
-  (entries remain fail-fast except `worker:workspace`)
-- Codex / model integration — TA008
+- Production-runnable report-validator / reviewer / validation Workers
+  (entries remain fail-fast)
+- TA009 deterministic validation Worker
 - TA010 `runReviewer` / pre-model evidence equality / full blocked code equality
 - ReadyForCommit path / correction loop — later tasks
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
@@ -76,22 +81,28 @@ Temporal UI (127.0.0.1:8233 only)
 TypeScript Workers:
   agent-orchestration          (runnable; Workflow only; Temporal only; no artifact FS)
   agent-workspace              (runnable TA007; prepare/measure/snapshot/cleanup)
-  agent-executor               (entry exists; activities not implemented — fail fast)
+  agent-executor               (runnable TA008; runExecutor; codex|cursor)
   agent-validation             (entry exists; activities not implemented — fail fast)
   agent-report-validator       (entry exists; activities not implemented — fail fast)
   agent-reviewer               (entry exists; activities not implemented — fail fast)
 Filesystem artifact store scoped by ExecutionScopeKey   (TA007)
 + global content-addressed SnapshotObject store         (TA007)
 + run-local ReviewSnapshotRef auth records              (TA007)
++ executor atomic spawn claim under runs/<scope>/       (TA008)
 ```
 
-Workspace Worker env (fail-closed):
+Workspace / Executor Worker env (fail-closed):
 
 ```bash
 export LEWO_STORAGE_ROOT=/abs/path/to/storage
 export LEWO_REPOSITORY_KEY=demo-repo
 export LEWO_REPOSITORY_ROOT=/abs/path/to/git/repo
 npm --prefix agent-orchestration run worker:workspace
+
+export LEWO_EXECUTOR_BACKEND=codex   # or cursor
+# optional: LEWO_EXECUTOR_CODEX_MODEL / LEWO_EXECUTOR_CURSOR_MODEL
+# optional: LEWO_EXECUTOR_TIMEOUT_MS / LEWO_EXECUTOR_MAX_STDOUT_BYTES
+npm --prefix agent-orchestration run worker:executor
 ```
 
 Authority for committed Compose: official
@@ -140,12 +151,12 @@ npm --prefix agent-orchestration run build
 npm --prefix agent-orchestration run worker:orchestration
 ```
 
-Future role Workers (fail fast until their Activities land):
+Role Workers:
 
 ```bash
-npm --prefix agent-orchestration run worker:workspace
-npm --prefix agent-orchestration run worker:executor
-npm --prefix agent-orchestration run worker:validation
+npm --prefix agent-orchestration run worker:workspace   # TA007 real
+npm --prefix agent-orchestration run worker:executor    # TA008 real
+npm --prefix agent-orchestration run worker:validation  # fail fast until TA009
 npm --prefix agent-orchestration run worker:report-validator
 npm --prefix agent-orchestration run worker:reviewer
 ```

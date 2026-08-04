@@ -196,12 +196,8 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
       "workers",
       "run-activity-role.js",
     );
-    for (const role of [
-      "executor",
-      "validation",
-      "report-validator",
-      "reviewer",
-    ]) {
+    // TA008 implements executor; remaining roles stay fail-fast.
+    for (const role of ["validation", "report-validator", "reviewer"]) {
       const result = spawnSync(process.execPath, [entry, role], {
         encoding: "utf8",
       });
