@@ -1,27 +1,30 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA006 runtime report validation CLI runnable on top of the TA004 stub
-`RunTaskWorkflow` and TA005 integration/replay suite
+**Status**: TA007 workspace/storage foundations runnable on top of the TA004 stub
+`RunTaskWorkflow`, TA005 integration/replay suite, and TA006 report validation
 
-This guide describes what is runnable after TA006 and what remains planned.
+This guide describes what is runnable after TA007 and what remains planned.
 Commands marked `planned` must not be treated as currently runnable entry points.
 
-## Current state (after TA006)
+## Current state (after TA007)
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
-- `agent-orchestration/` TypeScript package with TA004 contracts/decoders/stub
-  Workflow, TA005 Temporal integration/replay gates, and TA006 report validation.
-- Runtime `validateImplementationReport` / `validateReviewResult` core
-- Trusted `ReviewerEvidenceSet` construction + evidence-set canonicalization
-- `ArtifactBinding` byte verification (injected reader; ArtifactRef stays opaque)
+- `agent-orchestration/` TypeScript package with TA004–TA007 foundations.
+- Runtime `validateImplementationReport` / `validateReviewResult` core (TA006)
+- Filesystem ArtifactStore + execution-scoped LocalIdempotencyStore (TA007)
+- Global content-addressed SnapshotObject store + run-local ReviewSnapshot
+  authorization records (TA007)
+- Real `worker:workspace` on `agent-workspace` with:
+  `prepareWorkspace`, `measureWorkspaceRevision`, `prepareReviewSnapshot`,
+  `cleanupWorkspace`
+- Opaque `WorkspaceRef` / `ArtifactRef`; payload-only `AuthorizationDigest`;
+  canonical `SourceBindingDigest` + activity key builders
 - Local CLI: `npm --prefix agent-orchestration run report:validate -- …`
-  (artifact-map uses `mappings: [{ ref, path }, …]` array entries)
-- Executable wrong-scope implementation gate and review artifact TOCTOU gate
 - Pinned Temporal TypeScript SDK (`@temporalio/*` exact `1.21.1`, including
   `@temporalio/testing`); `ajv@8.20.0` for Draft 2020-12 `.agent` schemas
 - `npm ci --prefix agent-orchestration`
@@ -37,18 +40,18 @@ Available now:
 - Workflow-only Worker: `worker:orchestration` hosting stub `RunTaskWorkflow`.
 - Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
-  definition changes; regeneration is explicit only).
-- Coverage matrices: `agent-orchestration/test/TA005-coverage.md`,
-  `agent-orchestration/test/TA006-coverage.md`.
+  definition changes; regeneration is explicit only; unchanged by TA007).
+- Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`.
 
 Still not available:
 
-- TA007 ArtifactStore / workspace / snapshot persistence / authorization codecs
-- Production-runnable report-validator Temporal Worker (library/CLI only in TA006)
+- Production-runnable report-validator / reviewer / executor / validation Workers
+  (entries remain fail-fast except `worker:workspace`)
 - Codex / model integration — TA008
 - TA010 `runReviewer` / pre-model evidence equality / full blocked code equality
 - ReadyForCommit path / correction loop — later tasks
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
+- Ansible / TLS / mTLS / retention — TA013
 
 ## Static + Temporal test validation
 
@@ -72,14 +75,23 @@ Temporal Service (samples-server based Compose; SQLite file persistence)
 Temporal UI (127.0.0.1:8233 only)
 TypeScript Workers:
   agent-orchestration          (runnable; Workflow only; Temporal only; no artifact FS)
-  agent-workspace              (entry exists; activities not implemented — fail fast)
+  agent-workspace              (runnable TA007; prepare/measure/snapshot/cleanup)
   agent-executor               (entry exists; activities not implemented — fail fast)
   agent-validation             (entry exists; activities not implemented — fail fast)
   agent-report-validator       (entry exists; activities not implemented — fail fast)
   agent-reviewer               (entry exists; activities not implemented — fail fast)
-Filesystem artifact store scoped by ExecutionScopeKey   (planned TA007)
-+ global content-addressed SnapshotObject store         (planned TA007)
-+ run-local ReviewSnapshotRef auth records              (planned TA007)
+Filesystem artifact store scoped by ExecutionScopeKey   (TA007)
++ global content-addressed SnapshotObject store         (TA007)
++ run-local ReviewSnapshotRef auth records              (TA007)
+```
+
+Workspace Worker env (fail-closed):
+
+```bash
+export LEWO_STORAGE_ROOT=/abs/path/to/storage
+export LEWO_REPOSITORY_KEY=demo-repo
+export LEWO_REPOSITORY_ROOT=/abs/path/to/git/repo
+npm --prefix agent-orchestration run worker:workspace
 ```
 
 Authority for committed Compose: official
@@ -244,7 +256,9 @@ npm --prefix agent-orchestration run replay:fixtures:generate -- --force
 npm --prefix agent-orchestration run temporal:reset
 ```
 
-Artifact-store cleanup (when TA007 lands) remains separate from Temporal reset.
+Artifact-store / snapshot cleanup remains separate from Temporal reset: delete
+`LEWO_STORAGE_ROOT` explicitly when you intend to wipe local TA007 storage.
+Global SnapshotObjects are not removed by ordinary workspace cleanup.
 
 ## Validation available today
 

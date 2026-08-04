@@ -27,11 +27,12 @@ current TA004 production SUT versus a later owner.
 | Committed history replay nondeterminism gate | **executable in TA005** | `test:replay` + fixtures |
 | Wrong-scope implementation candidate semantic rejection | **executable in TA006** | `validateImplementationReport` unit gates (AC-ORCH-159–161); see `TA006-coverage.md` |
 | Different-but-valid evidence-set pre-model rejection | deferred → **TA010** (trusted reviewer wrapper) | needs production evidence equality checks |
-| Authorization canonicalization replay | deferred → **TA007** | needs canonical serialization / digest codecs |
+| Authorization canonicalization replay | **executable in TA007** | see `TA007-coverage.md` |
 | Review artifact TOCTOU byte verification | **executable in TA006** (core) / later TA010 wiring | `validateReviewResult` re-reads `candidate.review` bytes; Activity wiring remains later |
-| Full validate-review idempotency | deferred → **TA006** foundations / **TA010** wiring | validation core exists; idempotency store + reviewer path remain |
-| Authorized-rerun idempotency isolation | deferred → **future `authorizeRerun` + TA007 store** | ordinary start must remain non-rerun |
-| Changed-evidence idempotency | deferred → **TA007** / **TA010** | needs run-local store + evidence path |
+| Full validate-review idempotency | deferred → **TA006** foundations / **TA010** wiring | validation core exists; reviewer Activity remains later |
+| Authorized-rerun idempotency isolation | deferred → **future `authorizeRerun` + TA007 store** | ordinary start must remain non-rerun; run-local store exists in TA007 |
+| Changed-evidence idempotency | **executable in TA007** (key identity) / **TA010** (Activity) | reviewer key builders + EvidenceSetDigest; `runReviewer` remains TA010 |
 
-`authorizeRerun`, real Activities, ArtifactStore, ReadyForCommit pipeline, and
-Codex/model integration are **not** implemented in TA005.
+`authorizeRerun`, ReadyForCommit pipeline, and Codex/model integration are
+**not** implemented in TA005. TA007 lands ArtifactStore / workspace Activities /
+snapshot authorization (see `TA007-coverage.md`).

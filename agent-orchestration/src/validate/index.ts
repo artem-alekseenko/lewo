@@ -19,6 +19,7 @@ export {
   sha256ArtifactDigest,
   sha256EvidenceSetDigest,
   sha256HexDigest,
+  sha256SnapshotContentDigest,
 } from "./hash.js";
 export {
   AuthorityPathError,

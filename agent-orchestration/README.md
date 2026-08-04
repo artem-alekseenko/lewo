@@ -4,32 +4,60 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA006)
+## Current status (TA007)
 
-TA006 adds the runtime report-validation foundation on top of TA004/TA005:
+TA007 adds production workspace/storage foundations on top of TA004–TA006:
 
-- `validateImplementationReport` / `validateReviewResult` production core
-- trusted `ReviewerEvidenceSet` construction + deterministic canonicalization
-- `ArtifactBinding` byte verification via injected `ArtifactByteReader`
-- local `report:validate` CLI (thin adapter; explicit opaque-ref mapping only)
-- executable wrong-scope implementation gates and review TOCTOU byte checks
-- coverage notes: `test/TA006-coverage.md` (TA005 deferred matrix updated)
+- filesystem `ArtifactStore` (opaque `ArtifactRef` + digest-bound `ArtifactBinding`)
+- execution-scoped persistent `LocalIdempotencyStore`
+- real `agent-workspace` Activities:
+  `prepareWorkspace`, `measureWorkspaceRevision`, `prepareReviewSnapshot`,
+  `cleanupWorkspace`
+- trusted `TreeRevision` measurement (temp `GIT_INDEX_FILE` / `write-tree`)
+- global content-addressed immutable `SnapshotObject` store
+- run-local `ReviewSnapshotRef` authorization records
+- type-specific canonical `AuthorizationDigest` / `SourceBindingDigest` /
+  `ActivityInputDigest` helpers + pure activity key builders
+- `ReviewSnapshotAuthorizationPayloadV1` closed exact field set (unknown
+  fields rejected before `AuthorizationDigest` hashing)
+- `ExecutionScopeKey` verification against Temporal Activity context
+- coverage: `test/TA007-coverage.md` (TA005 deferred matrix updated; status
+  remains correction pass / not accepted until final review)
 
-Still available from TA005:
+Conceptual storage layout:
+
+```text
+<LEWO_STORAGE_ROOT>/
+  runs/<ExecutionScopeKey>/
+    artifacts/
+    idempotency/
+    workspaces/
+    workspace-registry/
+    snapshot-authorizations/
+  snapshots/objects/          # global SnapshotObject (MAY reuse across scopes)
+```
+
+`WorkspaceRef` / `ArtifactRef` are opaque tokens (not filesystem paths).
+`RunTaskWorkflow` remains the TA004 stub (not the full executor→review pipeline).
+Temporal reset does **not** delete ArtifactStore / snapshot storage.
+
+Still available from TA005/TA006:
 
 - `@temporalio/testing` pinned exactly at `1.21.1` (devDependency)
+- report validation core + `report:validate` CLI
 - `test:unit` / `test:integration` / `test:replay` distinguishable suites
 - committed Event History fixtures + `Worker.runReplayHistory` gate
-- TA005 coverage / deferred-ownership matrix: `test/TA005-coverage.md`
 
 Still not available:
 
-- TA007 ArtifactStore / workspace / snapshot persistence / authorization codecs
-- real Temporal Activity wiring for report-validator Worker (entry remains fail-fast)
-- TA008 Codex / model integration
-- TA010 `runReviewer` / pre-model evidence equality / full blocked code chain
-- ReadyForCommit path / correction loop
+- TA008 Codex / executor Activity
+- TA009 deterministic validation Worker
+- real Temporal Activity wiring for report-validator / reviewer Workers
+  (entries remain fail-fast)
+- TA010 `runReviewer` / pre-model evidence equality
+- ReadyForCommit path / correction loop / commit Workflow
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
+- TA013 Ansible / TLS / mTLS / retention
 
 ## Requirements
 
@@ -237,10 +265,27 @@ Exit codes: `0` valid, `1` typed validation rejection (`WorkflowFailureCode`),
 `2` CLI/config/decode error. Outputs are bounded JSON and never dump artifact
 bytes.
 
-### Future activity-role Workers (fail fast)
+### Workspace Worker (TA007 — real)
 
 ```bash
+# Required env (fail-closed if missing/invalid):
+#   LEWO_STORAGE_ROOT      absolute storage root
+#   LEWO_REPOSITORY_KEY    configured repositoryKey (trusted registry entry)
+#   LEWO_REPOSITORY_ROOT   absolute Git repository root for that key
+# Plus Temporal:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE (same as orchestration Worker)
+
 npm --prefix agent-orchestration run worker:workspace
+```
+
+- task queue: `agent-workspace`
+- registers only workspace-owned Activities listed above
+- graceful SIGINT/SIGTERM shutdown
+- no public network requirements beyond Temporal
+
+### Other activity-role Workers (still fail fast)
+
+```bash
 npm --prefix agent-orchestration run worker:executor
 npm --prefix agent-orchestration run worker:validation
 npm --prefix agent-orchestration run worker:report-validator
@@ -248,9 +293,15 @@ npm --prefix agent-orchestration run worker:reviewer
 ```
 
 These entrypoints preserve queue identity but exit with
-`role activities not implemented` instead of registering fake Activities.
+`role activities not implemented` until their production phase.
 The report-validator Worker is **not** production-runnable yet — TA006 provides
 the validation library/CLI only.
+
+### Local storage cleanup (explicit)
+
+Temporal `temporal:reset` does **not** remove ArtifactStore / snapshot objects.
+For local tests, delete the configured `LEWO_STORAGE_ROOT` directory explicitly
+when you intend to wipe run-local artifacts and global snapshot objects.
 
 ### Start / query / cancel stub workflow
 
@@ -317,9 +368,10 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA007 | Workspace + ArtifactStore + snapshots |
-| TA008 | Codex / model integration |
+| TA008 | Codex / executor Activity |
+| TA009 | Deterministic validation Worker |
 | TA010 | Independent reviewer / pre-model evidence equality |
+| TA011–TA012 | Correction loop + commit Workflow |
 | TA013 | Production self-hosting (Ansible), not this local Compose |
 
 Architecture authority remains in `specs/002-agent-orchestration/` (spec, plan,

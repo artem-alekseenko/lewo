@@ -78,3 +78,21 @@ export function brandActivityInputDigest(
 ): ActivityInputDigest {
   return decodeActivityInputDigest(valid);
 }
+
+export function brandSnapshotContentDigest(
+  valid: `sha256:${string}`,
+): SnapshotContentDigest {
+  return decodeSnapshotContentDigest(valid);
+}
+
+export function brandAuthorizationDigest(
+  valid: `sha256:${string}`,
+): AuthorizationDigest {
+  return decodeAuthorizationDigest(valid);
+}
+
+export function brandSourceBindingDigest(
+  valid: `sha256:${string}`,
+): SourceBindingDigest {
+  return decodeSourceBindingDigest(valid);
+}

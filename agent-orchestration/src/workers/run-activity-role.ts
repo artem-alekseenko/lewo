@@ -3,17 +3,59 @@ import {
   taskQueueForActivityRole,
   type ActivityWorkerRole,
 } from "../runtime/task-queues.js";
+import { loadTemporalRuntimeConfig } from "../runtime/config.js";
+import { NativeConnection, Worker } from "@temporalio/worker";
+import { installWorkerSignalShutdown } from "./graceful-shutdown.js";
+import {
+  assertWorkspaceWorkerIsActivityOnly,
+  buildWorkspaceWorkerOptions,
+} from "./workspace-worker-options.js";
+import { createWorkspaceActivities } from "../workspace/activities.js";
+import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
+import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
+import { WorkspaceService } from "../workspace/service.js";
 
 /**
- * Future activity-role Worker entrypoint.
+ * Activity-role Worker entrypoint.
  *
- * Role Activities are not implemented yet (TA006+). An empty activity-only
- * Worker is not a meaningful configuration here (SDK would register nothing
- * useful), so this entrypoint fails fast instead of registering fake/no-op
- * Activities.
+ * TA007: `workspace` registers real agent-workspace Activities.
+ * Other roles remain fail-fast until their production phase.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
   return (ACTIVITY_WORKER_ROLES as readonly string[]).includes(value);
+}
+
+async function runWorkspaceWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const workspaceConfig = loadWorkspaceRuntimeConfig();
+  const service = new WorkspaceService({
+    storageRoot: workspaceConfig.storageRoot,
+    repositoryRegistry: new ConfigRepositoryRegistry(workspaceConfig),
+  });
+  const activities = createWorkspaceActivities(service);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildWorkspaceWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertWorkspaceWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `workspace worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("workspace")}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
 }
 
 function main(argv: string[]): void {
@@ -23,6 +65,16 @@ function main(argv: string[]): void {
       `usage: node dist/workers/run-activity-role.js <${ACTIVITY_WORKER_ROLES.join("|")}>`,
     );
     process.exitCode = 2;
+    return;
+  }
+
+  if (roleArg === "workspace") {
+    runWorkspaceWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "workspace worker failed",
+      );
+      process.exitCode = 1;
+    });
     return;
   }
 

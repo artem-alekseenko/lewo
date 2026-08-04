@@ -1,0 +1,44 @@
+import type { ArtifactBinding } from "./artifacts.js";
+import type { ExecutionScopeKey, TreeRevision, WorkspaceRef } from "./identifiers.js";
+
+/**
+ * Production prepareWorkspace Activity input.
+ * executionScopeKey is verified against Temporal Activity context, not trusted as sole authority.
+ */
+export interface PrepareWorkspaceInput {
+  repositoryKey: string;
+  baseRevision: string;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+}
+
+export interface MeasureWorkspaceRevisionInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  logicalImplementationAttempt: number;
+}
+
+export interface CleanupWorkspaceInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+}
+
+/** Versioned measurement artifact payload (no self-referential measurement binding). */
+export interface WorkspaceRevisionMeasurementPayloadV1 {
+  schemaVersion: "workspace-revision-measurement/1";
+  workspaceRef: WorkspaceRef;
+  treeRevision: TreeRevision;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  logicalImplementationAttempt: number;
+}
+
+/** Re-export PrepareReviewSnapshotInput home for Activity wiring clarity. */
+export type { PrepareReviewSnapshotInput } from "./review.js";
+export type { WorkspaceRevisionMeasurement } from "./sources.js";
+export type { ArtifactBinding };

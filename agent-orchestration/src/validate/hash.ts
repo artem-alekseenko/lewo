@@ -1,7 +1,12 @@
 import { sha256 } from "@noble/hashes/sha256";
-import type { ArtifactDigest, EvidenceSetDigest } from "../contracts/digests.js";
+import type {
+  ArtifactDigest,
+  EvidenceSetDigest,
+  SnapshotContentDigest,
+} from "../contracts/digests.js";
 import {
   brandArtifactDigest,
+  brandSnapshotContentDigest,
   decodeEvidenceSetDigest,
 } from "../decode/digests.js";
 
@@ -20,6 +25,12 @@ export function sha256HexDigest(bytes: Uint8Array): `sha256:${string}` {
 
 export function sha256ArtifactDigest(bytes: Uint8Array): ArtifactDigest {
   return brandArtifactDigest(sha256HexDigest(bytes));
+}
+
+export function sha256SnapshotContentDigest(
+  bytes: Uint8Array,
+): SnapshotContentDigest {
+  return brandSnapshotContentDigest(sha256HexDigest(bytes));
 }
 
 export function brandEvidenceSetDigest(

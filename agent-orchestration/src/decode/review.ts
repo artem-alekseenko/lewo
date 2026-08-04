@@ -12,7 +12,9 @@ import type {
 import type { ReviewerEvidenceSet } from "../contracts/validation.js";
 import {
   decodeArtifactBinding,
+  decodeExactArtifactBinding,
   decodeExecutionScopeKey,
+  decodeNormativeWorkspaceRef,
   decodeWorkspaceRef,
 } from "./artifacts.js";
 import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
@@ -21,7 +23,7 @@ import {
   decodeEvidenceSetDigest,
   decodeSnapshotContentDigest,
 } from "./digests.js";
-import { assertObject, failDecode } from "./errors.js";
+import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTreeRevision } from "./stages.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -36,11 +38,28 @@ function decodeLogicalAttempt(value: unknown, label: string): number {
   return value;
 }
 
+function decodeSafeLogicalAttempt(value: unknown, label: string): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    failDecode(`${label}: must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 export function decodeSnapshotObjectRef(
   value: unknown,
   label = "SnapshotObjectRef",
 ): SnapshotObjectRef {
   assertObject(value, label);
+  assertExactKeys(
+    value,
+    ["objectId", "treeRevision", "contentDigest"],
+    label,
+  );
   if (typeof value.objectId !== "string" || value.objectId.length === 0) {
     failDecode(`${label}.objectId: must be non-empty string`);
   }
@@ -57,18 +76,32 @@ export function decodeSnapshotObjectRef(
   };
 }
 
+/**
+ * Closed exact field set for ReviewSnapshotAuthorizationPayloadV1 (version 1).
+ * Unknown fields are rejected before AuthorizationDigest canonicalization.
+ */
 export function decodeReviewSnapshotAuthorizationPayloadV1(
   value: unknown,
   label = "ReviewSnapshotAuthorizationPayloadV1",
 ): ReviewSnapshotAuthorizationPayloadV1 {
   assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "schemaVersion",
+      "snapshotId",
+      "objectRef",
+      "sourceWorkspaceRef",
+      "sourceImplementationReport",
+      "createdForExecutionScopeKey",
+      "createdForTaskKey",
+      "createdForRequestCorrelationId",
+      "createdForLogicalReviewAttempt",
+    ],
+    label,
+  );
   if (value.schemaVersion !== "review-snapshot-authorization/1") {
     failDecode(`${label}.schemaVersion: unsupported`);
-  }
-  if ("authorizationDigest" in value) {
-    failDecode(
-      `${label}: authorizationDigest must not appear inside digestable payload`,
-    );
   }
   if (typeof value.snapshotId !== "string" || value.snapshotId.length === 0) {
     failDecode(`${label}.snapshotId: must be non-empty string`);
@@ -83,11 +116,11 @@ export function decodeReviewSnapshotAuthorizationPayloadV1(
     schemaVersion: "review-snapshot-authorization/1",
     snapshotId: value.snapshotId,
     objectRef: decodeSnapshotObjectRef(value.objectRef, `${label}.objectRef`),
-    sourceWorkspaceRef: decodeWorkspaceRef(
+    sourceWorkspaceRef: decodeNormativeWorkspaceRef(
       value.sourceWorkspaceRef,
       `${label}.sourceWorkspaceRef`,
     ),
-    sourceImplementationReport: decodeArtifactBinding(
+    sourceImplementationReport: decodeExactArtifactBinding(
       value.sourceImplementationReport,
       `${label}.sourceImplementationReport`,
     ),
@@ -97,7 +130,7 @@ export function decodeReviewSnapshotAuthorizationPayloadV1(
     ),
     createdForTaskKey: value.createdForTaskKey,
     createdForRequestCorrelationId: value.createdForRequestCorrelationId,
-    createdForLogicalReviewAttempt: decodeLogicalAttempt(
+    createdForLogicalReviewAttempt: decodeSafeLogicalAttempt(
       value.createdForLogicalReviewAttempt,
       `${label}.createdForLogicalReviewAttempt`,
     ),
@@ -109,6 +142,7 @@ export function decodeReviewSnapshotRef(
   label = "ReviewSnapshotRef",
 ): ReviewSnapshotRef {
   assertObject(value, label);
+  assertExactKeys(value, ["authorization", "authorizationDigest"], label);
   return {
     authorization: decodeReviewSnapshotAuthorizationPayloadV1(
       value.authorization,

@@ -6,12 +6,17 @@ import type {
   WorkspaceRevisionMeasurement,
 } from "../contracts/sources.js";
 import {
+  assertValidTaskKey,
+  assertValidUuidV4,
+} from "../pure/keys.js";
+import {
   decodeArtifactBinding,
+  decodeExactArtifactBinding,
   decodeExecutionScopeKey,
   decodeWorkspaceRef,
 } from "./artifacts.js";
 import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
-import { assertObject, failDecode } from "./errors.js";
+import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTreeRevision } from "./stages.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -19,9 +24,9 @@ function decodeLogicalAttempt(value: unknown, label: string): number {
     typeof value !== "number" ||
     !Number.isInteger(value) ||
     value < 0 ||
-    !Number.isFinite(value)
+    !Number.isSafeInteger(value)
   ) {
-    failDecode(`${label}: must be a non-negative integer`);
+    failDecode(`${label}: must be a non-negative safe integer`);
   }
   return value;
 }
@@ -31,6 +36,14 @@ export function decodeWorkspaceRevisionMeasurement(
   label = "WorkspaceRevisionMeasurement",
 ): WorkspaceRevisionMeasurement {
   assertObject(value, label);
+  if (typeof value.taskKey !== "string") {
+    failDecode(`${label}.taskKey: must be string`);
+  }
+  if (typeof value.requestCorrelationId !== "string") {
+    failDecode(`${label}.requestCorrelationId: must be string`);
+  }
+  assertValidTaskKey(value.taskKey);
+  assertValidUuidV4(value.requestCorrelationId);
   return {
     measurement: decodeArtifactBinding(
       value.measurement,
@@ -42,14 +55,8 @@ export function decodeWorkspaceRevisionMeasurement(
       value.executionScopeKey,
       `${label}.executionScopeKey`,
     ),
-    taskKey:
-      typeof value.taskKey === "string"
-        ? value.taskKey
-        : failDecode(`${label}.taskKey: must be string`),
-    requestCorrelationId:
-      typeof value.requestCorrelationId === "string"
-        ? value.requestCorrelationId
-        : failDecode(`${label}.requestCorrelationId: must be string`),
+    taskKey: value.taskKey,
+    requestCorrelationId: value.requestCorrelationId,
     logicalImplementationAttempt: decodeLogicalAttempt(
       value.logicalImplementationAttempt,
       `${label}.logicalImplementationAttempt`,
@@ -62,16 +69,18 @@ export function decodePassedValidationImplementationSource(
   label = "PassedValidationImplementationSource",
 ): PassedValidationImplementationSource {
   assertObject(value, label);
+  assertExactKeys(
+    value,
+    ["kind", "validationKind", "validationResult", "treeRevision"],
+    label,
+  );
   if (value.kind !== "validation" || value.validationKind !== "passed") {
     failDecode(`${label}: expected kind=validation validationKind=passed`);
-  }
-  if ("externalBlockCodes" in value && value.externalBlockCodes !== undefined) {
-    failDecode(`${label}: completed validation source must not carry codes`);
   }
   return {
     kind: "validation",
     validationKind: "passed",
-    validationResult: decodeArtifactBinding(
+    validationResult: decodeExactArtifactBinding(
       value.validationResult,
       `${label}.validationResult`,
     ),
@@ -84,6 +93,17 @@ export function decodeBlockedExternalValidationImplementationSource(
   label = "BlockedExternalValidationImplementationSource",
 ): BlockedExternalValidationImplementationSource {
   assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "kind",
+      "validationKind",
+      "validationResult",
+      "treeRevision",
+      "externalBlockCodes",
+    ],
+    label,
+  );
   if (
     value.kind !== "validation" ||
     value.validationKind !== "blocked_external"
@@ -95,7 +115,7 @@ export function decodeBlockedExternalValidationImplementationSource(
   return {
     kind: "validation",
     validationKind: "blocked_external",
-    validationResult: decodeArtifactBinding(
+    validationResult: decodeExactArtifactBinding(
       value.validationResult,
       `${label}.validationResult`,
     ),
@@ -112,12 +132,22 @@ export function decodeExecutorBlockedImplementationSource(
   label = "ExecutorBlockedImplementationSource",
 ): ExecutorBlockedImplementationSource {
   assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "kind",
+      "blockerEvidence",
+      "externalBlockCodes",
+      "workspaceMeasurement",
+    ],
+    label,
+  );
   if (value.kind !== "executor_blocked") {
     failDecode(`${label}: expected kind=executor_blocked`);
   }
   return {
     kind: "executor_blocked",
-    blockerEvidence: decodeArtifactBinding(
+    blockerEvidence: decodeExactArtifactBinding(
       value.blockerEvidence,
       `${label}.blockerEvidence`,
     ),
@@ -147,6 +177,7 @@ export function decodeImplementationSourceProvenance(
     if (value.validationKind === "blocked_external") {
       return decodeBlockedExternalValidationImplementationSource(value, label);
     }
+    failDecode(`${label}: unknown validationKind discriminator`);
   }
   failDecode(`${label}: unknown source discriminator`);
 }

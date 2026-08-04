@@ -5,3 +5,4 @@ export * from "./execution-scope.js";
 export * from "./failure-classifier.js";
 export * from "./idempotency-guard.js";
 export * from "./workflow-state.js";
+export * from "./activity-keys.js";

@@ -27,11 +27,11 @@ validation core (not a second CLI implementation).
 | Scenario | Owner |
 |----------|-------|
 | Different-but-valid evidence-set pre-model rejection | TA010 |
-| Authorization canonicalization / SnapshotObject byte verify | TA007 |
+| Authorization canonicalization / SnapshotObject byte verify | **TA007** (`TA007-coverage.md`) |
 | Full validate-review idempotency | TA006 foundations + TA010 wiring |
 | Source/implementation/review/result externalBlockCodes equality | TA010 |
 | ValidatedBlockedReview.externalBlockCodes from `.agent` categories | normative gap (no mapping); fail-closed in TA006 |
-| ArtifactStore / workspace / snapshot persistence | TA007 |
+| ArtifactStore / workspace / snapshot persistence | **TA007** (`TA007-coverage.md`) |
 | `runReviewer` model invocation | TA010 |
 | Correction / ReadyForCommit / `authorizeRerun` | later |
 
