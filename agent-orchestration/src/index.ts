@@ -1,9 +1,10 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA008).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA009).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
- * This module exports contracts, pure helpers, decoders, validation core,
- * TA007 storage/canonical/workspace trust-boundary APIs, and TA008 executor.
+ * This module exports contracts, pure helpers, decoders, report validation,
+ * TA007 storage/canonical/workspace trust-boundary APIs, TA008 executor,
+ * and TA009 deterministic validation Worker APIs.
  */
 
 export * from "./contracts/index.js";
@@ -57,3 +58,18 @@ export type {
   AgentExecutor,
   ProviderInvocation,
 } from "./executor/index.js";
+
+export {
+  ValidationService,
+  loadValidationRuntimeConfig,
+  createValidationActivities,
+  selectRequiredGates,
+  parseChangedPathsFromGitStatusShort,
+  classifyValidationOutcome,
+  buildValidationChildEnvironment,
+} from "./validation/index.js";
+export type {
+  ValidationRuntimeConfig,
+  ValidationActivities,
+  ValidationGate,
+} from "./validation/index.js";

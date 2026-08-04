@@ -11,7 +11,7 @@ import {
   CORRELATION,
   SCOPE_A,
   SCOPE_B,
-  TASK,
+  REPORT_TASK_ID,
   TREE,
   TREE_B,
   acceptedReviewResult,
@@ -406,7 +406,7 @@ describe("validateReviewResult (TA006)", () => {
       input.expectedReviewSnapshotRef.authorization.objectRef.contentDigest,
     );
     assert.notEqual(result.reviewedSnapshotId, "");
-    assert.equal(result.taskKey, TASK);
+    assert.equal(result.taskKey, REPORT_TASK_ID);
     assert.equal(result.requestCorrelationId, CORRELATION);
   });
 });

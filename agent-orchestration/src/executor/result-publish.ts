@@ -7,6 +7,7 @@ import { sha256HexDigest } from "../validate/hash.js";
 import type { AgentOutcomeParsed } from "./outcome.js";
 import type { AgentProcessResult } from "./process.js";
 import type { WorkspaceChangeObservationV1 } from "./worktree-observe.js";
+import type { ExecutorDraftReportContentV1 } from "./draft-report-content.js";
 
 /** Credential-bearing allowlisted child env keys that must never persist verbatim. */
 export const CREDENTIAL_ENV_KEYS = [
@@ -46,13 +47,19 @@ export function publishDraftReadyResult(input: {
   credentialSecrets: readonly string[];
 }): ExecutionStageResult {
   const draftPayload = {
-    schemaVersion: "executor-execution-draft/1",
+    schemaVersion: "executor-execution-draft/2",
     summary: redactSecrets(input.agentOutcome.summary, input.credentialSecrets),
     draftMarkdown: redactSecrets(
       input.agentOutcome.draftMarkdown,
       input.credentialSecrets,
     ),
     processEvidence: sanitizeProcessEvidence(input.processEvidence),
+    // Production TA008 path: structured provider outcome → execution-draft/2.
+    // Already strictly decoded/bounded at the agent-outcome boundary.
+    reportContent: redactReportContent(
+      input.agentOutcome.reportContent,
+      input.credentialSecrets,
+    ),
   };
   const changePayload = {
     ...redactWorkspaceChange(input.workspaceChange, input.credentialSecrets),
@@ -220,6 +227,54 @@ export function redactSecrets(
     out = out.split(secret).join("[REDACTED]");
   }
   return out;
+}
+
+function redactReportContent(
+  content: ExecutorDraftReportContentV1,
+  secrets: readonly string[],
+): ExecutorDraftReportContentV1 {
+  return {
+    schemaVersion: "executor-draft-report-content/1",
+    initialGitObservation:
+      content.initialGitObservation === null
+        ? null
+        : {
+            clean: content.initialGitObservation.clean,
+            status_short: redactSecrets(
+              content.initialGitObservation.status_short,
+              secrets,
+            ),
+            notes: redactSecrets(content.initialGitObservation.notes, secrets),
+          },
+    requirementMapping: content.requirementMapping.map((m) => ({
+      ...m,
+      evidence: redactSecrets(m.evidence, secrets),
+    })),
+    implementationNotes: redactSecrets(content.implementationNotes, secrets),
+    commandsAttempted: content.commandsAttempted.map((c) => ({
+      command: redactSecrets(c.command, secrets),
+      status: c.status,
+      exit_code: c.exit_code,
+      notes: redactSecrets(c.notes, secrets),
+    })),
+    generatedArtifacts: content.generatedArtifacts.map((a) => ({
+      path: redactSecrets(a.path, secrets),
+      action: a.action,
+      ...(a.generator_command !== undefined
+        ? { generator_command: redactSecrets(a.generator_command, secrets) }
+        : {}),
+      ...(a.notes !== undefined
+        ? { notes: redactSecrets(a.notes, secrets) }
+        : {}),
+    })),
+    deviations: content.deviations.map((d) => ({
+      description: redactSecrets(d.description, secrets),
+      justification: redactSecrets(d.justification, secrets),
+      ...(d.rule_id !== undefined
+        ? { rule_id: redactSecrets(d.rule_id, secrets) }
+        : {}),
+    })),
+  };
 }
 
 function encodeJson(value: unknown): Uint8Array {

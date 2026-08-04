@@ -12,3 +12,8 @@ export * from "./input.js";
 export * from "./validate-input.js";
 export * from "./workspace-activity.js";
 export * from "./executor-activity.js";
+export * from "./validation-activity.js";
+export * from "./validation-result.js";
+export * from "./validation-gate-log.js";
+export * from "./executor-draft.js";
+export * from "./workspace-change.js";

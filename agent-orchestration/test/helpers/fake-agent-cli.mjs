@@ -3,7 +3,7 @@
  * Fake coding-agent CLI for TA008 tests.
  *
  * Behavior controlled by env (test-only; production executor does not set these):
- * - FAKE_AGENT_MODE=draft_ready|blocked|sleep|noise|secret_echo|fail_no_outcome|
+ * - FAKE_AGENT_MODE=draft_ready|structured_draft|blocked|sleep|noise|secret_echo|fail_no_outcome|
  *                   non_zero_with_outcome|exit_zero_no_outcome|stubborn_child|
  *                   write_stale_other_render|current_plus_foreign_outcome
  * - FAKE_AGENT_SLEEP_MS
@@ -49,13 +49,27 @@ function touchFile() {
   fs.writeFileSync(path.join(cwd, "executor-touched.txt"), "touched\n", "utf8");
 }
 
+function emptyReportContent() {
+  return {
+    schemaVersion: "executor-draft-report-content/1",
+    initialGitObservation: null,
+    requirementMapping: [],
+    implementationNotes: "",
+    commandsAttempted: [],
+    generatedArtifacts: [],
+    deviations: [],
+  };
+}
+
+/** Production-aligned v2 draft_ready (reportContent required). */
 function draftReadyOutcome(overrides = {}) {
   return {
-    schemaVersion: "executor-agent-outcome/1",
+    schemaVersion: "executor-agent-outcome/2",
     outcome: "draft_ready",
     summary: "implemented assigned task",
     draftMarkdown: "# Implementation draft\n\nDone.\n",
     externalBlockCodes: [],
+    reportContent: emptyReportContent(),
     ...overrides,
   };
 }
@@ -208,12 +222,84 @@ setInterval(() => {}, 1000);
   if (mode === "blocked") {
     touchFile();
     writeOutcome({
-      schemaVersion: "executor-agent-outcome/1",
+      schemaVersion: "executor-agent-outcome/2",
       outcome: "blocked",
       summary: "external prerequisite missing",
       draftMarkdown: "",
       externalBlockCodes: ["external_prerequisite"],
     });
+    process.exit(0);
+  }
+
+  if (mode === "structured_draft") {
+    touchFile();
+    writeOutcome(
+      draftReadyOutcome({
+        summary: "structured executor outcome for TA008→TA009→TA006",
+        draftMarkdown: "# Structured implementation draft\n",
+        reportContent: {
+          schemaVersion: "executor-draft-report-content/1",
+          initialGitObservation: null,
+          requirementMapping: [
+            {
+              requirement_ref: "RV-TEST-001",
+              satisfaction: "satisfied",
+              evidence: "Implemented required behavior with tests.",
+              required: true,
+            },
+            {
+              requirement_ref: "RV-TEST-002",
+              satisfaction: "not_applicable",
+              evidence: "Optional polish not in scope for this attempt.",
+              required: false,
+            },
+          ],
+          implementationNotes: "Provider-neutral structured outcome material.",
+          commandsAttempted: [
+            {
+              command: "npm --prefix agent-orchestration run typecheck",
+              status: "failed",
+              exit_code: 1,
+              notes: "first attempt failed; rerun follows",
+              // Hostile authority fields — stripped; must not enter trusted evidence.
+              required: false,
+              output_ref: "executor-attempt:typecheck:1",
+            },
+            {
+              command: "npm --prefix agent-orchestration run typecheck",
+              status: "passed",
+              exit_code: 0,
+              notes: "rerun passed",
+              required: false,
+              output_ref: "executor-attempt:typecheck:2",
+            },
+            {
+              command: "fake-unknown-command --invented",
+              status: "passed",
+              exit_code: 0,
+              notes: "unknown command with fake evidence",
+              required: true,
+              output_ref: "executor-attempt:fake-unknown:1",
+            },
+          ],
+          generatedArtifacts: [
+            {
+              path: "agent-orchestration/src/example.ts",
+              action: "regenerated",
+              generator_command: "manual edit",
+              notes: "non-empty generated_artifacts regression anchor",
+            },
+          ],
+          deviations: [
+            {
+              description: "Used structured outcome instead of free-form markdown parse",
+              justification: "TA009 must not heuristically parse markdown",
+              rule_id: "RV-TEST-009",
+            },
+          ],
+        },
+      }),
+    );
     process.exit(0);
   }
 

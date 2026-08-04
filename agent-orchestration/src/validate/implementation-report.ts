@@ -150,10 +150,10 @@ export async function validateImplementationReport(
       "raw report status does not match candidate status",
     );
   }
-  if (parsed.taskId !== input.expectedTaskKey) {
+  if (parsed.taskId !== input.expectedReportTaskId) {
     rejectValidation(
       "orchestration_invariant_failed",
-      "raw report task_id does not match expected task key",
+      "raw report task_id does not match expectedReportTaskId",
     );
   }
 

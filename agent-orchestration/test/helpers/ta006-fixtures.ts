@@ -28,7 +28,10 @@ export const TREE =
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 export const TREE_B =
   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-export const TASK = "T006";
+/** Orchestration taskKey (canonical lowercase KEY_PATTERN). */
+export const TASK = "demo-task";
+/** `.agent` implementation-report / review-result task_id (AgentReportTaskId). */
+export const REPORT_TASK_ID = "T006" as import("../../src/contracts/identifiers.js").AgentReportTaskId;
 export const CORRELATION = "01234567-89ab-4cde-8901-23456789abcd";
 export const POLICY = "1.0.0" as AgentPolicyVersion;
 
@@ -61,7 +64,7 @@ export function memoryReader(
   };
 }
 
-export function completedImplementationReport(taskId = TASK): string {
+export function completedImplementationReport(taskId = REPORT_TASK_ID): string {
   return JSON.stringify({
     schema_version: "1.0.0",
     task_id: taskId,
@@ -105,7 +108,7 @@ export function completedImplementationReport(taskId = TASK): string {
   });
 }
 
-export function blockedImplementationReport(taskId = TASK): string {
+export function blockedImplementationReport(taskId = REPORT_TASK_ID): string {
   return JSON.stringify({
     schema_version: "1.0.0",
     task_id: taskId,
@@ -149,7 +152,7 @@ export function blockedImplementationReport(taskId = TASK): string {
   });
 }
 
-export function acceptedReviewResult(taskId = TASK): string {
+export function acceptedReviewResult(taskId = REPORT_TASK_ID): string {
   return JSON.stringify({
     schema_version: "1.0.0",
     task_id: taskId,
@@ -172,7 +175,7 @@ export function acceptedReviewResult(taskId = TASK): string {
   });
 }
 
-export function changesRequiredReviewResult(taskId = TASK): string {
+export function changesRequiredReviewResult(taskId = REPORT_TASK_ID): string {
   return JSON.stringify({
     schema_version: "1.0.0",
     task_id: taskId,
@@ -218,6 +221,7 @@ export function makePassedValidationInput(opts?: {
   validationText?: string;
   scope?: typeof SCOPE_A;
   task?: string;
+  reportTaskId?: typeof REPORT_TASK_ID;
   correlation?: string;
   attempt?: number;
   tree?: string;
@@ -231,7 +235,9 @@ export function makePassedValidationInput(opts?: {
   reportBytes: Uint8Array;
   validationBytes: Uint8Array;
 } {
-  const reportText = opts?.reportText ?? completedImplementationReport(opts?.task ?? TASK);
+  const reportTaskId = opts?.reportTaskId ?? REPORT_TASK_ID;
+  const reportText =
+    opts?.reportText ?? completedImplementationReport(reportTaskId);
   const validationText =
     opts?.validationText ?? validationResultBytes("passed");
   const reportBytes = new TextEncoder().encode(reportText);
@@ -269,6 +275,7 @@ export function makePassedValidationInput(opts?: {
     expectedExecutionScopeKey: expectedScope,
     expectedTreeRevision: tree,
     expectedTaskKey: opts?.task ?? TASK,
+    expectedReportTaskId: reportTaskId,
     expectedRequestCorrelationId: opts?.correlation ?? CORRELATION,
     expectedLogicalImplementationAttempt: opts?.attempt ?? 0,
     expectedAgentPolicyVersion: policy,
@@ -312,6 +319,7 @@ export function makeBlockedExternalInput(): {
     expectedExecutionScopeKey: SCOPE_A,
     expectedTreeRevision: TREE,
     expectedTaskKey: TASK,
+    expectedReportTaskId: REPORT_TASK_ID,
     expectedRequestCorrelationId: CORRELATION,
     expectedLogicalImplementationAttempt: 0,
     expectedAgentPolicyVersion: POLICY,
@@ -370,6 +378,7 @@ export function makeExecutorBlockedInput(): {
     expectedExecutionScopeKey: SCOPE_A,
     expectedTreeRevision: TREE,
     expectedTaskKey: TASK,
+    expectedReportTaskId: REPORT_TASK_ID,
     expectedRequestCorrelationId: CORRELATION,
     expectedLogicalImplementationAttempt: 0,
     expectedAgentPolicyVersion: POLICY,
@@ -409,7 +418,7 @@ export function makeReviewSnapshotRef(
       sourceWorkspaceRef: { __brand: "WorkspaceRef", id: "ws-1" },
       sourceImplementationReport: impl,
       createdForExecutionScopeKey: opts?.scope ?? SCOPE_A,
-      createdForTaskKey: opts?.task ?? TASK,
+      createdForTaskKey: opts?.task ?? REPORT_TASK_ID,
       createdForRequestCorrelationId: opts?.correlation ?? CORRELATION,
       createdForLogicalReviewAttempt: opts?.logicalAttempt ?? 0,
     },
@@ -440,8 +449,9 @@ export function makeReviewInput(opts?: {
   reviewBytes: Uint8Array;
   implBinding: ArtifactBinding;
 } {
-  const reviewText = opts?.reviewText ?? acceptedReviewResult(opts?.task ?? TASK);
-  const implText = opts?.implBytes ?? completedImplementationReport(opts?.task ?? TASK);
+  const reportTaskId = (opts?.task ?? REPORT_TASK_ID) as typeof REPORT_TASK_ID;
+  const reviewText = opts?.reviewText ?? acceptedReviewResult(reportTaskId);
+  const implText = opts?.implBytes ?? completedImplementationReport(reportTaskId);
   const reviewBytes = new TextEncoder().encode(reviewText);
   const implBytes = new TextEncoder().encode(implText);
   const implRef = opts?.implRef ?? "impl-report-1";
@@ -455,7 +465,8 @@ export function makeReviewInput(opts?: {
   const expectedTree = opts?.expectedTree ?? tree;
   const scope = opts?.scope ?? SCOPE_A;
   const expectedScope = opts?.expectedScope ?? scope;
-  const task = opts?.task ?? TASK;
+  // Review still conflates orchestration/report ids until TA010; keep schema-valid.
+  const task = opts?.task ?? REPORT_TASK_ID;
   const correlation = opts?.correlation ?? CORRELATION;
   const logicalAttempt = opts?.logicalAttempt ?? 0;
   const snapshot = makeReviewSnapshotRef(implBinding, {

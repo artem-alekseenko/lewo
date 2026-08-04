@@ -75,7 +75,7 @@ SnapshotObject store, run-local ReviewSnapshot authorization, canonical
 | Item | Owner |
 |------|-------|
 | Codex / executor Activity | TA008 (implemented; see `TA008-coverage.md`) |
-| Deterministic validation Worker | TA009 |
+| Deterministic validation Worker | TA009 (see `TA009-coverage.md`) |
 | Reviewer / model + pre-model wrapper | TA010 |
 | Correction loop | TA011 |
 | CommitTaskWorkflow | TA012 |

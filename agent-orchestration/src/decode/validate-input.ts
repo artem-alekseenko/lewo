@@ -4,6 +4,10 @@ import {
   type AgentPolicyVersion,
 } from "../contracts/enums.js";
 import type { ValidateReviewResultInput } from "../contracts/review.js";
+import {
+  assertValidTaskKey,
+  decodeAgentReportTaskId,
+} from "../pure/keys.js";
 import { decodeArtifactBinding, decodeExecutionScopeKey } from "./artifacts.js";
 import { decodeImplementationReportCandidateEnvelope } from "./candidates.js";
 import { decodeEvidenceSetDigest } from "./digests.js";
@@ -53,6 +57,11 @@ export function decodeValidateImplementationReportInput(
   if (typeof value.expectedRequestCorrelationId !== "string") {
     failDecode(`${label}.expectedRequestCorrelationId: must be string`);
   }
+  assertValidTaskKey(value.expectedTaskKey);
+  const expectedReportTaskId = decodeAgentReportTaskId(
+    value.expectedReportTaskId,
+    `${label}.expectedReportTaskId`,
+  );
   return {
     candidate: decodeImplementationReportCandidateEnvelope(
       value.candidate,
@@ -71,6 +80,7 @@ export function decodeValidateImplementationReportInput(
       `${label}.expectedTreeRevision`,
     ),
     expectedTaskKey: value.expectedTaskKey,
+    expectedReportTaskId,
     expectedRequestCorrelationId: value.expectedRequestCorrelationId,
     expectedLogicalImplementationAttempt: decodeLogicalAttempt(
       value.expectedLogicalImplementationAttempt,

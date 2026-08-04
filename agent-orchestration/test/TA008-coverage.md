@@ -51,7 +51,7 @@ stream text, ArtifactStore result publication).
 
 | Item | Owner |
 |------|-------|
-| Deterministic validation Worker | TA009 |
+| Deterministic validation Worker | TA009 (see `TA009-coverage.md`) |
 | Reviewer / model + pre-model wrapper | TA010 |
 | Correction loop / `runCorrection` wiring | TA011 |
 | CommitTaskWorkflow / automatic commits | TA012 |

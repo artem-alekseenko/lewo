@@ -75,3 +75,17 @@ export function executorActivityKey(input: {
 }): string {
   return `${input.executionScopeKey}:executor:${input.logicalImplementationAttempt}:render:${input.renderAttempt}`;
 }
+
+export function validationActivityKey(input: {
+  executionScopeKey: ExecutionScopeKey;
+  logicalImplementationAttempt: number;
+}): string {
+  return `${input.executionScopeKey}:validation:${input.logicalImplementationAttempt}`;
+}
+
+export function assembleActivityKey(input: {
+  executionScopeKey: ExecutionScopeKey;
+  logicalImplementationAttempt: number;
+}): string {
+  return `${input.executionScopeKey}:assemble:${input.logicalImplementationAttempt}`;
+}

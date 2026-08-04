@@ -6,6 +6,7 @@ import { ReportValidationRejection } from "../src/validate/errors.js";
 import { validateImplementationReport } from "../src/validate/implementation-report.js";
 import {
   CORRELATION,
+  REPORT_TASK_ID,
   SCOPE_A,
   SCOPE_B,
   TASK,
@@ -166,9 +167,20 @@ describe("validateImplementationReport (TA006)", () => {
     );
   });
 
-  it("11. wrong task rejected", async () => {
+  it("11. wrong orchestration taskKey rejected", async () => {
     const { input, store } = makePassedValidationInput();
-    input.expectedTaskKey = "T999";
+    input.expectedTaskKey = "wrong-task";
+    await assert.rejects(
+      () => validateImplementationReport(input, memoryReader(store)),
+      (err: unknown) =>
+        err instanceof ReportValidationRejection &&
+        err.code === "orchestration_invariant_failed",
+    );
+  });
+
+  it("11b. wrong expectedReportTaskId rejected", async () => {
+    const { input, store } = makePassedValidationInput();
+    input.expectedReportTaskId = "T999" as typeof input.expectedReportTaskId;
     await assert.rejects(
       () => validateImplementationReport(input, memoryReader(store)),
       (err: unknown) =>
@@ -294,7 +306,7 @@ describe("validateImplementationReport (TA006)", () => {
     const { input, store } = makePassedValidationInput({
       reportText: JSON.stringify({
         schema_version: "1.0.0",
-        task_id: TASK,
+        task_id: REPORT_TASK_ID,
         status: "completed",
       }),
     });

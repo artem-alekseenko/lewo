@@ -10,7 +10,7 @@ import {
 import { repositoryRoot } from "../src/validate/paths.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
 import {
-  TASK,
+  REPORT_TASK_ID,
   completedImplementationReport,
   changesRequiredReviewResult,
   acceptedReviewResult,
@@ -164,7 +164,7 @@ describe("runtime ↔ verify-agent-policies.py parity (TA006)", () => {
   it("unknown blocker rule_id rejected", () => {
     const report = {
       schema_version: "1.0.0",
-      task_id: TASK,
+      task_id: REPORT_TASK_ID,
       status: "blocked",
       summary: "blocked with unknown rule",
       initial_git_state: { clean: true, status_short: "" },

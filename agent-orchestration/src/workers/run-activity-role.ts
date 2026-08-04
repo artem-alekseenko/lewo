@@ -14,6 +14,10 @@ import {
   assertExecutorWorkerIsActivityOnly,
   buildExecutorWorkerOptions,
 } from "./executor-worker-options.js";
+import {
+  assertValidationWorkerIsActivityOnly,
+  buildValidationWorkerOptions,
+} from "./validation-worker-options.js";
 import { createWorkspaceActivities } from "../workspace/activities.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
@@ -21,12 +25,16 @@ import { WorkspaceService } from "../workspace/service.js";
 import { createExecutorActivities } from "../executor/activities.js";
 import { loadExecutorRuntimeConfig } from "../executor/config.js";
 import { ExecutorService } from "../executor/service.js";
+import { createValidationActivities } from "../validation/activities.js";
+import { loadValidationRuntimeConfig } from "../validation/config.js";
+import { ValidationService } from "../validation/service.js";
 
 /**
  * Activity-role Worker entrypoint.
  *
  * TA007: `workspace` registers real agent-workspace Activities.
  * TA008: `executor` registers real agent-executor Activities.
+ * TA009: `validation` registers real agent-validation Activities.
  * Other roles remain fail-fast until their production phase.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
@@ -96,6 +104,36 @@ async function runExecutorWorker(): Promise<void> {
   }
 }
 
+async function runValidationWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const validationConfig = loadValidationRuntimeConfig();
+  const service = new ValidationService({ config: validationConfig });
+  const activities = createValidationActivities(service);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildValidationWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertValidationWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `validation worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("validation")}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
 function main(argv: string[]): void {
   const roleArg = argv[2];
   if (roleArg === undefined || !isActivityWorkerRole(roleArg)) {
@@ -120,6 +158,16 @@ function main(argv: string[]): void {
     runExecutorWorker().catch((error: unknown) => {
       console.error(
         error instanceof Error ? error.message : "executor worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (roleArg === "validation") {
+    runValidationWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "validation worker failed",
       );
       process.exitCode = 1;
     });

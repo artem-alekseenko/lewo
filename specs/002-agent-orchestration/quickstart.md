@@ -50,9 +50,8 @@ Available now:
 
 Still not available:
 
-- Production-runnable report-validator / reviewer / validation Workers
+- Production-runnable report-validator / reviewer Workers
   (entries remain fail-fast)
-- TA009 deterministic validation Worker
 - TA010 `runReviewer` / pre-model evidence equality / full blocked code equality
 - ReadyForCommit path / correction loop — later tasks
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
@@ -60,7 +59,8 @@ Still not available:
 
 ## Static + Temporal test validation
 
-From the repository root (Node 24 / npm 11; see `agent-orchestration/.nvmrc`):
+From the repository root (Node `>=26.5.0 <27` / npm `>=11.17.0 <12`; see
+`agent-orchestration/.nvmrc`):
 
 ```bash
 npm ci --prefix agent-orchestration
@@ -82,7 +82,7 @@ TypeScript Workers:
   agent-orchestration          (runnable; Workflow only; Temporal only; no artifact FS)
   agent-workspace              (runnable TA007; prepare/measure/snapshot/cleanup)
   agent-executor               (runnable TA008; runExecutor; codex|cursor)
-  agent-validation             (entry exists; activities not implemented — fail fast)
+  agent-validation             (runnable TA009; runValidation + assembleImplementationReport)
   agent-report-validator       (entry exists; activities not implemented — fail fast)
   agent-reviewer               (entry exists; activities not implemented — fail fast)
 Filesystem artifact store scoped by ExecutionScopeKey   (TA007)
@@ -156,9 +156,9 @@ Role Workers:
 ```bash
 npm --prefix agent-orchestration run worker:workspace   # TA007 real
 npm --prefix agent-orchestration run worker:executor    # TA008 real
-npm --prefix agent-orchestration run worker:validation  # fail fast until TA009
-npm --prefix agent-orchestration run worker:report-validator
-npm --prefix agent-orchestration run worker:reviewer
+npm --prefix agent-orchestration run worker:validation  # TA009 real
+npm --prefix agent-orchestration run worker:report-validator  # fail fast until later
+npm --prefix agent-orchestration run worker:reviewer          # fail fast until TA010
 ```
 
 ### 3. Start stub workflow

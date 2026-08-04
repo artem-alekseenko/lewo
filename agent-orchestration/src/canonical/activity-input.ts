@@ -2,12 +2,18 @@ import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type { ActivityInputDigest } from "../contracts/digests.js";
 import type { RunExecutorInput } from "../contracts/executor.js";
 import type {
+  AssembleImplementationReportInput,
+  RunValidationInput,
+} from "../contracts/validation-activity.js";
+import type {
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
 } from "../contracts/workspace.js";
 import type { PrepareReviewSnapshotInput } from "../contracts/review.js";
 import type { WorkspaceRef } from "../contracts/identifiers.js";
+import type { ImplementationSourceProvenance } from "../contracts/sources.js";
+import { canonicalizeImplementationSourceProvenance } from "./implementation-source.js";
 import { brandActivityInputDigest } from "../decode/digests.js";
 import { sha256HexDigest } from "../validate/hash.js";
 
@@ -122,6 +128,67 @@ export function digestRunExecutorInput(
   input: RunExecutorInput,
 ): ActivityInputDigest {
   return sha256ActivityInputDigest(canonicalizeRunExecutorInput(input));
+}
+
+export function canonicalizeRunValidationInput(
+  input: RunValidationInput,
+): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/run-validation/1",
+    workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
+    executionScopeKey: input.executionScopeKey,
+    taskKey: input.taskKey,
+    requestCorrelationId: input.requestCorrelationId,
+    logicalImplementationAttempt: input.logicalImplementationAttempt,
+    executionDraft: canonicalizeArtifactBinding(input.executionDraft),
+    workspaceChange: canonicalizeArtifactBinding(input.workspaceChange),
+    taskNamedCommands: [...input.taskNamedCommands],
+  });
+}
+
+export function digestRunValidationInput(
+  input: RunValidationInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(canonicalizeRunValidationInput(input));
+}
+
+export function canonicalizeAssembleImplementationReportInput(
+  input: AssembleImplementationReportInput,
+): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/assemble-implementation-report/1",
+    executionScopeKey: input.executionScopeKey,
+    taskKey: input.taskKey,
+    reportTaskId: input.reportTaskId,
+    requestCorrelationId: input.requestCorrelationId,
+    logicalImplementationAttempt: input.logicalImplementationAttempt,
+    source: canonicalizeSourceForActivityInput(input.source),
+    executionDraft:
+      input.executionDraft === null
+        ? null
+        : canonicalizeArtifactBinding(input.executionDraft),
+    workspaceChange:
+      input.workspaceChange === null
+        ? null
+        : canonicalizeArtifactBinding(input.workspaceChange),
+    observedPolicyVersion: input.observedPolicyVersion,
+  });
+}
+
+export function digestAssembleImplementationReportInput(
+  input: AssembleImplementationReportInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(
+    canonicalizeAssembleImplementationReportInput(input),
+  );
+}
+
+function canonicalizeSourceForActivityInput(
+  source: ImplementationSourceProvenance,
+): unknown {
+  // Reuse the versioned source canonicalization so ActivityInputDigest is
+  // stable across structurally equal provenance values.
+  return JSON.parse(canonicalizeImplementationSourceProvenance(source));
 }
 
 function canonicalizeWorkspaceRef(ref: WorkspaceRef): { id: string } {

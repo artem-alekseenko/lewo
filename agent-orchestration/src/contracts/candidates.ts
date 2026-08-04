@@ -3,7 +3,11 @@ import type {
   AgentPolicyVersion,
   CandidateAgentPolicyVersion,
 } from "./enums.js";
-import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
+import type {
+  AgentReportTaskId,
+  ExecutionScopeKey,
+  TreeRevision,
+} from "./identifiers.js";
 import type {
   BlockedExternalValidationImplementationSource,
   ExecutorBlockedImplementationSource,
@@ -54,7 +58,13 @@ export interface ValidateImplementationReportInput {
   expectedSource: ImplementationSourceProvenance;
   expectedExecutionScopeKey: ExecutionScopeKey;
   expectedTreeRevision: TreeRevision;
+  /** Orchestration identity — compared to candidate.sourceTaskKey. */
   expectedTaskKey: string;
+  /**
+   * `.agent` report `task_id` — compared to raw implementation report.task_id.
+   * Distinct from {@link expectedTaskKey}.
+   */
+  expectedReportTaskId: AgentReportTaskId;
   expectedRequestCorrelationId: string;
   expectedLogicalImplementationAttempt: number;
   expectedAgentPolicyVersion: AgentPolicyVersion;

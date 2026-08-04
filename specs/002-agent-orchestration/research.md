@@ -25,7 +25,7 @@ No runtime dependencies, Workers, Compose files, or Ansible roles are added in T
 | TypeScript SDK (`@temporalio/*`) | `1.21.1` (npm `@temporalio/worker`) | Pin exact versions in orchestrator workspace at TA002; all `@temporalio/*` packages same version |
 | Local Compose source of truth | `temporalio/samples-server` `compose/` | Not archived `temporalio/docker-compose` |
 | Dev convenience | `temporal server start-dev` | Allowed for individuals; not production topology |
-| Node.js | Align with repository web toolchain (Node 24 LTS line already used by feature `001`) | Confirm at TA002 bootstrap |
+| Node.js | Orchestration workspace intentionally selects Node `>=26.5.0 <27` with npm `>=11.17.0 <12` (supersedes earlier Node-24 alignment research for this package) | Confirmed at TA009 toolchain correction (2026-08-04) |
 
 Final version pins are **implementation-level** and belong to bootstrap/deployment tasks.
 This research only records compatibility considerations.

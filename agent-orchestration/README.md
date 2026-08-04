@@ -4,26 +4,26 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA008)
+## Current status (TA009)
 
-TA008 makes `agent-executor` production-runnable for one implementation attempt
-on top of TA004–TA007:
+TA009 makes `agent-validation` production-runnable on top of TA004–TA008:
 
-- provider-neutral `AgentExecutor` with closed backends `codex` | `cursor`
-- real `runExecutor` Activity on task queue `agent-executor`
-- operates on the exact TA007 `WorkspaceRef` (trusted registry + owned worktree)
-- returns provider-neutral `ExecutionStageResult` (`ArtifactBinding`s only; never
-  `TreeRevision`)
-- wall-clock timeout + Temporal Activity cancellation fully await process-group
-  cleanup (SIGTERM → grace → SIGKILL) before settling
-- bounded stdout/stderr capture; persisted evidence keeps bounds/sha256 only
-  (no raw stream text); allowlisted credential values are redacted from agent text
-- execution-scoped idempotency key
-  `<scope>:executor:<logical-implementation-attempt>:render:<render-attempt>`
-- atomic exclusive physical-attempt claim (`O_CREAT|O_EXCL`) so cross-Worker
-  retries cannot silently spawn duplicate coding agents
-- per-attempt reserved outcome leaf at worktree root (removed before
-  `workspaceChange` / TA007 measurement); successful publish requires exit 0
+- real `runValidation` + `assembleImplementationReport` on task queue
+  `agent-validation` (Activity-only; no Workflow definitions; no model invocation)
+- deterministic required-gate selection from trusted task-named catalog identities
+  and edited-path family rules (`.agent/policies/testing.md`)
+- `ValidationStageResult` bindings with trusted TreeRevision for `passed` /
+  `blocked_external`; domain failures do not create implementation reports
+- `ImplementationReportCandidateEnvelope` assembled by trusted code; raw `.agent`
+  JSON is not authority for scope / TreeRevision / digests / source branch /
+  policy equality
+- execution-scoped idempotency keys
+  `<scope>:validation:<attempt>` and `<scope>:assemble:<attempt>`
+- coverage: `test/TA009-coverage.md`
+
+Still available from TA008:
+
+- provider-neutral `AgentExecutor` (`codex` | `cursor`) and `runExecutor`
 - coverage: `test/TA008-coverage.md`
 
 Still available from TA007:
@@ -53,7 +53,6 @@ Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
 Still not available:
 
-- TA009 deterministic validation Worker
 - real Temporal Activity wiring for report-validator / reviewer Workers
   (entries remain fail-fast)
 - TA010 `runReviewer` / pre-model evidence equality
@@ -65,8 +64,8 @@ Still not available:
 
 | Tool | Baseline |
 |------|----------|
-| Node.js | `24.18.0` (Node 24 line; see `.nvmrc`) |
-| npm | `11.16.0` |
+| Node.js | `>=26.5.0 <27` (intentionally selected orchestration runtime; see `.nvmrc`) |
+| npm | `>=11.17.0 <12` (`packageManager` pin `npm@11.17.0`) |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
 | Temporal CLI (`temporal`) | required to regenerate replay fixtures |
@@ -79,7 +78,8 @@ Supported Node/npm are enforced by the combination of:
 - npm 11 `devEngines` (`onFail: "error"`) — source-workspace enforcement before
   npm `install`/`ci`/`run` under npm 11
 
-`engines` alone is not a hard gate.
+`engines` alone is not a hard gate. Node 26 is the intentionally selected
+orchestration workspace runtime (not Node 24).
 
 ## Setup
 
@@ -314,10 +314,28 @@ npm --prefix agent-orchestration run worker:executor
 - spawn uses executable + argv array (no shell); one child process per physical attempt
 - provider/model selection is Worker configuration, not Workflow input
 
+### Validation Worker (TA009)
+
+```bash
+# Same storage/repo roots as workspace/executor:
+#   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
+# Optional:
+#   LEWO_VALIDATION_TIMEOUT_MS
+#   LEWO_VALIDATION_MAX_STDOUT_BYTES / LEWO_VALIDATION_MAX_STDERR_BYTES
+
+npm --prefix agent-orchestration run worker:validation
+```
+
+- task queue: `agent-validation`
+- registers exactly `runValidation` + `assembleImplementationReport`
+  (Activity-only; no Workflow definitions; no model credentials/invocation)
+- worktree access is owned-WorkspaceRef only (never a path from Activity input)
+- TreeRevision for `passed` / `blocked_external` is trusted Git measurement after gates
+- large gate stdout/stderr stay in ArtifactStore; Activity results carry bindings only
+
 ### Other activity-role Workers (still fail fast)
 
 ```bash
-npm --prefix agent-orchestration run worker:validation
 npm --prefix agent-orchestration run worker:report-validator
 npm --prefix agent-orchestration run worker:reviewer
 ```
@@ -398,7 +416,6 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA009 | Deterministic validation Worker |
 | TA010 | Independent reviewer / pre-model evidence equality |
 | TA011–TA012 | Correction loop + commit Workflow |
 | TA013 | Production self-hosting (Ansible), not this local Compose |

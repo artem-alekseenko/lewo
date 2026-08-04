@@ -15,8 +15,11 @@ import type { RunExecutorInput } from "../src/contracts/executor.js";
 import { decodeExecutionStageResult } from "../src/decode/stages.js";
 import { loadExecutorRuntimeConfig } from "../src/executor/config.js";
 import { createExecutorActivities } from "../src/executor/activities.js";
+import { EMPTY_DRAFT_REPORT_CONTENT } from "../src/executor/draft-report-content.js";
+import { buildExecutorInstruction } from "../src/executor/instruction.js";
 import {
   assertReservedOutcomeAbsent,
+  decodeAgentOutcome,
   executorOutcomeLeafName,
   listReservedOutcomeLeaves,
 } from "../src/executor/outcome.js";
@@ -27,6 +30,11 @@ import {
   runAgentProcess,
 } from "../src/executor/process.js";
 import { ExecutorService } from "../src/executor/service.js";
+import { DecodeError } from "../src/decode/errors.js";
+import {
+  decodeExecutionDraftBytes,
+  decodeExecutorDraftReportContent,
+} from "../src/decode/executor-draft.js";
 import { executorActivityKey } from "../src/pure/activity-keys.js";
 import { makeTempStorageRoot } from "../src/storage/atomic-file.js";
 import { OrchestrationBoundaryError } from "../src/storage/errors.js";
@@ -218,6 +226,262 @@ describe("TA008 executor config + provider invocation", () => {
     assert.ok(cursor.args.includes("--force"));
     assert.ok(cursor.args.includes("--workspace"));
     assert.equal(cursor.args[cursor.args.length - 1], instruction);
+  });
+});
+
+describe("TA008 production executor-agent-outcome/2 instruction seam", () => {
+  function sampleInput(
+    prepared: ReturnType<typeof prepareOwnedWorkspace>,
+  ): RunExecutorInput {
+    return baseInput(prepared);
+  }
+
+  it("buildExecutorInstruction requests v2 structured reportContent", () => {
+    const ctx = makeExecutorService({ mode: "draft_ready" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const instruction = buildExecutorInstruction(sampleInput(prepared));
+    assert.match(instruction, /executor-agent-outcome\/2/);
+    assert.match(instruction, /reportContent/);
+    assert.match(instruction, /executor-draft-report-content\/1/);
+    assert.match(instruction, /commandsAttempted/);
+    assert.match(instruction, /"exit_code"/);
+    assert.match(instruction, /untrusted descriptive material/i);
+    // Must not teach agents to emit trusted identity / evidence authority.
+    assert.doesNotMatch(
+      instruction,
+      /"TreeRevision"\s*:/,
+    );
+    assert.doesNotMatch(instruction, /"ExecutionScopeKey"\s*:/);
+    assert.doesNotMatch(instruction, /"ArtifactBinding"\s*:/);
+    assert.doesNotMatch(
+      instruction,
+      /commandsAttempted[^]*"required"\s*:/,
+    );
+    assert.doesNotMatch(
+      instruction,
+      /commandsAttempted[^]*"output_ref"\s*:/,
+    );
+    assert.match(
+      instruction,
+      /Do NOT emit commandsAttempted\.required or commandsAttempted\.output_ref/,
+    );
+    assert.match(
+      instruction,
+      /status "passed" → exit_code MUST be 0/,
+    );
+    assert.match(
+      instruction,
+      /status "failed" → exit_code MUST be the actual non-zero integer/,
+    );
+    assert.match(
+      instruction,
+      /status "not_run" → exit_code MUST be null/,
+    );
+    assert.match(instruction, /"status": "passed"/);
+    assert.match(instruction, /"status": "failed"/);
+    assert.match(instruction, /"status": "not_run"/);
+    assert.match(instruction, /"exit_code": null/);
+  });
+
+  it("commandsAttempted status ↔ exit_code semantic invariants", () => {
+    const baseContent = {
+      schemaVersion: "executor-draft-report-content/1" as const,
+      initialGitObservation: null,
+      requirementMapping: [],
+      implementationNotes: "",
+      generatedArtifacts: [],
+      deviations: [],
+    };
+    const decode = (commandsAttempted: unknown[]) =>
+      decodeExecutorDraftReportContent({
+        ...baseContent,
+        commandsAttempted,
+      });
+
+    assert.doesNotThrow(() =>
+      decode([
+        {
+          command: "ok",
+          status: "passed",
+          exit_code: 0,
+          notes: "n",
+        },
+      ]),
+    );
+    assert.throws(
+      () =>
+        decode([
+          {
+            command: "ok",
+            status: "passed",
+            exit_code: 1,
+            notes: "n",
+          },
+        ]),
+      DecodeError,
+    );
+    assert.doesNotThrow(() =>
+      decode([
+        {
+          command: "fail",
+          status: "failed",
+          exit_code: 1,
+          notes: "n",
+        },
+      ]),
+    );
+    assert.doesNotThrow(() =>
+      decode([
+        {
+          command: "fail-unknown",
+          status: "failed",
+          exit_code: null,
+          notes: "no numeric exit",
+        },
+      ]),
+    );
+    assert.throws(
+      () =>
+        decode([
+          {
+            command: "fail",
+            status: "failed",
+            exit_code: 0,
+            notes: "n",
+          },
+        ]),
+      DecodeError,
+    );
+    assert.doesNotThrow(() =>
+      decode([
+        {
+          command: "skip",
+          status: "not_run",
+          exit_code: null,
+          notes: "n",
+        },
+      ]),
+    );
+    assert.throws(
+      () =>
+        decode([
+          {
+            command: "skip",
+            status: "not_run",
+            exit_code: 1,
+            notes: "n",
+          },
+        ]),
+      DecodeError,
+    );
+  });
+
+  it("v2 draft_ready without reportContent is rejected", () => {
+    assert.throws(
+      () =>
+        decodeAgentOutcome({
+          schemaVersion: "executor-agent-outcome/2",
+          outcome: "draft_ready",
+          summary: "missing structured content",
+          draftMarkdown: "# draft\n",
+          externalBlockCodes: [],
+        }),
+      (err: unknown) =>
+        err instanceof DecodeError && /reportContent/.test(err.message),
+    );
+  });
+
+  it("v2 draft_ready with valid reportContent is accepted", () => {
+    const decoded = decodeAgentOutcome({
+      schemaVersion: "executor-agent-outcome/2",
+      outcome: "draft_ready",
+      summary: "ok",
+      draftMarkdown: "# draft\n",
+      externalBlockCodes: [],
+      reportContent: {
+        ...EMPTY_DRAFT_REPORT_CONTENT,
+        implementationNotes: "structured notes",
+        commandsAttempted: [
+          {
+            command: "git diff --check",
+            status: "passed",
+            exit_code: 0,
+            notes: "ok",
+          },
+        ],
+      },
+    });
+    assert.equal(decoded.outcome, "draft_ready");
+    if (decoded.outcome !== "draft_ready") return;
+    assert.equal(decoded.reportContent.implementationNotes, "structured notes");
+    assert.equal(decoded.reportContent.commandsAttempted.length, 1);
+    assert.ok(!("required" in decoded.reportContent.commandsAttempted[0]!));
+    assert.ok(!("output_ref" in decoded.reportContent.commandsAttempted[0]!));
+  });
+
+  it("v1 draft_ready without reportContent remains legacy-compatible", () => {
+    const decoded = decodeAgentOutcome({
+      schemaVersion: "executor-agent-outcome/1",
+      outcome: "draft_ready",
+      summary: "legacy",
+      draftMarkdown: "# legacy\n",
+      externalBlockCodes: [],
+    });
+    assert.equal(decoded.outcome, "draft_ready");
+    if (decoded.outcome !== "draft_ready") return;
+    assert.deepEqual(decoded.reportContent, EMPTY_DRAFT_REPORT_CONTENT);
+  });
+
+  it("blocked executor outcome remains valid without reportContent", () => {
+    const decoded = decodeAgentOutcome({
+      schemaVersion: "executor-agent-outcome/2",
+      outcome: "blocked",
+      summary: "missing docker",
+      draftMarkdown: "",
+      externalBlockCodes: ["environment_unavailable"],
+    });
+    assert.equal(decoded.outcome, "blocked");
+    if (decoded.outcome !== "blocked") return;
+    assert.deepEqual(decoded.externalBlockCodes, ["environment_unavailable"]);
+  });
+
+  it("production instruction text is exercised before fake structured outcome is consumed", async () => {
+    const ctx = makeExecutorService({ mode: "structured_draft" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const input = sampleInput(prepared);
+    const instruction = buildExecutorInstruction(input);
+    assert.match(instruction, /executor-agent-outcome\/2/);
+    assert.match(instruction, /reportContent/);
+    assert.match(instruction, /executor-draft-report-content\/1/);
+
+    // Real Codex/Cursor path places this instruction as the final argv element.
+    const codexInvocation = createAgentExecutor("codex").buildInvocation({
+      workspaceAbsPath: "/tmp/owned-worktree",
+      instruction,
+      config: {
+        ...ctx.config,
+        backend: "codex",
+        codexModel: "gpt-test",
+        cursorModel: undefined,
+      },
+      parentEnv: { PATH: "/usr/bin", HOME: "/home/test" },
+    });
+    assert.equal(codexInvocation.args[codexInvocation.args.length - 1], instruction);
+
+    const result = await ctx.executor.runExecutor(input);
+    assert.equal(result.kind, "draft_ready");
+    if (result.kind !== "draft_ready") return;
+    const draft = decodeExecutionDraftBytes(
+      ctx.executor.artifactStore.verify({
+        executionScopeKey: prepared.scope,
+        binding: result.executionDraft,
+      }),
+    );
+    assert.equal(draft.schemaVersion, "executor-execution-draft/2");
+    assert.ok(draft.reportContent.requirementMapping.length > 0);
+    assert.ok(draft.reportContent.commandsAttempted.some((c) => c.status === "failed"));
+    assert.ok(draft.reportContent.generatedArtifacts.length > 0);
+    assert.ok(draft.reportContent.deviations.length > 0);
   });
 });
 
@@ -1040,7 +1304,8 @@ describe("TA008 Worker wiring", () => {
       "workers",
       "run-activity-role.js",
     );
-    for (const role of ["validation", "report-validator", "reviewer"]) {
+    // TA009 implements validation; remaining roles stay fail-fast.
+    for (const role of ["report-validator", "reviewer"]) {
       const result = spawnSync(process.execPath, [entry, role], {
         encoding: "utf8",
       });

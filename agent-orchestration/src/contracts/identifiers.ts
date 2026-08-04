@@ -20,6 +20,15 @@ export type WorkspaceRef = {
 export type TreeRevision = string;
 
 /**
+ * `.agent` implementation-report / review-result `task_id`.
+ * Grammar: `^T[0-9]{3,}$|^POLICY-[A-Z0-9-]+$`
+ * Distinct from orchestration `taskKey` (canonical lowercase KEY_PATTERN).
+ */
+export type AgentReportTaskId = string & {
+  readonly __brand: "AgentReportTaskId";
+};
+
+/**
  * Opaque artifact reference. Observational only when used bare.
  * Authoritative provenance always uses ArtifactBinding.
  */

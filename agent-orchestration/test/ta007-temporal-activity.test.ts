@@ -188,7 +188,7 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
     assert.doesNotThrow(() => assertOrchestrationWorkerIsWorkflowOnly(options));
   });
 
-  it("47. other unimplemented role workers remain fail-fast", () => {
+  it("47. unimplemented role workers remain fail-fast (post-TA009)", () => {
     const entry = path.join(
       agentOrchestrationRoot(),
       "dist-test",
@@ -196,8 +196,8 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
       "workers",
       "run-activity-role.js",
     );
-    // TA008 implements executor; remaining roles stay fail-fast.
-    for (const role of ["validation", "report-validator", "reviewer"]) {
+    // TA009 implements validation; report-validator/reviewer stay fail-fast.
+    for (const role of ["report-validator", "reviewer"]) {
       const result = spawnSync(process.execPath, [entry, role], {
         encoding: "utf8",
       });
