@@ -13,6 +13,11 @@ export const REQUIRED_TA005_REPLAY_FIXTURES: readonly string[] = [
   "run-task-cancel-scope-b.history.json",
 ] as const;
 
+/** Minimum TA011 full-pipeline history that must remain replayable. */
+export const REQUIRED_TA011_REPLAY_FIXTURES: readonly string[] = [
+  "run-task-ta011-happy.history.json",
+] as const;
+
 const HISTORY_SUFFIX = ".history.json";
 
 /**
@@ -36,10 +41,13 @@ export function assertRequiredReplayFixturesPresent(
   discovered: readonly string[],
 ): void {
   const set = new Set(discovered);
-  for (const required of REQUIRED_TA005_REPLAY_FIXTURES) {
+  for (const required of [
+    ...REQUIRED_TA005_REPLAY_FIXTURES,
+    ...REQUIRED_TA011_REPLAY_FIXTURES,
+  ]) {
     if (!set.has(required)) {
       throw new Error(
-        `replay gate missing required TA005 fixture: ${required} (discovered=${discovered.join(",")})`,
+        `replay gate missing required fixture: ${required} (discovered=${discovered.join(",")})`,
       );
     }
   }

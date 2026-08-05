@@ -7,6 +7,7 @@ import {
   decodeRunValidationInput,
 } from "../decode/validation-activity.js";
 import { isExecutorProcessTimeoutError } from "../executor/process.js";
+import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { requireTrustedActivityScope } from "../workspace/activity-context.js";
 import type { ValidationService } from "./service.js";
@@ -60,7 +61,7 @@ export function createValidationActivities(service: ValidationService): {
         if (isExecutorProcessTimeoutError(error)) {
           throw error;
         }
-        throw error;
+        rethrowKnownBoundaryAsNonRetryable(error);
       }
     },
 
@@ -74,7 +75,11 @@ export function createValidationActivities(service: ValidationService): {
         requestCorrelationId: decoded.requestCorrelationId,
         claimedExecutionScopeKey: decoded.executionScopeKey,
       });
-      return service.assembleImplementationReport(decoded);
+      try {
+        return service.assembleImplementationReport(decoded);
+      } catch (error) {
+        rethrowKnownBoundaryAsNonRetryable(error);
+      }
     },
   };
 }

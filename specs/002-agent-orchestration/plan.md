@@ -172,7 +172,7 @@ NOT a caller-controlled RunTaskInput field.
 | prepare-snapshot | `<scope>:snapshot:<logical-review-attempt>:<implementation-report-digest>:<tree-revision>` |
 | reviewer | `<scope>:review:<logical-review-attempt>:<implementation-report-digest>:<evidence-set-digest>:<tree-revision>:<authorization-digest>:render:<render-attempt>` |
 | validate-review | `<scope>:validate-review:<candidate.review.digest>:<candidate.sourceImplementationReport.digest>:<candidate.reviewedEvidenceSetDigest>:<snapshot-id>:<authorization-digest>:<render-attempt>` |
-| correction | `<scope>:correction:<logical-implementation-attempt>` |
+| correction | `<scope>:correction:<logical-implementation-attempt>:render:<render-attempt>` |
 | cleanup | `<scope>:cleanup` |
 
 Rules:

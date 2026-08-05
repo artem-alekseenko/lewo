@@ -2,6 +2,7 @@ import { CancelledFailure, Context } from "@temporalio/activity";
 import type { ReviewCandidateEnvelope } from "../contracts/review.js";
 import { DecodeError } from "../decode/errors.js";
 import { decodeRunReviewerInput } from "../decode/reviewer-activity.js";
+import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { requireTrustedActivityScope } from "../workspace/activity-context.js";
 import type { ReviewerService } from "./service.js";
@@ -50,7 +51,7 @@ export function createReviewerActivities(service: ReviewerService): {
         if (error instanceof CancelledFailure) {
           throw error;
         }
-        throw error;
+        rethrowKnownBoundaryAsNonRetryable(error);
       }
     },
   };

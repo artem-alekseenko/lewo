@@ -1,20 +1,26 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type { ActivityInputDigest } from "../contracts/digests.js";
-import type { RunExecutorInput } from "../contracts/executor.js";
+import type {
+  RunCorrectionInput,
+  RunExecutorInput,
+} from "../contracts/executor.js";
 import type {
   AssembleImplementationReportInput,
   RunValidationInput,
 } from "../contracts/validation-activity.js";
 import type {
+  CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
 } from "../contracts/workspace.js";
 import type {
+  CorrectionTrigger,
   PrepareReviewSnapshotInput,
   ReviewSnapshotRef,
   RunReviewerInput,
 } from "../contracts/review.js";
+import type { LoadTaskContextInput } from "../contracts/task-context.js";
 import type { WorkspaceRef } from "../contracts/identifiers.js";
 import type { ImplementationSourceProvenance } from "../contracts/sources.js";
 import type {
@@ -119,6 +125,24 @@ export function digestCleanupWorkspaceInput(
   return sha256ActivityInputDigest(canonicalizeCleanupWorkspaceInput(input));
 }
 
+export function canonicalizeCleanupCancellationSnapshotAuthorizationsInput(
+  input: CleanupCancellationSnapshotAuthorizationsInput,
+): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/cleanup-cancellation-snapshot-auth/1",
+    executionScopeKey: input.executionScopeKey,
+    requestCorrelationId: input.requestCorrelationId,
+  });
+}
+
+export function digestCleanupCancellationSnapshotAuthorizationsInput(
+  input: CleanupCancellationSnapshotAuthorizationsInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(
+    canonicalizeCleanupCancellationSnapshotAuthorizationsInput(input),
+  );
+}
+
 export function canonicalizeRunExecutorInput(input: RunExecutorInput): string {
   return JSON.stringify({
     schemaVersion: "activity-input/run-executor/1",
@@ -136,6 +160,64 @@ export function digestRunExecutorInput(
   input: RunExecutorInput,
 ): ActivityInputDigest {
   return sha256ActivityInputDigest(canonicalizeRunExecutorInput(input));
+}
+
+function canonicalizeCorrectionTrigger(trigger: CorrectionTrigger): unknown {
+  if (trigger.kind === "validation_failed") {
+    return {
+      kind: "validation_failed",
+      validationResult: canonicalizeArtifactBinding(trigger.validationResult),
+      priorDraft: canonicalizeArtifactBinding(trigger.priorDraft),
+    };
+  }
+  return {
+    kind: "changes_required",
+    implementationReport: canonicalizeArtifactBinding(
+      trigger.implementationReport,
+    ),
+    reviewResult: canonicalizeArtifactBinding(trigger.reviewResult),
+  };
+}
+
+export function canonicalizeRunCorrectionInput(
+  input: RunCorrectionInput,
+): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/run-correction/1",
+    workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
+    executionScopeKey: input.executionScopeKey,
+    taskKey: input.taskKey,
+    requestCorrelationId: input.requestCorrelationId,
+    logicalImplementationAttempt: input.logicalImplementationAttempt,
+    renderAttempt: input.renderAttempt,
+    agentPolicyVersion: input.agentPolicyVersion,
+    trigger: canonicalizeCorrectionTrigger(input.trigger),
+  });
+}
+
+export function digestRunCorrectionInput(
+  input: RunCorrectionInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(canonicalizeRunCorrectionInput(input));
+}
+
+export function canonicalizeLoadTaskContextInput(
+  input: LoadTaskContextInput,
+): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/load-task-context/1",
+    repositoryKey: input.repositoryKey,
+    taskKey: input.taskKey,
+    executionScopeKey: input.executionScopeKey,
+    requestCorrelationId: input.requestCorrelationId,
+    agentPolicyVersion: input.agentPolicyVersion,
+  });
+}
+
+export function digestLoadTaskContextInput(
+  input: LoadTaskContextInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(canonicalizeLoadTaskContextInput(input));
 }
 
 export function canonicalizeRunValidationInput(

@@ -1,5 +1,6 @@
 import type { AgentPolicyVersion } from "./enums.js";
 import type { ExecutionScopeKey, WorkspaceRef } from "./identifiers.js";
+import type { CorrectionTrigger } from "./review.js";
 import type { ExecutionStageResult } from "./stages.js";
 
 /**
@@ -15,6 +16,22 @@ export interface RunExecutorInput {
   renderAttempt: number;
   /** Closed agent-policy identity for the executor prompt (not provider config). */
   agentPolicyVersion: AgentPolicyVersion;
+}
+
+/**
+ * Trusted runCorrection Activity input.
+ * Evidence bytes are read only inside the Activity after ArtifactStore verify.
+ * Raw filesystem paths MUST NOT appear here.
+ */
+export interface RunCorrectionInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  logicalImplementationAttempt: number;
+  renderAttempt: number;
+  agentPolicyVersion: AgentPolicyVersion;
+  trigger: CorrectionTrigger;
 }
 
 export type { ExecutionStageResult };

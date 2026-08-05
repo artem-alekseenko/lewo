@@ -27,6 +27,16 @@ export interface CleanupWorkspaceInput {
   requestCorrelationId: string;
 }
 
+/**
+ * Cancellation-owned cleanup of run-local ReviewSnapshot authorization records.
+ * Distinct from generic workspace cleanup (mutable worktree / registry).
+ * Never deletes globally reusable SnapshotObjects.
+ */
+export interface CleanupCancellationSnapshotAuthorizationsInput {
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+}
+
 /** Versioned measurement artifact payload (no self-referential measurement binding). */
 export interface WorkspaceRevisionMeasurementPayloadV1 {
   schemaVersion: "workspace-revision-measurement/1";

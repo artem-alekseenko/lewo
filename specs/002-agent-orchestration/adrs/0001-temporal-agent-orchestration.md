@@ -862,6 +862,9 @@ Future authorizeRerun + run-local store (beyond ordinary start)
 TA011
 - new evidence set and review authorization per correction iteration
 - correction iteration counters and source transitions
+- correction physical identity includes render attempt:
+  `<scope>:correction:<logical-implementation-attempt>:render:<render-attempt>`
+- Temporal patch `ta011-full-pipeline-v1` preserves pre-TA011 history replay
 
 TA012 — commit exact accepted TreeRevision
 TA013 — production TLS/mTLS and egress enforcement

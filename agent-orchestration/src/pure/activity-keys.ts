@@ -68,6 +68,13 @@ export function cleanupActivityKey(scope: ExecutionScopeKey): string {
   return `${scope}:cleanup`;
 }
 
+/** Cancellation-owned run-local snapshot authorization cleanup identity. */
+export function cleanupCancellationSnapshotAuthActivityKey(
+  scope: ExecutionScopeKey,
+): string {
+  return `${scope}:cleanup-cancellation-snapshot-auth`;
+}
+
 export function executorActivityKey(input: {
   executionScopeKey: ExecutionScopeKey;
   logicalImplementationAttempt: number;
@@ -88,4 +95,23 @@ export function assembleActivityKey(input: {
   logicalImplementationAttempt: number;
 }): string {
   return `${input.executionScopeKey}:assemble:${input.logicalImplementationAttempt}`;
+}
+
+/**
+ * Physical correction identity includes render attempt so regeneration does not
+ * collide with a prior invalid render under the same logical implementation.
+ * Shape: `<scope>:correction:<logicalImplementationAttempt>:render:<renderAttempt>`
+ */
+export function correctionActivityKey(input: {
+  executionScopeKey: ExecutionScopeKey;
+  logicalImplementationAttempt: number;
+  renderAttempt: number;
+}): string {
+  return `${input.executionScopeKey}:correction:${input.logicalImplementationAttempt}:render:${input.renderAttempt}`;
+}
+
+export function loadTaskContextActivityKey(
+  scope: ExecutionScopeKey,
+): string {
+  return `${scope}:task-context:0`;
 }

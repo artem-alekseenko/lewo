@@ -1,5 +1,6 @@
 import type { PrepareReviewSnapshotInput } from "../contracts/review.js";
 import type {
+  CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
@@ -295,6 +296,29 @@ export function decodeCleanupWorkspaceInput(
   };
 }
 
+export function decodeCleanupCancellationSnapshotAuthorizationsInput(
+  value: unknown,
+  label = "CleanupCancellationSnapshotAuthorizationsInput",
+): CleanupCancellationSnapshotAuthorizationsInput {
+  assertObject(value, label);
+  assertExactKeys(
+    value,
+    ["executionScopeKey", "requestCorrelationId"],
+    label,
+  );
+  if (typeof value.requestCorrelationId !== "string") {
+    failDecode(`${label}.requestCorrelationId: must be string`);
+  }
+  assertValidUuidV4(value.requestCorrelationId);
+  return {
+    executionScopeKey: decodeExecutionScopeKey(
+      value.executionScopeKey,
+      `${label}.executionScopeKey`,
+    ),
+    requestCorrelationId: value.requestCorrelationId,
+  };
+}
+
 export function decodeCachedWorkspaceRef(
   value: unknown,
   label = "cached prepareWorkspace output",
@@ -326,4 +350,11 @@ export function decodeCachedCleanupOutput(
     failDecode(`${label}.cleaned: must be true`);
   }
   return { cleaned: true };
+}
+
+export function decodeCachedCancellationSnapshotCleanupOutput(
+  value: unknown,
+  label = "cached cleanupCancellationSnapshotAuthorizations output",
+): { cleaned: true } {
+  return decodeCachedCleanupOutput(value, label);
 }

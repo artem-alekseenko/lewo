@@ -18,3 +18,7 @@ export * from "./validation-gate-log.js";
 export * from "./executor-draft.js";
 export * from "./workspace-change.js";
 export * from "./reviewer-activity.js";
+export * from "./correction-activity.js";
+export * from "./task-context-activity.js";
+export * from "./task-named-commands.js";
+export * from "./report-validator-activity.js";

@@ -2,20 +2,30 @@ import type { ExecutionScopeKey, WorkspaceRef } from "../contracts/identifiers.j
 import type { PrepareReviewSnapshotInput, ReviewSnapshotRef } from "../contracts/review.js";
 import type { WorkspaceRevisionMeasurement } from "../contracts/sources.js";
 import type {
+  LoadTaskContextInput,
+  TaskContextProvider,
+  TrustedTaskContext,
+} from "../contracts/task-context.js";
+import type {
+  CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
   WorkspaceRevisionMeasurementPayloadV1,
 } from "../contracts/workspace.js";
 import {
+  digestCleanupCancellationSnapshotAuthorizationsInput,
   digestCleanupWorkspaceInput,
+  digestLoadTaskContextInput,
   digestMeasureWorkspaceRevisionInput,
   digestPrepareReviewSnapshotInput,
   digestPrepareWorkspaceInput,
 } from "../canonical/activity-input.js";
 import { sha256AuthorizationDigest } from "../canonical/review-snapshot-authorization.js";
 import { DecodeError } from "../decode/errors.js";
+import { decodeTrustedTaskContext } from "../decode/task-context-activity.js";
 import {
+  decodeCachedCancellationSnapshotCleanupOutput,
   decodeCachedCleanupOutput,
   decodeCachedReviewSnapshotRef,
   decodeCachedWorkspaceRef,
@@ -24,6 +34,8 @@ import {
 } from "../decode/workspace-activity.js";
 import {
   cleanupActivityKey,
+  cleanupCancellationSnapshotAuthActivityKey,
+  loadTaskContextActivityKey,
   measureRevisionActivityKey,
   prepareSnapshotActivityKey,
   workspaceActivityKey,
@@ -52,11 +64,14 @@ import {
   resolveOwnedWorkspacePath,
 } from "./owned-workspace-path.js";
 import type { ConfigRepositoryRegistry } from "./repository-registry.js";
+import { UnavailableTaskContextProvider } from "./task-context-provider.js";
 import { FilesystemWorkspaceRegistry } from "./workspace-registry.js";
 
 export interface WorkspaceServiceDeps {
   storageRoot: string;
   repositoryRegistry: ConfigRepositoryRegistry;
+  /** Trusted task-context authority. Defaults to fail-closed unavailable. */
+  taskContextProvider?: TaskContextProvider;
 }
 
 function decodeCachedOrInvariant<T>(fn: () => T): T {
@@ -84,6 +99,7 @@ export class WorkspaceService {
   readonly snapshotObjectStore: FilesystemSnapshotObjectStore;
   readonly authorizationStore: FilesystemSnapshotAuthorizationStore;
   readonly workspaceRegistry: FilesystemWorkspaceRegistry;
+  readonly taskContextProvider: TaskContextProvider;
 
   private readonly deps: WorkspaceServiceDeps;
 
@@ -101,6 +117,60 @@ export class WorkspaceService {
       deps.storageRoot,
     );
     this.workspaceRegistry = new FilesystemWorkspaceRegistry(deps.storageRoot);
+    this.taskContextProvider =
+      deps.taskContextProvider ?? new UnavailableTaskContextProvider();
+  }
+
+  loadTaskContext(input: LoadTaskContextInput): TrustedTaskContext {
+    const scope = input.executionScopeKey;
+    const key = loadTaskContextActivityKey(scope);
+    const canonicalInputDigest = digestLoadTaskContextInput(input);
+    const cached = this.idempotencyStore.beginOrReuse<unknown>({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      activityName: "loadTaskContext",
+      canonicalInputDigest,
+    });
+    if (cached.kind === "reuse") {
+      return this.reverifyCachedLoadTaskContext(cached.output, input);
+    }
+
+    const resolved = this.taskContextProvider.resolve({
+      repositoryKey: input.repositoryKey,
+      taskKey: input.taskKey,
+      agentPolicyVersion: input.agentPolicyVersion,
+    });
+    // Same trust boundary as cache reuse — normalize before identity/commit.
+    let normalized: TrustedTaskContext;
+    try {
+      normalized = decodeTrustedTaskContext(resolved);
+    } catch (error) {
+      if (error instanceof DecodeError) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "task context provider returned malformed TrustedTaskContext",
+        );
+      }
+      throw error;
+    }
+    if (
+      normalized.repositoryKey !== input.repositoryKey ||
+      normalized.taskKey !== input.taskKey ||
+      normalized.agentPolicyVersion !== input.agentPolicyVersion
+    ) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "task context provider returned mismatched identity",
+      );
+    }
+
+    return this.idempotencyStore.commit({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      activityName: "loadTaskContext",
+      canonicalInputDigest,
+      output: normalized,
+    });
   }
 
   prepareWorkspace(input: PrepareWorkspaceInput): WorkspaceRef {
@@ -458,6 +528,8 @@ export class WorkspaceService {
         workspaceRef: input.workspaceRef,
         executionScopeKey: scope,
       });
+      // Mutable workspace only. Snapshot authorizations are retained for
+      // ReadyForCommit / TA012; cancellation uses a separate Activity.
       return this.idempotencyStore.commit({
         executionScopeKey: scope,
         idempotencyKey: key,
@@ -487,6 +559,61 @@ export class WorkspaceService {
       "orchestration_invariant_failed",
       "foreign or unknown WorkspaceRef rejected for cleanup",
     );
+  }
+
+  /**
+   * Revoke cancellation-owned run-local ReviewSnapshot authorization records.
+   * Idempotent. Never deletes globally reusable SnapshotObjects.
+   */
+  cleanupCancellationSnapshotAuthorizations(
+    input: CleanupCancellationSnapshotAuthorizationsInput,
+  ): { cleaned: true } {
+    const scope = input.executionScopeKey;
+    const key = cleanupCancellationSnapshotAuthActivityKey(scope);
+    const canonicalInputDigest =
+      digestCleanupCancellationSnapshotAuthorizationsInput(input);
+    const cached = this.idempotencyStore.beginOrReuse<unknown>({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      activityName: "cleanupCancellationSnapshotAuthorizations",
+      canonicalInputDigest,
+    });
+    if (cached.kind === "reuse") {
+      decodeCachedOrInvariant(() =>
+        decodeCachedCancellationSnapshotCleanupOutput(cached.output),
+      );
+      return { cleaned: true };
+    }
+
+    this.authorizationStore.deleteAllForScope(scope);
+
+    return this.idempotencyStore.commit({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      activityName: "cleanupCancellationSnapshotAuthorizations",
+      canonicalInputDigest,
+      output: { cleaned: true },
+    });
+  }
+
+  private reverifyCachedLoadTaskContext(
+    rawOutput: unknown,
+    input: LoadTaskContextInput,
+  ): TrustedTaskContext {
+    const cached = decodeCachedOrInvariant(() =>
+      decodeTrustedTaskContext(rawOutput),
+    );
+    if (
+      cached.repositoryKey !== input.repositoryKey ||
+      cached.taskKey !== input.taskKey ||
+      cached.agentPolicyVersion !== input.agentPolicyVersion
+    ) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cached task context identity mismatch",
+      );
+    }
+    return cached;
   }
 
   openReviewSnapshotAuthorization(input: {

@@ -77,13 +77,24 @@ export function assertReservedOutcomeAbsent(input: {
 }
 
 /**
+ * Soft protocol read result. Security/invariant failures still throw via
+ * {@link failBoundary}; only malformed/missing agent protocol maps to invalid.
+ */
+export type AgentOutcomeReadResult =
+  | { kind: "ok"; outcome: AgentOutcomeParsed }
+  | { kind: "protocol_invalid"; reason: string };
+
+/**
  * Read/decode agent-written outcome from the exact reserved leaf.
  * Does not remove the leaf — caller removes in a trusted finally path.
+ *
+ * Missing / malformed JSON / schema-invalid structured output → protocol_invalid
+ * (Workflow render regeneration). Symlink / path escape / oversized → failBoundary.
  */
-export function readAgentOutcome(input: {
+export function readAgentOutcomeResult(input: {
   workspaceAbsPath: string;
   relativeLeafName: string;
-}): AgentOutcomeParsed {
+}): AgentOutcomeReadResult {
   const leafAbs = resolveOutcomeLeafAbs(input);
   const workspaceReal = realpathOrFail(
     input.workspaceAbsPath,
@@ -95,10 +106,7 @@ export function readAgentOutcome(input: {
     st = fs.lstatSync(leafAbs);
   } catch (error) {
     if (isEnoent(error)) {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "executor outcome file missing",
-      );
+      return { kind: "protocol_invalid", reason: "executor outcome file missing" };
     }
     throw error;
   }
@@ -150,23 +158,39 @@ export function readAgentOutcome(input: {
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "executor outcome JSON malformed",
-    );
+    return {
+      kind: "protocol_invalid",
+      reason: "executor outcome JSON malformed",
+    };
   }
 
   try {
-    return decodeAgentOutcome(parsed);
+    return { kind: "ok", outcome: decodeAgentOutcome(parsed) };
   } catch (error) {
     if (error instanceof DecodeError) {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "executor outcome schema invalid",
-      );
+      return {
+        kind: "protocol_invalid",
+        reason: "executor outcome schema invalid",
+      };
     }
     throw error;
   }
+}
+
+/**
+ * Read/decode agent-written outcome from the exact reserved leaf.
+ * Protocol-invalid outcomes throw OrchestrationBoundaryError for callers that
+ * still expect hard failure (legacy); prefer {@link readAgentOutcomeResult}.
+ */
+export function readAgentOutcome(input: {
+  workspaceAbsPath: string;
+  relativeLeafName: string;
+}): AgentOutcomeParsed {
+  const result = readAgentOutcomeResult(input);
+  if (result.kind === "protocol_invalid") {
+    failBoundary("orchestration_invariant_failed", result.reason);
+  }
+  return result.outcome;
 }
 
 /**

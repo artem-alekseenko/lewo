@@ -1,0 +1,570 @@
+import { ApplicationFailure } from "@temporalio/common";
+import type { RunCorrectionInput } from "../../src/contracts/executor.js";
+import type { RunExecutorInput } from "../../src/contracts/executor.js";
+import type { WorkspaceRef } from "../../src/contracts/identifiers.js";
+import type {
+  PrepareReviewSnapshotInput,
+  ReviewCandidateEnvelope,
+  RunReviewerInput,
+  ValidateReviewResultInput,
+} from "../../src/contracts/review.js";
+import type {
+  ValidateImplementationReportActivityResult,
+  ValidateReviewResultActivityResult,
+} from "../../src/contracts/report-validator-activity.js";
+import type { TrustedTaskContext } from "../../src/contracts/task-context.js";
+import type { LoadTaskContextInput } from "../../src/contracts/task-context.js";
+import type {
+  AssembleImplementationReportInput,
+  RunValidationInput,
+} from "../../src/contracts/validation-activity.js";
+import type { ImplementationReportCandidateEnvelope } from "../../src/contracts/candidates.js";
+import type { ValidateImplementationReportInput } from "../../src/contracts/candidates.js";
+import type { ExecutionStageResult } from "../../src/contracts/stages.js";
+import type { ValidationStageResult } from "../../src/contracts/stages.js";
+import type { WorkspaceRevisionMeasurement } from "../../src/contracts/sources.js";
+import type {
+  CleanupCancellationSnapshotAuthorizationsInput,
+  CleanupWorkspaceInput,
+  MeasureWorkspaceRevisionInput,
+  PrepareWorkspaceInput,
+} from "../../src/contracts/workspace.js";
+import { brandCandidateAgentPolicyVersion } from "../../src/decode/candidates.js";
+import {
+  acceptedReview,
+  binding,
+  blockedImplementation,
+  blockedReview,
+  changesRequiredReview,
+  completedImplementation,
+  snapshotRef,
+  TA011_REPORT_TASK_ID,
+  TA011_TREE,
+  workspaceRef,
+} from "./ta011-fixtures.js";
+
+export type PipelineScenario =
+  | "happy"
+  | "one_changes_required"
+  | "failed_domain_then_accept"
+  | "three_corrections_then_limit"
+  | "executor_invalid_then_valid"
+  | "executor_invalid_twice"
+  | "reviewer_invalid_then_valid"
+  | "reviewer_invalid_twice"
+  | "blocked_impl_impossible_accepted"
+  | "cancel_during_executor"
+  | "cancel_during_validation"
+  | "executor_external_block"
+  | "validation_external_block"
+  | "infra_retry_then_success"
+  | "live_queries_during_validation"
+  | "cleanup_fails_after_ready"
+  | "cleanup_fails_after_cancel"
+  | "cancellation_auth_cleanup_fails";
+
+export interface FakePipelineCounters {
+  executorSpawns: number;
+  correctionSpawns: number;
+  snapshotPrepares: number;
+  cleanupCalls: number;
+  cancellationAuthCleanupCalls: number;
+  validationCalls: number;
+  assembleCalls: number;
+  measureCalls: number;
+}
+
+export interface FakePipelineControl {
+  /** Resolves when a gated Activity reaches a known pause point. */
+  waitUntilPaused: () => Promise<void>;
+  /** Release a paused Activity so the pipeline can continue. */
+  releasePause: () => void;
+}
+
+/**
+ * Controllable fake Activities for TA011 Temporal integration tests.
+ * Returns contract-shaped trusted results; never invokes real models.
+ */
+export function createTa011FakeActivities(scenario: PipelineScenario) {
+  const counters: FakePipelineCounters = {
+    executorSpawns: 0,
+    correctionSpawns: 0,
+    snapshotPrepares: 0,
+    cleanupCalls: 0,
+    cancellationAuthCleanupCalls: 0,
+    validationCalls: 0,
+    assembleCalls: 0,
+    measureCalls: 0,
+  };
+
+  let workspace: WorkspaceRef = workspaceRef("ws-ta011");
+  let changesRequiredRemaining =
+    scenario === "one_changes_required"
+      ? 1
+      : scenario === "three_corrections_then_limit"
+        ? 4
+        : 0;
+  let executorInvalidRemaining =
+    scenario === "executor_invalid_then_valid"
+      ? 1
+      : scenario === "executor_invalid_twice"
+        ? 2
+        : 0;
+  let reviewerInvalidRemaining =
+    scenario === "reviewer_invalid_then_valid"
+      ? 1
+      : scenario === "reviewer_invalid_twice"
+        ? 2
+        : 0;
+  let failedDomainPending = scenario === "failed_domain_then_accept";
+  let infraRetryPending = scenario === "infra_retry_then_success";
+  let cleanupShouldFail =
+    scenario === "cleanup_fails_after_ready" ||
+    scenario === "cleanup_fails_after_cancel";
+  let lastImplementation:
+    | ReturnType<typeof completedImplementation>
+    | ReturnType<typeof blockedImplementation>
+    | undefined;
+  let lastSnapshot: ReturnType<typeof snapshotRef> | undefined;
+
+  let pauseResolve: (() => void) | undefined;
+  let pausePromise: Promise<void> | undefined;
+  let pausedNotify: (() => void) | undefined;
+  const pausedGate = new Promise<void>((resolve) => {
+    pausedNotify = resolve;
+  });
+  const control: FakePipelineControl = {
+    waitUntilPaused: () => pausedGate,
+    releasePause: () => {
+      pauseResolve?.();
+      pauseResolve = undefined;
+    },
+  };
+
+  async function maybePauseAtValidation(): Promise<void> {
+    if (
+      scenario !== "live_queries_during_validation" &&
+      scenario !== "cancel_during_validation"
+    ) {
+      return;
+    }
+    pausePromise = new Promise<void>((resolve) => {
+      pauseResolve = resolve;
+    });
+    pausedNotify?.();
+    pausedNotify = undefined;
+    if (scenario === "cancel_during_validation") {
+      const { Context, CancelledFailure } = await import(
+        "@temporalio/activity"
+      );
+      const signal = Context.current().cancellationSignal;
+      await new Promise<never>((_resolve, reject) => {
+        if (signal.aborted) {
+          reject(new CancelledFailure("validation cancelled"));
+          return;
+        }
+        signal.addEventListener("abort", () => {
+          reject(new CancelledFailure("validation cancelled"));
+        });
+      });
+    }
+    await pausePromise;
+  }
+
+  const workspaceActivities = {
+    async loadTaskContext(
+      input: LoadTaskContextInput,
+    ): Promise<TrustedTaskContext> {
+      return {
+        reportTaskId: TA011_REPORT_TASK_ID,
+        taskNamedCommands: ["test:unit"],
+        repositoryKey: input.repositoryKey,
+        taskKey: input.taskKey,
+        agentPolicyVersion: input.agentPolicyVersion,
+      };
+    },
+    async prepareWorkspace(input: PrepareWorkspaceInput): Promise<WorkspaceRef> {
+      workspace = workspaceRef(`ws-${input.executionScopeKey.slice(0, 8)}`);
+      return workspace;
+    },
+    async measureWorkspaceRevision(
+      input: MeasureWorkspaceRevisionInput,
+    ): Promise<WorkspaceRevisionMeasurement> {
+      counters.measureCalls += 1;
+      return {
+        measurement: binding("measure", "a1"),
+        workspaceRef: input.workspaceRef,
+        treeRevision: TA011_TREE,
+        executionScopeKey: input.executionScopeKey,
+        taskKey: input.taskKey,
+        requestCorrelationId: input.requestCorrelationId,
+        logicalImplementationAttempt: input.logicalImplementationAttempt,
+      };
+    },
+    async prepareReviewSnapshot(
+      input: PrepareReviewSnapshotInput,
+    ): Promise<ReturnType<typeof snapshotRef>> {
+      counters.snapshotPrepares += 1;
+      lastSnapshot = snapshotRef({
+        scope: input.executionScopeKey,
+        taskKey: input.taskKey,
+        correlation: input.requestCorrelationId,
+        logicalReviewAttempt: input.logicalReviewAttempt,
+        implementationReport: input.implementationReport,
+        workspaceRef: input.workspaceRef,
+      });
+      return lastSnapshot;
+    },
+    async cleanupWorkspace(
+      _input: CleanupWorkspaceInput,
+    ): Promise<{ cleaned: true }> {
+      counters.cleanupCalls += 1;
+      if (cleanupShouldFail) {
+        cleanupShouldFail = false;
+        // Retryable infrastructure failure — Workflow must still keep terminal.
+        throw ApplicationFailure.create({
+          message: "simulated cleanup failure",
+          nonRetryable: true,
+          type: "SimulatedCleanupFailure",
+        });
+      }
+      return { cleaned: true };
+    },
+    async cleanupCancellationSnapshotAuthorizations(
+      _input: CleanupCancellationSnapshotAuthorizationsInput,
+    ): Promise<{ cleaned: true }> {
+      counters.cancellationAuthCleanupCalls += 1;
+      if (scenario === "cancellation_auth_cleanup_fails") {
+        throw ApplicationFailure.create({
+          message: "simulated cancellation auth cleanup failure",
+          nonRetryable: true,
+          type: "SimulatedCancellationAuthCleanupFailure",
+        });
+      }
+      return { cleaned: true };
+    },
+  };
+
+  const executorActivities = {
+    async runExecutor(input: RunExecutorInput): Promise<ExecutionStageResult> {
+      counters.executorSpawns += 1;
+      if (
+        scenario === "cancel_during_executor" ||
+        scenario === "cleanup_fails_after_cancel" ||
+        scenario === "cancellation_auth_cleanup_fails"
+      ) {
+        const { Context, CancelledFailure } = await import(
+          "@temporalio/activity"
+        );
+        const signal = Context.current().cancellationSignal;
+        await new Promise<never>((_resolve, reject) => {
+          if (signal.aborted) {
+            reject(new CancelledFailure("executor cancelled"));
+            return;
+          }
+          signal.addEventListener("abort", () => {
+            reject(new CancelledFailure("executor cancelled"));
+          });
+        });
+      }
+      if (scenario === "executor_external_block") {
+        return {
+          kind: "blocked",
+          blockerEvidence: binding(
+            `exec-block-${input.logicalImplementationAttempt}`,
+            "ab",
+          ),
+          externalBlockCodes: ["external_prerequisite"],
+        };
+      }
+      if (executorInvalidRemaining > 0) {
+        executorInvalidRemaining -= 1;
+        return { kind: "render_invalid" };
+      }
+      return {
+        kind: "draft_ready",
+        executionDraft: binding(
+          `draft-${input.logicalImplementationAttempt}-${input.renderAttempt}`,
+          "11",
+        ),
+        workspaceChange: binding(
+          `change-${input.logicalImplementationAttempt}`,
+          "22",
+        ),
+      };
+    },
+    async runCorrection(input: RunCorrectionInput): Promise<ExecutionStageResult> {
+      counters.correctionSpawns += 1;
+      if (input.trigger.kind === "validation_failed") {
+        assertBinding(input.trigger.validationResult);
+        assertBinding(input.trigger.priorDraft);
+      } else {
+        assertBinding(input.trigger.implementationReport);
+        assertBinding(input.trigger.reviewResult);
+      }
+      if (executorInvalidRemaining > 0) {
+        executorInvalidRemaining -= 1;
+        return { kind: "render_invalid" };
+      }
+      return {
+        kind: "draft_ready",
+        executionDraft: binding(
+          `correction-draft-${input.logicalImplementationAttempt}-${input.renderAttempt}`,
+          "33",
+        ),
+        workspaceChange: binding(
+          `correction-change-${input.logicalImplementationAttempt}`,
+          "44",
+        ),
+      };
+    },
+  };
+
+  const validationActivities = {
+    async runValidation(input: RunValidationInput): Promise<ValidationStageResult> {
+      counters.validationCalls += 1;
+      if (infraRetryPending) {
+        infraRetryPending = false;
+        // Retryable Activity failure — Temporal retries; logical counters must not move.
+        throw ApplicationFailure.create({
+          message: "simulated retryable validation failure",
+          nonRetryable: false,
+          type: "SimulatedRetryableFailure",
+        });
+      }
+      await maybePauseAtValidation();
+      if (failedDomainPending) {
+        failedDomainPending = false;
+        return {
+          kind: "failed_domain",
+          validationResult: binding(
+            `domain-fail-${input.logicalImplementationAttempt}`,
+            "55",
+          ),
+        };
+      }
+      if (scenario === "validation_external_block") {
+        return {
+          kind: "blocked_external",
+          validationResult: binding(
+            `validation-blocked-${input.logicalImplementationAttempt}`,
+            "67",
+          ),
+          measuredTreeRevision: TA011_TREE,
+          externalBlockCodes: ["external_prerequisite"],
+        };
+      }
+      return {
+        kind: "passed",
+        validationResult: binding(
+          `validation-${input.logicalImplementationAttempt}`,
+          "66",
+        ),
+        validatedTreeRevision: TA011_TREE,
+      };
+    },
+    async assembleImplementationReport(
+      input: AssembleImplementationReportInput,
+    ): Promise<ImplementationReportCandidateEnvelope> {
+      counters.assembleCalls += 1;
+      if (input.source.kind === "validation" && input.source.validationKind === "passed") {
+        return {
+          status: "completed",
+          report: binding(`assembled-${input.logicalImplementationAttempt}`, "77"),
+          executionScopeKey: input.executionScopeKey,
+          sourceTaskKey: input.taskKey,
+          sourceRequestCorrelationId: input.requestCorrelationId,
+          logicalImplementationAttempt: input.logicalImplementationAttempt,
+          policyVersion: brandCandidateAgentPolicyVersion(input.observedPolicyVersion),
+          source: input.source,
+        };
+      }
+      if (input.source.kind === "validation") {
+        return {
+          status: "blocked",
+          report: binding(`assembled-blocked-${input.logicalImplementationAttempt}`, "78"),
+          executionScopeKey: input.executionScopeKey,
+          sourceTaskKey: input.taskKey,
+          sourceRequestCorrelationId: input.requestCorrelationId,
+          logicalImplementationAttempt: input.logicalImplementationAttempt,
+          policyVersion: brandCandidateAgentPolicyVersion(input.observedPolicyVersion),
+          source: input.source,
+        };
+      }
+      return {
+        status: "blocked",
+        report: binding(`assembled-exec-blocked-${input.logicalImplementationAttempt}`, "79"),
+        executionScopeKey: input.executionScopeKey,
+        sourceTaskKey: input.taskKey,
+        sourceRequestCorrelationId: input.requestCorrelationId,
+        logicalImplementationAttempt: input.logicalImplementationAttempt,
+        policyVersion: brandCandidateAgentPolicyVersion(input.observedPolicyVersion),
+        source: input.source,
+      };
+    },
+  };
+
+  const reportValidatorActivities = {
+    async validateImplementationReport(
+      input: ValidateImplementationReportInput,
+    ): Promise<ValidateImplementationReportActivityResult> {
+      if (scenario === "blocked_impl_impossible_accepted") {
+        lastImplementation = blockedImplementation({
+          scope: input.expectedExecutionScopeKey,
+          taskKey: input.expectedTaskKey,
+          correlation: input.expectedRequestCorrelationId,
+          logicalImplementationAttempt:
+            input.expectedLogicalImplementationAttempt,
+          codes: ["external_prerequisite"],
+        });
+        return { kind: "validated", implementation: lastImplementation };
+      }
+      if (input.candidate.status === "blocked") {
+        const codes =
+          input.expectedSource.kind === "executor_blocked"
+            ? input.expectedSource.externalBlockCodes
+            : input.expectedSource.kind === "validation" &&
+                input.expectedSource.validationKind === "blocked_external"
+              ? input.expectedSource.externalBlockCodes
+              : (["external_prerequisite"] as const);
+        const base = blockedImplementation({
+          scope: input.expectedExecutionScopeKey,
+          taskKey: input.expectedTaskKey,
+          correlation: input.expectedRequestCorrelationId,
+          logicalImplementationAttempt:
+            input.expectedLogicalImplementationAttempt,
+          codes,
+        });
+        lastImplementation = {
+          ...base,
+          report: input.candidate.report,
+          source: input.expectedSource,
+          declaredExternalBlockCodes: codes,
+        };
+        return { kind: "validated", implementation: lastImplementation };
+      }
+      lastImplementation = completedImplementation({
+        scope: input.expectedExecutionScopeKey,
+        taskKey: input.expectedTaskKey,
+        correlation: input.expectedRequestCorrelationId,
+        logicalImplementationAttempt:
+          input.expectedLogicalImplementationAttempt,
+        report: input.candidate.report,
+        validationResult:
+          input.expectedSource.kind === "validation"
+            ? input.expectedSource.validationResult
+            : binding("n/a", "00"),
+      });
+      return { kind: "validated", implementation: lastImplementation };
+    },
+    async validateReviewResult(
+      input: ValidateReviewResultInput,
+    ): Promise<ValidateReviewResultActivityResult> {
+      if (reviewerInvalidRemaining > 0) {
+        reviewerInvalidRemaining -= 1;
+        return { kind: "rejected", code: "review_result_invalid" };
+      }
+      if (!lastImplementation) {
+        return { kind: "rejected", code: "orchestration_invariant_failed" };
+      }
+      const expectedSnap = input.expectedReviewSnapshotRef;
+      if (scenario === "blocked_impl_impossible_accepted") {
+        if (lastImplementation.status !== "blocked") {
+          return { kind: "rejected", code: "orchestration_invariant_failed" };
+        }
+        const forgedAccepted = acceptedReview({
+          implementation: completedImplementation({
+            scope: lastImplementation.executionScopeKey,
+            taskKey: lastImplementation.taskKey,
+            correlation: lastImplementation.requestCorrelationId,
+            logicalImplementationAttempt:
+              lastImplementation.logicalImplementationAttempt,
+            report: lastImplementation.report,
+          }),
+          logicalReviewAttempt: input.expectedLogicalReviewAttempt,
+          renderAttempt: input.expectedRenderAttempt,
+          reviewSnapshotRef: expectedSnap,
+        });
+        return { kind: "validated", review: forgedAccepted };
+      }
+      if (lastImplementation.status === "blocked") {
+        return {
+          kind: "validated",
+          review: blockedReview({
+            implementation: lastImplementation,
+            logicalReviewAttempt: input.expectedLogicalReviewAttempt,
+            renderAttempt: input.expectedRenderAttempt,
+            reviewSnapshotRef: expectedSnap,
+          }),
+        };
+      }
+      if (changesRequiredRemaining > 0) {
+        changesRequiredRemaining -= 1;
+        return {
+          kind: "validated",
+          review: {
+            ...changesRequiredReview({
+              implementation: lastImplementation,
+              logicalReviewAttempt: input.expectedLogicalReviewAttempt,
+              renderAttempt: input.expectedRenderAttempt,
+            }),
+            reviewedSnapshotId: expectedSnap.authorization.snapshotId,
+            reviewedSnapshotContentDigest:
+              expectedSnap.authorization.objectRef.contentDigest,
+            reviewedSnapshotAuthorizationDigest: expectedSnap.authorizationDigest,
+          },
+        };
+      }
+      return {
+        kind: "validated",
+        review: acceptedReview({
+          implementation: lastImplementation,
+          logicalReviewAttempt: input.expectedLogicalReviewAttempt,
+          renderAttempt: input.expectedRenderAttempt,
+          reviewSnapshotRef: expectedSnap,
+        }),
+      };
+    },
+  };
+
+  const reviewerActivities = {
+    async runReviewer(input: RunReviewerInput): Promise<ReviewCandidateEnvelope> {
+      return {
+        review: binding(
+          `raw-review-${input.logicalReviewAttempt}-${input.renderAttempt}`,
+          "88",
+        ),
+        reviewSnapshotRef: input.reviewSnapshotRef,
+        sourceImplementationReport: input.implementation.report,
+        reviewedEvidenceSetDigest: input.evidenceSet.digest,
+        sourceExecutionScopeKey: input.executionScopeKey,
+        expectedTreeRevision: input.implementation.validatedTreeRevision,
+        observedSnapshotTreeRevision: input.implementation.validatedTreeRevision,
+        snapshotContentDigest:
+          input.reviewSnapshotRef.authorization.objectRef.contentDigest,
+        snapshotAuthorizationDigest: input.reviewSnapshotRef.authorizationDigest,
+        sourceTaskKey: input.taskKey,
+        sourceRequestCorrelationId: input.requestCorrelationId,
+        logicalReviewAttempt: input.logicalReviewAttempt,
+        renderAttempt: input.renderAttempt,
+      };
+    },
+  };
+
+  return {
+    counters,
+    control,
+    workspaceActivities,
+    executorActivities,
+    validationActivities,
+    reportValidatorActivities,
+    reviewerActivities,
+    getLastSnapshot: () => lastSnapshot,
+  };
+}
+
+function assertBinding(value: { ref: string; digest: string }): void {
+  if (!value.ref || !value.digest) {
+    throw new Error("missing correction trigger binding");
+  }
+}

@@ -1,11 +1,20 @@
 import { CancelledFailure } from "@temporalio/activity";
-import type { RunExecutorInput } from "../contracts/executor.js";
+import type {
+  RunCorrectionInput,
+  RunExecutorInput,
+} from "../contracts/executor.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
-import { digestRunExecutorInput } from "../canonical/activity-input.js";
+import {
+  digestRunCorrectionInput,
+  digestRunExecutorInput,
+} from "../canonical/activity-input.js";
 import { DecodeError } from "../decode/errors.js";
 import { decodeCachedExecutionStageResult } from "../decode/executor-activity.js";
-import { executorActivityKey } from "../pure/activity-keys.js";
+import {
+  correctionActivityKey,
+  executorActivityKey,
+} from "../pure/activity-keys.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
 import { FilesystemLocalIdempotencyStore } from "../storage/local-idempotency-store.js";
@@ -14,12 +23,16 @@ import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { FilesystemWorkspaceRegistry } from "../workspace/workspace-registry.js";
 import { FilesystemExecutorAttemptJournal } from "./attempt-journal.js";
 import type { ExecutorRuntimeConfig } from "./config.js";
+import {
+  buildCorrectionInstruction,
+  type CorrectionEvidenceTexts,
+} from "./correction-instruction.js";
 import { buildExecutorInstruction } from "./instruction.js";
 import {
   assertReservedOutcomeAbsent,
   assertReservedOutcomeNamespaceClean,
   executorOutcomeLeafName,
-  readAgentOutcome,
+  readAgentOutcomeResult,
   removeAllReservedOutcomeLeaves,
   removeReservedOutcomeLeaf,
   type AgentOutcomeParsed,
@@ -30,6 +43,7 @@ import {
   type AgentProcessResult,
 } from "./process.js";
 import {
+  buildChildEnvironment,
   createAgentExecutor,
   type AgentExecutor,
   type ProviderInvocation,
@@ -58,7 +72,8 @@ export interface ExecutorRunHooks {
 
 /**
  * Production executor core. Temporal scope verification is done by the Activity
- * wrapper before calling {@link ExecutorService.runExecutor}.
+ * wrapper before calling {@link ExecutorService.runExecutor} /
+ * {@link ExecutorService.runCorrection}.
  */
 export class ExecutorService {
   readonly storageRoot: string;
@@ -118,13 +133,123 @@ export class ExecutorService {
       return this.reverifyCachedOutput(cached.output, scope);
     }
 
-    // Atomic exclusive claim — no lookup→write race window across Workers.
     this.attemptJournal.claimPhysicalAttempt({
       executionScopeKey: scope,
       idempotencyKey: key,
       canonicalInputDigest,
     });
 
+    const instruction = buildExecutorInstruction(input);
+    return this.runPhysicalModelAttempt({
+      scope,
+      key,
+      activityName: "runExecutor",
+      canonicalInputDigest,
+      workspaceRef: input.workspaceRef,
+      logicalImplementationAttempt: input.logicalImplementationAttempt,
+      renderAttempt: input.renderAttempt,
+      instruction,
+      hooks,
+    });
+  }
+
+  async runCorrection(
+    input: RunCorrectionInput,
+    hooks: ExecutorRunHooks = {},
+  ): Promise<ExecutionStageResult> {
+    const scope = input.executionScopeKey;
+    const key = correctionActivityKey({
+      executionScopeKey: scope,
+      logicalImplementationAttempt: input.logicalImplementationAttempt,
+      renderAttempt: input.renderAttempt,
+    });
+    const canonicalInputDigest = digestRunCorrectionInput(input);
+
+    const cached = this.idempotencyStore.beginOrReuse<unknown>({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      activityName: "runCorrection",
+      canonicalInputDigest,
+    });
+    if (cached.kind === "reuse") {
+      return this.reverifyCachedOutput(cached.output, scope);
+    }
+
+    // Verify every ArtifactBinding in the trigger BEFORE claim/model spawn.
+    const evidenceTexts = this.verifyCorrectionTriggerEvidence(input);
+
+    this.attemptJournal.claimPhysicalAttempt({
+      executionScopeKey: scope,
+      idempotencyKey: key,
+      canonicalInputDigest,
+    });
+
+    // Exact child-env credential values — same authority as draft publication.
+    const credentialSecrets = collectCredentialSecrets(
+      buildChildEnvironment(this.parentEnv),
+    );
+    const instruction = buildCorrectionInstruction({
+      correction: input,
+      evidenceTexts,
+      credentialSecrets,
+    });
+    return this.runPhysicalModelAttempt({
+      scope,
+      key,
+      activityName: "runCorrection",
+      canonicalInputDigest,
+      workspaceRef: input.workspaceRef,
+      logicalImplementationAttempt: input.logicalImplementationAttempt,
+      renderAttempt: input.renderAttempt,
+      instruction,
+      hooks,
+    });
+  }
+
+  private verifyCorrectionTriggerEvidence(
+    input: RunCorrectionInput,
+  ): CorrectionEvidenceTexts {
+    const scope = input.executionScopeKey;
+    const trigger = input.trigger;
+    if (trigger.kind === "validation_failed") {
+      const validationBytes = this.artifactStore.verify({
+        executionScopeKey: scope,
+        binding: trigger.validationResult,
+      });
+      const draftBytes = this.artifactStore.verify({
+        executionScopeKey: scope,
+        binding: trigger.priorDraft,
+      });
+      return {
+        primary: decodeUtf8Bounded(validationBytes),
+        secondary: decodeUtf8Bounded(draftBytes),
+      };
+    }
+    const implBytes = this.artifactStore.verify({
+      executionScopeKey: scope,
+      binding: trigger.implementationReport,
+    });
+    const reviewBytes = this.artifactStore.verify({
+      executionScopeKey: scope,
+      binding: trigger.reviewResult,
+    });
+    return {
+      primary: decodeUtf8Bounded(implBytes),
+      secondary: decodeUtf8Bounded(reviewBytes),
+    };
+  }
+
+  private async runPhysicalModelAttempt(input: {
+    scope: ExecutionScopeKey;
+    key: string;
+    activityName: "runExecutor" | "runCorrection";
+    canonicalInputDigest: ReturnType<typeof digestRunExecutorInput>;
+    workspaceRef: RunExecutorInput["workspaceRef"];
+    logicalImplementationAttempt: number;
+    renderAttempt: number;
+    instruction: string;
+    hooks: ExecutorRunHooks;
+  }): Promise<ExecutionStageResult> {
     let spawned = false;
     const outcomeLeaf = executorOutcomeLeafName({
       logicalImplementationAttempt: input.logicalImplementationAttempt,
@@ -136,15 +261,13 @@ export class ExecutorService {
       const repositoryRoot = this.repositoryRegistry.resolve(
         this.config.repositoryKey,
       );
-      // Prove WorkspaceRef belongs to claimed scope via trusted registry.
       const registered = this.workspaceRegistry.resolve({
         workspaceRef: input.workspaceRef,
-        executionScopeKey: scope,
+        executionScopeKey: input.scope,
       });
-      // Prove owned worktree path + configured repository ownership.
       const worktreeAbs = resolveOwnedWorkspacePath({
         storageRoot: this.storageRoot,
-        executionScopeKey: scope,
+        executionScopeKey: input.scope,
         repositoryRoot,
       });
       worktreeAbsForCleanup = worktreeAbs;
@@ -160,10 +283,9 @@ export class ExecutorService {
         relativeLeafName: outcomeLeaf,
       });
 
-      const instruction = buildExecutorInstruction(input);
       const invocation = this.agentExecutor.buildInvocation({
         workspaceAbsPath: worktreeAbs,
-        instruction,
+        instruction: input.instruction,
         config: this.config,
         parentEnv: this.parentEnv,
       });
@@ -175,11 +297,11 @@ export class ExecutorService {
         timeoutMs: this.config.processTimeoutMs,
         maxStdoutBytes: this.config.maxStdoutBytes,
         maxStderrBytes: this.config.maxStderrBytes,
-        ...(hooks.cancellationSignal !== undefined
-          ? { cancellationSignal: hooks.cancellationSignal }
+        ...(input.hooks.cancellationSignal !== undefined
+          ? { cancellationSignal: input.hooks.cancellationSignal }
           : {}),
-        ...(hooks.onHeartbeat !== undefined
-          ? { onHeartbeat: hooks.onHeartbeat }
+        ...(input.hooks.onHeartbeat !== undefined
+          ? { onHeartbeat: input.hooks.onHeartbeat }
           : {}),
       });
       spawned = processResult.spawned;
@@ -191,15 +313,23 @@ export class ExecutorService {
         );
       }
 
-      const outcome = ((): AgentOutcomeParsed => {
+      const outcomeRead = (():
+        | { kind: "ok"; outcome: AgentOutcomeParsed }
+        | { kind: "protocol_invalid" }
+        | { kind: "process_failed" } => {
         try {
-          assertSuccessfulCliTermination(processResult);
-          return readAgentOutcome({
+          if (!isSuccessfulCliTermination(processResult)) {
+            return { kind: "process_failed" };
+          }
+          const read = readAgentOutcomeResult({
             workspaceAbsPath: worktreeAbs,
             relativeLeafName: outcomeLeaf,
           });
+          if (read.kind === "protocol_invalid") {
+            return { kind: "protocol_invalid" };
+          }
+          return { kind: "ok", outcome: read.outcome };
         } finally {
-          // Always clear the current-attempt leaf before namespace inspection.
           removeReservedOutcomeLeaf({
             workspaceAbsPath: worktreeAbs,
             relativeLeafName: outcomeLeaf,
@@ -207,10 +337,28 @@ export class ExecutorService {
         }
       })();
 
+      if (outcomeRead.kind === "process_failed") {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "executor provider process did not exit successfully; refusing outcome",
+        );
+      }
+
       // Foreign reserved control leaves must not survive into publication.
       assertReservedOutcomeNamespaceClean(worktreeAbs);
 
-      // Observation only after the reserved namespace is proven clean.
+      if (outcomeRead.kind === "protocol_invalid") {
+        const result: ExecutionStageResult = { kind: "render_invalid" };
+        const committed = this.idempotencyStore.commit({
+          executionScopeKey: input.scope,
+          idempotencyKey: input.key,
+          activityName: input.activityName,
+          canonicalInputDigest: input.canonicalInputDigest,
+          output: result,
+        });
+        return this.reverifyCachedOutput(committed, input.scope);
+      }
+
       const workspaceChange = observeWorkspaceChange(worktreeAbs);
       const processEvidence = buildProcessEvidence({
         backend: invocation.backend,
@@ -221,13 +369,13 @@ export class ExecutorService {
       });
 
       let result: ExecutionStageResult;
-      if (outcome.outcome === "draft_ready") {
+      if (outcomeRead.outcome.outcome === "draft_ready") {
         result = publishDraftReadyResult({
           artifactStore: this.artifactStore,
-          executionScopeKey: scope,
+          executionScopeKey: input.scope,
           logicalImplementationAttempt: input.logicalImplementationAttempt,
           renderAttempt: input.renderAttempt,
-          agentOutcome: outcome,
+          agentOutcome: outcomeRead.outcome,
           workspaceChange,
           processEvidence,
           credentialSecrets,
@@ -235,13 +383,13 @@ export class ExecutorService {
       } else {
         result = publishBlockedResult({
           artifactStore: this.artifactStore,
-          executionScopeKey: scope,
+          executionScopeKey: input.scope,
           logicalImplementationAttempt: input.logicalImplementationAttempt,
           renderAttempt: input.renderAttempt,
-          agentOutcome: outcome,
+          agentOutcome: outcomeRead.outcome,
           workspaceChange,
           processEvidence,
-          externalBlockCodes: outcome.externalBlockCodes,
+          externalBlockCodes: outcomeRead.outcome.externalBlockCodes,
           credentialSecrets,
         });
       }
@@ -249,26 +397,23 @@ export class ExecutorService {
       assertNoRevisionFields(result);
 
       const committed = this.idempotencyStore.commit({
-        executionScopeKey: scope,
-        idempotencyKey: key,
-        activityName: "runExecutor",
-        canonicalInputDigest,
+        executionScopeKey: input.scope,
+        idempotencyKey: input.key,
+        activityName: input.activityName,
+        canonicalInputDigest: input.canonicalInputDigest,
         output: result,
       });
-      // Immutable claim remains as durable anti-duplicate evidence.
-      return this.reverifyCachedOutput(committed, scope);
+      return this.reverifyCachedOutput(committed, input.scope);
     } catch (error) {
       if (worktreeAbsForCleanup !== undefined) {
-        // Clear the entire reserved control namespace on failure paths.
         removeAllReservedOutcomeLeaves(worktreeAbsForCleanup);
       }
       if (isCancellationOrTimeout(error) || spawned) {
         // Physical spawn (or uncertain termination) — leave claim.
       } else {
-        // Clean pre-spawn / spawn_error: allow Temporal infra retry of same key.
         this.attemptJournal.clearClaim({
-          executionScopeKey: scope,
-          idempotencyKey: key,
+          executionScopeKey: input.scope,
+          idempotencyKey: input.key,
         });
       }
       throw error;
@@ -291,12 +436,13 @@ export class ExecutorService {
           executionScopeKey: scope,
           binding: decoded.workspaceChange,
         });
-      } else {
+      } else if (decoded.kind === "blocked") {
         this.artifactStore.verify({
           executionScopeKey: scope,
           binding: decoded.blockerEvidence,
         });
       }
+      // render_invalid has no bindings.
       return decoded;
     } catch (error) {
       if (error instanceof DecodeError) {
@@ -310,17 +456,11 @@ export class ExecutorService {
   }
 }
 
-function assertSuccessfulCliTermination(result: AgentProcessResult): void {
-  if (
+function isSuccessfulCliTermination(result: AgentProcessResult): boolean {
+  return (
     result.terminationReason === "exit" &&
     result.exitCode === 0 &&
     result.signal === null
-  ) {
-    return;
-  }
-  failBoundary(
-    "orchestration_invariant_failed",
-    "executor provider process did not exit successfully; refusing outcome",
   );
 }
 
@@ -353,4 +493,8 @@ function isCancellationOrTimeout(error: unknown): boolean {
   return (
     error instanceof CancelledFailure || isExecutorProcessTimeoutError(error)
   );
+}
+
+function decodeUtf8Bounded(bytes: Uint8Array): string {
+  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }

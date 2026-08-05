@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import type { ReviewSnapshotRef } from "../contracts/review.js";
 import { decodeExecutionScopeKey } from "../decode/artifacts.js";
@@ -130,5 +132,43 @@ export class FilesystemSnapshotAuthorizationStore {
       );
     }
     return ref;
+  }
+
+  /**
+   * Remove run-local authorization records for a scope during cleanup.
+   * Never touches globally reusable content-addressed SnapshotObject store.
+   */
+  deleteAllForScope(executionScopeKey: ExecutionScopeKey): void {
+    const scope = decodeExecutionScopeKey(executionScopeKey);
+    const pathLookup = lookupContainedPath(this.storageRoot, [
+      ...runRootSegments(scope),
+      "snapshot-authorizations",
+    ]);
+    if (pathLookup.kind === "missing") {
+      return;
+    }
+    const dirAbs = pathLookup.value;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+    } catch {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "snapshot authorization cleanup inspect failed",
+      );
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() && !entry.isSymbolicLink()) {
+        continue;
+      }
+      try {
+        fs.unlinkSync(path.join(dirAbs, entry.name));
+      } catch {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "snapshot authorization cleanup failed",
+        );
+      }
+    }
   }
 }

@@ -1,16 +1,18 @@
 import type { ValidateImplementationReportInput } from "../contracts/candidates.js";
 import type { ValidateReviewResultInput } from "../contracts/review.js";
 import type {
-  ValidatedImplementationReport,
-} from "../contracts/validation.js";
-import type { ValidatedReviewResult } from "../contracts/review.js";
+  ValidateImplementationReportActivityResult,
+  ValidateReviewResultActivityResult,
+} from "../contracts/report-validator-activity.js";
 import { DecodeError } from "../decode/errors.js";
 import {
   decodeValidateImplementationReportInput,
   decodeValidateReviewResultInput,
 } from "../decode/validate-input.js";
+import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
+import { ReportValidationRejection } from "../validate/errors.js";
 import { validateImplementationReport } from "../validate/implementation-report.js";
 import { validateReviewResult } from "../validate/review-result.js";
 import { requireTrustedActivityScope } from "../workspace/activity-context.js";
@@ -33,23 +35,24 @@ function decodeActivityInputOrFail<T>(fn: () => T): T {
 
 /**
  * Activity-only report-validator Worker Activities.
- * Registers only trusted validation Activities — no Workflow, workspace,
- * snapshot, or model provider dependencies.
+ * Deterministic ReportValidationRejection becomes a typed successful result.
  */
 export function createReportValidatorActivities(
   config: ReportValidatorRuntimeConfig,
 ): {
   validateImplementationReport: (
     input: unknown,
-  ) => Promise<ValidatedImplementationReport>;
-  validateReviewResult: (input: unknown) => Promise<ValidatedReviewResult>;
+  ) => Promise<ValidateImplementationReportActivityResult>;
+  validateReviewResult: (
+    input: unknown,
+  ) => Promise<ValidateReviewResultActivityResult>;
 } {
   const artifactStore = new FilesystemArtifactStore(config.storageRoot);
 
   return {
     async validateImplementationReport(
       input: unknown,
-    ): Promise<ValidatedImplementationReport> {
+    ): Promise<ValidateImplementationReportActivityResult> {
       const decoded: ValidateImplementationReportInput =
         decodeActivityInputOrFail(() =>
           decodeValidateImplementationReportInput(input),
@@ -62,12 +65,23 @@ export function createReportValidatorActivities(
         artifactStore,
         executionScopeKey: decoded.expectedExecutionScopeKey,
       });
-      return validateImplementationReport(decoded, reader);
+      try {
+        const implementation = await validateImplementationReport(
+          decoded,
+          reader,
+        );
+        return { kind: "validated", implementation };
+      } catch (error) {
+        if (error instanceof ReportValidationRejection) {
+          return { kind: "rejected", code: error.code };
+        }
+        rethrowKnownBoundaryAsNonRetryable(error);
+      }
     },
 
     async validateReviewResult(
       input: unknown,
-    ): Promise<ValidatedReviewResult> {
+    ): Promise<ValidateReviewResultActivityResult> {
       const decoded: ValidateReviewResultInput = decodeActivityInputOrFail(
         () => decodeValidateReviewResultInput(input),
       );
@@ -79,7 +93,15 @@ export function createReportValidatorActivities(
         artifactStore,
         executionScopeKey: decoded.expectedExecutionScopeKey,
       });
-      return validateReviewResult(decoded, reader);
+      try {
+        const review = await validateReviewResult(decoded, reader);
+        return { kind: "validated", review };
+      } catch (error) {
+        if (error instanceof ReportValidationRejection) {
+          return { kind: "rejected", code: error.code };
+        }
+        rethrowKnownBoundaryAsNonRetryable(error);
+      }
     },
   };
 }

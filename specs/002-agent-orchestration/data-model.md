@@ -257,9 +257,15 @@ All local idempotency keys begin with `<execution-scope-key>`:
 <scope>:snapshot:<logical-review-attempt>:<implementation-report-digest>:<tree-revision>
 <scope>:review:<logical-review-attempt>:<implementation-report-digest>:<evidence-set-digest>:<tree-revision>:<authorization-digest>:render:<render-attempt>
 <scope>:validate-review:<candidate.review.digest>:<candidate.sourceImplementationReport.digest>:<candidate.reviewedEvidenceSetDigest>:<snapshot-id>:<authorization-digest>:<render-attempt>
-<scope>:correction:<logical-implementation-attempt>
+<scope>:correction:<logical-implementation-attempt>:render:<render-attempt>
 <scope>:cleanup
 ```
+
+TA011 note: correction identity includes `renderAttempt` so executor structured-output
+regeneration (`renderAttempt` 0 then 1) cannot collide under the same logical
+implementation attempt. Infrastructure retries of the exact render identity reuse
+the claim/cache; a new render attempt is a new physical identity.
+
 
 ### LocalIdempotencyRecord (fail-closed input binding)
 

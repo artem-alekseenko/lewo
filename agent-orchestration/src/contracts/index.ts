@@ -14,3 +14,5 @@ export * from "./queries.js";
 export * from "./workspace.js";
 export * from "./executor.js";
 export * from "./validation-activity.js";
+export * from "./task-context.js";
+export * from "./report-validator-activity.js";

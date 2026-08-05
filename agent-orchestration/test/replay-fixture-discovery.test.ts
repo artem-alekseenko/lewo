@@ -7,7 +7,13 @@ import {
   assertRequiredReplayFixturesPresent,
   listCommittedReplayHistoryFilenames,
   REQUIRED_TA005_REPLAY_FIXTURES,
+  REQUIRED_TA011_REPLAY_FIXTURES,
 } from "./helpers/replay-fixtures.js";
+
+const REQUIRED_ALL = [
+  ...REQUIRED_TA005_REPLAY_FIXTURES,
+  ...REQUIRED_TA011_REPLAY_FIXTURES,
+] as const;
 
 describe("replay fixture discovery (fail-closed)", () => {
   it("enumerates every *.history.json from the filesystem in sorted order", () => {
@@ -33,7 +39,7 @@ describe("replay fixture discovery (fail-closed)", () => {
   it("cannot silently omit an additional committed history from the replay set", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-replay-extra-"));
     try {
-      for (const name of REQUIRED_TA005_REPLAY_FIXTURES) {
+      for (const name of REQUIRED_ALL) {
         fs.writeFileSync(path.join(dir, name), "{}\n");
       }
       const escapee = "unregistered-extra.history.json";
@@ -45,19 +51,16 @@ describe("replay fixture discovery (fail-closed)", () => {
         discovered.includes(escapee),
         "additional *.history.json must be discovered so test:replay cannot stay green while omitting it",
       );
-      assert.equal(
-        discovered.length,
-        REQUIRED_TA005_REPLAY_FIXTURES.length + 1,
-      );
+      assert.equal(discovered.length, REQUIRED_ALL.length + 1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("requires the TA005 minimum fixture population", () => {
+  it("requires the TA005+TA011 minimum fixture population", () => {
     assert.throws(
       () => assertRequiredReplayFixturesPresent(["only-one.history.json"]),
-      /missing required TA005 fixture/,
+      /missing required fixture/,
     );
   });
 });

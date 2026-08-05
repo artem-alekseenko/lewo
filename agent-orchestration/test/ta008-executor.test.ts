@@ -1217,16 +1217,11 @@ describe("TA008 non-successful / stale outcome rejection", () => {
     assert.equal(claim.kind, "found");
   });
 
-  it("exit 0 without current-attempt outcome fails closed", async () => {
+  it("exit 0 without current-attempt outcome is typed render_invalid", async () => {
     const ctx = makeExecutorService({ mode: "exit_zero_no_outcome" });
     const prepared = prepareOwnedWorkspace(ctx);
-    await assert.rejects(
-      () => ctx.executor.runExecutor(baseInput(prepared)),
-      (err: unknown) =>
-        err instanceof OrchestrationBoundaryError &&
-        err.code === "orchestration_invariant_failed" &&
-        /outcome file missing/.test(err.message),
-    );
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "render_invalid");
   });
 
   it("render N+1 cannot publish using only render N outcome", async () => {
@@ -1236,6 +1231,7 @@ describe("TA008 non-successful / stale outcome rejection", () => {
     assert.equal(first.kind, "draft_ready");
 
     // Same owned workspace/storage: render 1 writes only a stale render-0 leaf.
+    // Foreign reserved leaves are security/invariant failures, not soft render retries.
     const executor = new ExecutorService({
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({
@@ -1258,7 +1254,9 @@ describe("TA008 non-successful / stale outcome rejection", () => {
       (err: unknown) =>
         err instanceof OrchestrationBoundaryError &&
         err.code === "orchestration_invariant_failed" &&
-        /outcome file missing/.test(err.message),
+        /outcome file missing|reserved outcome namespace not clean|did not exit successfully/.test(
+          err.message,
+        ),
     );
   });
 });

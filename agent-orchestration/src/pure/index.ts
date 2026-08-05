@@ -6,3 +6,6 @@ export * from "./failure-classifier.js";
 export * from "./idempotency-guard.js";
 export * from "./workflow-state.js";
 export * from "./activity-keys.js";
+export * from "./correction-admission.js";
+export * from "./terminal-results.js";
+export * from "./activity-failure-types.js";

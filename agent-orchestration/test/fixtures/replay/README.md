@@ -5,12 +5,15 @@ Committed Temporal Event Histories for `RunTaskWorkflow` replay gating
 
 ## Rules
 
-- Histories come from real executions via `scripts/generate-replay-fixtures.cjs`.
+- Histories come from real executions via:
+  - `scripts/generate-replay-fixtures.cjs` (TA005 cancellation stubs)
+  - `scripts/generate-ta011-replay-fixture.cjs` (TA011 full pipeline with fake Activities)
 - `test:replay` **loads** fixtures only; it never regenerates or overwrites them.
 - Regeneration is an explicit developer operation (requires host `temporal` CLI):
 
   ```bash
   npm --prefix agent-orchestration run replay:fixtures:generate -- --force
+  npm --prefix agent-orchestration run replay:fixtures:generate:ta011 -- --force
   ```
 
 - Fixtures must not contain secrets, credentials, Task Tokens, prompts, raw
@@ -33,12 +36,14 @@ There is no hard-coded allowlist that can omit a committed `*.history.json`
 while keeping `test:replay` green: an additional committed history is discovered
 and must replay successfully.
 
-## Current fixtures (TA005 minimum population)
+## Current fixtures (minimum population)
 
 | File | Scenario | Policies | Scope notes |
 |------|----------|----------|-------------|
-| `run-task-cancel-scope-a.history.json` | TA004 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-a` / correlation A |
-| `run-task-cancel-scope-b.history.json` | TA004 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-b` / correlation B |
+| `run-task-cancel-scope-a.history.json` | TA004/TA005 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-a` / correlation A |
+| `run-task-cancel-scope-b.history.json` | TA004/TA005 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-b` / correlation B |
+| `run-task-ta011-happy.history.json` | TA011 full pipeline → ReadyForCommit | Agent `1.0.0`, Orchestration `1.0.0` | patch `ta011-full-pipeline-v1` |
 
 Policy versions are asserted in `test:replay` by decoding the
 `WorkflowExecutionStarted` input payload (not README metadata alone).
+Pre-TA011 cancellation histories replay via the Workflow patch compatibility branch.

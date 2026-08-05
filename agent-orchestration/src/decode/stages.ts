@@ -27,7 +27,7 @@ export function decodeExecutionStageResult(
 ): ExecutionStageResult {
   assertObject(value, label);
   const kind = value.kind;
-  if (kind !== "draft_ready" && kind !== "blocked") {
+  if (kind !== "draft_ready" && kind !== "blocked" && kind !== "render_invalid") {
     failDecode(`${label}: unknown kind discriminator`);
   }
 
@@ -40,6 +40,14 @@ export function decodeExecutionStageResult(
     if (banned in value) {
       failDecode(`${label}: executor result must not contain ${banned}`);
     }
+  }
+
+  if (kind === "render_invalid") {
+    const keys = Object.keys(value);
+    if (keys.length !== 1 || keys[0] !== "kind") {
+      failDecode(`${label}: render_invalid must only carry kind`);
+    }
+    return { kind: "render_invalid" };
   }
 
   if (kind === "draft_ready") {

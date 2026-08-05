@@ -22,6 +22,10 @@ export {
 } from "./providers/index.js";
 export { buildExecutorInstruction } from "./instruction.js";
 export {
+  buildCorrectionInstruction,
+  sanitizeCorrectionEvidence,
+} from "./correction-instruction.js";
+export {
   runAgentProcess,
   ExecutorProcessTimeoutError,
   isExecutorProcessTimeoutError,
@@ -35,6 +39,7 @@ export {
 } from "./attempt-journal.js";
 export {
   readAgentOutcome,
+  readAgentOutcomeResult,
   decodeAgentOutcome,
   executorOutcomeLeafName,
   assertReservedOutcomeAbsent,

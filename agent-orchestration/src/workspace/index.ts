@@ -28,4 +28,8 @@ export {
 } from "./owned-workspace-path.js";
 export { ConfigRepositoryRegistry } from "./repository-registry.js";
 export { WorkspaceService, observeWorktreeHead } from "./service.js";
+export {
+  MapTaskContextProvider,
+  UnavailableTaskContextProvider,
+} from "./task-context-provider.js";
 export { FilesystemWorkspaceRegistry } from "./workspace-registry.js";

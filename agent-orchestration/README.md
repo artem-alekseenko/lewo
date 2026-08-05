@@ -48,12 +48,15 @@ Conceptual storage layout:
 ```
 
 `WorkspaceRef` / `ArtifactRef` are opaque tokens (not filesystem paths).
-`RunTaskWorkflow` remains the TA004 stub (not the full executor→review pipeline).
+`RunTaskWorkflow` implements the TA011 deterministic correction/rework pipeline
+through typed terminal `ReadyForCommitResult` / blocked / failed / cancelled
+outcomes (Temporal patch `ta011-full-pipeline-v1`; pre-TA011 histories replay the
+legacy cancellation stub).
 Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
 Still not available:
 
-- ReadyForCommit path / correction loop / commit Workflow (TA011+)
+- Automatic `git commit` / push / next-task advancement (TA012+)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
 - TA013 Ansible / TLS / mTLS / retention / OS-level containment
 
@@ -417,11 +420,16 @@ classified as `agent_policy_version_mismatch` by `validateImplementationReport`
 `authorizeRerun` remains planned: new UUIDv4 `requestCorrelationId`, auditable
 Client path, new Temporal Run ID. It is **not** implemented in TA005.
 
-### TA004 stub behavior (still current Workflow SUT)
+### TA011 Workflow behavior (current SUT)
 
-`RunTaskWorkflow` remains in `STARTED` with zero attempts and no authoritative
-artifacts until `requestCancellation`, then terminates as typed `CancelledResult`.
-It does **not** emit `ready_for_commit`, fake reports, or fake `ArtifactBinding`s.
+New executions take the full pipeline (`loadTaskContext` → workspace → executor /
+correction → validation → implementation validate → review snapshot → reviewer →
+review validate → terminal). Attempt counters distinguish infrastructure retry,
+executor/reviewer render regeneration, and correction admission. Correction
+physical identity is
+`<scope>:correction:<logicalImplementationAttempt>:render:<renderAttempt>`.
+Pre-TA011 Event Histories without the patch marker continue to replay the TA004
+cancellation-only path.
 
 ## SDK / hashing pins
 
@@ -442,7 +450,7 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA011–TA012 | Correction loop + commit Workflow |
+| TA012 | Commit Workflow (`git commit` exact accepted TreeRevision) |
 | TA013 | Production self-hosting (Ansible) / OS containment, not this local Compose |
 
 Architecture authority remains in `specs/002-agent-orchestration/` (spec, plan,

@@ -46,11 +46,11 @@ Available now:
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
   definition changes; regeneration is explicit only; unchanged by TA008).
 - Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
-  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`.
+  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`, `TA011-coverage.md`.
 
 Still not available:
 
-- ReadyForCommit path / correction loop — TA011+
+- Automatic commit / push / next-task — TA012+
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
 - Ansible / TLS / mTLS / retention / OS containment — TA013
 
