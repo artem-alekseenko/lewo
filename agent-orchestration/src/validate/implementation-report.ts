@@ -199,6 +199,8 @@ export async function validateImplementationReport(
     report: candidate.report,
     executionScopeKey: input.expectedExecutionScopeKey,
     taskKey: input.expectedTaskKey,
+    // Trusted only after raw report.task_id === expectedReportTaskId.
+    reportTaskId: input.expectedReportTaskId,
     requestCorrelationId: input.expectedRequestCorrelationId,
     logicalImplementationAttempt: input.expectedLogicalImplementationAttempt,
     source: candidate.source,

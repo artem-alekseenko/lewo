@@ -17,3 +17,4 @@ export * from "./validation-result.js";
 export * from "./validation-gate-log.js";
 export * from "./executor-draft.js";
 export * from "./workspace-change.js";
+export * from "./reviewer-activity.js";

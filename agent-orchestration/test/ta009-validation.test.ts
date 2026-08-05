@@ -106,9 +106,14 @@ describe("TA009 Worker wiring", () => {
     assert.deepEqual(Object.keys(options.activities!).sort(), ["assembleImplementationReport", "runValidation"]);
     assert.equal(options.workflowsPath, undefined); assert.equal(options.workflowBundle, undefined);
   });
-  it("41-role. report-validator/reviewer fail fast and validation does not", () => {
+  it("41-role. report-validator/reviewer are implemented (config-gated, not stub)", () => {
     const entry = path.join(agentOrchestrationRoot(), "dist-test", "src", "workers", "run-activity-role.js");
-    for (const role of ["report-validator", "reviewer"]) { const r = spawnSync(process.execPath, [entry, role], { encoding: "utf8" }); assert.equal(r.status, 1); assert.match(r.stderr, /role activities not implemented/); }
+    for (const role of ["report-validator", "reviewer"]) {
+      const r = spawnSync(process.execPath, [entry, role], { encoding: "utf8", env: { PATH: process.env.PATH } });
+      assert.equal(r.status, 1);
+      assert.doesNotMatch(r.stderr, /role activities not implemented/);
+      assert.match(r.stderr, /LEWO_/);
+    }
     const r = spawnSync(process.execPath, [entry, "validation"], { encoding: "utf8", env: { PATH: process.env.PATH } });
     assert.notEqual(r.status, 0); assert.doesNotMatch(r.stderr, /role activities not implemented/);
   });

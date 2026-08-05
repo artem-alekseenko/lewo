@@ -418,12 +418,42 @@ export function makeReviewSnapshotRef(
       sourceWorkspaceRef: { __brand: "WorkspaceRef", id: "ws-1" },
       sourceImplementationReport: impl,
       createdForExecutionScopeKey: opts?.scope ?? SCOPE_A,
-      createdForTaskKey: opts?.task ?? REPORT_TASK_ID,
+      createdForTaskKey: opts?.task ?? TASK,
       createdForRequestCorrelationId: opts?.correlation ?? CORRELATION,
       createdForLogicalReviewAttempt: opts?.logicalAttempt ?? 0,
     },
     authorizationDigest,
   };
+}
+
+export function blockedReviewResult(taskId = REPORT_TASK_ID): string {
+  return JSON.stringify({
+    schema_version: "1.0.0",
+    task_id: taskId,
+    policy_version: POLICY,
+    verdict: "blocked",
+    summary: "TA006 blocked review fixture.",
+    findings: [],
+    scope_violations: [],
+    commands_reviewed: [
+      {
+        command: "docker info",
+        status: "not_run",
+        required: true,
+        exit_code: null,
+        output_ref: null,
+        notes: "Docker Engine unavailable",
+      },
+    ],
+    residual_risks: [],
+    external_blockers: [
+      {
+        description: "Docker Engine unavailable",
+        category: "environment",
+        rule_id: "RV-CORE-010",
+      },
+    ],
+  });
 }
 
 export function makeReviewInput(opts?: {
@@ -435,6 +465,7 @@ export function makeReviewInput(opts?: {
   tree?: string;
   expectedTree?: string;
   task?: string;
+  reportTaskId?: typeof REPORT_TASK_ID;
   correlation?: string;
   logicalAttempt?: number;
   renderAttempt?: number;
@@ -443,13 +474,14 @@ export function makeReviewInput(opts?: {
   reviewRef?: string;
   expectedImplRef?: string;
   expectedImplDigestFrom?: string;
+  expectedExternalBlockCodes?: ValidateReviewResultInput["expectedExternalBlockCodes"];
 }): {
   input: ValidateReviewResultInput;
   store: Map<string, Uint8Array>;
   reviewBytes: Uint8Array;
   implBinding: ArtifactBinding;
 } {
-  const reportTaskId = (opts?.task ?? REPORT_TASK_ID) as typeof REPORT_TASK_ID;
+  const reportTaskId = opts?.reportTaskId ?? REPORT_TASK_ID;
   const reviewText = opts?.reviewText ?? acceptedReviewResult(reportTaskId);
   const implText = opts?.implBytes ?? completedImplementationReport(reportTaskId);
   const reviewBytes = new TextEncoder().encode(reviewText);
@@ -465,8 +497,7 @@ export function makeReviewInput(opts?: {
   const expectedTree = opts?.expectedTree ?? tree;
   const scope = opts?.scope ?? SCOPE_A;
   const expectedScope = opts?.expectedScope ?? scope;
-  // Review still conflates orchestration/report ids until TA010; keep schema-valid.
-  const task = opts?.task ?? REPORT_TASK_ID;
+  const task = opts?.task ?? TASK;
   const correlation = opts?.correlation ?? CORRELATION;
   const logicalAttempt = opts?.logicalAttempt ?? 0;
   const snapshot = makeReviewSnapshotRef(implBinding, {
@@ -515,9 +546,13 @@ export function makeReviewInput(opts?: {
     expectedTreeRevision: expectedTree,
     expectedPolicyVersion: opts?.policy ?? POLICY,
     expectedTaskKey: task,
+    expectedReportTaskId: reportTaskId,
     expectedRequestCorrelationId: correlation,
     expectedLogicalReviewAttempt: logicalAttempt,
     expectedRenderAttempt: opts?.renderAttempt ?? 0,
+    ...(opts?.expectedExternalBlockCodes !== undefined
+      ? { expectedExternalBlockCodes: opts.expectedExternalBlockCodes }
+      : {}),
   };
   return { input, store, reviewBytes, implBinding };
 }

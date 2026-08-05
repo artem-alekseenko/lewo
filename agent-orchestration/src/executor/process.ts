@@ -23,7 +23,10 @@ export interface AgentProcessResult {
   stdout: BoundedStreamCapture;
   stderr: BoundedStreamCapture;
   terminationReason: ProcessTerminationReason;
-  /** True once the OS accepted the spawn (process may still fail later). */
+  /**
+   * True only after the ChildProcess `spawn` event (OS accepted the child).
+   * Async ENOENT/`error` before `spawn` leaves this false.
+   */
   spawned: boolean;
 }
 
@@ -36,6 +39,11 @@ export interface RunAgentProcessOptions {
   /** Called periodically so Temporal can deliver cancellation. */
   onHeartbeat?: ((details: { phase: string }) => void) | undefined;
   heartbeatIntervalMs?: number | undefined;
+  /**
+   * Fired exactly once from the ChildProcess `spawn` event — not from the
+   * synchronous return of `spawn()`. Async ENOENT never fires this.
+   */
+  onSpawned?: (() => void) | undefined;
 }
 
 /** Grace period between SIGTERM and SIGKILL for the owned process group. */
@@ -84,6 +92,21 @@ export async function runAgentProcess(
     };
   }
 
+  let physicalSpawnOccurred = false;
+  let onSpawnedFired = false;
+  const markSpawned = (): void => {
+    if (onSpawnedFired) {
+      return;
+    }
+    onSpawnedFired = true;
+    physicalSpawnOccurred = true;
+    try {
+      options.onSpawned?.();
+    } catch {
+      // Observational callback must not suppress process ownership.
+    }
+  };
+
   const stdout = createBoundedCollector(options.maxStdoutBytes);
   const stderr = createBoundedCollector(options.maxStderrBytes);
   child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
@@ -114,12 +137,14 @@ export async function runAgentProcess(
     return cleanupPromise;
   };
 
-  // Register settlement listeners before cancellation can initiate termination,
-  // so an already-aborted signal cannot race listener setup.
+  // Register spawn / error / close before timeout or cancellation can race.
   const exitPromise = new Promise<{
     code: number | null;
     signal: NodeJS.Signals | null;
   }>((resolve) => {
+    child.once("spawn", () => {
+      markSpawned();
+    });
     child.once("error", (error) => {
       settleError = error;
       resolve({ code: null, signal: null });
@@ -159,7 +184,9 @@ export async function runAgentProcess(
   }
 
   try {
-    options.onHeartbeat?.({ phase: "agent_spawned" });
+    options.onHeartbeat?.({
+      phase: physicalSpawnOccurred ? "agent_spawned" : "agent_starting",
+    });
   } catch {
     // ignore
   }
@@ -197,7 +224,9 @@ export async function runAgentProcess(
       stdout: stdout.finish(),
       stderr: stderr.finish(),
       terminationReason,
-      spawned: settleError === undefined || child.pid !== undefined,
+      // Only the spawn event proves a real OS child; pid alone is insufficient
+      // because async ENOENT can still assign a transient ChildProcess.
+      spawned: physicalSpawnOccurred,
     };
 
     if (terminationReason === "cancelled") {

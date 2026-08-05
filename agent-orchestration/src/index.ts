@@ -1,10 +1,11 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA009).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA010).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, decoders, report validation,
  * TA007 storage/canonical/workspace trust-boundary APIs, TA008 executor,
- * and TA009 deterministic validation Worker APIs.
+ * TA009 deterministic validation Worker APIs, and TA010 reviewer /
+ * report-validator Worker APIs.
  */
 
 export * from "./contracts/index.js";
@@ -73,3 +74,30 @@ export type {
   ValidationActivities,
   ValidationGate,
 } from "./validation/index.js";
+
+export {
+  ReviewerService,
+  loadReviewerRuntimeConfig,
+  createReviewerActivities,
+  createReviewerProvider,
+  CodexReviewerProvider,
+  CursorReviewerProvider,
+  FakeReviewerModel,
+  ProcessReviewerModel,
+  buildReviewerInstruction,
+} from "./reviewer/index.js";
+export type {
+  ReviewerRuntimeConfig,
+  ReviewerActivities,
+  ReviewerProvider,
+  ReviewerModel,
+} from "./reviewer/index.js";
+
+export {
+  loadReportValidatorRuntimeConfig,
+  createReportValidatorActivities,
+} from "./report-validator/index.js";
+export type {
+  ReportValidatorRuntimeConfig,
+  ReportValidatorActivities,
+} from "./report-validator/index.js";

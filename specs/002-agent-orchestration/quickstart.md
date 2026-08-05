@@ -46,16 +46,13 @@ Available now:
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
   definition changes; regeneration is explicit only; unchanged by TA008).
 - Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
-  `TA008-coverage.md`.
+  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`.
 
 Still not available:
 
-- Production-runnable report-validator / reviewer Workers
-  (entries remain fail-fast)
-- TA010 `runReviewer` / pre-model evidence equality / full blocked code equality
-- ReadyForCommit path / correction loop — later tasks
+- ReadyForCommit path / correction loop — TA011+
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
-- Ansible / TLS / mTLS / retention — TA013
+- Ansible / TLS / mTLS / retention / OS containment — TA013
 
 ## Static + Temporal test validation
 
@@ -83,8 +80,9 @@ TypeScript Workers:
   agent-workspace              (runnable TA007; prepare/measure/snapshot/cleanup)
   agent-executor               (runnable TA008; runExecutor; codex|cursor)
   agent-validation             (runnable TA009; runValidation + assembleImplementationReport)
-  agent-report-validator       (entry exists; activities not implemented — fail fast)
-  agent-reviewer               (entry exists; activities not implemented — fail fast)
+  agent-report-validator       (runnable TA010; validateImplementationReport + validateReviewResult)
+  agent-reviewer               (runnable TA010; runReviewer; Codex sealed lewo-reviewer;
+                                Cursor production-disabled; OS containment TA013)
 Filesystem artifact store scoped by ExecutionScopeKey   (TA007)
 + global content-addressed SnapshotObject store         (TA007)
 + run-local ReviewSnapshotRef auth records              (TA007)
@@ -157,8 +155,8 @@ Role Workers:
 npm --prefix agent-orchestration run worker:workspace   # TA007 real
 npm --prefix agent-orchestration run worker:executor    # TA008 real
 npm --prefix agent-orchestration run worker:validation  # TA009 real
-npm --prefix agent-orchestration run worker:report-validator  # fail fast until later
-npm --prefix agent-orchestration run worker:reviewer          # fail fast until TA010
+npm --prefix agent-orchestration run worker:report-validator  # TA010 real
+npm --prefix agent-orchestration run worker:reviewer          # TA010 real
 ```
 
 ### 3. Start stub workflow

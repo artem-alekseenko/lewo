@@ -18,6 +18,14 @@ import {
   assertValidationWorkerIsActivityOnly,
   buildValidationWorkerOptions,
 } from "./validation-worker-options.js";
+import {
+  assertReviewerWorkerIsActivityOnly,
+  buildReviewerWorkerOptions,
+} from "./reviewer-worker-options.js";
+import {
+  assertReportValidatorWorkerIsActivityOnly,
+  buildReportValidatorWorkerOptions,
+} from "./report-validator-worker-options.js";
 import { createWorkspaceActivities } from "../workspace/activities.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
@@ -28,6 +36,12 @@ import { ExecutorService } from "../executor/service.js";
 import { createValidationActivities } from "../validation/activities.js";
 import { loadValidationRuntimeConfig } from "../validation/config.js";
 import { ValidationService } from "../validation/service.js";
+import { createReviewerActivities } from "../reviewer/activities.js";
+import { loadReviewerRuntimeConfig } from "../reviewer/config.js";
+import { assertReviewerProviderCapabilities } from "../reviewer/provider-capability.js";
+import { ReviewerService } from "../reviewer/service.js";
+import { createReportValidatorActivities } from "../report-validator/activities.js";
+import { loadReportValidatorRuntimeConfig } from "../report-validator/config.js";
 
 /**
  * Activity-role Worker entrypoint.
@@ -35,7 +49,7 @@ import { ValidationService } from "../validation/service.js";
  * TA007: `workspace` registers real agent-workspace Activities.
  * TA008: `executor` registers real agent-executor Activities.
  * TA009: `validation` registers real agent-validation Activities.
- * Other roles remain fail-fast until their production phase.
+ * TA010: `reviewer` / `report-validator` register real Activity-only Workers.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
   return (ACTIVITY_WORKER_ROLES as readonly string[]).includes(value);
@@ -134,6 +148,68 @@ async function runValidationWorker(): Promise<void> {
   }
 }
 
+async function runReviewerWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const reviewerConfig = loadReviewerRuntimeConfig();
+  // Fail closed before accepting Activities if provider cannot prove
+  // the required read-only reviewer mode.
+  assertReviewerProviderCapabilities(reviewerConfig);
+  const service = new ReviewerService({ config: reviewerConfig });
+  const activities = createReviewerActivities(service);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildReviewerWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertReviewerWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `reviewer worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
+async function runReportValidatorWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const reportValidatorConfig = loadReportValidatorRuntimeConfig();
+  const activities = createReportValidatorActivities(reportValidatorConfig);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildReportValidatorWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertReportValidatorWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `report-validator worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("report-validator")}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
 function main(argv: string[]): void {
   const roleArg = argv[2];
   if (roleArg === undefined || !isActivityWorkerRole(roleArg)) {
@@ -174,11 +250,30 @@ function main(argv: string[]): void {
     return;
   }
 
-  const taskQueue = taskQueueForActivityRole(roleArg);
-  console.error(
-    `role activities not implemented (role=${roleArg} taskQueue=${taskQueue})`,
-  );
-  process.exitCode = 1;
+  if (roleArg === "reviewer") {
+    runReviewerWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "reviewer worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (roleArg === "report-validator") {
+    runReportValidatorWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error
+          ? error.message
+          : "report-validator worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  const _exhaustive: never = roleArg;
+  void _exhaustive;
 }
 
 main(process.argv);

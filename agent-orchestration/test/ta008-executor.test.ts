@@ -1304,13 +1304,15 @@ describe("TA008 Worker wiring", () => {
       "workers",
       "run-activity-role.js",
     );
-    // TA009 implements validation; remaining roles stay fail-fast.
+    // TA010 implements report-validator/reviewer; missing env fails closed on config.
     for (const role of ["report-validator", "reviewer"]) {
       const result = spawnSync(process.execPath, [entry, role], {
         encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "" },
       });
       assert.equal(result.status, 1, role);
-      assert.match(result.stderr, /role activities not implemented/);
+      assert.doesNotMatch(result.stderr, /role activities not implemented/);
+      assert.match(result.stderr, /LEWO_/);
     }
   });
 

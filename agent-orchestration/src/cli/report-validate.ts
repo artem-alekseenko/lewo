@@ -123,6 +123,8 @@ async function main(argv: string[]): Promise<void> {
     printSuccess({
       status: result.status,
       executionScopeKey: result.executionScopeKey,
+      taskKey: result.taskKey,
+      reportTaskId: result.reportTaskId,
       report: result.report,
       validatedTreeRevision: result.validatedTreeRevision,
       reviewerEvidenceSet: result.reviewerEvidenceSet,

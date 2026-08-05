@@ -53,12 +53,9 @@ Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
 Still not available:
 
-- real Temporal Activity wiring for report-validator / reviewer Workers
-  (entries remain fail-fast)
-- TA010 `runReviewer` / pre-model evidence equality
-- ReadyForCommit path / correction loop / commit Workflow
+- ReadyForCommit path / correction loop / commit Workflow (TA011+)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
-- TA013 Ansible / TLS / mTLS / retention
+- TA013 Ansible / TLS / mTLS / retention / OS-level containment
 
 ## Requirements
 
@@ -333,17 +330,46 @@ npm --prefix agent-orchestration run worker:validation
 - TreeRevision for `passed` / `blocked_external` is trusted Git measurement after gates
 - large gate stdout/stderr stay in ArtifactStore; Activity results carry bindings only
 
-### Other activity-role Workers (still fail fast)
+### Report-validator Worker (TA010)
 
 ```bash
+# Required env:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE (optional; defaults apply)
+#   LEWO_STORAGE_ROOT
+
 npm --prefix agent-orchestration run worker:report-validator
+```
+
+- task queue: `agent-report-validator`
+- registers exactly `validateImplementationReport` + `validateReviewResult`
+  (Activity-only; no Workflow, workspace/snapshot services, or model providers)
+- Artifact reads are scoped to the trusted ExecutionScopeKey
+
+### Reviewer Worker (TA010)
+
+```bash
+# Required env:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE (optional; defaults apply)
+#   LEWO_STORAGE_ROOT
+#   LEWO_REVIEWER_BACKEND=codex|cursor
+# Optional:
+#   LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL
+#   LEWO_REVIEWER_TIMEOUT_MS
+#   LEWO_REVIEWER_MAX_STDOUT_BYTES / LEWO_REVIEWER_MAX_STDERR_BYTES
+
 npm --prefix agent-orchestration run worker:reviewer
 ```
 
-These entrypoints preserve queue identity but exit with
-`role activities not implemented` until their production phase.
-The report-validator Worker is **not** production-runnable yet — TA006 provides
-the validation library/CLI only.
+- task queue: `agent-reviewer`
+- registers exactly `runReviewer` (Activity-only; no Workflow definitions)
+- pre-model evidence/snapshot boundary; never mounts the executor mutable worktree
+- Codex (production-enabled): sealed `lewo-reviewer` permission profile —
+  exact reviewer-view filesystem reads (`subject/**`, `evidence/manifest.json`,
+  verified evidence items); arbitrary sandbox network disabled;
+  `web_search = "disabled"`
+- Cursor: recognized backend/config surface; production-disabled in TA010
+  (Worker startup fails closed if selected)
+- application-level separation only — OS/container/cgroup containment is TA013
 
 ### Local storage cleanup (explicit)
 
@@ -416,9 +442,8 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA010 | Independent reviewer / pre-model evidence equality |
 | TA011–TA012 | Correction loop + commit Workflow |
-| TA013 | Production self-hosting (Ansible), not this local Compose |
+| TA013 | Production self-hosting (Ansible) / OS containment, not this local Compose |
 
 Architecture authority remains in `specs/002-agent-orchestration/` (spec, plan,
 research, ADR-0001). This README does not redefine those decisions.

@@ -6,6 +6,7 @@ import type {
   SnapshotContentDigest,
 } from "./digests.js";
 import type {
+  AgentReportTaskId,
   ExecutionScopeKey,
   TreeRevision,
   WorkspaceRef,
@@ -81,10 +82,22 @@ export interface ValidateReviewResultInput {
   expectedExecutionScopeKey: ExecutionScopeKey;
   expectedTreeRevision: TreeRevision;
   expectedPolicyVersion: string;
+  /** Orchestration identity — compared to candidate.sourceTaskKey. */
   expectedTaskKey: string;
+  /**
+   * `.agent` review-result `task_id` — compared to raw review.task_id.
+   * Distinct from {@link expectedTaskKey}. Never use orchestration taskKey here.
+   */
+  expectedReportTaskId: AgentReportTaskId;
   expectedRequestCorrelationId: string;
   expectedLogicalReviewAttempt: number;
   expectedRenderAttempt: number;
+  /**
+   * Trusted terminal external block codes for a blocked review.
+   * Copied into ValidatedBlockedReview only after provenance succeeds.
+   * Never derived from raw `.agent external_blockers[].category`.
+   */
+  expectedExternalBlockCodes?: NonEmptyExternalBlockCodes;
 }
 
 export interface ValidatedReviewProvenance {

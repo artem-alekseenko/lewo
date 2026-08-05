@@ -188,7 +188,7 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
     assert.doesNotThrow(() => assertOrchestrationWorkerIsWorkflowOnly(options));
   });
 
-  it("47. unimplemented role workers remain fail-fast (post-TA009)", () => {
+  it("47. TA010 role workers are implemented (no fail-fast stub)", () => {
     const entry = path.join(
       agentOrchestrationRoot(),
       "dist-test",
@@ -196,13 +196,15 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
       "workers",
       "run-activity-role.js",
     );
-    // TA009 implements validation; report-validator/reviewer stay fail-fast.
+    // Without required env they fail closed on config — not the old stub message.
     for (const role of ["report-validator", "reviewer"]) {
       const result = spawnSync(process.execPath, [entry, role], {
         encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "" },
       });
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /role activities not implemented/);
+      assert.doesNotMatch(result.stderr, /role activities not implemented/);
+      assert.match(result.stderr, /LEWO_/);
     }
   });
 });

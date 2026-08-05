@@ -374,6 +374,8 @@ describe("validateImplementationReport (TA006)", () => {
     assert.equal(result.executionScopeKey, input.expectedExecutionScopeKey);
     assert.equal(result.requestCorrelationId, CORRELATION);
     assert.equal(result.validatedTreeRevision, TREE);
+    assert.equal(result.taskKey, input.expectedTaskKey);
+    assert.equal(result.reportTaskId, input.expectedReportTaskId);
     assert.equal(
       result.policyVersion,
       input.expectedAgentPolicyVersion as AgentPolicyVersion,

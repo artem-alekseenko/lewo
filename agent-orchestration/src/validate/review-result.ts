@@ -2,6 +2,7 @@ import type {
   ReviewSnapshotRef,
   ValidateReviewResultInput,
   ValidatedAcceptedReview,
+  ValidatedBlockedReview,
   ValidatedChangesRequiredReview,
   ValidatedReviewResult,
 } from "../contracts/review.js";
@@ -21,12 +22,13 @@ import {
 } from "./report-schema.js";
 
 /**
- * Production validateReviewResult foundation (TA006).
+ * Production validateReviewResult (TA006 + TA010 identity/block-code boundary).
  *
- * ValidatedBlockedReview.externalBlockCodes is intentionally not synthesized:
- * `.agent` blocker categories are not normatively mapped to
- * ExternalWorkflowBlockCode. Blocked reviews fail closed after provenance
- * checks rather than inventing authority (TA010 owns full code equality).
+ * Raw review `.agent task_id` is compared to trusted `expectedReportTaskId`.
+ * Orchestration `expectedTaskKey` remains the validated review `taskKey`.
+ *
+ * Blocked review workflow codes are copied only from trusted
+ * `expectedExternalBlockCodes` — never from `.agent external_blockers[].category`.
  */
 export async function validateReviewResult(
   input: ValidateReviewResultInput,
@@ -218,10 +220,10 @@ export async function validateReviewResult(
   const parsed = validateReviewResultBytes(reviewBytes);
   const implParsed = validateImplementationReportBytes(implementationBytes);
 
-  if (parsed.taskId !== input.expectedTaskKey) {
+  if (parsed.taskId !== input.expectedReportTaskId) {
     rejectValidation(
       "orchestration_invariant_failed",
-      "raw review task_id does not match expected task key",
+      "raw review task_id does not match expectedReportTaskId",
     );
   }
   if (parsed.policyVersion !== input.expectedPolicyVersion) {
@@ -236,6 +238,14 @@ export async function validateReviewResult(
     rejectValidation(
       "review_result_invalid",
       "blocked implementation cannot be paired with accepted review",
+    );
+  }
+
+  // Completed implementation cannot produce a trusted blocked review.
+  if (implParsed.status === "completed" && parsed.verdict === "blocked") {
+    rejectValidation(
+      "review_result_invalid",
+      "completed implementation cannot produce a trusted blocked review",
     );
   }
 
@@ -262,6 +272,12 @@ export async function validateReviewResult(
   };
 
   if (parsed.verdict === "accepted") {
+    if (input.expectedExternalBlockCodes !== undefined) {
+      rejectValidation(
+        "orchestration_invariant_failed",
+        "accepted review must not carry expectedExternalBlockCodes",
+      );
+    }
     const accepted: ValidatedAcceptedReview = {
       verdict: "accepted",
       ...provenance,
@@ -270,6 +286,12 @@ export async function validateReviewResult(
   }
 
   if (parsed.verdict === "changes_required") {
+    if (input.expectedExternalBlockCodes !== undefined) {
+      rejectValidation(
+        "orchestration_invariant_failed",
+        "changes_required review must not carry expectedExternalBlockCodes",
+      );
+    }
     const changes: ValidatedChangesRequiredReview = {
       verdict: "changes_required",
       ...provenance,
@@ -277,12 +299,26 @@ export async function validateReviewResult(
     return changes;
   }
 
-  // Fail closed: no normative mapping from .agent external_blockers.category
-  // to ExternalWorkflowBlockCode. Do not invent authority (see TA006 §10).
-  rejectValidation(
-    "review_result_invalid",
-    "blocked review cannot produce ValidatedBlockedReview.externalBlockCodes without a normative category mapping",
-  );
+  // Blocked: workflow codes come only from trusted orchestration input.
+  if (input.expectedExternalBlockCodes === undefined) {
+    rejectValidation(
+      "review_result_invalid",
+      "blocked review requires trusted expectedExternalBlockCodes",
+    );
+  }
+  if (implParsed.status !== "blocked") {
+    rejectValidation(
+      "review_result_invalid",
+      "blocked review requires a blocked implementation",
+    );
+  }
+
+  const blocked: ValidatedBlockedReview = {
+    verdict: "blocked",
+    ...provenance,
+    externalBlockCodes: input.expectedExternalBlockCodes,
+  };
+  return blocked;
 }
 
 /**

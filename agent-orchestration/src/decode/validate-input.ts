@@ -9,6 +9,7 @@ import {
   decodeAgentReportTaskId,
 } from "../pure/keys.js";
 import { decodeArtifactBinding, decodeExecutionScopeKey } from "./artifacts.js";
+import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
 import { decodeImplementationReportCandidateEnvelope } from "./candidates.js";
 import { decodeEvidenceSetDigest } from "./digests.js";
 import { assertObject, failDecode } from "./errors.js";
@@ -110,6 +111,18 @@ export function decodeValidateReviewResultInput(
   ) {
     failDecode(`${label}.expectedPolicyVersion: must be non-empty string`);
   }
+  assertValidTaskKey(value.expectedTaskKey);
+  const expectedReportTaskId = decodeAgentReportTaskId(
+    value.expectedReportTaskId,
+    `${label}.expectedReportTaskId`,
+  );
+  const expectedExternalBlockCodes =
+    value.expectedExternalBlockCodes === undefined
+      ? undefined
+      : decodeNonEmptyExternalBlockCodes(
+          value.expectedExternalBlockCodes,
+          `${label}.expectedExternalBlockCodes`,
+        );
   return {
     candidate: decodeReviewCandidateEnvelope(
       value.candidate,
@@ -137,6 +150,7 @@ export function decodeValidateReviewResultInput(
     ),
     expectedPolicyVersion: value.expectedPolicyVersion,
     expectedTaskKey: value.expectedTaskKey,
+    expectedReportTaskId,
     expectedRequestCorrelationId: value.expectedRequestCorrelationId,
     expectedLogicalReviewAttempt: decodeLogicalAttempt(
       value.expectedLogicalReviewAttempt,
@@ -146,5 +160,8 @@ export function decodeValidateReviewResultInput(
       value.expectedRenderAttempt,
       `${label}.expectedRenderAttempt`,
     ),
+    ...(expectedExternalBlockCodes !== undefined
+      ? { expectedExternalBlockCodes }
+      : {}),
   };
 }

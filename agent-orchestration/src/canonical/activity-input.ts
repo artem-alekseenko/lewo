@@ -10,9 +10,17 @@ import type {
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
 } from "../contracts/workspace.js";
-import type { PrepareReviewSnapshotInput } from "../contracts/review.js";
+import type {
+  PrepareReviewSnapshotInput,
+  ReviewSnapshotRef,
+  RunReviewerInput,
+} from "../contracts/review.js";
 import type { WorkspaceRef } from "../contracts/identifiers.js";
 import type { ImplementationSourceProvenance } from "../contracts/sources.js";
+import type {
+  ReviewerEvidenceSet,
+  ValidatedImplementationReport,
+} from "../contracts/validation.js";
 import { canonicalizeImplementationSourceProvenance } from "./implementation-source.js";
 import { brandActivityInputDigest } from "../decode/digests.js";
 import { sha256HexDigest } from "../validate/hash.js";
@@ -181,6 +189,90 @@ export function digestAssembleImplementationReportInput(
   return sha256ActivityInputDigest(
     canonicalizeAssembleImplementationReportInput(input),
   );
+}
+
+export function canonicalizeRunReviewerInput(input: RunReviewerInput): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/run-reviewer/1",
+    implementation: canonicalizeValidatedImplementationReport(
+      input.implementation,
+    ),
+    reviewSnapshotRef: canonicalizeReviewSnapshotRef(input.reviewSnapshotRef),
+    evidenceSet: canonicalizeReviewerEvidenceSet(input.evidenceSet),
+    executionScopeKey: input.executionScopeKey,
+    taskKey: input.taskKey,
+    requestCorrelationId: input.requestCorrelationId,
+    logicalReviewAttempt: input.logicalReviewAttempt,
+    renderAttempt: input.renderAttempt,
+  });
+}
+
+export function digestRunReviewerInput(
+  input: RunReviewerInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(canonicalizeRunReviewerInput(input));
+}
+
+function canonicalizeValidatedImplementationReport(
+  report: ValidatedImplementationReport,
+): unknown {
+  const base = {
+    status: report.status,
+    report: canonicalizeArtifactBinding(report.report),
+    executionScopeKey: report.executionScopeKey,
+    taskKey: report.taskKey,
+    reportTaskId: report.reportTaskId,
+    requestCorrelationId: report.requestCorrelationId,
+    logicalImplementationAttempt: report.logicalImplementationAttempt,
+    source: canonicalizeSourceForActivityInput(report.source),
+    validatedTreeRevision: report.validatedTreeRevision,
+    reviewerEvidenceSet: canonicalizeReviewerEvidenceSet(
+      report.reviewerEvidenceSet,
+    ),
+    policyVersion: report.policyVersion,
+    schemaVersion: report.schemaVersion,
+  };
+  if (report.status === "blocked") {
+    return {
+      ...base,
+      declaredExternalBlockCodes: [...report.declaredExternalBlockCodes],
+    };
+  }
+  return base;
+}
+
+function canonicalizeReviewSnapshotRef(ref: ReviewSnapshotRef): unknown {
+  const a = ref.authorization;
+  return {
+    authorization: {
+      schemaVersion: a.schemaVersion,
+      snapshotId: a.snapshotId,
+      objectRef: {
+        objectId: a.objectRef.objectId,
+        treeRevision: a.objectRef.treeRevision,
+        contentDigest: a.objectRef.contentDigest,
+      },
+      sourceWorkspaceRef: { id: a.sourceWorkspaceRef.id },
+      sourceImplementationReport: canonicalizeArtifactBinding(
+        a.sourceImplementationReport,
+      ),
+      createdForExecutionScopeKey: a.createdForExecutionScopeKey,
+      createdForTaskKey: a.createdForTaskKey,
+      createdForRequestCorrelationId: a.createdForRequestCorrelationId,
+      createdForLogicalReviewAttempt: a.createdForLogicalReviewAttempt,
+    },
+    authorizationDigest: ref.authorizationDigest,
+  };
+}
+
+function canonicalizeReviewerEvidenceSet(set: ReviewerEvidenceSet): unknown {
+  return {
+    payload: {
+      schemaVersion: set.payload.schemaVersion,
+      items: set.payload.items.map((item) => canonicalizeArtifactBinding(item)),
+    },
+    digest: set.digest,
+  };
 }
 
 function canonicalizeSourceForActivityInput(

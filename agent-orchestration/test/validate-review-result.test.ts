@@ -12,10 +12,12 @@ import {
   SCOPE_A,
   SCOPE_B,
   REPORT_TASK_ID,
+  TASK,
   TREE,
   TREE_B,
   acceptedReviewResult,
   blockedImplementationReport,
+  blockedReviewResult,
   changesRequiredReviewResult,
   makeReviewInput,
   memoryReader,
@@ -383,6 +385,46 @@ describe("validateReviewResult (TA006)", () => {
     assert.equal(result.verdict, "changes_required");
   });
 
+  it("55b. blocked implementation + blocked review copies trusted external codes", async () => {
+    const { input, store } = makeReviewInput({
+      implBytes: blockedImplementationReport(),
+      reviewText: blockedReviewResult(),
+      expectedExternalBlockCodes: ["environment_unavailable"],
+    });
+    const result = await validateReviewResult(input, memoryReader(store));
+    assert.equal(result.verdict, "blocked");
+    if (result.verdict !== "blocked") {
+      throw new Error("expected blocked");
+    }
+    assert.deepEqual(result.externalBlockCodes, ["environment_unavailable"]);
+    assert.equal(result.taskKey, TASK);
+  });
+
+  it("55c. raw review task_id must match expectedReportTaskId not taskKey", async () => {
+    const { input, store } = makeReviewInput({
+      reviewText: acceptedReviewResult("T999" as typeof REPORT_TASK_ID),
+    });
+    await assert.rejects(
+      () => validateReviewResult(input, memoryReader(store)),
+      (err: unknown) =>
+        err instanceof ReportValidationRejection &&
+        err.code === "orchestration_invariant_failed",
+    );
+  });
+
+  it("55d. completed implementation + blocked review → review_result_invalid", async () => {
+    const { input, store } = makeReviewInput({
+      reviewText: blockedReviewResult(),
+      expectedExternalBlockCodes: ["environment_unavailable"],
+    });
+    await assert.rejects(
+      () => validateReviewResult(input, memoryReader(store)),
+      (err: unknown) =>
+        err instanceof ReportValidationRejection &&
+        err.code === "review_result_invalid",
+    );
+  });
+
   it("56. implementation bytes mutated before review validation → artifact_digest_mismatch", async () => {
     const { input, store } = makeReviewInput();
     store.set(
@@ -406,7 +448,7 @@ describe("validateReviewResult (TA006)", () => {
       input.expectedReviewSnapshotRef.authorization.objectRef.contentDigest,
     );
     assert.notEqual(result.reviewedSnapshotId, "");
-    assert.equal(result.taskKey, REPORT_TASK_ID);
+    assert.equal(result.taskKey, TASK);
     assert.equal(result.requestCorrelationId, CORRELATION);
   });
 });

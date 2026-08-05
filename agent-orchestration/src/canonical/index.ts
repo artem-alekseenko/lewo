@@ -5,6 +5,7 @@ export {
   canonicalizePrepareReviewSnapshotInput,
   canonicalizePrepareWorkspaceInput,
   canonicalizeRunExecutorInput,
+  canonicalizeRunReviewerInput,
   canonicalizeRunValidationInput,
   digestAssembleImplementationReportInput,
   digestCleanupWorkspaceInput,
@@ -12,6 +13,7 @@ export {
   digestPrepareReviewSnapshotInput,
   digestPrepareWorkspaceInput,
   digestRunExecutorInput,
+  digestRunReviewerInput,
   digestRunValidationInput,
   sha256ActivityInputDigest,
 } from "./activity-input.js";

@@ -15,6 +15,7 @@ import {
 } from "./artifacts.js";
 import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
 import { assertObject, failDecode } from "./errors.js";
+import { decodeAgentReportTaskId } from "../pure/keys.js";
 import { decodeReviewerEvidenceSet } from "./review.js";
 import {
   decodeBlockedExternalValidationImplementationSource,
@@ -78,6 +79,10 @@ function decodeValidatedImplementationProvenanceBase(
       `${label}.executionScopeKey`,
     ),
     taskKey: value.taskKey,
+    reportTaskId: decodeAgentReportTaskId(
+      value.reportTaskId,
+      `${label}.reportTaskId`,
+    ),
     requestCorrelationId: value.requestCorrelationId,
     logicalImplementationAttempt: decodeLogicalAttempt(
       value.logicalImplementationAttempt,
