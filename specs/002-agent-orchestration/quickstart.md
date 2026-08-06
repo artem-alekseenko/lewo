@@ -41,16 +41,22 @@ Available now:
 - Local Temporal Server + UI via `agent-orchestration/compose.yaml`.
 - Lifecycle: `temporal:up` / `temporal:down` / `temporal:reset` / `temporal:status` /
   `temporal:verify`.
-- Workflow-only Worker: `worker:orchestration` hosting stub `RunTaskWorkflow`.
-- Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel`.
+- Workflow-only Worker: `worker:orchestration` hosting `RunTaskWorkflow` and
+  `CommitTaskWorkflow`.
+- Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel` /
+  `workflow:commit`.
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
-  definition changes; regeneration is explicit only; unchanged by TA008).
+  definition changes; regeneration is explicit only).
 - Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
-  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`, `TA011-coverage.md`.
+  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`, `TA011-coverage.md`,
+  `TA012-coverage.md`.
+- Explicit commit (TA012): `worker:commit` on `agent-commit`; `workflow:commit` CLI.
+  `RunTaskWorkflow` stops at `ReadyForCommitResult`; commit is a separate explicit
+  `CommitTaskWorkflow` (exact accepted TreeRevision; no auto-commit on RunTask).
 
 Still not available:
 
-- Automatic commit / push / next-task — TA012+
+- `git push` / PR creation / next-task advancement (post-TA012)
 - `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
 - Ansible / TLS / mTLS / retention / OS containment — TA013
 
@@ -101,6 +107,16 @@ export LEWO_EXECUTOR_BACKEND=codex   # or cursor
 # optional: LEWO_EXECUTOR_CODEX_MODEL / LEWO_EXECUTOR_CURSOR_MODEL
 # optional: LEWO_EXECUTOR_TIMEOUT_MS / LEWO_EXECUTOR_MAX_STDOUT_BYTES
 npm --prefix agent-orchestration run worker:executor
+```
+
+Commit Worker env (TA012; fail-closed; same storage/repo roots plus):
+
+```bash
+export LEWO_COMMIT_TARGET_REF=refs/heads/main
+export LEWO_COMMIT_AUTHOR_NAME="Lewo Agent"
+export LEWO_COMMIT_AUTHOR_EMAIL="agent@example.invalid"
+# optional: LEWO_COMMIT_COMMITTER_NAME / LEWO_COMMIT_COMMITTER_EMAIL
+npm --prefix agent-orchestration run worker:commit
 ```
 
 Authority for committed Compose: official
@@ -157,9 +173,10 @@ npm --prefix agent-orchestration run worker:executor    # TA008 real
 npm --prefix agent-orchestration run worker:validation  # TA009 real
 npm --prefix agent-orchestration run worker:report-validator  # TA010 real
 npm --prefix agent-orchestration run worker:reviewer          # TA010 real
+npm --prefix agent-orchestration run worker:commit            # TA012 Activity-only
 ```
 
-### 3. Start stub workflow
+### 3. Start RunTaskWorkflow
 
 ```bash
 npm --prefix agent-orchestration run workflow:start -- \
@@ -175,24 +192,30 @@ Trusted start boundary / Workflow derives nominal `ExecutionScopeKey` from names
 workflowId + requestCorrelationId (not a caller-controlled input field).
 Numeric budgets are **not** CLI flags; they come from `OrchestrationPolicyV1`.
 
-TA004 stub lifecycle (still current Workflow SUT):
+`RunTaskWorkflow` pipeline (TA011) stops at ReadyForCommit — no auto-commit:
 
 ```text
 RunTaskWorkflow
-→ STARTED (queries: open, zero attempts, no authoritative artifacts)
-→ requestCancellation
-→ CancelledResult
+→ loadTaskContext → workspace → executor / correction → validation
+→ implementation validate → review snapshot → reviewer → review validate
+→ ReadyForCommitResult | ExternalBlockedResult | CorrectionLimitBlockedResult
+  | FailedResult | CancelledResult
 ```
 
-Later stages (validation/review/ReadyForCommit) remain planned:
+Explicit commit is a separate Workflow (TA012):
 
 ```text
-→ ValidationStageResult.passed / blocked_external / executor blocked …
-→ validateImplementationReport …
-→ prepareReviewSnapshot …
-→ runReviewer …
-→ validateReviewResult …
-→ ReadyForCommitResult | ExternalBlockedResult | …
+workflow:commit --source-workflow-id … --source-first-execution-run-id …
+→ CommitTaskWorkflow (agent-orchestration)
+→ commitAcceptedRevision (agent-commit)
+→ CommittedResult | CommitFailedResult
+  (exact accepted TreeRevision; local commit only; no push)
+```
+
+```bash
+npm --prefix agent-orchestration run workflow:commit -- \
+  --source-workflow-id lewo:v1:<repositoryKey>:<taskKey> \
+  --source-first-execution-run-id <source-first-execution-run-id>
 ```
 
 Workflow obtains digests from Activity result `ArtifactBinding`s and never reads artifacts.
@@ -213,7 +236,13 @@ npm --prefix agent-orchestration run workflow:query -- <workflow-id> getArtifact
 npm --prefix agent-orchestration run workflow:query -- <workflow-id> getAttemptSummary
 ```
 
-Open-run Signal/Update: `requestCancellation` only.
+Open-run Signal/Update on `RunTaskWorkflow`: `requestCancellation` only.
+`CommitTaskWorkflow` exposes no `requestCancellation` (short irreversible commit).
+
+CommitTaskWorkflow execution freezes semantic commit authority through
+LocalIdempotencyStore canonical authority binding. Worker configuration drift
+during the same commit execution cannot silently change target ref or commit
+identity.
 
 ### 6. Cancel execution
 

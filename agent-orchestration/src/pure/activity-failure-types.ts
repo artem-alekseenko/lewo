@@ -12,6 +12,11 @@ export const NON_RETRYABLE_BOUNDARY_FAILURE_TYPES = [
   "agent_policy_unavailable",
   "agent_policy_version_mismatch",
   "correlation_id_reused",
+  "commit_source_not_ready",
+  "commit_authorization_invalid",
+  "commit_ref_conflict",
+  "commit_tree_unavailable",
+  "commit_failed_technical",
 ] as const;
 
 export type NonRetryableBoundaryFailureType =

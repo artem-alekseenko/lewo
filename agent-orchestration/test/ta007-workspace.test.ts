@@ -288,6 +288,7 @@ describe("TA007 Workspace activities (service core)", () => {
     ctx.service.workspaceRegistry.clearAndTombstone({
       workspaceRef: ctx.workspaceRef,
       executionScopeKey: ctx.scope,
+      repositoryKey: TA007_REPO_KEY,
     });
     // Remove worktree too so state matches cleaned workspace.
     const worktreePath = resolveContainedPath(ctx.service.storageRoot, [

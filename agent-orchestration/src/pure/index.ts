@@ -9,3 +9,7 @@ export * from "./activity-keys.js";
 export * from "./correction-admission.js";
 export * from "./terminal-results.js";
 export * from "./activity-failure-types.js";
+export * from "./commit-workflow-id.js";
+export * from "./commit-message.js";
+export * from "./commit-authority.js";
+export * from "./commit-provenance.js";

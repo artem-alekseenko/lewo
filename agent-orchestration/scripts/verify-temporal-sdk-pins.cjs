@@ -49,6 +49,115 @@ function isExactSemver(spec) {
   return EXACT_SEMVER.test(spec);
 }
 
+/**
+ * Detect duplicate object keys that JSON.parse silently collapses.
+ * Walks the text and tracks keys per object depth+parent path.
+ */
+function assertNoDuplicateJsonKeys(raw, fileLabel) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  /** @type {Array<{ keys: Set<string>, lastKey: string | null }>} */
+  const stack = [];
+  let inString = false;
+  let escape = false;
+  /** @type {"key" | "value" | null} */
+  let expect = null;
+  let pendingKey = null;
+  let collectingKey = false;
+  let keyChars = "";
+
+  const recordKey = (key) => {
+    const path =
+      stack.map((frame) => frame.lastKey ?? "").join(".") + (stack.length ? "." : "") + key;
+    const full = path || key;
+    counts.set(full, (counts.get(full) ?? 0) + 1);
+    const top = stack[stack.length - 1];
+    if (top) {
+      if (top.keys.has(key)) {
+        fail(`${fileLabel}: duplicate JSON key "${key}" at path "${full}"`);
+      }
+      top.keys.add(key);
+      top.lastKey = key;
+    }
+  };
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+        if (collectingKey) keyChars += ch;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        if (collectingKey) keyChars += ch;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        if (collectingKey) {
+          pendingKey = keyChars;
+          collectingKey = false;
+          keyChars = "";
+        }
+        continue;
+      }
+      if (collectingKey) keyChars += ch;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      if (expect === "key") {
+        collectingKey = true;
+        keyChars = "";
+      }
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+
+    if (ch === "{") {
+      stack.push({ keys: new Set(), lastKey: null });
+      expect = "key";
+      pendingKey = null;
+      continue;
+    }
+    if (ch === "}") {
+      stack.pop();
+      expect = stack.length > 0 ? "key" : null;
+      pendingKey = null;
+      continue;
+    }
+    if (ch === "[") {
+      expect = "value";
+      continue;
+    }
+    if (ch === "]") {
+      expect = stack.length > 0 ? "key" : null;
+      continue;
+    }
+    if (ch === ":") {
+      if (pendingKey !== null) {
+        recordKey(pendingKey);
+        pendingKey = null;
+      }
+      expect = "value";
+      continue;
+    }
+    if (ch === ",") {
+      expect = stack.length > 0 ? "key" : null;
+      continue;
+    }
+  }
+
+  for (const [full, count] of counts) {
+    if (count > 1) {
+      fail(`${fileLabel}: duplicate JSON key path "${full}" (${count} occurrences)`);
+    }
+  }
+}
+
 function main() {
   const packageJsonPath = path.resolve(__dirname, "..", "package.json");
   let raw;
@@ -57,6 +166,8 @@ function main() {
   } catch (err) {
     fail(`unable to read package.json: ${err.message}`);
   }
+
+  assertNoDuplicateJsonKeys(raw, "package.json");
 
   let pkg;
   try {

@@ -37,7 +37,7 @@ This research only records compatibility considerations.
 | Workflow | Deterministic durable orchestration of stages and correction loop |
 | Activity | All side effects: LLM/Codex, shell validation, Git/worktree, artifact I/O via library |
 | Worker | Isolated process(es) polling task queues with distinct permissions |
-| Task Queue | Routing and isolation between orchestration / executor / validation / reviewer / future commit |
+| Task Queue | Routing and isolation between orchestration / executor / validation / reviewer / commit |
 | Event History | Source of truth for replay; must stay small (`ArtifactBinding` ref+digest + small metadata only) |
 | Workflow Id | Application-level concurrency key for one active run per repository/task pair |
 | Query / Signal / Update | Operator status and in-run control plane for open executions |
@@ -65,6 +65,10 @@ Long-running executor/validation Activities MUST heartbeat so cancellation can b
 promptly. Cancellation triggers best-effort cleanup through a non-cancellable/detached
 cleanup scope (exact TypeScript SDK API spelling deferred to TA004); automatic acceptance
 after cancellation is forbidden.
+
+`commitAcceptedRevision` (TA012) is a short synchronous Git transition and MUST NOT
+declare `heartbeatTimeout` without actual heartbeat progress. It uses
+`startToCloseTimeout` only.
 
 ### At-least-once external side effects
 
@@ -108,7 +112,7 @@ Workflow IDs. Delimiter-containing and Unicode inputs MUST be rejected by key va
 | `workflowId` | Trusted Client from validated keys | Stable concurrency key | At-most-one active run; audit | Filesystem path segment; Temporal Run ID; caller-supplied authority |
 | `requestCorrelationId` | Trusted Client (canonical UUIDv4) | Immutable per authorized start; new each start | Audit, artifact metadata, uniqueness check | Reuse for another Temporal execution of same Workflow ID; Temporal Run ID; raw path segment |
 | `temporalRunId` | Temporal Service | Per Workflow Execution | Observability / Temporal APIs | Domain branching; sole artifact directory authority |
-| `firstExecutionRunId` | Temporal Service | Chain-stable when applicable | Future commit binding; audit chain | Current-run domain decisions; path segments |
+| `firstExecutionRunId` | Temporal Service | Chain-stable when applicable | CommitTaskWorkflow source binding; audit chain | Current-run domain decisions; path segments |
 | `artifactDirectoryKey` / `ExecutionScopeKey` | Derived hash | Per (namespace, workflowId, requestCorrelationId) | Filesystem root + local idempotency namespace | Replacing uniqueness validation; Workflow ID alone insufficient for reruns |
 
 ```text
@@ -146,13 +150,13 @@ Semantics (API spelling deferred to SDK pin at TA004):
 
 | Queue | Purpose |
 |-------|---------|
-| `agent-orchestration` | `RunTaskWorkflow` tasks only |
+| `agent-orchestration` | `RunTaskWorkflow` and `CommitTaskWorkflow` (Workflow-only; no Activities) |
 | `agent-workspace` | `loadTaskContext`, `prepareWorkspace`, `measureWorkspaceRevision` → `WorkspaceRevisionMeasurement`, `prepareReviewSnapshot`, `cleanupWorkspace` (`WorkspaceRef`; SnapshotObject store; per-attempt ReviewSnapshotRef auth; ExecutionScopeKey paths) |
 | `agent-executor` | `runExecutor`, `runCorrection` (mutable worktree; **no TreeRevision in ExecutionStageResult**; no snapshot auth authority) |
 | `agent-validation` | `runValidation`, `assembleImplementationReport` → discriminated `ImplementationReportCandidateEnvelope` (artifact R/W; worktree RO/exec; no model creds) |
 | `agent-report-validator` | `validateImplementationReport` (compose trusted `ReviewerEvidenceSet`), `validateReviewResult` evidence/scope checks (artifact RO; no workspace/repo/snapshot mount; Temporal only; no model/Git creds) |
 | `agent-reviewer` | `runReviewer` → verify Temporal scope + authorization payload rehash + evidence-set items/digest → authorized `ReviewSnapshotRef` / SnapshotObject RO → atomic review publish → `ReviewCandidateEnvelope` (bindings + evidence/scope) |
-| `agent-commit` | Future `CommitTaskWorkflow` / commit Activities |
+| `agent-commit` | `CommitTaskWorkflow` Activities only (`commitAcceptedRevision`; Activity-only Worker; local Git commit of exact accepted TreeRevision; no Workflow definitions) |
 
 Snapshot / scope reuse:
 
@@ -176,7 +180,7 @@ agent-validation          Temporal Service only; external egress denied by defau
 agent-report-validator    Temporal Service only; all non-Temporal egress denied
 agent-executor            Temporal Service; model-provider allowlist only
 agent-reviewer            Temporal Service; reviewer model-provider allowlist only
-agent-commit              Temporal Service; Git remote only when explicitly authorized
+agent-commit              Temporal Service; local Git only (no push); remote mutation still future
 ```
 
 Ownership: TA003 local connectivity/egress stubs; TA004 acceptance tests; TA013 production

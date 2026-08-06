@@ -220,7 +220,7 @@ ReviewSnapshotRef → per-logical-review authorization; new each logical attempt
 | `runValidation` / `assembleImplementationReport` | `agent-validation` | worktree RO/exec + artifact RW | Temporal; external denied by default | discriminated envelopes |
 | validate* | `agent-report-validator` | artifact RO | Temporal only | `expectedSource` / exact snapshot identity |
 | `runReviewer` | `agent-reviewer` | ReviewSnapshotRef object RO + review artifacts | Temporal + reviewer model | evidence bindings verified before model; atomic review publish |
-| future commit | `agent-commit` | accepted scope | Temporal + Git when auth | exact acceptedRevision |
+| `commitAcceptedRevision` | `agent-commit` | accepted scope + snapshot RO | Temporal; Git local only (no push) | exact acceptedRevision |
 
 ## Activity catalog
 
@@ -449,7 +449,17 @@ counters and source transitions; new logical `ReviewSnapshotRef` within scope.
 
 ### TA012 — CommitTaskWorkflow
 
-Exact accepted TreeRevision.
+Implemented: explicit `CommitTaskWorkflow` receives exact `acceptedRevision` from the
+source `ReadyForCommitResult`. Orchestration Worker (Workflow-only) hosts the Workflow;
+Git mutation runs Activity-only on `agent-commit` (`commitAcceptedRevision`).
+`RunTaskWorkflow` still does **not** auto-commit. Local commit only — no `git push`,
+PR creation, next-task advancement, or `authorizeRerun`.
+
+CommitTaskWorkflow execution freezes semantic commit authority through
+LocalIdempotencyStore canonical authority binding. Worker configuration drift during
+the same commit execution cannot silently change target ref or commit identity.
+The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
+(synchronous Git transition without heartbeat progress).
 
 ### TA013 — Ansible production + backup/restore
 

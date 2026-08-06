@@ -8,6 +8,7 @@ export const TASK_QUEUES = {
   validation: "agent-validation",
   reportValidator: "agent-report-validator",
   reviewer: "agent-reviewer",
+  commit: "agent-commit",
 } as const;
 
 export type ActivityWorkerRole =
@@ -15,7 +16,8 @@ export type ActivityWorkerRole =
   | "executor"
   | "validation"
   | "report-validator"
-  | "reviewer";
+  | "reviewer"
+  | "commit";
 
 export const ACTIVITY_WORKER_ROLES: readonly ActivityWorkerRole[] = [
   "workspace",
@@ -23,6 +25,7 @@ export const ACTIVITY_WORKER_ROLES: readonly ActivityWorkerRole[] = [
   "validation",
   "report-validator",
   "reviewer",
+  "commit",
 ] as const;
 
 export function taskQueueForActivityRole(role: ActivityWorkerRole): string {
@@ -37,6 +40,8 @@ export function taskQueueForActivityRole(role: ActivityWorkerRole): string {
       return TASK_QUEUES.reportValidator;
     case "reviewer":
       return TASK_QUEUES.reviewer;
+    case "commit":
+      return TASK_QUEUES.commit;
     default: {
       const _exhaustive: never = role;
       return _exhaustive;

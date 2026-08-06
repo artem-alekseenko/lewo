@@ -42,6 +42,13 @@ import { assertReviewerProviderCapabilities } from "../reviewer/provider-capabil
 import { ReviewerService } from "../reviewer/service.js";
 import { createReportValidatorActivities } from "../report-validator/activities.js";
 import { loadReportValidatorRuntimeConfig } from "../report-validator/config.js";
+import {
+  assertCommitWorkerIsActivityOnly,
+  buildCommitWorkerOptions,
+} from "./commit-worker-options.js";
+import { createCommitActivities } from "../commit/activities.js";
+import { loadCommitRuntimeConfig } from "../commit/config.js";
+import { CommitService } from "../commit/service.js";
 
 /**
  * Activity-role Worker entrypoint.
@@ -50,6 +57,7 @@ import { loadReportValidatorRuntimeConfig } from "../report-validator/config.js"
  * TA008: `executor` registers real agent-executor Activities.
  * TA009: `validation` registers real agent-validation Activities.
  * TA010: `reviewer` / `report-validator` register real Activity-only Workers.
+ * TA012: `commit` registers Activity-only Git commit Worker (no Workflows).
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
   return (ACTIVITY_WORKER_ROLES as readonly string[]).includes(value);
@@ -210,6 +218,37 @@ async function runReportValidatorWorker(): Promise<void> {
   }
 }
 
+
+async function runCommitWorker(): Promise<void> {
+  const temporal = loadTemporalRuntimeConfig();
+  const commitConfig = loadCommitRuntimeConfig();
+  const service = new CommitService({ config: commitConfig });
+  const activities = createCommitActivities(service);
+
+  const connection = await NativeConnection.connect({
+    address: temporal.address,
+  });
+  const workerOptions = buildCommitWorkerOptions({
+    connection,
+    namespace: temporal.namespace,
+    activities,
+  });
+  assertCommitWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `commit worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("commit")}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
 function main(argv: string[]): void {
   const roleArg = argv[2];
   if (roleArg === undefined || !isActivityWorkerRole(roleArg)) {
@@ -266,6 +305,16 @@ function main(argv: string[]): void {
         error instanceof Error
           ? error.message
           : "report-validator worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (roleArg === "commit") {
+    runCommitWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "commit worker failed",
       );
       process.exitCode = 1;
     });

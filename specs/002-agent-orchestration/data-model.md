@@ -96,7 +96,7 @@ Exact policy-mismatch outcomes (no alternatives):
 | `requestCorrelationId` | Client UUIDv4 | unique per start; reuse → `correlation_id_reused` |
 | `ExecutionScopeKey` | Derived hash | Per (namespace, workflowId, requestCorrelationId) |
 | `temporalRunId` | Temporal | observational |
-| `firstExecutionRunId` | Temporal | future commit chain |
+| `firstExecutionRunId` | Temporal | commit chain identity (CommitTaskWorkflow source) |
 | `artifactDirectoryKey` | Same preferred derivation as ExecutionScopeKey | FS root only |
 | `TreeRevision` | Trusted Git/workspace code | never from LLM / executor |
 | `WorkspaceRef` | `prepareWorkspace` | opaque typed workspace identifier |
@@ -747,6 +747,81 @@ current Workflow ExecutionScopeKey.
 If failure evidence is not published, `failureEvidence` is absent. Bare
 `failureEvidenceRef` is forbidden. Decoder rejects failure evidence without a digest
 binding.
+
+### CommitTaskResult (TA012)
+
+Discriminated result of explicit `CommitTaskWorkflow`. Distinct from `RunTaskResult` /
+`WorkflowFailureCode` — do not overload those.
+
+```ts
+type CommitFailureCode =
+  | "commit_source_not_ready"
+  | "commit_authorization_invalid"
+  | "commit_ref_conflict"
+  | "commit_tree_unavailable"
+  | "commit_failed_technical"
+  | "orchestration_invariant_failed"
+  | "artifact_digest_mismatch"
+  | "review_revision_mismatch";
+
+type CommitTaskResult = CommittedResult | CommitFailedResult;
+
+interface CommittedResult {
+  outcome: "committed";
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  acceptedRevision: TreeRevision;
+  baseRevision: string;
+  commitRevision: string;
+  targetRef: string;
+  implementationReport: ArtifactBinding;
+  review: ArtifactBinding;
+  reviewedSnapshotId: string;
+  reviewedSnapshotAuthorizationDigest: AuthorizationDigest;
+  disposition: "created" | "recovered";
+}
+
+interface CommitFailedResult {
+  outcome: "failed";
+  commitFailureCode: CommitFailureCode;
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  executionScopeKey?: ExecutionScopeKey;
+  taskKey?: string;
+  requestCorrelationId?: string;
+}
+```
+
+Stale target HEAD after acceptance → `commit_ref_conflict` (no ref mutation).
+
+### WorkspaceCleanupTombstone
+
+```ts
+// v1 — cleanup-compatible; MUST NOT authorize TA012 commit
+interface WorkspaceCleanupTombstoneV1 {
+  schemaVersion: "workspace-cleanup/1";
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  cleaned: true;
+}
+
+// v2 — required for commit authorization (baseRevision + repositoryKey)
+interface WorkspaceCleanupTombstoneV2 {
+  schemaVersion: "workspace-cleanup/2";
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  repositoryKey: string;
+  baseRevision: string;
+  cleaned: true;
+}
+
+type WorkspaceCleanupTombstone =
+  | WorkspaceCleanupTombstoneV1
+  | WorkspaceCleanupTombstoneV2;
+```
 
 ### StageAttempt / ActivityExecutionRef
 
@@ -1546,9 +1621,10 @@ type CorrectionTrigger =
     };
 ```
 
-Future commit (TA012) receives exact `acceptedRevision`. Audit includes ExecutionScopeKey,
-source provenance (bindings + codes), attempt identities, snapshot object/handle digests,
-authorizeRerun, and start rejections.
+Explicit `CommitTaskWorkflow` (TA012) receives exact `acceptedRevision` from the source
+`ReadyForCommitResult`. Audit includes ExecutionScopeKey, source provenance (bindings +
+codes), attempt identities, snapshot object/handle digests, authorizeRerun, and start
+rejections.
 
 ## Relationships
 
@@ -1556,6 +1632,7 @@ authorizeRerun, and start rejections.
 OrchestrationRun
   ├── ExecutionScopeKey / artifactDirectoryKey
   ├── WorkspaceRef / WorkspaceRevisionMeasurement (+ executionScopeKey)
+  ├── WorkspaceCleanupTombstone (v2 authorizes commit; v1 cleanup-only)
   ├── ImplementationSourceProvenance
   ├── ImplementationReportCandidateEnvelope (completed | blocked)
   ├── ValidatedImplementationReport (+ source + reviewerEvidenceSet)
@@ -1565,6 +1642,7 @@ OrchestrationRun
   ├── ValidatedReviewResult (+ scope/evidence/implementation provenance)
   ├── LocalIdempotencyRecord (canonicalInputDigest)
   ├── RunTaskResult (+ executionScopeKey)
+  ├── CommitTaskResult (CommittedResult | CommitFailedResult; TA012)
   └── AuditEvent
 ```
 
@@ -1579,7 +1657,7 @@ OrchestrationRun
 ## Retention
 
 Temporal history (TA013); artifacts 90d design default; security-significant audit 365d
-design default; accepted snapshot objects/handles may persist until TA012 / retention.
+design default; accepted snapshot objects/handles may persist until commit / retention.
 
 ## Non-goals
 

@@ -56,7 +56,27 @@ artifact bytes.
 Workflow code contains deterministic orchestration only. It MUST NOT call LLMs, touch the
 filesystem, mount artifacts, run verifiers, or receive raw JSON reports.
 
-Initial Workflow: `RunTaskWorkflow`. Future (TA012): `CommitTaskWorkflow`.
+Initial Workflows: `RunTaskWorkflow` and `CommitTaskWorkflow` (TA012).
+Workflow-only orchestration Worker hosts both; Git mutation is Activity-only on
+`agent-commit`.
+
+### Commit trust topology (TA012)
+
+```text
+Trusted Client (workflow:commit)
+  → loads completed RunTaskWorkflow result by sourceWorkflowId + firstExecutionRunId
+  → only outcome ready_for_commit may start CommitTaskWorkflow
+  → caller MUST NOT override acceptedRevision / targetRef / message / author
+
+CommitTaskWorkflow (agent-orchestration, Workflow-only)
+  → no requestCancellation Signal (short irreversible op)
+  → schedules commitAcceptedRevision on agent-commit
+
+commitAcceptedRevision (agent-commit, Activity-only)
+  → re-verifies ReadyForCommit provenance + retained snapshot authorization
+  → requires WorkspaceCleanupTombstone v2 (baseRevision + repositoryKey)
+  → local git commit of exact accepted TreeRevision; no push
+```
 
 ## Contracts
 
@@ -717,7 +737,8 @@ Workflow ID: `lewo:v1:<repositoryKey>:<taskKey>` computed by trusted Client.
 | `runValidation` / `assembleImplementationReport` | `agent-validation` |
 | `validateImplementationReport` / `validateReviewResult` | `agent-report-validator` |
 | `runReviewer` | `agent-reviewer` |
-| future commit | `agent-commit` |
+| `CommitTaskWorkflow` | `agent-orchestration` |
+| `commitAcceptedRevision` | `agent-commit` |
 
 Role-specific egress and mounts remain as in [plan.md](../plan.md). Production TLS/mTLS
 for all Worker → Temporal connections.
@@ -866,7 +887,9 @@ TA011
   `<scope>:correction:<logical-implementation-attempt>:render:<render-attempt>`
 - Temporal patch `ta011-full-pipeline-v1` preserves pre-TA011 history replay
 
-TA012 — commit exact accepted TreeRevision
+TA012 — commit exact accepted TreeRevision ✓
+- explicit CommitTaskWorkflow + agent-commit Activity-only Worker
+- no git push / PR / next-task / authorizeRerun
 TA013 — production TLS/mTLS and egress enforcement
 ```
 

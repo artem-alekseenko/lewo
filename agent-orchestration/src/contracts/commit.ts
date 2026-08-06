@@ -1,0 +1,101 @@
+import type { ArtifactBinding } from "./artifacts.js";
+import type { AuthorizationDigest } from "./digests.js";
+import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
+import type { ReadyForCommitResult } from "./results.js";
+
+/**
+ * Closed commit failure classification (TA012).
+ * Distinct from RunTaskResult / WorkflowFailureCode — do not overload those.
+ */
+export type CommitFailureCode =
+  | "commit_source_not_ready"
+  | "commit_authorization_invalid"
+  | "commit_ref_conflict"
+  | "commit_tree_unavailable"
+  | "commit_failed_technical"
+  | "orchestration_invariant_failed"
+  | "artifact_digest_mismatch"
+  | "review_revision_mismatch";
+
+export const COMMIT_FAILURE_CODES: readonly CommitFailureCode[] = [
+  "commit_source_not_ready",
+  "commit_authorization_invalid",
+  "commit_ref_conflict",
+  "commit_tree_unavailable",
+  "commit_failed_technical",
+  "orchestration_invariant_failed",
+  "artifact_digest_mismatch",
+  "review_revision_mismatch",
+] as const;
+
+/**
+ * Trusted Client → CommitTaskWorkflow input.
+ * Caller MUST NOT supply repository/ref/message/author/acceptedRevision overrides.
+ */
+export interface CommitTaskInput {
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  readyForCommit: ReadyForCommitResult;
+}
+
+/**
+ * Workflow → commitAcceptedRevision Activity input.
+ * Adds deterministic commit timestamp derived from Workflow start time.
+ */
+export interface CommitAcceptedRevisionInput {
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  readyForCommit: ReadyForCommitResult;
+  /** Unix seconds; timezone fixed +0000 by trusted commit plumbing. */
+  commitTimestampUnixSeconds: number;
+}
+
+/**
+ * Trusted semantic commit authority frozen into the Activity idempotency digest.
+ *
+ * Originates ONLY from Commit Worker configuration / trusted message builder —
+ * never from CLI, Workflow caller, LLM, implementation report, or review text.
+ * `repositoryRoot` is intentionally omitted (filesystem path, not semantic identity).
+ */
+export interface CommitExecutionAuthorityV1 {
+  schemaVersion: "commit-execution-authority/1";
+  repositoryKey: string;
+  targetRef: string;
+  authorName: string;
+  authorEmail: string;
+  committerName: string;
+  committerEmail: string;
+  trustedCommitMessage: string;
+}
+
+export type CommitDisposition = "created" | "recovered";
+
+export interface CommittedResult {
+  outcome: "committed";
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  executionScopeKey: ExecutionScopeKey;
+  taskKey: string;
+  requestCorrelationId: string;
+  acceptedRevision: TreeRevision;
+  baseRevision: string;
+  commitRevision: string;
+  targetRef: string;
+  implementationReport: ArtifactBinding;
+  review: ArtifactBinding;
+  reviewedSnapshotId: string;
+  reviewedSnapshotAuthorizationDigest: AuthorizationDigest;
+  disposition: CommitDisposition;
+}
+
+export interface CommitFailedResult {
+  outcome: "failed";
+  commitFailureCode: CommitFailureCode;
+  sourceWorkflowId: string;
+  sourceFirstExecutionRunId: string;
+  executionScopeKey?: ExecutionScopeKey;
+  taskKey?: string;
+  requestCorrelationId?: string;
+}
+
+export type CommitTaskResult = CommittedResult | CommitFailedResult;

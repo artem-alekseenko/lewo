@@ -20,6 +20,10 @@ export interface SnapshotObjectRef {
   contentDigest: SnapshotContentDigest;
 }
 
+/**
+ * Historical authorization payload (TA011 Event Histories).
+ * MUST NOT authorize TA012 commit — lacks accepted base provenance.
+ */
 export interface ReviewSnapshotAuthorizationPayloadV1 {
   schemaVersion: "review-snapshot-authorization/1";
   snapshotId: string;
@@ -32,8 +36,31 @@ export interface ReviewSnapshotAuthorizationPayloadV1 {
   createdForLogicalReviewAttempt: number;
 }
 
+/**
+ * Current authorization payload. Binds trusted repositoryKey + baseRevision
+ * from WorkspaceRegistryRecord / RepositoryRegistry into the digest-anchored
+ * accepted snapshot provenance used by CommitService.
+ */
+export interface ReviewSnapshotAuthorizationPayloadV2 {
+  schemaVersion: "review-snapshot-authorization/2";
+  snapshotId: string;
+  objectRef: SnapshotObjectRef;
+  sourceWorkspaceRef: WorkspaceRef;
+  sourceRepositoryKey: string;
+  sourceBaseRevision: string;
+  sourceImplementationReport: ArtifactBinding;
+  createdForExecutionScopeKey: ExecutionScopeKey;
+  createdForTaskKey: string;
+  createdForRequestCorrelationId: string;
+  createdForLogicalReviewAttempt: number;
+}
+
+export type ReviewSnapshotAuthorizationPayload =
+  | ReviewSnapshotAuthorizationPayloadV1
+  | ReviewSnapshotAuthorizationPayloadV2;
+
 export interface ReviewSnapshotRef {
-  authorization: ReviewSnapshotAuthorizationPayloadV1;
+  authorization: ReviewSnapshotAuthorizationPayload;
   authorizationDigest: AuthorizationDigest;
 }
 

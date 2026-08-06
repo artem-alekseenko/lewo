@@ -1,4 +1,8 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
+import type {
+  CommitAcceptedRevisionInput,
+  CommitExecutionAuthorityV1,
+} from "../contracts/commit.js";
 import type { ActivityInputDigest } from "../contracts/digests.js";
 import type {
   RunCorrectionInput,
@@ -19,6 +23,7 @@ import type {
   PrepareReviewSnapshotInput,
   ReviewSnapshotRef,
   RunReviewerInput,
+  ValidatedAcceptedReview,
 } from "../contracts/review.js";
 import type { LoadTaskContextInput } from "../contracts/task-context.js";
 import type { WorkspaceRef } from "../contracts/identifiers.js";
@@ -293,6 +298,108 @@ export function digestRunReviewerInput(
   input: RunReviewerInput,
 ): ActivityInputDigest {
   return sha256ActivityInputDigest(canonicalizeRunReviewerInput(input));
+}
+
+export function canonicalizeCommitAcceptedRevisionInput(
+  input: CommitAcceptedRevisionInput,
+): string {
+  return JSON.stringify(commitAcceptedRevisionInputShape(input));
+}
+
+export function digestCommitAcceptedRevisionInput(
+  input: CommitAcceptedRevisionInput,
+): ActivityInputDigest {
+  return sha256ActivityInputDigest(
+    canonicalizeCommitAcceptedRevisionInput(input),
+  );
+}
+
+export function canonicalizeCommitExecutionAuthority(
+  authority: CommitExecutionAuthorityV1,
+): unknown {
+  return {
+    schemaVersion: authority.schemaVersion,
+    repositoryKey: authority.repositoryKey,
+    targetRef: authority.targetRef,
+    authorName: authority.authorName,
+    authorEmail: authority.authorEmail,
+    committerName: authority.committerName,
+    committerEmail: authority.committerEmail,
+    trustedCommitMessage: authority.trustedCommitMessage,
+  };
+}
+
+/**
+ * Canonical commit Activity identity: accepted-revision input + trusted
+ * execution authority (repositoryKey/targetRef/author/committer/message).
+ */
+export function canonicalizeCommitAcceptedRevisionInvocation(input: {
+  input: CommitAcceptedRevisionInput;
+  authority: CommitExecutionAuthorityV1;
+}): string {
+  return JSON.stringify({
+    schemaVersion: "activity-input/commit-accepted-revision-invocation/1",
+    acceptedRevisionInput: commitAcceptedRevisionInputShape(input.input),
+    authority: canonicalizeCommitExecutionAuthority(input.authority),
+  });
+}
+
+export function digestCommitAcceptedRevisionInvocation(input: {
+  input: CommitAcceptedRevisionInput;
+  authority: CommitExecutionAuthorityV1;
+}): ActivityInputDigest {
+  return sha256ActivityInputDigest(
+    canonicalizeCommitAcceptedRevisionInvocation(input),
+  );
+}
+
+function commitAcceptedRevisionInputShape(
+  input: CommitAcceptedRevisionInput,
+): unknown {
+  return {
+    schemaVersion: "activity-input/commit-accepted-revision/1",
+    sourceWorkflowId: input.sourceWorkflowId,
+    sourceFirstExecutionRunId: input.sourceFirstExecutionRunId,
+    commitTimestampUnixSeconds: input.commitTimestampUnixSeconds,
+    readyForCommit: {
+      outcome: input.readyForCommit.outcome,
+      executionScopeKey: input.readyForCommit.executionScopeKey,
+      taskKey: input.readyForCommit.taskKey,
+      requestCorrelationId: input.readyForCommit.requestCorrelationId,
+      attempts: input.readyForCommit.attempts,
+      acceptedRevision: input.readyForCommit.acceptedRevision,
+      implementation: canonicalizeValidatedImplementationReport(
+        input.readyForCommit.implementation,
+      ),
+      review: canonicalizeValidatedAcceptedReview(input.readyForCommit.review),
+    },
+  };
+}
+
+function canonicalizeValidatedAcceptedReview(
+  review: ValidatedAcceptedReview,
+): unknown {
+  return {
+    verdict: review.verdict,
+    review: canonicalizeArtifactBinding(review.review),
+    executionScopeKey: review.executionScopeKey,
+    reviewedEvidenceSetDigest: review.reviewedEvidenceSetDigest,
+    reviewedImplementationReport: canonicalizeArtifactBinding(
+      review.reviewedImplementationReport,
+    ),
+    reviewedTreeRevision: review.reviewedTreeRevision,
+    reviewedSnapshotId: review.reviewedSnapshotId,
+    reviewedSnapshotContentDigest: review.reviewedSnapshotContentDigest,
+    reviewedSnapshotAuthorizationDigest:
+      review.reviewedSnapshotAuthorizationDigest,
+    taskKey: review.taskKey,
+    requestCorrelationId: review.requestCorrelationId,
+    logicalReviewAttempt: review.logicalReviewAttempt,
+    renderAttempt: review.renderAttempt,
+    policyVersion: review.policyVersion,
+    schemaVersion: review.schemaVersion,
+    blockingFindingCount: review.blockingFindingCount,
+  };
 }
 
 function canonicalizeValidatedImplementationReport(

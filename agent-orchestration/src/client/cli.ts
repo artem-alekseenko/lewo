@@ -4,10 +4,12 @@ import { requestRunTaskCancellation } from "./cancel.js";
 import { parseQueryName, queryRunTaskWorkflow } from "./query.js";
 import { isStartRejectionError } from "../contracts/start-rejection.js";
 import { startRunTaskWorkflow } from "./start.js";
+import { startCommitTaskWorkflow } from "./start-commit.js";
 
 function usage(): never {
   console.error(`usage:
   workflow:start --repository-key <k> --task-key <k> --base-revision <sha> --request-correlation-id <uuid-v4> --orchestration-policy-version 1.0.0 --policy-version <v>
+  workflow:commit --source-workflow-id <id> --source-first-execution-run-id <run-id>
   workflow:query -- <workflow-id> <getRunStatus|getCurrentStage|getArtifactRefs|getAttemptSummary>
   workflow:cancel -- <workflow-id>`);
   process.exit(2);
@@ -75,6 +77,45 @@ async function cmdStart(argv: string[]): Promise<void> {
   }
 }
 
+async function cmdCommit(argv: string[]): Promise<void> {
+  const flags = parseFlags(argv);
+  for (const key of [
+    "source-workflow-id",
+    "source-first-execution-run-id",
+  ] as const) {
+    if (!(key in flags)) {
+      throw new Error(`missing --${key}`);
+    }
+  }
+
+  // Operator must not provide Git / acceptance authority overrides.
+  for (const banned of [
+    "accepted-revision",
+    "base-revision",
+    "repository-root",
+    "target-ref",
+    "commit-message",
+    "author",
+    "committer",
+    "ready-for-commit",
+  ] as const) {
+    if (banned in flags) {
+      throw new Error(`forbidden flag --${banned}`);
+    }
+  }
+
+  const { client, config, connection } = await createTemporalClient();
+  try {
+    const result = await startCommitTaskWorkflow(client, config, {
+      sourceWorkflowId: flags["source-workflow-id"]!,
+      sourceFirstExecutionRunId: flags["source-first-execution-run-id"]!,
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } finally {
+    await connection.close();
+  }
+}
+
 async function cmdQuery(argv: string[]): Promise<void> {
   const workflowId = argv[0];
   const queryNameRaw = argv[1];
@@ -113,6 +154,9 @@ async function main(): Promise<void> {
   switch (command) {
     case "start":
       await cmdStart(args);
+      return;
+    case "commit":
+      await cmdCommit(args);
       return;
     case "query":
       await cmdQuery(args);

@@ -10,6 +10,7 @@ export * from "./candidates.js";
 export * from "./validation.js";
 export * from "./review.js";
 export * from "./results.js";
+export * from "./commit.js";
 export * from "./queries.js";
 export * from "./workspace.js";
 export * from "./executor.js";

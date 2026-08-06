@@ -5,6 +5,7 @@ import {
 } from "../decode/artifacts.js";
 import { assertExactKeys, assertObject, DecodeError } from "../decode/errors.js";
 import { decodeTreeRevision } from "../decode/stages.js";
+import { assertValidRepositoryKey } from "../pure/keys.js";
 import { atomicPublishBytes, readExactFileBytes } from "../storage/atomic-file.js";
 import {
   failBoundary,
@@ -34,12 +35,30 @@ export interface WorkspaceRegistryRecord {
   baseRevision: string;
 }
 
-export interface WorkspaceCleanupTombstone {
+/** Legacy cleanup tombstone — cleanup-compatible; MUST NOT authorize TA012 commit. */
+export interface WorkspaceCleanupTombstoneV1 {
   schemaVersion: "workspace-cleanup/1";
   workspaceRef: WorkspaceRef;
   executionScopeKey: ExecutionScopeKey;
   cleaned: true;
 }
+
+/**
+ * Trusted cleanup tombstone with baseRevision + repositoryKey provenance
+ * required for TA012 commit authorization.
+ */
+export interface WorkspaceCleanupTombstoneV2 {
+  schemaVersion: "workspace-cleanup/2";
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  repositoryKey: string;
+  baseRevision: string;
+  cleaned: true;
+}
+
+export type WorkspaceCleanupTombstone =
+  | WorkspaceCleanupTombstoneV1
+  | WorkspaceCleanupTombstoneV2;
 
 /**
  * Trusted WorkspaceRef → worktree path resolver.
@@ -184,22 +203,52 @@ export class FilesystemWorkspaceRegistry {
   }
 
   /**
-   * Persist cleanup tombstone then remove registry entry.
-   * Tombstone proves this exact WorkspaceRef was legitimately cleaned.
+   * Persist v2 cleanup tombstone (with trusted baseRevision + repositoryKey)
+   * then remove registry entry. Crash/retry remains fail-closed and idempotent.
+   *
+   * `repositoryKey` MUST come from configured repository authority.
+   * `baseRevision` MUST come from the existing WorkspaceRegistryRecord.
    */
   clearAndTombstone(input: {
     workspaceRef: WorkspaceRef;
     executionScopeKey: ExecutionScopeKey;
+    repositoryKey: string;
   }): void {
     const scope = decodeExecutionScopeKey(input.executionScopeKey);
     const workspaceRef = decodeNormativeWorkspaceRef(input.workspaceRef);
     assertSafePathSegment(workspaceRef.id, "WorkspaceRef.id");
+    try {
+      assertValidRepositoryKey(input.repositoryKey);
+    } catch {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cleanup tombstone repositoryKey invalid",
+      );
+    }
     ensureRunNamespace(this.storageRoot, scope);
 
-    const tombstone: WorkspaceCleanupTombstone = {
-      schemaVersion: "workspace-cleanup/1",
+    const recordLookup = this.lookupRecord({ workspaceRef, executionScopeKey: scope });
+    if (recordLookup.kind === "missing") {
+      const existing = this.lookupCleanupTombstone({
+        workspaceRef,
+        executionScopeKey: scope,
+      });
+      if (existing.kind === "found") {
+        return;
+      }
+      failBoundary(
+        "orchestration_invariant_failed",
+        "workspace registry missing for cleanup tombstone",
+      );
+    }
+
+    const record = recordLookup.value;
+    const tombstone: WorkspaceCleanupTombstoneV2 = {
+      schemaVersion: "workspace-cleanup/2",
       workspaceRef,
       executionScopeKey: scope,
+      repositoryKey: input.repositoryKey,
+      baseRevision: record.baseRevision,
       cleaned: true,
     };
     const fileStem = hashToSafeFileStem(workspaceRef.id);
@@ -214,6 +263,8 @@ export class FilesystemWorkspaceRegistry {
         schemaVersion: tombstone.schemaVersion,
         workspaceRef: { id: workspaceRef.id },
         executionScopeKey: scope,
+        repositoryKey: tombstone.repositoryKey,
+        baseRevision: tombstone.baseRevision,
         cleaned: true,
       })}\n`),
       mode: 0o440,
@@ -226,10 +277,10 @@ export class FilesystemWorkspaceRegistry {
     ]);
     if (regLookup.kind === "found") {
       const bytes = readExactFileBytes(regLookup.value, this.storageRoot);
-      const record = decodeRegistryRecord(bytes);
+      const remaining = decodeRegistryRecord(bytes);
       if (
-        record.workspaceRef.id !== workspaceRef.id ||
-        record.executionScopeKey !== scope
+        remaining.workspaceRef.id !== workspaceRef.id ||
+        remaining.executionScopeKey !== scope
       ) {
         failBoundary(
           "orchestration_invariant_failed",
@@ -289,7 +340,6 @@ function assertDeterministicWorktreeSegments(
 }
 
 function decodeBaseRevisionSha(value: unknown): string {
-  // Full Git commit SHA grammar (same hex token family as TreeRevision).
   return decodeTreeRevision(value, "baseRevision");
 }
 
@@ -383,41 +433,92 @@ function decodeCleanupTombstone(bytes: Uint8Array): WorkspaceCleanupTombstone {
     );
   }
   assertObject(parsed, "WorkspaceCleanupTombstone");
-  try {
-    assertExactKeys(
-      parsed,
-      ["schemaVersion", "workspaceRef", "executionScopeKey", "cleaned"],
-      "WorkspaceCleanupTombstone",
-    );
-  } catch {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "corrupt workspace cleanup tombstone",
-    );
-  }
-  if (
-    parsed.schemaVersion !== "workspace-cleanup/1" ||
-    parsed.cleaned !== true
-  ) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "corrupt workspace cleanup tombstone",
-    );
-  }
-  try {
-    return {
-      schemaVersion: "workspace-cleanup/1",
-      workspaceRef: decodeNormativeWorkspaceRef(parsed.workspaceRef),
-      executionScopeKey: decodeExecutionScopeKey(parsed.executionScopeKey),
-      cleaned: true,
-    };
-  } catch (error) {
-    if (error instanceof DecodeError) {
+  if (parsed.schemaVersion === "workspace-cleanup/1") {
+    try {
+      assertExactKeys(
+        parsed,
+        ["schemaVersion", "workspaceRef", "executionScopeKey", "cleaned"],
+        "WorkspaceCleanupTombstone",
+      );
+    } catch {
       failBoundary(
         "orchestration_invariant_failed",
         "corrupt workspace cleanup tombstone",
       );
     }
-    throw error;
+    if (parsed.cleaned !== true) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "corrupt workspace cleanup tombstone",
+      );
+    }
+    try {
+      return {
+        schemaVersion: "workspace-cleanup/1",
+        workspaceRef: decodeNormativeWorkspaceRef(parsed.workspaceRef),
+        executionScopeKey: decodeExecutionScopeKey(parsed.executionScopeKey),
+        cleaned: true,
+      };
+    } catch (error) {
+      if (error instanceof DecodeError) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "corrupt workspace cleanup tombstone",
+        );
+      }
+      throw error;
+    }
   }
+
+  if (parsed.schemaVersion === "workspace-cleanup/2") {
+    try {
+      assertExactKeys(
+        parsed,
+        [
+          "schemaVersion",
+          "workspaceRef",
+          "executionScopeKey",
+          "repositoryKey",
+          "baseRevision",
+          "cleaned",
+        ],
+        "WorkspaceCleanupTombstone",
+      );
+    } catch {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "corrupt workspace cleanup tombstone",
+      );
+    }
+    if (parsed.cleaned !== true || typeof parsed.repositoryKey !== "string") {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "corrupt workspace cleanup tombstone",
+      );
+    }
+    try {
+      assertValidRepositoryKey(parsed.repositoryKey);
+      return {
+        schemaVersion: "workspace-cleanup/2",
+        workspaceRef: decodeNormativeWorkspaceRef(parsed.workspaceRef),
+        executionScopeKey: decodeExecutionScopeKey(parsed.executionScopeKey),
+        repositoryKey: parsed.repositoryKey,
+        baseRevision: decodeBaseRevisionSha(parsed.baseRevision),
+        cleaned: true,
+      };
+    } catch (error) {
+      if (error instanceof DecodeError) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "corrupt workspace cleanup tombstone",
+        );
+      }
+      throw error;
+    }
+  }
+
+  failBoundary(
+    "orchestration_invariant_failed",
+    "corrupt workspace cleanup tombstone",
+  );
 }

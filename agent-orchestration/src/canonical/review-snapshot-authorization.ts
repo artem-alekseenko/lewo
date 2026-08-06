@@ -1,7 +1,9 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type { AuthorizationDigest } from "../contracts/digests.js";
 import type {
+  ReviewSnapshotAuthorizationPayload,
   ReviewSnapshotAuthorizationPayloadV1,
+  ReviewSnapshotAuthorizationPayloadV2,
   ReviewSnapshotRef,
   SnapshotObjectRef,
 } from "../contracts/review.js";
@@ -14,9 +16,11 @@ import { brandAuthorizationDigest } from "../decode/digests.js";
 import { DecodeError } from "../decode/errors.js";
 import {
   decodeReviewSnapshotAuthorizationPayloadV1,
+  decodeReviewSnapshotAuthorizationPayloadV2,
   decodeSnapshotObjectRef,
 } from "../decode/review.js";
 import {
+  assertValidRepositoryKey,
   assertValidTaskKey,
   assertValidUuidV4,
 } from "../pure/keys.js";
@@ -53,6 +57,8 @@ const SNAPSHOT_ID_PATTERN = /^rs1\.[0-9a-f]{64}$/;
  *
  * authorizationDigest MUST NOT appear in the digestable payload.
  * AuthorizationDigest is computed ONLY from the decoded payload above.
+ *
+ * Historical TA011 Event Histories depend on exact v1 canonical bytes.
  */
 export function canonicalizeReviewSnapshotAuthorizationPayloadV1(
   payload: ReviewSnapshotAuthorizationPayloadV1,
@@ -79,6 +85,66 @@ export function canonicalizeReviewSnapshotAuthorizationPayloadV1(
     createdForRequestCorrelationId: decoded.createdForRequestCorrelationId,
     createdForLogicalReviewAttempt: decoded.createdForLogicalReviewAttempt,
   });
+}
+
+/**
+ * Type-specific canonical serialization of ReviewSnapshotAuthorizationPayloadV2.
+ *
+ * Closed exact field set (version 2) — adds digest-bound:
+ * - sourceRepositoryKey (RepositoryRegistry authority only)
+ * - sourceBaseRevision (WorkspaceRegistryRecord.baseRevision only)
+ *
+ * Field order is fixed and must not change once histories depend on it.
+ */
+export function canonicalizeReviewSnapshotAuthorizationPayloadV2(
+  payload: ReviewSnapshotAuthorizationPayloadV2,
+): string {
+  const decoded = decodeReviewSnapshotAuthorizationPayloadV2(payload);
+  if (!SNAPSHOT_ID_PATTERN.test(decoded.snapshotId)) {
+    throw new DecodeError(
+      "snapshotId: must match rs1.<hex64> encoding",
+    );
+  }
+  assertValidTaskKey(decoded.createdForTaskKey);
+  assertValidUuidV4(decoded.createdForRequestCorrelationId);
+  assertValidRepositoryKey(decoded.sourceRepositoryKey);
+
+  return JSON.stringify({
+    schemaVersion: "review-snapshot-authorization/2",
+    snapshotId: decoded.snapshotId,
+    objectRef: canonicalizeSnapshotObjectRef(decoded.objectRef),
+    sourceWorkspaceRef: canonicalizeWorkspaceRef(decoded.sourceWorkspaceRef),
+    sourceRepositoryKey: decoded.sourceRepositoryKey,
+    sourceBaseRevision: decoded.sourceBaseRevision,
+    sourceImplementationReport: canonicalizeArtifactBinding(
+      decoded.sourceImplementationReport,
+    ),
+    createdForExecutionScopeKey: decoded.createdForExecutionScopeKey,
+    createdForTaskKey: decoded.createdForTaskKey,
+    createdForRequestCorrelationId: decoded.createdForRequestCorrelationId,
+    createdForLogicalReviewAttempt: decoded.createdForLogicalReviewAttempt,
+  });
+}
+
+/**
+ * Version-dispatching canonicalization. Preserves exact v1 bytes when replaying
+ * a v1 payload; new executions use v2.
+ */
+export function canonicalizeReviewSnapshotAuthorizationPayload(
+  payload: ReviewSnapshotAuthorizationPayload,
+): string {
+  if (payload.schemaVersion === "review-snapshot-authorization/1") {
+    return canonicalizeReviewSnapshotAuthorizationPayloadV1(payload);
+  }
+  if (payload.schemaVersion === "review-snapshot-authorization/2") {
+    return canonicalizeReviewSnapshotAuthorizationPayloadV2(payload);
+  }
+  const _exhaustive: never = payload;
+  throw new DecodeError(
+    `unsupported review snapshot authorization schemaVersion: ${
+      (_exhaustive as ReviewSnapshotAuthorizationPayload).schemaVersion
+    }`,
+  );
 }
 
 function canonicalizeSnapshotObjectRef(ref: SnapshotObjectRef): {
@@ -110,9 +176,9 @@ function canonicalizeArtifactBinding(binding: ArtifactBinding): {
 }
 
 export function sha256AuthorizationDigest(
-  payload: ReviewSnapshotAuthorizationPayloadV1,
+  payload: ReviewSnapshotAuthorizationPayload,
 ): AuthorizationDigest {
-  const canonical = canonicalizeReviewSnapshotAuthorizationPayloadV1(payload);
+  const canonical = canonicalizeReviewSnapshotAuthorizationPayload(payload);
   return brandAuthorizationDigest(
     sha256HexDigest(new TextEncoder().encode(canonical)),
   );

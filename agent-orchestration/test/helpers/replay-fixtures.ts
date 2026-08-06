@@ -18,6 +18,11 @@ export const REQUIRED_TA011_REPLAY_FIXTURES: readonly string[] = [
   "run-task-ta011-happy.history.json",
 ] as const;
 
+/** Minimum TA012 CommitTaskWorkflow history that must remain replayable. */
+export const REQUIRED_TA012_REPLAY_FIXTURES: readonly string[] = [
+  "commit-task-ta012-happy.history.json",
+] as const;
+
 const HISTORY_SUFFIX = ".history.json";
 
 /**
@@ -44,6 +49,7 @@ export function assertRequiredReplayFixturesPresent(
   for (const required of [
     ...REQUIRED_TA005_REPLAY_FIXTURES,
     ...REQUIRED_TA011_REPLAY_FIXTURES,
+    ...REQUIRED_TA012_REPLAY_FIXTURES,
   ]) {
     if (!set.has(required)) {
       throw new Error(

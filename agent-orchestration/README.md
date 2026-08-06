@@ -4,7 +4,31 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA009)
+## Current status (TA012)
+
+TA012 adds explicit `CommitTaskWorkflow` on top of TA004–TA011:
+
+- Workflow-only orchestration hosts both `RunTaskWorkflow` and `CommitTaskWorkflow`
+  (task queue `agent-orchestration`; no Activities)
+- Activity-only commit Worker on `agent-commit` (`worker:commit`) with
+  `commitAcceptedRevision` — local Git commit of the exact accepted TreeRevision
+- Operator CLI `workflow:commit` loads the completed source `ReadyForCommitResult`
+  by Workflow identity; caller MUST NOT override `acceptedRevision` / ref / message /
+  author
+- `RunTaskWorkflow` still stops at `ReadyForCommitResult` and does **not** auto-commit
+- Pipeline: `RunTaskWorkflow` → `ReadyForCommit` → explicit `CommitTaskWorkflow` →
+  exact accepted tree commit (no push)
+- Commit Worker env (fail-closed): `LEWO_STORAGE_ROOT`, `LEWO_REPOSITORY_KEY`,
+  `LEWO_REPOSITORY_ROOT`, `LEWO_COMMIT_TARGET_REF` (`refs/heads/…`),
+  `LEWO_COMMIT_AUTHOR_NAME` / `LEWO_COMMIT_AUTHOR_EMAIL`
+  (optional `LEWO_COMMIT_COMMITTER_*`, defaulting to author)
+- CommitTaskWorkflow execution freezes semantic commit authority through
+  LocalIdempotencyStore canonical authority binding. Worker configuration drift
+  during the same commit execution cannot silently change target ref or commit
+  identity.
+- coverage: `test/TA012-coverage.md`
+
+Still available from TA009:
 
 TA009 makes `agent-validation` production-runnable on top of TA004–TA008:
 
@@ -56,7 +80,7 @@ Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
 Still not available:
 
-- Automatic `git commit` / push / next-task advancement (TA012+)
+- `git push` / PR creation / next-task advancement (post-TA012)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
 - TA013 Ansible / TLS / mTLS / retention / OS-level containment
 
@@ -221,9 +245,29 @@ npm --prefix agent-orchestration run worker:orchestration
 ```
 
 - task queue: `agent-orchestration`
-- hosts `RunTaskWorkflow`
+- hosts `RunTaskWorkflow` and `CommitTaskWorkflow`
 - registers **no** Activities
 - graceful SIGINT/SIGTERM shutdown
+
+### Commit Worker (TA012 — Activity-only)
+
+```bash
+# Required env (fail-closed if missing/invalid):
+#   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
+#   LEWO_COMMIT_TARGET_REF     fully-qualified refs/heads/… CAS target
+#   LEWO_COMMIT_AUTHOR_NAME / LEWO_COMMIT_AUTHOR_EMAIL
+# Optional:
+#   LEWO_COMMIT_COMMITTER_NAME / LEWO_COMMIT_COMMITTER_EMAIL (default: author)
+# Plus Temporal:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE
+
+npm --prefix agent-orchestration run worker:commit
+```
+
+- task queue: `agent-commit`
+- registers exactly `commitAcceptedRevision` (Activity-only; no Workflow definitions)
+- local Git commit of exact `acceptedRevision` from trusted `ReadyForCommitResult`
+- no `git push`; no PR / next-task advancement
 
 ### Report validation CLI (TA006)
 
@@ -420,6 +464,22 @@ classified as `agent_policy_version_mismatch` by `validateImplementationReport`
 `authorizeRerun` remains planned: new UUIDv4 `requestCorrelationId`, auditable
 Client path, new Temporal Run ID. It is **not** implemented in TA005.
 
+### Explicit commit CLI (TA012)
+
+After a completed `RunTaskWorkflow` with `outcome: "ready_for_commit"`:
+
+```bash
+npm --prefix agent-orchestration run workflow:commit -- \
+  --source-workflow-id lewo:v1:demo-repo:demo-task \
+  --source-first-execution-run-id <source-first-execution-run-id>
+```
+
+Trusted Client loads the exact source `ReadyForCommitResult` from Temporal.
+Operator MUST NOT supply `acceptedRevision`, target ref, message, or author —
+those come from the accepted result and commit Worker configuration.
+`CommitTaskWorkflow` has no `requestCancellation` Signal (commit is a short
+irreversible operation).
+
 ### TA011 Workflow behavior (current SUT)
 
 New executions take the full pipeline (`loadTaskContext` → workspace → executor /
@@ -450,7 +510,7 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA012 | Commit Workflow (`git commit` exact accepted TreeRevision) |
+| TA012 | Commit Workflow (`git commit` exact accepted TreeRevision) — **implemented** |
 | TA013 | Production self-hosting (Ansible) / OS containment, not this local Compose |
 
 Architecture authority remains in `specs/002-agent-orchestration/` (spec, plan,

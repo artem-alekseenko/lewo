@@ -24,7 +24,6 @@ interface ParsedTarEntry {
 export function observeTreeRevisionFromGitArchiveTar(
   archiveBytes: Uint8Array,
 ): TreeRevision {
-  const entries = parseGitArchiveTar(archiveBytes);
   const tmpRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), "lewo-reviewer-odb-"),
   );
@@ -36,9 +35,11 @@ export function observeTreeRevisionFromGitArchiveTar(
       GIT_DIR: gitDir,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
     };
-    const tree = buildGitTreeFromEntries(entries, tmpRoot, env);
-    return decodeTreeRevision(tree);
+    return decodeTreeRevision(
+      writeGitTreeFromArchiveBytes(archiveBytes, { cwd: tmpRoot, env }),
+    );
   } finally {
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -46,6 +47,19 @@ export function observeTreeRevisionFromGitArchiveTar(
       // best-effort cleanup
     }
   }
+}
+
+/**
+ * Parse a git-archive tar and write blob/tree objects into the Git ODB selected
+ * by `env` (typically GIT_DIR). Content-addressed object writes only — does not
+ * extract paths onto a worktree.
+ */
+export function writeGitTreeFromArchiveBytes(
+  archiveBytes: Uint8Array,
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+): string {
+  const entries = parseGitArchiveTar(archiveBytes);
+  return buildGitTreeFromEntries(entries, options.cwd, options.env);
 }
 
 /**

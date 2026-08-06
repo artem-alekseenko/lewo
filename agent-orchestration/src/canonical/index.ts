@@ -10,6 +10,9 @@ export {
   canonicalizeRunExecutorInput,
   canonicalizeRunReviewerInput,
   canonicalizeRunValidationInput,
+  canonicalizeCommitAcceptedRevisionInput,
+  canonicalizeCommitAcceptedRevisionInvocation,
+  canonicalizeCommitExecutionAuthority,
   digestAssembleImplementationReportInput,
   digestCleanupCancellationSnapshotAuthorizationsInput,
   digestCleanupWorkspaceInput,
@@ -21,6 +24,8 @@ export {
   digestRunExecutorInput,
   digestRunReviewerInput,
   digestRunValidationInput,
+  digestCommitAcceptedRevisionInput,
+  digestCommitAcceptedRevisionInvocation,
   sha256ActivityInputDigest,
 } from "./activity-input.js";
 export {
@@ -28,7 +33,9 @@ export {
   sha256SourceBindingDigest,
 } from "./implementation-source.js";
 export {
+  canonicalizeReviewSnapshotAuthorizationPayload,
   canonicalizeReviewSnapshotAuthorizationPayloadV1,
+  canonicalizeReviewSnapshotAuthorizationPayloadV2,
   sha256AuthorizationDigest,
   verifyAuthorizationDigest,
 } from "./review-snapshot-authorization.js";

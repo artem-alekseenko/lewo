@@ -127,6 +127,46 @@ export class FilesystemLocalIdempotencyStore {
     return input.output;
   }
 
+  /**
+   * Freeze canonical input identity for this Activity key before irreversible
+   * side effects (commit authority binding).
+   *
+   * - first bind → durable record
+   * - same key + same digest → idempotent reuse (retry-safe)
+   * - same key + different digest → orchestration_invariant_failed
+   *
+   * Completed LocalIdempotencyRecord still governs output reuse; this binding
+   * freezes semantic identity across crash windows before a successful commit.
+   */
+  bindCanonicalAuthority(input: {
+    executionScopeKey: ExecutionScopeKey;
+    idempotencyKey: string;
+    activityName: string;
+    canonicalInputDigest: ActivityInputDigest;
+  }): void {
+    this.assertKeyScoped(input.executionScopeKey, input.idempotencyKey);
+    ensureRunNamespace(this.storageRoot, input.executionScopeKey);
+
+    const envelope = {
+      schemaVersion: "local-idempotency-authority-binding/1" as const,
+      idempotencyKey: input.idempotencyKey,
+      activityName: input.activityName,
+      executionScopeKey: input.executionScopeKey,
+      canonicalInputDigest: input.canonicalInputDigest,
+    };
+    const fileStem = hashToSafeFileStem(input.idempotencyKey);
+    atomicPublishBytes({
+      rootAbs: this.storageRoot,
+      relativeSegments: [
+        ...runRootSegments(input.executionScopeKey),
+        "idempotency",
+        `${fileStem}.authority.json`,
+      ],
+      bytes: new TextEncoder().encode(`${JSON.stringify(envelope)}\n`),
+      mode: 0o440,
+    });
+  }
+
   private lookupEnvelope<Output>(
     scope: ExecutionScopeKey,
     idempotencyKey: string,

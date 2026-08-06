@@ -1,19 +1,21 @@
 # Replay Event History fixtures
 
-Committed Temporal Event Histories for `RunTaskWorkflow` replay gating
-(FR-ORCH-036).
+Committed Temporal Event Histories for `RunTaskWorkflow` / `CommitTaskWorkflow`
+replay gating (FR-ORCH-036).
 
 ## Rules
 
 - Histories come from real executions via:
   - `scripts/generate-replay-fixtures.cjs` (TA005 cancellation stubs)
   - `scripts/generate-ta011-replay-fixture.cjs` (TA011 full pipeline with fake Activities)
+  - `scripts/generate-ta012-replay-fixture.cjs` (TA012 CommitTaskWorkflow with fake commit Activity)
 - `test:replay` **loads** fixtures only; it never regenerates or overwrites them.
 - Regeneration is an explicit developer operation (requires host `temporal` CLI):
 
   ```bash
   npm --prefix agent-orchestration run replay:fixtures:generate -- --force
   npm --prefix agent-orchestration run replay:fixtures:generate:ta011 -- --force
+  npm --prefix agent-orchestration run replay:fixtures:generate:ta012 -- --force
   ```
 
 - Fixtures must not contain secrets, credentials, Task Tokens, prompts, raw
@@ -28,8 +30,8 @@ Committed Temporal Event Histories for `RunTaskWorkflow` replay gating
 ## Fail-closed discovery invariant
 
 `test:replay` enumerates `test/fixtures/replay/*.history.json` from the
-filesystem (sorted), requires at least the TA005 minimum population below, and
-replays **every** discovered file with `Worker.runReplayHistory`.
+filesystem (sorted), requires at least the TA005+TA011+TA012 minimum population
+below, and replays **every** discovered file with `Worker.runReplayHistory`.
 
 Workflow IDs are taken from each history’s `WorkflowExecutionStarted` attributes.
 There is no hard-coded allowlist that can omit a committed `*.history.json`
@@ -43,6 +45,7 @@ and must replay successfully.
 | `run-task-cancel-scope-a.history.json` | TA004/TA005 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-a` / correlation A |
 | `run-task-cancel-scope-b.history.json` | TA004/TA005 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-b` / correlation B |
 | `run-task-ta011-happy.history.json` | TA011 full pipeline → ReadyForCommit | Agent `1.0.0`, Orchestration `1.0.0` | patch `ta011-full-pipeline-v1` |
+| `commit-task-ta012-happy.history.json` | TA012 CommitTaskWorkflow → committed | n/a (commit Workflow) | fake `commitAcceptedRevision` on `agent-commit` |
 
 Policy versions are asserted in `test:replay` by decoding the
 `WorkflowExecutionStarted` input payload (not README metadata alone).

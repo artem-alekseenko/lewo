@@ -4,6 +4,7 @@ import {
   type NonRetryableBoundaryFailureType,
 } from "../pure/activity-failure-types.js";
 import { ReportValidationRejection } from "../validate/errors.js";
+import { isCommitBoundaryError } from "../commit/errors.js";
 import {
   isOrchestrationBoundaryError,
   type OrchestrationBoundaryError,
@@ -22,6 +23,11 @@ export {
 export function rethrowKnownBoundaryAsNonRetryable(error: unknown): never {
   if (isOrchestrationBoundaryError(error)) {
     throw toNonRetryableBoundaryFailure(error);
+  }
+  if (isCommitBoundaryError(error)) {
+    throw ApplicationFailure.nonRetryable(error.message, error.code, {
+      code: error.code,
+    });
   }
   if (error instanceof ReportValidationRejection) {
     throw ApplicationFailure.nonRetryable(error.message, error.code, {

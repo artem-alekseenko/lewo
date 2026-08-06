@@ -28,7 +28,7 @@ so local idempotency must be execution-scoped by correlation.
 | Validation worker | Runs deterministic gates and assembles candidate report envelopes |
 | Report validator worker | Read-only trusted schema/policy validation of candidates |
 | Workspace worker | Worktree prep/cleanup, `WorkspaceRevisionMeasurement`, SnapshotObject + ReviewSnapshotRef |
-| Future commit operator/system | Post-acceptance commit via separate commit workflow |
+| Commit operator/system | Post-acceptance explicit `CommitTaskWorkflow` (exact accepted TreeRevision; no push) |
 
 ## Scope
 
@@ -76,7 +76,7 @@ so local idempotency must be execution-scoped by correlation.
 | FR-ORCH-008 | Workflow ID MUST be `lewo:v1:<repositoryKey>:<taskKey>` computed from validated keys by the trusted Client and re-checked at the CLI/server boundary. |
 | FR-ORCH-009 | Duplicate start MUST NOT create a second parallel active execution. |
 | FR-ORCH-010 | Rerun after terminal MUST require auditable Client start (`authorizeRerun`), not a Signal on a closed Workflow. |
-| FR-ORCH-011 | Task queues MUST isolate orchestration, workspace, executor, validation writers, report validators, reviewer, and future commit Workers with the permission matrix in [plan.md](plan.md). |
+| FR-ORCH-011 | Task queues MUST isolate orchestration, workspace, executor, validation writers, report validators, reviewer, and commit Workers with the permission matrix in [plan.md](plan.md). |
 | FR-ORCH-012 | Reviewer Worker MUST be read-only via authorized `ReviewSnapshotRef` / immutable `SnapshotObjectRef`, MUST NOT mount the mutable executor worktree, and MUST NOT receive executor private conversation history. |
 | FR-ORCH-013 | Reviewer MUST run as a fresh independent context each review attempt. |
 | FR-ORCH-014 | Correction loop MUST use fresh correction executor and fresh reviewer; budgets from orchestration policy only; after each successful re-validation a **new** `ReviewSnapshotRef` MUST be issued within the same ExecutionScopeKey (underlying `SnapshotObject` MAY be reused for identical TreeRevision/contentDigest). |
@@ -89,7 +89,7 @@ so local idempotency must be execution-scoped by correlation.
 | FR-ORCH-021 | First vertical slice MUST stop at `READY_FOR_COMMIT` without automatic commit. |
 | FR-ORCH-022 | Cancellation MUST use non-cancellable/detached cleanup for mutable worktree and snapshot object/handle records, MUST forbid automatic acceptance, and MUST NOT change terminal acceptance results. |
 | FR-ORCH-023 | Open Workflow MUST expose Queries: `getRunStatus`, `getCurrentStage`, `getArtifactRefs`, `getAttemptSummary`; `getArtifactRefs` results are observational/non-authoritative and MUST NOT be used for Workflow transitions. |
-| FR-ORCH-024 | Open Workflow MUST design only `requestCancellation` among Signals/Updates; future commit uses `CommitTaskWorkflow` (TA012). |
+| FR-ORCH-024 | Open `RunTaskWorkflow` MUST design only `requestCancellation` among Signals/Updates. Explicit `CommitTaskWorkflow` (TA012) MUST NOT expose `requestCancellation` — commit is a short irreversible operation. |
 | FR-ORCH-025 | Operator-significant actions MUST be auditable. |
 | FR-ORCH-026 | Local topology MUST follow samples-server guidance; `start-dev` is convenience only. |
 | FR-ORCH-027 | Production MUST be self-hosted, Ansible-managed, privately networked, TLS/mTLS, pinned versions; single-VPS MUST NOT be claimed as HA. |
@@ -130,7 +130,7 @@ so local idempotency must be execution-scoped by correlation.
 | FR-ORCH-062 | Agent-policy / orchestration-policy problems MUST use the exact ADR single-outcome table; MUST NOT fabricate `ReviewVerdict.blocked`. |
 | FR-ORCH-063 | Reviewer idempotency keys MUST be execution-scoped and include logical attempt, implementation-report digest, evidence-set digest, tree revision, snapshot authorization digest, and render attempt. |
 | FR-ORCH-064 | Compile-time/type tests and runtime decoders MUST reject impossible unions (including accepted review with codes, blocked review without codes, completed impl with codes, blocked impl without codes, executor result containing revision, completed candidate with executor-blocked source, blocked candidate with validation/passed source). |
-| FR-ORCH-065 | Future `CommitTaskWorkflow` MUST receive the exact `acceptedRevision` from `ReadyForCommitResult`. |
+| FR-ORCH-065 | Explicit `CommitTaskWorkflow` MUST receive the exact `acceptedRevision` from the source `ReadyForCommitResult` (trusted Client loads that terminal result; caller MUST NOT override acceptedRevision / target ref / message / author). |
 | FR-ORCH-066 | `ExternalWorkflowBlockCode` MUST be only `external_prerequisite`, `environment_unavailable`, `normative_conflict`. |
 | FR-ORCH-067 | Worker network acceptance MUST prove Temporal reachability and non-Temporal deny for report-validator and validation Workers. |
 | FR-ORCH-068 | Multiple external block codes MUST be preserved as canonical sorted deduplicated non-empty arrays with exact equality across blocked source provenance, blocked implementation, blocked review, and `ExternalBlockedResult`. |
@@ -196,7 +196,7 @@ so local idempotency must be execution-scoped by correlation.
 | AC-ORCH-007 | Duplicate start does not create second active run. | FR-ORCH-008,009 |
 | AC-ORCH-008 | Cancel during executor → `CancelledResult` + cleanup. | FR-ORCH-022 |
 | AC-ORCH-009 | Cancel during validation → `CancelledResult` + cleanup evidence. | FR-ORCH-022 |
-| AC-ORCH-010 | Stale review digest cannot authorize future commit. | FR-ORCH-021,057 |
+| AC-ORCH-010 | Stale review digest cannot authorize commit. | FR-ORCH-021,057 |
 | AC-ORCH-011 | Schema-invalid assembled report → `implementation_report_invalid`. | FR-ORCH-017,075 |
 | AC-ORCH-012 | Two malformed reviewer candidates → `review_result_invalid`. | FR-ORCH-017 |
 | AC-ORCH-013 | Policy problems classify exactly per ADR single-outcome table. | FR-ORCH-062,075 |
@@ -261,7 +261,7 @@ so local idempotency must be execution-scoped by correlation.
 | AC-ORCH-072 | Workspace changed after validation does not alter published SnapshotObject. | FR-ORCH-072 |
 | AC-ORCH-073 | Stale review used after correction rejected. | FR-ORCH-072,083 |
 | AC-ORCH-074 | `acceptedRevision` ≠ `reviewedTreeRevision` → `review_revision_mismatch` (TreeRevision-only class). | FR-ORCH-060,061,095 |
-| AC-ORCH-075 | Future CommitTaskWorkflow receives exact accepted revision. | FR-ORCH-065 |
+| AC-ORCH-075 | Explicit CommitTaskWorkflow receives exact accepted revision from source ReadyForCommitResult. | FR-ORCH-065 |
 | AC-ORCH-076 | `ExternalBlockedResult` requires blocked impl + `ValidatedBlockedReview` + permitted source. | FR-ORCH-050,089 |
 | AC-ORCH-077 | Multiple external codes preserved with exact equality. | FR-ORCH-068 |
 | AC-ORCH-078 | Policy mismatch not masked as external reviewer blocker. | FR-ORCH-062,075 |
@@ -370,7 +370,7 @@ so local idempotency must be execution-scoped by correlation.
 | FM-ORCH-011 | Path / malicious IDs | Reject | `FailedResult` |
 | FM-ORCH-012 | Nondeterministic deploy | Block deploy | Ops fix |
 | FM-ORCH-013 | UI exposure | Private access | Ops incident |
-| FM-ORCH-014 | Stale accept | CommitTaskWorkflow reject | Future |
+| FM-ORCH-014 | Stale accept (target HEAD moved after acceptance) | CommitTaskWorkflow reject with `commit_ref_conflict`; no ref mutation | Implemented |
 | FM-ORCH-015 | Workspace escape | Containment | failed/blocked |
 | FM-ORCH-016 | Non-digest / non-revision terminal provenance defect | `orchestration_invariant_failed` | `FailedResult` |
 | FM-ORCH-017 | Provider timeout after accept | At-least-once controls | Possible duplicate call |

@@ -115,3 +115,15 @@ export function loadTaskContextActivityKey(
 ): string {
   return `${scope}:task-context:0`;
 }
+
+/**
+ * Commit Activity idempotency key — begins with SOURCE ExecutionScopeKey and
+ * incorporates immutable commit identity (source run + accepted tree).
+ */
+export function commitActivityKey(input: {
+  executionScopeKey: ExecutionScopeKey;
+  sourceFirstExecutionRunId: string;
+  acceptedRevision: TreeRevision;
+}): string {
+  return `${input.executionScopeKey}:commit:${input.sourceFirstExecutionRunId}:${input.acceptedRevision}`;
+}

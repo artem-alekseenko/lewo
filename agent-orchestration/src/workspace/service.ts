@@ -448,15 +448,33 @@ export class WorkspaceService {
       bytes: snapshotBytes,
     });
 
+    // Trusted base provenance from WorkspaceRegistryRecord only — never from
+    // executor / reviewer / LLM / CLI / CommitTaskWorkflow caller.
+    const registryLookup = this.workspaceRegistry.lookupRecord({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: scope,
+    });
+    if (registryLookup.kind === "missing") {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "workspace registry record missing for review snapshot authorization",
+      );
+    }
+    const trustedRepositoryKey =
+      this.deps.repositoryRegistry.configuredRepositoryKey;
+    const trustedBaseRevision = registryLookup.value.baseRevision;
+
     const snapshotId = deriveSnapshotId(key);
     const authorization = {
-      schemaVersion: "review-snapshot-authorization/1" as const,
+      schemaVersion: "review-snapshot-authorization/2" as const,
       snapshotId,
       objectRef,
       sourceWorkspaceRef: {
         __brand: "WorkspaceRef" as const,
         id: input.workspaceRef.id,
       },
+      sourceRepositoryKey: trustedRepositoryKey,
+      sourceBaseRevision: trustedBaseRevision,
       sourceImplementationReport: input.implementationReport,
       createdForExecutionScopeKey: scope,
       createdForTaskKey: input.taskKey,
@@ -527,6 +545,7 @@ export class WorkspaceService {
       this.workspaceRegistry.clearAndTombstone({
         workspaceRef: input.workspaceRef,
         executionScopeKey: scope,
+        repositoryKey: this.deps.repositoryRegistry.configuredRepositoryKey,
       });
       // Mutable workspace only. Snapshot authorizations are retained for
       // ReadyForCommit / TA012; cancellation uses a separate Activity.
@@ -843,6 +862,37 @@ export class WorkspaceService {
       failBoundary(
         "orchestration_invariant_failed",
         "cached snapshot treeRevision mismatch",
+      );
+    }
+    if (auth.schemaVersion === "review-snapshot-authorization/1") {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cached review snapshot authorization must be version 2",
+      );
+    }
+    if (
+      auth.sourceRepositoryKey !==
+      this.deps.repositoryRegistry.configuredRepositoryKey
+    ) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cached snapshot sourceRepositoryKey mismatch",
+      );
+    }
+    const registryLookup = this.workspaceRegistry.lookupRecord({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: input.executionScopeKey,
+    });
+    if (registryLookup.kind === "missing") {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cached snapshot lacks workspace registry baseRevision authority",
+      );
+    }
+    if (auth.sourceBaseRevision !== registryLookup.value.baseRevision) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "cached snapshot sourceBaseRevision mismatch",
       );
     }
     const expectedSnapshotId = deriveSnapshotId(idempotencyKey);

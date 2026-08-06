@@ -1,10 +1,10 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA011).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA012).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, decoders, report validation,
- * TA007–TA010 Activity trust boundaries, and TA011 correction/rework
- * orchestration (RunTaskWorkflow full pipeline).
+ * TA007–TA010 Activity trust boundaries, TA011 correction/rework
+ * orchestration (RunTaskWorkflow full pipeline), and TA012 CommitTaskWorkflow.
  */
 
 export * from "./contracts/index.js";
@@ -103,3 +103,20 @@ export type {
   ReportValidatorRuntimeConfig,
   ReportValidatorActivities,
 } from "./report-validator/index.js";
+
+export {
+  CommitService,
+  loadCommitRuntimeConfig,
+  createCommitActivities,
+  requireTrustedCommitActivityScope,
+  verifyTrustedCommitActivityScope,
+  CommitBoundaryError,
+  failCommit,
+  isCommitBoundaryError,
+  validateCommitTargetRef,
+} from "./commit/index.js";
+export type {
+  CommitRuntimeConfig,
+  CommitActivities,
+  CommitServiceDeps,
+} from "./commit/index.js";

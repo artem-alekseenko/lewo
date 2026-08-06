@@ -5,6 +5,7 @@
  * no worker/client imports.
  */
 export { RunTaskWorkflow } from "./run-task.js";
+export { CommitTaskWorkflow } from "./commit-task.js";
 export {
   getArtifactRefs,
   getAttemptSummary,
