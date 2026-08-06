@@ -8,9 +8,13 @@ import type { ExecutionScopeKey } from "../../src/contracts/identifiers.js";
 import { brandArtifactDigest } from "../../src/decode/digests.js";
 import { decodeArtifactRef } from "../../src/decode/artifacts.js";
 import { deriveExecutionScopeKey } from "../../src/pure/execution-scope.js";
-import { makeTempStorageRoot } from "../../src/storage/atomic-file.js";
 import { ConfigRepositoryRegistry } from "../../src/workspace/repository-registry.js";
 import { WorkspaceService } from "../../src/workspace/service.js";
+import {
+  makeDevCapabilityLayout,
+  workspaceCapabilitiesFromLayout,
+  type DevCapabilityLayout,
+} from "./ta013-capabilities.js";
 
 export const TA007_NAMESPACE = "lewo-agent-dev";
 export const TA007_REPO_KEY = "demo-repo";
@@ -31,21 +35,23 @@ export function makeGitRepo(): { repoRoot: string; headCommit: string } {
 }
 
 export function makeWorkspaceService(repoRoot: string): {
+  /** Development LEWO_STORAGE_ROOT parent (capability layout base). */
   storageRoot: string;
+  layout: DevCapabilityLayout;
   service: WorkspaceService;
   registry: ConfigRepositoryRegistry;
 } {
-  const storageRoot = makeTempStorageRoot("lewo-ta007-store-");
-  const registry = new ConfigRepositoryRegistry({
-    storageRoot,
+  const layout = makeDevCapabilityLayout("lewo-ta007-store-");
+  const capabilities = workspaceCapabilitiesFromLayout(layout, {
     repositoryKey: TA007_REPO_KEY,
-    repositoryRoot: fs.realpathSync(repoRoot),
+    repositoryRoot: repoRoot,
   });
+  const registry = new ConfigRepositoryRegistry(capabilities.repository);
   const service = new WorkspaceService({
-    storageRoot,
+    capabilities,
     repositoryRegistry: registry,
   });
-  return { storageRoot, service, registry };
+  return { storageRoot: layout.baseRoot, layout, service, registry };
 }
 
 export function scopeFor(input: {
@@ -62,6 +68,23 @@ export function scopeFor(input: {
 
 export function newCorrelationId(): string {
   return randomUUID();
+}
+
+export function writeWorktreeFile(
+  worktreeAbs: string,
+  relativePath: string,
+  contents: string,
+): void {
+  const abs = path.join(worktreeAbs, relativePath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, contents, "utf8");
+}
+
+export function deleteWorktreeFile(
+  worktreeAbs: string,
+  relativePath: string,
+): void {
+  fs.unlinkSync(path.join(worktreeAbs, relativePath));
 }
 
 export function fakeImplementationReportBinding(
@@ -81,25 +104,8 @@ function run(cwd: string, args: string[]): string {
   });
   if (result.status !== 0) {
     throw new Error(
-      `command failed: ${args.join(" ")}\n${result.stderr ?? ""}`,
+      `command failed (${args.join(" ")}): ${result.stderr ?? result.stdout}`,
     );
   }
   return result.stdout ?? "";
-}
-
-export function writeWorktreeFile(
-  worktreeAbs: string,
-  relativePath: string,
-  contents: string,
-): void {
-  const abs = path.join(worktreeAbs, relativePath);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, contents, "utf8");
-}
-
-export function deleteWorktreeFile(
-  worktreeAbs: string,
-  relativePath: string,
-): void {
-  fs.unlinkSync(path.join(worktreeAbs, relativePath));
 }

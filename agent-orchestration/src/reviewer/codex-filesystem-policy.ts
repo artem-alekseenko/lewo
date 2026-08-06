@@ -19,12 +19,12 @@ const CAPABILITY_PROBE_MAX_BUFFER = 1024 * 1024;
  * auth symlink). Never loads ambient user sandbox_mode.
  */
 export function ensureReviewerCodexHome(input: {
-  storageRoot: string;
+  providerStateRoot: string;
   codexExecutable: string;
   parentEnv?: NodeJS.ProcessEnv;
 }): { codexHomeAbs: string; configAbs: string; codexPackageRootAbs: string } {
   const codexPackageRootAbs = resolveCodexPackageRoot(input.codexExecutable);
-  const codexHomeAbs = ensureDirContained(input.storageRoot, [
+  const codexHomeAbs = ensureDirContained(input.providerStateRoot, [
     "reviewer-runtime",
     "codex-home",
   ]);
@@ -51,7 +51,7 @@ export function ensureReviewerCodexHome(input: {
     }
   }
 
-  resolveContainedPath(input.storageRoot, [
+  resolveContainedPath(input.providerStateRoot, [
     "reviewer-runtime",
     "codex-home",
   ]);

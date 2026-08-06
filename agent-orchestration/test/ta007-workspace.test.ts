@@ -165,13 +165,13 @@ describe("TA007 Workspace activities (service core)", () => {
     // Simulate crash window: worktree exists, registry + idempotency missing.
     const fileStem = hashToSafeFileStem(first.id);
     const regPath = resolveContainedPath(
-      service.storageRoot,
+      service.capabilities.workspaceRegistryRoot,
       [...runRootSegments(scope), "workspace-registry", `${fileStem}.json`],
       { mustExist: true },
     );
     fs.unlinkSync(regPath);
     const idemDir = resolveContainedPath(
-      service.storageRoot,
+      service.capabilities.idempotencyRoot,
       [...runRootSegments(scope), "idempotency"],
       { mustExist: true },
     );
@@ -203,7 +203,7 @@ describe("TA007 Workspace activities (service core)", () => {
     const ctx = preparedWorkspace();
     const fileStem = hashToSafeFileStem(ctx.workspaceRef.id);
     const regPath = resolveContainedPath(
-      ctx.service.storageRoot,
+      ctx.service.capabilities.workspaceRegistryRoot,
       [...runRootSegments(ctx.scope), "workspace-registry", `${fileStem}.json`],
       { mustExist: true },
     );
@@ -211,7 +211,7 @@ describe("TA007 Workspace activities (service core)", () => {
     fs.writeFileSync(regPath, "{not-json");
     // Clear idempotency so prepare retries into registry path.
     const idemDir = resolveContainedPath(
-      ctx.service.storageRoot,
+      ctx.service.capabilities.idempotencyRoot,
       [...runRootSegments(ctx.scope), "idempotency"],
       { mustExist: true },
     );
@@ -443,7 +443,7 @@ describe("TA007 Workspace activities (service core)", () => {
     });
     assert.equal(reg.kind, "missing");
     const idemDir = path.join(
-      service.storageRoot,
+      service.capabilities.idempotencyRoot,
       ...runRootSegments(scopeA),
       "idempotency",
     );
@@ -481,7 +481,7 @@ describe("TA007 Workspace activities (service core)", () => {
 
     const fileStem = hashToSafeFileStem(ctx.workspaceRef.id);
     const regPath = resolveContainedPath(
-      ctx.service.storageRoot,
+      ctx.service.capabilities.workspaceRegistryRoot,
       [...runRootSegments(ctx.scope), "workspace-registry", `${fileStem}.json`],
       { mustExist: true },
     );
@@ -512,7 +512,7 @@ describe("TA007 Workspace activities (service core)", () => {
     const ctx = preparedWorkspace();
     const fileStem = hashToSafeFileStem(ctx.workspaceRef.id);
     const regPath = resolveContainedPath(
-      ctx.service.storageRoot,
+      ctx.service.capabilities.workspaceRegistryRoot,
       [...runRootSegments(ctx.scope), "workspace-registry", `${fileStem}.json`],
       { mustExist: true },
     );

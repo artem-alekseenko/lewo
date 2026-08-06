@@ -463,6 +463,32 @@ The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
 
 ### TA013 — Ansible production + backup/restore
 
+**TA013.1 (this pass) — containment substrate (not complete TA013):**
+
+- Explicit `LEWO_RUNTIME_MODE=development|production`
+- Capability-oriented filesystem roots (`LEWO_CAP_*`) replacing production
+  `LEWO_STORAGE_ROOT` as filesystem authority
+- Role-scoped ArtifactStore authority (producer write root + authorized read roots)
+- Shared Temporal mTLS connection factory for all Workers + operator client
+- Per-role capability config types; fail-closed startup before polling
+- Development retains `LEWO_STORAGE_ROOT` as a derivation parent under `<root>/cap/…`
+
+**Still deferred inside TA013 (TA013.2 / TA013.3):** Ansible/systemd/Unix identities,
+bind mounts, nftables, Temporal production Compose, backup/restore, retention,
+metrics, upgrade/rollback, replay-gated deploy automation.
+
+Production topology (documented intent; enforcement in TA013.2):
+
+- single VPS; explicitly non-HA
+- Temporal Service + dedicated Temporal PostgreSQL may be containerized
+- production Temporal uses `temporalio/server` (not local auto-setup)
+- Temporal persistence separate from product DB
+- application Workers as separate OS identities/services (not one privileged container)
+- Temporal frontend and UI not public
+- Worker → Temporal requires mTLS
+- capability roots are the filesystem contract for systemd bind/read-only mounts
+- no generic Worker gets Docker socket access
+
 ## Open implementation details
 
 Only ADR deferred list. No platform fork remains.

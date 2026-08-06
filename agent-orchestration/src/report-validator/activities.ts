@@ -47,7 +47,7 @@ export function createReportValidatorActivities(
     input: unknown,
   ) => Promise<ValidateReviewResultActivityResult>;
 } {
-  const artifactStore = new FilesystemArtifactStore(config.storageRoot);
+  const artifactStore = new FilesystemArtifactStore(config.capabilities.artifacts);
 
   return {
     async validateImplementationReport(

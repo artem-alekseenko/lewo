@@ -1,13 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assertValidRepositoryKey } from "../pure/keys.js";
+import {
+  ARTIFACT_ROLE_MATRIX,
+  buildArtifactStoreAuthority,
+} from "../runtime/artifact-authority.js";
+import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
+import { loadRuntimeMode } from "../runtime/mode.js";
+import type { ValidationFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
-import { assertSafeStorageDirectory } from "../storage/safe-path.js";
 
 export interface ValidationRuntimeConfig {
-  storageRoot: string;
-  repositoryKey: string;
-  repositoryRoot: string;
+  capabilities: ValidationFilesystemCapabilities;
   /** Wall-clock timeout per validation gate subprocess. */
   processTimeoutMs: number;
   maxStdoutBytes: number;
@@ -22,31 +26,18 @@ const MIN_STREAM_BYTES = 1_024;
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 
 /**
- * Fail-closed validation Worker runtime configuration.
+ * Fail-closed validation Worker runtime configuration (TA013.1).
  *
- * Env (shared storage/repo roots with workspace/executor):
- * - LEWO_STORAGE_ROOT
- * - LEWO_REPOSITORY_KEY
- * - LEWO_REPOSITORY_ROOT
- * - LEWO_VALIDATION_TIMEOUT_MS — per-gate wall-clock timeout
- * - LEWO_VALIDATION_MAX_STDOUT_BYTES / LEWO_VALIDATION_MAX_STDERR_BYTES
- *
- * Temporal Activity inputs MUST NOT supply executables/args/env/paths.
- * Validation Worker MUST NOT consume model credentials.
+ * No model credentials. Artifact writes: validation; reads: validation +
+ * executor + workspace.
  */
 export function loadValidationRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ValidationRuntimeConfig {
-  const storageRootRaw = env.LEWO_STORAGE_ROOT?.trim();
+  const mode = loadRuntimeMode(env);
   const repositoryKeyRaw = env.LEWO_REPOSITORY_KEY?.trim();
   const repositoryRootRaw = env.LEWO_REPOSITORY_ROOT?.trim();
 
-  if (!storageRootRaw || !path.isAbsolute(storageRootRaw)) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_STORAGE_ROOT must be an absolute path",
-    );
-  }
   if (!repositoryKeyRaw) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -90,11 +81,21 @@ export function loadValidationRuntimeConfig(
     "LEWO_VALIDATION_MAX_STDERR_BYTES",
   );
 
-  let storageRoot: string;
+  const roots = resolveRequiredCapabilityRoots(
+    [
+      "artifacts.validation",
+      "artifacts.executor",
+      "artifacts.workspace",
+      "idempotency.validation",
+      "workspaces",
+      "workspace-registry",
+    ] as const,
+    env,
+    mode,
+  );
+
   let repositoryRoot: string;
   try {
-    fs.mkdirSync(storageRootRaw, { recursive: true, mode: 0o750 });
-    storageRoot = fs.realpathSync(storageRootRaw);
     repositoryRoot = fs.realpathSync(repositoryRootRaw);
   } catch {
     failBoundary(
@@ -102,8 +103,6 @@ export function loadValidationRuntimeConfig(
       "validation storage/repository roots unavailable",
     );
   }
-
-  assertSafeStorageDirectory(storageRoot);
 
   let repoStat: fs.Stats;
   try {
@@ -127,13 +126,27 @@ export function loadValidationRuntimeConfig(
     );
   }
 
-  // Model credentials MAY exist in the host shell; this Worker must never
-  // consume or forward them (see buildValidationChildEnvironment).
+  const artifacts = buildArtifactStoreAuthority({
+    roots: {
+      validation: roots["artifacts.validation"],
+      executor: roots["artifacts.executor"],
+      workspace: roots["artifacts.workspace"],
+    },
+    writeProducer: ARTIFACT_ROLE_MATRIX.validation.writeProducer,
+    readProducers: ARTIFACT_ROLE_MATRIX.validation.readProducers,
+  });
 
   return {
-    storageRoot,
-    repositoryKey: repositoryKeyRaw,
-    repositoryRoot,
+    capabilities: {
+      artifacts,
+      idempotencyRoot: roots["idempotency.validation"],
+      workspacesRoot: roots.workspaces,
+      workspaceRegistryRoot: roots["workspace-registry"],
+      repository: {
+        repositoryKey: repositoryKeyRaw,
+        repositoryRoot,
+      },
+    },
     processTimeoutMs,
     maxStdoutBytes,
     maxStderrBytes,

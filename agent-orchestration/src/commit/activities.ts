@@ -18,7 +18,8 @@ export function createCommitActivities(service: CommitService): CommitActivities
           sourceWorkflowId: decoded.sourceWorkflowId,
           sourceFirstExecutionRunId: decoded.sourceFirstExecutionRunId,
           readyForCommit: decoded.readyForCommit,
-          configuredRepositoryKey: service.config.repositoryKey,
+          configuredRepositoryKey:
+            service.config.capabilities.repository.repositoryKey,
         });
         return service.commitAcceptedRevision(decoded);
       } catch (error) {

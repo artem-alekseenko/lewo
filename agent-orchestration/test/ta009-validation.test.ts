@@ -53,13 +53,18 @@ function artifact(fixture: Fixture, binding: ArtifactBinding) {
   return decodeValidationResultArtifactV1(JSON.parse(text.decode(fixture.ctx.validation.artifactStore.verify({ executionScopeKey: fixture.prepared.scope, binding }))));
 }
 function artifactFile(fixture: Fixture, ref: string) {
-  return path.join(fixture.ctx.storageRoot, ...runRootSegments(fixture.prepared.scope), "artifacts", hashToSafeFileStem(ref));
+  return path.join(
+    fixture.ctx.config.capabilities.artifacts.writeRoot!,
+    ...runRootSegments(fixture.prepared.scope),
+    "artifacts",
+    hashToSafeFileStem(ref),
+  );
 }
 function tamperArtifact(fixture: Fixture, binding: { ref: string }) {
   const file = artifactFile(fixture, binding.ref); fs.chmodSync(file, 0o600); fs.writeFileSync(file, "tampered\n");
 }
 function corruptCache(fixture: Fixture, key: string, transform: (record: Record<string, unknown>) => Record<string, unknown>) {
-  const file = path.join(fixture.ctx.storageRoot, ...runRootSegments(fixture.prepared.scope), "idempotency", `${hashToSafeFileStem(key)}.json`);
+  const file = path.join(fixture.ctx.config.capabilities.idempotencyRoot, ...runRootSegments(fixture.prepared.scope), "idempotency", `${hashToSafeFileStem(key)}.json`);
   fs.chmodSync(file, 0o600);
   fs.writeFileSync(file, `${JSON.stringify(transform(JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>))}\n`);
 }

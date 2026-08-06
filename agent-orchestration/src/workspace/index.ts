@@ -14,6 +14,7 @@ export {
   assertTreeRevisionAvailable,
   assertWorktreeOwnedByConfiguredRepository,
   createDetachedWorktree,
+  measureAndArchiveWorktreeTree,
   measureTrustedTreeRevision,
   readRealIndexHash,
   removeWorktree,

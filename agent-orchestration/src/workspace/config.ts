@@ -1,43 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assertValidRepositoryKey } from "../pure/keys.js";
+import {
+  ARTIFACT_ROLE_MATRIX,
+  buildArtifactStoreAuthority,
+} from "../runtime/artifact-authority.js";
+import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
+import { loadRuntimeMode } from "../runtime/mode.js";
+import type { WorkspaceFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
-import { assertSafeStorageDirectory } from "../storage/safe-path.js";
 
 export interface WorkspaceRuntimeConfig {
-  storageRoot: string;
-  repositoryKey: string;
-  repositoryRoot: string;
+  capabilities: WorkspaceFilesystemCapabilities;
 }
 
 /**
- * Fail-closed workspace/storage runtime config.
+ * Fail-closed workspace/storage runtime config (TA013.1).
  *
- * Env:
- * - LEWO_STORAGE_ROOT — absolute storage root
- * - LEWO_REPOSITORY_KEY — trusted configured repositoryKey
- * - LEWO_REPOSITORY_ROOT — absolute Git repository root for that key
+ * Development: `LEWO_STORAGE_ROOT` derives capability roots under `<root>/cap/…`.
+ * Production: explicit `LEWO_CAP_*` roots required; `LEWO_STORAGE_ROOT` alone fails.
  *
- * Storage root permissions (no shared-group write in current deployment model):
- * - must be a directory
- * - (mode & 0o022) === 0  — reject group-writable and world-writable
- * - mode 0750 is accepted; mode 0777 fails closed
+ * Also: `LEWO_REPOSITORY_KEY`, `LEWO_REPOSITORY_ROOT`.
  *
  * Errors never include absolute paths.
  */
 export function loadWorkspaceRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): WorkspaceRuntimeConfig {
-  const storageRootRaw = env.LEWO_STORAGE_ROOT?.trim();
+  const mode = loadRuntimeMode(env);
   const repositoryKeyRaw = env.LEWO_REPOSITORY_KEY?.trim();
   const repositoryRootRaw = env.LEWO_REPOSITORY_ROOT?.trim();
 
-  if (!storageRootRaw || !path.isAbsolute(storageRootRaw)) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_STORAGE_ROOT must be an absolute path",
-    );
-  }
   if (!repositoryKeyRaw) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -59,20 +52,29 @@ export function loadWorkspaceRuntimeConfig(
     );
   }
 
-  let storageRoot: string;
+  const roots = resolveRequiredCapabilityRoots(
+    [
+      "artifacts.workspace",
+      "idempotency.workspace",
+      "workspaces",
+      "workspace-registry",
+      "workspace-cleanup",
+      "snapshot-authorizations",
+      "snapshot-objects",
+    ] as const,
+    env,
+    mode,
+  );
+
   let repositoryRoot: string;
   try {
-    fs.mkdirSync(storageRootRaw, { recursive: true, mode: 0o750 });
-    storageRoot = fs.realpathSync(storageRootRaw);
     repositoryRoot = fs.realpathSync(repositoryRootRaw);
   } catch {
     failBoundary(
       "orchestration_invariant_failed",
-      "workspace storage/repository roots unavailable",
+      "LEWO_REPOSITORY_ROOT unavailable",
     );
   }
-
-  assertSafeStorageDirectory(storageRoot);
 
   let repoStat: fs.Stats;
   try {
@@ -96,9 +98,25 @@ export function loadWorkspaceRuntimeConfig(
     );
   }
 
+  const artifacts = buildArtifactStoreAuthority({
+    roots: { workspace: roots["artifacts.workspace"] },
+    writeProducer: ARTIFACT_ROLE_MATRIX.workspace.writeProducer,
+    readProducers: ARTIFACT_ROLE_MATRIX.workspace.readProducers,
+  });
+
   return {
-    storageRoot,
-    repositoryKey: repositoryKeyRaw,
-    repositoryRoot,
+    capabilities: {
+      artifacts,
+      idempotencyRoot: roots["idempotency.workspace"],
+      workspacesRoot: roots.workspaces,
+      workspaceRegistryRoot: roots["workspace-registry"],
+      workspaceCleanupRoot: roots["workspace-cleanup"],
+      snapshotAuthorizationsRoot: roots["snapshot-authorizations"],
+      snapshotObjectsRoot: roots["snapshot-objects"],
+      repository: {
+        repositoryKey: repositoryKeyRaw,
+        repositoryRoot,
+      },
+    },
   };
 }

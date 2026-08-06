@@ -4,7 +4,49 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA012)
+## Current status (TA013.1 containment substrate)
+
+TA013.1 makes the orchestration runtime structurally capable of production OS
+containment. **TA013 is not complete** — Ansible/systemd enforcement is TA013.2+.
+
+- Explicit `LEWO_RUNTIME_MODE=development|production` (development remains default)
+- Production filesystem authority is per-capability `LEWO_CAP_*` roots (not
+  `LEWO_STORAGE_ROOT`)
+- Role-scoped ArtifactStore: one optional writable producer root + authorized
+  read roots; opaque `ArtifactBinding { ref, digest }` unchanged; multi-root
+  read preserves TA007 missing-vs-corrupt semantics (unsafe root state never
+  falls through to another root)
+- Trusted TreeRevision measurement uses a private temporary Git index + object
+  DB with the common repository objects as read-only alternates (no measurement
+  writes into `<repo>/.git/objects`)
+- Shared Temporal mTLS connection factory for every Worker + operator client
+  (private key exactly `0400`/`0600`; TLS secrets opened with `O_NOFOLLOW`)
+- Coverage: `test/TA013-coverage.md`
+
+### Git filesystem authority (intended TA013.2 split)
+
+Do not collapse these into “.git access”:
+
+| Authority | Who |
+| --- | --- |
+| Common Git object DB mutation | `agent-commit` only (accepted tree import/commit); never validation/workspace measurement |
+| Git worktree metadata mutation | `agent-workspace` only (`git worktree add --detach` / `remove`; `.git/worktrees/**`) |
+| Mutable worktree files | workspace create; executor mutate; validation controlled write where gates require |
+| refs/reflogs CAS | `agent-commit` only |
+
+`agent-workspace` / `agent-validation` may use private temporary index/object
+storage for measurement. They must not need generic write to repository refs,
+packed-refs, or the common object DB for measurement. See
+`specs/002-agent-orchestration/research.md` (TA013.1 Git/worktree authority).
+
+### TA013.2 note — global capability-root map
+
+Cross-role capability-root aliases cannot always be detected inside a single
+Worker process. Ansible MUST validate the complete capability-root map globally
+(reject aliases / forbidden ancestor-descendant relationships) before
+install/restart. That check must be executable and idempotent.
+
+Still available from TA012:
 
 TA012 adds explicit `CommitTaskWorkflow` on top of TA004–TA011:
 
@@ -57,19 +99,25 @@ Still available from TA007:
 - trusted `TreeRevision` measurement / SnapshotObject / ReviewSnapshotRef
 - coverage: `test/TA007-coverage.md`
 
-Conceptual storage layout:
+Conceptual storage layout (development derivation under `LEWO_STORAGE_ROOT`):
 
 ```text
-<LEWO_STORAGE_ROOT>/
-  runs/<ExecutionScopeKey>/
-    artifacts/
-    idempotency/
-    executor-attempts/
-    workspaces/
-    workspace-registry/
-    snapshot-authorizations/
-  snapshots/objects/          # global SnapshotObject (MAY reuse across scopes)
+<LEWO_STORAGE_ROOT>/cap/
+  artifacts/{workspace,executor,validation,reviewer}/
+    runs/<ExecutionScopeKey>/artifacts/
+  idempotency/{workspace,executor,validation,reviewer,commit}/
+    runs/<ExecutionScopeKey>/idempotency/
+  workspaces/runs/<ExecutionScopeKey>/workspaces/
+  workspace-registry/runs/<ExecutionScopeKey>/workspace-registry/
+  workspace-cleanup/runs/<ExecutionScopeKey>/workspace-cleanup/
+  snapshot-authorizations/runs/<ExecutionScopeKey>/snapshot-authorizations/
+  snapshot-objects/snapshots/objects/
+  executor-attempts/ / reviewer-attempts/ / reviewer-views/ / reviewer-provider-state/
 ```
+
+Production supplies each capability via absolute `LEWO_CAP_*` paths that Ansible
+creates (Workers must not create production capability roots). `LEWO_STORAGE_ROOT`
+is development-only and MUST NOT silently become production authority.
 
 `WorkspaceRef` / `ArtifactRef` are opaque tokens (not filesystem paths).
 `RunTaskWorkflow` implements the TA011 deterministic correction/rework pipeline
@@ -82,7 +130,8 @@ Still not available:
 
 - `git push` / PR creation / next-task advancement (post-TA012)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
-- TA013 Ansible / TLS / mTLS / retention / OS-level containment
+- TA013.2 Ansible / systemd / Unix identities / bind mounts / nftables
+- TA013.3 backup/restore / retention / metrics / upgrade automation
 
 ## Requirements
 
@@ -201,8 +250,13 @@ Environment overrides:
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `TEMPORAL_ADDRESS` | `127.0.0.1:7233` | must be loopback unless `TEMPORAL_ALLOW_NON_LOOPBACK=1` |
-| `TEMPORAL_NAMESPACE` | `lewo-agent-dev` | changes ExecutionScopeKey derivation |
+| `LEWO_RUNTIME_MODE` | `development` | `production` requires explicit Temporal address/namespace + mTLS; never inferred from non-loopback alone |
+| `TEMPORAL_ADDRESS` | `127.0.0.1:7233` (dev) | production: required; development loopback unless `TEMPORAL_ALLOW_NON_LOOPBACK=1` (dev only — not production authority) |
+| `TEMPORAL_NAMESPACE` | `lewo-agent-dev` (dev) | production: required; changes ExecutionScopeKey derivation |
+| `TEMPORAL_TLS_CA_PATH` / `TEMPORAL_TLS_CERT_PATH` / `TEMPORAL_TLS_KEY_PATH` | — | required in production; reject symlink/empty/unsafe key mode |
+| `TEMPORAL_TLS_SERVER_NAME` | — | optional SDK `serverNameOverride` |
+| `LEWO_STORAGE_ROOT` | — | **development only** — derives `LEWO_CAP_*` under `<root>/cap/…`; rejected as sole production authority |
+| `LEWO_CAP_*` | — | production capability roots (see README storage layout) |
 
 ### Lifecycle commands
 

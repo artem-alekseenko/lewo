@@ -178,35 +178,138 @@ export function assertOwnedDetachedWorktree(input: {
 }
 
 /**
+ * Resolve the configured repository's common object directory for use as a
+ * read-only alternate. Never inherits ambient caller-controlled alternates.
+ */
+function resolveTrustedObjectsDirectory(worktreePath: string): string {
+  const common = runGit(
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: worktreePath },
+  );
+  let objectsAbs: string;
+  try {
+    objectsAbs = fs.realpathSync(path.join(common, "objects"));
+  } catch {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "trusted git object directory unavailable",
+    );
+  }
+  if (!fs.statSync(objectsAbs).isDirectory()) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "trusted git object directory unavailable",
+    );
+  }
+  return objectsAbs;
+}
+
+interface PrivateGitMeasureSession {
+  readonly env: NodeJS.ProcessEnv;
+  readonly cleanup: () => void;
+}
+
+/**
+ * Ephemeral private Git index + object DB for trusted TreeRevision measurement.
+ *
+ * New blob/tree objects from `git add` / `git write-tree` land only in the
+ * private object directory. The common repository object DB is attached as a
+ * read-only alternate (HEAD / base trees) and is not mutated by measurement.
+ */
+function openPrivateGitMeasureSession(
+  worktreePath: string,
+): PrivateGitMeasureSession {
+  const tmpRoot = fs.mkdtempSync(
+    path.join(os.tmpdir(), "lewo-git-measure-"),
+  );
+  const tmpIndex = path.join(tmpRoot, "index");
+  const tmpObjects = path.join(tmpRoot, "objects");
+  fs.mkdirSync(tmpObjects, { recursive: true, mode: 0o700 });
+
+  const trustedObjects = resolveTrustedObjectsDirectory(worktreePath);
+
+  // Strip ambient Git object/index overrides — only trusted alternates.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.GIT_INDEX_FILE;
+  delete env.GIT_OBJECT_DIRECTORY;
+  delete env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
+  env.GIT_INDEX_FILE = tmpIndex;
+  env.GIT_OBJECT_DIRECTORY = tmpObjects;
+  env.GIT_ALTERNATE_OBJECT_DIRECTORIES = trustedObjects;
+
+  return {
+    env,
+    cleanup: () => {
+      try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      } catch {
+        // Best-effort cleanup of ephemeral measurement storage.
+      }
+    },
+  };
+}
+
+function writeTreeFromWorktree(
+  worktreePath: string,
+  env: NodeJS.ProcessEnv,
+): TreeRevision {
+  // Seed temporary index from HEAD tree without touching the real index.
+  runGit(["read-tree", "HEAD"], { cwd: worktreePath, env });
+  runGit(["add", "-A"], { cwd: worktreePath, env });
+  const tree = runGit(["write-tree"], { cwd: worktreePath, env });
+  return decodeTreeRevision(tree);
+}
+
+/**
  * Trusted TreeRevision = immutable Git tree of actual committable workspace
- * contents (tracked edits, deletions, new unignored files) via a temporary
- * GIT_INDEX_FILE. Does not modify the real workspace index.
+ * contents (tracked edits, deletions, new unignored files).
+ *
+ * Uses a temporary GIT_INDEX_FILE and a private GIT_OBJECT_DIRECTORY with the
+ * common repository objects as read-only alternates. Does not modify the real
+ * workspace index and does not write measurement blob/tree objects into the
+ * common repository object database.
  */
 export function measureTrustedTreeRevision(
   worktreePath: string,
 ): TreeRevision {
-  const tmpIndex = path.join(
-    os.tmpdir(),
-    `lewo-git-index-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-  );
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    GIT_INDEX_FILE: tmpIndex,
-  };
+  const session = openPrivateGitMeasureSession(worktreePath);
   try {
-    // Seed temporary index from HEAD tree without touching the real index.
-    runGit(["read-tree", "HEAD"], { cwd: worktreePath, env });
-    runGit(["add", "-A"], { cwd: worktreePath, env });
-    const tree = runGit(["write-tree"], { cwd: worktreePath, env });
-    return decodeTreeRevision(tree);
+    return writeTreeFromWorktree(worktreePath, session.env);
   } finally {
-    try {
-      if (fs.existsSync(tmpIndex)) {
-        fs.unlinkSync(tmpIndex);
-      }
-    } catch {
-      // ignore
+    session.cleanup();
+  }
+}
+
+/**
+ * Re-measure the current worktree under a private object DB, prove it still
+ * matches `expectedTreeRevision`, and produce a deterministic tar archive
+ * while the temporary tree object remains available.
+ *
+ * Removes the prepareReviewSnapshot assumption that a previously measured tree
+ * object was persisted into the common repository object DB. If the mutable
+ * workspace changed since the trusted measurement, fail closed.
+ */
+export function measureAndArchiveWorktreeTree(input: {
+  worktreePath: string;
+  expectedTreeRevision: TreeRevision;
+}): Uint8Array {
+  const expected = decodeTreeRevision(input.expectedTreeRevision);
+  const session = openPrivateGitMeasureSession(input.worktreePath);
+  try {
+    const measured = writeTreeFromWorktree(input.worktreePath, session.env);
+    if (measured !== expected) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "worktree TreeRevision changed between measurement and snapshot",
+      );
     }
+    return archiveTreeRevisionBytesWithEnv({
+      worktreePath: input.worktreePath,
+      treeRevision: measured,
+      env: session.env,
+    });
+  } finally {
+    session.cleanup();
   }
 }
 
@@ -258,13 +361,66 @@ export function assertExactTreeObject(input: {
 /**
  * Deterministic uncompressed Git archive of an exact tree object.
  * Uses fixed mtime; avoids gzip timestamp-dependent headers.
+ *
+ * Requires the tree object to be resolvable in the process object store
+ * (common DB, or a private measure session still open). Prefer
+ * {@link measureAndArchiveWorktreeTree} when the measured tree exists only
+ * in an ephemeral private object DB.
  */
 export function archiveTreeRevisionBytes(input: {
   repositoryRoot: string;
   treeRevision: TreeRevision;
 }): Uint8Array {
-  assertExactTreeObject(input);
+  return archiveTreeRevisionBytesWithEnv({
+    worktreePath: input.repositoryRoot,
+    treeRevision: input.treeRevision,
+  });
+}
+
+function archiveTreeRevisionBytesWithEnv(input: {
+  worktreePath: string;
+  treeRevision: TreeRevision;
+  env?: NodeJS.ProcessEnv;
+}): Uint8Array {
   const treeRevision = decodeTreeRevision(input.treeRevision);
+  const gitOpts: { cwd: string; env?: NodeJS.ProcessEnv } = {
+    cwd: input.worktreePath,
+  };
+  if (input.env !== undefined) {
+    gitOpts.env = input.env;
+  }
+
+  const objectType = runGit(["cat-file", "-t", treeRevision], gitOpts);
+  if (objectType !== "tree") {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "treeRevision is not a Git tree object",
+    );
+  }
+  const resolved = runGit(
+    ["rev-parse", "--verify", `${treeRevision}^{tree}`],
+    gitOpts,
+  );
+  if (resolved !== treeRevision) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "treeRevision must equal its resolved tree object id",
+    );
+  }
+
+  const spawnOpts: {
+    cwd: string;
+    env?: NodeJS.ProcessEnv;
+    encoding: "buffer";
+    maxBuffer: number;
+  } = {
+    cwd: input.worktreePath,
+    encoding: "buffer",
+    maxBuffer: 64 * 1024 * 1024,
+  };
+  if (input.env !== undefined) {
+    spawnOpts.env = input.env;
+  }
 
   const result = spawnSync(
     "git",
@@ -274,11 +430,7 @@ export function archiveTreeRevisionBytes(input: {
       "--mtime=1970-01-01T00:00:00Z",
       treeRevision,
     ],
-    {
-      cwd: input.repositoryRoot,
-      encoding: "buffer",
-      maxBuffer: 64 * 1024 * 1024,
-    },
+    spawnOpts,
   );
   if (result.error || result.status !== 0) {
     failBoundary(

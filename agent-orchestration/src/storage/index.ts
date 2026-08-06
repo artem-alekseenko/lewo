@@ -8,7 +8,10 @@ export {
 } from "./errors.js";
 export type { LookupResult } from "./errors.js";
 export { FilesystemArtifactStore } from "./filesystem-artifact-store.js";
-export type { ArtifactStore } from "./filesystem-artifact-store.js";
+export type {
+  ArtifactStore,
+  ArtifactStoreAuthority,
+} from "./filesystem-artifact-store.js";
 export { FilesystemLocalIdempotencyStore } from "./local-idempotency-store.js";
 export {
   ensureGlobalSnapshotRoot,

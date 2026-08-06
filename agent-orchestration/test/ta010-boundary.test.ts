@@ -37,23 +37,24 @@ import {
   makeReviewerConfig,
   prepareReviewerFixture,
   reorderEvidenceSet,
+  reviewerClaimExists,
+  reviewerIdempotencyPath,
+  reviewerOutputsDir,
+  reviewerViewsRunPath,
   reviewerHooks,
+  snapshotAuthorizationPath,
+  snapshotObjectPath,
+  workspaceArtifactPath,
   TA010_REPORT_TASK_ID,
   TA010_TASK_KEY,
 } from "./helpers/ta010-fixtures.js";
 import { writeWorktreeFile } from "./helpers/ta007-fixtures.js";
+import { makeDevCapabilityLayout } from "./helpers/ta013-capabilities.js";
 
 function boundary(code?: string) {
   return (err: unknown) =>
     isOrchestrationBoundaryError(err) &&
     (code === undefined || err.code === code);
-}
-
-function claimExists(storageRoot: string, scope: string, key: string): boolean {
-  const stem = hashToSafeFileStem(key);
-  return fs.existsSync(
-    `${storageRoot}/runs/${scope}/reviewer-attempts/${stem}.json`,
-  );
 }
 
 function reviewerKey(f: Awaited<ReturnType<typeof prepareReviewerFixture>>) {
@@ -177,7 +178,7 @@ describe("TA010 boundary hardening", () => {
       );
       model.failure = failure;
       const reviewer = new ReviewerService({
-        config: makeReviewerConfig({ storageRoot: f.storageRoot }),
+        config: makeReviewerConfig({ layout: f.layout }),
         reviewerModel: model,
       });
       return { f, model, reviewer, key: reviewerKey(f) };
@@ -190,7 +191,7 @@ describe("TA010 boundary hardening", () => {
         boundary("orchestration_invariant_failed"),
       );
       assert.equal(model.physicalSpawnCount, 0);
-      assert.equal(claimExists(f.storageRoot, f.scope, key), false);
+      assert.equal(reviewerClaimExists(f, key), false);
 
       model.failure = "success";
       await reviewer.runReviewer(f.runInput, reviewerHooks(f.scope));
@@ -204,7 +205,7 @@ describe("TA010 boundary hardening", () => {
         boundary("orchestration_invariant_failed"),
       );
       assert.equal(model.physicalSpawnCount, 0);
-      assert.equal(claimExists(f.storageRoot, f.scope, key), false);
+      assert.equal(reviewerClaimExists(f, key), false);
 
       model.failure = "success";
       await reviewer.runReviewer(f.runInput, reviewerHooks(f.scope));
@@ -227,7 +228,7 @@ describe("TA010 boundary hardening", () => {
               : boundary("orchestration_invariant_failed")(err),
         );
         assert.equal(model.physicalSpawnCount, 1);
-        assert.equal(claimExists(f.storageRoot, f.scope, key), true);
+        assert.equal(reviewerClaimExists(f, key), true);
 
         model.failure = "success";
         await assert.rejects(
@@ -300,7 +301,7 @@ describe("TA010 boundary hardening", () => {
       );
       assert.equal(f2.fakeModel.invocationCount, 0);
       assert.equal(
-        fs.existsSync(`${f2.storageRoot}/runs/${f2.scope}/reviewer-views`),
+        fs.existsSync(reviewerViewsRunPath(f2)),
         false,
       );
     });
@@ -308,8 +309,7 @@ describe("TA010 boundary hardening", () => {
     it("mutated evidence stops before reviewer-view materialization", async () => {
       const f = await prepareReviewerFixture();
       const evidenceItem = f.implementation.reviewerEvidenceSet.payload.items[0]!;
-      const stem = hashToSafeFileStem(evidenceItem.ref);
-      const file = `${f.storageRoot}/runs/${f.scope}/artifacts/${stem}`;
+      const file = workspaceArtifactPath(f, evidenceItem.ref);
       fs.chmodSync(file, 0o644);
       fs.writeFileSync(file, Buffer.from("mutated-evidence-bytes"));
       fs.chmodSync(file, 0o440);
@@ -319,7 +319,7 @@ describe("TA010 boundary hardening", () => {
       );
       assert.equal(f.fakeModel.invocationCount, 0);
       assert.equal(
-        fs.existsSync(`${f.storageRoot}/runs/${f.scope}/reviewer-views`),
+        fs.existsSync(reviewerViewsRunPath(f)),
         false,
       );
     });
@@ -420,7 +420,7 @@ describe("TA010 boundary hardening", () => {
 
     it("stale materialization / pre-created path never exposed to reviewer", async () => {
       const f = await prepareReviewerFixture();
-      const viewsParent = `${f.storageRoot}/runs/${f.scope}/reviewer-views`;
+      const viewsParent = reviewerViewsRunPath(f);
       fs.mkdirSync(viewsParent, { recursive: true, mode: 0o700 });
       const malicious = path.join(viewsParent, "render-0-malicious");
       fs.mkdirSync(malicious, { mode: 0o700 });
@@ -500,8 +500,7 @@ describe("TA010 boundary hardening", () => {
         authorization: wrongAuthPayload,
         authorizationDigest: sha256AuthorizationDigest(wrongAuthPayload),
       };
-      const stem = hashToSafeFileStem(wrongAuthPayload.snapshotId);
-      const authPath = `${f.storageRoot}/runs/${f.scope}/snapshot-authorizations/${stem}.json`;
+      const authPath = snapshotAuthorizationPath(f, wrongAuthPayload.snapshotId);
       fs.chmodSync(authPath, 0o644);
       fs.writeFileSync(authPath, `${JSON.stringify(wrongRef)}\n`);
       fs.chmodSync(authPath, 0o440);
@@ -577,9 +576,7 @@ describe("TA010 boundary hardening", () => {
     function idempotencyPath(
       f: Awaited<ReturnType<typeof prepareReviewerFixture>>,
     ): string {
-      const key = reviewerKey(f);
-      const stem = hashToSafeFileStem(key);
-      return `${f.storageRoot}/runs/${f.scope}/idempotency/${stem}.json`;
+      return reviewerIdempotencyPath(f, reviewerKey(f));
     }
 
     function rewriteCachedOutput(
@@ -614,8 +611,7 @@ describe("TA010 boundary hardening", () => {
       const f = await prepareReviewerFixture();
       await f.reviewer.runReviewer(f.runInput, reviewerHooks(f.scope));
       const evidenceItem = f.implementation.reviewerEvidenceSet.payload.items[0]!;
-      const stem = hashToSafeFileStem(evidenceItem.ref);
-      const file = `${f.storageRoot}/runs/${f.scope}/artifacts/${stem}`;
+      const file = workspaceArtifactPath(f, evidenceItem.ref);
       fs.chmodSync(file, 0o644);
       fs.writeFileSync(file, Buffer.from("mutated-after-cache"));
       fs.chmodSync(file, 0o440);
@@ -630,7 +626,7 @@ describe("TA010 boundary hardening", () => {
       const f = await prepareReviewerFixture();
       await f.reviewer.runReviewer(f.runInput, reviewerHooks(f.scope));
       const objectId = f.reviewSnapshotRef.authorization.objectRef.objectId;
-      const objectPath = `${f.storageRoot}/snapshots/objects/${objectId}`;
+      const objectPath = snapshotObjectPath(f, objectId);
       fs.chmodSync(objectPath, 0o644);
       fs.writeFileSync(objectPath, Buffer.from("tampered-after-cache"));
       fs.chmodSync(objectPath, 0o440);
@@ -675,6 +671,7 @@ describe("TA010 boundary hardening", () => {
   describe("provider startup capability + report-validator storage", () => {
     it("Cursor backend is production-disabled even when help mentions ask", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta010-cap-"));
+      const layout = makeDevCapabilityLayout();
       const cursor = writeFakeExecutable(
         dir,
         "agent-ask",
@@ -688,7 +685,7 @@ describe("TA010 boundary hardening", () => {
         () =>
           assertReviewerProviderCapabilities(
             makeReviewerConfig({
-              storageRoot: dir,
+              layout,
               backend: "cursor",
             }),
           ),
@@ -697,12 +694,11 @@ describe("TA010 boundary hardening", () => {
     });
 
     it("Codex exact readable-root policy: view readable, ArtifactStore/workspace sentinels denied; network+web_search disabled", () => {
-      const storageRoot = fs.mkdtempSync(
-        path.join(os.tmpdir(), "lewo-ta010-fs-policy-"),
-      );
+      const layout = makeDevCapabilityLayout();
+      const storageRoot = layout.baseRoot;
       const fake = writeFakeCodexWithSandboxPolicy(storageRoot);
       const sealed = ensureReviewerCodexHome({
-        storageRoot,
+        providerStateRoot: layout.roots["reviewer-provider-state"],
         codexExecutable: fake,
       });
       const sealedConfig = fs.readFileSync(sealed.configAbs, "utf8");
@@ -725,7 +721,7 @@ describe("TA010 boundary hardening", () => {
       );
     });
 
-    it("missing report-validator storage root fails closed without creating it", () => {
+    it("missing report-validator capability roots fail closed without creating them", () => {
       const missing = path.join(
         os.tmpdir(),
         `lewo-ta010-missing-storage-${Date.now()}`,
@@ -734,7 +730,15 @@ describe("TA010 boundary hardening", () => {
       assert.throws(
         () =>
           loadReportValidatorRuntimeConfig({
+            LEWO_RUNTIME_MODE: "production",
             LEWO_STORAGE_ROOT: missing,
+          }),
+        boundary("orchestration_invariant_failed"),
+      );
+      assert.throws(
+        () =>
+          loadReportValidatorRuntimeConfig({
+            LEWO_RUNTIME_MODE: "development",
           }),
         boundary("orchestration_invariant_failed"),
       );
@@ -750,7 +754,7 @@ describe("TA010 boundary hardening", () => {
         "definitely-missing-reviewer-bin",
       );
       const key = reviewerKey(f);
-      const cfg = makeReviewerConfig({ storageRoot: f.storageRoot });
+      const cfg = makeReviewerConfig({ layout: f.layout });
 
       const modelMissing = new ProcessReviewerModel(
         {
@@ -776,7 +780,7 @@ describe("TA010 boundary hardening", () => {
           reviewerMissing.runReviewer(f.runInput, reviewerHooks(f.scope)),
         boundary("orchestration_invariant_failed"),
       );
-      assert.equal(claimExists(f.storageRoot, f.scope, key), false);
+      assert.equal(reviewerClaimExists(f, key), false);
 
       // Real OS child that exits non-zero → claim retained.
       const modelFalse = new ProcessReviewerModel(
@@ -802,7 +806,7 @@ describe("TA010 boundary hardening", () => {
         () => reviewerFalse.runReviewer(f.runInput, reviewerHooks(f.scope)),
         boundary("orchestration_invariant_failed"),
       );
-      assert.equal(claimExists(f.storageRoot, f.scope, key), true);
+      assert.equal(reviewerClaimExists(f, key), true);
 
       // Same physical attempt cannot spawn again.
       let spawnCount = 0;
@@ -887,13 +891,7 @@ describe("TA010 boundary hardening", () => {
         reviewerHooks(f.scope),
       );
       const key0 = reviewerKey(f);
-      const outDir0 = path.join(
-        f.storageRoot,
-        "runs",
-        f.scope,
-        "reviewer-outputs",
-        hashToSafeFileStem(key0),
-      );
+      const outDir0 = reviewerOutputsDir(f, key0);
       assert.equal(fs.existsSync(outDir0), true);
 
       const auth1 = {
@@ -905,8 +903,7 @@ describe("TA010 boundary hardening", () => {
         authorizationDigest: sha256AuthorizationDigest(auth1),
       };
       // Same snapshotId slot must carry attempt-1 authorization for openAndVerify.
-      const stem = hashToSafeFileStem(auth1.snapshotId);
-      const authPath = `${f.storageRoot}/runs/${f.scope}/snapshot-authorizations/${stem}.json`;
+      const authPath = snapshotAuthorizationPath(f, auth1.snapshotId);
       fs.chmodSync(authPath, 0o644);
       fs.writeFileSync(authPath, `${JSON.stringify(ref1)}\n`);
       fs.chmodSync(authPath, 0o440);
@@ -917,7 +914,7 @@ describe("TA010 boundary hardening", () => {
       );
       const fake2 = new FakeReviewerModel(reviewText1);
       const reviewer2 = new ReviewerService({
-        config: makeReviewerConfig({ storageRoot: f.storageRoot }),
+        config: makeReviewerConfig({ layout: f.layout }),
         reviewerModel: fake2,
       });
       const second = await reviewer2.runReviewer(
@@ -938,13 +935,7 @@ describe("TA010 boundary hardening", () => {
         renderAttempt: 0,
       });
       assert.notEqual(key0, key1);
-      const outDir1 = path.join(
-        f.storageRoot,
-        "runs",
-        f.scope,
-        "reviewer-outputs",
-        hashToSafeFileStem(key1),
-      );
+      const outDir1 = reviewerOutputsDir(f, key1);
       assert.notEqual(outDir0, outDir1);
       assert.equal(fs.existsSync(outDir1), true);
       // Interleaved capture files are distinct — neither path is the other.

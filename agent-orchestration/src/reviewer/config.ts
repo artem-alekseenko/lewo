@@ -1,13 +1,17 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { ExecutorBackend } from "../contracts/executor.js";
+import {
+  ARTIFACT_ROLE_MATRIX,
+  buildArtifactStoreAuthority,
+} from "../runtime/artifact-authority.js";
+import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
+import { loadRuntimeMode } from "../runtime/mode.js";
+import type { ReviewerFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
-import { assertSafeStorageDirectory } from "../storage/safe-path.js";
 
 export type ReviewerBackend = ExecutorBackend;
 
 export interface ReviewerRuntimeConfig {
-  storageRoot: string;
+  capabilities: ReviewerFilesystemCapabilities;
   backend: ReviewerBackend;
   /** Optional Codex `-m` model when backend is codex. */
   codexModel?: string | undefined;
@@ -28,34 +32,22 @@ const MIN_STREAM_BYTES = 1_024;
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 
 /**
- * Fail-closed reviewer runtime configuration.
+ * Fail-closed reviewer runtime configuration (TA013.1).
  *
- * Env:
- * - LEWO_STORAGE_ROOT — absolute ArtifactStore / snapshot root
- * - LEWO_REVIEWER_BACKEND — `codex` | `cursor`
- * - LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL — optional
- * - LEWO_REVIEWER_TIMEOUT_MS / MAX_STDOUT / MAX_STDERR
- * - LEWO_REVIEWER_CODEX_EXECUTABLE / LEWO_REVIEWER_CURSOR_EXECUTABLE
+ * No mutable implementation workspace / repository authority.
+ * Snapshot authorizations + objects are read-only; sealed reviewer views are
+ * role-local writable state.
  *
  * Production Codex is enabled only with the sealed `lewo-reviewer` permission
- * profile (exact reviewer-view filesystem reads; sandbox network disabled;
- * `web_search = "disabled"`). Cursor remains a recognized backend/config
- * surface but is production-disabled in TA010 (Worker startup fails closed if
- * selected). Temporal Activity inputs MUST NOT supply executables/args/env.
- * OS/container/cgroup containment remains TA013.
+ * profile. Cursor remains production-disabled in TA010. OS/container/cgroup
+ * containment remains TA013.2+.
  */
 export function loadReviewerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ReviewerRuntimeConfig {
-  const storageRootRaw = env.LEWO_STORAGE_ROOT?.trim();
+  const mode = loadRuntimeMode(env);
   const backendRaw = env.LEWO_REVIEWER_BACKEND?.trim();
 
-  if (!storageRootRaw || !path.isAbsolute(storageRootRaw)) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_STORAGE_ROOT must be an absolute path",
-    );
-  }
   if (backendRaw !== "codex" && backendRaw !== "cursor") {
     failBoundary(
       "orchestration_invariant_failed",
@@ -96,20 +88,44 @@ export function loadReviewerRuntimeConfig(
   const codexModel = optionalNonEmpty(env.LEWO_REVIEWER_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_REVIEWER_CURSOR_MODEL);
 
-  let storageRoot: string;
-  try {
-    fs.mkdirSync(storageRootRaw, { recursive: true, mode: 0o750 });
-    storageRoot = fs.realpathSync(storageRootRaw);
-  } catch {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "reviewer storage root unavailable",
-    );
-  }
-  assertSafeStorageDirectory(storageRoot);
+  const roots = resolveRequiredCapabilityRoots(
+    [
+      "artifacts.reviewer",
+      "artifacts.validation",
+      "artifacts.executor",
+      "artifacts.workspace",
+      "idempotency.reviewer",
+      "snapshot-authorizations",
+      "snapshot-objects",
+      "reviewer-attempts",
+      "reviewer-views",
+      "reviewer-provider-state",
+    ] as const,
+    env,
+    mode,
+  );
+
+  const artifacts = buildArtifactStoreAuthority({
+    roots: {
+      reviewer: roots["artifacts.reviewer"],
+      validation: roots["artifacts.validation"],
+      executor: roots["artifacts.executor"],
+      workspace: roots["artifacts.workspace"],
+    },
+    writeProducer: ARTIFACT_ROLE_MATRIX.reviewer.writeProducer,
+    readProducers: ARTIFACT_ROLE_MATRIX.reviewer.readProducers,
+  });
 
   return {
-    storageRoot,
+    capabilities: {
+      artifacts,
+      idempotencyRoot: roots["idempotency.reviewer"],
+      snapshotAuthorizationsRoot: roots["snapshot-authorizations"],
+      snapshotObjectsRoot: roots["snapshot-objects"],
+      reviewerAttemptsRoot: roots["reviewer-attempts"],
+      reviewerViewsRoot: roots["reviewer-views"],
+      reviewerProviderStateRoot: roots["reviewer-provider-state"],
+    },
     backend: backendRaw,
     codexModel,
     cursorModel,

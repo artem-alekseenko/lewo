@@ -17,7 +17,23 @@ export {
   DEFAULT_TEMPORAL_ADDRESS,
   DEFAULT_TEMPORAL_NAMESPACE,
   loadTemporalRuntimeConfig,
+  loadTemporalConnectionConfig,
+  buildNativeConnectionConnectOptions,
+  buildClientConnectionConnectOptions,
 } from "./runtime/config.js";
+export type {
+  TemporalRuntimeConfig,
+  TemporalConnectionConfig,
+} from "./runtime/config.js";
+export { loadRuntimeMode } from "./runtime/mode.js";
+export type { LewoRuntimeMode } from "./runtime/mode.js";
+export {
+  resolveRequiredCapabilityRoots,
+  validateProductionCapabilityRoot,
+  materializeDevelopmentCapabilityLayout,
+} from "./runtime/capability-roots.js";
+export type { StorageCapabilityId } from "./runtime/capability-ids.js";
+export { ARTIFACT_ROLE_MATRIX, buildArtifactStoreAuthority } from "./runtime/artifact-authority.js";
 
 export {
   OrchestrationBoundaryError,

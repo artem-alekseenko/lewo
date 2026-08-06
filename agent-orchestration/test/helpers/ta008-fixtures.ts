@@ -15,6 +15,10 @@ import {
   TA007_REPO_KEY,
   TA007_TASK_KEY,
 } from "./ta007-fixtures.js";
+import {
+  executorCapabilitiesFromLayout,
+  type DevCapabilityLayout,
+} from "./ta013-capabilities.js";
 
 export const TA008_NAMESPACE = TA007_NAMESPACE;
 export const TA008_REPO_KEY = TA007_REPO_KEY;
@@ -106,7 +110,7 @@ export class FakeNodeAgentExecutor implements AgentExecutor {
 }
 
 export function makeExecutorConfig(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   repositoryRoot: string;
   backend?: "codex" | "cursor";
   processTimeoutMs?: number;
@@ -114,9 +118,10 @@ export function makeExecutorConfig(input: {
   maxStderrBytes?: number;
 }): ExecutorRuntimeConfig {
   return {
-    storageRoot: input.storageRoot,
-    repositoryKey: TA008_REPO_KEY,
-    repositoryRoot: fs.realpathSync(input.repositoryRoot),
+    capabilities: executorCapabilitiesFromLayout(input.layout, {
+      repositoryKey: TA008_REPO_KEY,
+      repositoryRoot: input.repositoryRoot,
+    }),
     backend: input.backend ?? "codex",
     codexModel: "test-model",
     cursorModel: "test-cursor-model",
@@ -150,10 +155,11 @@ export function makeExecutorService(input?: {
     "# core\n",
     "utf8",
   );
-  const { storageRoot, service: workspaceService } = makeWorkspaceService(repoRoot);
+  const { storageRoot, layout, service: workspaceService } =
+    makeWorkspaceService(repoRoot);
   const backend = input?.backend ?? "codex";
   const config = makeExecutorConfig({
-    storageRoot,
+    layout,
     repositoryRoot: repoRoot,
     backend,
     ...(input?.processTimeoutMs !== undefined

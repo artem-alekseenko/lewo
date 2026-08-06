@@ -49,11 +49,20 @@ import {
   makeReviewerConfig,
   prepareReviewerFixture,
   reorderEvidenceSet,
+  reviewerArtifactPath,
+  reviewerIdempotencyPath,
   reviewerHooks,
+  snapshotAuthorizationPath,
+  snapshotObjectPath,
+  workspaceArtifactPath,
   TA010_REPORT_TASK_ID,
   TA010_TASK_KEY,
 } from "./helpers/ta010-fixtures.js";
 import { writeWorktreeFile } from "./helpers/ta007-fixtures.js";
+import {
+  makeDevCapabilityLayout,
+  reportValidatorCapabilitiesFromLayout,
+} from "./helpers/ta013-capabilities.js";
 
 function boundary(code?: string) {
   return (err: unknown) =>
@@ -150,10 +159,7 @@ describe("TA010 acceptance matrix", () => {
     });
     void abs;
     // Corrupt by writing through the private path layout used by the store.
-    const storeRoot = f.storageRoot;
-    const { hashToSafeFileStem } = await import("../src/storage/opaque-id.js");
-    const stem = hashToSafeFileStem(evidenceItem.ref);
-    const file = `${storeRoot}/runs/${f.scope}/artifacts/${stem}`;
+    const file = workspaceArtifactPath(f, evidenceItem.ref);
     fs.chmodSync(file, 0o644);
     fs.writeFileSync(file, Buffer.from("mutated-evidence-bytes"));
     fs.chmodSync(file, 0o440);
@@ -243,7 +249,7 @@ describe("TA010 acceptance matrix", () => {
   it("altered snapshot object bytes → artifact_digest_mismatch; model=0", async () => {
     const f = await prepareReviewerFixture();
     const objectId = f.reviewSnapshotRef.authorization.objectRef.objectId;
-    const objectPath = `${f.storageRoot}/snapshots/objects/${objectId}`;
+    const objectPath = snapshotObjectPath(f, objectId);
     fs.chmodSync(objectPath, 0o644);
     fs.writeFileSync(objectPath, Buffer.from("tampered-snapshot-archive"));
     fs.chmodSync(objectPath, 0o440);
@@ -265,7 +271,6 @@ describe("TA010 acceptance matrix", () => {
     const { sha256AuthorizationDigest } = await import(
       "../src/canonical/review-snapshot-authorization.js"
     );
-    const { hashToSafeFileStem } = await import("../src/storage/opaque-id.js");
     writeWorktreeFile(f.worktreeAbs, "note.txt", "different tree content\n");
     const { measureTrustedTreeRevision } = await import(
       "../src/workspace/git-workspace.js"
@@ -289,8 +294,7 @@ describe("TA010 acceptance matrix", () => {
       authorization: wrongAuthPayload,
       authorizationDigest: sha256AuthorizationDigest(wrongAuthPayload),
     };
-    const stem = hashToSafeFileStem(wrongAuthPayload.snapshotId);
-    const authPath = `${f.storageRoot}/runs/${f.scope}/snapshot-authorizations/${stem}.json`;
+    const authPath = snapshotAuthorizationPath(f, wrongAuthPayload.snapshotId);
     fs.chmodSync(authPath, 0o644);
     fs.writeFileSync(authPath, `${JSON.stringify(wrongRef)}\n`);
     fs.chmodSync(authPath, 0o440);
@@ -375,9 +379,8 @@ describe("TA010 acceptance matrix", () => {
   });
 
   it("provider policy: Codex sealed profile disables network+web_search; Cursor fail-closed", () => {
-    const storageRoot = fs.mkdtempSync(
-      `${os.tmpdir()}/lewo-ta010-codex-inv-`,
-    );
+    const layout = makeDevCapabilityLayout();
+    const storageRoot = layout.baseRoot;
     const fakePkg = fs.mkdtempSync(`${os.tmpdir()}/lewo-fake-codex-pkg-`);
     const fakeBinDir = `${fakePkg}/packages/standalone/releases/test/bin`;
     fs.mkdirSync(fakeBinDir, { recursive: true });
@@ -385,7 +388,7 @@ describe("TA010 acceptance matrix", () => {
     fs.writeFileSync(fakeCodex, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 
     const config = {
-      ...makeReviewerConfig({ storageRoot }),
+      ...makeReviewerConfig({ layout }),
       codexExecutable: fakeCodex,
     };
     const codex = createReviewerProvider("codex").buildInvocation({
@@ -420,7 +423,7 @@ describe("TA010 acceptance matrix", () => {
         createReviewerProvider("cursor").buildInvocation({
           snapshotAbsPath: `${storageRoot}/reviewer-view`,
           instruction: "review",
-          config: makeReviewerConfig({ storageRoot, backend: "cursor" }),
+          config: makeReviewerConfig({ layout, backend: "cursor" }),
           parentEnv: process.env,
           outputLastMessagePath: `${storageRoot}/out.txt`,
         }),
@@ -444,9 +447,7 @@ describe("TA010 acceptance matrix", () => {
     assert.equal(envelope.logicalReviewAttempt, 0);
     assert.equal(envelope.renderAttempt, 0);
     // Published artifact is non-writable (0440).
-    const { hashToSafeFileStem } = await import("../src/storage/opaque-id.js");
-    const stem = hashToSafeFileStem(envelope.review.ref);
-    const mode = fs.statSync(`${f.storageRoot}/runs/${f.scope}/artifacts/${stem}`).mode & 0o777;
+    const mode = fs.statSync(reviewerArtifactPath(f, envelope.review.ref)).mode & 0o777;
     assert.equal(mode, 0o440);
   });
 
@@ -558,9 +559,7 @@ describe("TA010 acceptance matrix", () => {
       authorizationDigest: f.reviewSnapshotRef.authorizationDigest,
       renderAttempt: 0,
     });
-    const { hashToSafeFileStem } = await import("../src/storage/opaque-id.js");
-    const stem = hashToSafeFileStem(key);
-    const idemp = `${f.storageRoot}/runs/${f.scope}/idempotency/${stem}.json`;
+    const idemp = reviewerIdempotencyPath(f, key);
     fs.chmodSync(idemp, 0o644);
     fs.writeFileSync(idemp, "{not-json");
     fs.chmodSync(idemp, 0o440);
@@ -613,9 +612,7 @@ describe("TA010 acceptance matrix", () => {
       f.runInput,
       reviewerHooks(f.scope),
     );
-    const { hashToSafeFileStem } = await import("../src/storage/opaque-id.js");
-    const stem = hashToSafeFileStem(envelope.review.ref);
-    const file = `${f.storageRoot}/runs/${f.scope}/artifacts/${stem}`;
+    const file = reviewerArtifactPath(f, envelope.review.ref);
     fs.chmodSync(file, 0o644);
     fs.writeFileSync(file, Buffer.from(acceptedReviewResult(TA010_REPORT_TASK_ID) + " "));
     fs.chmodSync(file, 0o440);
@@ -640,7 +637,7 @@ describe("TA010 acceptance matrix", () => {
           },
           {
             async read(ref) {
-              return f.artifactStore.read({
+              return f.reviewer.artifactStore.read({
                 executionScopeKey: f.scope,
                 ref,
               });
@@ -678,8 +675,9 @@ describe("TA010 acceptance matrix", () => {
   });
 
   it("report-validator Worker registers only validator Activities; no Workflow", () => {
+    const layout = makeDevCapabilityLayout();
     const activities = createReportValidatorActivities({
-      storageRoot: "/tmp",
+      capabilities: reportValidatorCapabilitiesFromLayout(layout),
     });
     const options = buildReportValidatorWorkerOptions({
       connection: {} as never,
@@ -695,8 +693,9 @@ describe("TA010 acceptance matrix", () => {
   });
 
   it("reviewer Worker registers only runReviewer; no Workflow", () => {
+    const layout = makeDevCapabilityLayout();
     const service = new ReviewerService({
-      config: makeReviewerConfig({ storageRoot: "/tmp" }),
+      config: makeReviewerConfig({ layout }),
       reviewerModel: new FakeReviewerModel(acceptedReviewResult()),
     });
     const activities = createReviewerActivities(service);

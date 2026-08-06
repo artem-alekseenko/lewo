@@ -26,14 +26,14 @@ export const DETERMINISTIC_WORKTREE_SEGMENTS = ["workspaces", "wt0"] as const;
  * 4. optional Git ownership by the configured repository
  *
  * Generic storage `lookupContainedPath` only proves containment under
- * LEWO_STORAGE_ROOT; this helper imposes the stronger per-scope boundary.
+ * the workspaces capability root; this helper imposes the stronger per-scope boundary.
  */
 export function lexicalDeterministicWorkspacePath(input: {
-  storageRoot: string;
+  workspacesRoot: string;
   executionScopeKey: ExecutionScopeKey;
 }): string {
   const scope = decodeExecutionScopeKey(input.executionScopeKey);
-  const storageReal = realpathOrFail(input.storageRoot, "storage root unavailable");
+  const storageReal = realpathOrFail(input.workspacesRoot, "workspaces root unavailable");
   for (const segment of [...runRootSegments(scope), ...DETERMINISTIC_WORKTREE_SEGMENTS]) {
     assertSafePathSegment(segment, "path");
   }
@@ -57,7 +57,7 @@ export function lexicalDeterministicWorkspacePath(input: {
  * - leaf symlink / cross-scope resolve / unsafe → fail closed (never "missing")
  */
 export function lookupOwnedWorkspacePath(input: {
-  storageRoot: string;
+  workspacesRoot: string;
   executionScopeKey: ExecutionScopeKey;
 }): LookupResult<string> {
   const proved = proveScopeWorkspaceLocation(input);
@@ -71,7 +71,7 @@ export function lookupOwnedWorkspacePath(input: {
  * Resolve the owned workspace directory (must exist) for scope S.
  */
 export function resolveOwnedWorkspacePath(input: {
-  storageRoot: string;
+  workspacesRoot: string;
   executionScopeKey: ExecutionScopeKey;
   repositoryRoot?: string;
   expectedHeadCommit?: string;
@@ -101,13 +101,13 @@ export function resolveOwnedWorkspacePath(input: {
 }
 
 function proveScopeWorkspaceLocation(input: {
-  storageRoot: string;
+  workspacesRoot: string;
   executionScopeKey: ExecutionScopeKey;
 }):
   | { kind: "found"; lexicalAbs: string; resolvedAbs: string }
   | { kind: "missing" } {
   const scope = decodeExecutionScopeKey(input.executionScopeKey);
-  const storageReal = realpathOrFail(input.storageRoot, "storage root unavailable");
+  const storageReal = realpathOrFail(input.workspacesRoot, "workspaces root unavailable");
   for (const segment of [...runRootSegments(scope), ...DETERMINISTIC_WORKTREE_SEGMENTS]) {
     assertSafePathSegment(segment, "path");
   }

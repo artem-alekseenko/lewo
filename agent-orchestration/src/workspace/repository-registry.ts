@@ -1,5 +1,4 @@
 import { failBoundary } from "../storage/errors.js";
-import type { WorkspaceRuntimeConfig } from "./config.js";
 
 /**
  * Trusted repositoryKey → absolute repository root resolver.
@@ -10,7 +9,7 @@ export class ConfigRepositoryRegistry {
   readonly configuredRepositoryKey: string;
   readonly configuredRepositoryRoot: string;
 
-  constructor(config: WorkspaceRuntimeConfig) {
+  constructor(config: { repositoryKey: string; repositoryRoot: string }) {
     this.configuredRepositoryKey = config.repositoryKey;
     this.configuredRepositoryRoot = config.repositoryRoot;
   }

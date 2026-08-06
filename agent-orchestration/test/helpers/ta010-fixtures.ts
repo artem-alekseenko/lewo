@@ -9,13 +9,17 @@ import type {
   ValidatedImplementationReport,
 } from "../../src/contracts/validation.js";
 import type { AgentReportTaskId } from "../../src/contracts/identifiers.js";
+import fs from "node:fs";
+import path from "node:path";
 import { brandCandidateAgentPolicyVersion } from "../../src/decode/candidates.js";
 import { digestReviewerEvidenceSetPayload } from "../../src/validate/evidence-set.js";
 import { validateImplementationReport } from "../../src/validate/implementation-report.js";
 import { ReviewerService } from "../../src/reviewer/service.js";
 import { FakeReviewerModel } from "../../src/reviewer/model.js";
 import type { ReviewerRuntimeConfig } from "../../src/reviewer/config.js";
-import { FilesystemArtifactStore } from "../../src/storage/filesystem-artifact-store.js";
+import type { FilesystemArtifactStore } from "../../src/storage/filesystem-artifact-store.js";
+import { runRootSegments } from "../../src/storage/layout.js";
+import { hashToSafeFileStem } from "../../src/storage/opaque-id.js";
 import { resolveOwnedWorkspacePath } from "../../src/workspace/owned-workspace-path.js";
 import { measureTrustedTreeRevision } from "../../src/workspace/git-workspace.js";
 import {
@@ -29,17 +33,104 @@ import {
   writeWorktreeFile,
 } from "./ta007-fixtures.js";
 import { prepareOwnedWorkspace } from "./ta008-fixtures.js";
+import {
+  reviewerCapabilitiesFromLayout,
+  type DevCapabilityLayout,
+} from "./ta013-capabilities.js";
 
 export const TA010_TASK_KEY = "demo-task";
 export const TA010_REPORT_TASK_ID = "T010" as AgentReportTaskId;
 export const TA010_POLICY = "1.0.0" as AgentPolicyVersion;
 
+type ReviewerFixture = Awaited<ReturnType<typeof prepareReviewerFixture>>;
+
+export function reviewerAttemptClaimPath(
+  f: ReviewerFixture,
+  key: string,
+): string {
+  return path.join(
+    f.layout.roots["reviewer-attempts"],
+    ...runRootSegments(f.scope),
+    "reviewer-attempts",
+    `${hashToSafeFileStem(key)}.json`,
+  );
+}
+
+export function reviewerClaimExists(f: ReviewerFixture, key: string): boolean {
+  return fs.existsSync(reviewerAttemptClaimPath(f, key));
+}
+
+export function workspaceArtifactPath(f: ReviewerFixture, ref: string): string {
+  return path.join(
+    f.layout.roots["artifacts.workspace"],
+    ...runRootSegments(f.scope),
+    "artifacts",
+    hashToSafeFileStem(ref),
+  );
+}
+
+export function reviewerArtifactPath(f: ReviewerFixture, ref: string): string {
+  return path.join(
+    f.layout.roots["artifacts.reviewer"],
+    ...runRootSegments(f.scope),
+    "artifacts",
+    hashToSafeFileStem(ref),
+  );
+}
+
+export function reviewerIdempotencyPath(f: ReviewerFixture, key: string): string {
+  return path.join(
+    f.layout.roots["idempotency.reviewer"],
+    ...runRootSegments(f.scope),
+    "idempotency",
+    `${hashToSafeFileStem(key)}.json`,
+  );
+}
+
+export function snapshotObjectPath(f: ReviewerFixture, objectId: string): string {
+  return path.join(
+    f.layout.roots["snapshot-objects"],
+    "snapshots",
+    "objects",
+    objectId,
+  );
+}
+
+export function snapshotAuthorizationPath(
+  f: ReviewerFixture,
+  snapshotId: string,
+): string {
+  return path.join(
+    f.layout.roots["snapshot-authorizations"],
+    ...runRootSegments(f.scope),
+    "snapshot-authorizations",
+    `${hashToSafeFileStem(snapshotId)}.json`,
+  );
+}
+
+export function reviewerViewsRunPath(f: ReviewerFixture): string {
+  return path.join(
+    f.layout.roots["reviewer-views"],
+    ...runRootSegments(f.scope),
+    "reviewer-views",
+  );
+}
+
+export function reviewerOutputsDir(f: ReviewerFixture, key: string): string {
+  return path.join(
+    f.layout.roots["reviewer-views"],
+    ...runRootSegments(f.scope),
+    "reviewer-outputs",
+    hashToSafeFileStem(key),
+  );
+}
+
 export function makeReviewerConfig(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   backend?: "codex" | "cursor";
 }): ReviewerRuntimeConfig {
   return {
-    storageRoot: input.storageRoot,
+    capabilities: reviewerCapabilitiesFromLayout(input.layout),
     backend: input.backend ?? "codex",
     codexModel: "test-review-model",
     cursorModel: "test-cursor-review-model",
@@ -70,24 +161,25 @@ export async function prepareReviewerFixture(input?: {
   reviewer: ReviewerService;
   runInput: RunReviewerInput;
   artifactStore: FilesystemArtifactStore;
+  layout: DevCapabilityLayout;
 }> {
   const reportTaskId = input?.reportTaskId ?? TA010_REPORT_TASK_ID;
   const { repoRoot, headCommit } = makeGitRepo();
-  const { storageRoot, service: workspaceService } =
+  const { storageRoot, layout, service: workspaceService } =
     makeWorkspaceService(repoRoot);
   const prepared = prepareOwnedWorkspace({
     workspaceService,
     headCommit,
   });
   const worktreeAbs = resolveOwnedWorkspacePath({
-    storageRoot,
+    workspacesRoot: workspaceService.storageRoot,
     executionScopeKey: prepared.scope,
     repositoryRoot: repoRoot,
   });
   writeWorktreeFile(worktreeAbs, "note.txt", "ta010 review subject\n");
   const treeRevision = measureTrustedTreeRevision(worktreeAbs);
 
-  const artifactStore = new FilesystemArtifactStore(storageRoot);
+  const artifactStore = workspaceService.artifactStore;
   const validationBytes = new TextEncoder().encode(
     validationResultBytes("passed"),
   );
@@ -153,7 +245,7 @@ export async function prepareReviewerFixture(input?: {
   const reviewText = input?.reviewText ?? acceptedReviewResult(reportTaskId);
   const fakeModel = new FakeReviewerModel(reviewText);
   const reviewer = new ReviewerService({
-    config: makeReviewerConfig({ storageRoot }),
+    config: makeReviewerConfig({ layout }),
     reviewerModel: fakeModel,
   });
 
@@ -170,6 +262,7 @@ export async function prepareReviewerFixture(input?: {
 
   return {
     storageRoot,
+    layout,
     repoRoot,
     workspaceService,
     worktreeAbs,

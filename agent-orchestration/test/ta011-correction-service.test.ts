@@ -7,10 +7,8 @@ import { ExecutorService } from "../src/executor/service.js";
 import { correctionActivityKey } from "../src/pure/activity-keys.js";
 import { deriveExecutionScopeKey } from "../src/pure/execution-scope.js";
 import { decodeAgentReportTaskId } from "../src/pure/keys.js";
-import { makeTempStorageRoot } from "../src/storage/atomic-file.js";
 import { OrchestrationBoundaryError } from "../src/storage/errors.js";
 import { FilesystemArtifactStore } from "../src/storage/filesystem-artifact-store.js";
-import { ConfigRepositoryRegistry } from "../src/workspace/repository-registry.js";
 import { WorkspaceService } from "../src/workspace/service.js";
 import { MapTaskContextProvider } from "../src/workspace/task-context-provider.js";
 import {
@@ -19,7 +17,7 @@ import {
   prepareOwnedWorkspace,
   TA008_TASK_KEY,
 } from "./helpers/ta008-fixtures.js";
-import { makeGitRepo } from "./helpers/ta007-fixtures.js";
+import { makeGitRepo, makeWorkspaceService } from "./helpers/ta007-fixtures.js";
 import { binding } from "./helpers/ta011-fixtures.js";
 
 describe("TA011 runCorrection service", () => {
@@ -36,7 +34,7 @@ describe("TA011 runCorrection service", () => {
       },
     });
 
-    const store = new FilesystemArtifactStore(ctx.config.storageRoot);
+    const store = new FilesystemArtifactStore(ctx.config.capabilities.artifacts);
     const validationResult = store.publish({
       executionScopeKey: prepared.scope,
       logicalIdentity: "validation-result",
@@ -86,7 +84,7 @@ describe("TA011 runCorrection service", () => {
         return runAgentProcess(options);
       },
     });
-    const store = new FilesystemArtifactStore(ctx.config.storageRoot);
+    const store = new FilesystemArtifactStore(ctx.config.capabilities.artifacts);
     const validationResult = store.publish({
       executionScopeKey: prepared.scope,
       logicalIdentity: "validation-result",
@@ -152,7 +150,7 @@ describe("TA011 runCorrection service", () => {
 describe("TA011 loadTaskContext provider", () => {
   it("resolves trusted metadata from injectable provider and fails closed when unknown", () => {
     const { repoRoot } = makeGitRepo();
-    const storageRoot = makeTempStorageRoot("lewo-ta011-ctx-");
+    const { service } = makeWorkspaceService(repoRoot);
     const provider = new MapTaskContextProvider([
       {
         repositoryKey: "demo-repo",
@@ -162,20 +160,22 @@ describe("TA011 loadTaskContext provider", () => {
         agentPolicyVersion: "1.0.0",
       },
     ]);
-    const service = new WorkspaceService({
-      storageRoot,
-      repositoryRegistry: new ConfigRepositoryRegistry({
-        storageRoot,
-        repositoryKey: "demo-repo",
-        repositoryRoot: repoRoot,
-      }),
-      taskContextProvider: provider,
-    });
+    // Re-bind provider onto a fresh service with same layout pattern.
+    const { service: withProvider } = (() => {
+      const made = makeWorkspaceService(repoRoot);
+      return {
+        service: new WorkspaceService({
+          capabilities: made.service.capabilities,
+          repositoryRegistry: made.registry,
+          taskContextProvider: provider,
+        }),
+      };
+    })();
 
     const scope = brandExecutionScopeKey(
       "Z2OT4FIFNI6BT32V7AS5BSOR7DSLCBWCIB4EMBFPEK55L5LGIAMQ",
     );
-    const loaded = service.loadTaskContext({
+    const loaded = withProvider.loadTaskContext({
       repositoryKey: "demo-repo",
       taskKey: "demo-task",
       executionScopeKey: scope,
@@ -184,6 +184,7 @@ describe("TA011 loadTaskContext provider", () => {
     });
     assert.equal(loaded.reportTaskId, "T011");
     assert.deepEqual(loaded.taskNamedCommands, ["test:unit"]);
+    void service;
 
     assert.throws(
       () =>
@@ -200,7 +201,7 @@ describe("TA011 loadTaskContext provider", () => {
 
   it("malformed provider command metadata fails on first load (before cache)", () => {
     const { repoRoot } = makeGitRepo();
-    const storageRoot = makeTempStorageRoot("lewo-ta011-ctx-bad-");
+    const made = makeWorkspaceService(repoRoot);
     const provider = {
       resolve() {
         return {
@@ -213,12 +214,8 @@ describe("TA011 loadTaskContext provider", () => {
       },
     };
     const service = new WorkspaceService({
-      storageRoot,
-      repositoryRegistry: new ConfigRepositoryRegistry({
-        storageRoot,
-        repositoryKey: "demo-repo",
-        repositoryRoot: repoRoot,
-      }),
+      capabilities: made.service.capabilities,
+      repositoryRegistry: made.registry,
       taskContextProvider: provider,
     });
     const scope = brandExecutionScopeKey(
@@ -243,15 +240,7 @@ describe("TA011 loadTaskContext provider", () => {
 describe("TA011 workspace vs cancellation snapshot-auth cleanup", () => {
   it("ReadyForCommit-style workspace cleanup retains accepted snapshot authorization; cancellation cleanup removes it; SnapshotObject untouched", () => {
     const { repoRoot, headCommit } = makeGitRepo();
-    const storageRoot = makeTempStorageRoot("lewo-ta011-cleanup-");
-    const service = new WorkspaceService({
-      storageRoot,
-      repositoryRegistry: new ConfigRepositoryRegistry({
-        storageRoot,
-        repositoryKey: "demo-repo",
-        repositoryRoot: repoRoot,
-      }),
-    });
+    const { service } = makeWorkspaceService(repoRoot);
     const correlation = "01234567-89ab-4cde-8901-23456789abcd";
     const scope = deriveExecutionScopeKey({
       namespace: "lewo-agent-dev",

@@ -4,7 +4,7 @@
  * Synchronizes on a go-file, then attempts one exclusive physical-attempt claim
  * against a shared storage root / attempt key.
  *
- * argv: <storageRoot> <executionScopeKey> <idempotencyKey> <canonicalInputDigest> <goFile> <resultFile>
+ * argv: <executorAttemptsRoot> <executionScopeKey> <idempotencyKey> <canonicalInputDigest> <goFile> <resultFile>
  */
 import fs from "node:fs";
 import { FilesystemExecutorAttemptJournal } from "../../src/executor/attempt-journal.js";
@@ -24,7 +24,7 @@ async function waitForGo(goFile: string): Promise<void> {
 
 async function main(): Promise<void> {
   const [
-    storageRoot,
+    executorAttemptsRoot,
     scopeRaw,
     idempotencyKey,
     digestRaw,
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     resultFile,
   ] = process.argv.slice(2);
   if (
-    storageRoot === undefined ||
+    executorAttemptsRoot === undefined ||
     scopeRaw === undefined ||
     idempotencyKey === undefined ||
     digestRaw === undefined ||
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
     throw new Error("missing argv");
   }
 
-  const journal = new FilesystemExecutorAttemptJournal(storageRoot);
+  const journal = new FilesystemExecutorAttemptJournal(executorAttemptsRoot);
   const executionScopeKey = decodeExecutionScopeKey(scopeRaw);
   const canonicalInputDigest = brandActivityInputDigest(
     digestRaw as `sha256:${string}`,

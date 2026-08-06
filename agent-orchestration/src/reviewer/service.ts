@@ -94,19 +94,20 @@ export class ReviewerService {
 
   constructor(deps: ReviewerServiceDeps) {
     this.config = deps.config;
-    this.storageRoot = deps.config.storageRoot;
-    this.artifactStore = new FilesystemArtifactStore(deps.config.storageRoot);
+    const caps = deps.config.capabilities;
+    this.storageRoot = caps.reviewerViewsRoot;
+    this.artifactStore = new FilesystemArtifactStore(caps.artifacts);
     this.idempotencyStore = new FilesystemLocalIdempotencyStore(
-      deps.config.storageRoot,
+      caps.idempotencyRoot,
     );
     this.authorizationStore = new FilesystemSnapshotAuthorizationStore(
-      deps.config.storageRoot,
+      caps.snapshotAuthorizationsRoot,
     );
     this.snapshotObjectStore = new FilesystemSnapshotObjectStore(
-      deps.config.storageRoot,
+      caps.snapshotObjectsRoot,
     );
     this.attemptJournal = new FilesystemReviewerAttemptJournal(
-      deps.config.storageRoot,
+      caps.reviewerAttemptsRoot,
     );
     const parentEnv = deps.parentEnv ?? process.env;
     if (deps.reviewerModel !== undefined) {

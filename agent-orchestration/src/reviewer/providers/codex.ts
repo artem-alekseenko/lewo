@@ -43,7 +43,7 @@ export class CodexReviewerProvider implements ReviewerProvider {
     }
 
     const sealed = ensureReviewerCodexHome({
-      storageRoot: input.config.storageRoot,
+      providerStateRoot: input.config.capabilities.reviewerProviderStateRoot,
       codexExecutable: input.config.codexExecutable,
       parentEnv: input.parentEnv,
     });

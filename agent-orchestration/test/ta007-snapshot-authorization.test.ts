@@ -76,6 +76,38 @@ describe("TA007 Snapshot + Authorization", () => {
       /^sha256:[0-9a-f]{64}$/,
     );
 
+    // 24. Retry returns same ReviewSnapshotRef (before any workspace mutation).
+    const snapRetry = service.prepareReviewSnapshot({
+      workspaceRef,
+      treeRevision: measured.treeRevision,
+      implementationReport: impl,
+      executionScopeKey: scope,
+      taskKey: TA007_TASK_KEY,
+      requestCorrelationId: correlation,
+      logicalReviewAttempt: 0,
+    });
+    assert.deepEqual(snapRetry, snap1);
+
+    // 25. New logical review attempt → new authorization handle (same tree;
+    // must run while the worktree still matches the measured TreeRevision).
+    const snap2 = service.prepareReviewSnapshot({
+      workspaceRef,
+      treeRevision: measured.treeRevision,
+      implementationReport: impl,
+      executionScopeKey: scope,
+      taskKey: TA007_TASK_KEY,
+      requestCorrelationId: correlation,
+      logicalReviewAttempt: 1,
+    });
+    assert.notEqual(
+      snap2.authorization.snapshotId,
+      snap1.authorization.snapshotId,
+    );
+    assert.equal(
+      snap2.authorization.objectRef.objectId,
+      snap1.authorization.objectRef.objectId,
+    );
+
     // 22. Snapshot from measured tree remains byte-identical after workspace mutation.
     const bytesAtSnapshot = Buffer.from(
       service.snapshotObjectStore.verify(snap1.authorization.objectRef),
@@ -95,8 +127,9 @@ describe("TA007 Snapshot + Authorization", () => {
     });
     assert.notEqual(measuredAfter.treeRevision, measured.treeRevision);
 
-    // 24. Retry returns same ReviewSnapshotRef.
-    const snapRetry = service.prepareReviewSnapshot({
+    // Idempotent reuse of attempt 0 still returns the frozen authorization
+    // even though the mutable worktree no longer matches that TreeRevision.
+    const snapRetryAfterMutation = service.prepareReviewSnapshot({
       workspaceRef,
       treeRevision: measured.treeRevision,
       implementationReport: impl,
@@ -105,26 +138,7 @@ describe("TA007 Snapshot + Authorization", () => {
       requestCorrelationId: correlation,
       logicalReviewAttempt: 0,
     });
-    assert.deepEqual(snapRetry, snap1);
-
-    // 25. New logical review attempt → new authorization handle.
-    const snap2 = service.prepareReviewSnapshot({
-      workspaceRef,
-      treeRevision: measured.treeRevision,
-      implementationReport: impl,
-      executionScopeKey: scope,
-      taskKey: TA007_TASK_KEY,
-      requestCorrelationId: correlation,
-      logicalReviewAttempt: 1,
-    });
-    assert.notEqual(
-      snap2.authorization.snapshotId,
-      snap1.authorization.snapshotId,
-    );
-    assert.equal(
-      snap2.authorization.objectRef.objectId,
-      snap1.authorization.objectRef.objectId,
-    );
+    assert.deepEqual(snapRetryAfterMutation, snap1);
 
     // 26-27 / R19-R20. Different scope: measure independently; reuse object only when trees match.
     const corrB = newCorrelationId();
@@ -172,7 +186,7 @@ describe("TA007 Snapshot + Authorization", () => {
 
     // 28. Snapshot bytes mutation → artifact_digest_mismatch
     const objectPath = resolveContainedPath(
-      service.storageRoot,
+      service.capabilities.snapshotObjectsRoot,
       ["snapshots", "objects", snap1.authorization.objectRef.objectId],
       { mustExist: true },
     );
@@ -490,7 +504,7 @@ describe("TA007 Snapshot + Authorization", () => {
 
     const fileStem = hashToSafeFileStem(snap.authorization.snapshotId);
     const authPath = resolveContainedPath(
-      service.storageRoot,
+      service.capabilities.snapshotAuthorizationsRoot,
       [
         ...runRootSegments(scope),
         "snapshot-authorizations",
@@ -549,7 +563,7 @@ describe("TA007 Snapshot + Authorization", () => {
     });
     const stem2 = hashToSafeFileStem(snapClean.authorization.snapshotId);
     const authPath2 = resolveContainedPath(
-      service2.storageRoot,
+      service2.capabilities.snapshotAuthorizationsRoot,
       [
         ...runRootSegments(scope2),
         "snapshot-authorizations",

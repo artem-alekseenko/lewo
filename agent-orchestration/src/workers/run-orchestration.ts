@@ -1,6 +1,9 @@
 import path from "node:path";
 import { NativeConnection, Worker } from "@temporalio/worker";
-import { loadTemporalRuntimeConfig } from "../runtime/config.js";
+import {
+  buildNativeConnectionConnectOptions,
+  loadTemporalConnectionConfig,
+} from "../runtime/temporal-connection.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import { installWorkerSignalShutdown } from "./graceful-shutdown.js";
 import {
@@ -11,12 +14,13 @@ import {
 /**
  * Workflow-only orchestration Worker.
  * No Activities are registered on agent-orchestration.
+ * No ArtifactStore / workspace / snapshot / repository filesystem capability.
  */
 async function main(): Promise<void> {
-  const config = loadTemporalRuntimeConfig();
-  const connection = await NativeConnection.connect({
-    address: config.address,
-  });
+  const config = loadTemporalConnectionConfig();
+  const connection = await NativeConnection.connect(
+    buildNativeConnectionConnectOptions(config),
+  );
 
   const workflowsPath = path.join(__dirname, "../workflows/index.js");
   const workerOptions = buildOrchestrationWorkerOptions({
@@ -31,7 +35,7 @@ async function main(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `orchestration worker listening namespace=${config.namespace} address=${config.address} taskQueue=${TASK_QUEUES.orchestration}`,
+    `orchestration worker listening namespace=${config.namespace} address=${config.address} taskQueue=${TASK_QUEUES.orchestration} mode=${config.mode}`,
   );
 
   try {

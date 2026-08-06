@@ -105,19 +105,17 @@ export class ValidationService {
 
   constructor(deps: ValidationServiceDeps) {
     this.config = deps.config;
-    this.storageRoot = deps.config.storageRoot;
-    this.artifactStore = new FilesystemArtifactStore(deps.config.storageRoot);
+    const caps = deps.config.capabilities;
+    this.storageRoot = caps.workspacesRoot;
+    this.artifactStore = new FilesystemArtifactStore(caps.artifacts);
     this.idempotencyStore = new FilesystemLocalIdempotencyStore(
-      deps.config.storageRoot,
+      caps.idempotencyRoot,
     );
-    this.workspaceRegistry = new FilesystemWorkspaceRegistry(
-      deps.config.storageRoot,
-    );
-    this.repositoryRegistry = new ConfigRepositoryRegistry({
-      storageRoot: deps.config.storageRoot,
-      repositoryKey: deps.config.repositoryKey,
-      repositoryRoot: deps.config.repositoryRoot,
+    this.workspaceRegistry = new FilesystemWorkspaceRegistry({
+      registryRoot: caps.workspaceRegistryRoot,
+      workspacesRoot: caps.workspacesRoot,
     });
+    this.repositoryRegistry = new ConfigRepositoryRegistry(caps.repository);
     this.runProcess = deps.runProcess ?? runAgentProcess;
     this.parentEnv = deps.parentEnv ?? process.env;
     this.selectGates = deps.selectGates ?? selectRequiredGates;
@@ -145,14 +143,14 @@ export class ValidationService {
     }
 
     const repositoryRoot = this.repositoryRegistry.resolve(
-      this.config.repositoryKey,
+      this.config.capabilities.repository.repositoryKey,
     );
     const registered = this.workspaceRegistry.resolve({
       workspaceRef: input.workspaceRef,
       executionScopeKey: scope,
     });
     const worktreeAbs = resolveOwnedWorkspacePath({
-      storageRoot: this.storageRoot,
+      workspacesRoot: this.storageRoot,
       executionScopeKey: scope,
       repositoryRoot,
     });
@@ -644,10 +642,10 @@ export class ValidationService {
         }
         // Remeasure current owned worktree — reject stale reusable revision.
         const repositoryRoot = this.repositoryRegistry.resolve(
-          this.config.repositoryKey,
+          this.config.capabilities.repository.repositoryKey,
         );
         const worktreeAbs = resolveOwnedWorkspacePath({
-          storageRoot: this.storageRoot,
+          workspacesRoot: this.storageRoot,
           executionScopeKey: scope,
           repositoryRoot,
         });

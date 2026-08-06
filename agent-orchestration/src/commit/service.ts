@@ -115,19 +115,20 @@ export class CommitService {
   constructor(deps: CommitServiceDeps) {
     this.config = deps.config;
     this.hooks = deps.hooks ?? {};
-    this.artifactStore = new FilesystemArtifactStore(deps.config.storageRoot);
+    const caps = deps.config.capabilities;
+    this.artifactStore = new FilesystemArtifactStore(caps.artifacts);
     this.idempotencyStore = new FilesystemLocalIdempotencyStore(
-      deps.config.storageRoot,
+      caps.idempotencyRoot,
     );
     this.snapshotObjectStore = new FilesystemSnapshotObjectStore(
-      deps.config.storageRoot,
+      caps.snapshotObjectsRoot,
     );
     this.authorizationStore = new FilesystemSnapshotAuthorizationStore(
-      deps.config.storageRoot,
+      caps.snapshotAuthorizationsRoot,
     );
-    this.workspaceRegistry = new FilesystemWorkspaceRegistry(
-      deps.config.storageRoot,
-    );
+    this.workspaceRegistry = new FilesystemWorkspaceRegistry({
+      cleanupRoot: caps.workspaceCleanupRoot,
+    });
   }
 
   commitAcceptedRevision(input: CommitAcceptedRevisionInput): CommitTaskResult {
@@ -194,7 +195,7 @@ export class CommitService {
     ready: ReadyForCommitResult,
   ): CommitExecutionAuthorityV1 {
     const base = buildCommitExecutionAuthority({
-      repositoryKey: this.config.repositoryKey,
+      repositoryKey: this.config.capabilities.repository.repositoryKey,
       targetRef: this.config.targetRef,
       authorName: this.config.authorName,
       authorEmail: this.config.authorEmail,
@@ -385,7 +386,7 @@ export class CommitService {
     }
 
     ensureTreeInRepository({
-      repositoryRoot: this.config.repositoryRoot,
+      repositoryRoot: this.config.capabilities.repository.repositoryRoot,
       acceptedRevision: ready.acceptedRevision,
       archiveBytes: snapshotBytes,
     });
@@ -465,7 +466,7 @@ export class CommitService {
 
     // Pre-create deterministic commit object (retry-safe identity)
     const commitOid = createCommitTreeObject({
-      repositoryRoot: this.config.repositoryRoot,
+      repositoryRoot: this.config.capabilities.repository.repositoryRoot,
       tree: ready.acceptedRevision,
       parent: trustedBaseRevision,
       message,
@@ -478,7 +479,7 @@ export class CommitService {
 
     // Verify produced commit object before any ref mutation
     const produced = readCommitMetadata(
-      this.config.repositoryRoot,
+      this.config.capabilities.repository.repositoryRoot,
       commitOid,
     );
     if (
@@ -499,7 +500,7 @@ export class CommitService {
 
     // Immediate re-read of target ref before CAS
     const currentRef = readRefCommit(
-      this.config.repositoryRoot,
+      this.config.capabilities.repository.repositoryRoot,
       authority.targetRef,
     );
 
@@ -531,7 +532,7 @@ export class CommitService {
 
     try {
       updateRefCas({
-        repositoryRoot: this.config.repositoryRoot,
+        repositoryRoot: this.config.capabilities.repository.repositoryRoot,
         ref: authority.targetRef,
         newCommit: commitOid,
         expectedOldCommit: trustedBaseRevision,
@@ -540,7 +541,7 @@ export class CommitService {
       if (isCommitBoundaryError(error) && error.code === "commit_ref_conflict") {
         // Re-check recovery: another retry may have won the CAS with same OID
         const after = readRefCommit(
-          this.config.repositoryRoot,
+          this.config.capabilities.repository.repositoryRoot,
           authority.targetRef,
         );
         if (after === commitOid) {
@@ -572,7 +573,7 @@ export class CommitService {
     expectedCommitter: string;
   }): void {
     const meta = readCommitMetadata(
-      this.config.repositoryRoot,
+      this.config.capabilities.repository.repositoryRoot,
       input.commitOid,
     );
     if (

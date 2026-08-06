@@ -183,8 +183,78 @@ agent-reviewer            Temporal Service; reviewer model-provider allowlist on
 agent-commit              Temporal Service; local Git only (no push); remote mutation still future
 ```
 
-Ownership: TA003 local connectivity/egress stubs; TA004 acceptance tests; TA013 production
-TLS/mTLS and host allowlists.
+Ownership: TA003 local connectivity/egress stubs; TA004 acceptance tests; TA013.1
+production mTLS connection substrate; TA013.2 host allowlists / nftables / mounts.
+
+### TA013.1 filesystem capability roots (substrate)
+
+Production Workers MUST NOT treat a shared `LEWO_STORAGE_ROOT` as filesystem authority.
+Independently mountable capability roots (env `LEWO_CAP_*`) distinguish at least:
+
+```text
+artifacts.{workspace,executor,validation,reviewer}
+idempotency.{workspace,executor,validation,reviewer,commit}
+workspaces / workspace-registry / workspace-cleanup
+snapshot-authorizations / snapshot-objects
+executor-attempts / reviewer-attempts / reviewer-views / reviewer-provider-state
+```
+
+Development may derive these under `LEWO_STORAGE_ROOT/cap/…`. Production fails closed
+if only the legacy broad root is supplied.
+
+### TA013.1 Git/worktree authority split (honest account for TA013.2)
+
+Do **not** collapse these into the phrase ".git access". They are distinct
+filesystem authorities:
+
+```text
+common Git object DB mutation
+Git worktree metadata mutation
+mutable worktree files
+refs/reflogs CAS
+```
+
+| Role | Needs | Must NOT require |
+| --- | --- | --- |
+| `agent-workspace` | configured repository metadata READ; Git worktree-management metadata WRITE narrowly for linked-worktree lifecycle (`git worktree add --detach` / `git worktree remove`); owned workspaces lifecycle; private temporary Git index/object storage for TreeRevision measurement | generic write to repository refs, packed-refs, common Git object DB merely for measurement, or remote credentials |
+| `agent-executor` | mutable owned worktree content; repository/common Git metadata read as needed by worktree Git operations | repository refs/object DB mutation; worktree-management metadata authority (model child gets a narrower OS sandbox in TA013.2) |
+| `agent-validation` | execute/read and, where validation commands require it, controlled worktree write; repository Git metadata read-only; private temporary index/object DB | common object/ref mutation authority (TreeRevision mutation detection remains the semantic authority for unexpected validation workspace changes) |
+| `agent-commit` | accepted snapshot/artifact reads; trusted Git object creation/import required for the accepted tree/commit; target ref CAS; required ref lock/reflog paths | model credentials; push credentials; mutable implementation workspace |
+
+Trusted TreeRevision measurement (workspace + validation) uses:
+
+```text
+GIT_INDEX_FILE=<private tmp>/index
+GIT_OBJECT_DIRECTORY=<private tmp>/objects
+GIT_ALTERNATE_OBJECT_DIRECTORIES=<trusted common repo objects>
+```
+
+so `git add` / `git write-tree` never write measurement blob/tree objects into the
+common repository object DB. `prepareReviewSnapshot` archives via
+`measureAndArchiveWorktreeTree` while the private tree object is still available;
+it does not assume prior measurement persisted objects into the common DB.
+TA012 `agent-commit` still reconstructs/verifies the accepted tree from the
+retained SnapshotObject before trusted commit/ref mutation.
+
+`git worktree add --detach` / `git worktree remove` are the only accepted reason
+for `agent-workspace` repository metadata mutation (expected under
+`.git/worktrees/**`; not `refs/heads/*` CAS and not measurement-side object
+creation). Evidence: executable worktree metadata mutation regression in
+`ta013-unit.test.ts`.
+
+No Git remote credentials are introduced.
+
+### TA013.2 deployment contract — global capability-root map validation
+
+Runtime role loaders can only compare capability roots visible to that role.
+Cross-role aliases such as `idempotency.workspace == idempotency.commit` cannot
+always be detected by an individual Worker process. Do **not** broaden Worker
+environment visibility just to detect this.
+
+TA013.2 requirement: the central Ansible deployment model MUST validate the
+complete capability-root map globally and reject aliases / forbidden
+ancestor-descendant relationships before installing or restarting services.
+That validation MUST be executable and idempotent.
 
 ## 7. Testing
 

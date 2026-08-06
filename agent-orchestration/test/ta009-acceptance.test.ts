@@ -97,7 +97,7 @@ function artifact(fixture: Fixture, binding: ArtifactBinding) {
 
 function artifactFile(fixture: Fixture, ref: string) {
   return path.join(
-    fixture.ctx.storageRoot,
+    fixture.ctx.config.capabilities.artifacts.writeRoot!,
     ...runRootSegments(fixture.prepared.scope),
     "artifacts",
     hashToSafeFileStem(ref),
@@ -116,7 +116,7 @@ function corruptCache(
   transform: (record: Record<string, unknown>) => Record<string, unknown>,
 ) {
   const file = path.join(
-    fixture.ctx.storageRoot,
+    fixture.ctx.config.capabilities.idempotencyRoot,
     ...runRootSegments(fixture.prepared.scope),
     "idempotency",
     `${hashToSafeFileStem(key)}.json`,
@@ -678,7 +678,7 @@ describe("TA008 structured outcome → TA009 → TA006", () => {
     });
     const executor = new ExecutorService({
       config: makeExecutorConfig({
-        storageRoot: ctx.storageRoot,
+        layout: ctx.layout,
         repositoryRoot: ctx.repoRoot,
         backend: "codex",
       }),

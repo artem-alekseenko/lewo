@@ -33,6 +33,10 @@ import {
   TA007_REPO_KEY,
   TA007_TASK_KEY,
 } from "./ta007-fixtures.js";
+import {
+  commitCapabilitiesFromLayout,
+  type DevCapabilityLayout,
+} from "./ta013-capabilities.js";
 
 export const TA012_NAMESPACE = TA007_NAMESPACE;
 export const TA012_REPO_KEY = TA007_REPO_KEY;
@@ -48,7 +52,9 @@ export const TA012_SOURCE_RUN_ID =
 
 export interface Ta012PreparedCommit {
   repoRoot: string;
+  /** Development LEWO_STORAGE_ROOT parent (capability layout base). */
   storageRoot: string;
+  layout: DevCapabilityLayout;
   headCommit: string;
   baseRevision: string;
   acceptedRevision: string;
@@ -68,7 +74,7 @@ export interface Ta012PreparedCommit {
 }
 
 export function makeCommitRuntimeConfig(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   repositoryRoot: string;
   repositoryKey?: string;
   targetRef?: string;
@@ -78,9 +84,10 @@ export function makeCommitRuntimeConfig(input: {
   committerEmail?: string;
 }): CommitRuntimeConfig {
   return {
-    storageRoot: fs.realpathSync(input.storageRoot),
-    repositoryRoot: fs.realpathSync(input.repositoryRoot),
-    repositoryKey: input.repositoryKey ?? TA012_REPO_KEY,
+    capabilities: commitCapabilitiesFromLayout(input.layout, {
+      repositoryKey: input.repositoryKey ?? TA012_REPO_KEY,
+      repositoryRoot: input.repositoryRoot,
+    }),
     targetRef: input.targetRef ?? TA012_TARGET_REF,
     authorName: input.authorName ?? TA012_AUTHOR_NAME,
     authorEmail: input.authorEmail ?? TA012_AUTHOR_EMAIL,
@@ -112,7 +119,7 @@ export function prepareReadyForCommitFixture(options?: {
   skipCleanup?: boolean;
 }): Ta012PreparedCommit {
   const { repoRoot, headCommit } = makeGitRepo();
-  const { storageRoot, service: workspaceService } =
+  const { storageRoot, layout, service: workspaceService } =
     makeWorkspaceService(repoRoot);
 
   const correlation = options?.correlation ?? newCorrelationId();
@@ -135,7 +142,7 @@ export function prepareReadyForCommitFixture(options?: {
   });
 
   const worktreeAbs = resolveOwnedWorkspacePath({
-    storageRoot,
+    workspacesRoot: workspaceService.storageRoot,
     executionScopeKey: scope,
     repositoryRoot: repoRoot,
   });
@@ -264,11 +271,12 @@ export function prepareReadyForCommitFixture(options?: {
     acceptedRevision,
   };
 
-  const config = makeCommitRuntimeConfig({ storageRoot, repositoryRoot: repoRoot });
+  const config = makeCommitRuntimeConfig({ layout, repositoryRoot: repoRoot });
 
   return {
     repoRoot,
     storageRoot,
+    layout,
     headCommit,
     baseRevision: headCommit,
     acceptedRevision,
@@ -320,23 +328,24 @@ export function commitTaskInput(
 
 /** Overwrite an existing v2 cleanup tombstone with a v1 tombstone (no baseRevision). */
 export function overwriteCleanupTombstoneV1(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   workspaceRef: WorkspaceRef;
 }): void {
+  const cleanupRoot = input.layout.roots["workspace-cleanup"];
   const fileStem = hashToSafeFileStem(input.workspaceRef.id);
   const relativeSegments = [
     ...runRootSegments(input.scope),
     "workspace-cleanup",
     `${fileStem}.json`,
   ];
-  const existing = resolveContainedPath(input.storageRoot, relativeSegments, {
+  const existing = resolveContainedPath(cleanupRoot, relativeSegments, {
     mustExist: true,
   });
   fs.chmodSync(existing, 0o600);
   fs.unlinkSync(existing);
   atomicPublishBytes({
-    rootAbs: input.storageRoot,
+    rootAbs: cleanupRoot,
     relativeSegments,
     bytes: new TextEncoder().encode(
       `${JSON.stringify({
@@ -352,19 +361,20 @@ export function overwriteCleanupTombstoneV1(input: {
 
 /** Mutate the v2 cleanup tombstone baseRevision (and optionally repositoryKey). */
 export function overwriteCleanupTombstoneBaseRevision(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   workspaceRef: WorkspaceRef;
   baseRevision: string;
   repositoryKey?: string;
 }): void {
+  const cleanupRoot = input.layout.roots["workspace-cleanup"];
   const fileStem = hashToSafeFileStem(input.workspaceRef.id);
   const relativeSegments = [
     ...runRootSegments(input.scope),
     "workspace-cleanup",
     `${fileStem}.json`,
   ];
-  const abs = resolveContainedPath(input.storageRoot, relativeSegments, {
+  const abs = resolveContainedPath(cleanupRoot, relativeSegments, {
     mustExist: true,
   });
   const existing = JSON.parse(fs.readFileSync(abs, "utf8")) as Record<
@@ -385,7 +395,7 @@ export function overwriteCleanupTombstoneBaseRevision(input: {
  * matching digest (cannot authorize TA012 commit).
  */
 export function overwriteAuthorizationAsV1(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   snapshotId: string;
 }): void {
@@ -418,7 +428,7 @@ export function overwriteAuthorizationAsV1(input: {
  * (expect artifact_digest_mismatch on open/verify).
  */
 export function tamperAuthorizationField(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   snapshotId: string;
   mutate: (authorization: Record<string, unknown>) => void;
@@ -437,7 +447,7 @@ export function tamperAuthorizationField(input: {
  * succeeds but provenance checks fail closed at CommitService.
  */
 export function rewriteAuthorizationWithDigest(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   snapshotId: string;
   mutate: (authorization: Record<string, unknown>) => void;
@@ -457,13 +467,14 @@ export function rewriteAuthorizationWithDigest(input: {
 }
 
 export function readCleanupTombstoneRaw(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   workspaceRef: WorkspaceRef;
 }): unknown {
+  const cleanupRoot = input.layout.roots["workspace-cleanup"];
   const fileStem = hashToSafeFileStem(input.workspaceRef.id);
   const abs = resolveContainedPath(
-    input.storageRoot,
+    cleanupRoot,
     [
       ...runRootSegments(input.scope),
       "workspace-cleanup",
@@ -475,26 +486,28 @@ export function readCleanupTombstoneRaw(input: {
 }
 
 export function artifactBytesPath(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   artifactRef: string;
 }): string {
+  const artifactsRoot = input.layout.roots["artifacts.workspace"];
   const fileStem = hashToSafeFileStem(input.artifactRef);
   return resolveContainedPath(
-    input.storageRoot,
+    artifactsRoot,
     [...runRootSegments(input.scope), "artifacts", fileStem],
     { mustExist: true },
   );
 }
 
 export function authorizePath(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   scope: Ta012PreparedCommit["scope"];
   snapshotId: string;
 }): string {
+  const authRoot = input.layout.roots["snapshot-authorizations"];
   const fileStem = hashToSafeFileStem(input.snapshotId);
   return resolveContainedPath(
-    input.storageRoot,
+    authRoot,
     [
       ...runRootSegments(input.scope),
       "snapshot-authorizations",

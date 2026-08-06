@@ -3,7 +3,10 @@ import {
   taskQueueForActivityRole,
   type ActivityWorkerRole,
 } from "../runtime/task-queues.js";
-import { loadTemporalRuntimeConfig } from "../runtime/config.js";
+import {
+  buildNativeConnectionConnectOptions,
+  loadTemporalConnectionConfig,
+} from "../runtime/temporal-connection.js";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import { installWorkerSignalShutdown } from "./graceful-shutdown.js";
 import {
@@ -53,31 +56,45 @@ import { CommitService } from "../commit/service.js";
 /**
  * Activity-role Worker entrypoint.
  *
- * TA007: `workspace` registers real agent-workspace Activities.
- * TA008: `executor` registers real agent-executor Activities.
- * TA009: `validation` registers real agent-validation Activities.
- * TA010: `reviewer` / `report-validator` register real Activity-only Workers.
- * TA012: `commit` registers Activity-only Git commit Worker (no Workflows).
+ * TA013.1: all roles use the shared Temporal connection factory (mTLS in
+ * production). Role filesystem capabilities are loaded fail-closed before
+ * Worker.create / polling.
  */
 function isActivityWorkerRole(value: string): value is ActivityWorkerRole {
   return (ACTIVITY_WORKER_ROLES as readonly string[]).includes(value);
 }
 
+async function connectTemporal(): Promise<{
+  connection: NativeConnection;
+  address: string;
+  namespace: string;
+  mode: string;
+}> {
+  const temporal = loadTemporalConnectionConfig();
+  const connection = await NativeConnection.connect(
+    buildNativeConnectionConnectOptions(temporal),
+  );
+  return {
+    connection,
+    address: temporal.address,
+    namespace: temporal.namespace,
+    mode: temporal.mode,
+  };
+}
+
 async function runWorkspaceWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const workspaceConfig = loadWorkspaceRuntimeConfig();
   const service = new WorkspaceService({
-    storageRoot: workspaceConfig.storageRoot,
-    repositoryRegistry: new ConfigRepositoryRegistry(workspaceConfig),
+    capabilities: workspaceConfig.capabilities,
+    repositoryRegistry: new ConfigRepositoryRegistry(
+      workspaceConfig.capabilities.repository,
+    ),
   });
   const activities = createWorkspaceActivities(service);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildWorkspaceWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertWorkspaceWorkerIsActivityOnly(workerOptions);
@@ -86,7 +103,7 @@ async function runWorkspaceWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `workspace worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("workspace")}`,
+    `workspace worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("workspace")} mode=${mode}`,
   );
 
   try {
@@ -97,17 +114,13 @@ async function runWorkspaceWorker(): Promise<void> {
 }
 
 async function runExecutorWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const executorConfig = loadExecutorRuntimeConfig();
   const service = new ExecutorService({ config: executorConfig });
   const activities = createExecutorActivities(service);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildExecutorWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertExecutorWorkerIsActivityOnly(workerOptions);
@@ -116,7 +129,7 @@ async function runExecutorWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `executor worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend}`,
+    `executor worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend} mode=${mode}`,
   );
 
   try {
@@ -127,17 +140,13 @@ async function runExecutorWorker(): Promise<void> {
 }
 
 async function runValidationWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const validationConfig = loadValidationRuntimeConfig();
   const service = new ValidationService({ config: validationConfig });
   const activities = createValidationActivities(service);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildValidationWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertValidationWorkerIsActivityOnly(workerOptions);
@@ -146,7 +155,7 @@ async function runValidationWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `validation worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("validation")}`,
+    `validation worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("validation")} mode=${mode}`,
   );
 
   try {
@@ -157,20 +166,14 @@ async function runValidationWorker(): Promise<void> {
 }
 
 async function runReviewerWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const reviewerConfig = loadReviewerRuntimeConfig();
-  // Fail closed before accepting Activities if provider cannot prove
-  // the required read-only reviewer mode.
   assertReviewerProviderCapabilities(reviewerConfig);
   const service = new ReviewerService({ config: reviewerConfig });
   const activities = createReviewerActivities(service);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildReviewerWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertReviewerWorkerIsActivityOnly(workerOptions);
@@ -179,7 +182,7 @@ async function runReviewerWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `reviewer worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend}`,
+    `reviewer worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend} mode=${mode}`,
   );
 
   try {
@@ -190,16 +193,12 @@ async function runReviewerWorker(): Promise<void> {
 }
 
 async function runReportValidatorWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const reportValidatorConfig = loadReportValidatorRuntimeConfig();
   const activities = createReportValidatorActivities(reportValidatorConfig);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildReportValidatorWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertReportValidatorWorkerIsActivityOnly(workerOptions);
@@ -208,7 +207,7 @@ async function runReportValidatorWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `report-validator worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("report-validator")}`,
+    `report-validator worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("report-validator")} mode=${mode}`,
   );
 
   try {
@@ -218,19 +217,14 @@ async function runReportValidatorWorker(): Promise<void> {
   }
 }
 
-
 async function runCommitWorker(): Promise<void> {
-  const temporal = loadTemporalRuntimeConfig();
   const commitConfig = loadCommitRuntimeConfig();
   const service = new CommitService({ config: commitConfig });
   const activities = createCommitActivities(service);
-
-  const connection = await NativeConnection.connect({
-    address: temporal.address,
-  });
+  const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildCommitWorkerOptions({
     connection,
-    namespace: temporal.namespace,
+    namespace,
     activities,
   });
   assertCommitWorkerIsActivityOnly(workerOptions);
@@ -239,7 +233,7 @@ async function runCommitWorker(): Promise<void> {
   installWorkerSignalShutdown(worker);
 
   console.error(
-    `commit worker listening namespace=${temporal.namespace} address=${temporal.address} taskQueue=${taskQueueForActivityRole("commit")}`,
+    `commit worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("commit")} mode=${mode}`,
   );
 
   try {

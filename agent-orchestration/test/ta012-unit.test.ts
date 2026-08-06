@@ -288,7 +288,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
   it("authorization digest tamper → artifact_digest_mismatch (#14)", () => {
     const prepared = prepareReadyForCommitFixture();
     tamperAuthorizationField({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -346,7 +346,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const prepared = prepareReadyForCommitFixture();
     const before = gitRevParse(prepared.repoRoot, TA012_TARGET_REF);
     rewriteAuthorizationWithDigest({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -355,7 +355,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       },
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -385,7 +385,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const prepared = prepareReadyForCommitFixture();
     const before = gitRevParse(prepared.repoRoot, TA012_TARGET_REF);
     rewriteAuthorizationWithDigest({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -394,7 +394,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       },
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -424,7 +424,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const prepared = prepareReadyForCommitFixture();
     const before = gitRevParse(prepared.repoRoot, TA012_TARGET_REF);
     rewriteAuthorizationWithDigest({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -432,7 +432,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       },
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -462,7 +462,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const prepared = prepareReadyForCommitFixture();
     const before = gitRevParse(prepared.repoRoot, TA012_TARGET_REF);
     tamperAuthorizationField({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -486,7 +486,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       cwd: prepared.repoRoot,
     });
     rewriteAuthorizationWithDigest({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -494,7 +494,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       },
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -524,7 +524,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const prepared = prepareReadyForCommitFixture();
     const before = gitRevParse(prepared.repoRoot, TA012_TARGET_REF);
     rewriteAuthorizationWithDigest({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
       mutate: (auth) => {
@@ -532,7 +532,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
       },
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -561,7 +561,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
   it("missing retained authorization → commit_authorization_invalid (#16)", () => {
     const prepared = prepareReadyForCommitFixture();
     const authPath = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -577,7 +577,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
   it("implementation artifact bytes tampered → artifact_digest_mismatch (#17)", () => {
     const prepared = prepareReadyForCommitFixture();
     const p = artifactBytesPath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       artifactRef: prepared.implementation.report.ref,
     });
@@ -592,7 +592,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
   it("review artifact bytes tampered → artifact_digest_mismatch (#18)", () => {
     const prepared = prepareReadyForCommitFixture();
     const p = artifactBytesPath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       artifactRef: prepared.review.review.ref,
     });
@@ -609,7 +609,7 @@ describe("TA012 authorization / artifact / evidence tamper (#14-20)", () => {
     const evidenceItem =
       prepared.implementation.reviewerEvidenceSet.payload.items[0]!;
     const p = artifactBytesPath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       artifactRef: evidenceItem.ref,
     });
@@ -652,12 +652,12 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
   it("authorization v1 cannot authorize commit", () => {
     const prepared = prepareReadyForCommitFixture();
     overwriteAuthorizationAsV1({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -685,7 +685,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
   it("authorization v2 happy commit uses sourceBaseRevision as parent", () => {
     const prepared = prepareReadyForCommitFixture();
     const abs = authorizePath({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       snapshotId: prepared.review.reviewedSnapshotId,
     });
@@ -718,7 +718,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
   it("v1 tombstone cannot authorize commit (#21)", () => {
     const prepared = prepareReadyForCommitFixture();
     overwriteCleanupTombstoneV1({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       workspaceRef: prepared.workspaceRef,
     });
@@ -732,7 +732,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
   it("v2 tombstone persists original baseRevision (#22)", () => {
     const prepared = prepareReadyForCommitFixture();
     const raw = readCleanupTombstoneRaw({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       workspaceRef: prepared.workspaceRef,
     }) as {
@@ -752,7 +752,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
       cwd: prepared.repoRoot,
     });
     overwriteCleanupTombstoneBaseRevision({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       workspaceRef: prepared.workspaceRef,
       baseRevision: forged,
@@ -770,7 +770,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
     const prepared = prepareReadyForCommitFixture();
     const forged = advanceHeadToNewCommit(prepared.repoRoot, "tombstone-move");
     overwriteCleanupTombstoneBaseRevision({
-      storageRoot: prepared.storageRoot,
+      layout: prepared.layout,
       scope: prepared.scope,
       workspaceRef: prepared.workspaceRef,
       baseRevision: forged,
@@ -788,7 +788,13 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
     const prepared = prepareReadyForCommitFixture();
     const service = makeCommitService({
       ...prepared.config,
-      repositoryKey: "other-configured-repo",
+      capabilities: {
+        ...prepared.config.capabilities,
+        repository: {
+          ...prepared.config.capabilities.repository,
+          repositoryKey: "other-configured-repo",
+        },
+      },
     });
     assertFailed(
       service.commitAcceptedRevision(commitAcceptedRevisionInput(prepared)),

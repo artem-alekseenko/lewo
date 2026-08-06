@@ -22,6 +22,10 @@ import {
   TA007_NAMESPACE,
   writeWorktreeFile,
 } from "./ta007-fixtures.js";
+import {
+  validationCapabilitiesFromLayout,
+  type DevCapabilityLayout,
+} from "./ta013-capabilities.js";
 import type { AgentProcessResult } from "../../src/executor/process.js";
 import type { ProviderInvocation } from "../../src/executor/providers/types.js";
 import { measureTrustedTreeRevision } from "../../src/workspace/git-workspace.js";
@@ -104,16 +108,17 @@ export function richDraftReportContent(input?: {
 }
 
 export function makeValidationConfig(input: {
-  storageRoot: string;
+  layout: DevCapabilityLayout;
   repositoryRoot: string;
   processTimeoutMs?: number;
   maxStdoutBytes?: number;
   maxStderrBytes?: number;
 }): ValidationRuntimeConfig {
   return {
-    storageRoot: input.storageRoot,
-    repositoryKey: TA009_REPO_KEY,
-    repositoryRoot: fs.realpathSync(input.repositoryRoot),
+    capabilities: validationCapabilitiesFromLayout(input.layout, {
+      repositoryKey: TA009_REPO_KEY,
+      repositoryRoot: input.repositoryRoot,
+    }),
     processTimeoutMs: input.processTimeoutMs ?? 15_000,
     maxStdoutBytes: input.maxStdoutBytes ?? 4_096,
     maxStderrBytes: input.maxStderrBytes ?? 4_096,
@@ -131,6 +136,7 @@ export function makeValidationService(input?: {
   repoRoot: string;
   headCommit: string;
   storageRoot: string;
+  layout: DevCapabilityLayout;
   workspaceService: ReturnType<typeof makeWorkspaceService>["service"];
   validation: ValidationService;
   config: ValidationRuntimeConfig;
@@ -147,9 +153,10 @@ export function makeValidationService(input?: {
     JSON.stringify({ schema_version: "1.0.0", policy_version: "1.0.0" }),
     "utf8",
   );
-  const { storageRoot, service: workspaceService } = makeWorkspaceService(repoRoot);
+  const { storageRoot, layout, service: workspaceService } =
+    makeWorkspaceService(repoRoot);
   const config = makeValidationConfig({
-    storageRoot,
+    layout,
     repositoryRoot: repoRoot,
     ...(input?.processTimeoutMs !== undefined
       ? { processTimeoutMs: input.processTimeoutMs }
@@ -177,6 +184,7 @@ export function makeValidationService(input?: {
     repoRoot,
     headCommit,
     storageRoot,
+    layout,
     workspaceService,
     validation,
     config,
@@ -199,7 +207,7 @@ export async function prepareValidationWorkspace(input?: {
     headCommit: ctx.headCommit,
   });
   const worktreeAbs = resolveOwnedWorkspacePath({
-    storageRoot: ctx.storageRoot,
+    workspacesRoot: ctx.workspaceService.storageRoot,
     executionScopeKey: prepared.scope,
     repositoryRoot: ctx.repoRoot,
   });

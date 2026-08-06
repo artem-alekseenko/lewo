@@ -437,6 +437,9 @@ so local idempotency must be execution-scoped by correlation.
 - Metrics: queue/dispatch violations, validation latency, render exhaustions, stale-candidate rejects, snapshot-auth rejects, cross-scope reuse attempts, cleanup failures, egress denials.
 - Alerts: Worker down, Temporal unhealthy, cleanup failures, elevated fail/block rate.
 - Retention/backup/RPO/RTO: TA013; accepted snapshot objects/handles may persist until TA012/retention.
+- TA013.1 containment substrate (runtime mode, capability roots, mTLS factory) is shipped;
+  Ansible/systemd/OS enforcement, backup/restore, and retention automation remain TA013.2/TA013.3.
+  TA013 is not complete until those land.
 
 ## Assumptions
 

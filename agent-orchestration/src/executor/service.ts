@@ -89,22 +89,20 @@ export class ExecutorService {
 
   constructor(deps: ExecutorServiceDeps) {
     this.config = deps.config;
-    this.storageRoot = deps.config.storageRoot;
-    this.artifactStore = new FilesystemArtifactStore(deps.config.storageRoot);
+    const caps = deps.config.capabilities;
+    this.storageRoot = caps.workspacesRoot;
+    this.artifactStore = new FilesystemArtifactStore(caps.artifacts);
     this.idempotencyStore = new FilesystemLocalIdempotencyStore(
-      deps.config.storageRoot,
+      caps.idempotencyRoot,
     );
-    this.workspaceRegistry = new FilesystemWorkspaceRegistry(
-      deps.config.storageRoot,
-    );
-    this.attemptJournal = new FilesystemExecutorAttemptJournal(
-      deps.config.storageRoot,
-    );
-    this.repositoryRegistry = new ConfigRepositoryRegistry({
-      storageRoot: deps.config.storageRoot,
-      repositoryKey: deps.config.repositoryKey,
-      repositoryRoot: deps.config.repositoryRoot,
+    this.workspaceRegistry = new FilesystemWorkspaceRegistry({
+      registryRoot: caps.workspaceRegistryRoot,
+      workspacesRoot: caps.workspacesRoot,
     });
+    this.attemptJournal = new FilesystemExecutorAttemptJournal(
+      caps.executorAttemptsRoot,
+    );
+    this.repositoryRegistry = new ConfigRepositoryRegistry(caps.repository);
     this.agentExecutor =
       deps.agentExecutor ?? createAgentExecutor(deps.config.backend);
     this.runProcess = deps.runProcess ?? runAgentProcess;
@@ -259,14 +257,14 @@ export class ExecutorService {
 
     try {
       const repositoryRoot = this.repositoryRegistry.resolve(
-        this.config.repositoryKey,
+        this.config.capabilities.repository.repositoryKey,
       );
       const registered = this.workspaceRegistry.resolve({
         workspaceRef: input.workspaceRef,
         executionScopeKey: input.scope,
       });
       const worktreeAbs = resolveOwnedWorkspacePath({
-        storageRoot: this.storageRoot,
+        workspacesRoot: this.storageRoot,
         executionScopeKey: input.scope,
         repositoryRoot,
       });

@@ -51,10 +51,14 @@ import {
   buildWorkspaceWorkerOptions,
 } from "../src/workers/workspace-worker-options.js";
 import { createWorkspaceActivities } from "../src/workspace/activities.js";
-import { measureTrustedTreeRevision } from "../src/workspace/git-workspace.js";
+import {
+  measureAndArchiveWorktreeTree,
+  measureTrustedTreeRevision,
+} from "../src/workspace/git-workspace.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
 import {
   FakeNodeAgentExecutor,
+  makeExecutorConfig,
   makeExecutorService,
   newCorrelationId,
   prepareOwnedWorkspace,
@@ -64,6 +68,7 @@ import {
   TA008_TASK_KEY,
 } from "./helpers/ta008-fixtures.js";
 import { makeGitRepo, makeWorkspaceService } from "./helpers/ta007-fixtures.js";
+import { makeDevCapabilityLayout } from "./helpers/ta013-capabilities.js";
 
 function processAlive(pid: number): boolean {
   try {
@@ -166,23 +171,24 @@ describe("TA008 executor config + provider invocation", () => {
   });
 
   it("provider command/args constructed without shell execution", () => {
+    const { repoRoot } = makeGitRepo();
     const workspace = "/tmp/owned-worktree";
     const instruction = "implement demo-task only";
+    const layout = makeDevCapabilityLayout();
+    const baseConfig = makeExecutorConfig({
+      layout,
+      repositoryRoot: repoRoot,
+      processTimeoutMs: 1000,
+      maxStdoutBytes: 1000,
+      maxStderrBytes: 1000,
+    });
     const codex = createAgentExecutor("codex").buildInvocation({
       workspaceAbsPath: workspace,
       instruction,
       config: {
-        storageRoot: "/tmp/s",
-        repositoryKey: "r",
-        repositoryRoot: "/tmp/r",
+        ...baseConfig,
         backend: "codex",
         codexModel: "gpt-test",
-        cursorModel: undefined,
-        processTimeoutMs: 1000,
-        maxStdoutBytes: 1000,
-        maxStderrBytes: 1000,
-        codexExecutable: "codex",
-        cursorAgentExecutable: "agent",
       },
       parentEnv: { PATH: "/usr/bin", HOME: "/home/test" },
     });
@@ -206,17 +212,9 @@ describe("TA008 executor config + provider invocation", () => {
       workspaceAbsPath: workspace,
       instruction,
       config: {
-        storageRoot: "/tmp/s",
-        repositoryKey: "r",
-        repositoryRoot: "/tmp/r",
+        ...baseConfig,
         backend: "cursor",
-        codexModel: undefined,
         cursorModel: "sonnet-test",
-        processTimeoutMs: 1000,
-        maxStdoutBytes: 1000,
-        maxStderrBytes: 1000,
-        codexExecutable: "codex",
-        cursorAgentExecutable: "agent",
       },
       parentEnv: { PATH: "/usr/bin" },
     });
@@ -845,7 +843,7 @@ describe("TA008 atomic spawn claim", () => {
         process.execPath,
         [
           workerJs,
-          ctx.storageRoot,
+          ctx.config.capabilities.executorAttemptsRoot,
           prepared.scope,
           key,
           digest,
@@ -932,14 +930,14 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     assert.equal(changeText.includes(".lewo-executor"), false);
 
     const measured = measureTrustedTreeRevision(worktree);
-    const lsTree = spawnSync(
-      "git",
-      ["ls-tree", "-r", "--name-only", measured],
-      { cwd: worktree, encoding: "utf8" },
-    );
-    assert.equal(lsTree.status, 0);
-    assert.equal((lsTree.stdout ?? "").includes(leaf), false);
-    assert.equal((lsTree.stdout ?? "").includes(".lewo-executor"), false);
+    // Tree objects live only in the private measurement ODB; inspect via archive.
+    const archive = measureAndArchiveWorktreeTree({
+      worktreePath: worktree,
+      expectedTreeRevision: measured,
+    });
+    const archiveText = Buffer.from(archive).toString("latin1");
+    assert.equal(archiveText.includes(leaf), false);
+    assert.equal(archiveText.includes(".lewo-executor"), false);
   });
 
   it("second render cannot reuse first render stale outcome", async () => {
@@ -985,14 +983,12 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     // No reserved executor-control leaf may remain after the attempt.
     assert.deepEqual(listReservedOutcomeLeaves(worktree), []);
     const measured = measureTrustedTreeRevision(worktree);
-    const lsTree = spawnSync(
-      "git",
-      ["ls-tree", "-r", "--name-only", measured],
-      { cwd: worktree, encoding: "utf8" },
-    );
-    assert.equal(lsTree.status, 0);
+    const archive = measureAndArchiveWorktreeTree({
+      worktreePath: worktree,
+      expectedTreeRevision: measured,
+    });
     assert.equal(
-      (lsTree.stdout ?? "").includes(".lewo-executor-outcome-v1-"),
+      Buffer.from(archive).toString("latin1").includes(".lewo-executor-outcome-v1-"),
       false,
     );
   });
@@ -1041,14 +1037,12 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     assert.equal(cached.kind, "miss");
 
     const measured = measureTrustedTreeRevision(worktree);
-    const lsTree = spawnSync(
-      "git",
-      ["ls-tree", "-r", "--name-only", measured],
-      { cwd: worktree, encoding: "utf8" },
-    );
-    assert.equal(lsTree.status, 0);
+    const archive = measureAndArchiveWorktreeTree({
+      worktreePath: worktree,
+      expectedTreeRevision: measured,
+    });
     assert.equal(
-      (lsTree.stdout ?? "").includes(".lewo-executor-outcome-v1-"),
+      Buffer.from(archive).toString("latin1").includes(".lewo-executor-outcome-v1-"),
       false,
     );
   });

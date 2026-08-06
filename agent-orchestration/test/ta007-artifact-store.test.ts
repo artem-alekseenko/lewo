@@ -304,7 +304,7 @@ describe("TA007 ArtifactStore / paths", () => {
       logicalReviewAttempt: 0,
     });
     const objectPath = resolveContainedPath(
-      service.storageRoot,
+      service.capabilities.snapshotObjectsRoot,
       ["snapshots", "objects", snap.authorization.objectRef.objectId],
       { mustExist: true },
     );
@@ -338,7 +338,10 @@ describe("TA007 ArtifactStore / paths", () => {
       LEWO_REPOSITORY_KEY: "demo-repo",
       LEWO_REPOSITORY_ROOT: repoRoot,
     });
-    assert.equal(cfg.storageRoot, fs.realpathSync(okRoot));
+    assert.equal(
+      cfg.capabilities.workspacesRoot.startsWith(fs.realpathSync(okRoot)),
+      true,
+    );
 
     const root = makeTempStorageRoot();
     const runs = path.join(root, "runs");

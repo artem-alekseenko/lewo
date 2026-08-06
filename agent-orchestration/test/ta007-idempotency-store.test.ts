@@ -174,7 +174,7 @@ describe("TA007 Local idempotency store", () => {
         requestCorrelationId: correlation,
       });
       const key = `${scope}:workspace:0`;
-      const idemPath = idempotencyPath(service.storageRoot, scope, key);
+      const idemPath = idempotencyPath(service.capabilities.idempotencyRoot, scope, key);
       const envelope = readEnvelope(idemPath);
       envelope.output = { id: "ws1." + "f".repeat(64) };
       rewriteIdempotency(idemPath, envelope);
@@ -216,7 +216,7 @@ describe("TA007 Local idempotency store", () => {
         logicalImplementationAttempt: 0,
       });
       const key = `${scope}:measure-revision:0`;
-      const idemPath = idempotencyPath(service.storageRoot, scope, key);
+      const idemPath = idempotencyPath(service.capabilities.idempotencyRoot, scope, key);
       const envelope = readEnvelope(idemPath);
       const output = envelope.output as {
         measurement: { ref: string; digest: string };
@@ -281,8 +281,8 @@ describe("TA007 Local idempotency store", () => {
         requestCorrelationId: correlation,
         logicalReviewAttempt: 0,
       });
-      const key = findSnapshotIdempotencyKey(service.storageRoot, scope);
-      const idemPath = idempotencyPath(service.storageRoot, scope, key);
+      const key = findSnapshotIdempotencyKey(service.capabilities.idempotencyRoot, scope);
+      const idemPath = idempotencyPath(service.capabilities.idempotencyRoot, scope, key);
       const envelope = readEnvelope(idemPath);
       const output = envelope.output as {
         authorization: unknown;
@@ -340,8 +340,8 @@ describe("TA007 Local idempotency store", () => {
         requestCorrelationId: correlation,
         logicalReviewAttempt: 0,
       });
-      const key = findSnapshotIdempotencyKey(service.storageRoot, scope);
-      const idemPath = idempotencyPath(service.storageRoot, scope, key);
+      const key = findSnapshotIdempotencyKey(service.capabilities.idempotencyRoot, scope);
+      const idemPath = idempotencyPath(service.capabilities.idempotencyRoot, scope, key);
       const envelope = readEnvelope(idemPath);
       const output = envelope.output as {
         authorization: {
@@ -523,12 +523,12 @@ describe("TA007 Local idempotency store", () => {
 });
 
 function idempotencyPath(
-  storageRoot: string,
+  idempotencyRoot: string,
   scope: string,
   key: string,
 ): string {
   return path.join(
-    storageRoot,
+    idempotencyRoot,
     ...runRootSegments(scope as never),
     "idempotency",
     `${hashToSafeFileStem(key)}.json`,
@@ -556,8 +556,8 @@ function rewriteIdempotency(
   fs.chmodSync(idemPath, 0o440);
 }
 
-function findSnapshotIdempotencyKey(storageRoot: string, scope: string): string {
-  const dir = path.join(storageRoot, ...runRootSegments(scope as never), "idempotency");
+function findSnapshotIdempotencyKey(idempotencyRoot: string, scope: string): string {
+  const dir = path.join(idempotencyRoot, ...runRootSegments(scope as never), "idempotency");
   for (const name of fs.readdirSync(dir)) {
     const env = JSON.parse(
       fs.readFileSync(path.join(dir, name), "utf8"),

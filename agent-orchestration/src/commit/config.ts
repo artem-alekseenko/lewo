@@ -2,13 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { assertValidRepositoryKey } from "../pure/keys.js";
+import {
+  ARTIFACT_ROLE_MATRIX,
+  buildArtifactStoreAuthority,
+} from "../runtime/artifact-authority.js";
+import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
+import { loadRuntimeMode } from "../runtime/mode.js";
+import type { CommitFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
-import { assertSafeStorageDirectory } from "../storage/safe-path.js";
 
 export interface CommitRuntimeConfig {
-  storageRoot: string;
-  repositoryKey: string;
-  repositoryRoot: string;
+  capabilities: CommitFilesystemCapabilities;
   targetRef: string;
   authorName: string;
   authorEmail: string;
@@ -104,35 +108,22 @@ export function validateGitIdentityValue(value: string, label: string): string {
 }
 
 /**
- * Fail-closed commit worker runtime config.
+ * Fail-closed commit worker runtime config (TA013.1).
  *
- * Env:
- * - LEWO_STORAGE_ROOT — absolute storage root
- * - LEWO_REPOSITORY_KEY — trusted configured repositoryKey
- * - LEWO_REPOSITORY_ROOT — absolute Git repository root for that key
- * - LEWO_COMMIT_TARGET_REF — fully-qualified refs/heads/… CAS target
- * - LEWO_COMMIT_AUTHOR_NAME / LEWO_COMMIT_AUTHOR_EMAIL — required
- * - LEWO_COMMIT_COMMITTER_NAME / LEWO_COMMIT_COMMITTER_EMAIL — optional
- *   (default to author identity)
- *
- * Errors never include absolute paths.
+ * Exact local Git authority for TA012; accepted snapshot + artifact reads;
+ * commit idempotency/canonical-authority state. No model credentials; no
+ * generic mutable implementation workspace; no push credentials.
  */
 export function loadCommitRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): CommitRuntimeConfig {
-  const storageRootRaw = env.LEWO_STORAGE_ROOT?.trim();
+  const mode = loadRuntimeMode(env);
   const repositoryKeyRaw = env.LEWO_REPOSITORY_KEY?.trim();
   const repositoryRootRaw = env.LEWO_REPOSITORY_ROOT?.trim();
   const targetRefRaw = env.LEWO_COMMIT_TARGET_REF;
   const authorNameRaw = env.LEWO_COMMIT_AUTHOR_NAME;
   const authorEmailRaw = env.LEWO_COMMIT_AUTHOR_EMAIL;
 
-  if (!storageRootRaw || !path.isAbsolute(storageRootRaw)) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_STORAGE_ROOT must be an absolute path",
-    );
-  }
   if (!repositoryKeyRaw) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -196,11 +187,23 @@ export function loadCommitRuntimeConfig(
           "LEWO_COMMIT_COMMITTER_EMAIL",
         );
 
-  let storageRoot: string;
+  const roots = resolveRequiredCapabilityRoots(
+    [
+      "artifacts.workspace",
+      "artifacts.executor",
+      "artifacts.validation",
+      "artifacts.reviewer",
+      "idempotency.commit",
+      "workspace-cleanup",
+      "snapshot-authorizations",
+      "snapshot-objects",
+    ] as const,
+    env,
+    mode,
+  );
+
   let repositoryRoot: string;
   try {
-    fs.mkdirSync(storageRootRaw, { recursive: true, mode: 0o750 });
-    storageRoot = fs.realpathSync(storageRootRaw);
     repositoryRoot = fs.realpathSync(repositoryRootRaw);
   } catch {
     failBoundary(
@@ -208,8 +211,6 @@ export function loadCommitRuntimeConfig(
       "commit storage/repository roots unavailable",
     );
   }
-
-  assertSafeStorageDirectory(storageRoot);
 
   let repoStat: fs.Stats;
   try {
@@ -233,10 +234,28 @@ export function loadCommitRuntimeConfig(
     );
   }
 
+  const artifacts = buildArtifactStoreAuthority({
+    roots: {
+      workspace: roots["artifacts.workspace"],
+      executor: roots["artifacts.executor"],
+      validation: roots["artifacts.validation"],
+      reviewer: roots["artifacts.reviewer"],
+    },
+    readProducers: ARTIFACT_ROLE_MATRIX.commit.readProducers,
+  });
+
   return {
-    storageRoot,
-    repositoryKey: repositoryKeyRaw,
-    repositoryRoot,
+    capabilities: {
+      artifacts,
+      idempotencyRoot: roots["idempotency.commit"],
+      workspaceCleanupRoot: roots["workspace-cleanup"],
+      snapshotAuthorizationsRoot: roots["snapshot-authorizations"],
+      snapshotObjectsRoot: roots["snapshot-objects"],
+      repository: {
+        repositoryKey: repositoryKeyRaw,
+        repositoryRoot,
+      },
+    },
     targetRef,
     authorName,
     authorEmail,

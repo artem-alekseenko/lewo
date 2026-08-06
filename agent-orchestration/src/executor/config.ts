@@ -1,14 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ExecutorBackend } from "../contracts/executor.js";
+import {
+  ARTIFACT_ROLE_MATRIX,
+  buildArtifactStoreAuthority,
+} from "../runtime/artifact-authority.js";
+import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
+import { loadRuntimeMode } from "../runtime/mode.js";
+import type { ExecutorFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
-import { assertSafeStorageDirectory } from "../storage/safe-path.js";
 import { assertValidRepositoryKey } from "../pure/keys.js";
 
 export interface ExecutorRuntimeConfig {
-  storageRoot: string;
-  repositoryKey: string;
-  repositoryRoot: string;
+  capabilities: ExecutorFilesystemCapabilities;
   backend: ExecutorBackend;
   /** Optional Codex `-m` model when backend is codex. */
   codexModel?: string | undefined;
@@ -32,33 +36,19 @@ const MIN_STREAM_BYTES = 1_024;
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 
 /**
- * Fail-closed executor runtime configuration.
+ * Fail-closed executor runtime configuration (TA013.1).
  *
- * Env (in addition to shared workspace storage/repo roots):
- * - LEWO_EXECUTOR_BACKEND — `codex` | `cursor`
- * - LEWO_EXECUTOR_CODEX_MODEL — optional
- * - LEWO_EXECUTOR_CURSOR_MODEL — optional
- * - LEWO_EXECUTOR_TIMEOUT_MS — wall-clock child timeout
- * - LEWO_EXECUTOR_MAX_STDOUT_BYTES / LEWO_EXECUTOR_MAX_STDERR_BYTES
- * - LEWO_EXECUTOR_CODEX_EXECUTABLE — default `codex`
- * - LEWO_EXECUTOR_CURSOR_EXECUTABLE — default `agent`
- *
- * Temporal Activity inputs MUST NOT supply executables/args/env.
+ * No snapshot authority. No commit/ref authority.
+ * Artifact writes: executor producer only; reads: executor + validation + reviewer.
  */
 export function loadExecutorRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ExecutorRuntimeConfig {
-  const storageRootRaw = env.LEWO_STORAGE_ROOT?.trim();
+  const mode = loadRuntimeMode(env);
   const repositoryKeyRaw = env.LEWO_REPOSITORY_KEY?.trim();
   const repositoryRootRaw = env.LEWO_REPOSITORY_ROOT?.trim();
   const backendRaw = env.LEWO_EXECUTOR_BACKEND?.trim();
 
-  if (!storageRootRaw || !path.isAbsolute(storageRootRaw)) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_STORAGE_ROOT must be an absolute path",
-    );
-  }
   if (!repositoryKeyRaw) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -120,11 +110,22 @@ export function loadExecutorRuntimeConfig(
   const codexModel = optionalNonEmpty(env.LEWO_EXECUTOR_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_EXECUTOR_CURSOR_MODEL);
 
-  let storageRoot: string;
+  const roots = resolveRequiredCapabilityRoots(
+    [
+      "artifacts.executor",
+      "artifacts.validation",
+      "artifacts.reviewer",
+      "idempotency.executor",
+      "workspaces",
+      "workspace-registry",
+      "executor-attempts",
+    ] as const,
+    env,
+    mode,
+  );
+
   let repositoryRoot: string;
   try {
-    fs.mkdirSync(storageRootRaw, { recursive: true, mode: 0o750 });
-    storageRoot = fs.realpathSync(storageRootRaw);
     repositoryRoot = fs.realpathSync(repositoryRootRaw);
   } catch {
     failBoundary(
@@ -132,8 +133,6 @@ export function loadExecutorRuntimeConfig(
       "executor storage/repository roots unavailable",
     );
   }
-
-  assertSafeStorageDirectory(storageRoot);
 
   let repoStat: fs.Stats;
   try {
@@ -157,10 +156,28 @@ export function loadExecutorRuntimeConfig(
     );
   }
 
+  const artifacts = buildArtifactStoreAuthority({
+    roots: {
+      executor: roots["artifacts.executor"],
+      validation: roots["artifacts.validation"],
+      reviewer: roots["artifacts.reviewer"],
+    },
+    writeProducer: ARTIFACT_ROLE_MATRIX.executor.writeProducer,
+    readProducers: ARTIFACT_ROLE_MATRIX.executor.readProducers,
+  });
+
   return {
-    storageRoot,
-    repositoryKey: repositoryKeyRaw,
-    repositoryRoot,
+    capabilities: {
+      artifacts,
+      idempotencyRoot: roots["idempotency.executor"],
+      workspacesRoot: roots.workspaces,
+      workspaceRegistryRoot: roots["workspace-registry"],
+      executorAttemptsRoot: roots["executor-attempts"],
+      repository: {
+        repositoryKey: repositoryKeyRaw,
+        repositoryRoot,
+      },
+    },
     backend: backendRaw,
     codexModel,
     cursorModel,

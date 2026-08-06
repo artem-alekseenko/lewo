@@ -48,10 +48,10 @@ import { deriveSnapshotId, deriveWorkspaceRefId } from "../storage/opaque-id.js"
 import { ensureDirContained } from "../storage/safe-path.js";
 import { FilesystemSnapshotAuthorizationStore } from "../storage/snapshot-authorization-store.js";
 import { FilesystemSnapshotObjectStore } from "../storage/snapshot-object-store.js";
+import type { WorkspaceFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import {
-  archiveTreeRevisionBytes,
-  assertTreeRevisionAvailable,
   createDetachedWorktree,
+  measureAndArchiveWorktreeTree,
   measureTrustedTreeRevision,
   removeWorktree,
   verifyCommitExists,
@@ -68,7 +68,7 @@ import { UnavailableTaskContextProvider } from "./task-context-provider.js";
 import { FilesystemWorkspaceRegistry } from "./workspace-registry.js";
 
 export interface WorkspaceServiceDeps {
-  storageRoot: string;
+  capabilities: WorkspaceFilesystemCapabilities;
   repositoryRegistry: ConfigRepositoryRegistry;
   /** Trusted task-context authority. Defaults to fail-closed unavailable. */
   taskContextProvider?: TaskContextProvider;
@@ -93,6 +93,11 @@ function decodeCachedOrInvariant<T>(fn: () => T): T {
  * the Activity wrapper before calling these methods.
  */
 export class WorkspaceService {
+  readonly capabilities: WorkspaceFilesystemCapabilities;
+  /**
+   * Workspaces capability root (mutable worktrees). Prefer
+   * {@link capabilities} for other roots.
+   */
   readonly storageRoot: string;
   readonly artifactStore: FilesystemArtifactStore;
   readonly idempotencyStore: FilesystemLocalIdempotencyStore;
@@ -105,18 +110,23 @@ export class WorkspaceService {
 
   constructor(deps: WorkspaceServiceDeps) {
     this.deps = deps;
-    this.storageRoot = deps.storageRoot;
-    this.artifactStore = new FilesystemArtifactStore(deps.storageRoot);
+    this.capabilities = deps.capabilities;
+    this.storageRoot = deps.capabilities.workspacesRoot;
+    this.artifactStore = new FilesystemArtifactStore(deps.capabilities.artifacts);
     this.idempotencyStore = new FilesystemLocalIdempotencyStore(
-      deps.storageRoot,
+      deps.capabilities.idempotencyRoot,
     );
     this.snapshotObjectStore = new FilesystemSnapshotObjectStore(
-      deps.storageRoot,
+      deps.capabilities.snapshotObjectsRoot,
     );
     this.authorizationStore = new FilesystemSnapshotAuthorizationStore(
-      deps.storageRoot,
+      deps.capabilities.snapshotAuthorizationsRoot,
     );
-    this.workspaceRegistry = new FilesystemWorkspaceRegistry(deps.storageRoot);
+    this.workspaceRegistry = new FilesystemWorkspaceRegistry({
+      registryRoot: deps.capabilities.workspaceRegistryRoot,
+      cleanupRoot: deps.capabilities.workspaceCleanupRoot,
+      workspacesRoot: deps.capabilities.workspacesRoot,
+    });
     this.taskContextProvider =
       deps.taskContextProvider ?? new UnavailableTaskContextProvider();
   }
@@ -204,12 +214,12 @@ export class WorkspaceService {
     };
 
     const relativeWorktreeSegments = DETERMINISTIC_WORKTREE_SEGMENTS;
-    ensureDirContained(this.deps.storageRoot, [
+    ensureDirContained(this.deps.capabilities.workspacesRoot, [
       ...runRootSegments(scope),
       "workspaces",
     ]);
     const worktreeAbs = lexicalDeterministicWorkspacePath({
-      storageRoot: this.deps.storageRoot,
+      workspacesRoot: this.deps.capabilities.workspacesRoot,
       executionScopeKey: scope,
     });
 
@@ -226,7 +236,7 @@ export class WorkspaceService {
       }
       // Scope isolation + Git ownership for reuse (rejects cross-scope symlinks).
       const ownedPath = resolveOwnedWorkspacePath({
-        storageRoot: this.deps.storageRoot,
+        workspacesRoot: this.deps.capabilities.workspacesRoot,
         executionScopeKey: scope,
         repositoryRoot,
         expectedHeadCommit: baseRevision,
@@ -250,12 +260,12 @@ export class WorkspaceService {
     // Registry truly missing — recover orphaned deterministic worktree if present.
     // Cross-scope symlink at wt0 fails closed here (must not persist registry/idempotency).
     const orphanLookup = lookupOwnedWorkspacePath({
-      storageRoot: this.deps.storageRoot,
+      workspacesRoot: this.deps.capabilities.workspacesRoot,
       executionScopeKey: scope,
     });
     if (orphanLookup.kind === "found") {
       resolveOwnedWorkspacePath({
-        storageRoot: this.deps.storageRoot,
+        workspacesRoot: this.deps.capabilities.workspacesRoot,
         executionScopeKey: scope,
         repositoryRoot,
         expectedHeadCommit: baseRevision,
@@ -324,7 +334,7 @@ export class WorkspaceService {
     });
     // Re-prove scope isolation before measuring (registry resolve already uses owned path).
     const ownedPath = resolveOwnedWorkspacePath({
-      storageRoot: this.deps.storageRoot,
+      workspacesRoot: this.deps.capabilities.workspacesRoot,
       executionScopeKey: scope,
       repositoryRoot: this.deps.repositoryRegistry.configuredRepositoryRoot,
     });
@@ -420,7 +430,7 @@ export class WorkspaceService {
       executionScopeKey: scope,
     });
     const ownedPath = resolveOwnedWorkspacePath({
-      storageRoot: this.deps.storageRoot,
+      workspacesRoot: this.deps.capabilities.workspacesRoot,
       executionScopeKey: scope,
       repositoryRoot: this.deps.repositoryRegistry.configuredRepositoryRoot,
     });
@@ -431,16 +441,13 @@ export class WorkspaceService {
       );
     }
 
-    // Archive from the worktree cwd so Git can resolve the measured tree object
-    // from the shared object store (never from later mutable working-tree files).
-    assertTreeRevisionAvailable({
-      repositoryRoot: ownedPath,
-      treeRevision: input.treeRevision,
-    });
-
-    const snapshotBytes = archiveTreeRevisionBytes({
-      repositoryRoot: ownedPath,
-      treeRevision: input.treeRevision,
+    // Re-measure under a private object DB and archive while the temporary
+    // tree object is still available. Does not require the earlier measurement
+    // to have persisted objects into the common repository object DB. Workspace
+    // mutation since the trusted TreeRevision fails closed.
+    const snapshotBytes = measureAndArchiveWorktreeTree({
+      worktreePath: ownedPath,
+      expectedTreeRevision: input.treeRevision,
     });
 
     const objectRef = this.snapshotObjectStore.publish({
@@ -524,7 +531,7 @@ export class WorkspaceService {
       const record = recordLookup.value;
       assertDeterministicRegistryPath(record.relativeWorktreeSegments);
       const worktreeLookup = lookupOwnedWorkspacePath({
-        storageRoot: this.deps.storageRoot,
+        workspacesRoot: this.deps.capabilities.workspacesRoot,
         executionScopeKey: scope,
       });
       if (worktreeLookup.kind === "found") {
@@ -532,7 +539,7 @@ export class WorkspaceService {
           this.deps.repositoryRegistry.configuredRepositoryRoot;
         // configured repository → exact owned path in runs/<S>/ → ownership → remove
         const ownedPath = resolveOwnedWorkspacePath({
-          storageRoot: this.deps.storageRoot,
+          workspacesRoot: this.deps.capabilities.workspacesRoot,
           executionScopeKey: scope,
           repositoryRoot: configuredRepositoryRoot,
         });
@@ -710,7 +717,7 @@ export class WorkspaceService {
       registered.value.record.relativeWorktreeSegments,
     );
     const ownedPath = resolveOwnedWorkspacePath({
-      storageRoot: this.deps.storageRoot,
+      workspacesRoot: this.deps.capabilities.workspacesRoot,
       executionScopeKey: input.executionScopeKey,
       repositoryRoot,
       expectedHeadCommit: baseRevision,
@@ -948,7 +955,7 @@ export class WorkspaceService {
     });
     if (recordLookup.kind === "found") {
       const worktreeLookup = lookupOwnedWorkspacePath({
-        storageRoot: this.deps.storageRoot,
+        workspacesRoot: this.deps.capabilities.workspacesRoot,
         executionScopeKey: input.executionScopeKey,
       });
       if (worktreeLookup.kind === "found") {

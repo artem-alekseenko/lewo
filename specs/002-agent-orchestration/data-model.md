@@ -11,6 +11,10 @@ Workflow transitions consume only validated envelopes. Workflow NEVER computes a
 digests and NEVER reads artifact bytes. Raw filesystem paths MUST NOT enter Workflow
 history. Architecture MUST NOT assume `ArtifactRef` already embeds a digest.
 
+TA013.1: physical ArtifactStore publication uses role-scoped producer roots; the logical
+`ArtifactBinding` contract is unchanged. Capability roots are Activity/runtime authority
+only.
+
 ## Model boundaries
 
 | Representation | Canonical home | Must not contain |

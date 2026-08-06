@@ -23,7 +23,7 @@ export function assertReviewerProviderCapabilities(
 ): void {
   if (config.backend === "codex") {
     const sealed = ensureReviewerCodexHome({
-      storageRoot: config.storageRoot,
+      providerStateRoot: config.capabilities.reviewerProviderStateRoot,
       codexExecutable: config.codexExecutable,
     });
     assertCodexExactReadableRootPolicy({

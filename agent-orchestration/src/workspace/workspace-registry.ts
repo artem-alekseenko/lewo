@@ -61,11 +61,30 @@ export type WorkspaceCleanupTombstone =
   | WorkspaceCleanupTombstoneV2;
 
 /**
+ * Independently mountable workspace lifecycle roots (TA013.1).
+ * Registry metadata, cleanup tombstones, and mutable worktrees are distinct.
+ * Each field is required only for the operations that role performs.
+ */
+export interface WorkspaceRegistryCapabilities {
+  registryRoot?: string;
+  workspacesRoot?: string;
+  cleanupRoot?: string;
+}
+
+/**
  * Trusted WorkspaceRef → worktree path resolver.
  * Arbitrary filesystem lookup from WorkspaceRef alone is forbidden.
  */
 export class FilesystemWorkspaceRegistry {
-  constructor(private readonly storageRoot: string) {}
+  private readonly registryRoot: string | undefined;
+  private readonly cleanupRoot: string | undefined;
+  private readonly workspacesRoot: string | undefined;
+
+  constructor(caps: WorkspaceRegistryCapabilities) {
+    this.registryRoot = caps.registryRoot;
+    this.cleanupRoot = caps.cleanupRoot;
+    this.workspacesRoot = caps.workspacesRoot;
+  }
 
   persist(input: {
     workspaceRef: WorkspaceRef;
@@ -81,7 +100,7 @@ export class FilesystemWorkspaceRegistry {
     for (const segment of input.relativeWorktreeSegments) {
       assertSafePathSegment(segment, "worktree segment");
     }
-    ensureRunNamespace(this.storageRoot, scope);
+    ensureRunNamespace(this.requireRegistryRoot(), scope);
 
     const record: WorkspaceRegistryRecord = {
       schemaVersion: "workspace-registry/1",
@@ -99,7 +118,7 @@ export class FilesystemWorkspaceRegistry {
     })}\n`);
     const fileStem = hashToSafeFileStem(workspaceRef.id);
     atomicPublishBytes({
-      rootAbs: this.storageRoot,
+      rootAbs: this.requireRegistryRoot(),
       relativeSegments: [
         ...runRootSegments(scope),
         "workspace-registry",
@@ -122,7 +141,7 @@ export class FilesystemWorkspaceRegistry {
     const workspaceRef = decodeNormativeWorkspaceRef(input.workspaceRef);
     assertSafePathSegment(workspaceRef.id, "WorkspaceRef.id");
     const fileStem = hashToSafeFileStem(workspaceRef.id);
-    const pathLookup = lookupContainedPath(this.storageRoot, [
+    const pathLookup = lookupContainedPath(this.requireRegistryRoot(), [
       ...runRootSegments(scope),
       "workspace-registry",
       `${fileStem}.json`,
@@ -131,7 +150,7 @@ export class FilesystemWorkspaceRegistry {
       return { kind: "missing" };
     }
 
-    const bytes = readExactFileBytes(pathLookup.value, this.storageRoot);
+    const bytes = readExactFileBytes(pathLookup.value, this.requireRegistryRoot());
     const record = decodeRegistryRecord(bytes);
     if (record.workspaceRef.id !== workspaceRef.id) {
       failBoundary(
@@ -163,7 +182,7 @@ export class FilesystemWorkspaceRegistry {
     const record = recordLookup.value;
     assertDeterministicWorktreeSegments(record.relativeWorktreeSegments);
     const worktreeLookup = lookupOwnedWorkspacePath({
-      storageRoot: this.storageRoot,
+      workspacesRoot: this.requireWorkspacesRoot(),
       executionScopeKey: record.executionScopeKey,
     });
     if (worktreeLookup.kind === "missing") {
@@ -196,7 +215,7 @@ export class FilesystemWorkspaceRegistry {
    * Contained absolute worktree path for a registry record (may be absent).
    */
   worktreePathForRecord(record: WorkspaceRegistryRecord): string {
-    return resolveContainedPath(this.storageRoot, [
+    return resolveContainedPath(this.requireWorkspacesRoot(), [
       ...runRootSegments(record.executionScopeKey),
       ...record.relativeWorktreeSegments,
     ]);
@@ -225,7 +244,8 @@ export class FilesystemWorkspaceRegistry {
         "cleanup tombstone repositoryKey invalid",
       );
     }
-    ensureRunNamespace(this.storageRoot, scope);
+    ensureRunNamespace(this.requireCleanupRoot(), scope);
+    ensureRunNamespace(this.requireRegistryRoot(), scope);
 
     const recordLookup = this.lookupRecord({ workspaceRef, executionScopeKey: scope });
     if (recordLookup.kind === "missing") {
@@ -253,7 +273,7 @@ export class FilesystemWorkspaceRegistry {
     };
     const fileStem = hashToSafeFileStem(workspaceRef.id);
     atomicPublishBytes({
-      rootAbs: this.storageRoot,
+      rootAbs: this.requireCleanupRoot(),
       relativeSegments: [
         ...runRootSegments(scope),
         "workspace-cleanup",
@@ -270,13 +290,13 @@ export class FilesystemWorkspaceRegistry {
       mode: 0o440,
     });
 
-    const regLookup = lookupContainedPath(this.storageRoot, [
+    const regLookup = lookupContainedPath(this.requireRegistryRoot(), [
       ...runRootSegments(scope),
       "workspace-registry",
       `${fileStem}.json`,
     ]);
     if (regLookup.kind === "found") {
-      const bytes = readExactFileBytes(regLookup.value, this.storageRoot);
+      const bytes = readExactFileBytes(regLookup.value, this.requireRegistryRoot());
       const remaining = decodeRegistryRecord(bytes);
       if (
         remaining.workspaceRef.id !== workspaceRef.id ||
@@ -299,7 +319,7 @@ export class FilesystemWorkspaceRegistry {
     const workspaceRef = decodeNormativeWorkspaceRef(input.workspaceRef);
     assertSafePathSegment(workspaceRef.id, "WorkspaceRef.id");
     const fileStem = hashToSafeFileStem(workspaceRef.id);
-    const pathLookup = lookupContainedPath(this.storageRoot, [
+    const pathLookup = lookupContainedPath(this.requireCleanupRoot(), [
       ...runRootSegments(scope),
       "workspace-cleanup",
       `${fileStem}.json`,
@@ -307,7 +327,7 @@ export class FilesystemWorkspaceRegistry {
     if (pathLookup.kind === "missing") {
       return { kind: "missing" };
     }
-    const bytes = readExactFileBytes(pathLookup.value, this.storageRoot);
+    const bytes = readExactFileBytes(pathLookup.value, this.requireCleanupRoot());
     const tombstone = decodeCleanupTombstone(bytes);
     if (tombstone.workspaceRef.id !== workspaceRef.id) {
       failBoundary(
@@ -322,6 +342,36 @@ export class FilesystemWorkspaceRegistry {
       );
     }
     return { kind: "found", value: tombstone };
+  }
+
+  private requireCleanupRoot(): string {
+    if (this.cleanupRoot === undefined) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "workspace cleanup capability root not configured for this role",
+      );
+    }
+    return this.cleanupRoot;
+  }
+
+  private requireRegistryRoot(): string {
+    if (this.registryRoot === undefined) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "workspace registry capability root not configured for this role",
+      );
+    }
+    return this.registryRoot;
+  }
+
+  private requireWorkspacesRoot(): string {
+    if (this.workspacesRoot === undefined) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "workspaces capability root not configured for this role",
+      );
+    }
+    return this.workspacesRoot;
   }
 }
 
