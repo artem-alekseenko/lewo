@@ -1,0 +1,19 @@
+[Unit]
+Description=LEWO Temporal Compose server (mTLS/gRPC ready)
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+After=docker.service lewo-temporal-schema.service
+Requires=docker.service lewo-temporal-schema.service
+Before=lewo-temporal-namespace.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/var/lib/lewo-agent-orchestration/temporal
+ExecStart=/usr/bin/docker compose -p lewo-agent-orchestration-prod up -d temporal
+# Real frontend readiness: TLS handshake + server cert verify + gRPC GetSystemInfo.
+# Container "Up" alone is not readiness.
+ExecStart=/var/lib/lewo-agent-orchestration/temporal/temporal-ready-probe.sh
+ExecStop=/usr/bin/docker compose -p lewo-agent-orchestration-prod stop temporal
+
+[Install]
+WantedBy=multi-user.target

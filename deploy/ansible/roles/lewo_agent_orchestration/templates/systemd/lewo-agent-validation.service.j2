@@ -1,0 +1,33 @@
+[Unit]
+Description=LEWO agent-validation Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-validation
+Group=lewo-validation
+EnvironmentFile=/etc/lewo-agent-orchestration/validation.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-activity-role.js validation
+MemoryMax={{ lewo_systemd_limits.validation.memory }}
+TasksMax={{ lewo_systemd_limits.validation.tasks }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+ReadWritePaths={{ lewo_base }}/cap/artifacts.validation
+ReadWritePaths={{ lewo_base }}/cap/idempotency.validation
+ReadWritePaths={{ lewo_base }}/cap/workspaces
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.executor
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.workspace
+ReadOnlyPaths={{ lewo_base }}/cap/workspace-registry
+BindReadOnlyPaths={{ lewo_repository_root }}
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/validation/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/validation/key.pem
+{% set role = 'validation' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

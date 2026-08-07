@@ -1,0 +1,24 @@
+---
+node_version: "26.5.0"
+node_dist_url: "https://nodejs.org/dist/v26.5.0/node-v26.5.0-linux-x64.tar.xz"
+node_sha256: "9f619528f1db5ddc41dccf54211066fb42228d69a156733c69cb9d6cc92e358c"
+node_arm64_dist_url: "https://nodejs.org/dist/v26.5.0/node-v26.5.0-linux-arm64.tar.xz"
+node_arm64_sha256: "036df0b49662ebb350eb56f1cac603699b1e9ed1e2603ee129fefda473479030"
+temporal_server_version: "1.31.2"
+# Mutable tag is only a local build alias. Live deploy NEVER uses the tag.
+# Host-local immutable model: temporal_server_image_ref MUST be the Docker image
+# Id (sha256:…) from `docker image inspect --format '{{.Id}}'` after build.
+# Do not invent repo@<Id> unless Docker reported that exact RepoDigest.
+# temporal_server_image_ref is intentionally NOT defaulted here — inventory,
+# post-build set_fact, or the render playbook placeholder must supply it.
+temporal_server_image: "lewo-temporal-server:1.31.2"
+temporal_server_golang_image: "golang:1.26.4@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609"
+temporal_server_runtime_image: "gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35"
+# Distroless nonroot numeric identity — TLS keys for Temporal MUST use this UID/GID.
+temporal_container_uid: 65532
+temporal_container_gid: 65532
+temporal_admin_tools_image: "temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2"
+postgres_image: "postgres:16.9-alpine@sha256:b441677c946de564fe88ae4245ba80fe84a69485b22bf560e9c7c3710cd5e21d"
+lewo_temporal_host_port: 7233
+lewo_temporal_password_command: /usr/local/bin/lewo-read-secret
+lewo_temporal_password_file: /run/secrets/postgres_password

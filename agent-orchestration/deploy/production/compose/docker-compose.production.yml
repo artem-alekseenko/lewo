@@ -1,0 +1,158 @@
+name: lewo-agent-orchestration-prod
+
+# Production Temporal stack (TA013.2). Dedicated Temporal PostgreSQL — never the
+# Learning Words product database. Custom LEWO server image embeds ClaimMapper +
+# Authorizer; stock temporalio/server with noopAuthorizer is forbidden.
+#
+# Image identity: host-local immutable model. temporal_server_image_ref MUST be a
+# Docker image Id (sha256:…) from `docker image inspect --format '{{.Id}}'` of the
+# built lewo-temporal-server image. Do not synthesize repo@<Id> unless Docker
+# reported that exact value as a RepoDigest. Mutable tags are forbidden in live deploy.
+
+services:
+  postgres:
+    image: postgres:16.9-alpine@sha256:b441677c946de564fe88ae4245ba80fe84a69485b22bf560e9c7c3710cd5e21d
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: temporal
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - temporal-postgres:/var/lib/postgresql/data
+    # No public host port — Compose network only.
+    networks:
+      - temporal-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal -d temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    # Official postgres entrypoint starts as image identity and privilege-drops
+    # to the image postgres user. Do not hard-code numeric UIDs without proof.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+
+  schema:
+    image: temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SQL_PLUGIN: postgres12
+      SQL_HOST: postgres
+      SQL_PORT: "5432"
+      SQL_USER: temporal
+    secrets:
+      - postgres_password
+    networks:
+      - temporal-internal
+    # Explicit core + visibility schema ownership — NOT auto-setup.
+    # Idempotent: initialize when absent; verify+update when present; FAIL on
+    # auth/network/corruption/unknown errors. Never hide failures with bare || true.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        set -eu
+        PGPASSWORD="$$(cat /run/secrets/postgres_password)"
+        export SQL_PASSWORD="$$PGPASSWORD"
+        TOOL="temporal-sql-tool --plugin postgres12 --endpoint postgres -p 5432 -u temporal --password $$PGPASSWORD"
+        create_db() {
+          db="$$1"
+          if ! out="$$($$TOOL --db "$$db" create-database 2>&1)"; then
+            echo "$$out" | grep -Eiq 'already exists|duplicate' || {
+              echo "$$out" >&2
+              return 1
+            }
+          fi
+        }
+        # setup-schema -v 0.0 only when schema_version is absent.
+        # Known already-initialized messages are accepted; all other failures FAIL.
+        ensure_schema() {
+          db="$$1"
+          versioned="$$2"
+          if ! out="$$($$TOOL --db "$$db" setup-schema -v 0.0 2>&1)"; then
+            if echo "$$out" | grep -Eiq 'already exists|table .*schema_version|schema already|duplicate key|relation .* already'; then
+              echo "schema $$db already initialized; verifying via update-schema"
+            else
+              echo "setup-schema failed for $$db:" >&2
+              echo "$$out" >&2
+              return 1
+            fi
+          else
+            echo "schema $$db initialized at 0.0"
+          fi
+          $$TOOL --db "$$db" update-schema -d "$$versioned"
+        }
+        create_db temporal
+        ensure_schema temporal /etc/temporal/schema/postgresql/v12/temporal/versioned
+        create_db temporal_visibility
+        ensure_schema temporal_visibility /etc/temporal/schema/postgresql/v12/visibility/versioned
+        echo "schema gate complete for temporal + temporal_visibility"
+
+  temporal:
+    image: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    restart: unless-stopped
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:7233:7233"
+    environment:
+      LEWO_TEMPORAL_NAMESPACE: lewo-agent-production
+      TEMPORAL_SERVER_CONFIG_FILE_PATH: /etc/temporal/config/production.yaml
+    volumes:
+      - ./server-config.yaml:/etc/temporal/config/production.yaml:ro
+      - ./dynamic-config.yaml:/etc/temporal/config/dynamicconfig/production.yaml:ro
+      - /var/lib/lewo-agent-orchestration/tls:/run/lewo-tls:ro
+      - ./secrets/postgres_password:/run/secrets/postgres_password:ro
+    secrets:
+      - postgres_password
+    networks:
+      - temporal-internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "65532:65532"
+    # Password file is installed as UID/GID 65532 mode 0400 and bind-mounted.
+    # Docker secret entry remains for postgres/schema services.
+    # No privileged. No docker.sock. No product DB volume. Never stock temporalio/server.
+
+  # Administrative Temporal CLI surface for namespace bootstrap (admin mTLS).
+  # Distroless lewo-temporal-server has no temporal CLI — do not docker exec it.
+  admin-tools:
+    image: temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2
+    restart: "no"
+    profiles: ["admin"]
+    depends_on:
+      temporal:
+        condition: service_started
+    networks:
+      - temporal-internal
+    volumes:
+      - /var/lib/lewo-agent-orchestration/tls:/run/lewo-tls:ro
+    entrypoint: ["temporal"]
+    command: ["--help"]
+
+networks:
+  temporal-internal:
+    driver: bridge
+    internal: false
+    # Frontend published only via 127.0.0.1:host_port mapping above.
+    # Postgres has no host ports.
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+
+volumes:
+  temporal-postgres:
+    name: lewo-agent-orchestration-prod_temporal-postgres

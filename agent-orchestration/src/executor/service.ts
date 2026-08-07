@@ -48,6 +48,7 @@ import {
   type AgentExecutor,
   type ProviderInvocation,
 } from "./providers/index.js";
+import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
 import {
   buildProcessEvidence,
   collectCredentialSecrets,
@@ -281,14 +282,33 @@ export class ExecutorService {
         relativeLeafName: outcomeLeaf,
       });
 
-      const invocation = this.agentExecutor.buildInvocation({
+      const rawInvocation = this.agentExecutor.buildInvocation({
         workspaceAbsPath: worktreeAbs,
         instruction: input.instruction,
         config: this.config,
         parentEnv: this.parentEnv,
       });
-      assertInvocationSafe(invocation);
-      const credentialSecrets = collectCredentialSecrets(invocation.env);
+      assertInvocationSafe(rawInvocation);
+      const credentialSecrets = collectCredentialSecrets(rawInvocation.env);
+
+      const invocation = wrapProviderInvocationForSandbox(rawInvocation, {
+        env: this.parentEnv,
+        plan: {
+          role: "executor",
+          readWriteMounts: [{ hostPath: worktreeAbs }],
+          readOnlyMounts: [
+            // Repository metadata RO when configured (common objects as alternates).
+            ...(this.config.capabilities.repository.repositoryRoot
+              ? [
+                  {
+                    hostPath: this.config.capabilities.repository.repositoryRoot,
+                    readOnly: true as const,
+                  },
+                ]
+              : []),
+          ],
+        },
+      });
 
       const processResult = await this.runProcess({
         invocation,

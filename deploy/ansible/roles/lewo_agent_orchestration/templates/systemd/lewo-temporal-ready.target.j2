@@ -1,0 +1,18 @@
+[Unit]
+Description=LEWO Temporal ready (postgres → schema → server → namespace → network policy)
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+Requires=docker.service
+Requires=lewo-temporal-postgres.service
+Requires=lewo-temporal-schema.service
+Requires=lewo-temporal-server.service
+Requires=lewo-temporal-namespace.service
+Requires=lewo-agent-network-policy.service
+After=docker.service
+After=lewo-temporal-postgres.service
+After=lewo-temporal-schema.service
+After=lewo-temporal-server.service
+After=lewo-temporal-namespace.service
+After=lewo-agent-network-policy.service
+
+[Install]
+WantedBy=multi-user.target

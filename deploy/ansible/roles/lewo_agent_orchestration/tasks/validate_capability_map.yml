@@ -1,0 +1,17 @@
+---
+- name: Install capability map validator
+  ansible.builtin.copy:
+    src: capability_map_validate.py
+    dest: /usr/local/libexec/lewo-capability-map-validate
+    owner: root
+    group: root
+    mode: "0755"
+- name: Validate production capability root containment before any mutable setup
+  ansible.builtin.command:
+    argv:
+      - /usr/local/libexec/lewo-capability-map-validate
+      - --base
+      - "{{ lewo_base }}/cap"
+      - --map-json
+      - "{{ lewo_capability_roots | to_json }}"
+  changed_when: false

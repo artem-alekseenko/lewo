@@ -1,0 +1,27 @@
+---
+- name: Load immutable version pins
+  ansible.builtin.include_vars: vars/pins.yml
+- name: Load capability matrix
+  ansible.builtin.include_vars: vars/capability_matrix.yml
+- name: Load Git authority contract
+  ansible.builtin.include_vars: vars/git_authority.yml
+- name: Load capability ACL model
+  ansible.builtin.include_vars: vars/role_acl.yml
+- name: Load structured TLS manifest
+  ansible.builtin.include_vars: vars/tls_manifest.yml
+- name: Validate capability map before mutations
+  ansible.builtin.import_tasks: validate_capability_map.yml
+- name: Run deployment preflight before host mutation
+  ansible.builtin.import_tasks: preflight.yml
+- ansible.builtin.import_tasks: users.yml
+- ansible.builtin.import_tasks: directories.yml
+- ansible.builtin.import_tasks: git_dac.yml
+- ansible.builtin.import_tasks: tls_material.yml
+- ansible.builtin.import_tasks: node_release.yml
+- ansible.builtin.import_tasks: app_release.yml
+- ansible.builtin.import_tasks: temporal_compose.yml
+- ansible.builtin.import_tasks: temporal_schema.yml
+- ansible.builtin.import_tasks: temporal_namespace.yml
+- ansible.builtin.import_tasks: systemd_units.yml
+- ansible.builtin.import_tasks: network_policy.yml
+- ansible.builtin.import_tasks: readiness.yml

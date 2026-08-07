@@ -1,0 +1,23 @@
+---
+- name: Download pinned Node distribution for resolved architecture
+  ansible.builtin.get_url:
+    url: "{{ node_effective_dist_url }}"
+    dest: "/var/tmp/node-v{{ node_version }}-{{ node_effective_platform }}.tar.xz"
+    checksum: "sha256:{{ node_effective_sha256 }}"
+    mode: "0644"
+- name: Install pinned Node distribution
+  ansible.builtin.unarchive:
+    src: "/var/tmp/node-v{{ node_version }}-{{ node_effective_platform }}.tar.xz"
+    dest: "{{ lewo_release_root }}/tools"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ lewo_release_root }}/tools/node-v{{ node_version }}"
+- name: Normalize extracted Node release directory
+  ansible.builtin.command:
+    argv:
+      - mv
+      - "{{ lewo_release_root }}/tools/{{ node_effective_archive_dir }}"
+      - "{{ lewo_release_root }}/tools/node-v{{ node_version }}"
+  args:
+    creates: "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"

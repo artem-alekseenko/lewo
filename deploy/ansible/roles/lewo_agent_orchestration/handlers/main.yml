@@ -1,0 +1,21 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart Temporal
+  ansible.builtin.systemd_service:
+    name: lewo-temporal-server.service
+    state: restarted
+  when: lewo_enable_services | default(false) | bool
+
+- name: Restart LEWO workers
+  ansible.builtin.systemd_service:
+    name: lewo-agent-orchestration.target
+    state: restarted
+  when: lewo_enable_services | default(false) | bool
+
+- name: Reload LEWO nftables
+  ansible.builtin.command: nft -f /etc/nftables.d/lewo-agent.nft
+  changed_when: true
+  when: lewo_enable_services | default(false) | bool

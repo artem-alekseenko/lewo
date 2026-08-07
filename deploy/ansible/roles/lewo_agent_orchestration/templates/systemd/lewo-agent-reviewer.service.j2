@@ -1,0 +1,42 @@
+[Unit]
+Description=LEWO agent-reviewer Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-reviewer
+Group=lewo-reviewer
+EnvironmentFile=/etc/lewo-agent-orchestration/reviewer.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-activity-role.js reviewer
+MemoryMax={{ lewo_systemd_limits.reviewer.memory }}
+TasksMax={{ lewo_systemd_limits.reviewer.tasks }}
+CPUQuota={{ lewo_systemd_limits.reviewer.cpu }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+ReadWritePaths={{ lewo_base }}/cap/artifacts.reviewer
+ReadWritePaths={{ lewo_base }}/cap/idempotency.reviewer
+ReadWritePaths={{ lewo_base }}/cap/reviewer-attempts
+ReadWritePaths={{ lewo_base }}/cap/reviewer-views
+ReadWritePaths={{ lewo_base }}/cap/reviewer-provider-state
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.workspace
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.executor
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.validation
+ReadOnlyPaths={{ lewo_base }}/cap/snapshot-authorizations
+ReadOnlyPaths={{ lewo_base }}/cap/snapshot-objects
+InaccessiblePaths=-{{ lewo_base }}/cap/workspaces
+InaccessiblePaths=-{{ lewo_repository_root }}
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/reviewer/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/reviewer/key.pem
+{% if lewo_provider_credentials.reviewer_dir is defined %}
+BindReadOnlyPaths={{ lewo_provider_credentials.reviewer_dir }}
+{% endif %}
+{% set role = 'reviewer' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

@@ -1,0 +1,54 @@
+---
+- name: Render worker environment files
+  ansible.builtin.template:
+    src: "env/{{ item }}.env.j2"
+    dest: "/etc/lewo-agent-orchestration/{{ item }}.env"
+    owner: root
+    group: "lewo-{{ item }}"
+    mode: "0640"
+  loop: "{{ lewo_worker_roles }}"
+  notify: Restart LEWO workers
+
+- name: Render Temporal ready target
+  ansible.builtin.template:
+    src: systemd/lewo-temporal-ready.target.j2
+    dest: /etc/systemd/system/lewo-temporal-ready.target
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Render worker unit files
+  ansible.builtin.template:
+    src: "systemd/lewo-agent-{{ item }}.service.j2"
+    dest: "/etc/systemd/system/lewo-agent-{{ item }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ lewo_worker_roles }}"
+  notify: Reload systemd
+
+- name: Render worker target
+  ansible.builtin.template:
+    src: systemd/lewo-agent-orchestration.target.j2
+    dest: /etc/systemd/system/lewo-agent-orchestration.target
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Daemon-reload after unit install without starting workloads
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Enable Temporal ready and worker targets without starting when services disabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    daemon_reload: true
+    state: started
+  loop:
+    - lewo-agent-network-policy.service
+    - lewo-temporal-ready.target
+    - lewo-agent-orchestration.target
+  when: lewo_enable_services | default(false) | bool

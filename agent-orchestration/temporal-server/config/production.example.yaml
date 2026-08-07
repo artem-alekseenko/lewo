@@ -1,0 +1,111 @@
+# Copy this file outside the image, mount certificates read-only, and supply
+# the referenced environment variables through the deployment platform.
+# It contains no credentials or private keys.
+log:
+  stdout: true
+  level: info
+
+persistence:
+  defaultStore: postgres-default
+  visibilityStore: postgres-visibility
+  numHistoryShards: 4
+  datastores:
+    postgres-default:
+      sql:
+        pluginName: "postgres12"
+        databaseName: {{ env "POSTGRES_DB" | quote }}
+        connectAddr: {{ env "POSTGRES_HOST" }}:{{ default "5432" (env "POSTGRES_PORT") }}
+        connectProtocol: "tcp"
+        user: {{ env "POSTGRES_USER" | quote }}
+        password: {{ env "POSTGRES_PASSWORD" | quote }}
+        maxConns: 20
+        maxIdleConns: 20
+        maxConnLifetime: "1h"
+        tls:
+          enabled: true
+          caFile: {{ env "POSTGRES_CA_FILE" }}
+          certFile: {{ env "POSTGRES_CERT_FILE" }}
+          keyFile: {{ env "POSTGRES_KEY_FILE" }}
+          enableHostVerification: true
+          serverName: {{ env "POSTGRES_SERVER_NAME" }}
+    postgres-visibility:
+      sql:
+        pluginName: "postgres12"
+        databaseName: {{ env "POSTGRES_VISIBILITY_DB" | quote }}
+        connectAddr: {{ env "POSTGRES_HOST" }}:{{ default "5432" (env "POSTGRES_PORT") }}
+        connectProtocol: "tcp"
+        user: {{ env "POSTGRES_USER" | quote }}
+        password: {{ env "POSTGRES_PASSWORD" | quote }}
+        maxConns: 10
+        maxIdleConns: 10
+        maxConnLifetime: "1h"
+        tls:
+          enabled: true
+          caFile: {{ env "POSTGRES_CA_FILE" }}
+          certFile: {{ env "POSTGRES_CERT_FILE" }}
+          keyFile: {{ env "POSTGRES_KEY_FILE" }}
+          enableHostVerification: true
+          serverName: {{ env "POSTGRES_SERVER_NAME" }}
+
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: {{ env "TEMPORAL_BROADCAST_ADDRESS" | quote }}
+  tls:
+    internode:
+      server:
+        requireClientAuth: true
+        certFile: {{ env "TEMPORAL_INTERNODE_CERT_FILE" }}
+        keyFile: {{ env "TEMPORAL_INTERNODE_KEY_FILE" }}
+        clientCaFiles:
+          - {{ env "TEMPORAL_CLIENT_CA_FILE" }}
+      client:
+        serverName: {{ env "TEMPORAL_INTERNODE_SERVER_NAME" }}
+        rootCaFiles:
+          - {{ env "TEMPORAL_SERVER_CA_FILE" }}
+    frontend:
+      server:
+        requireClientAuth: true
+        certFile: {{ env "TEMPORAL_FRONTEND_CERT_FILE" }}
+        keyFile: {{ env "TEMPORAL_FRONTEND_KEY_FILE" }}
+        clientCaFiles:
+          - {{ env "TEMPORAL_CLIENT_CA_FILE" }}
+      client:
+        serverName: {{ env "TEMPORAL_FRONTEND_SERVER_NAME" }}
+        rootCaFiles:
+          - {{ env "TEMPORAL_SERVER_CA_FILE" }}
+
+services:
+  frontend:
+    rpc:
+      grpcPort: 7233
+      membershipPort: 6933
+      bindOnLocalHost: false
+      httpPort: 7243
+  matching:
+    rpc:
+      grpcPort: 7235
+      membershipPort: 6935
+      bindOnLocalHost: true
+  history:
+    rpc:
+      grpcPort: 7234
+      membershipPort: 6934
+      bindOnLocalHost: true
+  worker:
+    rpc:
+      grpcPort: 7239
+      membershipPort: 6939
+      bindOnLocalHost: true
+
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: active
+  currentClusterName: active
+  clusterInformation:
+    active:
+      enabled: true
+      initialFailoverVersion: 1
+      rpcName: frontend
+      rpcAddress: {{ env "TEMPORAL_FRONTEND_ADDRESS" | quote }}

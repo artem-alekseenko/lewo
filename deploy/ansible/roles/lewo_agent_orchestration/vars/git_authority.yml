@@ -1,0 +1,74 @@
+---
+lewo_git_authority:
+  workspace: "Read metadata plus narrowly scoped linked-worktree registration (.git/worktrees/** and .git/config when Git requires worktree registration); never generic refs or objects."
+  executor: "Read-only repository metadata + worktree files; no common object or ref mutation."
+  validation: "Read-only repository metadata + controlled worktree write via workspaces DAC; no object/ref mutation."
+  report-validator: "No repository access."
+  reviewer: "No repository access."
+  commit: >-
+    Layered authority — OS: common object DB write; configured target-ref LEAF
+    write required by Git lock/rename; sticky-bit protection for pre-existing
+    foreign sibling refs. Application (agent-commit TCB): exact targetRef bound
+    into CommitExecutionAuthorityV1; config drift rejected; performCommit uses
+    only that trusted targetRef; update-ref CAS. No packed-refs write; no push
+    credentials. Not OS target-ref-only write (new siblings in the writable leaf
+    are a POSIX-DAC residual of Git lock-file semantics).
+
+# Host DAC grants independent of systemd BindPaths=. BindPaths does not grant Unix write.
+#
+# Git read roles (workspace/executor/validation/commit) need recursive + default rX on the
+# common object DB and metadata so production 0750 directories and commit-created objects
+# remain readable for TA013.1 private ODB measurement.
+lewo_git_dac:
+  readers:
+    - lewo-workspace
+    - lewo-executor
+    - lewo-validation
+    - lewo-commit
+  # Common Git metadata that every Git-using Worker must be able to traverse/read.
+  read_paths:
+    - "{{ lewo_repository_root }}"
+    - "{{ lewo_repository_root }}/.git"
+    - "{{ lewo_repository_root }}/.git/objects"
+    - "{{ lewo_repository_root }}/.git/refs"
+    - "{{ lewo_repository_root }}/.git/logs"
+    - "{{ lewo_repository_root }}/.git/HEAD"
+    - "{{ lewo_repository_root }}/.git/config"
+  # Directories that receive default ACLs so newly created descendants inherit read.
+  read_dirs_recursive:
+    - "{{ lewo_repository_root }}/.git/objects"
+    - "{{ lewo_repository_root }}/.git/refs"
+    - "{{ lewo_repository_root }}/.git/logs"
+  workspace:
+    ensure_dirs:
+      - "{{ lewo_repository_root }}/.git/worktrees"
+    acl_rwx:
+      - "{{ lewo_repository_root }}/.git/worktrees"
+    acl_rw:
+      - "{{ lewo_repository_root }}/.git/config"
+  commit:
+    # Object DB write (accepted object import) + target-ref leaf derived below.
+    ensure_dirs:
+      - "{{ lewo_repository_root }}/.git/objects"
+      - "{{ lewo_repository_root }}/.git/objects/info"
+      - "{{ lewo_repository_root }}/.git/objects/pack"
+    acl_rwx:
+      - "{{ lewo_repository_root }}/.git/objects"
+      - "{{ lewo_repository_root }}/.git/objects/info"
+      - "{{ lewo_repository_root }}/.git/objects/pack"
+
+# Commit target ref (must remain refs/heads/… per commit Worker contract).
+# Deploy validates with git check-ref-format + containment BEFORE path derivation,
+# then git rev-parse --verify <ref>^{commit}. Missing target fails closed.
+# Packed-only targets are accepted without inventing an empty loose ref.
+lewo_commit_target_ref: "refs/heads/main"
+
+# Git update-ref creates <ref>.lock beside the ref file, so the parent leaf directory
+# of LEWO_COMMIT_TARGET_REF must be writable. For refs/heads/main that leaf is
+# .git/refs/heads (and .git/logs/refs/heads for the reflog). packed-refs is never granted.
+#
+# Sticky bit + root-owned foreign siblings: existing siblings cannot be overwritten,
+# unlinked, or rename-replaced by lewo-commit. Creation of a NEW sibling inside the
+# writable leaf (including <ref>.lock adjacency) is an unavoidable POSIX-DAC residual
+# of Git lock-file semantics — not an OS-denied case. Exact targetRef remains TA012
+# canonical authority via CommitExecutionAuthorityV1.

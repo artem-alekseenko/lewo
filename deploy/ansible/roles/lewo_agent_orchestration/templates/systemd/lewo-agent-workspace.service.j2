@@ -1,0 +1,36 @@
+[Unit]
+Description=LEWO agent-workspace Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-workspace
+Group=lewo-workspace
+EnvironmentFile=/etc/lewo-agent-orchestration/workspace.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-activity-role.js workspace
+MemoryMax={{ lewo_systemd_limits.workspace.memory }}
+TasksMax={{ lewo_systemd_limits.workspace.tasks }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+ReadWritePaths={{ lewo_base }}/cap/artifacts.workspace
+ReadWritePaths={{ lewo_base }}/cap/idempotency.workspace
+ReadWritePaths={{ lewo_base }}/cap/workspaces
+ReadWritePaths={{ lewo_base }}/cap/workspace-registry
+ReadWritePaths={{ lewo_base }}/cap/workspace-cleanup
+ReadWritePaths={{ lewo_base }}/cap/snapshot-authorizations
+ReadWritePaths={{ lewo_base }}/cap/snapshot-objects
+BindReadOnlyPaths={{ lewo_repository_root }}
+BindPaths={{ lewo_repository_root }}/.git/worktrees
+BindPaths={{ lewo_repository_root }}/.git/config
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/workspace/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/workspace/key.pem
+{% set role = 'workspace' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

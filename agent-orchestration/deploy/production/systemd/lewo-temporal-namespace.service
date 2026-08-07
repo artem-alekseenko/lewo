@@ -1,0 +1,16 @@
+[Unit]
+Description=LEWO Temporal production namespace bootstrap (admin mTLS)
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+After=lewo-temporal-server.service
+Requires=lewo-temporal-server.service
+Before=lewo-temporal-ready.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Use pinned temporalio/admin-tools — never docker exec the distroless server image.
+# Credentials: CA + lewo-temporal-admin cert/key only. Worker/operator keys forbidden.
+ExecStart=/var/lib/lewo-agent-orchestration/temporal/namespace-bootstrap.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+{
+  "orchestration": "none",
+  "workspace": "metadata-ro; .git/worktrees and worktree-registration config write only",
+  "executor": "repository metadata read-only; no objects or refs write",
+  "validation": "repository metadata read-only",
+  "report-validator": "none",
+  "reviewer": "none",
+  "commit": "OS: object DB + target-ref leaf (lock/rename) + sticky foreign siblings; app: CommitExecutionAuthorityV1 exact targetRef CAS; not OS target-ref-only write"
+}

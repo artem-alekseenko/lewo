@@ -1,0 +1,35 @@
+{# Shared hardened Service directives for every LEWO Worker unit. #}
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+ProtectProc=invisible
+ProcSubset=pid
+SystemCallArchitectures=native
+KillMode=control-group
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+{% if lewo_role_restrict_namespaces is defined and lewo_role_restrict_namespaces[role] is defined %}
+RestrictNamespaces={{ lewo_role_restrict_namespaces[role] }}
+{% else %}
+RestrictNamespaces=yes
+{% endif %}
+InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/docker
+# MemoryDenyWriteExecute intentionally omitted: Node/V8 JIT is incompatible.
+UnsetEnvironment=GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_AUTH_SOCK
+LimitNOFILE=65536
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=60

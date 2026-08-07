@@ -1,0 +1,47 @@
+---
+lewo_capability_roots:
+  artifacts.workspace: { owner: lewo-workspace, group: lewo-workspace, mode: "0700" }
+  artifacts.executor: { owner: lewo-executor, group: lewo-executor, mode: "0700" }
+  artifacts.validation: { owner: lewo-validation, group: lewo-validation, mode: "0700" }
+  artifacts.reviewer: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+  idempotency.workspace: { owner: lewo-workspace, group: lewo-workspace, mode: "0700" }
+  idempotency.executor: { owner: lewo-executor, group: lewo-executor, mode: "0700" }
+  idempotency.validation: { owner: lewo-validation, group: lewo-validation, mode: "0700" }
+  idempotency.reviewer: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+  idempotency.commit: { owner: lewo-commit, group: lewo-commit, mode: "0700" }
+  workspaces: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
+  workspace-registry: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
+  workspace-cleanup: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
+  snapshot-authorizations: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
+  snapshot-objects: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
+  executor-attempts: { owner: lewo-executor, group: lewo-executor, mode: "0700" }
+  reviewer-attempts: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+  reviewer-views: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+  reviewer-provider-state: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+
+lewo_role_filesystem_matrix:
+  orchestration: { rw: [], ro: [], git: "none" }
+  workspace:
+    rw: [artifacts.workspace, idempotency.workspace, workspaces, workspace-registry, workspace-cleanup, snapshot-authorizations, snapshot-objects]
+    ro: []
+    git: "metadata-ro; .git/worktrees and worktree-registration config write only"
+  executor:
+    rw: [artifacts.executor, idempotency.executor, workspaces, executor-attempts]
+    ro: [artifacts.validation, artifacts.reviewer, workspace-registry]
+    git: "repository metadata read-only; no objects or refs write"
+  validation:
+    rw: [artifacts.validation, idempotency.validation, workspaces]
+    ro: [artifacts.executor, artifacts.workspace, workspace-registry]
+    git: "repository metadata read-only"
+  report-validator:
+    rw: []
+    ro: [artifacts.workspace, artifacts.executor, artifacts.validation, artifacts.reviewer]
+    git: "none"
+  reviewer:
+    rw: [artifacts.reviewer, idempotency.reviewer, reviewer-attempts, reviewer-views, reviewer-provider-state]
+    ro: [artifacts.workspace, artifacts.executor, artifacts.validation, snapshot-authorizations, snapshot-objects]
+    git: "none"
+  commit:
+    rw: [idempotency.commit]
+    ro: [artifacts.workspace, artifacts.executor, artifacts.validation, artifacts.reviewer, workspace-cleanup, snapshot-authorizations, snapshot-objects]
+    git: "OS: object DB + target-ref leaf (lock/rename) + sticky foreign siblings; app: CommitExecutionAuthorityV1 exact targetRef CAS; not OS target-ref-only"

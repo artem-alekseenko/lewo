@@ -1,0 +1,66 @@
+[Unit]
+Description=LEWO agent-commit Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-commit
+Group=lewo-commit
+EnvironmentFile=/etc/lewo-agent-orchestration/commit.env
+WorkingDirectory=/opt/lewo-agent-orchestration/current
+ExecStart=/opt/lewo-agent-orchestration/tools/node-v26.5.0/bin/node dist/workers/run-activity-role.js commit
+MemoryMax=512M
+TasksMax=256
+ReadOnlyPaths=/opt/lewo-agent-orchestration/current
+ReadOnlyPaths=/opt/lewo-agent-orchestration/tools/node-v26.5.0
+ReadWritePaths=/var/lib/lewo-agent-orchestration/cap/idempotency.commit
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/artifacts.workspace
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/artifacts.executor
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/artifacts.validation
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/artifacts.reviewer
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/workspace-cleanup
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/snapshot-authorizations
+ReadOnlyPaths=/var/lib/lewo-agent-orchestration/cap/snapshot-objects
+BindReadOnlyPaths=/srv/lewo-repository
+BindPaths=/srv/lewo-repository/.git/objects
+BindPaths=/srv/lewo-repository/.git/refs/heads
+BindPaths=/srv/lewo-repository/.git/logs/refs/heads
+InaccessiblePaths=-/var/lib/lewo-agent-orchestration/cap/workspaces
+BindReadOnlyPaths=/var/lib/lewo-agent-orchestration/tls/ca.pem
+BindReadOnlyPaths=/var/lib/lewo-agent-orchestration/tls/clients/commit/cert.pem
+BindReadOnlyPaths=/var/lib/lewo-agent-orchestration/tls/clients/commit/key.pem
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+ProtectProc=invisible
+ProcSubset=pid
+SystemCallArchitectures=native
+KillMode=control-group
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/docker
+# MemoryDenyWriteExecute intentionally omitted: Node/V8 JIT is incompatible.
+UnsetEnvironment=GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_AUTH_SOCK
+LimitNOFILE=65536
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=60
+[Install]
+WantedBy=lewo-agent-orchestration.target

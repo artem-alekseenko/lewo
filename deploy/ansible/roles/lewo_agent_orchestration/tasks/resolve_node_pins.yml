@@ -1,0 +1,40 @@
+---
+# Resolve one authoritative Node pin pair from host architecture.
+# Consumed only via node_effective_* — never download using the raw x64 pair
+# when the host is arm64.
+#
+# Requires lewo_preflight_arch (set by preflight.yml or caller).
+
+- name: Fail closed on unsupported CPU architecture for Node pins
+  ansible.builtin.assert:
+    that:
+      - lewo_preflight_arch in ['x86_64', 'amd64', 'aarch64', 'arm64']
+    fail_msg: "Unsupported architecture for Node pins: {{ lewo_preflight_arch }}"
+
+- name: Resolve authoritative Node pin for x86_64/amd64
+  ansible.builtin.set_fact:
+    node_effective_dist_url: "{{ node_dist_url }}"
+    node_effective_sha256: "{{ node_sha256 }}"
+    node_effective_archive_dir: "node-v{{ node_version }}-linux-x64"
+    node_effective_platform: "linux-x64"
+  when: lewo_preflight_arch in ['x86_64', 'amd64']
+
+- name: Resolve authoritative Node pin for aarch64/arm64
+  ansible.builtin.set_fact:
+    node_effective_dist_url: "{{ node_arm64_dist_url }}"
+    node_effective_sha256: "{{ node_arm64_sha256 }}"
+    node_effective_archive_dir: "node-v{{ node_version }}-linux-arm64"
+    node_effective_platform: "linux-arm64"
+  when: lewo_preflight_arch in ['aarch64', 'arm64']
+
+- name: Assert resolved Node pin is complete before download
+  ansible.builtin.assert:
+    that:
+      - node_effective_dist_url is defined
+      - node_effective_dist_url | length > 0
+      - node_effective_sha256 is defined
+      - node_effective_sha256 | length == 64
+      - node_effective_archive_dir is defined
+      - node_effective_archive_dir | length > 0
+      - node_effective_platform is defined
+    fail_msg: "node_effective_* pin incomplete for {{ lewo_preflight_arch }}"

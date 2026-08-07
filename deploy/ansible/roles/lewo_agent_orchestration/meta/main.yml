@@ -1,0 +1,6 @@
+---
+galaxy_info:
+  role_name: lewo_agent_orchestration
+  author: LEWO
+  min_ansible_version: "2.16"
+dependencies: []

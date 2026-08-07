@@ -1,0 +1,115 @@
+# LEWO Temporal Server production configuration (TA013.2).
+# Loaded via TEMPORAL_SERVER_CONFIG_FILE_PATH / --config-file.
+# SQL passwords are fetched through passwordCommand (no password in this file,
+# no POSTGRES_PASSWORD in the Temporal process environment).
+log:
+  stdout: true
+  level: info
+
+persistence:
+  defaultStore: postgres-default
+  visibilityStore: postgres-visibility
+  numHistoryShards: 4
+  datastores:
+    postgres-default:
+      sql:
+        pluginName: postgres12
+        databaseName: temporal
+        connectAddr: postgres:5432
+        connectProtocol: tcp
+        user: temporal
+        maxConns: 20
+        maxIdleConns: 20
+        maxConnLifetime: 1h
+        passwordCommand:
+          command: /usr/local/bin/lewo-read-secret
+          args: ["/run/secrets/postgres_password"]
+          timeout: 30s
+    postgres-visibility:
+      sql:
+        pluginName: postgres12
+        databaseName: temporal_visibility
+        connectAddr: postgres:5432
+        connectProtocol: tcp
+        user: temporal
+        maxConns: 10
+        maxIdleConns: 10
+        maxConnLifetime: 1h
+        passwordCommand:
+          command: /usr/local/bin/lewo-read-secret
+          args: ["/run/secrets/postgres_password"]
+          timeout: 30s
+
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: 127.0.0.1
+  # Authorization is injected by lewo-temporal-server (ClaimMapper + Authorizer).
+  # Stock noopAuthorizer is forbidden. With ClaimMapper+Authorizer, Temporal
+  # recommends internal-frontend + internode TLS so system/history/matching
+  # traffic never hits the external frontend ClaimMapper path.
+  tls:
+    internode:
+      server:
+        requireClientAuth: true
+        certFile: /run/lewo-tls/server/internode.crt
+        keyFile: /run/lewo-tls/server/internode.key
+        clientCaFiles:
+          - /run/lewo-tls/ca.pem
+      client:
+        serverName: temporal-internode
+        rootCaFiles:
+          - /run/lewo-tls/ca.pem
+    frontend:
+      server:
+        requireClientAuth: true
+        certFile: /run/lewo-tls/server/frontend.crt
+        keyFile: /run/lewo-tls/server/frontend.key
+        clientCaFiles:
+          - /run/lewo-tls/ca.pem
+      client:
+        serverName: temporal-frontend
+        rootCaFiles:
+          - /run/lewo-tls/ca.pem
+
+# publicClient intentionally omitted: membership uses internal-frontend with
+# internode TLS (Temporal v1.31.2 recommended Authorizer topology).
+
+services:
+  frontend:
+    rpc:
+      grpcPort: 7233
+      membershipPort: 6933
+      bindOnIP: 0.0.0.0
+  internal-frontend:
+    rpc:
+      grpcPort: 7236
+      membershipPort: 6936
+      bindOnLocalHost: true
+  matching:
+    rpc:
+      grpcPort: 7235
+      membershipPort: 6935
+      bindOnLocalHost: true
+  history:
+    rpc:
+      grpcPort: 7234
+      membershipPort: 6934
+      bindOnLocalHost: true
+  worker:
+    rpc:
+      grpcPort: 7239
+      membershipPort: 6939
+      bindOnLocalHost: true
+
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: active
+  currentClusterName: active
+  clusterInformation:
+    active:
+      enabled: true
+      initialFailoverVersion: 1
+      rpcName: frontend
+      rpcAddress: 127.0.0.1:7233

@@ -1,0 +1,55 @@
+#!/bin/sh
+# Temporal frontend mTLS/gRPC readiness probe (TA013.2).
+# Succeeds only when TLS handshake works, server certificate verifies, and
+# frontend gRPC responds for the admin identity.
+# Container state "Up" alone is NOT readiness.
+set -eu
+
+COMPOSE="/usr/bin/docker compose -f {{ lewo_base }}/temporal/docker-compose.yml -p lewo-agent-orchestration-prod"
+HOST_CA="{{ lewo_base }}/tls/ca.pem"
+HOST_CERT="{{ lewo_base }}/tls/clients/admin/cert.pem"
+HOST_KEY="{{ lewo_base }}/tls/clients/admin/key.pem"
+CTR_CA="/run/lewo-tls/ca.pem"
+CTR_CERT="/run/lewo-tls/clients/admin/cert.pem"
+CTR_KEY="/run/lewo-tls/clients/admin/key.pem"
+SERVER_NAME="temporal-frontend"
+HOST_ADDR="127.0.0.1:{{ lewo_temporal_host_port | default(7233) }}"
+CTR_ADDR="temporal:7233"
+PROBE_BIN="{{ lewo_release_root }}/current/temporal-server/bin/lewo-temporal-probe"
+
+run_probe() {
+  if [ -x "$PROBE_BIN" ]; then
+    "$PROBE_BIN" \
+      -address "$HOST_ADDR" \
+      -ca "$HOST_CA" -cert "$HOST_CERT" -key "$HOST_KEY" \
+      -server-name "$SERVER_NAME" \
+      -op get-system-info \
+      -namespace ""
+    return $?
+  fi
+  # Fallback: admin-tools on the Compose network — exercises TLS + gRPC.
+  $COMPOSE --profile admin run --rm --entrypoint temporal \
+    -v {{ lewo_base }}/tls:/run/lewo-tls:ro \
+    admin-tools \
+    operator cluster health \
+    --address "$CTR_ADDR" \
+    --tls-ca-path "$CTR_CA" \
+    --tls-cert-path "$CTR_CERT" \
+    --tls-key-path "$CTR_KEY" \
+    --tls-server-name "$SERVER_NAME"
+}
+
+i=1
+while [ "$i" -le 90 ]; do
+  if run_probe >/dev/null 2>&1; then
+    echo "temporal frontend mTLS/gRPC ready"
+    exit 0
+  fi
+  i=$((i + 1))
+  sleep 2
+done
+
+echo "temporal frontend mTLS/gRPC readiness probe failed" >&2
+$COMPOSE ps temporal >&2 || true
+$COMPOSE logs --no-color --tail 80 temporal >&2 || true
+exit 1

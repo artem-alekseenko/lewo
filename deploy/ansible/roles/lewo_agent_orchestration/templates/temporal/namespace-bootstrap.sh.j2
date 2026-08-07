@@ -1,0 +1,36 @@
+#!/bin/sh
+# Idempotent production namespace bootstrap (admin mTLS).
+set -eu
+COMPOSE="/usr/bin/docker compose -f {{ lewo_base }}/temporal/docker-compose.yml -p lewo-agent-orchestration-prod"
+TLS_ARGS="--tls-ca-path /run/lewo-tls/ca.pem --tls-cert-path /run/lewo-tls/clients/admin/cert.pem --tls-key-path /run/lewo-tls/clients/admin/key.pem --tls-server-name temporal-frontend"
+# Reach the Temporal frontend on the Compose network (not via docker exec
+# into the distroless server image). Published host binding remains 127.0.0.1:port.
+ADDR="temporal:7233"
+NS="{{ lewo_temporal_namespace }}"
+
+run_cli() {
+  $COMPOSE --profile admin run --rm --entrypoint temporal \
+    -v {{ lewo_base }}/tls:/run/lewo-tls:ro \
+    admin-tools \
+    "$@" --address "$ADDR" $TLS_ARGS
+}
+
+set +e
+describe_out="$(run_cli operator namespace describe --namespace "$NS" 2>&1)"
+describe_rc=$?
+set -e
+
+if [ "$describe_rc" -eq 0 ]; then
+  echo "namespace $NS already exists"
+  exit 0
+fi
+
+# Only treat authoritative NamespaceNotFound / not found as create-eligible.
+if echo "$describe_out" | grep -Eiq 'NamespaceNotFound|namespace .* not found|not found'; then
+  run_cli operator namespace create --namespace "$NS"
+  exit 0
+fi
+
+echo "namespace describe failed (not a not-found):" >&2
+echo "$describe_out" >&2
+exit "$describe_rc"

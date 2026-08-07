@@ -251,10 +251,28 @@ Cross-role aliases such as `idempotency.workspace == idempotency.commit` cannot
 always be detected by an individual Worker process. Do **not** broaden Worker
 environment visibility just to detect this.
 
-TA013.2 requirement: the central Ansible deployment model MUST validate the
-complete capability-root map globally and reject aliases / forbidden
-ancestor-descendant relationships before installing or restarting services.
-That validation MUST be executable and idempotent.
+TA013.2: the central Ansible deployment model validates the complete
+capability-root map globally (`capability_map_validate.py`) and rejects aliases /
+forbidden ancestor-descendant relationships before installing or restarting
+services. That validation is executable and idempotent.
+
+### TA013.2 Temporal server authorization
+
+Production uses the pinned Temporal Server package (`go.temporal.io/server@v1.31.2`)
+through a minimal LEWO authorization wrapper (`agent-orchestration/temporal-server`),
+rather than the unextended upstream container, because the stock `noopAuthorizer`
+cannot enforce the TA013 trust identities.
+
+```text
+mTLS authenticates transport/client certificate
++
+ClaimMapper derives trusted identity/claims from certificate DN
++
+Authorizer restricts API calls (Worker / Operator / Admin allowlists)
+```
+
+Distinct mTLS certificates alone do **not** provide Temporal authorization.
+Single-VPS topology remains explicitly non-HA.
 
 ## 7. Testing
 

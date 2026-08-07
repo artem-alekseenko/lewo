@@ -1,0 +1,92 @@
+{
+  "artifacts.executor": {
+    "group": "lewo-executor",
+    "mode": "0700",
+    "owner": "lewo-executor"
+  },
+  "artifacts.reviewer": {
+    "group": "lewo-reviewer",
+    "mode": "0700",
+    "owner": "lewo-reviewer"
+  },
+  "artifacts.validation": {
+    "group": "lewo-validation",
+    "mode": "0700",
+    "owner": "lewo-validation"
+  },
+  "artifacts.workspace": {
+    "group": "lewo-workspace",
+    "mode": "0700",
+    "owner": "lewo-workspace"
+  },
+  "executor-attempts": {
+    "group": "lewo-executor",
+    "mode": "0700",
+    "owner": "lewo-executor"
+  },
+  "idempotency.commit": {
+    "group": "lewo-commit",
+    "mode": "0700",
+    "owner": "lewo-commit"
+  },
+  "idempotency.executor": {
+    "group": "lewo-executor",
+    "mode": "0700",
+    "owner": "lewo-executor"
+  },
+  "idempotency.reviewer": {
+    "group": "lewo-reviewer",
+    "mode": "0700",
+    "owner": "lewo-reviewer"
+  },
+  "idempotency.validation": {
+    "group": "lewo-validation",
+    "mode": "0700",
+    "owner": "lewo-validation"
+  },
+  "idempotency.workspace": {
+    "group": "lewo-workspace",
+    "mode": "0700",
+    "owner": "lewo-workspace"
+  },
+  "reviewer-attempts": {
+    "group": "lewo-reviewer",
+    "mode": "0700",
+    "owner": "lewo-reviewer"
+  },
+  "reviewer-provider-state": {
+    "group": "lewo-reviewer",
+    "mode": "0700",
+    "owner": "lewo-reviewer"
+  },
+  "reviewer-views": {
+    "group": "lewo-reviewer",
+    "mode": "0700",
+    "owner": "lewo-reviewer"
+  },
+  "snapshot-authorizations": {
+    "group": "lewo-workspace",
+    "mode": "0710",
+    "owner": "lewo-workspace"
+  },
+  "snapshot-objects": {
+    "group": "lewo-workspace",
+    "mode": "0710",
+    "owner": "lewo-workspace"
+  },
+  "workspace-cleanup": {
+    "group": "lewo-workspace",
+    "mode": "0710",
+    "owner": "lewo-workspace"
+  },
+  "workspace-registry": {
+    "group": "lewo-workspace",
+    "mode": "0710",
+    "owner": "lewo-workspace"
+  },
+  "workspaces": {
+    "group": "lewo-workspace",
+    "mode": "0710",
+    "owner": "lewo-workspace"
+  }
+}

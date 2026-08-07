@@ -1,0 +1,28 @@
+---
+- name: Require an immutable release source for live deployment
+  ansible.builtin.assert:
+    that:
+      - lewo_release_source | length > 0
+      - lewo_release_sha is match('^[0-9a-f]{7,64}$')
+    fail_msg: Set lewo_release_source and immutable lewo_release_sha from operator-controlled release input.
+- name: Install immutable application release
+  ansible.builtin.copy:
+    src: "{{ lewo_release_source }}/"
+    dest: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/"
+    owner: root
+    group: root
+    mode: preserve
+  notify: Restart LEWO workers
+- name: Install production dependencies during deployment
+  ansible.builtin.command:
+    argv: ["{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/npm", ci, --omit=dev]
+  args:
+    chdir: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/agent-orchestration"
+    creates: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/agent-orchestration/node_modules"
+- name: Point current release at immutable release
+  ansible.builtin.file:
+    src: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}"
+    dest: "{{ lewo_release_root }}/current"
+    state: link
+    owner: root
+    group: root

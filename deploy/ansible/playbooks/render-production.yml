@@ -1,0 +1,32 @@
+---
+# Safe localhost render-only playbook (TA013.2).
+# Renders Ansible/Jinja templates into LEWO_RENDER_OUTPUT / lewo_render_output.
+# No secrets and no host mutation of production paths.
+
+- name: Render LEWO agent-orchestration production templates
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false
+  vars:
+    lewo_render_only: true
+    lewo_enable_services: false
+    lewo_render_output: "{{ lookup('env', 'LEWO_RENDER_OUTPUT') | default('/tmp/lewo-render', true) }}"
+    lewo_base: /var/lib/lewo-agent-orchestration
+    lewo_release_root: /opt/lewo-agent-orchestration
+    lewo_repository_root: /srv/lewo-repository
+    lewo_temporal_namespace: lewo-agent-production
+    lewo_model_egress_ipv4: []
+    lewo_model_egress_ports: []
+    lewo_provider_credentials: {}
+    # Example-fixture placeholder only. Live deploy overwrites from
+    # `docker image inspect --format '{{.Id}}'` after building lewo-temporal-server.
+    # This value is syntactically a Docker image Id; it is not a RepoDigest synthesis.
+    temporal_server_image_ref: >-
+      {{ lookup('env', 'LEWO_TEMPORAL_IMAGE_REF')
+         | default('sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', true) }}
+  tasks:
+    - name: Render templates via role render_only tasks
+      ansible.builtin.import_role:
+        name: lewo_agent_orchestration
+        tasks_from: render_only

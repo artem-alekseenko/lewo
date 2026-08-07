@@ -1,0 +1,130 @@
+---
+- name: Create Temporal Compose directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop: ["{{ lewo_base }}/temporal", "{{ lewo_base }}/temporal/secrets"]
+
+- name: Install Temporal database password file
+  ansible.builtin.copy:
+    content: "{{ lewo_temporal_db_password }}"
+    dest: "{{ lewo_base }}/temporal/secrets/postgres_password"
+    owner: "{{ temporal_container_uid }}"
+    group: "{{ temporal_container_gid }}"
+    mode: "0400"
+  no_log: true
+
+- name: Build custom Temporal server image from pinned release source
+  ansible.builtin.command:
+    argv:
+      - docker
+      - build
+      - --pull
+      - -t
+      - "{{ temporal_server_image }}"
+      - --build-arg
+      - "GOLANG_IMAGE={{ temporal_server_golang_image }}"
+      - --build-arg
+      - "RUNTIME_IMAGE={{ temporal_server_runtime_image }}"
+      - "{{ lewo_temporal_server_source | default(lewo_release_source + '/agent-orchestration/temporal-server') }}"
+  register: lewo_temporal_image_build
+  when: lewo_build_temporal_image | default(true) | bool
+
+- name: Record built Temporal image Id (host-local immutable identity)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - inspect
+      - --format
+      - "{{ '{{' }}.Id{{ '}}' }}"
+      - "{{ temporal_server_image }}"
+  register: lewo_temporal_image_id
+  changed_when: false
+  when: lewo_build_temporal_image | default(true) | bool
+
+- name: Set temporal_server_image_ref from Docker image Id
+  ansible.builtin.set_fact:
+    temporal_server_image_ref: "{{ lewo_temporal_image_id.stdout | trim }}"
+  when:
+    - lewo_build_temporal_image | default(true) | bool
+    - lewo_temporal_image_id is defined
+    - lewo_temporal_image_id.stdout is defined
+    - (lewo_temporal_image_id.stdout | trim | length) > 0
+
+- name: Assert custom Temporal image is not stock temporalio/server
+  ansible.builtin.assert:
+    that:
+      - "'temporalio/server' not in temporal_server_image"
+      - "'lewo-temporal-server' in temporal_server_image"
+    fail_msg: "Production must use lewo-temporal-server; stock temporalio/server is forbidden"
+
+- name: Assert immutable Temporal image identity is a Docker image Id
+  ansible.builtin.assert:
+    that:
+      - temporal_server_image_ref is defined
+      - temporal_server_image_ref | length > 0
+      - temporal_server_image_ref is match('^sha256:[0-9a-f]{64}$')
+      - "'temporalio/server' not in temporal_server_image_ref"
+    fail_msg: >-
+      temporal_server_image_ref must be an immutable Docker image Id (sha256:…).
+      Got '{{ temporal_server_image_ref | default('') }}'. Mutable tags are forbidden.
+
+- name: Verify image contains LEWO wrapper and password helper
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --entrypoint
+      - /usr/local/bin/lewo-read-secret
+      - "{{ temporal_server_image_ref }}"
+  register: lewo_image_helper_probe
+  changed_when: false
+  failed_when: false
+
+- name: Accept helper probe usage error as presence proof
+  ansible.builtin.assert:
+    that:
+      - lewo_image_helper_probe.rc != 127
+      - "'executable file not found' not in (lewo_image_helper_probe.stderr | default(''))"
+    fail_msg: "Custom Temporal image must contain /usr/local/bin/lewo-read-secret"
+
+- name: Render Temporal Compose configuration
+  ansible.builtin.template:
+    src: "temporal/{{ item }}.j2"
+    dest: "{{ lewo_base }}/temporal/{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop: [docker-compose.yml, server-config.yaml, dynamic-config.yaml]
+  notify: Restart Temporal
+
+- name: Render Temporal readiness probe script
+  ansible.builtin.template:
+    src: temporal/temporal-ready-probe.sh.j2
+    dest: "{{ lewo_base }}/temporal/temporal-ready-probe.sh"
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install Temporal PostgreSQL systemd gate
+  ansible.builtin.template:
+    src: systemd/lewo-temporal-postgres.service.j2
+    dest: /etc/systemd/system/lewo-temporal-postgres.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install Temporal Compose server systemd service
+  ansible.builtin.template:
+    src: systemd/lewo-temporal-server.service.j2
+    dest: /etc/systemd/system/lewo-temporal-server.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd

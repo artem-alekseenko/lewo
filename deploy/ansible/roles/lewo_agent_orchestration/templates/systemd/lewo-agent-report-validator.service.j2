@@ -1,0 +1,34 @@
+[Unit]
+Description=LEWO agent-report-validator Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-report-validator
+Group=lewo-report-validator
+EnvironmentFile=/etc/lewo-agent-orchestration/report-validator.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-activity-role.js report-validator
+MemoryMax={{ lewo_systemd_limits['report-validator'].memory }}
+TasksMax={{ lewo_systemd_limits['report-validator'].tasks }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.workspace
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.executor
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.validation
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.reviewer
+InaccessiblePaths=-{{ lewo_base }}/cap/workspaces
+InaccessiblePaths=-{{ lewo_base }}/cap/snapshot-authorizations
+InaccessiblePaths=-{{ lewo_base }}/cap/snapshot-objects
+InaccessiblePaths=-{{ lewo_repository_root }}
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/report-validator/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/report-validator/key.pem
+{% set role = 'report-validator' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

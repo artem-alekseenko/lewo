@@ -1,0 +1,89 @@
+{
+  "commit": {
+    "git": "OS: object DB + target-ref leaf (lock/rename) + sticky foreign siblings; app: CommitExecutionAuthorityV1 exact targetRef CAS; not OS target-ref-only",
+    "ro": [
+      "artifacts.workspace",
+      "artifacts.executor",
+      "artifacts.validation",
+      "artifacts.reviewer",
+      "workspace-cleanup",
+      "snapshot-authorizations",
+      "snapshot-objects"
+    ],
+    "rw": [
+      "idempotency.commit"
+    ]
+  },
+  "executor": {
+    "git": "repository metadata read-only; no objects or refs write",
+    "ro": [
+      "artifacts.validation",
+      "artifacts.reviewer",
+      "workspace-registry"
+    ],
+    "rw": [
+      "artifacts.executor",
+      "idempotency.executor",
+      "workspaces",
+      "executor-attempts"
+    ]
+  },
+  "orchestration": {
+    "git": "none",
+    "ro": [],
+    "rw": []
+  },
+  "report-validator": {
+    "git": "none",
+    "ro": [
+      "artifacts.workspace",
+      "artifacts.executor",
+      "artifacts.validation",
+      "artifacts.reviewer"
+    ],
+    "rw": []
+  },
+  "reviewer": {
+    "git": "none",
+    "ro": [
+      "artifacts.workspace",
+      "artifacts.executor",
+      "artifacts.validation",
+      "snapshot-authorizations",
+      "snapshot-objects"
+    ],
+    "rw": [
+      "artifacts.reviewer",
+      "idempotency.reviewer",
+      "reviewer-attempts",
+      "reviewer-views",
+      "reviewer-provider-state"
+    ]
+  },
+  "validation": {
+    "git": "repository metadata read-only",
+    "ro": [
+      "artifacts.executor",
+      "artifacts.workspace",
+      "workspace-registry"
+    ],
+    "rw": [
+      "artifacts.validation",
+      "idempotency.validation",
+      "workspaces"
+    ]
+  },
+  "workspace": {
+    "git": "metadata-ro; .git/worktrees and worktree-registration config write only",
+    "ro": [],
+    "rw": [
+      "artifacts.workspace",
+      "idempotency.workspace",
+      "workspaces",
+      "workspace-registry",
+      "workspace-cleanup",
+      "snapshot-authorizations",
+      "snapshot-objects"
+    ]
+  }
+}

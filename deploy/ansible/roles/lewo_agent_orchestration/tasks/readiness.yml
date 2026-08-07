@@ -1,0 +1,29 @@
+---
+- name: Enable Temporal dependency gates when services are opted in
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - lewo-agent-network-policy.service
+    - lewo-temporal-postgres.service
+    - lewo-temporal-schema.service
+    - lewo-temporal-server.service
+    - lewo-temporal-namespace.service
+    - lewo-temporal-ready.target
+  when: lewo_enable_services | default(false) | bool
+
+- name: Start workers only after Temporal namespace readiness when opted in
+  ansible.builtin.systemd_service:
+    name: lewo-agent-orchestration.target
+    enabled: true
+    state: started
+  when: lewo_enable_services | default(false) | bool
+
+- name: Record safety boundary when services are disabled
+  ansible.builtin.debug:
+    msg: >-
+      lewo_enable_services=false — installed units/files only; did not start
+      Temporal PostgreSQL, schema, Temporal Server, namespace bootstrap, ready
+      target, or Workers; handlers must not restart inactive workload services.
+  when: not (lewo_enable_services | default(false) | bool)

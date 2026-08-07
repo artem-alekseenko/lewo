@@ -1,0 +1,57 @@
+# LEWO agent-orchestration nftables include (owned table/chain).
+# Include from site nftables.conf OR apply via lewo-agent-network-policy.service.
+# Do not replace the host firewall wholesale.
+#
+# Model egress (Option 1 — direct nft allowlist):
+#   lewo_model_egress_ipv4 + lewo_model_egress_ports from controlled evidence.
+# Empty allowlist ⇒ model provider calls unavailable / fail closed.
+# There is no local egress proxy service behind a pretend allowlist file.
+# Do not open generic TCP/443.
+
+define lewo_temporal_addr = 127.0.0.1
+define lewo_temporal_port = 7233
+
+table inet lewo-agent {
+{% if lewo_model_egress_ipv4 | default([]) | length > 0 and lewo_model_egress_ports | default([]) | length > 0 %}
+  set model_egress_addrs {
+    type ipv4_addr
+    flags interval
+    elements = { {{ lewo_model_egress_ipv4 | join(', ') }} }
+  }
+
+  set model_egress_ports {
+    type inet_service
+    elements = { {{ lewo_model_egress_ports | join(', ') }} }
+  }
+{% else %}
+  # No proven model endpoints — empty sets; only Temporal is accepted for Workers.
+  set model_egress_addrs {
+    type ipv4_addr
+    flags interval
+  }
+
+  set model_egress_ports {
+    type inet_service
+  }
+{% endif %}
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+
+    meta skuid lewo-orchestration ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-workspace ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-executor ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-validation ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-report-validator ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-reviewer ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+    meta skuid lewo-commit ip daddr $lewo_temporal_addr tcp dport $lewo_temporal_port accept
+
+{% if lewo_model_egress_ipv4 | default([]) | length > 0 and lewo_model_egress_ports | default([]) | length > 0 %}
+    meta skuid lewo-executor ip daddr @model_egress_addrs tcp dport @model_egress_ports accept
+    meta skuid lewo-reviewer ip daddr @model_egress_addrs tcp dport @model_egress_ports accept
+{% endif %}
+
+    # No Worker needs Git remote network access.
+    meta skuid { lewo-orchestration, lewo-workspace, lewo-executor, lewo-validation, lewo-report-validator, lewo-reviewer, lewo-commit } reject with icmpx type admin-prohibited
+  }
+}

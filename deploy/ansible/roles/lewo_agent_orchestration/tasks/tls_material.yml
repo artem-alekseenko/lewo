@@ -1,0 +1,102 @@
+---
+# TLS directory authority model (TA013.2):
+#
+#   tls/                       root:root              0711  (traverse only)
+#   tls/clients/               root:root              0711  (traverse only)
+#   tls/clients/<worker>/      root:lewo-<worker>     0750  (worker may list/read own dir)
+#   tls/clients/operator/      root:root              0700  (operator/admin material)
+#   tls/clients/admin/         root:root              0700
+#   tls/server/                65532:65532            0750  (Temporal container identity)
+#
+# Invariant: Worker X can traverse to and read its own cert/key; cannot list/read
+# Worker Y, operator, admin, or server keys. Keys remain 0400 (never world-readable).
+
+- name: Create TLS root and clients traverse-only directories
+  ansible.builtin.file:
+    path: "{{ lewo_base }}/tls/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+  loop:
+    - ""
+    - clients
+
+- name: Create TLS worker client directories (group-readable leaf)
+  ansible.builtin.file:
+    path: "{{ lewo_base }}/tls/clients/{{ item }}"
+    state: directory
+    owner: root
+    group: "lewo-{{ item }}"
+    mode: "0750"
+  loop:
+    - orchestration
+    - workspace
+    - executor
+    - validation
+    - report-validator
+    - reviewer
+    - commit
+
+- name: Create TLS operator/admin client directories (root-only leaf)
+  ansible.builtin.file:
+    path: "{{ lewo_base }}/tls/clients/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - operator
+    - admin
+
+- name: Create TLS server directory for Temporal container identity
+  ansible.builtin.file:
+    path: "{{ lewo_base }}/tls/server"
+    state: directory
+    owner: "{{ temporal_container_uid }}"
+    group: "{{ temporal_container_gid }}"
+    mode: "0750"
+
+- name: Resolve TLS manifest entries
+  ansible.builtin.set_fact:
+    lewo_tls_manifest: "{{ lewo_tls_manifest | default(lewo_tls_manifest_defaults) }}"
+
+- name: Require structured TLS content for every manifest entry
+  ansible.builtin.assert:
+    that:
+      - lewo_tls_material_content is defined
+      - lewo_tls_material_content[item.id] is defined
+      - lewo_tls_material_content[item.id] | length > 0
+    fail_msg: >-
+      Missing TLS content for manifest id={{ item.id }} type={{ item.type }}
+      destination={{ item.destination }}. Supply lewo_tls_material_content via vault/external.
+  loop: "{{ lewo_tls_manifest }}"
+  no_log: true
+
+- name: Reject CA signing private keys on the production host
+  ansible.builtin.assert:
+    that:
+      - item.id != 'ca-signing-key'
+      - item.consumer != 'ca-signing'
+      - not (item.type == 'private_key' and item.id is search('ca.*sign', ignorecase=true))
+    fail_msg: "CA signing private keys must not be installed on the production host"
+  loop: "{{ lewo_tls_manifest }}"
+
+- name: Install TLS material from structured manifest (no filename-suffix heuristics)
+  ansible.builtin.copy:
+    content: "{{ lewo_tls_material_content[item.id] }}"
+    dest: "{{ lewo_base }}/tls/{{ item.destination }}"
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ lewo_tls_manifest }}"
+  no_log: true
+
+- name: Assert Worker private keys use exact runtime contract modes
+  ansible.builtin.assert:
+    that:
+      - item.mode in ['0400', '0600']
+      - item.owner == item.consumer or item.owner | string == (temporal_container_uid | string)
+    fail_msg: "Private key {{ item.id }} must be mode 0400/0600 and owned by its consumer identity"
+  loop: "{{ lewo_tls_manifest | selectattr('type', 'equalto', 'private_key') | list }}"
+  when: item.consumer is match('^lewo-')

@@ -1,0 +1,190 @@
+---
+# Git DAC authority independent of systemd BindPaths= / BindReadOnlyPaths=.
+# BindPaths does not grant Unix permission to mutate root-owned .git.
+#
+# Layered authority (accurate; do NOT claim OS target-ref-only write):
+#   OS authority:
+#     - common object DB write
+#     - configured target-ref LEAF write required by Git lock/rename
+#     - sticky-bit protection for pre-existing foreign sibling refs
+#   Application authority (agent-commit is TCB — no model subprocess/credentials,
+#   no Git push credentials, no mutable implementation workspace):
+#     - exact targetRef bound into CommitExecutionAuthorityV1
+#     - config drift rejected
+#     - performCommit uses only that trusted targetRef
+#     - update-ref uses CAS
+# Creation of a NEW sibling inside the writable leaf is an unavoidable POSIX-DAC
+# residual of Git lock-file semantics; it is NOT an OS-denied case. The security
+# invariant for arbitrary sibling creation is the trusted TA012 commit path.
+#
+# Target-ref validation/resolve runs in preflight.yml before users/directories/DAC.
+# This file consumes the trusted plan only — it must not re-derive paths from raw
+# configuration or install a second validator authority.
+
+- name: Require preflight-validated commit target-ref plan
+  ansible.builtin.assert:
+    that:
+      - lewo_commit_target_ref_plan is defined
+      - lewo_commit_target_ref is defined
+      - lewo_commit_ref_file is defined
+      - lewo_commit_ref_leaf_dir is defined
+      - lewo_commit_reflog_file is defined
+      - lewo_commit_reflog_leaf_dir is defined
+      - lewo_commit_ref_parents is defined
+      - lewo_commit_target_ref_mode is defined
+      - lewo_commit_reflog_present is defined
+      - not (lewo_commit_target_ref_plan.create_loose_ref | bool)
+      - not (lewo_commit_target_ref_plan.create_reflog | bool)
+      - lewo_commit_target_ref_mode in ['loose', 'packed_only']
+      - lewo_commit_ref_file == lewo_commit_target_ref_plan.ref_file
+      - lewo_commit_ref_leaf_dir == lewo_commit_target_ref_plan.ref_leaf_dir
+      - lewo_commit_reflog_file == lewo_commit_target_ref_plan.reflog_file
+      - lewo_commit_reflog_leaf_dir == lewo_commit_target_ref_plan.reflog_leaf_dir
+    fail_msg: >-
+      git_dac requires the preflight-trusted target-ref plan
+      (lewo_commit_target_ref_plan); do not derive paths from raw config here
+
+- name: Verify repository root is a real Git repository
+  ansible.builtin.stat:
+    path: "{{ lewo_repository_root }}/.git"
+    follow: false
+  register: lewo_git_dir_stat
+
+- name: Fail when repository root is missing or not a Git directory
+  ansible.builtin.assert:
+    that:
+      - lewo_git_dir_stat.stat.exists
+      - lewo_git_dir_stat.stat.isdir
+      - not lewo_git_dir_stat.stat.islnk
+    fail_msg: "lewo_repository_root must be a real Git repository ({{ lewo_repository_root }})"
+
+- name: Pre-create Git metadata directories required before unit start
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop: "{{ (lewo_git_dac.workspace.ensure_dirs | default([])) + (lewo_git_dac.commit.ensure_dirs | default([])) + lewo_commit_ref_parents }}"
+
+- name: Own existing loose target ref by lewo-commit (Git lock-rename + sticky-bit compatible)
+  ansible.builtin.file:
+    path: "{{ lewo_commit_ref_file }}"
+    owner: lewo-commit
+    group: lewo-commit
+    mode: "0644"
+    follow: false
+  when: lewo_commit_target_ref_mode == 'loose'
+
+- name: Own existing target reflog by lewo-commit when present
+  ansible.builtin.file:
+    path: "{{ lewo_commit_reflog_file }}"
+    owner: lewo-commit
+    group: lewo-commit
+    mode: "0644"
+    follow: false
+  when: lewo_commit_reflog_present | bool
+
+- name: Apply sticky bit on target-ref leaf so root-owned sibling refs cannot be replaced
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "1750"
+  loop:
+    - "{{ lewo_commit_ref_leaf_dir }}"
+    - "{{ lewo_commit_reflog_leaf_dir }}"
+
+# --- Common Git read authority (access + default) ---
+
+- name: Grant common Git metadata read (access ACL) to Git-using Workers
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:{{ item.0 }}:rX,m::rX"
+      - "{{ item.1 }}"
+  loop: "{{ lewo_git_dac.readers | product(lewo_git_dac.read_paths) | list }}"
+  changed_when: false
+
+- name: Grant recursive + default read ACLs on common Git object/ref/log trees
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -R
+      - -m
+      - "u:{{ item.0 }}:rX,d:u:{{ item.0 }}:rX,m::rX,d:m::rX"
+      - "{{ item.1 }}"
+  loop: "{{ lewo_git_dac.readers | product(lewo_git_dac.read_dirs_recursive) | list }}"
+  changed_when: false
+
+- name: Grant workspace linked-worktree DAC (access + default)
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:lewo-workspace:rwx,d:u:lewo-workspace:rwx,m::rwx,d:m::rwx"
+      - "{{ item }}"
+  loop: "{{ lewo_git_dac.workspace.acl_rwx | default([]) }}"
+  changed_when: false
+
+- name: Grant workspace .git/config write DAC when Git registration requires it
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:lewo-workspace:rw,m::rw"
+      - "{{ item }}"
+  loop: "{{ lewo_git_dac.workspace.acl_rw | default([]) }}"
+  changed_when: false
+
+- name: Grant commit object DB write DAC (access + default; new objects stay reader-visible)
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -R
+      - -m
+      - "u:lewo-commit:rwx,d:u:lewo-commit:rwx,m::rwx,d:m::rwx"
+      - "{{ item }}"
+  loop: "{{ lewo_git_dac.commit.acl_rwx | default([]) }}"
+  changed_when: false
+
+- name: Grant commit write on target-ref leaf directories (lock creation necessity)
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:lewo-commit:rwx,d:u:lewo-commit:rwx,m::rwx,d:m::rwx"
+      - "{{ item }}"
+  loop:
+    - "{{ lewo_commit_ref_leaf_dir }}"
+    - "{{ lewo_commit_reflog_leaf_dir }}"
+  changed_when: false
+
+- name: Grant commit write on the existing loose target ref
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:lewo-commit:rw,m::rw"
+      - "{{ lewo_commit_ref_file }}"
+  when: lewo_commit_target_ref_mode == 'loose'
+  changed_when: false
+
+- name: Grant commit write on the existing target reflog
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:lewo-commit:rw,m::rw"
+      - "{{ lewo_commit_reflog_file }}"
+  when: lewo_commit_reflog_present | bool
+  changed_when: false
+
+- name: Publish derived commit BindPaths facts for systemd templates
+  ansible.builtin.set_fact:
+    lewo_commit_bind_paths:
+      - "{{ lewo_repository_root }}/.git/objects"
+      - "{{ lewo_commit_ref_leaf_dir }}"
+      - "{{ lewo_commit_reflog_leaf_dir }}"

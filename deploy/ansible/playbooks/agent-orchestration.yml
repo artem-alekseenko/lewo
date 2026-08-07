@@ -1,0 +1,8 @@
+---
+- name: Deploy LEWO agent orchestration containment substrate
+  hosts: agent_orchestration
+  become: true
+  gather_facts: true
+  roles:
+    # Relative path keeps direct root-level syntax checks independent of ANSIBLE_CONFIG.
+    - role: ../roles/lewo_agent_orchestration

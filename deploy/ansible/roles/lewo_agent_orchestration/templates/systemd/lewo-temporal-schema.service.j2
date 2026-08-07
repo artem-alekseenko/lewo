@@ -1,0 +1,15 @@
+[Unit]
+Description=LEWO Temporal explicit core+visibility schema migration gate
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+After=docker.service lewo-temporal-postgres.service
+Requires=docker.service lewo-temporal-postgres.service
+Before=lewo-temporal-server.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ lewo_base }}/temporal
+ExecStart=/usr/bin/docker compose -p lewo-agent-orchestration-prod up --abort-on-container-exit --exit-code-from schema schema
+
+[Install]
+WantedBy=multi-user.target

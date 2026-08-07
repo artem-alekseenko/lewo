@@ -1,0 +1,147 @@
+---
+# Fail before host mutation when mandatory production inputs are missing.
+#
+# Ordering (authoritative):
+#   inputs → tools → repository → commit target ref (+ containment/resolve)
+#   → Node architecture pins → only then users / directories / Git DAC / …
+
+- name: Gather architecture facts for pin selection
+  ansible.builtin.set_fact:
+    lewo_preflight_arch: "{{ ansible_architecture | default(ansible_facts['architecture'] | default('')) }}"
+
+- name: Assert release identity is not a placeholder
+  ansible.builtin.assert:
+    that:
+      - lewo_release_sha is defined
+      - lewo_release_sha | length >= 7
+      - lewo_release_sha is not match('(?i)CHANGE_ME')
+      - lewo_release_source is defined
+      - lewo_release_source | length > 0
+    fail_msg: "lewo_release_sha/source must be set to a real release identity before deploy"
+
+- name: Assert Temporal DB secret is non-empty
+  ansible.builtin.assert:
+    that:
+      - lewo_temporal_db_password is defined
+      - lewo_temporal_db_password | length > 0
+      - lewo_temporal_db_password is not match('(?i)VAULT_REQUIRED|CHANGE_ME|REPLACE')
+    fail_msg: "lewo_temporal_db_password must be supplied via vault/external secret manager"
+  no_log: true
+
+- name: Assert structured TLS content covers the full manifest
+  ansible.builtin.assert:
+    that:
+      - lewo_tls_material_content is defined
+      - lewo_tls_material_content | length >= (lewo_tls_manifest_defaults | length)
+      - lewo_tls_material_content[item.id] is defined
+      - lewo_tls_material_content[item.id] | length > 0
+    fail_msg: "Incomplete TLS manifest content for {{ item.id }}"
+  loop: "{{ lewo_tls_manifest_defaults }}"
+  no_log: true
+
+- name: Assert supported CPU architecture
+  ansible.builtin.assert:
+    that:
+      - lewo_preflight_arch in ['x86_64', 'amd64', 'aarch64', 'arm64']
+    fail_msg: "Unsupported architecture {{ lewo_preflight_arch }}"
+
+- name: Check required host tools
+  ansible.builtin.command:
+    argv: ["{{ item }}", "--version"]
+  register: lewo_tool_check
+  changed_when: false
+  failed_when: false
+  loop:
+    - docker
+    - nft
+    - bwrap
+    - setfacl
+    - systemctl
+    - git
+    - python3
+
+- name: Assert required host tools are available
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: "Required tool missing or broken: {{ item.item }}"
+  loop: "{{ lewo_tool_check.results }}"
+
+- name: Check docker compose availability
+  ansible.builtin.command:
+    argv: [docker, compose, version]
+  register: lewo_compose_check
+  changed_when: false
+
+- name: Assert docker compose works
+  ansible.builtin.assert:
+    that:
+      - lewo_compose_check.rc == 0
+    fail_msg: "docker compose is required for Temporal infrastructure"
+
+- name: Assert systemd version supports used directives
+  ansible.builtin.command:
+    argv: [systemctl, "--version"]
+  register: lewo_systemd_version
+  changed_when: false
+
+- name: Parse systemd major version
+  ansible.builtin.set_fact:
+    lewo_systemd_major: "{{ lewo_systemd_version.stdout_lines[0] | regex_search('([0-9]+)', '\\1') }}"
+
+- name: Assert systemd is new enough for RestrictNamespaces allowlists
+  ansible.builtin.assert:
+    that:
+      - (lewo_systemd_major | int) >= 249
+    fail_msg: "systemd >= 249 required (found {{ lewo_systemd_version.stdout_lines[0] }})"
+
+- name: Stat repository root
+  ansible.builtin.stat:
+    path: "{{ lewo_repository_root }}"
+    follow: false
+  register: lewo_repo_stat
+
+- name: Assert repository root exists without symlink surprises
+  ansible.builtin.assert:
+    that:
+      - lewo_repo_stat.stat.exists
+      - lewo_repo_stat.stat.isdir
+      - not lewo_repo_stat.stat.islnk
+    fail_msg: "lewo_repository_root must be a real directory, not a dangling/missing/symlink path"
+
+- name: Normalize configured commit target ref (string only; no path derivation yet)
+  ansible.builtin.set_fact:
+    lewo_commit_target_ref: "{{ lewo_commit_target_ref | default('refs/heads/main') }}"
+
+- name: Validate commit target ref via role script (before any persistent host mutation)
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/git_target_ref_validate.py
+      --repository {{ lewo_repository_root | quote }}
+      --ref {{ lewo_commit_target_ref | quote }}
+    executable: python3
+  register: lewo_git_target_ref_validate
+  changed_when: false
+
+- name: Publish validated commit target-ref plan
+  ansible.builtin.set_fact:
+    lewo_commit_target_ref_plan: "{{ lewo_git_target_ref_validate.stdout | from_json }}"
+    lewo_commit_target_ref: "{{ (lewo_git_target_ref_validate.stdout | from_json).ref }}"
+    lewo_commit_ref_file: "{{ (lewo_git_target_ref_validate.stdout | from_json).ref_file }}"
+    lewo_commit_ref_leaf_dir: "{{ (lewo_git_target_ref_validate.stdout | from_json).ref_leaf_dir }}"
+    lewo_commit_reflog_file: "{{ (lewo_git_target_ref_validate.stdout | from_json).reflog_file }}"
+    lewo_commit_reflog_leaf_dir: "{{ (lewo_git_target_ref_validate.stdout | from_json).reflog_leaf_dir }}"
+    lewo_commit_ref_parents: "{{ (lewo_git_target_ref_validate.stdout | from_json).ref_parents }}"
+    lewo_commit_target_ref_mode: "{{ (lewo_git_target_ref_validate.stdout | from_json).mode }}"
+    lewo_commit_reflog_present: "{{ (lewo_git_target_ref_validate.stdout | from_json).reflog_present }}"
+
+- name: Assert validator never invents Git ref state
+  ansible.builtin.assert:
+    that:
+      - not (lewo_commit_target_ref_plan.create_loose_ref | bool)
+      - not (lewo_commit_target_ref_plan.create_reflog | bool)
+      - lewo_commit_target_ref_mode in ['loose', 'packed_only']
+    fail_msg: "git target-ref validator must not create empty refs/reflogs"
+
+- name: Resolve authoritative Node distribution pin for this architecture
+  ansible.builtin.import_tasks: resolve_node_pins.yml

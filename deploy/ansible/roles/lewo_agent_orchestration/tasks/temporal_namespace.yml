@@ -1,0 +1,17 @@
+---
+- name: Install idempotent production namespace bootstrap gate
+  ansible.builtin.template:
+    src: systemd/lewo-temporal-namespace.service.j2
+    dest: /etc/systemd/system/lewo-temporal-namespace.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install namespace bootstrap script with authoritative not-found semantics
+  ansible.builtin.template:
+    src: temporal/namespace-bootstrap.sh.j2
+    dest: "{{ lewo_base }}/temporal/namespace-bootstrap.sh"
+    owner: root
+    group: root
+    mode: "0750"

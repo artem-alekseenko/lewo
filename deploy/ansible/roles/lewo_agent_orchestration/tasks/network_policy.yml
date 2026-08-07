@@ -1,0 +1,44 @@
+---
+- name: Create nftables include directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render LEWO-owned nftables include
+  ansible.builtin.template:
+    src: network/nftables-lewo-agent.nft.j2
+    dest: /etc/nftables.d/lewo-agent.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "nft -c -f %s"
+  notify: Reload LEWO nftables
+
+- name: Document model egress posture
+  ansible.builtin.copy:
+    dest: /etc/lewo-agent-orchestration/model-egress.txt
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # LEWO model egress posture (TA013.2)
+      # Option 1 — direct nft allowlist via lewo_model_egress_ipv4 / lewo_model_egress_ports.
+      # There is no local egress proxy service. Do not pretend otherwise.
+      #
+      # Default: empty allowlist ⇒ model provider calls fail closed.
+      # Do not open generic TCP/443.
+      mode=direct-nft-allowlist
+      ipv4={{ lewo_model_egress_ipv4 | default([]) | join(',') }}
+      ports={{ lewo_model_egress_ports | default([]) | join(',') }}
+
+- name: Install persistent LEWO network-policy oneshot unit
+  ansible.builtin.template:
+    src: systemd/lewo-agent-network-policy.service.j2
+    dest: /etc/systemd/system/lewo-agent-network-policy.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd

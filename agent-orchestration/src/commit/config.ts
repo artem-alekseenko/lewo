@@ -24,7 +24,13 @@ export interface CommitRuntimeConfig {
  * Validate a fully-qualified heads ref for trusted commit CAS.
  *
  * Policy: only `refs/heads/*` is accepted.
- * Grammar: Git's own `git check-ref-format` (argument array; no shell).
+ * Path safety (fail-closed, before any filesystem derivation elsewhere):
+ *   - starts with refs/heads/
+ *   - no empty / "." / ".." components
+ *   - no control characters / spaces
+ *   - no .lock suffix/component
+ * Grammar: Git's own `git check-ref-format` (argument array; no shell) is
+ * authoritative for the remaining ref grammar — do not reimplement it.
  * Rejects HEAD, tags, remotes, and any ref that fails Git's format rules.
  */
 export function validateCommitTargetRef(ref: string): string {
@@ -39,7 +45,8 @@ export function validateCommitTargetRef(ref: string): string {
     trimmed === "HEAD" ||
     trimmed.startsWith("refs/tags/") ||
     trimmed.startsWith("refs/remotes/") ||
-    !trimmed.startsWith("refs/heads/")
+    !trimmed.startsWith("refs/heads/") ||
+    trimmed.length <= "refs/heads/".length
   ) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -52,6 +59,26 @@ export function validateCommitTargetRef(ref: string): string {
       failBoundary(
         "orchestration_invariant_failed",
         "LEWO_COMMIT_TARGET_REF contains whitespace or control characters",
+      );
+    }
+  }
+  for (const component of trimmed.split("/")) {
+    if (component.length === 0) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "LEWO_COMMIT_TARGET_REF has empty path component",
+      );
+    }
+    if (component === "." || component === "..") {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "LEWO_COMMIT_TARGET_REF has '.' or '..' path component",
+      );
+    }
+    if (component.endsWith(".lock")) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "LEWO_COMMIT_TARGET_REF has .lock suffix/component",
       );
     }
   }

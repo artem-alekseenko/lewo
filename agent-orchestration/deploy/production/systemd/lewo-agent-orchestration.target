@@ -1,0 +1,15 @@
+[Unit]
+Description=LEWO agent-orchestration Workers target
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+Requires=lewo-temporal-ready.target
+After=lewo-temporal-ready.target
+Wants=lewo-agent-orchestration.service
+Wants=lewo-agent-workspace.service
+Wants=lewo-agent-executor.service
+Wants=lewo-agent-validation.service
+Wants=lewo-agent-report-validator.service
+Wants=lewo-agent-reviewer.service
+Wants=lewo-agent-commit.service
+
+[Install]
+WantedBy=multi-user.target

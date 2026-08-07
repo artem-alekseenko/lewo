@@ -9,6 +9,7 @@ import {
 import { failBoundary } from "../storage/errors.js";
 import type { ReviewerRuntimeConfig } from "./config.js";
 import type { ReviewerProvider } from "./providers/index.js";
+import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
 
 /**
  * Untrusted model/provider result. Must never carry trusted envelope fields.
@@ -60,7 +61,7 @@ export class ProcessReviewerModel {
       // ignore
     }
 
-    const invocation = this.provider.buildInvocation({
+    const rawInvocation = this.provider.buildInvocation({
       snapshotAbsPath: input.reviewerViewAbsPath,
       instruction: input.instruction,
       config: this.config,
@@ -68,30 +69,48 @@ export class ProcessReviewerModel {
       outputLastMessagePath,
     });
 
-    if (invocation.cwd.includes(`${path.sep}workspaces${path.sep}`)) {
+    if (rawInvocation.cwd.includes(`${path.sep}workspaces${path.sep}`)) {
       failBoundary(
         "orchestration_invariant_failed",
         "reviewer provider cwd must not be an executor worktree path",
       );
     }
-    if (invocation.cwd.includes(`${path.sep}artifacts${path.sep}`)) {
+    if (rawInvocation.cwd.includes(`${path.sep}artifacts${path.sep}`)) {
       failBoundary(
         "orchestration_invariant_failed",
         "reviewer provider cwd must not be an ArtifactStore path",
       );
     }
 
+    const invocation = wrapProviderInvocationForSandbox(
+      {
+        backend: rawInvocation.backend,
+        executable: rawInvocation.executable,
+        args: rawInvocation.args,
+        cwd: rawInvocation.cwd,
+        env: rawInvocation.env,
+      },
+      {
+        env: this.parentEnv,
+        plan: {
+          role: "reviewer",
+          readWriteMounts: [{ hostPath: input.outputDirAbs }],
+          readOnlyMounts: [
+            { hostPath: input.reviewerViewAbsPath, readOnly: true },
+            {
+              hostPath: this.config.capabilities.reviewerProviderStateRoot,
+              readOnly: true,
+            },
+          ],
+        },
+      },
+    );
+
     let spawned = false;
     let processResult: AgentProcessResult;
     try {
       processResult = await this.runProcess({
-        invocation: {
-          backend: invocation.backend,
-          executable: invocation.executable,
-          args: invocation.args,
-          cwd: invocation.cwd,
-          env: invocation.env,
-        },
+        invocation,
         timeoutMs: this.config.processTimeoutMs,
         maxStdoutBytes: this.config.maxStdoutBytes,
         maxStderrBytes: this.config.maxStderrBytes,
@@ -149,7 +168,7 @@ export class ProcessReviewerModel {
     }
 
     const reviewResultBytes = extractReviewResultBytes({
-      backend: invocation.backend,
+      backend: rawInvocation.backend,
       outputLastMessagePath,
       stdout: processResult.stdout.bytes,
     });

@@ -1,0 +1,39 @@
+---
+lewo_base: /var/lib/lewo-agent-orchestration
+lewo_release_root: /opt/lewo-agent-orchestration
+lewo_release_sha: CHANGE_ME_GIT_SHA
+lewo_release_source: ""
+lewo_repository_root: /srv/lewo-repository
+lewo_temporal_namespace: lewo-agent-production
+lewo_temporal_db_password: "" # vault/external secret required
+lewo_tls_material_content: {} # vault/external structured TLS content keyed by manifest id
+lewo_provider_credentials: {} # credentials-as-files, never environment values
+# Model egress: Option 1 direct nft allowlist. Empty ⇒ model calls fail closed.
+# There is no local egress proxy. Do not open generic TCP/443.
+lewo_model_egress_ipv4: []
+lewo_model_egress_ports: []
+lewo_enable_temporal_ui: false
+# Live service start requires explicit operator opt-in after review.
+lewo_enable_services: false
+lewo_build_temporal_image: true
+lewo_users: [orchestration, workspace, executor, validation, report-validator, reviewer, commit, operator]
+lewo_worker_roles: [orchestration, workspace, executor, validation, report-validator, reviewer, commit]
+# RestrictNamespaces: deny all by default. executor/reviewer allow-list only the
+# namespace types required by bubblewrap (--unshare-pid + user/mount sandbox binds).
+# Note: a leading ~ inverts to a deny-list; do not use ~ for allow-listing.
+lewo_role_restrict_namespaces:
+  orchestration: "yes"
+  workspace: "yes"
+  executor: "user pid mnt"
+  validation: "yes"
+  report-validator: "yes"
+  reviewer: "user pid mnt"
+  commit: "yes"
+lewo_systemd_limits:
+  orchestration: { memory: 512M, tasks: 256, cpu: "" }
+  workspace: { memory: 1G, tasks: 512, cpu: "" }
+  executor: { memory: 2G, tasks: 1024, cpu: "200%" }
+  validation: { memory: 1G, tasks: 512, cpu: "" }
+  report-validator: { memory: 256M, tasks: 128, cpu: "" }
+  reviewer: { memory: 2G, tasks: 1024, cpu: "200%" }
+  commit: { memory: 512M, tasks: 256, cpu: "" }

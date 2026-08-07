@@ -4,14 +4,83 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA013.1 containment substrate)
+## Current status (TA013.2 production self-hosting)
 
-TA013.1 makes the orchestration runtime structurally capable of production OS
-containment. **TA013 is not complete** — Ansible/systemd enforcement is TA013.2+.
+TA013.2 turns the TA013.1 containment substrate into production OS/network
+enforcement code (Ansible + systemd + Temporal + sandbox). **TA013 is not
+complete** — backup/restore, retention, observability shipping, and
+upgrade/rollback automation remain TA013.3.
 
 - Explicit `LEWO_RUNTIME_MODE=development|production` (development remains default)
 - Production filesystem authority is per-capability `LEWO_CAP_*` roots (not
   `LEWO_STORAGE_ROOT`)
+- Ansible validates the **complete** capability-root map globally before
+  install/restart (`deploy/ansible/.../capability_map_validate.py`)
+- Independent systemd Worker identities + BindPaths/ReadWritePaths matrix
+- Custom Temporal Server wrapper (`agent-orchestration/temporal-server`) pins
+  `go.temporal.io/server@v1.31.2` with ClaimMapper + Authorizer (stock
+  `noopAuthorizer` forbidden)
+- Production Compose: dedicated Temporal PostgreSQL, localhost frontend,
+  explicit admin-tools schema (no auto-setup), UI disabled by default
+- Provider child bubblewrap sandbox in production (executor/reviewer)
+- Coverage: `test/TA013-coverage.md`
+
+### Git filesystem authority (enforced in TA013.2 units)
+
+Do not collapse these into “.git access”:
+
+| Authority | Who |
+| --- | --- |
+| Common Git object DB mutation | `agent-commit` only (accepted tree import/commit); never validation/workspace measurement |
+| Git worktree metadata mutation | `agent-workspace` only (`git worktree add --detach` / `remove`; `.git/worktrees/**`; `.git/config` when Git requires it for registration) |
+| Mutable worktree files | workspace create; executor mutate; validation controlled write where gates require |
+| Target-ref leaf + CAS | layered — see below |
+
+**Layered commit Git authority** (do **not** claim “OS target-ref-only write”):
+
+```text
+OS authority:
+  common object DB write
+  configured target ref LEAF write required by Git lock/rename
+  sticky-bit protection for pre-existing foreign sibling refs
+
+Application authority (agent-commit is TCB):
+  exact targetRef is bound into CommitExecutionAuthorityV1
+  config drift is rejected
+  performCommit uses only that trusted targetRef
+  update-ref uses CAS
+```
+
+`agent-commit` has no model subprocess, no model credentials, no Git push
+credentials, and no mutable implementation workspace. Sticky bit protects
+existing root-owned sibling directory entries but cannot prevent creation of a
+new sibling (including `<ref>.lock`) inside a writable leaf — that POSIX-DAC
+residual is covered by the trusted TA012 `targetRef` binding, not by filename-
+level OS isolation. Deploy never invents an empty loose target ref; packed-only
+targets are accepted as-is; missing targets fail closed.
+
+`agent-workspace` / `agent-validation` may use private temporary index/object
+storage for measurement. They must not need generic write to repository refs,
+packed-refs, or the common object DB for measurement. See
+`specs/002-agent-orchestration/research.md` (TA013.1 Git/worktree authority).
+
+### Temporal authorization (TA013.2)
+
+```text
+mTLS authenticates transport/client certificate
++
+ClaimMapper derives trusted identity/claims from certificate DN
++
+Authorizer restricts API calls
+```
+
+Distinct mTLS certificates alone are **not** Temporal authorization.
+
+Still available from TA013.1:
+
+TA013.1 makes the orchestration runtime structurally capable of production OS
+containment:
+
 - Role-scoped ArtifactStore: one optional writable producer root + authorized
   read roots; opaque `ArtifactBinding { ref, digest }` unchanged; multi-root
   read preserves TA007 missing-vs-corrupt semantics (unsafe root state never
@@ -21,30 +90,6 @@ containment. **TA013 is not complete** — Ansible/systemd enforcement is TA013.
   writes into `<repo>/.git/objects`)
 - Shared Temporal mTLS connection factory for every Worker + operator client
   (private key exactly `0400`/`0600`; TLS secrets opened with `O_NOFOLLOW`)
-- Coverage: `test/TA013-coverage.md`
-
-### Git filesystem authority (intended TA013.2 split)
-
-Do not collapse these into “.git access”:
-
-| Authority | Who |
-| --- | --- |
-| Common Git object DB mutation | `agent-commit` only (accepted tree import/commit); never validation/workspace measurement |
-| Git worktree metadata mutation | `agent-workspace` only (`git worktree add --detach` / `remove`; `.git/worktrees/**`) |
-| Mutable worktree files | workspace create; executor mutate; validation controlled write where gates require |
-| refs/reflogs CAS | `agent-commit` only |
-
-`agent-workspace` / `agent-validation` may use private temporary index/object
-storage for measurement. They must not need generic write to repository refs,
-packed-refs, or the common object DB for measurement. See
-`specs/002-agent-orchestration/research.md` (TA013.1 Git/worktree authority).
-
-### TA013.2 note — global capability-root map
-
-Cross-role capability-root aliases cannot always be detected inside a single
-Worker process. Ansible MUST validate the complete capability-root map globally
-(reject aliases / forbidden ancestor-descendant relationships) before
-install/restart. That check must be executable and idempotent.
 
 Still available from TA012:
 
@@ -130,8 +175,10 @@ Still not available:
 
 - `git push` / PR creation / next-task advancement (post-TA012)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
-- TA013.2 Ansible / systemd / Unix identities / bind mounts / nftables
 - TA013.3 backup/restore / retention / metrics / upgrade automation
+
+Live production VPS apply of the Ansible playbook requires a separate explicit
+operator action after review (not part of this repository change).
 
 ## Requirements
 

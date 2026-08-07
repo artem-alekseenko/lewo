@@ -1,0 +1,12 @@
+---
+# Example only. Supply secrets through an encrypted vault or external secret manager.
+lewo_release_sha: "0123456789abcdef0123456789abcdef01234567"
+lewo_release_source: /operator/staged/lewo
+lewo_temporal_db_password: VAULT_REQUIRED
+# Structured TLS content keyed by manifest id (see vars/tls_manifest.yml).
+# Never use filename-suffix heuristics. Never place CA signing keys on the host.
+lewo_tls_material_content: {}
+# Model egress Option 1: direct nft allowlist. Empty = fail closed for model calls.
+lewo_model_egress_ipv4: []
+lewo_model_egress_ports: []
+lewo_enable_services: false

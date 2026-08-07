@@ -86,7 +86,7 @@ function assertFailed(
 }
 
 describe("TA012 config / target ref (#24)", () => {
-  it("rejects HEAD, tags, remotes, and git check-ref-format failures", () => {
+  it("rejects HEAD, tags, remotes, path traversal, and git check-ref-format failures", () => {
     for (const bad of [
       "HEAD",
       "refs/tags/v1",
@@ -98,6 +98,13 @@ describe("TA012 config / target ref (#24)", () => {
       "refs/heads/foo//bar",
       "refs/heads/foo..bar",
       "refs/heads/../main",
+      "refs/heads/../config",
+      "refs/heads/../../config",
+      "refs/heads//main",
+      "refs/heads/./main",
+      "refs/heads/main.lock",
+      "refs/heads/foo/../main",
+      "refs/heads/",
       "main",
       "refs/heads/foo bar",
     ]) {
@@ -131,8 +138,12 @@ describe("TA012 config / target ref (#24)", () => {
     assert.equal(gitRevParse(repoRoot, "HEAD"), before);
   });
 
-  it("accepts fully-qualified heads ref", () => {
+  it("accepts path-safe fully-qualified heads refs", () => {
     assert.equal(validateCommitTargetRef("refs/heads/main"), "refs/heads/main");
+    assert.equal(
+      validateCommitTargetRef("refs/heads/release/v1"),
+      "refs/heads/release/v1",
+    );
   });
 });
 

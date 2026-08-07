@@ -1,0 +1,38 @@
+[Unit]
+Description=LEWO agent-executor Activity Worker
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-executor
+Group=lewo-executor
+EnvironmentFile=/etc/lewo-agent-orchestration/executor.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-activity-role.js executor
+MemoryMax={{ lewo_systemd_limits.executor.memory }}
+TasksMax={{ lewo_systemd_limits.executor.tasks }}
+CPUQuota={{ lewo_systemd_limits.executor.cpu }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+ReadWritePaths={{ lewo_base }}/cap/artifacts.executor
+ReadWritePaths={{ lewo_base }}/cap/idempotency.executor
+ReadWritePaths={{ lewo_base }}/cap/workspaces
+ReadWritePaths={{ lewo_base }}/cap/executor-attempts
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.validation
+ReadOnlyPaths={{ lewo_base }}/cap/artifacts.reviewer
+ReadOnlyPaths={{ lewo_base }}/cap/workspace-registry
+BindReadOnlyPaths={{ lewo_repository_root }}
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/executor/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/executor/key.pem
+{% if lewo_provider_credentials.executor_dir is defined %}
+BindReadOnlyPaths={{ lewo_provider_credentials.executor_dir }}
+{% endif %}
+{% set role = 'executor' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

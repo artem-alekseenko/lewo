@@ -1,3 +1,4 @@
 node_modules/
 dist/
 dist-test/
+deploy/production/compose/secrets/postgres_password

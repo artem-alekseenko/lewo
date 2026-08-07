@@ -1,0 +1,55 @@
+---
+- name: Create root-owned deployment directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ lewo_base }}"
+    - "{{ lewo_base }}/cap"
+    - "{{ lewo_base }}/temporal"
+    # tls/ mode/owner is owned by tasks/tls_material.yml (0711 traverse model)
+    - "{{ lewo_release_root }}"
+    - "{{ lewo_release_root }}/releases"
+    - "{{ lewo_release_root }}/tools"
+    - /etc/lewo-agent-orchestration
+
+- name: Create capability roots after validation
+  ansible.builtin.file:
+    path: "{{ lewo_base }}/cap/{{ item.key }}"
+    state: directory
+    owner: "{{ item.value.owner }}"
+    group: "{{ item.value.group }}"
+    mode: "{{ item.value.mode }}"
+  loop: "{{ lewo_capability_roots | dict2items }}"
+
+# systemd ReadWritePaths is NOT Unix authorization. Apply access + default ACLs
+# so newly created descendants inherit reader/writer authority.
+- name: Apply capability access and default ACLs for readers
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:{{ item.1 }}:rX,d:u:{{ item.1 }}:rX,m::rX,d:m::rX"
+      - "{{ lewo_base }}/cap/{{ item.0.key }}"
+  loop: "{{ lewo_capability_acls | dict2items | subelements('value.readers') }}"
+  changed_when: false
+
+- name: Apply capability access and default ACLs for writers
+  ansible.builtin.command:
+    argv:
+      - setfacl
+      - -m
+      - "u:{{ item.1 }}:rwx,d:u:{{ item.1 }}:rwx,m::rwx,d:m::rwx"
+      - "{{ lewo_base }}/cap/{{ item.0.key }}"
+  loop: "{{ lewo_capability_acls | dict2items | subelements('value.writers') }}"
+  changed_when: false
+
+- name: Assert owner-only capabilities have no foreign ACL entries configured
+  ansible.builtin.assert:
+    that:
+      - item not in lewo_capability_acls
+    fail_msg: "Owner-only capability {{ item }} must not appear in lewo_capability_acls"
+  loop: "{{ lewo_capability_owner_only }}"

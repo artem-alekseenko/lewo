@@ -461,9 +461,37 @@ the same commit execution cannot silently change target ref or commit identity.
 The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
 (synchronous Git transition without heartbeat progress).
 
-### TA013 — Ansible production + backup/restore
+### TA013.2 — Production self-hosting (Ansible + systemd + Temporal)
 
-**TA013.1 (this pass) — containment substrate (not complete TA013):**
+**This pass ships deployment code only.** Live VPS apply requires a separate
+explicit operator action after review.
+
+- Ansible role `lewo_agent_orchestration` under `deploy/ansible/`
+- Global capability-root map validation before directory create / service install
+- Locked Unix identities per Worker + operator; no docker/sudo
+- systemd hardened units with role BindPaths / ReadWritePaths / UnsetEnvironment(Git)
+- Immutable release layout under `/opt/lewo-agent-orchestration/releases/<sha>`
+- Pinned Node 26.5.0 (checksummed) and Temporal Server `v1.31.2` via custom
+  `lewo-temporal-server` wrapper (ClaimMapper + Authorizer; noopAuthorizer forbidden)
+- Dedicated Temporal PostgreSQL (`postgres:16.9-alpine` digest-pinned); UI disabled
+- Frontend `127.0.0.1:7233` only; schema via matching admin-tools (no auto-setup)
+- Provider child bubblewrap sandbox + env allowlist (executor/reviewer)
+- nftables owned include for Worker egress (Temporal-only; model allowlist TBD by evidence)
+
+**Still deferred inside TA013 (TA013.3):** backup/restore, retention, metrics/log
+shipping, alerting, Temporal upgrade automation, application rollback automation,
+replay-gated deploy automation, RPO/RTO drills.
+
+Production topology (enforced by deployment code; single VPS explicitly non-HA):
+
+- Temporal Service + dedicated Temporal PostgreSQL containerized
+- application Workers as separate OS identities/services (not one privileged container)
+- Temporal frontend and UI not public
+- Worker → Temporal requires mTLS **and** server-side authorization
+- capability roots are the filesystem contract for systemd bind/read-only mounts
+- no generic Worker gets Docker socket access
+
+### TA013.1 — containment substrate (prerequisite)
 
 - Explicit `LEWO_RUNTIME_MODE=development|production`
 - Capability-oriented filesystem roots (`LEWO_CAP_*`) replacing production
@@ -472,22 +500,6 @@ The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
 - Shared Temporal mTLS connection factory for all Workers + operator client
 - Per-role capability config types; fail-closed startup before polling
 - Development retains `LEWO_STORAGE_ROOT` as a derivation parent under `<root>/cap/…`
-
-**Still deferred inside TA013 (TA013.2 / TA013.3):** Ansible/systemd/Unix identities,
-bind mounts, nftables, Temporal production Compose, backup/restore, retention,
-metrics, upgrade/rollback, replay-gated deploy automation.
-
-Production topology (documented intent; enforcement in TA013.2):
-
-- single VPS; explicitly non-HA
-- Temporal Service + dedicated Temporal PostgreSQL may be containerized
-- production Temporal uses `temporalio/server` (not local auto-setup)
-- Temporal persistence separate from product DB
-- application Workers as separate OS identities/services (not one privileged container)
-- Temporal frontend and UI not public
-- Worker → Temporal requires mTLS
-- capability roots are the filesystem contract for systemd bind/read-only mounts
-- no generic Worker gets Docker socket access
 
 ## Open implementation details
 

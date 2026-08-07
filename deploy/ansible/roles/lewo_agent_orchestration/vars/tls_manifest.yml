@@ -1,0 +1,170 @@
+---
+# Structured TLS material manifest (TA013.2).
+# Security behavior MUST NOT depend on filename suffixes (.key vs key.pem).
+# Every entry declares destination, type, owner, group, mode, and consumer.
+#
+# Inventory supplies content via lewo_tls_material_content[<id>] (vault/external).
+# CA signing private keys must NEVER appear on the production host.
+
+lewo_tls_manifest_defaults:
+  - id: ca
+    type: ca
+    destination: ca.pem
+    owner: root
+    group: root
+    mode: "0444"
+    consumer: shared
+  - id: temporal-frontend-cert
+    type: certificate
+    destination: server/frontend.crt
+    owner: root
+    group: root
+    mode: "0444"
+    consumer: temporal-server
+  - id: temporal-frontend-key
+    type: private_key
+    destination: server/frontend.key
+    owner: "{{ temporal_container_uid }}"
+    group: "{{ temporal_container_gid }}"
+    mode: "0400"
+    consumer: temporal-server
+  - id: temporal-internode-cert
+    type: certificate
+    destination: server/internode.crt
+    owner: root
+    group: root
+    mode: "0444"
+    consumer: temporal-server
+  - id: temporal-internode-key
+    type: private_key
+    destination: server/internode.key
+    owner: "{{ temporal_container_uid }}"
+    group: "{{ temporal_container_gid }}"
+    mode: "0400"
+    consumer: temporal-server
+  - id: client-orchestration-cert
+    type: certificate
+    destination: clients/orchestration/cert.pem
+    owner: root
+    group: lewo-orchestration
+    mode: "0440"
+    consumer: lewo-orchestration
+  - id: client-orchestration-key
+    type: private_key
+    destination: clients/orchestration/key.pem
+    owner: lewo-orchestration
+    group: lewo-orchestration
+    mode: "0400"
+    consumer: lewo-orchestration
+  - id: client-workspace-cert
+    type: certificate
+    destination: clients/workspace/cert.pem
+    owner: root
+    group: lewo-workspace
+    mode: "0440"
+    consumer: lewo-workspace
+  - id: client-workspace-key
+    type: private_key
+    destination: clients/workspace/key.pem
+    owner: lewo-workspace
+    group: lewo-workspace
+    mode: "0400"
+    consumer: lewo-workspace
+  - id: client-executor-cert
+    type: certificate
+    destination: clients/executor/cert.pem
+    owner: root
+    group: lewo-executor
+    mode: "0440"
+    consumer: lewo-executor
+  - id: client-executor-key
+    type: private_key
+    destination: clients/executor/key.pem
+    owner: lewo-executor
+    group: lewo-executor
+    mode: "0400"
+    consumer: lewo-executor
+  - id: client-validation-cert
+    type: certificate
+    destination: clients/validation/cert.pem
+    owner: root
+    group: lewo-validation
+    mode: "0440"
+    consumer: lewo-validation
+  - id: client-validation-key
+    type: private_key
+    destination: clients/validation/key.pem
+    owner: lewo-validation
+    group: lewo-validation
+    mode: "0400"
+    consumer: lewo-validation
+  - id: client-report-validator-cert
+    type: certificate
+    destination: clients/report-validator/cert.pem
+    owner: root
+    group: lewo-report-validator
+    mode: "0440"
+    consumer: lewo-report-validator
+  - id: client-report-validator-key
+    type: private_key
+    destination: clients/report-validator/key.pem
+    owner: lewo-report-validator
+    group: lewo-report-validator
+    mode: "0400"
+    consumer: lewo-report-validator
+  - id: client-reviewer-cert
+    type: certificate
+    destination: clients/reviewer/cert.pem
+    owner: root
+    group: lewo-reviewer
+    mode: "0440"
+    consumer: lewo-reviewer
+  - id: client-reviewer-key
+    type: private_key
+    destination: clients/reviewer/key.pem
+    owner: lewo-reviewer
+    group: lewo-reviewer
+    mode: "0400"
+    consumer: lewo-reviewer
+  - id: client-commit-cert
+    type: certificate
+    destination: clients/commit/cert.pem
+    owner: root
+    group: lewo-commit
+    mode: "0440"
+    consumer: lewo-commit
+  - id: client-commit-key
+    type: private_key
+    destination: clients/commit/key.pem
+    owner: lewo-commit
+    group: lewo-commit
+    mode: "0400"
+    consumer: lewo-commit
+  - id: client-operator-cert
+    type: certificate
+    destination: clients/operator/cert.pem
+    owner: root
+    group: root
+    mode: "0440"
+    consumer: lewo-operator
+  - id: client-operator-key
+    type: private_key
+    destination: clients/operator/key.pem
+    owner: root
+    group: root
+    mode: "0400"
+    consumer: lewo-operator
+  - id: client-admin-cert
+    type: certificate
+    destination: clients/admin/cert.pem
+    owner: root
+    group: root
+    mode: "0440"
+    consumer: lewo-temporal-admin
+  - id: client-admin-key
+    type: private_key
+    destination: clients/admin/key.pem
+    owner: root
+    group: root
+    mode: "0400"
+    consumer: lewo-temporal-admin

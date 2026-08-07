@@ -1,0 +1,9 @@
+---
+- name: Install Temporal schema gate service
+  ansible.builtin.template:
+    src: systemd/lewo-temporal-schema.service.j2
+    dest: /etc/systemd/system/lewo-temporal-schema.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd

@@ -438,7 +438,9 @@ so local idempotency must be execution-scoped by correlation.
 - Alerts: Worker down, Temporal unhealthy, cleanup failures, elevated fail/block rate.
 - Retention/backup/RPO/RTO: TA013; accepted snapshot objects/handles may persist until TA012/retention.
 - TA013.1 containment substrate (runtime mode, capability roots, mTLS factory) is shipped;
-  Ansible/systemd/OS enforcement, backup/restore, and retention automation remain TA013.2/TA013.3.
+  TA013.2 Ansible/systemd/OS/Temporal authorization enforcement is shipped as deployment
+  code (not yet live-applied to a VPS by this pass); backup/restore and retention
+  automation remain TA013.3.
   TA013 is not complete until those land.
 
 ## Assumptions

@@ -1,0 +1,15 @@
+[Unit]
+Description=LEWO agent nftables network policy gate
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+After=network-pre.target
+Wants=network-pre.target
+Before=lewo-temporal-ready.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/lewo-agent.nft
+ExecStartPost=/usr/sbin/nft -c -f /etc/nftables.d/lewo-agent.nft
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+[Unit]
+Description=LEWO agent-orchestration Workflow Worker
+Documentation=file:///opt/lewo-agent-orchestration/current/README.md
+After=network-online.target lewo-temporal-ready.target
+Wants=network-online.target
+Requires=lewo-temporal-ready.target
+PartOf=lewo-agent-orchestration.target
+
+[Service]
+Type=simple
+User=lewo-orchestration
+Group=lewo-orchestration
+EnvironmentFile=/etc/lewo-agent-orchestration/orchestration.env
+WorkingDirectory={{ lewo_release_root }}/current
+ExecStart={{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node dist/workers/run-orchestration.js
+MemoryMax={{ lewo_systemd_limits.orchestration.memory }}
+TasksMax={{ lewo_systemd_limits.orchestration.tasks }}
+ReadOnlyPaths={{ lewo_release_root }}/current
+ReadOnlyPaths={{ lewo_release_root }}/tools/node-v{{ node_version }}
+BindReadOnlyPaths={{ lewo_base }}/tls/ca.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/orchestration/cert.pem
+BindReadOnlyPaths={{ lewo_base }}/tls/clients/orchestration/key.pem
+{% set role = 'orchestration' %}
+{% include 'systemd/lewo-agent-common.snippet.j2' %}
+
+[Install]
+WantedBy=lewo-agent-orchestration.target

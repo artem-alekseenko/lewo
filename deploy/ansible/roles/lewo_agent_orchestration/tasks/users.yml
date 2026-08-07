@@ -1,0 +1,20 @@
+---
+- name: Create isolated LEWO service groups
+  ansible.builtin.group:
+    name: "lewo-{{ item }}"
+    system: true
+  loop: "{{ lewo_users }}"
+
+- name: Create isolated LEWO service accounts
+  ansible.builtin.user:
+    name: "lewo-{{ item }}"
+    group: "lewo-{{ item }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    password: "!"
+    # No supplementary groups by default. Cross-role reads use setfacl on
+    # capability roots (see directories.yml). Never add docker or sudo.
+    groups: []
+    append: false
+  loop: "{{ lewo_users }}"

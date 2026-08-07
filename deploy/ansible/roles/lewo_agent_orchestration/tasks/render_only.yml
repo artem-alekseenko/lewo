@@ -1,0 +1,123 @@
+---
+# Render-only path used by deploy/ansible/playbooks/render-production.yml.
+# Uses role template search paths so {% include %} resolves correctly.
+# No host mutation beyond writing into lewo_render_output.
+# Every installed LEWO unit is rendered from the same Jinja templates as live Ansible.
+
+- name: Load immutable version pins
+  ansible.builtin.include_vars: vars/pins.yml
+- name: Load capability matrix
+  ansible.builtin.include_vars: vars/capability_matrix.yml
+- name: Load Git authority contract
+  ansible.builtin.include_vars: vars/git_authority.yml
+- name: Load capability ACL model
+  ansible.builtin.include_vars: vars/role_acl.yml
+- name: Load structured TLS manifest
+  ansible.builtin.include_vars: vars/tls_manifest.yml
+
+- name: Require render output directory
+  ansible.builtin.assert:
+    that:
+      - lewo_render_output is defined
+      - lewo_render_output | length > 0
+
+- name: Require immutable Temporal image identity for Compose render
+  ansible.builtin.assert:
+    that:
+      - temporal_server_image_ref is defined
+      - temporal_server_image_ref | length > 0
+      - temporal_server_image_ref is match('^sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      temporal_server_image_ref must be a Docker image Id (sha256:…) for render.
+      Supply via inventory / -e for live builds, or the render playbook example placeholder.
+
+- name: Create render output directories
+  ansible.builtin.file:
+    path: "{{ lewo_render_output }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - systemd
+    - env
+    - network
+    - temporal
+    - temporal/secrets
+    - meta
+
+- name: Render systemd worker units
+  ansible.builtin.template:
+    src: "systemd/lewo-agent-{{ item }}.service.j2"
+    dest: "{{ lewo_render_output }}/systemd/lewo-agent-{{ item }}.service"
+    mode: "0644"
+  loop: "{{ lewo_worker_roles }}"
+
+- name: Render systemd targets
+  ansible.builtin.template:
+    src: "systemd/{{ item }}.j2"
+    dest: "{{ lewo_render_output }}/systemd/{{ item }}"
+    mode: "0644"
+  loop:
+    - lewo-agent-orchestration.target
+    - lewo-temporal-ready.target
+
+- name: Render Temporal infrastructure and network-policy units from authoritative templates
+  ansible.builtin.template:
+    src: "systemd/{{ item }}.j2"
+    dest: "{{ lewo_render_output }}/systemd/{{ item }}"
+    mode: "0644"
+  loop:
+    - lewo-temporal-postgres.service
+    - lewo-temporal-schema.service
+    - lewo-temporal-server.service
+    - lewo-temporal-namespace.service
+    - lewo-agent-network-policy.service
+
+- name: Render env files
+  ansible.builtin.template:
+    src: "env/{{ item }}.env.j2"
+    dest: "{{ lewo_render_output }}/env/{{ item }}.env"
+    mode: "0644"
+  loop: "{{ lewo_worker_roles }}"
+
+- name: Render nftables
+  ansible.builtin.template:
+    src: network/nftables-lewo-agent.nft.j2
+    dest: "{{ lewo_render_output }}/network/nftables-lewo-agent.nft"
+    mode: "0644"
+
+- name: Render Temporal compose + config + gate scripts
+  ansible.builtin.template:
+    src: "temporal/{{ item }}.j2"
+    dest: "{{ lewo_render_output }}/temporal/{{ item }}"
+    mode: "0644"
+  loop:
+    - docker-compose.yml
+    - server-config.yaml
+    - dynamic-config.yaml
+    - namespace-bootstrap.sh
+    - temporal-ready-probe.sh
+
+- name: Mark Temporal gate scripts executable in render output
+  ansible.builtin.file:
+    path: "{{ lewo_render_output }}/temporal/{{ item }}"
+    mode: "0750"
+  loop:
+    - namespace-bootstrap.sh
+    - temporal-ready-probe.sh
+
+- name: Write enable_services safety marker
+  ansible.builtin.copy:
+    dest: "{{ lewo_render_output }}/meta/lewo_enable_services"
+    content: "{{ lewo_enable_services | default(false) | string }}\n"
+    mode: "0644"
+
+- name: Write render manifest
+  ansible.builtin.copy:
+    dest: "{{ lewo_render_output }}/meta/render-manifest.txt"
+    mode: "0644"
+    content: |
+      render_engine=ansible-jinja
+      lewo_enable_services={{ lewo_enable_services | default(false) }}
+      temporal_server_version={{ temporal_server_version }}
+      temporal_server_image_ref={{ temporal_server_image_ref }}
+      output={{ lewo_render_output }}

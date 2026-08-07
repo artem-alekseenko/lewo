@@ -13,7 +13,8 @@ history. Architecture MUST NOT assume `ArtifactRef` already embeds a digest.
 
 TA013.1: physical ArtifactStore publication uses role-scoped producer roots; the logical
 `ArtifactBinding` contract is unchanged. Capability roots are Activity/runtime authority
-only.
+only. TA013.2 mounts those roots via Ansible/systemd; Workers never receive a shared parent
+as filesystem authority.
 
 ## Model boundaries
 

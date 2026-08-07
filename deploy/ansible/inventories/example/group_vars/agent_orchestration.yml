@@ -1,0 +1,6 @@
+---
+lewo_base: /var/lib/lewo-agent-orchestration
+lewo_temporal_namespace: lewo-agent-production
+# Prefer lewo_model_egress_ipv4 / lewo_model_egress_ports (direct nft). Empty = fail closed.
+lewo_model_egress_ipv4: []
+lewo_model_egress_ports: []

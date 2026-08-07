@@ -1,0 +1,78 @@
+---
+# Per-capability POSIX ACL model (DAC). systemd ReadWritePaths alone is NOT authorization.
+#
+# Each entry applies:
+#   - access ACL for existing nodes
+#   - default ACL so newly created descendants inherit authority
+#
+# Modes:
+#   readers  → u:<user>:rX  + d:u:<user>:rX  (+ mask rX)
+#   writers  → u:<user>:rwx + d:u:<user>:rwx (+ mask rwx)
+#
+# Idempotency trees intentionally omit foreign entries — owner-only 0700.
+# Do NOT introduce a shared lewo-agent mega-group.
+
+lewo_capability_acls:
+  artifacts.workspace:
+    readers:
+      - lewo-validation
+      - lewo-report-validator
+      - lewo-reviewer
+      - lewo-commit
+    writers: []
+  artifacts.executor:
+    readers:
+      - lewo-validation
+      - lewo-report-validator
+      - lewo-reviewer
+      - lewo-commit
+    writers: []
+  artifacts.validation:
+    readers:
+      - lewo-executor
+      - lewo-report-validator
+      - lewo-reviewer
+      - lewo-commit
+    writers: []
+  artifacts.reviewer:
+    readers:
+      - lewo-executor
+      - lewo-report-validator
+      - lewo-commit
+    writers: []
+  workspaces:
+    readers: []
+    writers:
+      - lewo-executor
+      - lewo-validation
+  workspace-registry:
+    readers:
+      - lewo-executor
+      - lewo-validation
+    writers: []
+  workspace-cleanup:
+    readers:
+      - lewo-commit
+    writers: []
+  snapshot-authorizations:
+    readers:
+      - lewo-reviewer
+      - lewo-commit
+    writers: []
+  snapshot-objects:
+    readers:
+      - lewo-reviewer
+      - lewo-commit
+    writers: []
+
+# Capabilities that must remain owner-only (no foreign ACL entries).
+lewo_capability_owner_only:
+  - idempotency.workspace
+  - idempotency.executor
+  - idempotency.validation
+  - idempotency.reviewer
+  - idempotency.commit
+  - executor-attempts
+  - reviewer-attempts
+  - reviewer-views
+  - reviewer-provider-state
