@@ -2,10 +2,12 @@
 
 Single-VPS, non-HA deployment: root-owned immutable Node/application release, isolated systemd workers, and a dedicated Docker Compose Temporal/PostgreSQL stack. Temporal is localhost-only and requires mTLS. The custom `agent-orchestration/temporal-server` wrapper (ClaimMapper + Authorizer) is mandatory; `noopAuthorizer` and the stock Temporal server image are forbidden.
 
-## TA013.3 lifecycle / recovery (implementation-in-progress)
+## TA013.3 lifecycle / recovery (accepted as implementation)
 
 Backup is **restore durability under host loss**, not HA/failover.
-TA013.3 is not accepted as complete until correction-pass evidence is green.
+TA013.3 is accepted as repository implementation. Live VPS apply and empirical
+`RTO <= 4h` demonstration (Temporal+mTLS recovery drill PASS) remain separate
+operator evidence.
 
 | Concern | Mechanism |
 | --- | --- |

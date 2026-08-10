@@ -12,7 +12,8 @@ runReviewer evidenceSet equality; ActivityInputDigest classifier wording)
 - [x] `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, ADR, checklist exist
 - [x] Problem, users, scope, non-goals, journeys documented
 - [x] FR-ORCH / AC-ORCH / FM-ORCH IDs present with traceability
-- [x] Future TA001–TA013 roadmap present without creating `tasks.md`
+- [x] Future TA001–TA014 roadmap present without creating `tasks.md`; handoff to
+  capability `003-agent-development-control-plane` documented
 - [x] No orchestration API TypeSpec/contracts created (explicitly deferred)
 
 ## No product requirement invention

@@ -1,14 +1,16 @@
 # TA013 — Production containment + lifecycle coverage
 
-This file distinguishes what is **executable** versus what remains
-**operator-bound** / **incomplete** after TA013.1 / TA013.2 / TA013.3.
+This file distinguishes what is **accepted as repository implementation**
+versus what remains **operator-bound** / **live-evidence** after
+TA013.1 / TA013.2 / TA013.3.
 
-**TA013.3 is implementation-in-progress.** Do not treat the TA013 roadmap
-phase as complete until every blocking TA013.3 item below has executable
-evidence (or an explicit UNEXECUTED privileged report). Live VPS apply is
-**not** performed by this repository pass.
+**TA013.1 / TA013.2 / TA013.3 are accepted as implementation** (human-approved
+baseline through HEAD `bb35b1c` / production lifecycle recovery). Live VPS
+apply has **not** been performed. Live/operator deployment-readiness evidence
+remains separate from implementation acceptance.
 
-**TA013 is NOT complete.**
+**`RTO <= 4h` remains a target** until a real Temporal+mTLS recovery drill
+PASSes. PostgreSQL restore-drill PASS alone does not demonstrate that RTO.
 
 ## Executable in TA013.1 (substrate)
 
@@ -55,7 +57,7 @@ evidence (or an explicit UNEXECUTED privileged report). Live VPS apply is
 | Disposable Docker/mTLS smoke | **optional** | `test/ta013-2-docker-smoke.sh` (PASS or UNEXECUTED) |
 | Live VPS apply | **not done** | requires separate explicit operator action |
 
-## TA013.3 (lifecycle / recovery) — implementation-in-progress
+## TA013.3 (lifecycle / recovery) — accepted as implementation
 
 | Concern | Status | Evidence |
 | --- | --- | --- |
@@ -155,4 +157,6 @@ Pinned restic: `0.18.1` with architecture-specific sha256 (no self-update).
 - PostgreSQL restore drill PASS does **not** imply Temporal+mTLS recovery PASS.
   Until Temporal+mTLS recovery is PASS, `RTO <= 4h` is a target, not empirically
   demonstrated RTO evidence.
-- **TA013.3 remains implementation-in-progress. TA013 is NOT complete.**
+- **TA013 implementation is accepted.** Live VPS apply and empirical RTO
+  demonstration remain separate operator evidence, not blockers for the
+  post-TA013 design baseline.

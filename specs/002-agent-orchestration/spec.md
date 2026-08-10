@@ -2,8 +2,26 @@
 
 **Feature Branch**: `main` (capability package `002-agent-orchestration`)
 **Created**: 2026-07-31
-**Status**: Architecture Accepted (TA001)
+**Status**: Architecture Accepted (TA001); **implementation accepted through TA013**;
+TA014 (Auditable Authorized Rerun) designed, not implemented
 **Input**: Durable Temporal orchestration for the Learning Words developer-agent workflow
+
+## Authority status (post-TA013 baseline)
+
+| Layer | Status |
+|-------|--------|
+| TA001–TA012 | Complete / accepted |
+| TA013.1 containment | Accepted as implementation |
+| TA013.2 OS/network/self-hosting | Accepted as implementation |
+| TA013.3 repository lifecycle/recovery | Accepted as implementation |
+| Live VPS apply | **Not performed** — separate operator evidence |
+| Empirical `RTO <= 4h` | **Target** until Temporal+mTLS recovery drill PASSes |
+| TA014 `authorizeRerun` | Designed in this baseline; **not implemented** |
+| Plan scheduling / next-task / autonomous loop | Out of this capability → `003-agent-development-control-plane` |
+
+**Primary deployment profile is local-first** (single-user developer workstation).
+Optional VPS/Ansible production remains a supported secondary profile (FR-ORCH-027)
+and must not be treated as required for normal operation.
 
 ## Problem statement
 
@@ -34,19 +52,37 @@ so local idempotency must be execution-scoped by correlation.
 
 ### In scope (capability design)
 
-- Durable orchestration ending at `READY_FOR_COMMIT` for the first vertical slice.
-- Temporal + TypeScript SDK (architecture only in TA001).
+- Durable orchestration ending at `READY_FOR_COMMIT` for the first vertical slice
+  (`RunTaskWorkflow`); explicit `CommitTaskWorkflow` (TA012) for trusted local commit.
+- Temporal + TypeScript SDK (architecture only in TA001; subsequently implemented).
 - Discriminated `ImplementationSourceProvenance` and candidate envelopes.
 - `ExecutionScopeKey` idempotency isolating authorized reruns.
 - Full ReadyForCommit / ExternalBlocked terminal provenance invariants.
 - `SnapshotObjectRef` vs per-attempt `ReviewSnapshotRef`; closed enums consistency.
-- Roadmap TA001–TA013 (not `tasks.md`).
+- Roadmap through TA014 (execution-plane closure) with handoff to capability `003`
+  (not `tasks.md` for this package).
 
 ### Non-goals / out of scope
 
-- Installing Temporal, dependencies, Workers, Compose, Ansible, CI, Codex code.
-- Automatic commits/push/PRs; product code; feature `001`; T096+; editing `.agent/`.
-- Starting TA002 or later implementation work.
+**Original TA001 non-goals (historical):** Installing Temporal, dependencies, Workers,
+Compose, Ansible, CI, Codex code; automatic commits/push/PRs; product code; feature
+`001`; T096+; editing `.agent/`; starting TA002+ implementation in the architecture
+pass.
+
+**Subsequently implemented inside this capability (still distinct from “automatic”
+supervisor commit):**
+
+- Explicit operator/system `CommitTaskWorkflow` (TA012) — trusted local Git commit of
+  the exact accepted TreeRevision; `RunTaskWorkflow` still does **not** auto-commit.
+- Optional production containment / Ansible / lifecycle (TA013) as a **secondary**
+  deployment profile.
+
+**Still out of scope for `002-agent-orchestration`:**
+
+- Supervisor-driven automatic commit / next-task advancement (capability `003`).
+- `git push` / PR creation (optional later publication; never required for local-first).
+- Plan/campaign scheduling, project-management schemas, multi-user control plane.
+- Weakening executor/reviewer isolation merely because the operator is a single human.
 
 ## User journeys
 
@@ -86,7 +122,7 @@ so local idempotency must be execution-scoped by correlation.
 | FR-ORCH-018 | Side-effect Activities MUST define execution-scoped idempotency keys for local effects; external LLM calls are at-least-once. |
 | FR-ORCH-019 | Large payloads MUST live in ArtifactStore; Event History stores refs/digests/enums/counts/small metadata only; no `storeArtifact` Temporal Activity accepting bytes; raw filesystem paths MUST NOT enter Workflow history. |
 | FR-ORCH-020 | Candidates MUST be validated by `validateImplementationReport` / `validateReviewResult` before transitions; Workflow Worker MUST NOT read artifact contents or run the verifier. |
-| FR-ORCH-021 | First vertical slice MUST stop at `READY_FOR_COMMIT` without automatic commit. |
+| FR-ORCH-021 | `RunTaskWorkflow` MUST stop at `READY_FOR_COMMIT` without automatic commit. Explicit `CommitTaskWorkflow` (TA012) is a separate trusted Workflow and does not violate this boundary. Supervisor-driven commit and next-task advancement belong to capability `003`, not `RunTaskWorkflow`. |
 | FR-ORCH-022 | Cancellation MUST use non-cancellable/detached cleanup for mutable worktree and snapshot object/handle records, MUST forbid automatic acceptance, and MUST NOT change terminal acceptance results. |
 | FR-ORCH-023 | Open Workflow MUST expose Queries: `getRunStatus`, `getCurrentStage`, `getArtifactRefs`, `getAttemptSummary`; `getArtifactRefs` results are observational/non-authoritative and MUST NOT be used for Workflow transitions. |
 | FR-ORCH-024 | Open `RunTaskWorkflow` MUST design only `requestCancellation` among Signals/Updates. Explicit `CommitTaskWorkflow` (TA012) MUST NOT expose `requestCancellation` — commit is a short irreversible operation. |
@@ -214,7 +250,7 @@ so local idempotency must be execution-scoped by correlation.
 | AC-ORCH-025 | Correction counter independent of infra retry and render attempts. | FR-ORCH-040 |
 | AC-ORCH-026 | Workflow ID never contains secrets/URLs/paths. | FR-ORCH-008,052 |
 | AC-ORCH-027 | Private network boundary documented. | FR-ORCH-027,030 |
-| AC-ORCH-028 | TA002–TA013 roadmap present. | roadmap |
+| AC-ORCH-028 | TA002–TA014 roadmap present with handoff to capability `003`. | roadmap |
 | AC-ORCH-029 | TA001 has no runtime implementation/deps. | scope |
 | AC-ORCH-030 | Feature `001` unchanged. | FR-ORCH-004 |
 | AC-ORCH-031 | Audit includes cancel, authorizeRerun, terminals. | FR-ORCH-010,025 |
@@ -436,17 +472,21 @@ so local idempotency must be execution-scoped by correlation.
 - Logs: Workflow ID, Temporal Run ID, correlation ID, ExecutionScopeKey, taskKey, both policy versions, logical implementation/review attempts, render attempts, digests, TreeRevision, source kind, snapshotId/objectId/authorizationDigest.
 - Metrics: queue/dispatch violations, validation latency, render exhaustions, stale-candidate rejects, snapshot-auth rejects, cross-scope reuse attempts, cleanup failures, egress denials.
 - Alerts: Worker down, Temporal unhealthy, cleanup failures, elevated fail/block rate.
-- Retention/backup/RPO/RTO: TA013.3 is implementation-in-progress for encrypted
-  off-host restic backup (RPO≤24h), restore drills (RTO≤4h), Temporal namespace
+- Retention/backup/RPO/RTO: TA013.3 is **accepted as implementation** for encrypted
+  off-host restic backup (RPO≤24h), restore playbooks/drills, Temporal namespace
   retention 30d, local closed-scope retention 37d, SnapshotObject mark-and-sweep
   GC, and explicit NON-HA host-loss restore semantics.
+  **`RTO <= 4h` remains a target** until a real Temporal+mTLS recovery drill PASSes
+  (PostgreSQL restore-drill PASS alone is insufficient).
   Accepted snapshot objects/handles may persist until retention GC.
-- TA013.1 containment substrate and TA013.2 Ansible/systemd/OS/Temporal
-  authorization are shipped as deployment code. TA013.3 lifecycle/recovery
-  (backup/restore, retention, observability, replay-gated deploy, rollback,
-  controlled Temporal upgrade) remains implementation-in-progress pending
-  correction-pass executable evidence. Live VPS apply remains a separate
-  explicit operator action. TA013 roadmap phase is NOT complete.
+- TA013.1 containment substrate, TA013.2 Ansible/systemd/OS/Temporal authorization,
+  and TA013.3 lifecycle/recovery are accepted as repository implementation.
+  **Live VPS apply remains a separate explicit operator action** and is not part of
+  implementation acceptance. Optional VPS profile remains supported; primary product
+  direction is **local-first** on a single developer workstation.
+- Local-first control plane / orchestration MUST NOT require Internet access beyond
+  local Temporal + local Workers. Model-provider network requirements remain
+  provider-specific and must not be conflated with control-plane offline capability.
 
 ## Assumptions
 
@@ -459,7 +499,82 @@ so local idempotency must be execution-scoped by correlation.
 
 ## Explicit out-of-scope list
 
-- Product `001` tasks; autonomous production merges; multi-cluster HA; Async Activity Completion; marketplace/SaaS orchestrator.
+- Product `001` tasks; multi-cluster HA; Async Activity Completion; marketplace/SaaS
+  orchestrator; multi-user accounts/tenants/RBAC/OAuth; web control UI; mandatory
+  remote Git; push/PR credentials in executor/reviewer.
+- Plan/campaign scheduling and autonomous next-task loops (capability `003`).
+
+## TA014 — Auditable Authorized Rerun (designed; not implemented)
+
+Closes deferred FR-ORCH-010 / `authorizeRerun`. After TA014, this capability is a
+stable reusable **Task Execution Plane** except for ordinary maintenance.
+
+### Semantics
+
+```text
+ordinary workflow:start          → unchanged (FAIL + REJECT_DUPLICATE)
+authorizeRerun (trusted Client)  → only when prior execution is closed
+                                 → new Temporal execution, same workflowId
+                                 → fresh trusted UUIDv4 requestCorrelationId
+                                 → new ExecutionScopeKey
+```
+
+Required properties:
+
+1. Ordinary `workflow:start` behavior remains unchanged.
+2. Ordinary start after a closed execution remains rejected.
+3. Rerun requires a separate explicit trusted CLI/Client operation (`authorizeRerun`).
+4. Rerun is allowed only after the previous Workflow execution is closed; a running/open
+   execution MUST NOT be silently replaced (`workflowIdConflictPolicy: FAIL` remains).
+5. `workflowId` continues to identify the logical `repositoryKey`/`taskKey` pair.
+6. Rerun creates a new Temporal execution (new Run ID) under Workflow ID reuse policy
+   appropriate to authorized start (not ordinary `REJECT_DUPLICATE`).
+7. Trusted code generates a fresh UUIDv4 `requestCorrelationId`; caller MUST NOT provide
+   or reuse one (stricter than ordinary start CLI which currently accepts a caller UUID).
+8. New correlation ⇒ new `ExecutionScopeKey`; no run-local workspace/artifact/idempotency/
+   authorization state from the previous execution may become authority for the new one.
+9. Globally content-addressed immutable `SnapshotObject` reuse remains allowed where
+   existing contracts already permit it.
+10. The rerun operation is auditable (operator action, prior run identity, new correlation,
+    new scope, resolved base revision).
+11. No Signal on a closed Workflow simulates rerun.
+12. Arbitrary caller-supplied Git SHA MUST NOT become trusted base authority on this path.
+
+### Base-revision rule (single deterministic rule)
+
+**Rule:** On `authorizeRerun`, `baseRevision` is the current tip commit of the
+repository’s configured trusted commit target ref (`LEWO_COMMIT_TARGET_REF` /
+equivalent repository binding). The caller MUST NOT supply `baseRevision`, MUST NOT
+supply an arbitrary Git SHA, and MUST NOT choose an alternative target ref through
+the rerun request.
+
+**Trusted resolution boundary:** Tip resolution MUST occur through a **trusted
+Git-capable authority boundary consistent with existing TA012/TA013 role
+capabilities** (read-only resolution of the configured target ref). The CLI/Client
+MUST NOT gain broad repository filesystem or arbitrary Git mutation authority solely
+for convenience. Choosing the narrowest existing seam (or a minimal read-only trusted
+operation in the appropriate Worker role if no safe Client read seam exists) is an
+implementation detail deferred to TA014 coding — not decided as “Client does Git”
+in this design.
+
+**Justification:** Existing start contracts already treat `baseRevision` as a full commit
+id that must exist in the local repository and become workspace HEAD. Commit authority
+requires the target ref tip equal the trusted `sourceBaseRevision` at commit time
+(TA012). Resolving tip on rerun yields one rule without inventing modes:
+
+- after failed/blocked/cancelled → tip usually unchanged → retry from same base;
+- after successful trusted commit → tip advanced → next attempt starts from committed tip;
+- after `ReadyForCommit` without commit → tip unchanged → safe re-attempt from same base.
+
+Ordinary `workflow:start` may continue to accept explicit `--base-revision` for the
+first authorized start of a task.
+
+### TA014 non-goals
+
+- Automatic task advancement / task-plan scheduling
+- Automatic commit / push / PR / remote Git integration
+- Multiple rerun modes (resume-from-accepted, rebase-from-caller-sha, etc.)
+- Changing Event History contracts of existing closed executions
 
 ## Traceability matrix
 

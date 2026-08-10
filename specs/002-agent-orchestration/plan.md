@@ -15,6 +15,11 @@ bounded correction, stopping at `READY_FOR_COMMIT`. Provenance digests travel as
 Local idempotency is execution-scoped by `ExecutionScopeKey`. No runtime code ships in
 TA001.
 
+**Post-TA013 baseline:** TA001–TA013 are accepted as implementation. Primary operating
+model is **local-first** (developer workstation). Optional VPS/Ansible is secondary.
+TA014 (`authorizeRerun`) closes the execution plane. Campaign/plan orchestration is
+capability `003-agent-development-control-plane`, not this package.
+
 ## System context
 
 ```mermaid
@@ -401,7 +406,7 @@ and MUST become executable gates when that owning production phase lands — TA0
 does not fake them. Deferred examples: wrong-scope implementation validation
 (TA006); authorization canonicalization (TA007); review artifact byte/TOCTOU
 verification (TA006/later wiring); pre-model evidence equality (TA010); full
-validate-review idempotency (TA006/TA010); authorized-rerun isolation (future
+validate-review idempotency (TA006/TA010); authorized-rerun isolation (**TA014**
 `authorizeRerun` + run-local store); changed-evidence idempotency (TA007/TA010).
 See `agent-orchestration/test/TA005-coverage.md`.
 
@@ -453,7 +458,7 @@ Implemented: explicit `CommitTaskWorkflow` receives exact `acceptedRevision` fro
 source `ReadyForCommitResult`. Orchestration Worker (Workflow-only) hosts the Workflow;
 Git mutation runs Activity-only on `agent-commit` (`commitAcceptedRevision`).
 `RunTaskWorkflow` still does **not** auto-commit. Local commit only — no `git push`,
-PR creation, next-task advancement, or `authorizeRerun`.
+PR creation, next-task advancement, or `authorizeRerun` (TA014).
 
 CommitTaskWorkflow execution freezes semantic commit authority through
 LocalIdempotencyStore canonical authority binding. Worker configuration drift during
@@ -463,15 +468,21 @@ The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
 
 ### TA013.3 — Production lifecycle / recovery (final TA013 subphase)
 
-**Status: implementation-in-progress (correction pass).** Not accepted as
-complete. Ships backup/restore, retention, observability, upgrade/rollback, and
-replay-gated deployment automation as Ansible/systemd-managed code.
-**Live VPS apply remains a separate explicit operator action.**
+**Status: accepted as implementation.** Live VPS apply remains a separate
+explicit operator action and is **not** part of implementation acceptance.
+**`RTO <= 4h` remains a target** until a Temporal+mTLS recovery drill PASSes
+(distinct from PostgreSQL restore-drill evidence).
+
+Ships backup/restore, retention, observability, upgrade/rollback, and
+replay-gated deployment automation as Ansible/systemd-managed code for the
+optional secondary VPS production profile. Primary product direction after
+TA013 is **local-first** on a single developer workstation (see capability
+`003`).
 
 - Recovery model: single VPS NON-HA; Worker restart = Temporal normal path;
-  host loss requires restore; RPO ≤ 24h; RTO ≤ 4h; twice-daily encrypted
-  off-host restic backup (schedule bound ≤24h with margin); monthly restore
-  drill. Backup is **not** HA/failover.
+  host loss requires restore; RPO ≤ 24h; RTO ≤ 4h (target until Temporal+mTLS
+  drill PASSes); twice-daily encrypted off-host restic backup (schedule bound
+  ≤24h with margin); monthly restore drill. Backup is **not** HA/failover.
 - Backup set: Temporal PostgreSQL databases via Model B `pg_dump`
   (`temporal` + `temporal_visibility` after Workers+Temporal quiesce;
   `--no-owner --no-acl`; role/password authority remains Ansible/Vault —
@@ -528,6 +539,23 @@ Production topology (enforced by deployment code; single VPS explicitly non-HA):
 - Per-role capability config types; fail-closed startup before polling
 - Development retains `LEWO_STORAGE_ROOT` as a derivation parent under `<root>/cap/…`
 
+### TA014 — Auditable Authorized Rerun (designed; not implemented)
+
+Final narrow closure of the Task Execution Plane (`002-agent-orchestration`).
+
+- Separate trusted Client/CLI path `authorizeRerun` (not ordinary `workflow:start`)
+- Allowed only when prior execution for `workflowId` is closed
+- Fresh trusted UUIDv4 `requestCorrelationId` (caller cannot supply/reuse)
+- New Temporal execution + new `ExecutionScopeKey`; no run-local reuse
+- Base revision = current tip of configured trusted commit target ref (caller SHA /
+  alternate ref forbidden); tip resolved via trusted Git-capable authority
+  consistent with TA012/TA013 roles — not broad Client Git mutation rights
+- Auditable; no Signal-on-closed-Workflow; no auto-commit / push / next-task
+
+See [spec.md](spec.md) TA014 section. After TA014 lands, plan/campaign
+orchestration is owned by `003-agent-development-control-plane`.
+
 ## Open implementation details
 
-Only ADR deferred list. No platform fork remains.
+Only ADR deferred list items that remain unimplemented: **TA014 `authorizeRerun`**.
+No platform fork remains. Capability `003` is a separate design package.

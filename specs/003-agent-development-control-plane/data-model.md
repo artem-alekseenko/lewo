@@ -1,0 +1,186 @@
+# Data Model: Agent Development Control Plane
+
+**Feature**: `003-agent-development-control-plane`
+**Date**: 2026-08-10
+**Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
+`002` RunTask/Commit contracts
+
+Logical model only. Prefer Temporal Workflow state. Do not invent a control-plane
+database for v1.
+
+## TrustedPlanSnapshot (compact authority manifest)
+
+Immutable campaign authority produced by trusted code at bind time from
+Speckit-style plan files stored in Git. This is a **compact manifest** for
+Temporal history/checkpoint — not a copy of human-readable task bodies.
+
+For repository-backed v1 campaigns, Git source binding fields are **required**.
+
+```ts
+interface TrustedPlanSnapshot {
+  planDigest: Sha256Digest<"task-plan">;
+  sourceRepositoryKey: string;
+  /** Exact full Git commit id that freezes plan/task definitions. */
+  planSourceRevision: string;
+  /** Path/locator of the plan file(s) within that revision (e.g. tasks.md). */
+  sourcePlanLocator: string;
+  tasks: readonly TrustedPlanTask[];
+}
+
+interface TrustedPlanTask {
+  taskKey: string; // aligns with 002 workflowId taskKey where applicable
+  definitionDigest: Sha256Digest<"task-definition">;
+  /** Dependency taskKeys that must be trusted-completed first; empty = free. */
+  dependsOn: readonly string[];
+  /** Stable order hint from source plan when dependencies are equal/absent. */
+  ordinal: number;
+}
+```
+
+### No `planId`
+
+`planDigest` plus `(sourceRepositoryKey, planSourceRevision, sourcePlanLocator)`
+already identify campaign plan authority. A separate `planId` is **not** part of
+the authoritative model (no plan registry). A later UI display label MUST NOT
+become a second plan authority.
+
+### Rules
+
+- `planDigest` hashes a versioned canonical serialization of the snapshot body
+  (excluding self-referential digest fields).
+- `definitionDigest` hashes the canonical task definition bytes required for
+  execution (not decorative checkbox state, if canonicalization excludes it).
+- After bind, mutable working-tree `tasks.md` is **not** live authority.
+- Full task bodies are **not** stored in the snapshot/checkpoint; they remain
+  resolvable from `planSourceRevision` + `sourcePlanLocator` + `taskKey`.
+
+### Exact execution definition proof (required before RunTaskWorkflow)
+
+```text
+TrustedPlanSnapshot
+  → taskKey + definitionDigest
+  → trusted resolve of exact canonical task definition from
+      (sourceRepositoryKey, planSourceRevision, sourcePlanLocator, taskKey)
+  → prove digest(canonical definition) == TrustedPlanTask.definitionDigest
+  → only then authorize / supply definition into RunTaskWorkflow path
+```
+
+Fail closed before execution if the proof cannot be made. The AI executor MUST
+NOT receive a newer mutable `tasks.md` definition merely because `taskKey`
+matches.
+
+Task-definition content drift relative to the bound snapshot requires a future
+explicit trusted rebind/replan (not designed in detail here). v1 fails closed.
+
+### `planSourceRevision` vs `executionBaseRevision`
+
+| Field | Authority |
+|-------|-----------|
+| `planSourceRevision` | Freezes campaign/task **definitions** for the bound plan |
+| `executionBaseRevision` | Git base on which **implementation** runs (`002` `RunTaskInput.baseRevision`) |
+
+They MUST NOT be conflated. A long-running campaign may legitimately have:
+
+```text
+planSourceRevision = A          # definition authority frozen at bind
+executionBaseRevision = D       # tip / workspace base after later commits B/C/D
+```
+
+TA014 rerun continues to resolve `executionBaseRevision` from the configured
+trusted commit target-ref tip (caller SHA forbidden).
+
+## TrustedTaskCompletion (canonical)
+
+Minimal proof that an authorized plan task reached a trusted successful commit.
+Aligned with `002`: current Temporal Run ID MUST NOT drive domain/orchestration
+decisions; preserve source-first-execution-run identity (never fall back from
+canonical `sourceFirstExecutionRunId` / `sourceRunTaskFirstExecutionRunId` to
+the current Workflow execution Run ID).
+
+```ts
+interface TrustedTaskCompletion {
+  planDigest: Sha256Digest<"task-plan">;
+  taskKey: string;
+  definitionDigest: Sha256Digest<"task-definition">;
+  /** Exact accepted TreeRevision that was committed. */
+  acceptedRevision: string;
+  /** Resulting commit id from successful CommitTaskWorkflow. */
+  committedRevision: string;
+  sourceRunTaskWorkflowId: string;
+  sourceRunTaskFirstExecutionRunId: string;
+  /** Only if deterministic CommitTaskWorkflow identity is required by 002 binding. */
+  commitWorkflowId: string;
+}
+```
+
+**Removed from canonical authority:**
+
+- `commitRunId` — MUST NOT determine eligibility; omit from canonical record
+  (observational/audit logs may still mention Run IDs outside this type).
+- `completedAtUtc` — diagnostics/audit only; omit from canonical record; MUST
+  NOT participate in completion equality or next-task eligibility.
+
+Non-authority (MUST NOT alone complete a task):
+
+- executor success claims
+- validation passed
+- reviewer `accepted`
+- `ReadyForCommitResult` without successful commit
+- Markdown `[x]` edits
+- current Temporal Run ID of any Workflow
+
+## DevelopmentRunCheckpoint (Workflow)
+
+Compact supervisor checkpoint and Continue-As-New carry payload only:
+
+```ts
+interface DevelopmentRunCheckpoint {
+  plan: TrustedPlanSnapshot; // compact manifest only
+  completed: readonly TrustedTaskCompletion[];
+  /** taskKey currently running, if any (TA017 multi-task campaigns) */
+  activeTaskKey?: string;
+  status: "running" | "paused" | "blocked" | "failed" | "completed";
+}
+```
+
+No `awaiting_manual_commit`. TA016 does not remain open awaiting external commit.
+
+Eligibility (TA017+): task in snapshot, not completed, all `dependsOn` present in
+`completed` with matching digests, no other active task (sequential v1).
+
+### Event History / payload discipline
+
+MAY contain: `planDigest`, repository/source revision identity, plan locator,
+task keys, definition digests, dependency/order edges, compact completion proofs.
+
+MUST NOT contain: full human-readable task bodies, full commit reports, or other
+large convenience payloads. TA015 MUST fail closed before Workflow start if the
+compact manifest cannot safely satisfy Temporal payload/history limits.
+
+Continue-As-New carries only this compact checkpoint — not full definitions or
+commit reports.
+
+## Identifiers
+
+| ID | Role |
+|----|------|
+| Campaign Workflow ID | At-most-one active campaign per chosen binding (exact spelling deferred) |
+| `002` `workflowId` | Still `lewo:v1:<repositoryKey>:<taskKey>` per task execution |
+| `planDigest` + Git source binding | Plan authority (no separate planId / registry) |
+| `sourceRunTaskFirstExecutionRunId` | Canonical RunTask source chain identity (002) |
+
+## Persistence map
+
+| Data | Home |
+|------|------|
+| Checkpoint / completed set | Temporal Workflow state (+ Continue-As-New) |
+| Canonical task definition bytes | Immutable Git object at `planSourceRevision` |
+| Task execution artifacts | Existing `002` ExecutionScopeKey stores |
+| Product PostgreSQL / new SQLite / ArtifactStore for plan text | **Not used** for v1 plan authority |
+
+## Explicitly omitted entities
+
+No `planId`, plan registry, completion repository, campaign DB, User,
+Organization, Tenant, Session, OAuthClient, ProjectBoard, Sprint,
+RemoteIssueAdapter, SchedulerLease, or task-definition ArtifactStore (Git source
+sufficient for v1).

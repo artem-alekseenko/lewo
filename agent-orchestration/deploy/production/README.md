@@ -16,8 +16,9 @@ The templates in `deploy/ansible/roles/lewo_agent_orchestration/templates/` are 
 
 ## Status
 
-**TA013.3 implementation-in-progress. TA013 is NOT complete.**
-`RTO <= 4h` is a target until Temporal+mTLS recovery drill PASSes.
+**TA013.1 / TA013.2 / TA013.3 accepted as implementation.** Live VPS apply has
+not been performed. `RTO <= 4h` is a target until Temporal+mTLS recovery drill
+PASSes (distinct from repository implementation acceptance).
 
 Temporal PostgreSQL recovery = fresh database reconstruction from Model B
 logical dumps (`temporal` + `temporal_visibility`). Role/password authority =

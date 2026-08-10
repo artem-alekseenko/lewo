@@ -1,0 +1,195 @@
+# Feature Specification: Agent Development Control Plane
+
+**Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
+**Created**: 2026-08-10
+**Status**: Architecture design (post-TA013 baseline; correction pass); **no runtime**
+**Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA013
+accepted; TA014 designed as final execution-plane closure)
+
+## Problem statement
+
+`002-agent-orchestration` can durably execute **one authorized task** through
+validation, review, correction, `ReadyForCommit`, and explicit local commit. It does
+not authorize a development campaign, select the next eligible task, or treat
+mutable `tasks.md` as unrestricted ongoing authority.
+
+Operators still need a **local-first** way to advance through a trusted task plan
+on a single developer workstation without a SaaS control plane, web UI, multi-user
+identity, or mandatory VPS.
+
+## Capability boundary
+
+```text
+002-agent-orchestration = Task Execution Plane
+  authorized single task → workspace → executor → validate → review → correct
+  → ReadyForCommit → explicit CommitTaskWorkflow → trusted local Git commit
+
+003-agent-development-control-plane = Development Campaign Plane
+  trusted Task Plan → choose eligible task → prove exact definition digest
+  → invoke 002 primitives → (TA017) trusted completion → next eligible task
+```
+
+`RunTaskWorkflow` MUST remain an execution unit for one authorized task. Plan
+scheduling and project-management semantics MUST NOT move into it.
+
+## Users / operators
+
+| Actor | Role |
+|-------|------|
+| Single developer-operator | Starts/resumes/pauses one local development campaign; inspects status via CLI |
+| DevelopmentRunWorkflow (trusted) | Selects eligible tasks, invokes execution plane, advances only on trusted completion |
+| Executor / reviewer agents (untrusted) | Same isolation as `002`; no completion/plan authority |
+
+## Local-first operating model
+
+Primary topology (required for normal operation):
+
+```text
+developer laptop / workstation
+  → local CLI
+  → local Temporal stack
+  → local LEWO Workers (002 + 003)
+  → local repository / worktrees / capability roots
+```
+
+Must support a machine that:
+
+- is operated by one human;
+- has no multi-user or tenant requirements;
+- may have no inbound network connectivity;
+- may be offline except when a chosen model provider requires network access;
+- works against repositories stored locally;
+- does not require GitHub/GitLab or another remote Git provider;
+- does not require a web UI;
+- does not require a continuously running server outside the workstation.
+
+Optional VPS/Ansible production remains a **secondary** profile owned by existing
+`002` deployment material. It MUST NOT be required for local autonomous development.
+
+### Offline semantics
+
+| Layer | Network |
+|-------|---------|
+| Control plane / Temporal / Workers / local Git | No Internet required |
+| Model provider (executor/reviewer) | Provider-specific; may require Internet |
+| Remote publication (push/PR) | Optional TA018; not required for local loop |
+
+Do not claim cloud-backed model execution works offline. A future local model
+provider MAY plug in without changing core Workflow contracts (implementation
+out of scope).
+
+## Scope
+
+### In scope (design)
+
+- Trusted immutable Task Plan snapshot / compact manifest bound to exact Git
+  `planSourceRevision` for Speckit-style `tasks.md`
+- Exact task-definition resolution + digest equality before execution
+- Trusted task-completion bound to successful trusted commit (TA017)
+- Durable `DevelopmentRunWorkflow` supervisor for one campaign
+- Sequential invocation of `RunTaskWorkflow` (TA016) and later `CommitTaskWorkflow` (TA017)
+- Local CLI lifecycle for start/resume/inspect/stop
+- Roadmap TA015–TA018 (TA018 optional)
+
+### Out of scope
+
+- Implementing runtime in this architecture pass
+- User accounts, orgs, tenants, human RBAC, OAuth/OIDC
+- Web application / REST control service merely to drive local runs
+- Kubernetes, service discovery, distributed queues other than Temporal
+- New application/control-plane database (including SQLite)
+- Plan registry / `planId` as second authority; task-definition ArtifactStore when
+  immutable Git source is sufficient
+- Signals/polling/ledgers for temporary manual-commit synchronization
+- Remote Git as authority; push/PR credentials in executor/reviewer
+- Generalized project-management schema; Jira/GitHub adapters (future adapters only
+  behind the same plan-authority boundary, if ever)
+- High-throughput parallel task scheduling; multi-operator leader election
+- Weakening `002` trust boundaries because there is one human user
+
+## Functional requirements
+
+| ID | Requirement |
+|----|-------------|
+| FR-DCP-001 | Control plane MUST treat `002` `RunTaskWorkflow` / `CommitTaskWorkflow` as the only task execution/commit primitives. |
+| FR-DCP-002 | Control plane MUST NOT fold plan selection into `RunTaskWorkflow`. |
+| FR-DCP-003 | Campaign authority MUST bind to a trusted plan snapshot (compact manifest + digests) from exact Git `planSourceRevision`, not repeatedly to mutable current `tasks.md` after each AI run. |
+| FR-DCP-004 | Only tasks authorized by trusted plan state MAY be selected. |
+| FR-DCP-005 | AI executor/reviewer MUST NOT mark tasks completed, select arbitrary future tasks, rewrite completion history, or mutate trusted plan authority. |
+| FR-DCP-006 | A task MUST NOT become completed merely because executor reports success, validation passes, reviewer accepts, `ReadyForCommitResult` exists, or an agent flips `[ ]`→`[x]` in Markdown. |
+| FR-DCP-007 | For the autonomous path (TA017), trusted completion MUST be causally bound to successful trusted commit of the exact accepted revision (`CommitTaskWorkflow` success). Current Temporal Run ID MUST NOT drive completion or next-task eligibility. |
+| FR-DCP-008 | `DevelopmentRunWorkflow` MUST survive Worker restart via Temporal and MUST stop/pause on blocked/failure/security-invariant cases instead of guessing. |
+| FR-DCP-009 | v1 MUST support one active development campaign per repository/plan binding and sequential task execution. |
+| FR-DCP-010 | Durable campaign state MUST prefer Temporal Workflow state/history; no new control-plane DB. Canonical task definition bytes remain in immutable Git at `planSourceRevision`. |
+| FR-DCP-011 | Event History MUST carry only compact deterministic metadata; Continue-As-New only between completed tasks with no active child, carrying compact checkpoint only. |
+| FR-DCP-012 | Local CLI MUST be sufficient to start/resume/inspect a campaign without a network listener accessible from another machine. |
+| FR-DCP-013 | Optional remote publication (TA018) MUST use a separate credential/trust boundary and MUST NOT be required for local autonomy. |
+| FR-DCP-014 | TA016 MUST close with a typed ReadyForCommit (or non-success) campaign result and MUST NOT remain open awaiting external commit. TA017 adds supervisor-invoked commit + next-task advancement. |
+| FR-DCP-015 | Before `RunTaskWorkflow`, trusted code MUST resolve the exact canonical task definition from the bound Git plan source and prove `digest(definition) == TrustedPlanTask.definitionDigest`; otherwise fail closed. |
+| FR-DCP-016 | `planSourceRevision` (definition freeze) MUST remain distinct from `executionBaseRevision` (implementation base). |
+| FR-DCP-017 | Plan authority identity is `planDigest` + Git source binding; no authoritative `planId`. |
+
+## Task-definition authority
+
+```text
+TrustedPlanSnapshot
+    ↓
+taskKey + definitionDigest
+    ↓
+trusted resolution from (sourceRepositoryKey, planSourceRevision, sourcePlanLocator, taskKey)
+    ↓
+digest equality proof
+    ↓
+RunTaskWorkflow authorization/input
+```
+
+Checkbox-only edits may remain non-authoritative when canonicalization excludes
+checkbox state. Content drift of a future task’s definition requires future
+explicit trusted rebind/replan; v1 fails closed.
+
+## Completion invariant (TA017 autonomous path)
+
+```text
+authorized task execution (002)
+  → ReadyForCommit
+  → CommitTaskWorkflow (supervisor-invoked in TA017)
+  → successful trusted commit
+  → canonical TrustedTaskCompletion
+  → next-task eligibility
+```
+
+Canonical completion fields: see [data-model.md](data-model.md). `commitRunId` and
+`completedAtUtc` are not completion authority.
+
+## TA016 terminal behavior
+
+```text
+TrustedPlanSnapshot
+  → eligible task + exact definition proof
+  → RunTaskWorkflow
+  → typed terminal (incl. ReadyForCommit)
+  → DevelopmentRunWorkflow closes with typed campaign result
+     (e.g. AwaitingExplicitCommitResult — exact name deferred)
+```
+
+External/manual `CommitTaskWorkflow` may still be used by the operator after
+TA016, but the supervisor does **not** observe it via Signals, polling, or a
+temporary ledger.
+
+## Acceptance criteria (design)
+
+| ID | Criterion |
+|----|-----------|
+| AC-DCP-001 | Spec separates execution plane (`002`) from campaign plane (`003`). |
+| AC-DCP-002 | Trusted plan snapshot is a compact Git-bound manifest; Speckit-`tasks.md`-first. |
+| AC-DCP-003 | Exact definition digest proof required before execution. |
+| AC-DCP-004 | Completion invariant rejects agent Markdown checkbox edits and current Run ID as authority. |
+| AC-DCP-005 | Supervisor design is sequential, single-campaign, local-first; TA016 closes at ReadyForCommit. |
+| AC-DCP-006 | Roadmap TA015–TA018 is explicit; TA018 optional. |
+| AC-DCP-007 | Explicitly excludes SaaS multi-user control-plane components and second planId authority. |
+| AC-DCP-008 | No new database; no manual-commit sync protocol in TA016. |
+
+## Non-goals reminder
+
+This pass establishes authority only. No Workflows, Activities, package
+dependencies, Ansible changes, or VPS access are performed here.

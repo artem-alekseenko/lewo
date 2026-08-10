@@ -1,0 +1,138 @@
+# Research: Agent Development Control Plane
+
+**Feature**: `003-agent-development-control-plane`
+**Date**: 2026-08-10
+**Inputs**: Accepted `002` TA001–TA013 implementation; deferred `authorizeRerun`
+(FR-ORCH-010); Speckit `tasks.md` usage; local-first product constraint;
+post-baseline correction (definition bind, completion authority, TA016 close)
+
+## 1. Why a new capability?
+
+`RunTaskWorkflow` is intentionally a single-task execution unit with strong
+provenance and isolation. Extending it with plan scheduling would:
+
+- couple Event History of one task to campaign lifetime;
+- blur executor/reviewer trust boundaries with orchestration advancement;
+- make replay and retention harder to reason about.
+
+A separate durable supervisor keeps `002` reusable across repositories while
+`003` owns campaign semantics.
+
+## 2. Local-first vs VPS
+
+Evidence from `002`:
+
+- Local Compose Temporal stack already exists for development.
+- TA013 Ansible/VPS material is production containment/lifecycle for an optional
+  profile; live VPS apply has not been performed.
+- RTO≤4h is a target until Temporal+mTLS recovery drill PASSes.
+
+Decision: **local workstation is the primary product topology**. VPS remains
+supported secondary deployment, not the conceptual center.
+
+## 3. Why not another database?
+
+Campaign needs:
+
+- durable selection cursor and completion set;
+- crash recovery;
+- audit of advancement decisions.
+
+Temporal Workflow state already provides durability and recovery for
+orchestration. Canonical task definition bytes live in immutable Git at
+`planSourceRevision`. A dedicated ledger/plan DB would add migrations, backup
+coupling, and multi-user-platform gravity without a demonstrated invariant gap.
+
+## 4. Task-plan authority and exact definition bind
+
+Mutable working-tree `tasks.md` is a human/editor format and a **bind-time
+source**, not live authority after bind.
+
+v1 prefers **Git as immutable plan-source storage**:
+
+```text
+sourceRepositoryKey + planSourceRevision + sourcePlanLocator
+  → resolve taskKey
+  → canonical definition bytes
+  → definitionDigest equality
+  → execution authorization
+```
+
+Critical separation:
+
+| Identity | Role |
+|----------|------|
+| `planSourceRevision` | Freezes definitions for the campaign |
+| `executionBaseRevision` | Implementation workspace/base; may advance as commits land |
+
+Do not invent a task-definition ArtifactStore while Git already provides content
+addressing by commit. Future rebind/replan is an explicit operator action (not
+designed in detail); v1 fails closed on definition drift.
+
+Checkbox-only changes may be non-authoritative if canonicalization excludes
+checkbox state.
+
+### No `planId`
+
+`planDigest` + Git source binding already identify the plan. A second `planId`
+adds registry gravity without an invariant. Display labels later must not become
+authority.
+
+## 5. Completion causality and Run ID discipline
+
+`ReadyForCommitResult` proves acceptance for commit, not campaign completion.
+Only successful `CommitTaskWorkflow` (exact accepted TreeRevision) creates the
+Git fact the autonomous loop must advance on.
+
+Canonical `TrustedTaskCompletion` uses plan/task digests + accepted/committed
+revisions + source RunTask Workflow ID + **source firstExecutionRunId** +
+commit Workflow ID when required by existing `002` bindings.
+
+Align with `002`:
+
+- Current Temporal Run ID MUST NOT drive domain/orchestration decisions.
+- Never fall back from canonical source-first-run identity to current Run ID.
+- `commitRunId` / `completedAtUtc` are not eligibility authority (omit from
+  canonical completion record).
+
+## 6. Supervisor shape and TA016 simplification
+
+v1 constraints: one campaign; sequential tasks; no leader election; pause on
+blocked/failed/security failures.
+
+**TA016** proves selection → definition proof → `RunTaskWorkflow` → typed
+ReadyForCommit (or other terminal) → **Workflow closes**. It does **not** stay
+open awaiting an independently launched CommitTaskWorkflow. That avoids a
+temporary Signal/poll/ledger protocol that TA017 would immediately obsolete.
+
+**TA017** adds supervisor-owned CommitTaskWorkflow + TrustedTaskCompletion +
+next-task advancement + Continue-As-New between completed tasks.
+
+## 7. Workflow payload discipline
+
+Carry `002` Event History discipline: digests, keys, edges, compact proofs —
+not full task bodies. Human-readable definitions remain at the bound Git
+revision. TA015 fails closed before start if the compact manifest cannot fit
+safe Temporal payload/history limits. Continue-As-New carries compact checkpoint
+only.
+
+## 8. Consistency resolutions
+
+| Tension | Resolution |
+|---------|------------|
+| TA013 docs said in-progress | Implementation accepted; live VPS/RTO evidence separate |
+| Spec “no automatic commit” vs TA012 | `RunTaskWorkflow` still non-auto; TA012 explicit; supervisor auto-commit is TA017 |
+| Deferred `authorizeRerun` | TA014 in `002` |
+| VPS-centric ops vs local-first | Local primary; VPS secondary |
+| Digest without definition bind | Required resolve+prove from `planSourceRevision` |
+| TA016 `awaiting_manual_commit` | Removed; close at ReadyForCommit |
+| `planId` dual identity | Removed from authoritative model |
+| `commitRunId` / time as authority | Removed from canonical completion |
+
+## 9. Complexity explicitly deferred
+
+Not introduced in v1 design: accounts/tenants/RBAC/OAuth, web UI, REST control
+API, Kubernetes, service discovery, extra queues, control-plane SQL/SQLite,
+plan registry, completion repository, task-definition ArtifactStore, event bus,
+Signals for manual commit, remote-Git authority, parallel scheduler,
+multi-campaign coordination service.

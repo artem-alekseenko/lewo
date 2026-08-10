@@ -1,0 +1,141 @@
+# Implementation Plan: Agent Development Control Plane
+
+**Branch**: `main` | **Date**: 2026-08-10 | **Spec**: [spec.md](spec.md)
+**ADR**: [adrs/0001-local-first-development-control-plane.md](adrs/0001-local-first-development-control-plane.md)
+**Research**: [research.md](research.md)
+**Depends on**: `002-agent-orchestration` (TA001–TA013 accepted; TA014 designed)
+
+## Summary
+
+Design a local-first **Development Campaign Plane** that advances a trusted task
+plan by invoking the existing Task Execution Plane. No runtime ships in this
+architecture pass.
+
+## System context
+
+```mermaid
+flowchart TD
+  CLI[Local operator CLI] --> DRW[DevelopmentRunWorkflow]
+  DRW --> Plan[TrustedPlanSnapshot Git-bound]
+  Plan --> Def[Exact definition digest proof]
+  Def --> RTW[RunTaskWorkflow 002]
+  RTW --> RFC[ReadyForCommitResult]
+  RFC -->|TA016 closes| Term[Typed campaign terminal]
+  RFC -->|TA017| CTW[CommitTaskWorkflow 002]
+  CTW --> Done[TrustedTaskCompletion]
+  Done --> DRW
+```
+
+## State machine (conceptual)
+
+### TA016
+
+```text
+CAMPAIGN_STARTED
+  → PLAN_BOUND (TrustedPlanSnapshot)
+  → SELECT_ELIGIBLE_TASK
+  → PROVE_DEFINITION_DIGEST
+  → TASK_RUNNING (RunTaskWorkflow)
+  → TERMINAL: ReadyForCommit | blocked | failed | cancelled | …
+  → DevelopmentRunWorkflow CLOSES with typed campaign result
+     (AwaitingExplicitCommitResult when ReadyForCommit — name deferred)
+```
+
+No `awaiting_manual_commit` durable state. No observation of independently
+launched CommitTaskWorkflow.
+
+### TA017 (extends)
+
+```text
+… → ReadyForCommit
+  → COMMIT_RUNNING (supervisor starts/awaits CommitTaskWorkflow)
+  → TASK_COMPLETED (canonical TrustedTaskCompletion)
+  → SELECT_ELIGIBLE_TASK | CAMPAIGN_COMPLETE
+  → PAUSED / BLOCKED / FAILED (fail closed)
+```
+
+## Roadmap
+
+### TA014 — Auditable Authorized Rerun (still in `002`)
+
+Unchanged. Closes deferred `authorizeRerun`. See
+`specs/002-agent-orchestration/spec.md`.
+
+### TA015 — Task Plan Authority
+
+**Purpose:** Trusted bind + exact definition authority. No supervisor.
+
+**Must prove:**
+
+1. trusted bind from exact Git plan source (`sourceRepositoryKey`,
+   `planSourceRevision`, `sourcePlanLocator`);
+2. canonical task definition digests in compact `TrustedPlanSnapshot`;
+3. exact task definition used for execution can be resolved from the bound
+   revision and digest-verified;
+4. current mutable `tasks.md` is not live authority after bind;
+5. task selection outside the snapshot fails closed;
+6. fail closed before Workflow start if compact manifest cannot safely satisfy
+   Temporal payload/history limits.
+
+**Depends on:** TA014 preferred for stable execution-plane reuse.
+
+### TA016 — Development Run Supervisor
+
+**Purpose:** One local sequential campaign through `RunTaskWorkflow` only.
+
+**Must prove:**
+
+1. one local sequential campaign;
+2. deterministic eligible-task selection from bound snapshot;
+3. exact task authority (digest-proven definition) passed toward `RunTaskWorkflow`;
+4. typed terminal inspection;
+5. ReadyForCommit produces a typed campaign result and **Workflow closes**.
+
+**Must not:** automatic commit; manual-commit observation protocol; next-task
+advancement after ReadyForCommit.
+
+**Depends on:** TA015.
+
+### TA017 — Automatic Commit + Next Task
+
+**Adds:**
+
+1. supervisor starts/awaits exact `CommitTaskWorkflow`;
+2. successful commit produces canonical `TrustedTaskCompletion`;
+3. only that completion makes dependencies/next task eligible;
+4. Continue-As-New at safe between-task boundaries (compact checkpoint only);
+5. full local autonomous loop.
+
+**Depends on:** TA016.
+
+### TA018 — Optional Remote Publication
+
+Optional push/PR with separate credentials. Not required for local autonomy.
+
+**Depends on:** TA017. Optional.
+
+## Persistence policy
+
+Prefer, in order:
+
+1. Temporal Workflow state/history for durable campaign orchestration
+2. Immutable Git at `planSourceRevision` for canonical task definition bytes
+3. Existing `002` capability-root / artifact / local-idempotency mechanisms when
+   other durable local bytes are required
+4. Another persistence technology only after a separate justified ADR
+
+Do **not** add SQLite/PostgreSQL/MySQL, a completion repository, a plan registry,
+or a task-definition ArtifactStore for v1 when Git source is sufficient.
+
+## Continue-As-New
+
+Only between trusted-completed tasks with no open child execution. Carry compact
+`DevelopmentRunCheckpoint` only (manifest digests/keys/edges + completion proofs).
+Do not carry full task bodies or full commit reports.
+
+## Open implementation details
+
+Deferred: exact CLI verbs, campaign Workflow ID spelling, Search Attributes,
+narrowest trusted Git seam for plan-byte reads (prefer existing workspace/Git
+read capabilities consistent with TA012/TA013), exact
+`AwaitingExplicitCommitResult` type name.

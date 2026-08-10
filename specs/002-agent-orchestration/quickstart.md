@@ -54,11 +54,17 @@ Available now:
   `RunTaskWorkflow` stops at `ReadyForCommitResult`; commit is a separate explicit
   `CommitTaskWorkflow` (exact accepted TreeRevision; no auto-commit on RunTask).
 
-Still not available:
+Still not available / deferred:
 
-- `git push` / PR creation / next-task advancement (post-TA012)
-- `authorizeRerun` — planned auditable Client path (ordinary start must not substitute)
-- Ansible / TLS / mTLS / retention / OS containment — TA013
+- `authorizeRerun` — **TA014** designed; not implemented (ordinary start must not
+  substitute)
+- Plan scheduling / next-task advancement — capability
+  `003-agent-development-control-plane` (TA015–TA017)
+- `git push` / PR creation — optional TA018; not required for local-first
+
+TA013 containment / Ansible / lifecycle is **accepted as implementation**
+(optional secondary VPS profile). Live VPS apply has not been performed.
+Primary operating model is local-first.
 
 ## Static + Temporal test validation
 
