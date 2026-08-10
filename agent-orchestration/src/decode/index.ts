@@ -9,6 +9,7 @@ export * from "./review.js";
 export * from "./validation.js";
 export * from "./results.js";
 export * from "./input.js";
+export * from "./authorize-rerun.js";
 export * from "./validate-input.js";
 export * from "./workspace-activity.js";
 export * from "./executor-activity.js";

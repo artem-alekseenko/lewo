@@ -458,7 +458,7 @@ Implemented: explicit `CommitTaskWorkflow` receives exact `acceptedRevision` fro
 source `ReadyForCommitResult`. Orchestration Worker (Workflow-only) hosts the Workflow;
 Git mutation runs Activity-only on `agent-commit` (`commitAcceptedRevision`).
 `RunTaskWorkflow` still does **not** auto-commit. Local commit only — no `git push`,
-PR creation, next-task advancement, or `authorizeRerun` (TA014).
+PR creation, or next-task advancement (`authorizeRerun` is TA014, separate Client path).
 
 CommitTaskWorkflow execution freezes semantic commit authority through
 LocalIdempotencyStore canonical authority binding. Worker configuration drift during
@@ -539,23 +539,24 @@ Production topology (enforced by deployment code; single VPS explicitly non-HA):
 - Per-role capability config types; fail-closed startup before polling
 - Development retains `LEWO_STORAGE_ROOT` as a derivation parent under `<root>/cap/…`
 
-### TA014 — Auditable Authorized Rerun (designed; not implemented)
+### TA014 — Auditable Authorized Rerun (implementation complete; awaiting human acceptance)
 
 Final narrow closure of the Task Execution Plane (`002-agent-orchestration`).
 
-- Separate trusted Client/CLI path `authorizeRerun` (not ordinary `workflow:start`)
+- Separate trusted Client/CLI path `authorizeRerun` / `workflow:rerun` (not ordinary `workflow:start`)
 - Allowed only when prior execution for `workflowId` is closed
 - Fresh trusted UUIDv4 `requestCorrelationId` (caller cannot supply/reuse)
 - New Temporal execution + new `ExecutionScopeKey`; no run-local reuse
 - Base revision = current tip of configured trusted commit target ref (caller SHA /
-  alternate ref forbidden); tip resolved via trusted Git-capable authority
-  consistent with TA012/TA013 roles — not broad Client Git mutation rights
+  alternate ref forbidden); tip resolved via `readRefCommit` + configured
+  `LEWO_COMMIT_TARGET_REF` / repository binding (no broad Client Git mutation)
 - Auditable; no Signal-on-closed-Workflow; no auto-commit / push / next-task
 
-See [spec.md](spec.md) TA014 section. After TA014 lands, plan/campaign
-orchestration is owned by `003-agent-development-control-plane`.
+See [spec.md](spec.md) TA014 section and `agent-orchestration/test/TA014-coverage.md`.
+Plan/campaign orchestration remains owned by `003-agent-development-control-plane`.
 
 ## Open implementation details
 
-Only ADR deferred list items that remain unimplemented: **TA014 `authorizeRerun`**.
-No platform fork remains. Capability `003` is a separate design package.
+TA014 `authorizeRerun` implementation is complete pending human acceptance.
+No platform fork remains. Capability `003` is a separate design package
+(architecture-only; no TA015 runtime started).

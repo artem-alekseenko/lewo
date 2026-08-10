@@ -2,13 +2,20 @@ import { randomUUID } from "node:crypto";
 import { createTemporalClient } from "./connection.js";
 import { requestRunTaskCancellation } from "./cancel.js";
 import { parseQueryName, queryRunTaskWorkflow } from "./query.js";
+import { isAuthorizeRerunRejectionError } from "../contracts/authorize-rerun-rejection.js";
 import { isStartRejectionError } from "../contracts/start-rejection.js";
+import { isOrchestrationBoundaryError } from "../storage/errors.js";
+import { DecodeError } from "../decode/errors.js";
+import { authorizeRerun } from "./authorize-rerun.js";
+import { parseAuthorizeRerunCliArgv } from "./authorize-rerun-cli.js";
+import { loadAuthorizedRerunBaseAuthority } from "./rerun-base-authority.js";
 import { startRunTaskWorkflow } from "./start.js";
 import { startCommitTaskWorkflow } from "./start-commit.js";
 
 function usage(): never {
   console.error(`usage:
   workflow:start --repository-key <k> --task-key <k> --base-revision <sha> --request-correlation-id <uuid-v4> --orchestration-policy-version 1.0.0 --policy-version <v>
+  workflow:rerun --repository-key <k> --task-key <k> --orchestration-policy-version 1.0.0 --policy-version <v>
   workflow:commit --source-workflow-id <id> --source-first-execution-run-id <run-id>
   workflow:query -- <workflow-id> <getRunStatus|getCurrentStage|getArtifactRefs|getAttemptSummary>
   workflow:cancel -- <workflow-id>`);
@@ -70,6 +77,24 @@ async function cmdStart(argv: string[]): Promise<void> {
       requestCorrelationId: flags["request-correlation-id"]!,
       orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
       policyVersion: flags["policy-version"]!,
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdRerun(argv: string[]): Promise<void> {
+  // Exact allowed flag set — parseFlags alone permits arbitrary keys.
+  const rawRequest = parseAuthorizeRerunCliArgv(argv);
+
+  const baseAuthority = loadAuthorizedRerunBaseAuthority();
+  const { client, config, connection } = await createTemporalClient();
+  try {
+    // Structured operator audit record is the authorizeRerun response JSON
+    // (no separate durable audit DB). Temporal Run IDs are observational only.
+    const result = await authorizeRerun(client, config, rawRequest, {
+      baseAuthority,
     });
     console.log(JSON.stringify(result, null, 2));
   } finally {
@@ -155,6 +180,9 @@ async function main(): Promise<void> {
     case "start":
       await cmdStart(args);
       return;
+    case "rerun":
+      await cmdRerun(args);
+      return;
     case "commit":
       await cmdCommit(args);
       return;
@@ -174,8 +202,19 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  if (isStartRejectionError(error)) {
+  if (isAuthorizeRerunRejectionError(error)) {
+    console.error(
+      JSON.stringify({
+        authorizeRerunRejectionCode: error.code,
+        message: error.message,
+      }),
+    );
+  } else if (isStartRejectionError(error)) {
     console.error(JSON.stringify({ startRejectionCode: error.code, message: error.message }));
+  } else if (isOrchestrationBoundaryError(error)) {
+    console.error(JSON.stringify({ boundaryCode: error.code, message: error.message }));
+  } else if (error instanceof DecodeError) {
+    console.error(JSON.stringify({ decodeError: true, message: error.message }));
   } else {
     console.error(error instanceof Error ? error.message : String(error));
   }

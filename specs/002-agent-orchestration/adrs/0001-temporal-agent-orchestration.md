@@ -878,10 +878,11 @@ TA010
 - full validate-review idempotency gates shared with TA006
 
 Future authorizeRerun + run-local store (beyond ordinary start) — **TA014**
+(implementation complete; awaiting human acceptance)
 - authorized-rerun idempotency isolation tests (ordinary start must not substitute)
 - trusted Client generates requestCorrelationId
-- baseRevision = tip of configured trusted target ref via trusted Git-capable
-  authority (TA012/TA013 role-consistent; narrowest seam deferred); no caller SHA
+- baseRevision = tip of configured trusted target ref via `readRefCommit` +
+  configured repository/target-ref binding (no caller SHA)
 - no Signal-on-closed; no auto-commit / push / next-task
 
 TA011
@@ -893,13 +894,13 @@ TA011
 
 TA012 — commit exact accepted TreeRevision ✓
 - explicit CommitTaskWorkflow + agent-commit Activity-only Worker
-- no git push / PR / next-task / authorizeRerun (authorizeRerun = TA014)
+- no git push / PR / next-task (authorizeRerun = TA014)
 TA013 — production TLS/mTLS, egress, lifecycle/recovery ✓ (accepted as implementation)
 - TA013.1 containment substrate ✓; TA013.2 Ansible/systemd/AuthZ ✓;
   TA013.3 backup/restore, retention, observability, replay-gated deploy ✓
 - Live VPS apply not performed; `RTO <= 4h` remains a target until Temporal+mTLS
   recovery drill PASSes; optional VPS profile secondary to local-first
-TA014 — Auditable Authorized Rerun (designed; not implemented)
+TA014 — Auditable Authorized Rerun (implementation complete; awaiting human acceptance)
 - closes FR-ORCH-010; after land, execution plane is stable; campaigns → `003`
 ```
 

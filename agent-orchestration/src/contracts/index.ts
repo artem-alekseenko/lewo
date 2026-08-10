@@ -1,5 +1,6 @@
 export * from "./enums.js";
 export * from "./start-rejection.js";
+export * from "./authorize-rerun-rejection.js";
 export * from "./digests.js";
 export * from "./identifiers.js";
 export * from "./artifacts.js";

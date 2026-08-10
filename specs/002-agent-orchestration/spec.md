@@ -3,10 +3,10 @@
 **Feature Branch**: `main` (capability package `002-agent-orchestration`)
 **Created**: 2026-07-31
 **Status**: Architecture Accepted (TA001); **implementation accepted through TA013**;
-TA014 (Auditable Authorized Rerun) designed, not implemented
+TA014 (Auditable Authorized Rerun) **implementation complete; awaiting human acceptance**
 **Input**: Durable Temporal orchestration for the Learning Words developer-agent workflow
 
-## Authority status (post-TA013 baseline)
+## Authority status (post-TA014 baseline)
 
 | Layer | Status |
 |-------|--------|
@@ -16,7 +16,7 @@ TA014 (Auditable Authorized Rerun) designed, not implemented
 | TA013.3 repository lifecycle/recovery | Accepted as implementation |
 | Live VPS apply | **Not performed** — separate operator evidence |
 | Empirical `RTO <= 4h` | **Target** until Temporal+mTLS recovery drill PASSes |
-| TA014 `authorizeRerun` | Designed in this baseline; **not implemented** |
+| TA014 `authorizeRerun` | **Implementation complete; awaiting human acceptance** (repository test evidence in `agent-orchestration/test/TA014-coverage.md`) |
 | Plan scheduling / next-task / autonomous loop | Out of this capability → `003-agent-development-control-plane` |
 
 **Primary deployment profile is local-first** (single-user developer workstation).
@@ -504,7 +504,7 @@ supervisor commit):**
   remote Git; push/PR credentials in executor/reviewer.
 - Plan/campaign scheduling and autonomous next-task loops (capability `003`).
 
-## TA014 — Auditable Authorized Rerun (designed; not implemented)
+## TA014 — Auditable Authorized Rerun (implementation complete; awaiting human acceptance)
 
 Closes deferred FR-ORCH-010 / `authorizeRerun`. After TA014, this capability is a
 stable reusable **Task Execution Plane** except for ordinary maintenance.
@@ -548,14 +548,12 @@ equivalent repository binding). The caller MUST NOT supply `baseRevision`, MUST 
 supply an arbitrary Git SHA, and MUST NOT choose an alternative target ref through
 the rerun request.
 
-**Trusted resolution boundary:** Tip resolution MUST occur through a **trusted
-Git-capable authority boundary consistent with existing TA012/TA013 role
-capabilities** (read-only resolution of the configured target ref). The CLI/Client
-MUST NOT gain broad repository filesystem or arbitrary Git mutation authority solely
-for convenience. Choosing the narrowest existing seam (or a minimal read-only trusted
-operation in the appropriate Worker role if no safe Client read seam exists) is an
-implementation detail deferred to TA014 coding — not decided as “Client does Git”
-in this design.
+**Trusted resolution boundary:** Tip resolution uses the narrow existing read-only
+seam: configured `LEWO_REPOSITORY_KEY` / `LEWO_REPOSITORY_ROOT` /
+`LEWO_COMMIT_TARGET_REF` (same binding surface as TA012 commit) +
+`ConfigRepositoryRegistry` + `readRefCommit` (`git rev-parse <ref>^{commit}`).
+The Client does **not** gain broad repository mutation authority or a generic Git
+service. See `agent-orchestration/test/TA014-coverage.md`.
 
 **Justification:** Existing start contracts already treat `baseRevision` as a full commit
 id that must exist in the local repository and become workspace HEAD. Commit authority

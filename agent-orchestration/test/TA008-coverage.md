@@ -56,7 +56,7 @@ stream text, ArtifactStore result publication).
 | Correction loop / `runCorrection` wiring | TA011 |
 | CommitTaskWorkflow / automatic commits | TA012 |
 | Ansible / TLS / mTLS / retention | TA013 |
-| `authorizeRerun` Client path | future |
+| `authorizeRerun` Client path | **TA014** — see `TA014-coverage.md` |
 | Automatic provider/model fallback | never (out of scope) |
 | Plugin / multi-agent / benchmarking | never (out of scope) |
 | Full `RunTaskWorkflow` executor pipeline wiring | later |

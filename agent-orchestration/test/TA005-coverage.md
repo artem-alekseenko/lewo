@@ -30,9 +30,10 @@ current TA004 production SUT versus a later owner.
 | Authorization canonicalization replay | **executable in TA007** | see `TA007-coverage.md` |
 | Review artifact TOCTOU byte verification | **executable in TA006** (core) / later TA010 wiring | `validateReviewResult` re-reads `candidate.review` bytes; Activity wiring remains later |
 | Full validate-review idempotency | deferred → **TA006** foundations / **TA010** wiring | validation core exists; reviewer Activity remains later |
-| Authorized-rerun idempotency isolation | deferred → **future `authorizeRerun` + TA007 store** | ordinary start must remain non-rerun; run-local store exists in TA007 |
+| Authorized-rerun idempotency isolation | **TA014** — see `TA014-coverage.md` | ordinary start must remain non-rerun; run-local store exists in TA007 |
 | Changed-evidence idempotency | **executable in TA007** (key identity) / **TA010** (Activity) | reviewer key builders + EvidenceSetDigest; `runReviewer` remains TA010 |
 
-`authorizeRerun`, ReadyForCommit pipeline, and Codex/model integration are
+`authorizeRerun` is implemented in TA014 (`TA014-coverage.md`). ReadyForCommit pipeline
+and Codex/model integration are
 **not** implemented in TA005. TA007 lands ArtifactStore / workspace Activities /
 snapshot authorization (see `TA007-coverage.md`).

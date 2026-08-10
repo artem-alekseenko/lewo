@@ -49,15 +49,15 @@ Available now:
   definition changes; regeneration is explicit only).
 - Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
   `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`, `TA011-coverage.md`,
-  `TA012-coverage.md`.
+  `TA012-coverage.md`, `TA013-coverage.md`, `TA014-coverage.md`.
 - Explicit commit (TA012): `worker:commit` on `agent-commit`; `workflow:commit` CLI.
   `RunTaskWorkflow` stops at `ReadyForCommitResult`; commit is a separate explicit
   `CommitTaskWorkflow` (exact accepted TreeRevision; no auto-commit on RunTask).
+- Authorized rerun (TA014): `workflow:rerun` / `authorizeRerun` — implementation
+  complete; awaiting human acceptance (ordinary start must not substitute).
 
 Still not available / deferred:
 
-- `authorizeRerun` — **TA014** designed; not implemented (ordinary start must not
-  substitute)
 - Plan scheduling / next-task advancement — capability
   `003-agent-development-control-plane` (TA015–TA017)
 - `git push` / PR creation — optional TA018; not required for local-first

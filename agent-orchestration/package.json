@@ -43,6 +43,7 @@
     "worker:reviewer": "node dist/workers/run-activity-role.js reviewer",
     "worker:commit": "node dist/workers/run-activity-role.js commit",
     "workflow:start": "node dist/client/cli.js start",
+    "workflow:rerun": "node dist/client/cli.js rerun",
     "workflow:commit": "node dist/client/cli.js commit",
     "workflow:query": "node dist/client/cli.js query",
     "workflow:cancel": "node dist/client/cli.js cancel",

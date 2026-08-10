@@ -52,7 +52,7 @@ genuinely future-phase (TA012+) — not omitted for convenience.
 | Item | Phase |
 | ---- | ----- |
 | Automatic `git commit` / push / next-task | TA012 |
-| `authorizeRerun` Client path | planned beyond ordinary start |
+| `authorizeRerun` Client path | **TA014** — see `TA014-coverage.md` |
 | Production Ansible / TLS / cgroups / container isolation | TA013 |
 
 ## Notes

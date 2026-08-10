@@ -16,7 +16,8 @@ export const RUN_TASK_WORKFLOW_NAME = "RunTaskWorkflow";
  * - workflowIdConflictPolicy FAIL: reject second active execution
  * - workflowIdReusePolicy REJECT_DUPLICATE: reject reuse after closed/terminal
  *
- * Authorized rerun (`authorizeRerun`) is planned and MUST NOT be this path.
+ * Authorized rerun (`authorizeRerun` / `workflow:rerun`) is a separate Client
+ * path and MUST NOT be this ordinary start.
  */
 export const ORDINARY_WORKFLOW_START_ID_POLICIES = {
   workflowIdConflictPolicy: "FAIL",
@@ -75,7 +76,7 @@ export async function startRunTaskWorkflow(
       throw new Error(
         `ordinary workflow:start rejected for workflowId=${workflowId}: ` +
           `running-Workflow conflict or closed-Workflow reuse is not allowed on this path ` +
-          `(authorizeRerun is planned; not implemented)`,
+          `(use workflow:rerun / authorizeRerun for intentional closed-execution reuse)`,
       );
     }
     throw error;

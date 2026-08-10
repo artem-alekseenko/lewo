@@ -80,7 +80,7 @@ SnapshotObject store, run-local ReviewSnapshot authorization, canonical
 | Correction loop | TA011 |
 | CommitTaskWorkflow | TA012 |
 | Ansible / TLS / mTLS / retention | TA013 |
-| `authorizeRerun` Client path | future |
+| `authorizeRerun` Client path | **TA014** — see `TA014-coverage.md` |
 | Full Workflow cleanup wiring (FR-ORCH-022) | pipeline phase |
 | ReadyForCommit pipeline | later |
 

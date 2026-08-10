@@ -33,6 +33,6 @@ validation core (not a second CLI implementation).
 | ValidatedBlockedReview.externalBlockCodes from `.agent` categories | normative gap (no mapping); fail-closed in TA006 |
 | ArtifactStore / workspace / snapshot persistence | **TA007** (`TA007-coverage.md`) |
 | `runReviewer` model invocation | TA010 |
-| Correction / ReadyForCommit / `authorizeRerun` | later |
+| Correction / ReadyForCommit / `authorizeRerun` | ReadyForCommit later; authorizeRerun → **TA014** |
 
 See also `test/TA005-coverage.md` for the original deferred matrix updates.
