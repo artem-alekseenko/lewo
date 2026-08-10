@@ -103,6 +103,17 @@
   loop: [docker-compose.yml, server-config.yaml, dynamic-config.yaml]
   notify: Restart Temporal
 
+- name: Write canonical Compose runtime image authority (runtime-images.env)
+  ansible.builtin.copy:
+    dest: "{{ lewo_base }}/temporal/runtime-images.env"
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      LEWO_TEMPORAL_SERVER_IMAGE_REF={{ temporal_server_image_ref }}
+      LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE={{ temporal_admin_tools_image }}
+  notify: Restart Temporal
+
 - name: Render Temporal readiness probe script
   ansible.builtin.template:
     src: temporal/temporal-ready-probe.sh.j2

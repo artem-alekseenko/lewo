@@ -9,6 +9,8 @@
   ansible.builtin.include_vars: vars/role_acl.yml
 - name: Load structured TLS manifest
   ansible.builtin.include_vars: vars/tls_manifest.yml
+- name: Load lifecycle / recovery defaults
+  ansible.builtin.include_vars: vars/lifecycle.yml
 - name: Validate capability map before mutations
   ansible.builtin.import_tasks: validate_capability_map.yml
 - name: Run deployment preflight before host mutation
@@ -18,6 +20,8 @@
 - ansible.builtin.import_tasks: git_dac.yml
 - ansible.builtin.import_tasks: tls_material.yml
 - ansible.builtin.import_tasks: node_release.yml
+- ansible.builtin.import_tasks: restic_install.yml
+- ansible.builtin.import_tasks: lifecycle.yml
 - ansible.builtin.import_tasks: app_release.yml
 - ansible.builtin.import_tasks: temporal_compose.yml
 - ansible.builtin.import_tasks: temporal_schema.yml

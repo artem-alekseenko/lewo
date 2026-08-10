@@ -71,6 +71,13 @@ global:
         serverName: temporal-frontend
         rootCaFiles:
           - /run/lewo-tls/ca.pem
+  # Prometheus metrics: listen on all container interfaces; Compose publishes
+  # ONLY 127.0.0.1:<host-port>:<container-port>. Never public host bind.
+  metrics:
+    prometheus:
+      framework: tally
+      listenAddress: "{{ lewo_temporal_prometheus_bind | default('0.0.0.0') }}:{{ lewo_temporal_prometheus_port | default(8000) }}"
+      handlerPath: /metrics
 
 # publicClient intentionally omitted: membership uses internal-frontend with
 # internode TLS (Temporal v1.31.2 recommended Authorizer topology).

@@ -4,12 +4,11 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA013.2 production self-hosting)
+## Current status (TA013.3 implementation-in-progress)
 
-TA013.2 turns the TA013.1 containment substrate into production OS/network
-enforcement code (Ansible + systemd + Temporal + sandbox). **TA013 is not
-complete** — backup/restore, retention, observability shipping, and
-upgrade/rollback automation remain TA013.3.
+TA013.1 / TA013.2 are accepted. TA013.3 lifecycle/recovery is under correction
+and is **not** accepted as complete. Live VPS apply is still not performed by
+this repository pass — operator action required.
 
 - Explicit `LEWO_RUNTIME_MODE=development|production` (development remains default)
 - Production filesystem authority is per-capability `LEWO_CAP_*` roots (not
@@ -23,7 +22,11 @@ upgrade/rollback automation remain TA013.3.
 - Production Compose: dedicated Temporal PostgreSQL, localhost frontend,
   explicit admin-tools schema (no auto-setup), UI disabled by default
 - Provider child bubblewrap sandbox in production (executor/reviewer)
-- Coverage: `test/TA013-coverage.md`
+- TA013.3: restic `0.18.1` encrypted off-host backup (RPO≤24h; RTO≤4h is a
+  target until Temporal+mTLS recovery drill PASSes), transactional
+  `releases/<sha>` + replay gate before `current`, retention 30d/37d +
+  SnapshotObject GC, loopback Prometheus + dead-man heartbeat
+- Coverage: `test/TA013-coverage.md` — **TA013 is NOT complete**
 
 ### Git filesystem authority (enforced in TA013.2 units)
 
@@ -175,7 +178,7 @@ Still not available:
 
 - `git push` / PR creation / next-task advancement (post-TA012)
 - `authorizeRerun` Client path (planned; ordinary start must not substitute)
-- TA013.3 backup/restore / retention / metrics / upgrade automation
+- Production lifecycle: `deploy/ansible/` + `src/lifecycle/` (TA013.3)
 
 Live production VPS apply of the Ansible playbook requires a separate explicit
 operator action after review (not part of this repository change).

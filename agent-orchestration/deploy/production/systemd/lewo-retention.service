@@ -1,0 +1,22 @@
+[Unit]
+Description=LEWO local durable-state retention (TA013.3)
+Documentation=file:///usr/local/lib/lewo-agent-orchestration/lifecycle/retention.sh
+# Operator gate: destructive retention is disabled until this path exists.
+ConditionPathExists=/etc/lewo-agent-orchestration/retention/enabled
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/lewo-agent-orchestration/lifecycle.env
+# Default inspection is retention.sh with no args (dry-run).
+# Once ConditionPathExists gate is satisfied, invoke REAL destructive path.
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/retention.sh --execute --restic-forget
+User=root
+Group=root
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lewo-agent-orchestration /var/lib/lewo-agent-orchestration/lifecycle /run/lewo-agent-orchestration
+ReadOnlyPaths=/opt/lewo-agent-orchestration /etc/lewo-agent-orchestration
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native

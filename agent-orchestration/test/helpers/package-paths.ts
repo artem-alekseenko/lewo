@@ -17,5 +17,11 @@ export function orchestrationWorkflowsPath(): string {
 }
 
 export function replayFixturesDir(): string {
+  // Production replay gate sets LEWO_REPLAY_CORPUS_DIR to the exact combined
+  // golden+live corpus that must be replayed and attested.
+  const override = process.env.LEWO_REPLAY_CORPUS_DIR;
+  if (override && override.length > 0) {
+    return path.resolve(override);
+  }
   return path.join(agentOrchestrationRoot(), "test", "fixtures", "replay");
 }

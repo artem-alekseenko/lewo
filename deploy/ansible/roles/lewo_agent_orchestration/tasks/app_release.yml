@@ -1,28 +1,42 @@
 ---
+# Transactional immutable application release (TA013.3).
+# Ansible stages/validates immutable source then invokes ONE root-owned
+# transactional deployment helper (deploy-release.sh) under the maintenance lock.
+
 - name: Require an immutable release source for live deployment
   ansible.builtin.assert:
     that:
       - lewo_release_source | length > 0
       - lewo_release_sha is match('^[0-9a-f]{7,64}$')
     fail_msg: Set lewo_release_source and immutable lewo_release_sha from operator-controlled release input.
-- name: Install immutable application release
+
+- name: Stage immutable release source into operator-controlled staging area
   ansible.builtin.copy:
     src: "{{ lewo_release_source }}/"
-    dest: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/"
+    dest: "{{ lewo_release_root }}/.incoming/{{ lewo_release_sha }}/"
     owner: root
     group: root
     mode: preserve
-  notify: Restart LEWO workers
-- name: Install production dependencies during deployment
+  # Never copies into releases/<sha> — that path is owned by deploy-release.sh.
+
+- name: Invoke transactional deploy-release helper (lock + gate + atomic switch + health)
   ansible.builtin.command:
-    argv: ["{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/npm", ci, --omit=dev]
-  args:
-    chdir: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/agent-orchestration"
-    creates: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}/agent-orchestration/node_modules"
-- name: Point current release at immutable release
-  ansible.builtin.file:
-    src: "{{ lewo_release_root }}/releases/{{ lewo_release_sha }}"
-    dest: "{{ lewo_release_root }}/current"
-    state: link
-    owner: root
-    group: root
+    argv:
+      - "{{ lewo_lifecycle_lib_dir }}/deploy-release.sh"
+      - --sha
+      - "{{ lewo_release_sha }}"
+      - --source
+      - "{{ lewo_release_root }}/.incoming/{{ lewo_release_sha }}"
+  environment:
+    LEWO_RELEASE_ROOT: "{{ lewo_release_root }}"
+    LEWO_NODE_VERSION: "{{ node_version }}"
+    LEWO_LIFECYCLE_LIB: "{{ lewo_lifecycle_lib_dir }}"
+    LEWO_STATE_DIR: "{{ lewo_lifecycle_state_dir }}"
+    LEWO_ENABLE_SERVICES: "{{ lewo_enable_services | lower }}"
+    LEWO_RUNTIME_MODE: production
+    LEWO_EXPECTED_SOURCE_SHA: "{{ lewo_release_sha }}"
+    LEWO_BASE: "{{ lewo_base }}"
+    LEWO_TEMPORAL_NAMESPACE: "{{ lewo_temporal_namespace }}"
+    LEWO_TEMPORAL_COMPOSE: "{{ lewo_base }}/temporal/docker-compose.yml"
+  register: lewo_deploy_release
+  changed_when: lewo_deploy_release.rc == 0

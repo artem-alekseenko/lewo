@@ -37,3 +37,15 @@ lewo_systemd_limits:
   report-validator: { memory: 256M, tasks: 128, cpu: "" }
   reviewer: { memory: 2G, tasks: 1024, cpu: "200%" }
   commit: { memory: 512M, tasks: 256, cpu: "" }
+
+# TA013.3 lifecycle (overridden/merged by vars/lifecycle.yml on role run)
+lewo_backup_enabled: false
+lewo_lifecycle_lib_dir: /usr/local/lib/lewo-agent-orchestration/lifecycle
+lewo_lifecycle_state_dir: "{{ lewo_base }}/lifecycle"
+lewo_restic_bin: "{{ lewo_release_root }}/tools/restic"
+lewo_temporal_prometheus_bind: 0.0.0.0
+lewo_temporal_prometheus_port: 8000
+lewo_temporal_prometheus_host_bind: 127.0.0.1
+lewo_temporal_prometheus_host_port: 8000
+lewo_temporal_namespace_retention_days: 30
+lewo_live_alerting_enabled: false

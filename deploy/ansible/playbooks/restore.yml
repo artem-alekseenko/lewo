@@ -1,0 +1,315 @@
+---
+# Explicit restore playbook (TA013.3). NEVER part of normal convergence.
+# Default restores to disposable staging. Destructive production restore
+# is a true two-phase transaction under one operator maintenance lease:
+#
+#   Phase 1: restore.sh --data-only --restore-operation-id OP
+#            (restic/pg/cap/git ONCE; Temporal NOT started)
+#   → renew transaction lease
+#   → apply Ansible ownership/modes/default ACL authority
+#   → provision current TLS from Vault/operator authority
+#   → provision required current secret files (not from backup)
+#   → run mandatory capability + Git validators
+#   → typed restore-compatibility validator (not "file exists")
+#   → atomically write authority-reapplication.json bound to phase-1 digests
+#   Phase 2: restore.sh --resume-after-authority --authority-evidence-dir
+#            (NO data restore; schema/start/readiness only)
+#   → always/finally release transaction lease
+
+- name: LEWO agent-orchestration restore (explicit operator action)
+  hosts: agent_orchestration
+  become: true
+  gather_facts: true
+  vars:
+    lewo_restore_backup_id: ""
+    lewo_restore_destructive: false
+    lewo_restore_start_workers: false
+    lewo_allow_destructive_restore: false
+    lewo_restore_operation_id: "{{ ansible_date_time.epoch }}-{{ lewo_restore_backup_id }}"
+    lewo_restore_authority_evidence_dir: >-
+      {{ lewo_base | default('/var/lib/lewo-agent-orchestration') }}/lifecycle/restore-evidence/{{ lewo_restore_operation_id }}
+    lewo_restore_tx_token: ""
+  tasks:
+    - name: Require explicit backup identity
+      ansible.builtin.assert:
+        that:
+          - lewo_restore_backup_id | length > 0
+        fail_msg: Pass -e lewo_restore_backup_id=<id>
+
+    - name: Load lifecycle defaults
+      ansible.builtin.include_vars: ../roles/lewo_agent_orchestration/vars/lifecycle.yml
+
+    - name: Load pins for compatibility authority
+      ansible.builtin.include_vars: ../roles/lewo_agent_orchestration/vars/pins.yml
+
+    - name: Staging restore (non-destructive)
+      when: not (lewo_restore_destructive | bool)
+      ansible.builtin.command:
+        argv:
+          - /usr/local/lib/lewo-agent-orchestration/lifecycle/restore.sh
+          - --backup-id
+          - "{{ lewo_restore_backup_id }}"
+      environment:
+        LEWO_ALLOW_DESTRUCTIVE_RESTORE: "false"
+        LEWO_ENABLE_SERVICES: "{{ lewo_enable_services | default(false) | lower }}"
+      register: staging_restore_result
+      changed_when: true
+
+    - name: Destructive production restore with authority reapplication
+      when: lewo_restore_destructive | bool
+      block:
+        - name: Assert destructive restore explicitly allowed
+          ansible.builtin.assert:
+            that:
+              - lewo_allow_destructive_restore | bool
+                or (lookup('ansible.builtin.env', 'LEWO_ALLOW_DESTRUCTIVE_RESTORE') | default('false') | lower) == 'true'
+            fail_msg: Destructive restore requires lewo_allow_destructive_restore=true
+
+        - name: Restore durable data only (phase 1; Temporal must NOT start)
+          ansible.builtin.command:
+            argv:
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/restore.sh
+              - --backup-id
+              - "{{ lewo_restore_backup_id }}"
+              - --destructive-production
+              - --data-only
+              - --restore-operation-id
+              - "{{ lewo_restore_operation_id }}"
+          environment:
+            LEWO_ALLOW_DESTRUCTIVE_RESTORE: "true"
+            LEWO_ENABLE_SERVICES: "false"
+          register: data_restore_result
+          changed_when: true
+
+        - name: Load phase-1 transaction token
+          ansible.builtin.slurp:
+            src: >-
+              {{ lewo_base | default('/var/lib/lewo-agent-orchestration') }}/lifecycle/restore-evidence/.tx-token-{{ lewo_restore_operation_id }}
+          register: restore_tx_token_b64
+
+        - name: Set transaction token fact
+          ansible.builtin.set_fact:
+            lewo_restore_tx_token: "{{ restore_tx_token_b64.content | b64decode | trim }}"
+
+        - name: Renew restore transaction lease during authority reapplication
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-renew
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          changed_when: false
+
+        - name: Reapply Ansible ownership / modes / default ACL authority
+          ansible.builtin.include_role:
+            name: lewo_agent_orchestration
+            tasks_from: directories.yml
+
+        - name: Renew transaction after ownership/ACL reapplication
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-renew
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          changed_when: false
+
+        - name: Record ownership reapplication marker
+          ansible.builtin.copy:
+            dest: "{{ lewo_base | default('/var/lib/lewo-agent-orchestration') }}/.lewo-ansible-ownership"
+            content: "restored-at={{ ansible_date_time.iso8601 }}\n"
+            owner: root
+            group: root
+            mode: "0640"
+
+        - name: Provision current TLS from Vault/operator authority (not from backup)
+          ansible.builtin.include_role:
+            name: lewo_agent_orchestration
+            tasks_from: tls_material.yml
+
+        - name: Renew transaction after TLS provisioning
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-renew
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          changed_when: false
+
+        - name: Provision current Temporal/PostgreSQL secret authority (not from backup)
+          ansible.builtin.include_role:
+            name: lewo_agent_orchestration
+            tasks_from: temporal_compose.yml
+
+        - name: Renew transaction after secret provisioning
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-renew
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          changed_when: false
+
+        - name: Ensure restore evidence directory (root-owned)
+          ansible.builtin.file:
+            path: "{{ lewo_restore_authority_evidence_dir }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Run mandatory capability validator
+          ansible.builtin.command:
+            argv:
+              - python3
+              - /usr/local/lib/lewo-agent-orchestration/capability_map_validate.py
+          register: capability_validator
+          changed_when: false
+          failed_when: capability_validator.rc != 0
+
+        - name: Run mandatory Git target-ref validator
+          ansible.builtin.command:
+            argv:
+              - python3
+              - /usr/local/lib/lewo-agent-orchestration/git_target_ref_validate.py
+          register: git_validator
+          changed_when: false
+          failed_when: git_validator.rc != 0
+
+        - name: Renew transaction after validators
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-renew
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          changed_when: false
+
+        - name: Load phase-1 data-restore evidence
+          ansible.builtin.slurp:
+            src: >-
+              {{ lewo_base | default('/var/lib/lewo-agent-orchestration') }}/lifecycle/restore-evidence/data-restore-{{ lewo_restore_operation_id }}.json
+          register: phase1_evidence_b64
+
+        - name: Parse phase-1 evidence
+          ansible.builtin.set_fact:
+            phase1_evidence: "{{ phase1_evidence_b64.content | b64decode | from_json }}"
+
+        - name: Read restored MANIFEST for compatibility validation
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - validate-restore-compatibility
+              - --manifest
+              - "{{ phase1_evidence.manifestPath }}"
+              - --runtime-images-env
+              - "{{ lewo_base | default('/var/lib/lewo-agent-orchestration') }}/temporal/runtime-images.env"
+              - --postgres-image
+              - "{{ postgres_image }}"
+              - --temporal-version
+              - "{{ temporal_server_version }}"
+          register: restore_compat
+          changed_when: false
+          failed_when: restore_compat.rc != 0
+
+        - name: Atomically write authority-reapplication.json bound to phase-1 digests
+          ansible.builtin.copy:
+            dest: "{{ lewo_restore_authority_evidence_dir }}/authority-reapplication.json.tmp"
+            content: |
+              {
+                "schemaVersion": "lewo-restore-authority-reapplication/v1",
+                "restoreOperationId": "{{ lewo_restore_operation_id }}",
+                "backupId": "{{ lewo_restore_backup_id }}",
+                "manifestDigest": "{{ phase1_evidence.manifestDigest }}",
+                "recoverySetDigest": "{{ phase1_evidence.recoverySetDigest }}",
+                "generatedAtUtc": "{{ ansible_date_time.iso8601 }}",
+                "ansibleOwnershipReapplied": true,
+                "tlsProvisionedFromVault": true,
+                "secretsNotRestoredFromBackup": true,
+                "secretsProvisionedFromVault": true,
+                "capabilityValidator": {
+                  "exitCode": {{ capability_validator.rc }},
+                  "path": "/usr/local/lib/lewo-agent-orchestration/capability_map_validate.py"
+                },
+                "gitValidator": {
+                  "exitCode": {{ git_validator.rc }},
+                  "path": "/usr/local/lib/lewo-agent-orchestration/git_target_ref_validate.py"
+                },
+                "runtimeCompatibility": {{ restore_compat.stdout | trim }}
+              }
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Publish authority evidence atomically
+          ansible.builtin.command:
+            argv:
+              - mv
+              - -f
+              - "{{ lewo_restore_authority_evidence_dir }}/authority-reapplication.json.tmp"
+              - "{{ lewo_restore_authority_evidence_dir }}/authority-reapplication.json"
+          changed_when: true
+
+        - name: Resume restore/start using generated authority evidence (phase 2; no data restore)
+          ansible.builtin.command:
+            argv: "{{ restore_resume_argv }}"
+          vars:
+            restore_resume_argv: >-
+              {{
+                ['/usr/local/lib/lewo-agent-orchestration/lifecycle/restore.sh',
+                 '--backup-id', lewo_restore_backup_id,
+                 '--destructive-production',
+                 '--resume-after-authority',
+                 '--restore-operation-id', lewo_restore_operation_id,
+                 '--authority-evidence-dir', lewo_restore_authority_evidence_dir,
+                 '--tx-token', lewo_restore_tx_token]
+                + (['--start-workers'] if lewo_restore_start_workers | bool else [])
+              }}
+          environment:
+            LEWO_ALLOW_DESTRUCTIVE_RESTORE: "true"
+            LEWO_ENABLE_SERVICES: "{{ lewo_enable_services | default(false) | lower }}"
+          register: restore_result
+          changed_when: true
+
+      always:
+        - name: Release restore transaction lease (always/finally)
+          when: lewo_restore_tx_token | length > 0
+          ansible.builtin.command:
+            argv:
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.5.0') }}/bin/node"
+              - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
+              - transaction-release
+              - --lock
+              - "{{ lewo_maintenance_lock_path }}"
+              - --operation-id
+              - "{{ lewo_restore_operation_id }}"
+              - --token
+              - "{{ lewo_restore_tx_token }}"
+          failed_when: false
+          changed_when: false

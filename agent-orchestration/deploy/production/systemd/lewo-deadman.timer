@@ -1,0 +1,10 @@
+[Unit]
+Description=LEWO dead-man heartbeat timer
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=lewo-deadman.service
+
+[Install]
+WantedBy=timers.target

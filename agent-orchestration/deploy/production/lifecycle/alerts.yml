@@ -1,0 +1,65 @@
+# LEWO lifecycle alerts (TA013.3)
+#
+# Every alert maps to a metric that is actually produced and can fail.
+# Host-loss alerting REQUIRES the off-host dead-man/heartbeat observer.
+
+alerts:
+  - id: temporal_unavailable
+    expr: lewo_temporal_ready == 0
+    summary: Temporal readiness probe failed
+    requires_off_host_observer: false
+
+  - id: worker_unavailable
+    expr: lewo_worker_available == 0
+    summary: Required Worker unavailable or poller missing
+    for_each_label: role
+    requires_off_host_observer: false
+
+  - id: backup_failed
+    expr: lewo_backup_failure == 1
+    summary: Backup job failed
+    requires_off_host_observer: false
+
+  - id: backup_older_than_rpo
+    expr: lewo_backup_age_seconds > 86400
+    summary: Backup age exceeds RPO (24h)
+    requires_off_host_observer: false
+
+  - id: restore_drill_stale
+    expr: (time() - lewo_restore_drill_last_success_timestamp_seconds) > 2592000
+    summary: Restore drill older than monthly cadence
+    requires_off_host_observer: false
+
+  - id: retention_failure
+    expr: lewo_retention_failure == 1 or lewo_retention_fail_closed == 1
+    summary: Retention/cleanup failure or fail-closed
+    requires_off_host_observer: false
+
+  - id: disk_warning
+    expr: lewo_disk_free_ratio <= 0.15
+    summary: Disk free below 15% warning threshold
+    requires_off_host_observer: false
+
+  - id: disk_critical
+    expr: lewo_disk_free_ratio <= 0.05
+    summary: Disk free below 5% critical threshold
+    requires_off_host_observer: false
+
+  - id: replay_deploy_gate_failure
+    expr: lewo_replay_gate_failure == 1
+    summary: Replay or deployment gate failure
+    requires_off_host_observer: false
+
+  - id: host_loss_deadman
+    expr: lewo_deadman_heartbeat_age_seconds > 900 or lewo_deadman_last_success_timestamp_seconds == 0
+    summary: Off-host dead-man/heartbeat missing or stale (>15m)
+    requires_off_host_observer: true
+    notes: >-
+      Configure LEWO_DEADMAN_ENDPOINT_FILE + credentials file when
+      lewo_live_alerting_enabled=true. Local journald alone cannot detect
+      total VPS loss.
+
+log_shipping:
+  canonical_local: journald
+  integration_point: /etc/lewo-agent-orchestration/observability/log-shipping.drop-in.example
+  must_not_require_public_temporal: true

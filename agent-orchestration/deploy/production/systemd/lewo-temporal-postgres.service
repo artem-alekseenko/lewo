@@ -9,9 +9,9 @@ Before=lewo-temporal-schema.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/var/lib/lewo-agent-orchestration/temporal
-ExecStart=/usr/bin/docker compose -p lewo-agent-orchestration-prod up -d postgres
-ExecStart=/bin/sh -ec 'for i in $$(seq 1 60); do /usr/bin/docker compose -p lewo-agent-orchestration-prod exec -T postgres pg_isready -U temporal -d temporal && exit 0; sleep 2; done; exit 1'
-ExecStop=/usr/bin/docker compose -p lewo-agent-orchestration-prod stop postgres
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/lewo-compose.sh up -d postgres
+ExecStart=/bin/sh -ec 'for i in $$(seq 1 60); do /usr/local/lib/lewo-agent-orchestration/lifecycle/lewo-compose.sh exec -T postgres pg_isready -U temporal -d temporal && exit 0; sleep 2; done; exit 1'
+ExecStop=/usr/local/lib/lewo-agent-orchestration/lifecycle/lewo-compose.sh stop postgres
 
 [Install]
 WantedBy=multi-user.target

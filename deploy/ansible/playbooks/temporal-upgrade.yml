@@ -1,0 +1,41 @@
+---
+# Explicit Temporal/schema upgrade playbook (TA013.3).
+# Operator must supply declared current + target + immutable image refs.
+# Not part of ordinary convergence. No automatic schema downgrade.
+
+- name: LEWO Temporal controlled upgrade (explicit operator action)
+  hosts: agent_orchestration
+  become: true
+  gather_facts: true
+  vars:
+    lewo_temporal_declared_current: ""
+    lewo_temporal_upgrade_target: ""
+    lewo_temporal_upgrade_image_ref: ""
+    lewo_temporal_admin_tools_image_ref: ""
+  tasks:
+    - name: Require explicit upgrade identity
+      ansible.builtin.assert:
+        that:
+          - lewo_temporal_declared_current | length > 0
+          - lewo_temporal_upgrade_target | length > 0
+          - lewo_temporal_upgrade_image_ref is match('^sha256:[0-9a-f]{64}$')
+          - lewo_temporal_admin_tools_image_ref | length > 0
+        fail_msg: >-
+          Pass declared current, target version, target image sha256 Id, and
+          matching admin-tools image for the target release.
+
+    - name: Invoke temporal upgrade script
+      ansible.builtin.command:
+        argv:
+          - /usr/local/lib/lewo-agent-orchestration/lifecycle/temporal-upgrade.sh
+          - --declared-current
+          - "{{ lewo_temporal_declared_current }}"
+          - --target
+          - "{{ lewo_temporal_upgrade_target }}"
+          - --target-image-ref
+          - "{{ lewo_temporal_upgrade_image_ref }}"
+      environment:
+        LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE_REF: "{{ lewo_temporal_admin_tools_image_ref }}"
+        LEWO_ENABLE_SERVICES: "{{ lewo_enable_services | default(false) | lower }}"
+      register: upgrade_result
+      changed_when: true

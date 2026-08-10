@@ -20,6 +20,9 @@ cp -a "${OUT}/network/." "${FIXTURES}/network/"
 cp -a "${OUT}/temporal/docker-compose.yml" "${FIXTURES}/compose/docker-compose.production.yml"
 cp -a "${OUT}/temporal/server-config.yaml" "${FIXTURES}/compose/server-config.yaml"
 cp -a "${OUT}/temporal/dynamic-config.yaml" "${FIXTURES}/compose/dynamic-config.yaml"
+cp -a "${OUT}/temporal/runtime-images.env" "${FIXTURES}/compose/runtime-images.env"
+mkdir -p "${FIXTURES}/lifecycle"
+cp -a "${OUT}/lifecycle/." "${FIXTURES}/lifecycle/"
 
 python3 <<PY
 import json, pathlib, yaml

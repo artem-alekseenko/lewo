@@ -5,7 +5,7 @@
 # Container state "Up" alone is NOT readiness.
 set -eu
 
-COMPOSE="/usr/bin/docker compose -f {{ lewo_base }}/temporal/docker-compose.yml -p lewo-agent-orchestration-prod"
+COMPOSE="{{ lewo_lifecycle_lib_dir }}/lewo-compose.sh"
 HOST_CA="{{ lewo_base }}/tls/ca.pem"
 HOST_CERT="{{ lewo_base }}/tls/clients/admin/cert.pem"
 HOST_KEY="{{ lewo_base }}/tls/clients/admin/key.pem"
@@ -27,7 +27,6 @@ run_probe() {
       -namespace ""
     return $?
   fi
-  # Fallback: admin-tools on the Compose network — exercises TLS + gRPC.
   $COMPOSE --profile admin run --rm --entrypoint temporal \
     -v {{ lewo_base }}/tls:/run/lewo-tls:ro \
     admin-tools \

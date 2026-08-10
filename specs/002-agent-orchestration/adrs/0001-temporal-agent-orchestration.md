@@ -890,7 +890,10 @@ TA011
 TA012 — commit exact accepted TreeRevision ✓
 - explicit CommitTaskWorkflow + agent-commit Activity-only Worker
 - no git push / PR / next-task / authorizeRerun
-TA013 — production TLS/mTLS and egress enforcement
+TA013 — production TLS/mTLS, egress, lifecycle/recovery (in progress)
+- TA013.1 containment substrate ✓; TA013.2 Ansible/systemd/AuthZ ✓;
+  TA013.3 backup/restore, retention, observability, replay-gated deploy
+  (implementation-in-progress; not accepted)
 ```
 
 ## Consequences

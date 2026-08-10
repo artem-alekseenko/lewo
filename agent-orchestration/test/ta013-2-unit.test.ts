@@ -100,6 +100,16 @@ describe("TA013.2 authoritative Ansible render", () => {
         "lewo-temporal-server.service",
         "lewo-temporal-namespace.service",
         "lewo-agent-network-policy.service",
+        "lewo-backup.service",
+        "lewo-backup.timer",
+        "lewo-retention.service",
+        "lewo-retention.timer",
+        "lewo-metrics.service",
+        "lewo-metrics.timer",
+        "lewo-deadman.service",
+        "lewo-deadman.timer",
+        "lewo-restore-drill.service",
+        "lewo-restore-drill.timer",
       ];
       for (const name of unitNames) {
         const rendered = fs.readFileSync(path.join(outDir, "systemd", name), "utf8");
@@ -518,9 +528,11 @@ describe("TA013.2 production deployment fixtures", () => {
     assert.doesNotMatch(compose, /privileged:\s*true/);
     assert.doesNotMatch(compose, /\/var\/run\/docker\.sock|\/run\/docker\.sock/);
     assert.doesNotMatch(compose, /^\s*image:\s*temporalio\/server\b/m);
-    assert.match(compose, /sha256:[0-9a-f]{64}/);
+    // Canonical image authority is runtime-images.env consumed by Compose.
+    assert.match(compose, /LEWO_TEMPORAL_SERVER_IMAGE_REF/);
+    assert.match(compose, /LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE/);
     assert.doesNotMatch(compose, /^\s*image:\s*lewo-temporal-server:\d/m);
-    assert.match(compose, /Never stock temporalio\/server/);
+    assert.match(compose, /Never stock temporalio\/server|Mutable tags are forbidden|runtime-images\.env/);
     assert.match(compose, /TEMPORAL_SERVER_CONFIG_FILE_PATH/);
     assert.doesNotMatch(compose, /^\s*TEMPORAL_CONFIG_FILE:/m);
     assert.doesNotMatch(compose, /^\s*TEMPORAL_CONFIG_PATH:/m);
@@ -530,6 +542,10 @@ describe("TA013.2 production deployment fixtures", () => {
     assert.doesNotMatch(compose, /setup-schema -v 0\.0 \|\| true/);
     assert.match(compose, /already exists|schema already|schema_version/);
     assert.match(compose, /Official postgres entrypoint|privilege-drops|Do not hard-code numeric/);
+
+    const runtimeImages = readFixture("compose/runtime-images.env");
+    assert.match(runtimeImages, /LEWO_TEMPORAL_SERVER_IMAGE_REF=sha256:[0-9a-f]{64}/);
+    assert.match(runtimeImages, /LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE=/);
 
     const server = readFixture("compose/server-config.yaml");
     assert.match(server, /requireClientAuth:\s*true/);
@@ -816,6 +832,11 @@ describe("TA013.2 rendered infrastructure validators", () => {
           path.join(FIXTURES, "compose/docker-compose.production.yml"),
           path.join(tempComposeDir, "docker-compose.production.yml"),
         );
+        // Compose interpolates LEWO_* from runtime-images.env / .env
+        const runtimeEnv = path.join(FIXTURES, "compose/runtime-images.env");
+        if (fs.existsSync(runtimeEnv)) {
+          fs.copyFileSync(runtimeEnv, path.join(tempComposeDir, ".env"));
+        }
         fs.copyFileSync(
           path.join(FIXTURES, "compose/secrets/postgres_password.example"),
           path.join(tempSecretsDir, "postgres_password"),

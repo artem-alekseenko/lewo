@@ -1,0 +1,27 @@
+---
+# Explicit application rollback playbook (TA013.3).
+# Replay-gates the target immutable release before switching current.
+
+- name: LEWO agent-orchestration rollback (explicit operator action)
+  hosts: agent_orchestration
+  become: true
+  gather_facts: true
+  vars:
+    lewo_rollback_sha: ""
+  tasks:
+    - name: Require rollback target sha
+      ansible.builtin.assert:
+        that:
+          - lewo_rollback_sha is match('^[0-9a-f]{7,64}$')
+        fail_msg: Pass -e lewo_rollback_sha=<existing immutable release sha>
+
+    - name: Invoke rollback script
+      ansible.builtin.command:
+        argv:
+          - /usr/local/lib/lewo-agent-orchestration/lifecycle/rollback-release.sh
+          - --sha
+          - "{{ lewo_rollback_sha }}"
+      environment:
+        LEWO_ENABLE_SERVICES: "{{ lewo_enable_services | default(false) | lower }}"
+      register: rollback_result
+      changed_when: true

@@ -1,0 +1,21 @@
+[Unit]
+Description=LEWO off-host dead-man heartbeat (TA013.3)
+# Host-loss alerting requires the off-host observer. Local monitors cannot
+# detect total VPS loss.
+ConditionPathExists=/etc/lewo-agent-orchestration/observability/deadman-endpoint
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/lewo-agent-orchestration/lifecycle.env
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/deadman-heartbeat.sh
+User=root
+Group=root
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths={{ lewo_lifecycle_state_dir }}
+ReadOnlyPaths=/etc/lewo-agent-orchestration
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# Credentials from file only — not Environment= secret values.

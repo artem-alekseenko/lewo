@@ -4,10 +4,9 @@ name: lewo-agent-orchestration-prod
 # Learning Words product database. Custom LEWO server image embeds ClaimMapper +
 # Authorizer; stock temporalio/server with noopAuthorizer is forbidden.
 #
-# Image identity: host-local immutable model. temporal_server_image_ref MUST be a
-# Docker image Id (sha256:…) from `docker image inspect --format '{{.Id}}'` of the
-# built lewo-temporal-server image. Do not synthesize repo@<Id> unless Docker
-# reported that exact value as a RepoDigest. Mutable tags are forbidden in live deploy.
+# Image identity: host-local immutable model. Canonical runtime authority is
+# runtime-images.env (LEWO_TEMPORAL_SERVER_IMAGE_REF / LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE)
+# consumed by Compose variable substitution. Mutable tags are forbidden.
 
 services:
   postgres:
@@ -39,7 +38,7 @@ services:
       - /var/run/postgresql
 
   schema:
-    image: temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2
+    image: ${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:?LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE required}
     restart: "no"
     depends_on:
       postgres:
@@ -97,13 +96,14 @@ services:
         echo "schema gate complete for temporal + temporal_visibility"
 
   temporal:
-    image: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    image: ${LEWO_TEMPORAL_SERVER_IMAGE_REF:?LEWO_TEMPORAL_SERVER_IMAGE_REF required}
     restart: unless-stopped
     depends_on:
       schema:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8000:8000"
     environment:
       LEWO_TEMPORAL_NAMESPACE: lewo-agent-production
       TEMPORAL_SERVER_CONFIG_FILE_PATH: /etc/temporal/config/production.yaml
@@ -129,7 +129,7 @@ services:
   # Administrative Temporal CLI surface for namespace bootstrap (admin mTLS).
   # Distroless lewo-temporal-server has no temporal CLI — do not docker exec it.
   admin-tools:
-    image: temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2
+    image: ${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:?LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE required}
     restart: "no"
     profiles: ["admin"]
     depends_on:

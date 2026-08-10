@@ -14,6 +14,8 @@
   ansible.builtin.include_vars: vars/role_acl.yml
 - name: Load structured TLS manifest
   ansible.builtin.include_vars: vars/tls_manifest.yml
+- name: Load lifecycle / recovery defaults
+  ansible.builtin.include_vars: vars/lifecycle.yml
 
 - name: Require render output directory
   ansible.builtin.assert:
@@ -42,6 +44,7 @@
     - network
     - temporal
     - temporal/secrets
+    - lifecycle
     - meta
 
 - name: Render systemd worker units
@@ -72,12 +75,35 @@
     - lewo-temporal-namespace.service
     - lewo-agent-network-policy.service
 
+- name: Render lifecycle systemd units and timers
+  ansible.builtin.template:
+    src: "systemd/{{ item }}.j2"
+    dest: "{{ lewo_render_output }}/systemd/{{ item }}"
+    mode: "0644"
+  loop:
+    - lewo-backup.service
+    - lewo-backup.timer
+    - lewo-retention.service
+    - lewo-retention.timer
+    - lewo-metrics.service
+    - lewo-metrics.timer
+    - lewo-deadman.service
+    - lewo-deadman.timer
+    - lewo-restore-drill.service
+    - lewo-restore-drill.timer
+
 - name: Render env files
   ansible.builtin.template:
     src: "env/{{ item }}.env.j2"
     dest: "{{ lewo_render_output }}/env/{{ item }}.env"
     mode: "0644"
   loop: "{{ lewo_worker_roles }}"
+
+- name: Render lifecycle env
+  ansible.builtin.template:
+    src: env/lifecycle.env.j2
+    dest: "{{ lewo_render_output }}/env/lifecycle.env"
+    mode: "0644"
 
 - name: Render nftables
   ansible.builtin.template:
@@ -97,6 +123,14 @@
     - namespace-bootstrap.sh
     - temporal-ready-probe.sh
 
+- name: Write canonical Compose runtime image authority into render output
+  ansible.builtin.copy:
+    dest: "{{ lewo_render_output }}/temporal/runtime-images.env"
+    mode: "0640"
+    content: |
+      LEWO_TEMPORAL_SERVER_IMAGE_REF={{ temporal_server_image_ref }}
+      LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE={{ temporal_admin_tools_image }}
+
 - name: Mark Temporal gate scripts executable in render output
   ansible.builtin.file:
     path: "{{ lewo_render_output }}/temporal/{{ item }}"
@@ -104,6 +138,29 @@
   loop:
     - namespace-bootstrap.sh
     - temporal-ready-probe.sh
+
+- name: Copy lifecycle scripts into render output (documentation/fixtures)
+  ansible.builtin.copy:
+    src: "lifecycle/{{ item }}"
+    dest: "{{ lewo_render_output }}/lifecycle/{{ item }}"
+    mode: "0750"
+  loop:
+    - lib.sh
+    - lewo-compose.sh
+    - backup.sh
+    - restore.sh
+    - restore-drill.sh
+    - retention.sh
+    - replay-gate.sh
+    - deploy-release.sh
+    - rollback-release.sh
+    - temporal-upgrade.sh
+    - collect-metrics.sh
+    - poller-probe.sh
+    - deadman-heartbeat.sh
+    - lifecycle-cli.cjs
+    - alerts.yml
+    - log-shipping.drop-in.example
 
 - name: Write enable_services safety marker
   ansible.builtin.copy:
@@ -120,4 +177,7 @@
       lewo_enable_services={{ lewo_enable_services | default(false) }}
       temporal_server_version={{ temporal_server_version }}
       temporal_server_image_ref={{ temporal_server_image_ref }}
+      restic_version={{ restic_version }}
+      lewo_rpo_hours={{ lewo_rpo_hours }}
+      lewo_rto_hours={{ lewo_rto_hours }}
       output={{ lewo_render_output }}

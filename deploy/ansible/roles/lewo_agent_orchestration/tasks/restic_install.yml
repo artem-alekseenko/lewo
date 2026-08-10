@@ -1,0 +1,46 @@
+---
+# Install pinned restic binary (checksummed; no self-update).
+# Existing stale/tampered binary must NOT bypass the pin via creates:.
+
+- name: Fail closed on unsupported architecture for restic
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture in ["x86_64", "aarch64"]
+    fail_msg: "Unsupported architecture {{ ansible_architecture }} for restic pin"
+
+- name: Resolve restic pin for host architecture
+  ansible.builtin.set_fact:
+    restic_effective_dist_url: "{{ restic_dist_url if ansible_architecture == 'x86_64' else restic_arm64_dist_url }}"
+    restic_effective_sha256: "{{ restic_sha256 if ansible_architecture == 'x86_64' else restic_arm64_sha256 }}"
+    restic_effective_platform: "{{ 'amd64' if ansible_architecture == 'x86_64' else 'arm64' }}"
+
+- name: Download pinned restic archive
+  ansible.builtin.get_url:
+    url: "{{ restic_effective_dist_url }}"
+    dest: "/var/tmp/restic_{{ restic_version }}_linux_{{ restic_effective_platform }}.bz2"
+    checksum: "sha256:{{ restic_effective_sha256 }}"
+    mode: "0644"
+    force: true
+
+- name: Extract restic binary to versioned temp path and verify
+  ansible.builtin.shell: |
+    set -euo pipefail
+    VERSIONED="{{ lewo_release_root }}/tools/restic-{{ restic_version }}-{{ restic_effective_platform }}"
+    TMP="{{ lewo_release_root }}/tools/.restic.new.$$"
+    bunzip2 -c "/var/tmp/restic_{{ restic_version }}_linux_{{ restic_effective_platform }}.bz2" >"$TMP"
+    chmod 0755 "$TMP"
+    # Identify binary and verify reported version matches pin
+    INSTALLED_VER="$("$TMP" version | head -n1 | awk '{print $2}')"
+    echo "$INSTALLED_VER" | grep -Eq "^{{ restic_version }}(\.|$)" \
+      || { echo "restic version mismatch: got $INSTALLED_VER want {{ restic_version }}"; exit 1; }
+    mv -f "$TMP" "$VERSIONED"
+    # Atomic replacement of canonical path
+    ln -sfn "$VERSIONED" "{{ lewo_restic_bin }}.new"
+    mv -Tf "{{ lewo_restic_bin }}.new" "{{ lewo_restic_bin }}"
+    # Re-verify through canonical path (detect stale/tampered on rerun)
+    CANON_VER="$("{{ lewo_restic_bin }}" version | head -n1 | awk '{print $2}')"
+    echo "$CANON_VER" | grep -Eq "^{{ restic_version }}(\.|$)" \
+      || { echo "canonical restic pin mismatch: $CANON_VER"; exit 1; }
+  args:
+    executable: /bin/bash
+  changed_when: true

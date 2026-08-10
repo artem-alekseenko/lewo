@@ -22,3 +22,10 @@ postgres_image: "postgres:16.9-alpine@sha256:b441677c946de564fe88ae4245ba80fe84a
 lewo_temporal_host_port: 7233
 lewo_temporal_password_command: /usr/local/bin/lewo-read-secret
 lewo_temporal_password_file: /run/secrets/postgres_password
+
+# restic (TA013.3) — exact pin; no latest; no self-update in production.
+restic_version: "0.18.1"
+restic_dist_url: "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2"
+restic_sha256: "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d"
+restic_arm64_dist_url: "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_arm64.bz2"
+restic_arm64_sha256: "87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45"

@@ -1,0 +1,17 @@
+[Unit]
+Description=LEWO lifecycle metrics textfile collector (TA013.3)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/lewo-agent-orchestration/lifecycle.env
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/collect-metrics.sh
+User=root
+Group=root
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths={{ lewo_lifecycle_state_dir }} {{ lewo_metrics_textfile_dir }}
+ReadOnlyPaths={{ lewo_base }} {{ lewo_release_root }} /etc/lewo-agent-orchestration /run
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

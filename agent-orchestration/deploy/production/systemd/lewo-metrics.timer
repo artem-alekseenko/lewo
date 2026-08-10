@@ -1,0 +1,10 @@
+[Unit]
+Description=LEWO metrics collection timer
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=lewo-metrics.service
+
+[Install]
+WantedBy=timers.target

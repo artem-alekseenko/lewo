@@ -1,0 +1,41 @@
+---
+# Lifecycle / recovery defaults (TA013.3). Backup is NOT HA/failover.
+
+lewo_backup_enabled: false
+lewo_backup_conf_dir: /etc/lewo-agent-orchestration/backup
+lewo_lifecycle_state_dir: "{{ lewo_base }}/lifecycle"
+lewo_lifecycle_lib_dir: /usr/local/lib/lewo-agent-orchestration/lifecycle
+lewo_restic_bin: "{{ lewo_release_root }}/tools/restic"
+lewo_maintenance_lock_path: /run/lewo-agent-orchestration/maintenance.lock
+
+# RPO/RTO baseline (hours / days)
+lewo_rpo_hours: 24
+lewo_rto_hours: 4
+lewo_restore_drill_cadence_days: 30
+
+# Temporal namespace retention (days) — distinct from filesystem retention
+lewo_temporal_namespace_retention_days: 30
+lewo_local_closed_scope_retention_days: 37
+
+# restic repository retention
+lewo_restic_keep_daily: 7
+lewo_restic_keep_weekly: 5
+lewo_restic_keep_monthly: 12
+
+# Observability
+lewo_live_alerting_enabled: false
+lewo_metrics_textfile_dir: "{{ lewo_base }}/lifecycle/metrics"
+# Temporal Prometheus: container listens 0.0.0.0:<container-port>; Compose publishes
+# ONLY 127.0.0.1:<host-port>:<container-port>. Never public.
+lewo_temporal_prometheus_bind: "0.0.0.0"
+lewo_temporal_prometheus_port: 8000
+lewo_temporal_prometheus_host_bind: "127.0.0.1"
+lewo_temporal_prometheus_host_port: 8000
+lewo_log_shipping_unit: ""  # provider-neutral integration point (optional drop-in)
+
+# Retention execute gate (default false — operator must create enablement path)
+lewo_retention_execute_enabled: false
+
+# Application release: stage without switching current until gate passes
+lewo_deploy_switch_current: false
+lewo_release_keep_minimum: 3

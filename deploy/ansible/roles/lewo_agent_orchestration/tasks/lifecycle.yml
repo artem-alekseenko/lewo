@@ -1,0 +1,129 @@
+---
+# Install lifecycle scripts, timers, and observability helpers (TA013.3).
+# Does not contact external backup backends in render mode.
+# Workload start/restart remains gated by lewo_enable_services.
+
+- name: Load lifecycle defaults
+  ansible.builtin.include_vars: vars/lifecycle.yml
+
+- name: Ensure lifecycle directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - "{{ lewo_lifecycle_lib_dir }}"
+    - "{{ lewo_lifecycle_state_dir }}"
+    - "{{ lewo_lifecycle_state_dir }}/backup-success"
+    - "{{ lewo_lifecycle_state_dir }}/backup-staging"
+    - "{{ lewo_lifecycle_state_dir }}/restore-staging"
+    - "{{ lewo_lifecycle_state_dir }}/restore-drill"
+    - "{{ lewo_lifecycle_state_dir }}/retention"
+    - "{{ lewo_lifecycle_state_dir }}/deploy-gate"
+    - "{{ lewo_lifecycle_state_dir }}/deploy-gate/attempts"
+    - "{{ lewo_lifecycle_state_dir }}/temporal-upgrade"
+    - "{{ lewo_lifecycle_state_dir }}/observability"
+    - "{{ lewo_metrics_textfile_dir }}"
+    - "{{ lewo_backup_conf_dir }}"
+    - /etc/lewo-agent-orchestration/observability
+    - /run/lewo-agent-orchestration
+
+- name: Install lifecycle scripts
+  ansible.builtin.copy:
+    src: "lifecycle/{{ item }}"
+    dest: "{{ lewo_lifecycle_lib_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - lib.sh
+    - lewo-compose.sh
+    - backup.sh
+    - restore.sh
+    - restore-drill.sh
+    - retention.sh
+    - replay-gate.sh
+    - deploy-release.sh
+    - rollback-release.sh
+    - temporal-upgrade.sh
+    - collect-metrics.sh
+    - poller-probe.sh
+    - deadman-heartbeat.sh
+    - lifecycle-cli.cjs
+    - alerts.yml
+    - log-shipping.drop-in.example
+
+- name: Install lifecycle wrapper binaries
+  ansible.builtin.file:
+    src: "{{ lewo_lifecycle_lib_dir }}/{{ item.src }}"
+    dest: "/usr/local/sbin/{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - { src: backup.sh, dest: lewo-backup }
+    - { src: restore.sh, dest: lewo-restore }
+    - { src: retention.sh, dest: lewo-retention }
+    - { src: deploy-release.sh, dest: lewo-deploy-release }
+    - { src: rollback-release.sh, dest: lewo-rollback-release }
+    - { src: temporal-upgrade.sh, dest: lewo-temporal-upgrade }
+    - { src: collect-metrics.sh, dest: lewo-collect-metrics }
+    - { src: deadman-heartbeat.sh, dest: lewo-deadman-heartbeat }
+
+- name: Write backup enablement marker only when configured
+  ansible.builtin.copy:
+    dest: "{{ lewo_backup_conf_dir }}/enabled"
+    content: "enabled\n"
+    owner: root
+    group: root
+    mode: "0640"
+  when: lewo_backup_enabled | default(false) | bool
+
+- name: Remove backup enablement marker when disabled (fail closed)
+  ansible.builtin.file:
+    path: "{{ lewo_backup_conf_dir }}/enabled"
+    state: absent
+  when: not (lewo_backup_enabled | default(false) | bool)
+
+- name: Install lifecycle environment file (no secrets)
+  ansible.builtin.template:
+    src: env/lifecycle.env.j2
+    dest: /etc/lewo-agent-orchestration/lifecycle.env
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Render lifecycle systemd units and timers
+  ansible.builtin.template:
+    src: "systemd/{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - lewo-backup.service
+    - lewo-backup.timer
+    - lewo-retention.service
+    - lewo-retention.timer
+    - lewo-metrics.service
+    - lewo-metrics.timer
+    - lewo-deadman.service
+    - lewo-deadman.timer
+    - lewo-restore-drill.service
+    - lewo-restore-drill.timer
+  notify: Reload systemd
+
+- name: Enable lifecycle timers without starting workloads when services disabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    daemon_reload: true
+    state: started
+  loop:
+    - lewo-backup.timer
+    - lewo-retention.timer
+    - lewo-metrics.timer
+    - lewo-deadman.timer
+    - lewo-restore-drill.timer
+  when: lewo_enable_services | default(false) | bool

@@ -1,0 +1,15 @@
+# Example provider-neutral log shipping drop-in (TA013.3).
+# Copy to the operator-chosen shipping agent configuration.
+# Canonical local logs remain journald/systemd.
+# Must NOT require public Temporal exposure.
+#
+# Match units:
+#   lewo-agent-*.service
+#   lewo-temporal-*.service
+#   lewo-backup.service
+#   lewo-retention.service
+#   lewo-metrics.service
+#   lewo-deadman.service
+#   lewo-restore-drill.service
+#
+# Ship over the operator's private/management path only.

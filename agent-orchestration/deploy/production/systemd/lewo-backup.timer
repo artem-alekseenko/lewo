@@ -1,0 +1,14 @@
+[Unit]
+Description=LEWO backup timer (twice-daily encrypted off-host; RPO<=24h with margin)
+Requires=lewo-backup.service
+
+[Timer]
+# Twice daily + <=15m jitter ⇒ max gap ~12.25h < 24h RPO.
+OnCalendar=*-*-* 00,12:00:00
+Persistent=true
+RandomizedDelaySec=15m
+AccuracySec=1m
+Unit=lewo-backup.service
+
+[Install]
+WantedBy=timers.target

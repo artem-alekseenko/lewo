@@ -1,0 +1,28 @@
+[Unit]
+Description=LEWO encrypted off-host backup (TA013.3)
+Documentation=file:///usr/local/lib/lewo-agent-orchestration/lifecycle/backup.sh
+# Privileged management helper: requires host authority for systemd quiesce,
+# Docker Compose pg_dump (Model B: temporal + temporal_visibility),
+# capability-root staging, and restic upload.
+# Does not receive Worker Temporal client credentials.
+ConditionPathExists=/etc/lewo-agent-orchestration/backup/enabled
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/lewo-agent-orchestration/lifecycle.env
+EnvironmentFile=-/etc/lewo-agent-orchestration/backup/credentials.env
+# credentials.env must only contain *FILE path variables, never secret values.
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/backup.sh
+User=root
+Group=root
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths={{ lewo_base }} {{ lewo_lifecycle_state_dir }} /run/lewo-agent-orchestration /var/tmp
+ReadOnlyPaths={{ lewo_release_root }} {{ lewo_repository_root }} /etc/lewo-agent-orchestration
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native

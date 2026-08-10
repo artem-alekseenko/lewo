@@ -436,12 +436,17 @@ so local idempotency must be execution-scoped by correlation.
 - Logs: Workflow ID, Temporal Run ID, correlation ID, ExecutionScopeKey, taskKey, both policy versions, logical implementation/review attempts, render attempts, digests, TreeRevision, source kind, snapshotId/objectId/authorizationDigest.
 - Metrics: queue/dispatch violations, validation latency, render exhaustions, stale-candidate rejects, snapshot-auth rejects, cross-scope reuse attempts, cleanup failures, egress denials.
 - Alerts: Worker down, Temporal unhealthy, cleanup failures, elevated fail/block rate.
-- Retention/backup/RPO/RTO: TA013; accepted snapshot objects/handles may persist until TA012/retention.
-- TA013.1 containment substrate (runtime mode, capability roots, mTLS factory) is shipped;
-  TA013.2 Ansible/systemd/OS/Temporal authorization enforcement is shipped as deployment
-  code (not yet live-applied to a VPS by this pass); backup/restore and retention
-  automation remain TA013.3.
-  TA013 is not complete until those land.
+- Retention/backup/RPO/RTO: TA013.3 is implementation-in-progress for encrypted
+  off-host restic backup (RPO≤24h), restore drills (RTO≤4h), Temporal namespace
+  retention 30d, local closed-scope retention 37d, SnapshotObject mark-and-sweep
+  GC, and explicit NON-HA host-loss restore semantics.
+  Accepted snapshot objects/handles may persist until retention GC.
+- TA013.1 containment substrate and TA013.2 Ansible/systemd/OS/Temporal
+  authorization are shipped as deployment code. TA013.3 lifecycle/recovery
+  (backup/restore, retention, observability, replay-gated deploy, rollback,
+  controlled Temporal upgrade) remains implementation-in-progress pending
+  correction-pass executable evidence. Live VPS apply remains a separate
+  explicit operator action. TA013 roadmap phase is NOT complete.
 
 ## Assumptions
 

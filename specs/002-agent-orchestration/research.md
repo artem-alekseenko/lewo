@@ -308,8 +308,14 @@ Single-VPS consequences (explicit):
 - One VPS is **not** an HA deployment.
 - Loss of the VPS can stop Temporal Service and Workers simultaneously.
 - Durability under host loss depends on backup/restore, not automatic host failover.
-- RPO/RTO and off-host backup belong to TA013.
+- Production baseline: RPO ≤ 24 hours; RTO ≤ 4 hours; encrypted off-host restic backup
+  on a schedule that guarantees ≤24h RPO with operational margin (twice-daily);
+  restore drill at least monthly (TA013.3, implementation-in-progress).
 - Self-hosting MUST NOT be described as automatic host-level failover.
+- Backup is restore durability — never described as HA/failover.
+- Failure classes are distinguished: process/Worker failure, Temporal service restart,
+  host loss, corrupted local durable state, failed application deployment, failed
+  Temporal/schema upgrade (see `agent-orchestration/src/lifecycle/recovery-model.ts`).
 
 ## 10. Security (platform)
 

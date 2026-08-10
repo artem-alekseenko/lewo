@@ -1,0 +1,11 @@
+[Unit]
+Description=LEWO monthly restore drill timer (RTO evidence)
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+RandomizedDelaySec=2h
+Unit=lewo-restore-drill.service
+
+[Install]
+WantedBy=timers.target

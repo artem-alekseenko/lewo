@@ -1,0 +1,18 @@
+[Unit]
+Description=LEWO disposable restore drill (monthly; TA013.3)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/lewo-agent-orchestration/lifecycle.env
+Environment=LEWO_REPO_ROOT=/opt/lewo-agent-orchestration/current
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/restore-drill.sh
+User=root
+Group=root
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lewo-agent-orchestration/lifecycle /var/tmp /tmp
+ReadOnlyPaths=/opt/lewo-agent-orchestration /etc/lewo-agent-orchestration
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native

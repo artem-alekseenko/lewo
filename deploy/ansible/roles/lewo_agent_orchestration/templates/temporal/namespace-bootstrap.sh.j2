@@ -1,12 +1,12 @@
 #!/bin/sh
-# Idempotent production namespace bootstrap (admin mTLS).
+# Idempotent production namespace bootstrap (admin mTLS) + retention baseline.
+# Retention update is fail-closed: describe → update if needed → re-describe → prove.
 set -eu
-COMPOSE="/usr/bin/docker compose -f {{ lewo_base }}/temporal/docker-compose.yml -p lewo-agent-orchestration-prod"
+COMPOSE="{{ lewo_lifecycle_lib_dir }}/lewo-compose.sh"
 TLS_ARGS="--tls-ca-path /run/lewo-tls/ca.pem --tls-cert-path /run/lewo-tls/clients/admin/cert.pem --tls-key-path /run/lewo-tls/clients/admin/key.pem --tls-server-name temporal-frontend"
-# Reach the Temporal frontend on the Compose network (not via docker exec
-# into the distroless server image). Published host binding remains 127.0.0.1:port.
 ADDR="temporal:7233"
 NS="{{ lewo_temporal_namespace }}"
+RETENTION_DAYS="{{ lewo_temporal_namespace_retention_days | default(30) }}"
 
 run_cli() {
   $COMPOSE --profile admin run --rm --entrypoint temporal \
@@ -15,19 +15,49 @@ run_cli() {
     "$@" --address "$ADDR" $TLS_ARGS
 }
 
+extract_retention_days() {
+  echo "$1" | tr '\n' ' ' | sed -n 's/.*[Rr]etention[^0-9]*\([0-9][0-9]*\)[dD].*/\1/p' | head -n1
+}
+
+prove_retention() {
+  desc="$1"
+  got="$(extract_retention_days "$desc")"
+  if [ -z "$got" ]; then
+    echo "unable to parse retention from namespace describe:" >&2
+    echo "$desc" >&2
+    exit 1
+  fi
+  if [ "$got" != "$RETENTION_DAYS" ]; then
+    echo "namespace retention mismatch: got ${got}d want ${RETENTION_DAYS}d" >&2
+    echo "$desc" >&2
+    exit 1
+  fi
+}
+
 set +e
 describe_out="$(run_cli operator namespace describe --namespace "$NS" 2>&1)"
 describe_rc=$?
 set -e
 
 if [ "$describe_rc" -eq 0 ]; then
-  echo "namespace $NS already exists"
+  echo "namespace $NS already exists; ensuring retention ${RETENTION_DAYS}d"
+  current="$(extract_retention_days "$describe_out")"
+  if [ "$current" != "$RETENTION_DAYS" ]; then
+    run_cli operator namespace update \
+      --namespace "$NS" \
+      --retention "${RETENTION_DAYS}d"
+  fi
+  verify_out="$(run_cli operator namespace describe --namespace "$NS")"
+  prove_retention "$verify_out"
   exit 0
 fi
 
-# Only treat authoritative NamespaceNotFound / not found as create-eligible.
 if echo "$describe_out" | grep -Eiq 'NamespaceNotFound|namespace .* not found|not found'; then
-  run_cli operator namespace create --namespace "$NS"
+  run_cli operator namespace create \
+    --namespace "$NS" \
+    --retention "${RETENTION_DAYS}d"
+  verify_out="$(run_cli operator namespace describe --namespace "$NS")"
+  prove_retention "$verify_out"
   exit 0
 fi
 

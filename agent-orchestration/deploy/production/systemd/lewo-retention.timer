@@ -1,0 +1,11 @@
+[Unit]
+Description=LEWO retention timer
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=45m
+Unit=lewo-retention.service
+
+[Install]
+WantedBy=timers.target

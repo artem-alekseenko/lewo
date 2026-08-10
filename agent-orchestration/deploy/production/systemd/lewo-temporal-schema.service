@@ -9,7 +9,7 @@ Before=lewo-temporal-server.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/var/lib/lewo-agent-orchestration/temporal
-ExecStart=/usr/bin/docker compose -p lewo-agent-orchestration-prod up --abort-on-container-exit --exit-code-from schema schema
+ExecStart=/usr/local/lib/lewo-agent-orchestration/lifecycle/lewo-compose.sh up --abort-on-container-exit --exit-code-from schema schema
 
 [Install]
 WantedBy=multi-user.target

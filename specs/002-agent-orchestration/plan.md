@@ -461,6 +461,37 @@ the same commit execution cannot silently change target ref or commit identity.
 The commit Activity uses `startToCloseTimeout: 10m` and no `heartbeatTimeout`
 (synchronous Git transition without heartbeat progress).
 
+### TA013.3 — Production lifecycle / recovery (final TA013 subphase)
+
+**Status: implementation-in-progress (correction pass).** Not accepted as
+complete. Ships backup/restore, retention, observability, upgrade/rollback, and
+replay-gated deployment automation as Ansible/systemd-managed code.
+**Live VPS apply remains a separate explicit operator action.**
+
+- Recovery model: single VPS NON-HA; Worker restart = Temporal normal path;
+  host loss requires restore; RPO ≤ 24h; RTO ≤ 4h; twice-daily encrypted
+  off-host restic backup (schedule bound ≤24h with margin); monthly restore
+  drill. Backup is **not** HA/failover.
+- Backup set: Temporal PostgreSQL databases via Model B `pg_dump`
+  (`temporal` + `temporal_visibility` after Workers+Temporal quiesce;
+  `--no-owner --no-acl`; role/password authority remains Ansible/Vault —
+  not backup). Recovery reconstructs fresh databases (`DROP`+`CREATE`) then
+  restores logical dumps with `ON_ERROR_STOP=1`. Plus all durable capability
+  roots, local Git ODB/refs (no push), deployment metadata + canonical
+  manifest.
+- Restore / rollback / Temporal upgrade are **explicit playbooks**, never
+  ordinary convergence.
+- Temporal namespace retention baseline 30d; local closed-scope retention
+  Temporal+7d = 37d; SnapshotObject mark-and-sweep (never age-only).
+- Observability: Temporal Prometheus on `127.0.0.1:8000`; lifecycle textfile
+  metrics; off-host dead-man heartbeat (host-loss requires external observer).
+- Application release: stage under `releases/<sha>` → package checks →
+  replay gate (candidate Workflow bundle) → attestation → atomic `current`
+  switch. No `skip_replay` escape hatch.
+- Controlled Temporal upgrade: schema before binary; sequential minors;
+  fresh backup mandatory; no automatic schema downgrade; no implicit
+  PostgreSQL major upgrade.
+
 ### TA013.2 — Production self-hosting (Ansible + systemd + Temporal)
 
 **This pass ships deployment code only.** Live VPS apply requires a separate
@@ -477,10 +508,6 @@ explicit operator action after review.
 - Frontend `127.0.0.1:7233` only; schema via matching admin-tools (no auto-setup)
 - Provider child bubblewrap sandbox + env allowlist (executor/reviewer)
 - nftables owned include for Worker egress (Temporal-only; model allowlist TBD by evidence)
-
-**Still deferred inside TA013 (TA013.3):** backup/restore, retention, metrics/log
-shipping, alerting, Temporal upgrade automation, application rollback automation,
-replay-gated deploy automation, RPO/RTO drills.
 
 Production topology (enforced by deployment code; single VPS explicitly non-HA):
 

@@ -4,10 +4,9 @@ name: lewo-agent-orchestration-prod
 # Learning Words product database. Custom LEWO server image embeds ClaimMapper +
 # Authorizer; stock temporalio/server with noopAuthorizer is forbidden.
 #
-# Image identity: host-local immutable model. temporal_server_image_ref MUST be a
-# Docker image Id (sha256:…) from `docker image inspect --format '{{ '{{' }}.Id{{ '}}' }}'` of the
-# built lewo-temporal-server image. Do not synthesize repo@<Id> unless Docker
-# reported that exact value as a RepoDigest. Mutable tags are forbidden in live deploy.
+# Image identity: host-local immutable model. Canonical runtime authority is
+# runtime-images.env (LEWO_TEMPORAL_SERVER_IMAGE_REF / LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE)
+# consumed by Compose variable substitution. Mutable tags are forbidden.
 
 services:
   postgres:
@@ -39,7 +38,7 @@ services:
       - /var/run/postgresql
 
   schema:
-    image: {{ temporal_admin_tools_image }}
+    image: ${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:?LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE required}
     restart: "no"
     depends_on:
       postgres:
@@ -97,13 +96,14 @@ services:
         echo "schema gate complete for temporal + temporal_visibility"
 
   temporal:
-    image: {{ temporal_server_image_ref }}
+    image: ${LEWO_TEMPORAL_SERVER_IMAGE_REF:?LEWO_TEMPORAL_SERVER_IMAGE_REF required}
     restart: unless-stopped
     depends_on:
       schema:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:{{ lewo_temporal_host_port | default(7233) }}:7233"
+      - "{{ lewo_temporal_prometheus_host_bind | default('127.0.0.1') }}:{{ lewo_temporal_prometheus_host_port | default(8000) }}:{{ lewo_temporal_prometheus_port | default(8000) }}"
     environment:
       LEWO_TEMPORAL_NAMESPACE: {{ lewo_temporal_namespace }}
       TEMPORAL_SERVER_CONFIG_FILE_PATH: /etc/temporal/config/production.yaml
@@ -129,7 +129,7 @@ services:
   # Administrative Temporal CLI surface for namespace bootstrap (admin mTLS).
   # Distroless lewo-temporal-server has no temporal CLI — do not docker exec it.
   admin-tools:
-    image: {{ temporal_admin_tools_image }}
+    image: ${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:?LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE required}
     restart: "no"
     profiles: ["admin"]
     depends_on:

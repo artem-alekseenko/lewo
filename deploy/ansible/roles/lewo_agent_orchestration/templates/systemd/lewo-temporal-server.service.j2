@@ -9,11 +9,11 @@ Before=lewo-temporal-namespace.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory={{ lewo_base }}/temporal
-ExecStart=/usr/bin/docker compose -p lewo-agent-orchestration-prod up -d temporal
+ExecStart={{ lewo_lifecycle_lib_dir }}/lewo-compose.sh up -d temporal
 # Real frontend readiness: TLS handshake + server cert verify + gRPC GetSystemInfo.
 # Container "Up" alone is not readiness.
 ExecStart={{ lewo_base }}/temporal/temporal-ready-probe.sh
-ExecStop=/usr/bin/docker compose -p lewo-agent-orchestration-prod stop temporal
+ExecStop={{ lewo_lifecycle_lib_dir }}/lewo-compose.sh stop temporal
 
 [Install]
 WantedBy=multi-user.target
