@@ -72,6 +72,21 @@ matches.
 Task-definition content drift relative to the bound snapshot requires a future
 explicit trusted rebind/replan (not designed in detail here). v1 fails closed.
 
+### TA015 runtime encoding (implementation complete; awaiting human acceptance)
+
+| Item | Encoding |
+|------|----------|
+| Canonical task definition | JSON `task-definition/speckit-v1` (checkbox omitted) |
+| `definitionDigest` | `sha256:` + SHA-256 of canonical UTF-8 |
+| Compact plan body | JSON `task-plan/v1` (no `planDigest` field in preimage) |
+| `planDigest` | `sha256:` + SHA-256 of compact plan body |
+| Speckit → taskKey | `T123` → `t123` |
+| Bind request | `{ repositoryKey, planSourceRevision, sourcePlanLocator }` |
+| Git read | `git cat-file` on `<planSourceRevision>:<sourcePlanLocator>` blob |
+| Compact bounds | 512 tasks / 64 depends / 256 KiB serialized / 2 MiB source file |
+
+No `planId`. No DB. Full task bodies remain only in Git at `planSourceRevision`.
+
 ### `planSourceRevision` vs `executionBaseRevision`
 
 | Field | Authority |

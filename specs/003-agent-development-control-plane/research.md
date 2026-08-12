@@ -78,6 +78,22 @@ checkbox state.
 adds registry gravity without an invariant. Display labels later must not become
 authority.
 
+### TA015 Git + Speckit decisions (implementation complete; awaiting human acceptance)
+
+1. **Bind API** requires exact full commit SHA (not tip abbreviation); tip may
+   be resolved by the caller beforehand and frozen into `planSourceRevision`.
+2. **Locator** is repo-relative, fail-closed against absolute/`..`/NUL/`:`/
+   backslash; bytes read via `git cat-file` only.
+3. **Speckit-first parser** recognizes LEWO Speckit task lines (see
+   `001` phase files); invents no prose dependencies beyond `(depends:)`.
+4. **Canonicalization** `task-definition/speckit-v1` excludes checkbox state.
+5. **Compact bounds** sized for 001 (~332 tasks) with Temporal history headroom:
+   512 / 64 / 256 KiB.
+6. **Module placement** `agent-orchestration/src/plan/` keeps pure digest/
+   eligibility separate from the trusted Git adapter; no executor/reviewer
+   imports.
+7. **No persistence** in TA015 — snapshot returned to trusted caller for TA016.
+
 ## 5. Completion causality and Run ID discipline
 
 `ReadyForCommitResult` proves acceptance for commit, not campaign completion.

@@ -2,9 +2,10 @@
 
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
-**Status**: Architecture design (post-TA013 baseline; correction pass); **no runtime**
-**Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA013
-accepted; TA014 designed as final execution-plane closure)
+**Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
+implementation complete; awaiting human acceptance**; TA016+ not started
+**Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
+accepted)
 
 ## Problem statement
 
@@ -146,6 +147,20 @@ RunTaskWorkflow authorization/input
 Checkbox-only edits may remain non-authoritative when canonicalization excludes
 checkbox state. Content drift of a future task’s definition requires future
 explicit trusted rebind/replan; v1 fails closed.
+
+### TA015 implementation decisions (implementation complete; awaiting human acceptance)
+
+| Topic | Decision |
+|-------|----------|
+| Supported syntax | Speckit single-line `- [ ] Tnnn [P]? [USn]? … (depends: …)` only |
+| taskKey mapping | Speckit `T123` → orchestration `t123` (existing KEY_PATTERN) |
+| Canonicalization | `task-definition/speckit-v1`; checkbox excluded; `[P]`/story/instruction/dependsOn included |
+| Plan digest | `task-plan/v1` over compact manifest fields; no `planDigest` in preimage |
+| Git seam | argv `git cat-file` on `<commit>:<locator>`; never working-tree post-bind |
+| Dependencies | Explicit `(depends:)` only; document ordinal as stable order; cycles fail closed |
+| Bounds | max 512 tasks, 64 depends/task, 512 locator bytes, 2 MiB source, 256 KiB compact manifest |
+| Persistence | None in TA015 — binder returns `TrustedPlanSnapshot` to trusted caller |
+| Module | `agent-orchestration/src/plan/` (pure/domain + trusted Git adapter) |
 
 ## Completion invariant (TA017 autonomous path)
 

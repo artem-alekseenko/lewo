@@ -4045,6 +4045,9 @@ const [lockPath, boot, go, mode, dist, out] = process.argv.slice(2);
       bootIdPath: boot,
       pid: process.pid,
       isAlive: () => true,
+      // Same frozen clock as the transaction racer so a just-created lease is
+      // never classified stale under wall-clock skew (test-only determinism).
+      nowUtc: "2026-08-10T00:00:00.000Z",
     });
   } else {
     result = mod.acquireMaintenanceTransaction({

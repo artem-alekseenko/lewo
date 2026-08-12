@@ -7,6 +7,8 @@ import {
   type Sha256Digest,
   type SnapshotContentDigest,
   type SourceBindingDigest,
+  type TaskDefinitionDigest,
+  type TaskPlanDigest,
 } from "../contracts/digests.js";
 import { failDecode } from "./errors.js";
 
@@ -95,4 +97,30 @@ export function brandSourceBindingDigest(
   valid: `sha256:${string}`,
 ): SourceBindingDigest {
   return decodeSourceBindingDigest(valid);
+}
+
+export function decodeTaskDefinitionDigest(
+  value: unknown,
+  label = "TaskDefinitionDigest",
+): TaskDefinitionDigest {
+  return decodeSha256Digest(value, "task-definition", label);
+}
+
+export function decodeTaskPlanDigest(
+  value: unknown,
+  label = "TaskPlanDigest",
+): TaskPlanDigest {
+  return decodeSha256Digest(value, "task-plan", label);
+}
+
+export function brandTaskDefinitionDigest(
+  valid: `sha256:${string}`,
+): TaskDefinitionDigest {
+  return decodeTaskDefinitionDigest(valid);
+}
+
+export function brandTaskPlanDigest(
+  valid: `sha256:${string}`,
+): TaskPlanDigest {
+  return decodeTaskPlanDigest(valid);
 }
