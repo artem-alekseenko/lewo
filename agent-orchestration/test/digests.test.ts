@@ -8,6 +8,8 @@ import {
   decodeEvidenceSetDigest,
   decodeSnapshotContentDigest,
   decodeSourceBindingDigest,
+  decodeTaskDefinitionDigest,
+  decodeTaskPlanDigest,
 } from "../src/decode/digests.js";
 
 const VALID =
@@ -20,6 +22,8 @@ const decoders = [
   ["SourceBindingDigest", decodeSourceBindingDigest],
   ["EvidenceSetDigest", decodeEvidenceSetDigest],
   ["ActivityInputDigest", decodeActivityInputDigest],
+  ["TaskDefinitionDigest", decodeTaskDefinitionDigest],
+  ["TaskPlanDigest", decodeTaskPlanDigest],
 ] as const;
 
 describe("digest runtime decoders", () => {

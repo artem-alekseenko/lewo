@@ -17,6 +17,10 @@ export type AuthorizationDigest = Sha256Digest<"review-snapshot-authorization">;
 export type SourceBindingDigest = Sha256Digest<"implementation-source">;
 export type EvidenceSetDigest = Sha256Digest<"reviewer-evidence-set">;
 export type ActivityInputDigest = Sha256Digest<"activity-input">;
+/** Canonical Speckit task-definition digest (TA015 / capability 003). */
+export type TaskDefinitionDigest = Sha256Digest<"task-definition">;
+/** Compact TrustedPlanSnapshot digest (TA015 / capability 003). */
+export type TaskPlanDigest = Sha256Digest<"task-plan">;
 
 export type DigestKind =
   | "artifact"
@@ -24,6 +28,8 @@ export type DigestKind =
   | "review-snapshot-authorization"
   | "implementation-source"
   | "reviewer-evidence-set"
-  | "activity-input";
+  | "activity-input"
+  | "task-definition"
+  | "task-plan";
 
 export const SHA256_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;

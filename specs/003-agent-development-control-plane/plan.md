@@ -65,6 +65,10 @@ Unchanged. Closes deferred `authorizeRerun`. See
 
 **Purpose:** Trusted bind + exact definition authority. No supervisor.
 
+**Status:** implementation complete; awaiting human acceptance.
+**Module:** `agent-orchestration/src/plan/`
+**Coverage:** `agent-orchestration/test/TA015-coverage.md`
+
 **Must prove:**
 
 1. trusted bind from exact Git plan source (`sourceRepositoryKey`,
@@ -78,6 +82,15 @@ Unchanged. Closes deferred `authorizeRerun`. See
    Temporal payload/history limits.
 
 **Depends on:** TA014 preferred for stable execution-plane reuse.
+
+**Implemented surface (no Workflow):**
+
+- `bindTrustedPlan` / `bindTrustedPlanWithRegistry`
+- `assertTrustedPlanSnapshotIntegrity`
+- `resolveTrustedTaskDefinition`
+- `selectEligibleTask` (pure)
+- Speckit parse + `task-definition/speckit-v1` + `task-plan/v1` digests
+- read-only Git blob seam `readPlanBlobAtRevision` (fatal UTF-8)
 
 ### TA016 — Development Run Supervisor
 
@@ -136,6 +149,7 @@ Do not carry full task bodies or full commit reports.
 ## Open implementation details
 
 Deferred: exact CLI verbs, campaign Workflow ID spelling, Search Attributes,
-narrowest trusted Git seam for plan-byte reads (prefer existing workspace/Git
-read capabilities consistent with TA012/TA013), exact
-`AwaitingExplicitCommitResult` type name.
+exact `AwaitingExplicitCommitResult` type name.
+
+Resolved in TA015: trusted Git seam is argv-based `git cat-file` on
+`<planSourceRevision>:<sourcePlanLocator>` via `agent-orchestration/src/plan/`.

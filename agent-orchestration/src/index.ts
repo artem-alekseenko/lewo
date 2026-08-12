@@ -1,10 +1,12 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA012).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA015).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, decoders, report validation,
  * TA007–TA010 Activity trust boundaries, TA011 correction/rework
- * orchestration (RunTaskWorkflow full pipeline), and TA012 CommitTaskWorkflow.
+ * orchestration (RunTaskWorkflow full pipeline), TA012 CommitTaskWorkflow,
+ * TA014 authorizeRerun, and TA015 trusted Task Plan Authority primitives
+ * (capability 003 — no DevelopmentRunWorkflow yet).
  */
 
 export * from "./contracts/index.js";
@@ -136,3 +138,51 @@ export type {
   CommitActivities,
   CommitServiceDeps,
 } from "./commit/index.js";
+
+export {
+  PLAN_BOUNDS,
+  PLAN_MAX_COMPACT_MANIFEST_BYTES,
+  PLAN_MAX_DEPENDS_PER_TASK,
+  PLAN_MAX_INSTRUCTION_BYTES,
+  PLAN_MAX_LOCATOR_BYTES,
+  PLAN_MAX_LOCATOR_SEGMENT_CHARS,
+  PLAN_MAX_SOURCE_FILE_BYTES,
+  PLAN_MAX_TASK_COUNT,
+  PLAN_MAX_TASK_KEY_LENGTH,
+  TASK_DEFINITION_SCHEMA_VERSION,
+  TASK_PLAN_SCHEMA_VERSION,
+  PlanAuthorityError,
+  assertTrustedPlanSnapshotIntegrity,
+  assertValidSourcePlanLocator,
+  assertValidSpeckitTaskId,
+  bindTrustedPlan,
+  bindTrustedPlanWithRegistry,
+  canonicalizeTaskDefinitionV1,
+  canonicalizeTrustedPlanSnapshotBody,
+  computePlanDigest,
+  digestTaskDefinitionV1,
+  digestTrustedPlanSnapshotBody,
+  failPlan,
+  isPlanAuthorityError,
+  mapSpeckitTaskIdToTaskKey,
+  parseSpeckitTasksMarkdown,
+  TRUSTED_PLAN_GIT_ENV,
+  readPlanBlobAtRevision,
+  resolveExactPlanSourceRevision,
+  resolveTrustedTaskDefinition,
+  selectEligibleTask,
+} from "./plan/index.js";
+export type {
+  BindTrustedPlanDeps,
+  BindTrustedPlanRequest,
+  CanonicalTaskDefinitionV1,
+  EligibleTaskSelection,
+  ParseSpeckitTasksResult,
+  ParsedSpeckitTask,
+  PlanAuthorityFailureCode,
+  PlanEligibilityCompletion,
+  ResolveTrustedTaskDefinitionDeps,
+  ResolvedTrustedTaskDefinition,
+  TrustedPlanSnapshot,
+  TrustedPlanTask,
+} from "./plan/index.js";

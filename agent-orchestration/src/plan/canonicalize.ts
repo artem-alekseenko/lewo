@@ -1,0 +1,162 @@
+/**
+ * Versioned Speckit task-definition canonicalization + digests (TA015).
+ *
+ * Canonicalization version: `task-definition/speckit-v1`
+ * Plan snapshot version: `task-plan/v1`
+ *
+ * Checkbox state (`[ ]` / `[x]` / `[X]`) is excluded from the canonical
+ * definition and therefore from definitionDigest.
+ */
+
+import type {
+  TaskDefinitionDigest,
+  TaskPlanDigest,
+} from "../contracts/digests.js";
+import {
+  brandTaskDefinitionDigest,
+  brandTaskPlanDigest,
+} from "../decode/digests.js";
+import { sha256HexDigest } from "../validate/hash.js";
+import { PLAN_MAX_COMPACT_MANIFEST_BYTES } from "./bounds.js";
+import { failPlan, isPlanAuthorityError } from "./errors.js";
+import type {
+  CanonicalTaskDefinitionV1,
+  TrustedPlanSnapshot,
+  TrustedPlanTask,
+} from "./types.js";
+
+export const TASK_DEFINITION_SCHEMA_VERSION =
+  "task-definition/speckit-v1" as const;
+export const TASK_PLAN_SCHEMA_VERSION = "task-plan/v1" as const;
+
+/**
+ * Deterministic UTF-8 canonical serialization of a Speckit task definition.
+ * Field order is fixed; story null is encoded as JSON null.
+ */
+export function canonicalizeTaskDefinitionV1(
+  definition: CanonicalTaskDefinitionV1,
+): string {
+  if (definition.schemaVersion !== TASK_DEFINITION_SCHEMA_VERSION) {
+    failPlan("plan_parse_failed", "unsupported task-definition schemaVersion");
+  }
+  return JSON.stringify({
+    schemaVersion: definition.schemaVersion,
+    taskKey: definition.taskKey,
+    sourceTaskId: definition.sourceTaskId,
+    parallelizable: definition.parallelizable,
+    story: definition.story,
+    instruction: definition.instruction,
+    dependsOn: [...definition.dependsOn],
+  });
+}
+
+export function digestTaskDefinitionV1(
+  definition: CanonicalTaskDefinitionV1,
+): TaskDefinitionDigest {
+  const canonical = canonicalizeTaskDefinitionV1(definition);
+  return brandTaskDefinitionDigest(
+    sha256HexDigest(new TextEncoder().encode(canonical)),
+  );
+}
+
+/**
+ * Compact plan-manifest preimage for planDigest.
+ * Excludes planDigest itself. Task order is ordinal/document order.
+ */
+export function canonicalizeTrustedPlanSnapshotBody(input: {
+  sourceRepositoryKey: string;
+  planSourceRevision: string;
+  sourcePlanLocator: string;
+  tasks: readonly TrustedPlanTask[];
+}): string {
+  return JSON.stringify({
+    schemaVersion: TASK_PLAN_SCHEMA_VERSION,
+    sourceRepositoryKey: input.sourceRepositoryKey,
+    planSourceRevision: input.planSourceRevision,
+    sourcePlanLocator: input.sourcePlanLocator,
+    tasks: input.tasks.map((task) => ({
+      taskKey: task.taskKey,
+      definitionDigest: task.definitionDigest,
+      dependsOn: [...task.dependsOn],
+      ordinal: task.ordinal,
+    })),
+  });
+}
+
+export function digestTrustedPlanSnapshotBody(input: {
+  sourceRepositoryKey: string;
+  planSourceRevision: string;
+  sourcePlanLocator: string;
+  tasks: readonly TrustedPlanTask[];
+}): { planDigest: TaskPlanDigest; canonicalUtf8: string } {
+  const canonicalUtf8 = canonicalizeTrustedPlanSnapshotBody(input);
+  const bytes = Buffer.byteLength(canonicalUtf8, "utf8");
+  if (bytes > PLAN_MAX_COMPACT_MANIFEST_BYTES) {
+    failPlan(
+      "plan_bounds_exceeded",
+      "compact TrustedPlanSnapshot exceeds maximum serialized bytes",
+    );
+  }
+  return {
+    planDigest: brandTaskPlanDigest(
+      sha256HexDigest(new TextEncoder().encode(canonicalUtf8)),
+    ),
+    canonicalUtf8,
+  };
+}
+
+/** Recompute planDigest from an existing snapshot (excluding its digest field). */
+export function computePlanDigest(
+  snapshot: Omit<TrustedPlanSnapshot, "planDigest">,
+): TaskPlanDigest {
+  return digestTrustedPlanSnapshotBody(snapshot).planDigest;
+}
+
+/**
+ * Integrity gate for materially supplied {@link TrustedPlanSnapshot} authority.
+ * Recomputes `task-plan/v1` planDigest from the compact body and requires exact
+ * equality with `plan.planDigest`. Fail closed on mismatch.
+ *
+ * Does not re-read Git; callers that need exact-definition proof must also use
+ * {@link resolveTrustedTaskDefinition}.
+ */
+export function assertTrustedPlanSnapshotIntegrity(
+  plan: TrustedPlanSnapshot,
+): void {
+  if (plan === null || typeof plan !== "object") {
+    failPlan("plan_digest_mismatch", "TrustedPlanSnapshot must be an object");
+  }
+  if (typeof plan.planDigest !== "string" || plan.planDigest.length === 0) {
+    failPlan("plan_digest_mismatch", "TrustedPlanSnapshot.planDigest missing");
+  }
+  if (!Array.isArray(plan.tasks)) {
+    failPlan("plan_digest_mismatch", "TrustedPlanSnapshot.tasks must be an array");
+  }
+
+  let recomputed: TaskPlanDigest;
+  try {
+    recomputed = computePlanDigest({
+      sourceRepositoryKey: plan.sourceRepositoryKey,
+      planSourceRevision: plan.planSourceRevision,
+      sourcePlanLocator: plan.sourcePlanLocator,
+      tasks: plan.tasks,
+    });
+  } catch (error) {
+    // Bounds/shape failures while recomputing still mean the snapshot cannot
+    // be trusted as plan authority.
+    if (isPlanAuthorityError(error) && error.code === "plan_bounds_exceeded") {
+      failPlan(
+        "plan_digest_mismatch",
+        "TrustedPlanSnapshot compact body exceeds bounds during integrity check",
+      );
+    }
+    throw error;
+  }
+
+  if (recomputed !== plan.planDigest) {
+    failPlan(
+      "plan_digest_mismatch",
+      "recomputed planDigest does not match TrustedPlanSnapshot",
+    );
+  }
+}

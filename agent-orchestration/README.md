@@ -650,7 +650,8 @@ is forbidden.
 | Task | Scope |
 |------|--------|
 | TA014 | Auditable Authorized Rerun (`authorizeRerun`) — **implementation complete; awaiting human acceptance** |
-| TA015–TA017 | `003-agent-development-control-plane` — trusted plan authority, DevelopmentRunWorkflow, autonomous commit+next-task |
+| TA015 | Trusted Task Plan Authority (`003`) — **implementation complete; awaiting human acceptance** |
+| TA016–TA017 | `003` DevelopmentRunWorkflow + autonomous commit/next-task — not started |
 | TA018 | Optional remote publication (push/PR) — not required for local-first |
 
 After TA014 human acceptance, `002-agent-orchestration` is the stable **Task Execution Plane**
