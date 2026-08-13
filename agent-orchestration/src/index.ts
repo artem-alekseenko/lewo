@@ -5,8 +5,8 @@
  * This module exports contracts, pure helpers, decoders, report validation,
  * TA007–TA010 Activity trust boundaries, TA011 correction/rework
  * orchestration (RunTaskWorkflow full pipeline), TA012 CommitTaskWorkflow,
- * TA014 authorizeRerun, and TA015 trusted Task Plan Authority primitives
- * (capability 003 — no DevelopmentRunWorkflow yet).
+ * TA014 authorizeRerun, and TA015 trusted Task Plan Authority primitives and TA016
+ * DevelopmentRunWorkflow campaign plane (capability 003).
  */
 
 export * from "./contracts/index.js";
@@ -170,7 +170,11 @@ export {
   readPlanBlobAtRevision,
   resolveExactPlanSourceRevision,
   resolveTrustedTaskDefinition,
+  resolveExactTaskDefinitionFromAuthority,
   selectEligibleTask,
+  createPlanActivities,
+  buildTrustedTaskExecutionAuthority,
+  TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION,
 } from "./plan/index.js";
 export type {
   BindTrustedPlanDeps,
@@ -181,8 +185,11 @@ export type {
   ParsedSpeckitTask,
   PlanAuthorityFailureCode,
   PlanEligibilityCompletion,
+  PlanActivities,
   ResolveTrustedTaskDefinitionDeps,
+  ResolveFromAuthorityDeps,
   ResolvedTrustedTaskDefinition,
   TrustedPlanSnapshot,
   TrustedPlanTask,
+  TrustedTaskExecutionAuthority,
 } from "./plan/index.js";

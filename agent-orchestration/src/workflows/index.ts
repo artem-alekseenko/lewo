@@ -6,10 +6,12 @@
  */
 export { RunTaskWorkflow } from "./run-task.js";
 export { CommitTaskWorkflow } from "./commit-task.js";
+export { DevelopmentRunWorkflow } from "./development-run.js";
 export {
   getArtifactRefs,
   getAttemptSummary,
   getCurrentStage,
+  getDevelopmentRunStatus,
   getRunStatus,
   requestCancellation,
 } from "./definitions.js";

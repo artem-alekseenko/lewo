@@ -2,7 +2,7 @@
  * TA015 Task Plan Authority — trusted Speckit plan bind / digest / resolve /
  * eligibility primitives for capability `003-agent-development-control-plane`.
  *
- * No DevelopmentRunWorkflow. No RunTaskWorkflow invocation.
+ * TA016 adds compact execution authority + proveTrustedTaskDefinition Activity.
  */
 
 export {
@@ -50,6 +50,15 @@ export type {
 } from "./parse-speckit.js";
 export { resolveTrustedTaskDefinition } from "./resolve.js";
 export type { ResolveTrustedTaskDefinitionDeps } from "./resolve.js";
+export { resolveExactTaskDefinitionFromAuthority } from "./resolve-from-authority.js";
+export type { ResolveFromAuthorityDeps } from "./resolve-from-authority.js";
+export {
+  TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION,
+  buildTrustedTaskExecutionAuthority,
+} from "./execution-authority.js";
+export type { TrustedTaskExecutionAuthority } from "./execution-authority.js";
+export { createPlanActivities } from "./activities.js";
+export type { PlanActivities } from "./activities.js";
 export {
   assertValidSpeckitTaskId,
   mapSpeckitTaskIdToTaskKey,

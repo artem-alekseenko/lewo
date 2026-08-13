@@ -2,6 +2,7 @@ import type { AgentPolicyVersion } from "../contracts/enums.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
 import type { RunExecutorInput } from "../contracts/executor.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
+import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import {
   assertValidTaskKey,
   assertValidUuidV4,
@@ -10,7 +11,7 @@ import {
   decodeExecutionScopeKey,
   decodeNormativeWorkspaceRef,
 } from "./artifacts.js";
-import { assertExactKeys, assertObject, failDecode } from "./errors.js";
+import { assertObject, failDecode } from "./errors.js";
 import { decodeExecutionStageResult } from "./stages.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -37,24 +38,35 @@ function decodeAgentPolicyVersion(
   return SUPPORTED_AGENT_POLICY_VERSION;
 }
 
+const RUN_EXECUTOR_REQUIRED_KEYS = [
+  "workspaceRef",
+  "executionScopeKey",
+  "taskKey",
+  "requestCorrelationId",
+  "logicalImplementationAttempt",
+  "renderAttempt",
+  "agentPolicyVersion",
+] as const;
+
 export function decodeRunExecutorInput(
   value: unknown,
   label = "RunExecutorInput",
 ): RunExecutorInput {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "workspaceRef",
-      "executionScopeKey",
-      "taskKey",
-      "requestCorrelationId",
-      "logicalImplementationAttempt",
-      "renderAttempt",
-      "agentPolicyVersion",
-    ],
-    label,
-  );
+  const allowed = new Set<string>([
+    ...RUN_EXECUTOR_REQUIRED_KEYS,
+    "taskDefinitionAuthority",
+  ]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      failDecode(`${label}: unknown field ${key}`);
+    }
+  }
+  for (const key of RUN_EXECUTOR_REQUIRED_KEYS) {
+    if (!(key in value)) {
+      failDecode(`${label}: missing field ${key}`);
+    }
+  }
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
@@ -71,7 +83,7 @@ export function decodeRunExecutorInput(
     }
   }
 
-  return {
+  const decoded: RunExecutorInput = {
     workspaceRef: decodeNormativeWorkspaceRef(
       value.workspaceRef,
       `${label}.workspaceRef`,
@@ -95,6 +107,18 @@ export function decodeRunExecutorInput(
       `${label}.agentPolicyVersion`,
     ),
   };
+
+  if (
+    "taskDefinitionAuthority" in value &&
+    value.taskDefinitionAuthority !== undefined
+  ) {
+    decoded.taskDefinitionAuthority = decodeTrustedTaskExecutionAuthority(
+      value.taskDefinitionAuthority,
+      `${label}.taskDefinitionAuthority`,
+    );
+  }
+
+  return decoded;
 }
 
 export function decodeCachedExecutionStageResult(

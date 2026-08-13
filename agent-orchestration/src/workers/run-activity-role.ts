@@ -33,6 +33,7 @@ import { createWorkspaceActivities } from "../workspace/activities.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { WorkspaceService } from "../workspace/service.js";
+import { createPlanActivities } from "../plan/activities.js";
 import { createExecutorActivities } from "../executor/activities.js";
 import { loadExecutorRuntimeConfig } from "../executor/config.js";
 import { ExecutorService } from "../executor/service.js";
@@ -84,13 +85,17 @@ async function connectTemporal(): Promise<{
 
 async function runWorkspaceWorker(): Promise<void> {
   const workspaceConfig = loadWorkspaceRuntimeConfig();
+  const repositoryRegistry = new ConfigRepositoryRegistry(
+    workspaceConfig.capabilities.repository,
+  );
   const service = new WorkspaceService({
     capabilities: workspaceConfig.capabilities,
-    repositoryRegistry: new ConfigRepositoryRegistry(
-      workspaceConfig.capabilities.repository,
-    ),
+    repositoryRegistry,
   });
-  const activities = createWorkspaceActivities(service);
+  const activities = {
+    ...createWorkspaceActivities(service),
+    ...createPlanActivities(repositoryRegistry),
+  };
   const { connection, address, namespace, mode } = await connectTemporal();
   const workerOptions = buildWorkspaceWorkerOptions({
     connection,

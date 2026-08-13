@@ -38,11 +38,14 @@ CAMPAIGN_STARTED
   → TASK_RUNNING (RunTaskWorkflow)
   → TERMINAL: ReadyForCommit | blocked | failed | cancelled | …
   → DevelopmentRunWorkflow CLOSES with typed campaign result
-     (AwaitingExplicitCommitResult when ReadyForCommit — name deferred)
+     (ReadyForExplicitCommitResult when ReadyForCommit)
 ```
 
 No `awaiting_manual_commit` durable state. No observation of independently
 launched CommitTaskWorkflow.
+
+TA016 does not commit. TA016 does not advance to the next task. TA016 does not
+wait for manual commit.
 
 ### TA017 (extends)
 
@@ -65,7 +68,7 @@ Unchanged. Closes deferred `authorizeRerun`. See
 
 **Purpose:** Trusted bind + exact definition authority. No supervisor.
 
-**Status:** implementation complete; awaiting human acceptance.
+**Status:** accepted.
 **Module:** `agent-orchestration/src/plan/`
 **Coverage:** `agent-orchestration/test/TA015-coverage.md`
 
@@ -95,6 +98,11 @@ Unchanged. Closes deferred `authorizeRerun`. See
 ### TA016 — Development Run Supervisor
 
 **Purpose:** One local sequential campaign through `RunTaskWorkflow` only.
+
+**Status:** TA016 accepted.
+**Module:** `agent-orchestration/src/workflows/development-run.ts` (+ plan Activity,
+  campaign client/CLI)
+**Coverage:** `agent-orchestration/test/TA016-coverage.md`
 
 **Must prove:**
 
@@ -148,8 +156,12 @@ Do not carry full task bodies or full commit reports.
 
 ## Open implementation details
 
-Deferred: exact CLI verbs, campaign Workflow ID spelling, Search Attributes,
-exact `AwaitingExplicitCommitResult` type name.
+Deferred: Search Attributes; campaign Continue-As-New checkpoint (TA017).
 
 Resolved in TA015: trusted Git seam is argv-based `git cat-file` on
 `<planSourceRevision>:<sourcePlanLocator>` via `agent-orchestration/src/plan/`.
+
+Resolved in TA016: campaign Workflow ID
+`lewo:development:v1:<repositoryKey>:<planDigestHex>`; CLI
+`development:start|query|result`; typed result
+`ReadyForExplicitCommitResult` (`outcome: ready_for_explicit_commit`).

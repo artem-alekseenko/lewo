@@ -32,9 +32,24 @@ import type {
   ReviewerEvidenceSet,
   ValidatedImplementationReport,
 } from "../contracts/validation.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 import { canonicalizeImplementationSourceProvenance } from "./implementation-source.js";
 import { brandActivityInputDigest } from "../decode/digests.js";
 import { sha256HexDigest } from "../validate/hash.js";
+
+function canonicalizeTrustedTaskExecutionAuthority(
+  authority: TrustedTaskExecutionAuthority,
+): unknown {
+  return {
+    schemaVersion: authority.schemaVersion,
+    planDigest: authority.planDigest,
+    sourceRepositoryKey: authority.sourceRepositoryKey,
+    planSourceRevision: authority.planSourceRevision,
+    sourcePlanLocator: authority.sourcePlanLocator,
+    taskKey: authority.taskKey,
+    definitionDigest: authority.definitionDigest,
+  };
+}
 
 /**
  * Production ActivityInputDigest = sha256(versioned canonical semantic input).
@@ -149,7 +164,7 @@ export function digestCleanupCancellationSnapshotAuthorizationsInput(
 }
 
 export function canonicalizeRunExecutorInput(input: RunExecutorInput): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     schemaVersion: "activity-input/run-executor/1",
     workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
     executionScopeKey: input.executionScopeKey,
@@ -158,7 +173,13 @@ export function canonicalizeRunExecutorInput(input: RunExecutorInput): string {
     logicalImplementationAttempt: input.logicalImplementationAttempt,
     renderAttempt: input.renderAttempt,
     agentPolicyVersion: input.agentPolicyVersion,
-  });
+  };
+  if (input.taskDefinitionAuthority !== undefined) {
+    body.taskDefinitionAuthority = canonicalizeTrustedTaskExecutionAuthority(
+      input.taskDefinitionAuthority,
+    );
+  }
+  return JSON.stringify(body);
 }
 
 export function digestRunExecutorInput(
@@ -187,7 +208,7 @@ function canonicalizeCorrectionTrigger(trigger: CorrectionTrigger): unknown {
 export function canonicalizeRunCorrectionInput(
   input: RunCorrectionInput,
 ): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     schemaVersion: "activity-input/run-correction/1",
     workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
     executionScopeKey: input.executionScopeKey,
@@ -197,7 +218,13 @@ export function canonicalizeRunCorrectionInput(
     renderAttempt: input.renderAttempt,
     agentPolicyVersion: input.agentPolicyVersion,
     trigger: canonicalizeCorrectionTrigger(input.trigger),
-  });
+  };
+  if (input.taskDefinitionAuthority !== undefined) {
+    body.taskDefinitionAuthority = canonicalizeTrustedTaskExecutionAuthority(
+      input.taskDefinitionAuthority,
+    );
+  }
+  return JSON.stringify(body);
 }
 
 export function digestRunCorrectionInput(

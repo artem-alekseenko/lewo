@@ -28,6 +28,8 @@ import {
   type CorrectionEvidenceTexts,
 } from "./correction-instruction.js";
 import { buildExecutorInstruction } from "./instruction.js";
+import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-authority.js";
+import { isPlanAuthorityError } from "../plan/errors.js";
 import {
   assertReservedOutcomeAbsent,
   assertReservedOutcomeNamespaceClean,
@@ -138,7 +140,10 @@ export class ExecutorService {
       canonicalInputDigest,
     });
 
-    const instruction = buildExecutorInstruction(input);
+    const instruction = buildExecutorInstruction(
+      input,
+      this.resolveFrozenInstructionOptions(input.taskDefinitionAuthority),
+    );
     return this.runPhysicalModelAttempt({
       scope,
       key,
@@ -187,10 +192,20 @@ export class ExecutorService {
     const credentialSecrets = collectCredentialSecrets(
       buildChildEnvironment(this.parentEnv),
     );
+    const frozen = this.resolveFrozenInstructionOptions(
+      input.taskDefinitionAuthority,
+    );
     const instruction = buildCorrectionInstruction({
       correction: input,
       evidenceTexts,
       credentialSecrets,
+      ...(frozen !== undefined
+        ? {
+            frozenDefinition: {
+              canonicalUtf8: frozen.frozenDefinitionCanonicalUtf8,
+            },
+          }
+        : {}),
     });
     return this.runPhysicalModelAttempt({
       scope,
@@ -203,6 +218,42 @@ export class ExecutorService {
       instruction,
       hooks,
     });
+  }
+
+  /**
+   * Campaign path: re-read exact Git definition and prove digest before
+   * forming model instruction. Legacy path returns undefined (no frozen section).
+   */
+  private resolveFrozenInstructionOptions(
+    authority: RunExecutorInput["taskDefinitionAuthority"],
+  ):
+    | {
+        frozenDefinitionCanonicalUtf8: string;
+        taskDefinitionAuthority: NonNullable<
+          RunExecutorInput["taskDefinitionAuthority"]
+        >;
+      }
+    | undefined {
+    if (authority === undefined) {
+      return undefined;
+    }
+    try {
+      const resolved = resolveExactTaskDefinitionFromAuthority(authority, {
+        resolveRepositoryRoot: (key) => this.repositoryRegistry.resolve(key),
+      });
+      return {
+        frozenDefinitionCanonicalUtf8: resolved.canonicalUtf8,
+        taskDefinitionAuthority: authority,
+      };
+    } catch (error) {
+      if (isPlanAuthorityError(error)) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          `frozen task definition proof failed: ${error.code}`,
+        );
+      }
+      throw error;
+    }
   }
 
   private verifyCorrectionTriggerEvidence(

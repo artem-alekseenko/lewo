@@ -2,6 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
+**Status**: TA015 accepted; TA016 accepted; TA017 not started
 **Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
 `002` RunTask/Commit contracts
 
@@ -72,7 +73,7 @@ matches.
 Task-definition content drift relative to the bound snapshot requires a future
 explicit trusted rebind/replan (not designed in detail here). v1 fails closed.
 
-### TA015 runtime encoding (implementation complete; awaiting human acceptance)
+### TA015 runtime encoding (implementation complete; accepted)
 
 | Item | Encoding |
 |------|----------|

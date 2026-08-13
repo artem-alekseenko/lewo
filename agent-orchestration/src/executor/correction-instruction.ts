@@ -1,4 +1,7 @@
-import type { RunCorrectionInput } from "../contracts/executor.js";
+import type {
+  RunCorrectionInput,
+  RunExecutorInput,
+} from "../contracts/executor.js";
 import type { CorrectionTrigger } from "../contracts/review.js";
 import { buildExecutorInstruction } from "./instruction.js";
 import { redactSecrets } from "./result-publish.js";
@@ -16,8 +19,12 @@ export function buildCorrectionInstruction(input: {
   evidenceTexts: CorrectionEvidenceTexts;
   /** Exact credential values from executor child-env authority. Never serialized. */
   credentialSecrets?: readonly string[];
+  /** Campaign frozen definition (TA016); absent on legacy path. */
+  frozenDefinition?: {
+    canonicalUtf8: string;
+  };
 }): string {
-  const base = buildExecutorInstruction({
+  const executorInput: RunExecutorInput = {
     workspaceRef: input.correction.workspaceRef,
     executionScopeKey: input.correction.executionScopeKey,
     taskKey: input.correction.taskKey,
@@ -26,7 +33,20 @@ export function buildCorrectionInstruction(input: {
       input.correction.logicalImplementationAttempt,
     renderAttempt: input.correction.renderAttempt,
     agentPolicyVersion: input.correction.agentPolicyVersion,
-  });
+    ...(input.correction.taskDefinitionAuthority !== undefined
+      ? { taskDefinitionAuthority: input.correction.taskDefinitionAuthority }
+      : {}),
+  };
+  const base = buildExecutorInstruction(
+    executorInput,
+    input.frozenDefinition !== undefined &&
+      input.correction.taskDefinitionAuthority !== undefined
+      ? {
+          frozenDefinitionCanonicalUtf8: input.frozenDefinition.canonicalUtf8,
+          taskDefinitionAuthority: input.correction.taskDefinitionAuthority,
+        }
+      : undefined,
+  );
 
   const triggerSection = formatTriggerSection(
     input.correction.trigger,

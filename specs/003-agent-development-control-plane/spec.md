@@ -3,7 +3,7 @@
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
-implementation complete; accepted**; TA016+ not started
+accepted**; **TA016 accepted**; TA017+ not started
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -180,16 +180,22 @@ Canonical completion fields: see [data-model.md](data-model.md). `commitRunId` a
 
 ```text
 TrustedPlanSnapshot
-  → eligible task + exact definition proof
-  → RunTaskWorkflow
+  → select one eligible task
+  → exact definition proof (TrustedTaskExecutionAuthority)
+  → RunTaskWorkflow (campaign-authorized child)
   → typed terminal (incl. ReadyForCommit)
   → DevelopmentRunWorkflow closes with typed campaign result
-     (e.g. AwaitingExplicitCommitResult — exact name deferred)
+     (ReadyForExplicitCommitResult when ReadyForCommit)
 ```
 
+TA016 does not commit.
+TA016 does not advance to the next task.
+TA016 does not wait for manual commit.
+
 External/manual `CommitTaskWorkflow` may still be used by the operator after
-TA016, but the supervisor does **not** observe it via Signals, polling, or a
-temporary ledger.
+TA016 (`workflow:commit` with `sourceRunTaskWorkflowId` /
+`sourceRunTaskFirstExecutionRunId`), but the supervisor does **not** observe it
+via Signals, polling, or a temporary ledger.
 
 ## Acceptance criteria (design)
 

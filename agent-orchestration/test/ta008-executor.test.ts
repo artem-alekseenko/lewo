@@ -50,6 +50,7 @@ import {
   assertWorkspaceWorkerIsActivityOnly,
   buildWorkspaceWorkerOptions,
 } from "../src/workers/workspace-worker-options.js";
+import { createPlanActivities } from "../src/plan/activities.js";
 import { createWorkspaceActivities } from "../src/workspace/activities.js";
 import {
   measureAndArchiveWorktreeTree,
@@ -1272,11 +1273,14 @@ describe("TA008 Worker wiring", () => {
 
   it("non-executor role behavior remains unchanged", () => {
     const { repoRoot } = makeGitRepo();
-    const { service } = makeWorkspaceService(repoRoot);
+    const { service, registry } = makeWorkspaceService(repoRoot);
     const workspaceOptions = buildWorkspaceWorkerOptions({
       connection: {} as never,
       namespace: TA008_NAMESPACE,
-      activities: createWorkspaceActivities(service),
+      activities: {
+        ...createWorkspaceActivities(service),
+        ...createPlanActivities(registry),
+      },
     });
     assert.doesNotThrow(() =>
       assertWorkspaceWorkerIsActivityOnly(workspaceOptions),

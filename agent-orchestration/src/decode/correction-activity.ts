@@ -11,6 +11,7 @@ import {
   decodeExecutionScopeKey,
   decodeNormativeWorkspaceRef,
 } from "./artifacts.js";
+import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -86,20 +87,27 @@ export function decodeRunCorrectionInput(
   label = "RunCorrectionInput",
 ): RunCorrectionInput {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "workspaceRef",
-      "executionScopeKey",
-      "taskKey",
-      "requestCorrelationId",
-      "logicalImplementationAttempt",
-      "renderAttempt",
-      "agentPolicyVersion",
-      "trigger",
-    ],
-    label,
-  );
+  const required = [
+    "workspaceRef",
+    "executionScopeKey",
+    "taskKey",
+    "requestCorrelationId",
+    "logicalImplementationAttempt",
+    "renderAttempt",
+    "agentPolicyVersion",
+    "trigger",
+  ] as const;
+  const allowed = new Set<string>([...required, "taskDefinitionAuthority"]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      failDecode(`${label}: unknown field ${key}`);
+    }
+  }
+  for (const key of required) {
+    if (!(key in value)) {
+      failDecode(`${label}: missing field ${key}`);
+    }
+  }
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
@@ -115,7 +123,7 @@ export function decodeRunCorrectionInput(
     }
   }
 
-  return {
+  const decoded: RunCorrectionInput = {
     workspaceRef: decodeNormativeWorkspaceRef(
       value.workspaceRef,
       `${label}.workspaceRef`,
@@ -140,4 +148,16 @@ export function decodeRunCorrectionInput(
     ),
     trigger: decodeCorrectionTrigger(value.trigger, `${label}.trigger`),
   };
+
+  if (
+    "taskDefinitionAuthority" in value &&
+    value.taskDefinitionAuthority !== undefined
+  ) {
+    decoded.taskDefinitionAuthority = decodeTrustedTaskExecutionAuthority(
+      value.taskDefinitionAuthority,
+      `${label}.taskDefinitionAuthority`,
+    );
+  }
+
+  return decoded;
 }

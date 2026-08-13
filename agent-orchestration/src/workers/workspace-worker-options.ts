@@ -1,11 +1,15 @@
 import type { NativeConnection, WorkerOptions } from "@temporalio/worker";
+import type { PlanActivities } from "../plan/activities.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import type { WorkspaceActivities } from "../workspace/activities.js";
+
+/** Trusted agent-workspace queue Activities (workspace + TA016 plan proof). */
+export type WorkspaceQueueActivities = WorkspaceActivities & PlanActivities;
 
 export interface WorkspaceWorkerCreateInput {
   connection: NativeConnection;
   namespace: string;
-  activities: WorkspaceActivities;
+  activities: WorkspaceQueueActivities;
 }
 
 /**
@@ -42,6 +46,7 @@ export function assertWorkspaceWorkerIsActivityOnly(
     "measureWorkspaceRevision",
     "prepareReviewSnapshot",
     "prepareWorkspace",
+    "proveTrustedTaskDefinition",
   ];
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
     throw new Error(

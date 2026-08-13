@@ -1,4 +1,5 @@
 import type {
+  BlockedResult,
   CancelledResult,
   CorrectionLimitBlockedResult,
   ExternalBlockedResult,
@@ -206,6 +207,23 @@ export function decodeExternalBlockedResult(
   };
 }
 
+export function decodeBlockedResult(
+  value: unknown,
+  label = "BlockedResult",
+): BlockedResult {
+  assertObject(value, label);
+  if (value.outcome !== "blocked") {
+    failDecode(`${label}: expected outcome=blocked`);
+  }
+  if (value.kind === "correction_limit") {
+    return decodeCorrectionLimitBlockedResult(value, label);
+  }
+  if (value.kind === "external") {
+    return decodeExternalBlockedResult(value, label);
+  }
+  failDecode(`${label}: unknown blocked kind discriminator`);
+}
+
 /**
  * Structurally decode all five RunTaskResult branches owned by TA004.
  * ReadyForCommit / ExternalBlocked cross-object provenance equality remains
@@ -222,13 +240,7 @@ export function decodeRunTaskResult(
     case "failed":
       return decodeFailedResult(value, label);
     case "blocked":
-      if (value.kind === "correction_limit") {
-        return decodeCorrectionLimitBlockedResult(value, label);
-      }
-      if (value.kind === "external") {
-        return decodeExternalBlockedResult(value, label);
-      }
-      failDecode(`${label}: unknown blocked kind discriminator`);
+      return decodeBlockedResult(value, label);
     case "ready_for_commit":
       return decodeReadyForCommitResult(value, label);
     default:

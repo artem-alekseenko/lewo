@@ -562,6 +562,34 @@ Trusted Client computes `workflowId = lewo:v1:<repositoryKey>:<taskKey>`.
 `ExecutionScopeKey` is derived from namespace + workflowId + requestCorrelationId
 and is **not** a start input field. Numeric budgets are not CLI flags.
 
+### Development campaign plane (TA016)
+
+```bash
+npm --prefix agent-orchestration run development:start -- \
+  --repository-key lewo \
+  --plan-source-revision <FULL_COMMIT_SHA> \
+  --source-plan-locator specs/003-agent-development-control-plane/tasks.md \
+  --orchestration-policy-version 1.0.0 \
+  --policy-version 1.0.0
+
+npm --prefix agent-orchestration run development:query -- \
+  lewo:development:v1:<repositoryKey>:<planDigestHex>
+
+npm --prefix agent-orchestration run development:result -- \
+  lewo:development:v1:<repositoryKey>:<planDigestHex>
+```
+
+`development:start` binds `TrustedPlanSnapshot` from the exact Git revision,
+derives `executionBaseRevision` from configured `LEWO_COMMIT_TARGET_REF` tip
+(not a caller SHA), and starts `DevelopmentRunWorkflow`. The supervisor selects
+the eligible task, proves the frozen definition, and starts exactly one
+`RunTaskWorkflow` child.
+
+TA016 closes at `ready_for_explicit_commit` (or typed blocked/failed/cancelled).
+It does **not** commit, advance to the next task, or wait for manual commit.
+After Ready, use existing `workflow:commit` with the result's
+`sourceRunTaskWorkflowId` / `sourceRunTaskFirstExecutionRunId`.
+
 Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling:
 
 - `workflowIdConflictPolicy: "FAIL"` — second start while running is rejected
@@ -649,9 +677,10 @@ is forbidden.
 
 | Task | Scope |
 |------|--------|
-| TA014 | Auditable Authorized Rerun (`authorizeRerun`) — **implementation complete; awaiting human acceptance** |
-| TA015 | Trusted Task Plan Authority (`003`) — **implementation complete; awaiting human acceptance** |
-| TA016–TA017 | `003` DevelopmentRunWorkflow + autonomous commit/next-task — not started |
+| TA014 | Auditable Authorized Rerun (`authorizeRerun`) — **accepted** |
+| TA015 | Trusted Task Plan Authority (`003`) — **accepted** |
+| TA016 | DevelopmentRunWorkflow supervisor (`003`) — **accepted** |
+| TA017 | Autonomous commit + next-task — not started |
 | TA018 | Optional remote publication (push/PR) — not required for local-first |
 
 After TA014 human acceptance, `002-agent-orchestration` is the stable **Task Execution Plane**

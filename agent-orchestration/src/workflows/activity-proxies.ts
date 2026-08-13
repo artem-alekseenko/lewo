@@ -1,5 +1,6 @@
 import { proxyActivities } from "@temporalio/workflow";
 import type { ExecutorActivities } from "../executor/activities.js";
+import type { PlanActivities } from "../plan/activities.js";
 import type { ReportValidatorActivities } from "../report-validator/activities.js";
 import type { ReviewerActivities } from "../reviewer/activities.js";
 import type { ValidationActivities } from "../validation/activities.js";
@@ -19,6 +20,17 @@ const DEFAULT_RETRY = {
 export const workspace = proxyActivities<WorkspaceActivities>({
   taskQueue: TASK_QUEUES.workspace,
   startToCloseTimeout: "10m",
+  heartbeatTimeout: "30s",
+  retry: DEFAULT_RETRY,
+});
+
+/**
+ * Plan definition-proof Activities share the trusted agent-workspace queue
+ * (repository capability). Not a new task queue.
+ */
+export const plan = proxyActivities<PlanActivities>({
+  taskQueue: TASK_QUEUES.workspace,
+  startToCloseTimeout: "5m",
   heartbeatTimeout: "30s",
   retry: DEFAULT_RETRY,
 });

@@ -26,13 +26,14 @@ import type { ImplementationSourceProvenance } from "../contracts/sources.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import type { TrustedTaskContext } from "../contracts/task-context.js";
 import type { ValidatedCompletedImplementationReport } from "../contracts/validation.js";
-import { decodeRunTaskInput } from "../decode/input.js";
+import { decodeRunTaskWorkflowInput } from "../decode/input.js";
 import {
   admitCorrection,
   canRetryExecutorRender,
   canRetryReviewerRender,
 } from "../pure/correction-admission.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
+import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
 import {
   buildCancelledResult,
   buildCorrectionLimitBlockedResult,
@@ -80,15 +81,72 @@ type DraftOrBlocked = Extract<
 >;
 
 /**
+ * Prove campaign-authorized input is a real Temporal child of the matching
+ * DevelopmentRunWorkflow. Fail closed before any Activity / mutation.
+ */
+function assertCampaignTaskDefinitionAuthority(
+  input: RunTaskInput,
+): void {
+  const authority = input.taskDefinitionAuthority;
+  if (authority === undefined) {
+    return;
+  }
+
+  const info = workflowInfo();
+  const parent = info.parent;
+  if (parent === undefined) {
+    throw ApplicationFailure.nonRetryable(
+      "campaign taskDefinitionAuthority requires a Temporal parent Workflow",
+      "orchestration_invariant_failed",
+    );
+  }
+
+  let expectedParentId: string;
+  try {
+    expectedParentId = buildDevelopmentRunWorkflowId(
+      authority.sourceRepositoryKey,
+      authority.planDigest,
+    );
+  } catch {
+    throw ApplicationFailure.nonRetryable(
+      "invalid campaign taskDefinitionAuthority identity",
+      "orchestration_invariant_failed",
+    );
+  }
+
+  if (parent.workflowId !== expectedParentId) {
+    throw ApplicationFailure.nonRetryable(
+      "campaign taskDefinitionAuthority parent workflowId mismatch",
+      "orchestration_invariant_failed",
+    );
+  }
+  if (authority.taskKey !== input.taskKey) {
+    throw ApplicationFailure.nonRetryable(
+      "campaign taskDefinitionAuthority taskKey mismatch",
+      "orchestration_invariant_failed",
+    );
+  }
+  if (authority.sourceRepositoryKey !== input.repositoryKey) {
+    throw ApplicationFailure.nonRetryable(
+      "campaign taskDefinitionAuthority repositoryKey mismatch",
+      "orchestration_invariant_failed",
+    );
+  }
+}
+
+/**
  * Deterministic RunTaskWorkflow.
  *
  * Pre-TA011 histories (no patch marker) replay the TA004 cancellation-safe stub.
  * New executions take the TA011 full pipeline path.
+ *
+ * Campaign-authorized input (TA016) carries compact taskDefinitionAuthority and
+ * is proven against Temporal parent metadata before any Activity runs.
  */
 export async function RunTaskWorkflow(
   rawInput: RunTaskInput,
 ): Promise<RunTaskResult> {
-  const input = decodeRunTaskInput(rawInput);
+  const input = decodeRunTaskWorkflowInput(rawInput);
   const info = workflowInfo();
 
   assertWorkflowIdMatchesKeys(
@@ -96,6 +154,9 @@ export async function RunTaskWorkflow(
     input.repositoryKey,
     input.taskKey,
   );
+
+  // Campaign authority proof MUST run before Activities / workspace mutation.
+  assertCampaignTaskDefinitionAuthority(input);
 
   const executionScopeKey = deriveExecutionScopeKey({
     namespace: info.namespace,
@@ -435,6 +496,9 @@ async function runModelWithRenderBudget(args: {
             renderAttempt: getState().executorRenderAttempt,
             agentPolicyVersion: input.policyVersion,
             trigger: args.trigger!,
+            ...(input.taskDefinitionAuthority !== undefined
+              ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+              : {}),
           })
         : await executor.runExecutor({
             workspaceRef,
@@ -445,6 +509,9 @@ async function runModelWithRenderBudget(args: {
               getState().logicalImplementationAttempt,
             renderAttempt: getState().executorRenderAttempt,
             agentPolicyVersion: input.policyVersion,
+            ...(input.taskDefinitionAuthority !== undefined
+              ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+              : {}),
           });
 
     if (stage.kind === "render_invalid") {

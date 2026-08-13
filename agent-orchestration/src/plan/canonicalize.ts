@@ -90,7 +90,8 @@ export function digestTrustedPlanSnapshotBody(input: {
   tasks: readonly TrustedPlanTask[];
 }): { planDigest: TaskPlanDigest; canonicalUtf8: string } {
   const canonicalUtf8 = canonicalizeTrustedPlanSnapshotBody(input);
-  const bytes = Buffer.byteLength(canonicalUtf8, "utf8");
+  // Workflow-safe UTF-8 byte length (no Node Buffer) — digest bytes unchanged.
+  const bytes = new TextEncoder().encode(canonicalUtf8).byteLength;
   if (bytes > PLAN_MAX_COMPACT_MANIFEST_BYTES) {
     failPlan(
       "plan_bounds_exceeded",

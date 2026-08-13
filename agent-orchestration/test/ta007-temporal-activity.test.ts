@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { MockActivityEnvironment } from "@temporalio/testing";
 import { OrchestrationBoundaryError } from "../src/storage/errors.js";
+import { createPlanActivities } from "../src/plan/activities.js";
 import { createWorkspaceActivities } from "../src/workspace/activities.js";
 import {
   makeGitRepo,
@@ -167,8 +168,11 @@ describe("TA007 Temporal Activity context + Worker wiring", () => {
 
   it("45. workspace Worker runs on exact agent-workspace queue", () => {
     const { repoRoot } = makeGitRepo();
-    const { service } = makeWorkspaceService(repoRoot);
-    const activities = createWorkspaceActivities(service);
+    const { service, registry } = makeWorkspaceService(repoRoot);
+    const activities = {
+      ...createWorkspaceActivities(service),
+      ...createPlanActivities(registry),
+    };
     const options = buildWorkspaceWorkerOptions({
       connection: {} as never,
       namespace: TA007_NAMESPACE,

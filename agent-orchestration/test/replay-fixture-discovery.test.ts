@@ -9,12 +9,14 @@ import {
   REQUIRED_TA005_REPLAY_FIXTURES,
   REQUIRED_TA011_REPLAY_FIXTURES,
   REQUIRED_TA012_REPLAY_FIXTURES,
+  REQUIRED_TA016_REPLAY_FIXTURES,
 } from "./helpers/replay-fixtures.js";
 
 const REQUIRED_ALL = [
   ...REQUIRED_TA005_REPLAY_FIXTURES,
   ...REQUIRED_TA011_REPLAY_FIXTURES,
   ...REQUIRED_TA012_REPLAY_FIXTURES,
+  ...REQUIRED_TA016_REPLAY_FIXTURES,
 ] as const;
 
 describe("replay fixture discovery (fail-closed)", () => {
@@ -59,7 +61,7 @@ describe("replay fixture discovery (fail-closed)", () => {
     }
   });
 
-  it("requires the TA005+TA011+TA012 minimum fixture population", () => {
+  it("requires the TA005+TA011+TA012+TA016 minimum fixture population", () => {
     assert.throws(
       () => assertRequiredReplayFixturesPresent(["only-one.history.json"]),
       /missing required fixture/,

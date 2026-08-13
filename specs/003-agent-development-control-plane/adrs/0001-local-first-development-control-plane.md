@@ -1,10 +1,11 @@
 # ADR 0001: Local-First Development Control Plane
 
-- **Status**: TA015 implementation complete; awaiting human acceptance; TA016+ not started
+- **Status**: TA015 accepted; TA016 accepted; TA017+ not started
 - **Date**: 2026-08-10
 - **Decision owners**: Developer-platform architecture
 - **Related**: `002` ADR-0001; FR-DCP-001–017; post-TA013 baseline + correction pass;
-  TA015 implemented in `agent-orchestration/src/plan/` (awaiting human acceptance)
+  TA015 accepted in `agent-orchestration/src/plan/`; TA016 DevelopmentRunWorkflow
+  accepted
 
 ## Context
 

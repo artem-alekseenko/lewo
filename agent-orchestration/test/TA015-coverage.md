@@ -3,7 +3,7 @@
 Maps Trusted Task Plan Authority (capability `003-agent-development-control-plane`)
 acceptance scenarios to executable tests.
 
-**Status:** implementation complete; awaiting human acceptance.
+**Status:** accepted.
 
 | # | Scenario class | Required result/invariant | Executable coverage |
 | - | -------------- | ------------------------- | ------------------- |
@@ -140,7 +140,7 @@ without contacting a remote / materializing objects.
 
 | Item | Reason |
 | ---- | ------ |
-| `DevelopmentRunWorkflow` / TA016 | explicitly deferred |
+| `DevelopmentRunWorkflow` / TA016 | implemented separately — see `TA016-coverage.md` |
 | `RunTaskWorkflow` / `CommitTaskWorkflow` invocation | execution plane remains `002` |
 | TrustedTaskCompletion persistence | TA017 |
 | planId / plan registry / database | forbidden by 003 ADR |
@@ -168,4 +168,4 @@ without contacting a remote / materializing objects.
 | No database | module is pure + Git read only |
 | No remote network dependency | local `git` argv only + `GIT_NO_LAZY_FETCH` |
 | No untrusted AI authority | parser/digests are trusted code |
-| TA016 not started | no Workflow module added |
+| TA016 | see `TA016-coverage.md` (**accepted**) |

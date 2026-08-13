@@ -153,6 +153,8 @@ const SCENARIO_CORRELATION: Record<PipelineScenario, string> = {
   cleanup_fails_after_ready: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10",
   cleanup_fails_after_cancel: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11",
   cancellation_auth_cleanup_fails: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12",
+  pause_during_executor: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13",
+  impl_report_rejected: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa14",
 };
 
 function cryptoRandomUuid(scenario: PipelineScenario): string {

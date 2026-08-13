@@ -16,6 +16,20 @@ export function orchestrationWorkflowsPath(): string {
   );
 }
 
+/**
+ * Test-only Workflow bundle: production DevelopmentRunWorkflow + stub
+ * RunTaskWorkflow for terminal mapping / identity probes (TA016).
+ */
+export function ta016HarnessWorkflowsPath(): string {
+  return path.join(
+    agentOrchestrationRoot(),
+    "dist-test",
+    "test",
+    "helpers",
+    "ta016-harness-workflows.js",
+  );
+}
+
 export function replayFixturesDir(): string {
   // Production replay gate sets LEWO_REPLAY_CORPUS_DIR to the exact combined
   // golden+live corpus that must be replayed and attested.

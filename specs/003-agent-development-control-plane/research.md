@@ -2,6 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
+**Status**: TA015 accepted; TA016 accepted; TA017 not started
 **Inputs**: Accepted `002` TA001–TA013 implementation; deferred `authorizeRerun`
 (FR-ORCH-010); Speckit `tasks.md` usage; local-first product constraint;
 post-baseline correction (definition bind, completion authority, TA016 close)
@@ -78,7 +79,7 @@ checkbox state.
 adds registry gravity without an invariant. Display labels later must not become
 authority.
 
-### TA015 Git + Speckit decisions (implementation complete; awaiting human acceptance)
+### TA015 Git + Speckit decisions (implementation complete; accepted)
 
 1. **Bind API** requires exact full commit SHA (not tip abbreviation); tip may
    be resolved by the caller beforehand and frozen into `planSourceRevision`.

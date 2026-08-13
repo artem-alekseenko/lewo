@@ -6,6 +6,7 @@ import type {
   AgentPolicyVersion,
   OrchestrationPolicyVersion,
 } from "./enums.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 
 export type ExecutionScopeKey = string & {
   readonly __brand: "ExecutionScopeKey";
@@ -39,6 +40,9 @@ export type ArtifactRef = string & {
 /**
  * Architecture-controlled semantic start fields only.
  * Must NOT include executionScopeKey or numeric budget overrides.
+ *
+ * `taskDefinitionAuthority` is allowed only on campaign-authorized child
+ * starts (TA016). Ordinary `workflow:start` / authorizeRerun reject it.
  */
 export interface RunTaskInput {
   repositoryKey: string;
@@ -47,7 +51,14 @@ export interface RunTaskInput {
   requestCorrelationId: string;
   orchestrationPolicyVersion: OrchestrationPolicyVersion;
   policyVersion: AgentPolicyVersion;
+  /** Compact frozen-definition authority from DevelopmentRunWorkflow. */
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
 }
+
+/** Campaign child form — authority required. */
+export type CampaignRunTaskInput = RunTaskInput & {
+  taskDefinitionAuthority: TrustedTaskExecutionAuthority;
+};
 
 /** Open-run orchestration stage labels (stub uses STARTED only). */
 export type OrchestrationStage =

@@ -1,5 +1,6 @@
 import type { AgentPolicyVersion } from "./enums.js";
 import type { ExecutionScopeKey, WorkspaceRef } from "./identifiers.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 import type { CorrectionTrigger } from "./review.js";
 import type { ExecutionStageResult } from "./stages.js";
 
@@ -16,6 +17,11 @@ export interface RunExecutorInput {
   renderAttempt: number;
   /** Closed agent-policy identity for the executor prompt (not provider config). */
   agentPolicyVersion: AgentPolicyVersion;
+  /**
+   * Optional campaign frozen-definition authority (TA016).
+   * Absent on legacy direct RunTask path — digest preimage unchanged.
+   */
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
 }
 
 /**
@@ -32,6 +38,8 @@ export interface RunCorrectionInput {
   renderAttempt: number;
   agentPolicyVersion: AgentPolicyVersion;
   trigger: CorrectionTrigger;
+  /** Same optional campaign authority as runExecutor (TA016). */
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
 }
 
 export type { ExecutionStageResult };

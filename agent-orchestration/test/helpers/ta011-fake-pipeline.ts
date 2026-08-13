@@ -61,7 +61,11 @@ export type PipelineScenario =
   | "live_queries_during_validation"
   | "cleanup_fails_after_ready"
   | "cleanup_fails_after_cancel"
-  | "cancellation_auth_cleanup_fails";
+  | "cancellation_auth_cleanup_fails"
+  /** Test-only gate: pause inside runExecutor until releasePause(). */
+  | "pause_during_executor"
+  /** Reject implementation report → RunTask FailedResult. */
+  | "impl_report_rejected";
 
 export interface FakePipelineCounters {
   executorSpawns: number;
@@ -141,6 +145,15 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
     },
   };
 
+  async function armPauseGate(): Promise<void> {
+    pausePromise = new Promise<void>((resolve) => {
+      pauseResolve = resolve;
+    });
+    pausedNotify?.();
+    pausedNotify = undefined;
+    await pausePromise;
+  }
+
   async function maybePauseAtValidation(): Promise<void> {
     if (
       scenario !== "live_queries_during_validation" &&
@@ -169,6 +182,13 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
       });
     }
     await pausePromise;
+  }
+
+  async function maybePauseAtExecutor(): Promise<void> {
+    if (scenario !== "pause_during_executor") {
+      return;
+    }
+    await armPauseGate();
   }
 
   const workspaceActivities = {
@@ -253,6 +273,9 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
         scenario === "cleanup_fails_after_cancel" ||
         scenario === "cancellation_auth_cleanup_fails"
       ) {
+        // Signal that child is open/running before waiting on cancel (parent-close tests).
+        pausedNotify?.();
+        pausedNotify = undefined;
         const { Context, CancelledFailure } = await import(
           "@temporalio/activity"
         );
@@ -267,6 +290,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
           });
         });
       }
+      await maybePauseAtExecutor();
       if (scenario === "executor_external_block") {
         return {
           kind: "blocked",
@@ -408,6 +432,9 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
     async validateImplementationReport(
       input: ValidateImplementationReportInput,
     ): Promise<ValidateImplementationReportActivityResult> {
+      if (scenario === "impl_report_rejected") {
+        return { kind: "rejected", code: "implementation_report_invalid" };
+      }
       if (scenario === "blocked_impl_impossible_accepted") {
         lastImplementation = blockedImplementation({
           scope: input.expectedExecutionScopeKey,
