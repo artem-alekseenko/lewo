@@ -40,8 +40,13 @@ import {
   assertOrchestrationWorkerIsWorkflowOnly,
   buildOrchestrationWorkerOptions,
 } from "../../src/workers/orchestration-worker-options.js";
+import {
+  assertCommitWorkerIsActivityOnly,
+  buildCommitWorkerOptions,
+} from "../../src/workers/commit-worker-options.js";
 import { ConfigRepositoryRegistry } from "../../src/workspace/repository-registry.js";
 import { createTa011FakeActivities } from "../helpers/ta011-fake-pipeline.js";
+import { createTa017FakeCommitActivities } from "../helpers/ta017-fake-commit.js";
 import {
   orchestrationWorkflowsPath,
   ta016HarnessWorkflowsPath,
@@ -137,6 +142,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
   let capturedExecutorAuthorities: Array<
     TrustedTaskExecutionAuthority | undefined
   >;
+  let commitControl: ReturnType<typeof createTa017FakeCommitActivities>["control"];
 
   before(async () => {
     const repo = makeCampaignRepo();
@@ -153,6 +159,11 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
 
     const planActs = createPlanActivities(registry);
     const originalRunExecutor = fakes.executorActivities.runExecutor;
+    // Post-TA017 live path commits autonomously; fake commit Activity required.
+    const commitFakes = createTa017FakeCommitActivities({
+      initialBaseRevision: tipRevision,
+    });
+    commitControl = commitFakes.control;
 
     const orchOptions = buildOrchestrationWorkerOptions({
       connection: env.nativeConnection,
@@ -162,7 +173,15 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     assertOrchestrationWorkerIsWorkflowOnly(orchOptions);
     orchWorker = await Worker.create(orchOptions);
 
+    const commitOptions = buildCommitWorkerOptions({
+      connection: env.nativeConnection,
+      namespace,
+      activities: commitFakes.activities,
+    });
+    assertCommitWorkerIsActivityOnly(commitOptions);
+
     activityWorkers = [
+      await Worker.create(commitOptions),
       await Worker.create({
         connection: env.nativeConnection,
         namespace,
@@ -235,6 +254,8 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
   }
 
   async function startCampaign(planRev: string) {
+    const tip = runGit(repoRoot, ["rev-parse", "HEAD"]);
+    commitControl.resetBaseRevision(tip);
     return startDevelopmentRunWorkflow(
       env.client,
       config(),
@@ -252,7 +273,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     );
   }
 
-  it("K/Q/R/G — ReadyForExplicitCommit: one child, zero commit, no sentinel in history", async () => {
+  it("K/Q/R/G — post-TA017 live path: autonomous commit, campaign completed, no sentinel", async () => {
     assert.deepEqual(DEVELOPMENT_RUN_START_ID_POLICIES, {
       workflowIdConflictPolicy: "FAIL",
       workflowIdReusePolicy: "REJECT_DUPLICATE",
@@ -266,39 +287,76 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     assert.equal(started.executionBaseRevision, tipRevision);
 
     const result = await getDevelopmentRunResult(env.client, started.workflowId);
-    assert.equal(result.outcome, "ready_for_explicit_commit");
-    if (result.outcome !== "ready_for_explicit_commit") {
+    // Live executions use TA017 patch → full autonomous loop (3 plan tasks).
+    assert.equal(result.outcome, "completed");
+    if (result.outcome !== "completed") {
       return;
     }
-    assert.equal(result.taskKey, "t001");
+    assert.equal(result.completed.length, 3);
+    assert.equal(result.completed[0]!.taskKey, "t001");
     assert.equal(
-      result.sourceRunTaskWorkflowId,
+      result.completed[0]!.sourceRunTaskWorkflowId,
       buildWorkflowId(REPO_KEY, "t001"),
     );
-    assert.ok(result.sourceRunTaskFirstExecutionRunId.length > 0);
-    assert.equal(result.readyForCommit.outcome, "ready_for_commit");
+    assert.ok(result.completed[0]!.sourceRunTaskFirstExecutionRunId.length > 0);
+    assert.equal(result.planSourceRevision, planSourceRevision);
+    // Second task base must be first committed revision (not acceptedRevision).
+    assert.equal(
+      result.completed[1]!.committedRevision.length,
+      40,
+    );
+    assert.notEqual(
+      result.executionBaseRevision,
+      result.completed[0]!.acceptedRevision,
+    );
+    assert.equal(
+      result.executionBaseRevision,
+      result.completed[2]!.committedRevision,
+    );
 
     const desc = await env.client.workflow
       .getHandle(started.workflowId)
       .describe();
     assert.equal(desc.status.name, "COMPLETED");
 
-    assert.equal(counters.executorSpawns, beforeExecutor + 1);
+    assert.equal(counters.executorSpawns, beforeExecutor + 3);
     const auth = capturedExecutorAuthorities.find((a) => a?.taskKey === "t001");
     assert.ok(auth, "campaign authority reached executor Activity");
     assert.equal(auth.planSourceRevision, planSourceRevision);
-    assert.equal(auth.definitionDigest, result.definitionDigest);
+    assert.equal(auth.definitionDigest, result.completed[0]!.definitionDigest);
 
-    const history = await env.client.workflowService.getWorkflowExecutionHistory(
-      {
+    // Walk Continue-As-New chain and count children.
+    let runId: string | undefined = started.runId;
+    let runTaskChildren = 0;
+    let commitChildren = 0;
+    const histories: string[] = [];
+    while (runId) {
+      const history: Awaited<
+        ReturnType<typeof env.client.workflowService.getWorkflowExecutionHistory>
+      > = await env.client.workflowService.getWorkflowExecutionHistory({
         namespace: config().namespace,
         execution: {
           workflowId: started.workflowId,
-          runId: started.runId,
+          runId,
         },
-      },
-    );
-    const historyJson = JSON.stringify(history);
+      });
+      histories.push(JSON.stringify(history));
+      const events = history.history?.events ?? [];
+      for (const e of events) {
+        const name =
+          e.startChildWorkflowExecutionInitiatedEventAttributes?.workflowType
+            ?.name;
+        if (name === "RunTaskWorkflow") runTaskChildren += 1;
+        if (name === "CommitTaskWorkflow") commitChildren += 1;
+      }
+      const can = events.find(
+        (e) => e.workflowExecutionContinuedAsNewEventAttributes != null,
+      );
+      runId =
+        can?.workflowExecutionContinuedAsNewEventAttributes?.newExecutionRunId ??
+        undefined;
+    }
+    const historyJson = histories.join("\n");
     assert.equal(
       historyJson.includes(FROZEN_SENTINEL),
       false,
@@ -306,12 +364,16 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     );
     assert.equal(historyJson.includes(MUTATED_SENTINEL), false);
 
+    assert.equal(runTaskChildren, 3);
+    assert.equal(commitChildren, 3);
+
+    const firstCompletion = result.completed[0]!;
     const childHistory =
       await env.client.workflowService.getWorkflowExecutionHistory({
         namespace: config().namespace,
         execution: {
-          workflowId: result.sourceRunTaskWorkflowId,
-          runId: result.sourceRunTaskFirstExecutionRunId,
+          workflowId: firstCompletion.sourceRunTaskWorkflowId,
+          runId: firstCompletion.sourceRunTaskFirstExecutionRunId,
         },
       });
     const childHistoryJson = JSON.stringify(childHistory);
@@ -321,32 +383,6 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
       "full task definition sentinel must not appear in RunTask child Event History",
     );
     assert.equal(childHistoryJson.includes(MUTATED_SENTINEL), false);
-
-    const childStarts = (history.history?.events ?? []).filter((e) => {
-      const type = String(e.eventType ?? "");
-      return (
-        type.includes("START_CHILD_WORKFLOW_EXECUTION_INITIATED") ||
-        e.startChildWorkflowExecutionInitiatedEventAttributes?.workflowType
-          ?.name !== undefined
-      );
-    });
-    assert.equal(
-      childStarts.length,
-      1,
-      `expected exactly one child start, got ${childStarts.length}`,
-    );
-    const childType =
-      childStarts[0]?.startChildWorkflowExecutionInitiatedEventAttributes
-        ?.workflowType?.name;
-    assert.equal(childType, "RunTaskWorkflow");
-    assert.equal(
-      childStarts.filter(
-        (e) =>
-          e.startChildWorkflowExecutionInitiatedEventAttributes?.workflowType
-            ?.name === "CommitTaskWorkflow",
-      ).length,
-      0,
-    );
   });
 
   it("E — bound plan selects t001 as lowest ordinal root", () => {
@@ -363,36 +399,56 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
   });
 
   it("H — direct RunTask with forged campaign authority fails before Activities", async () => {
+    // Use a dedicated plan/task so prior autonomous campaigns in this suite
+    // cannot occupy the canonical RunTask workflowId.
+    const forgedRepo = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta016-h-"));
+    runGit(forgedRepo, ["init"]);
+    runGit(forgedRepo, ["config", "user.email", "ta016@example.com"]);
+    runGit(forgedRepo, ["config", "user.name", "TA016"]);
+    runGit(forgedRepo, ["checkout", "-b", "main"]);
+    const forgedPlanRev = writeCommitPlan(
+      forgedRepo,
+      [
+        "# Tasks",
+        "",
+        `- [ ] T080 Forged authority probe ${FROZEN_SENTINEL} (depends: none)`,
+        "",
+      ].join("\n"),
+      "forged authority plan",
+    );
+    const forgedRegistry = new ConfigRepositoryRegistry({
+      repositoryKey: REPO_KEY,
+      repositoryRoot: forgedRepo,
+    });
     const plan = bindTrustedPlanWithRegistry(
       {
         repositoryKey: REPO_KEY,
-        planSourceRevision,
+        planSourceRevision: forgedPlanRev,
         sourcePlanLocator: PLAN_LOCATOR,
       },
-      registry,
+      forgedRegistry,
     );
     const forged: TrustedTaskExecutionAuthority = {
       schemaVersion: "task-execution-authority/1",
       planDigest: plan.planDigest,
       sourceRepositoryKey: REPO_KEY,
-      planSourceRevision,
+      planSourceRevision: forgedPlanRev,
       sourcePlanLocator: PLAN_LOCATOR,
-      taskKey: "t002",
-      definitionDigest: plan.tasks.find((t) => t.taskKey === "t002")!
-        .definitionDigest,
+      taskKey: "t080",
+      definitionDigest: plan.tasks[0]!.definitionDigest,
     };
 
     const before = counters.executorSpawns;
     await assert.rejects(
       () =>
         env.client.workflow.execute("RunTaskWorkflow", {
-          workflowId: buildWorkflowId(REPO_KEY, "t002"),
+          workflowId: buildWorkflowId(REPO_KEY, "t080"),
           taskQueue: TASK_QUEUES.orchestration,
           args: [
             {
               repositoryKey: REPO_KEY,
-              taskKey: "t002",
-              baseRevision: tipRevision,
+              taskKey: "t080",
+              baseRevision: forgedPlanRev,
               requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
               orchestrationPolicyVersion: "1.0.0",
               policyVersion: "1.0.0",
@@ -505,6 +561,9 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     const namespace = localEnv.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("pause_during_executor");
     const planActs = createPlanActivities(restartRegistry);
+    const commitFakes = createTa017FakeCommitActivities({
+      initialBaseRevision: restartPlanRev,
+    });
 
     let localOrch = await Worker.create(
       buildOrchestrationWorkerOptions({
@@ -514,6 +573,13 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
       }),
     );
     const activityWorkersLocal = [
+      await Worker.create(
+        buildCommitWorkerOptions({
+          connection: localEnv.nativeConnection,
+          namespace,
+          activities: commitFakes.activities,
+        }),
+      ),
       await Worker.create({
         connection: localEnv.nativeConnection,
         namespace,
@@ -626,12 +692,16 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
         localEnv.client,
         started.workflowId,
       );
-      assert.equal(result.outcome, "ready_for_explicit_commit");
-      if (result.outcome === "ready_for_explicit_commit") {
-        assert.equal(result.taskKey, "t020");
-        assert.equal(result.sourceRunTaskWorkflowId, childWorkflowIdBefore);
+      assert.equal(result.outcome, "completed");
+      if (result.outcome === "completed") {
+        assert.equal(result.completed.length, 1);
+        assert.equal(result.completed[0]!.taskKey, "t020");
         assert.equal(
-          result.sourceRunTaskFirstExecutionRunId,
+          result.completed[0]!.sourceRunTaskWorkflowId,
+          childWorkflowIdBefore,
+        );
+        assert.equal(
+          result.completed[0]!.sourceRunTaskFirstExecutionRunId,
           childRunIdBefore,
         );
       }
@@ -640,6 +710,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
         .getHandle(started.workflowId)
         .describe();
       assert.equal(campaignDesc.workflowId, started.workflowId);
+      // Single-task campaign: no Continue-As-New — same runId.
       assert.equal(campaignDesc.runId, campaignRunIdBefore);
     } finally {
       localOrch.shutdown();
@@ -672,16 +743,20 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
           "TASK_SELECTED",
           "DEFINITION_PROVING",
           "TASK_RUNNING",
+          "COMMIT_RUNNING",
+          "TASK_COMPLETED",
         ].includes(status.stage),
       );
       assert.equal(typeof status.planDigest, "string");
+      assert.equal(typeof status.completedCount, "number");
+      assert.equal(typeof status.executionBaseRevision, "string");
       assert.equal(JSON.stringify(status).includes("instruction"), false);
     } catch {
       // May complete before query lands.
     }
 
     const result = await getDevelopmentRunResult(env.client, started.workflowId);
-    assert.equal(result.outcome, "ready_for_explicit_commit");
+    assert.equal(result.outcome, "completed");
   });
 });
 
@@ -815,9 +890,11 @@ describe("TA016 cancelled child → campaign cancelled", () => {
 
     const result = await getDevelopmentRunResult(env.client, started.workflowId);
     assert.equal(result.outcome, "cancelled");
-    if (result.outcome === "cancelled") {
+    if (result.outcome === "cancelled" && !("kind" in result)) {
       assert.equal(result.runTaskResult.outcome, "cancelled");
       assert.equal(result.taskKey, "t040");
+    } else {
+      assert.fail(`expected RunTask cancelled result, got ${JSON.stringify(result)}`);
     }
   });
 });

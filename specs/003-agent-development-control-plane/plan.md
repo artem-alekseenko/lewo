@@ -121,17 +121,31 @@ advancement after ReadyForCommit.
 
 **Adds:**
 
-1. supervisor starts/awaits exact `CommitTaskWorkflow`;
+1. supervisor starts/awaits exact `CommitTaskWorkflow` inside an irreversible
+   non-cancellable settlement scope (once ReadyForCommit is accepted, parent
+   cancellation cannot abandon that CommitTask);
 2. successful commit produces canonical `TrustedTaskCompletion`;
 3. only that completion makes dependencies/next task eligible;
 4. Continue-As-New at safe between-task boundaries (compact checkpoint only);
-5. full local autonomous loop.
+5. full local autonomous loop;
+6. cancel-after-successful-settlement → `cancelled` / `kind: after_commit`
+   (retains completion; never CAN / never next task).
+
+**Status:** accepted.
+**Module:** `agent-orchestration/src/workflows/development-run.ts` (+ completion /
+  checkpoint / provenance / invocation pure modules, decoders)
+**Coverage:** `agent-orchestration/test/TA017-coverage.md`
+**Patch:** `ta017-autonomous-loop-v1` (TA016 Ready histories remain unpatched)
+**Replay:** `development-run-ta017-can-source` + `…-can-continuation` (both sides
+  of Continue-As-New); TA016 Ready fixture retained
 
 **Depends on:** TA016.
 
 ### TA018 — Optional Remote Publication
 
 Optional push/PR with separate credentials. Not required for local autonomy.
+
+**Status:** not started.
 
 **Depends on:** TA017. Optional.
 
@@ -154,9 +168,12 @@ Only between trusted-completed tasks with no open child execution. Carry compact
 `DevelopmentRunCheckpoint` only (manifest digests/keys/edges + completion proofs).
 Do not carry full task bodies or full commit reports.
 
+v1 policy: **one trusted-completed task per DevelopmentRun Workflow Run**; if
+tasks remain after a successful completion, Continue-As-New immediately.
+
 ## Open implementation details
 
-Deferred: Search Attributes; campaign Continue-As-New checkpoint (TA017).
+Deferred: Search Attributes; TA018 remote publication.
 
 Resolved in TA015: trusted Git seam is argv-based `git cat-file` on
 `<planSourceRevision>:<sourcePlanLocator>` via `agent-orchestration/src/plan/`.
@@ -165,3 +182,11 @@ Resolved in TA016: campaign Workflow ID
 `lewo:development:v1:<repositoryKey>:<planDigestHex>`; CLI
 `development:start|query|result`; typed result
 `ReadyForExplicitCommitResult` (`outcome: ready_for_explicit_commit`).
+
+Resolved in TA017: supervisor-owned `CommitTaskWorkflow`; irreversible commit
+settlement boundary; canonical `TrustedTaskCompletion`; Continue-As-New
+checkpoint with `executionBaseRevision` + policy versions; patch
+`ta017-autonomous-loop-v1`; cancelled-after-commit terminal; CAN source +
+continuation replay fixtures; campaign continuation/result capacity proven
+at initial start before the first execution side effect (capacity cannot
+first fail after an irreversible commit).

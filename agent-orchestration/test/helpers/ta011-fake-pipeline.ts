@@ -79,9 +79,23 @@ export interface FakePipelineCounters {
 }
 
 export interface FakePipelineControl {
-  /** Resolves when a gated Activity reaches a known pause point. */
+  /**
+   * Resolves when the first pause occurrence is entered.
+   * Equivalent to `waitUntilPauseCount(1)`.
+   * If the first pause is already active (or was already entered), resolves
+   * immediately — callers may poll workflow state first, then wait.
+   */
   waitUntilPaused: () => Promise<void>;
-  /** Release a paused Activity so the pipeline can continue. */
+  /**
+   * Resolves when pause occurrence `count` (1-based) has been entered.
+   * Resolves immediately if `pauseCount >= count`. Releasing a pause does not
+   * increment the count. Invalid counts fail synchronously.
+   */
+  waitUntilPauseCount: (count: number) => Promise<void>;
+  /**
+   * Release only the currently active pause (if any).
+   * A release with no active pause is a no-op and does not skip a future pause.
+   */
   releasePause: () => void;
 }
 
@@ -131,42 +145,81 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
     | undefined;
   let lastSnapshot: ReturnType<typeof snapshotRef> | undefined;
 
+  /** Monotonic count of pause occurrences entered (not released). */
+  let pauseCount = 0;
   let pauseResolve: (() => void) | undefined;
-  let pausePromise: Promise<void> | undefined;
-  let pausedNotify: (() => void) | undefined;
-  const pausedGate = new Promise<void>((resolve) => {
-    pausedNotify = resolve;
-  });
-  const control: FakePipelineControl = {
-    waitUntilPaused: () => pausedGate,
-    releasePause: () => {
-      pauseResolve?.();
-      pauseResolve = undefined;
-    },
-  };
+  const pauseWaiters: Array<{ count: number; resolve: () => void }> = [];
 
-  async function armPauseGate(): Promise<void> {
-    pausePromise = new Promise<void>((resolve) => {
+  function notifyPauseWaiters(): void {
+    let i = 0;
+    while (i < pauseWaiters.length) {
+      const waiter = pauseWaiters[i]!;
+      if (pauseCount >= waiter.count) {
+        pauseWaiters.splice(i, 1);
+        waiter.resolve();
+      } else {
+        i += 1;
+      }
+    }
+  }
+
+  function assertPauseCount(count: number): void {
+    if (!Number.isInteger(count) || count <= 0) {
+      throw new TypeError(
+        `waitUntilPauseCount: count must be a positive integer, got ${String(count)}`,
+      );
+    }
+  }
+
+  function waitUntilPauseCount(count: number): Promise<void> {
+    assertPauseCount(count);
+    if (pauseCount >= count) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      pauseWaiters.push({ count, resolve });
+    });
+  }
+
+  /**
+   * Observe a pause point without blocking on releasePause (cancel-wait paths).
+   * Increments pauseCount exactly once and wakes waiters.
+   */
+  function markPausedOccurrence(): void {
+    pauseCount += 1;
+    notifyPauseWaiters();
+  }
+
+  /**
+   * Enter a releasable pause: increment pauseCount, notify waiters, block until
+   * releasePause(). Does not re-arm waitUntilPaused away from the active pause.
+   */
+  /**
+   * Enter a releasable pause: arm release hook, increment pauseCount, notify
+   * waiters, then block until releasePause(). Setting pauseResolve before
+   * notify avoids losing a synchronous releasePause from a woken waiter.
+   */
+  async function enterPause(): Promise<void> {
+    const pausePromise = new Promise<void>((resolve) => {
       pauseResolve = resolve;
     });
-    pausedNotify?.();
-    pausedNotify = undefined;
+    markPausedOccurrence();
     await pausePromise;
   }
 
+  const control: FakePipelineControl = {
+    waitUntilPaused: () => waitUntilPauseCount(1),
+    waitUntilPauseCount,
+    releasePause: () => {
+      const resolve = pauseResolve;
+      pauseResolve = undefined;
+      resolve?.();
+    },
+  };
+
   async function maybePauseAtValidation(): Promise<void> {
-    if (
-      scenario !== "live_queries_during_validation" &&
-      scenario !== "cancel_during_validation"
-    ) {
-      return;
-    }
-    pausePromise = new Promise<void>((resolve) => {
-      pauseResolve = resolve;
-    });
-    pausedNotify?.();
-    pausedNotify = undefined;
     if (scenario === "cancel_during_validation") {
+      markPausedOccurrence();
       const { Context, CancelledFailure } = await import(
         "@temporalio/activity"
       );
@@ -181,14 +234,16 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
         });
       });
     }
-    await pausePromise;
+    if (scenario === "live_queries_during_validation") {
+      await enterPause();
+    }
   }
 
   async function maybePauseAtExecutor(): Promise<void> {
     if (scenario !== "pause_during_executor") {
       return;
     }
-    await armPauseGate();
+    await enterPause();
   }
 
   const workspaceActivities = {
@@ -274,8 +329,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
         scenario === "cancellation_auth_cleanup_fails"
       ) {
         // Signal that child is open/running before waiting on cancel (parent-close tests).
-        pausedNotify?.();
-        pausedNotify = undefined;
+        markPausedOccurrence();
         const { Context, CancelledFailure } = await import(
           "@temporalio/activity"
         );

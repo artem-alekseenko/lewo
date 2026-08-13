@@ -1,6 +1,6 @@
 # ADR 0001: Local-First Development Control Plane
 
-- **Status**: TA015 accepted; TA016 accepted; TA017+ not started
+- **Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
 - **Date**: 2026-08-10
 - **Decision owners**: Developer-platform architecture
 - **Related**: `002` ADR-0001; FR-DCP-001–017; post-TA013 baseline + correction pass;
@@ -38,27 +38,36 @@ and chose local-first operation, but left three blocking gaps:
 6. **Canonical TrustedTaskCompletion** is commit-bound and uses source-first
    RunTask identity; omit `commitRunId` and `completedAtUtc` from authority.
 7. **TA016 closes** on typed ReadyForCommit (or non-success) without remaining
-   open for manual commit sync. **TA017** owns CommitTaskWorkflow + next task.
+   open for manual commit sync. **TA017** owns CommitTaskWorkflow + next task;
+   commit settlement is an irreversible non-cancellable supervisor boundary
+   (cancellation cannot abandon an in-flight CommitTask; success under cancel
+   yields cancelled-after-commit with TrustedTaskCompletion retained).
 8. **Persist** campaign state in Temporal (+ Git for definition bytes). **No**
    new control-plane database / ArtifactStore for plan text in v1.
 9. **Compact Event History:** digests/keys/edges/completions only; Continue-As-New
-   carries compact checkpoint only.
+   carries compact checkpoint only. TA017 replay covers both CAN source and
+   continuation histories. Campaign continuation/result capacity is proven at
+   initial start before the first execution side effect — capacity cannot first
+   fail after an irreversible commit.
 
 ## Consequences
 
 - Mutable working-tree `tasks.md` cannot silently become execution authority.
 - Long-running campaigns may advance `executionBaseRevision` while definitions
   remain frozen at `planSourceRevision`.
-- Autonomous loop remains an explicit TA017 milestone.
+- Autonomous loop is an accepted TA017 milestone. TA018 remote publication
+  remains out of scope / not started.
 - Temporary manual-commit synchronization complexity is not built.
 
 ## Risks
 
 | Risk | Mitigation |
 |------|------------|
-| Campaign Workflow history growth | Compact manifest; Continue-As-New between completed tasks only |
+| Campaign Workflow history growth | Compact manifest; Continue-As-New between completed tasks only; derived payload ceilings + initial capacity preflight |
+| Post-commit checkpoint incapacity | Prove capacity before first RunTask; CAN size assert remains fail-closed invariant |
 | Mutable tasks.md confusion | Git bind + digest proof; checkbox non-authority |
 | Premature auto-commit | TA016 closes at ReadyForCommit; TA017 adds commit |
+| Cancel abandons in-flight commit | Non-cancellable settlement; cancelled-after-commit retains completion |
 | Definition drift mid-campaign | Fail closed; future explicit rebind (undesigned) |
 | Run ID as fake completion | Canonical fields exclude current Run ID / commitRunId / time |
 | Platform overgrowth | Explicit non-goals; no plan registry / DB |

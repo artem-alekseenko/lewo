@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 not started
+**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
 **Inputs**: Accepted `002` TA001–TA013 implementation; deferred `authorizeRerun`
 (FR-ORCH-010); Speckit `tasks.md` usage; local-first product constraint;
 post-baseline correction (definition bind, completion authority, TA016 close)
@@ -125,13 +125,29 @@ temporary Signal/poll/ledger protocol that TA017 would immediately obsolete.
 **TA017** adds supervisor-owned CommitTaskWorkflow + TrustedTaskCompletion +
 next-task advancement + Continue-As-New between completed tasks.
 
+**Irreversible commit settlement:** once ReadyForCommit is accepted and
+autonomous CommitTask settlement begins, DevelopmentRunWorkflow awaits that
+exact CommitTask inside a Temporal non-cancellable scope. Parent cancellation
+is observed via `CancellationScope.cancelRequested` but cannot abandon
+settlement. Success under cancellation yields `cancelled` / `kind: after_commit`
+(TrustedTaskCompletion retained; no CAN). Typed commit failure under
+cancellation still returns the causally validated commit failure.
+
+**Replay:** TA017 Event History fixtures cover both sides of Continue-As-New
+(`development-run-ta017-can-source` + `…-can-continuation`). TA016 Ready
+fixture remains the pre-patch compatibility proof.
+
 ## 7. Workflow payload discipline
 
 Carry `002` Event History discipline: digests, keys, edges, compact proofs —
 not full task bodies. Human-readable definitions remain at the bound Git
 revision. TA015 fails closed before start if the compact manifest cannot fit
 safe Temporal payload/history limits. Continue-As-New carries compact checkpoint
-only.
+only. TA017 derives explicit checkpoint / completed-result byte ceilings from
+TA015 plan bounds plus worst-case `TrustedTaskCompletion` field widths and
+proves capacity at **initial** DevelopmentRun start before prove/RunTask/Commit;
+post-commit Continue-As-New size failure is treated as an impossible
+orchestration invariant (fail closed; never truncate).
 
 ## 8. Consistency resolutions
 

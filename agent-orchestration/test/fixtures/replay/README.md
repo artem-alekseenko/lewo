@@ -9,6 +9,8 @@ replay gating (FR-ORCH-036).
   - `scripts/generate-replay-fixtures.cjs` (TA005 cancellation stubs)
   - `scripts/generate-ta011-replay-fixture.cjs` (TA011 full pipeline with fake Activities)
   - `scripts/generate-ta012-replay-fixture.cjs` (TA012 CommitTaskWorkflow with fake commit Activity)
+  - `scripts/generate-ta016-replay-fixture.cjs` (TA016 ReadyForExplicitCommit; do not overwrite for TA017)
+  - `scripts/generate-ta017-replay-fixture.cjs` (TA017 two-task Continue-As-New: source + continuation)
 - `test:replay` **loads** fixtures only; it never regenerates or overwrites them.
 - Regeneration is an explicit developer operation (requires host `temporal` CLI):
 
@@ -16,6 +18,8 @@ replay gating (FR-ORCH-036).
   npm --prefix agent-orchestration run replay:fixtures:generate -- --force
   npm --prefix agent-orchestration run replay:fixtures:generate:ta011 -- --force
   npm --prefix agent-orchestration run replay:fixtures:generate:ta012 -- --force
+  npm --prefix agent-orchestration run replay:fixtures:generate:ta016 -- --force
+  npm --prefix agent-orchestration run replay:fixtures:generate:ta017 -- --force
   ```
 
 - Fixtures must not contain secrets, credentials, Task Tokens, prompts, raw
@@ -30,8 +34,11 @@ replay gating (FR-ORCH-036).
 ## Fail-closed discovery invariant
 
 `test:replay` enumerates `test/fixtures/replay/*.history.json` from the
-filesystem (sorted), requires at least the TA005+TA011+TA012 minimum population
-below, and replays **every** discovered file with `Worker.runReplayHistory`.
+filesystem (sorted), requires at least the TA005+TA011+TA012+TA016+TA017 minimum
+population below, and replays **every** discovered file with
+`Worker.runReplayHistory` using namespace `lewo-agent-dev` (same as fixture
+generation / `TEST_NAMESPACE`) so `workflowInfo().namespace`-derived
+`ExecutionScopeKey` checks match recorded child results.
 
 Workflow IDs are taken from each history’s `WorkflowExecutionStarted` attributes.
 There is no hard-coded allowlist that can omit a committed `*.history.json`
@@ -46,6 +53,9 @@ and must replay successfully.
 | `run-task-cancel-scope-b.history.json` | TA004/TA005 cancel lifecycle | Agent `1.0.0`, Orchestration `1.0.0` | `replay-repo-b` / correlation B |
 | `run-task-ta011-happy.history.json` | TA011 full pipeline → ReadyForCommit | Agent `1.0.0`, Orchestration `1.0.0` | patch `ta011-full-pipeline-v1` |
 | `commit-task-ta012-happy.history.json` | TA012 CommitTaskWorkflow → committed | n/a (commit Workflow) | fake `commitAcceptedRevision` on `agent-commit` |
+| `development-run-ta016-ready.history.json` | TA016 ReadyForExplicitCommit (no TA017 patch) | Agent `1.0.0`, Orchestration `1.0.0` | must not start CommitTask |
+| `development-run-ta017-can-source.history.json` | TA017 first Run: Ready→Commit→TrustedTaskCompletion→Continue-As-New | Agent `1.0.0`, Orchestration `1.0.0` | patch `ta017-autonomous-loop-v1`; compact checkpoint CAN payload |
+| `development-run-ta017-can-continuation.history.json` | TA017 continued Run: checkpoint→second task→campaign completed | Agent `1.0.0`, Orchestration `1.0.0` | same execution chain; no further CAN |
 
 Policy versions are asserted in `test:replay` by decoding the
 `WorkflowExecutionStarted` input payload (not README metadata alone).

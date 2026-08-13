@@ -18,6 +18,7 @@ import {
   REQUIRED_TA005_REPLAY_FIXTURES,
   resolveReplayFixturePath,
 } from "../helpers/replay-fixtures.js";
+import { TEST_NAMESPACE } from "../helpers/temporal-integration.js";
 
 const EXPECTED_AGENT_POLICY_VERSION = "1.0.0";
 const EXPECTED_ORCHESTRATION_POLICY_VERSION = "1.0.0";
@@ -36,13 +37,17 @@ describe("RunTaskWorkflow replay gate (FR-ORCH-036)", () => {
       const history = JSON.parse(raw) as unknown;
       const workflowId = extractWorkflowIdFromHistory(history);
 
-      await Worker.runReplayHistory(
-        {
-          workflowsPath: orchestrationWorkflowsPath(),
-        },
-        history,
-        workflowId,
-      );
+      // Fixtures are recorded against the integration TestWorkflowEnvironment
+      // namespace. Offline replay must use the same namespace so Workflow code
+      // that derives ExecutionScopeKey via workflowInfo().namespace matches
+      // child results (TA016/TA017 DevelopmentRun identity checks).
+      // ReplayWorkerOptions typings Omit `namespace` (defaults to "default"),
+      // but compileWorkerOptions still forwards it at runtime.
+      const replayOptions = {
+        workflowsPath: orchestrationWorkflowsPath(),
+      };
+      Object.assign(replayOptions, { namespace: TEST_NAMESPACE });
+      await Worker.runReplayHistory(replayOptions, history, workflowId);
     }
   });
 

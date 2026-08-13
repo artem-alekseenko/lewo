@@ -3,7 +3,7 @@
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
-accepted**; **TA016 accepted**; TA017+ not started
+accepted**; **TA016 accepted**; **TA017 accepted**; TA018 not started
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -167,14 +167,21 @@ explicit trusted rebind/replan; v1 fails closed.
 ```text
 authorized task execution (002)
   → ReadyForCommit
-  → CommitTaskWorkflow (supervisor-invoked in TA017)
+  → CommitTaskWorkflow (supervisor-invoked; irreversible settlement scope)
   → successful trusted commit
   → canonical TrustedTaskCompletion
-  → next-task eligibility
+  → next-task eligibility | campaign completed | cancelled-after-commit
 ```
 
 Canonical completion fields: see [data-model.md](data-model.md). `commitRunId` and
 `completedAtUtc` are not completion authority.
+
+**Commit settlement cancellation:** once ReadyForCommit is accepted and autonomous
+CommitTask settlement begins, DevelopmentRunWorkflow MUST NOT close until that
+exact CommitTask child is terminal. Campaign cancellation cannot abandon an
+in-flight CommitTask. After successful settlement under cancellation, the
+campaign closes as `cancelled` / `kind: after_commit` retaining
+TrustedTaskCompletion — never Continue-As-New, never another task.
 
 ## TA016 terminal behavior
 

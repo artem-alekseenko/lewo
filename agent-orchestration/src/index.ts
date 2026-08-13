@@ -1,12 +1,13 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA015).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA017).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, decoders, report validation,
  * TA007–TA010 Activity trust boundaries, TA011 correction/rework
  * orchestration (RunTaskWorkflow full pipeline), TA012 CommitTaskWorkflow,
- * TA014 authorizeRerun, and TA015 trusted Task Plan Authority primitives and TA016
- * DevelopmentRunWorkflow campaign plane (capability 003).
+ * TA014 authorizeRerun, TA015 trusted Task Plan Authority primitives, TA016
+ * DevelopmentRunWorkflow campaign plane, and TA017 autonomous commit +
+ * TrustedTaskCompletion + Continue-As-New (capability 003).
  */
 
 export * from "./contracts/index.js";

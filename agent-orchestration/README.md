@@ -562,7 +562,7 @@ Trusted Client computes `workflowId = lewo:v1:<repositoryKey>:<taskKey>`.
 `ExecutionScopeKey` is derived from namespace + workflowId + requestCorrelationId
 and is **not** a start input field. Numeric budgets are not CLI flags.
 
-### Development campaign plane (TA016)
+### Development campaign plane (TA016 / TA017)
 
 ```bash
 npm --prefix agent-orchestration run development:start -- \
@@ -582,13 +582,32 @@ npm --prefix agent-orchestration run development:result -- \
 `development:start` binds `TrustedPlanSnapshot` from the exact Git revision,
 derives `executionBaseRevision` from configured `LEWO_COMMIT_TARGET_REF` tip
 (not a caller SHA), and starts `DevelopmentRunWorkflow`. The supervisor selects
-the eligible task, proves the frozen definition, and starts exactly one
-`RunTaskWorkflow` child.
+the eligible task, proves the frozen definition, and starts `RunTaskWorkflow`.
 
-TA016 closes at `ready_for_explicit_commit` (or typed blocked/failed/cancelled).
-It does **not** commit, advance to the next task, or wait for manual commit.
-After Ready, use existing `workflow:commit` with the result's
-`sourceRunTaskWorkflowId` / `sourceRunTaskFirstExecutionRunId`.
+**TA017 (live path):** after `ReadyForCommit`, the supervisor starts
+`CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,
+builds canonical `TrustedTaskCompletion`, advances `executionBaseRevision` to
+`committedRevision`, and Continue-As-New between tasks (compact checkpoint
+only) until the plan is complete (`outcome: completed`). At **initial** start
+the supervisor proves that worst-case checkpoint / completed-result payloads
+for the bound plan fit the derived byte ceilings — before prove, RunTask,
+CommitTask, or Git mutation — so capacity cannot first fail after an
+irreversible commit.
+
+**Commit settlement cancellation:** once autonomous CommitTask settlement
+begins, campaign cancellation cannot abandon the in-flight CommitTask. After a
+successful settlement under cancellation, the campaign closes as
+`cancelled` / `kind: after_commit` with the TrustedTaskCompletion retained —
+never Continue-As-New, never the next task. Typed commit failure under
+cancellation still returns the causally validated commit failure.
+
+**TA016 replay compatibility:** histories without patch marker
+`ta017-autonomous-loop-v1` still close at `ready_for_explicit_commit` (no
+supervisor commit). Manual `workflow:commit` remains available for that path.
+
+**TA017 replay corpus:** `development-run-ta017-can-source.history.json` (CAN
+command + checkpoint) and `development-run-ta017-can-continuation.history.json`
+(continued Run). TA016 Ready fixture is retained unchanged.
 
 Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling:
 
@@ -680,8 +699,8 @@ is forbidden.
 | TA014 | Auditable Authorized Rerun (`authorizeRerun`) — **accepted** |
 | TA015 | Trusted Task Plan Authority (`003`) — **accepted** |
 | TA016 | DevelopmentRunWorkflow supervisor (`003`) — **accepted** |
-| TA017 | Autonomous commit + next-task — not started |
-| TA018 | Optional remote publication (push/PR) — not required for local-first |
+| TA017 | Autonomous commit + next-task — **accepted** |
+| TA018 | Optional remote publication (push/PR) — not started |
 
 After TA014 human acceptance, `002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.

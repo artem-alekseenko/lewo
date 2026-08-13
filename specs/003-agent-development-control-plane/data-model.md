@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 not started
+**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
 **Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
 `002` RunTask/Commit contracts
 
@@ -151,18 +151,32 @@ Compact supervisor checkpoint and Continue-As-New carry payload only:
 
 ```ts
 interface DevelopmentRunCheckpoint {
+  schemaVersion: "development-run-checkpoint/1";
   plan: TrustedPlanSnapshot; // compact manifest only
   completed: readonly TrustedTaskCompletion[];
-  /** taskKey currently running, if any (TA017 multi-task campaigns) */
-  activeTaskKey?: string;
-  status: "running" | "paused" | "blocked" | "failed" | "completed";
+  /** Implementation Git base for the next task (== last committedRevision). */
+  executionBaseRevision: string;
+  orchestrationPolicyVersion: string;
+  policyVersion: string;
+  /** At Continue-As-New boundary always "running" with no active child. */
+  status: "running";
 }
 ```
 
+At a Continue-As-New boundary: `completed.length > 0`, no `activeTaskKey`,
+both RunTask and CommitTask children terminal, and
+`executionBaseRevision === completed[completed.length - 1].committedRevision`.
+Serialized size is an explicit derived bound covering every TA015-valid
+compact plan plus worst-case `TrustedTaskCompletion[]` (see
+`DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES`). Capacity is proven at **initial**
+campaign start before the first RunTask/CommitTask/Git side effect; the
+Continue-As-New builder retains a fail-closed size assertion as defense in
+depth. Fail closed — never truncate.
+
 No `awaiting_manual_commit`. TA016 does not remain open awaiting external commit.
 
-Eligibility (TA017+): task in snapshot, not completed, all `dependsOn` present in
-`completed` with matching digests, no other active task (sequential v1).
+Eligibility (TA017): task in snapshot, not completed, all `dependsOn` present in
+`completed` with matching digests, sequential v1 (one task per Workflow Run).
 
 ### Event History / payload discipline
 
@@ -175,6 +189,23 @@ compact manifest cannot safely satisfy Temporal payload/history limits.
 
 Continue-As-New carries only this compact checkpoint — not full definitions or
 commit reports.
+
+### Commit settlement + cancellation (TA017)
+
+Once ReadyForCommit is accepted and autonomous CommitTask settlement begins,
+that settlement is an irreversible supervisor boundary: DevelopmentRunWorkflow
+MUST NOT close until the exact CommitTask child is terminal. Campaign
+cancellation cannot abandon an in-flight CommitTask.
+
+After successful settlement under cancellation:
+
+- retain canonical `TrustedTaskCompletion`
+- set `executionBaseRevision` to `committedRevision`
+- close as `outcome: cancelled`, `kind: after_commit`
+- never Continue-As-New; never start another RunTask
+
+Cancellation before settlement begins closes via the pre-commit RunTask await
+path without starting CommitTask.
 
 ## Identifiers
 

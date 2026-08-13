@@ -28,6 +28,12 @@ export const REQUIRED_TA016_REPLAY_FIXTURES: readonly string[] = [
   "development-run-ta016-ready.history.json",
 ] as const;
 
+/** Minimum TA017 Continue-As-New DevelopmentRunWorkflow histories (source + continuation). */
+export const REQUIRED_TA017_REPLAY_FIXTURES: readonly string[] = [
+  "development-run-ta017-can-source.history.json",
+  "development-run-ta017-can-continuation.history.json",
+] as const;
+
 const HISTORY_SUFFIX = ".history.json";
 
 /**
@@ -56,6 +62,7 @@ export function assertRequiredReplayFixturesPresent(
     ...REQUIRED_TA011_REPLAY_FIXTURES,
     ...REQUIRED_TA012_REPLAY_FIXTURES,
     ...REQUIRED_TA016_REPLAY_FIXTURES,
+    ...REQUIRED_TA017_REPLAY_FIXTURES,
   ]) {
     if (!set.has(required)) {
       throw new Error(

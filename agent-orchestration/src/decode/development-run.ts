@@ -1,16 +1,22 @@
 /**
  * Structural decoders for TrustedPlanSnapshot / TrustedTaskExecutionAuthority /
- * DevelopmentRun contracts (TA016).
+ * DevelopmentRun contracts (TA016 / TA017).
  */
 
 import type {
+  DevelopmentRunCampaignCompletedResult,
+  DevelopmentRunCheckpoint,
+  DevelopmentRunCancelledAfterCommitResult,
+  DevelopmentRunCommitFailedResult,
   DevelopmentRunInput,
   DevelopmentRunResult,
   DevelopmentRunStatus,
   DevelopmentRunSupervisorFailureKind,
+  TrustedTaskCompletion,
   TrustedTaskExecutionAuthority,
 } from "../contracts/development-run.js";
 import {
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
 } from "../contracts/development-run.js";
 import {
@@ -29,11 +35,14 @@ import type {
   TrustedPlanSnapshot,
   TrustedPlanTask,
 } from "../plan/types.js";
+import { assertDevelopmentRunCheckpoint } from "../pure/development-run-checkpoint.js";
+import { buildCommitWorkflowId } from "../pure/commit-workflow-id.js";
 import {
   assertValidRepositoryKey,
   assertValidTaskKey,
   assertValidUuidV4,
 } from "../pure/keys.js";
+import { buildWorkflowId } from "../pure/workflow-id.js";
 import {
   decodeTaskDefinitionDigest,
   decodeTaskPlanDigest,
@@ -45,6 +54,7 @@ import {
   decodeFailedResult,
   decodeReadyForCommitResult,
 } from "./results.js";
+import { decodeCommitFailedResult } from "./commit.js";
 import { decodeTreeRevision } from "./stages.js";
 
 function decodePlanTask(
@@ -180,7 +190,6 @@ export function decodeTrustedTaskExecutionAuthority(
   }
   assertValidTaskKey(value.taskKey);
 
-  // Reject smuggled full-definition / path fields.
   for (const banned of [
     "canonicalUtf8",
     "instruction",
@@ -213,7 +222,7 @@ export function decodeTrustedTaskExecutionAuthority(
 }
 
 /**
- * Decode DevelopmentRunInput at Workflow / client boundary.
+ * Decode DevelopmentRunInput at Workflow / client boundary (external start only).
  */
 export function decodeDevelopmentRunInput(
   value: unknown,
@@ -245,6 +254,13 @@ export function decodeDevelopmentRunInput(
     "maxExecutorRenderAttempts",
     "maxReviewRenderAttempts",
     "executionScopeKey",
+    "schemaVersion",
+    "status",
+    "commitWorkflowId",
+    "authorName",
+    "authorEmail",
+    "committerName",
+    "committerEmail",
   ] as const) {
     if (banned in value) {
       failDecode(`${label}: forbidden field ${banned}`);
@@ -281,12 +297,177 @@ export function decodeDevelopmentRunInput(
   };
 }
 
+/**
+ * Decode canonical TrustedTaskCompletion (exact keys; no commitRunId/time).
+ */
+export function decodeTrustedTaskCompletion(
+  value: unknown,
+  label = "TrustedTaskCompletion",
+): TrustedTaskCompletion {
+  assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "planDigest",
+      "taskKey",
+      "definitionDigest",
+      "acceptedRevision",
+      "committedRevision",
+      "sourceRunTaskWorkflowId",
+      "sourceRunTaskFirstExecutionRunId",
+      "commitWorkflowId",
+    ],
+    label,
+  );
+  for (const banned of [
+    "commitRunId",
+    "completedAtUtc",
+    "runId",
+    "currentRunId",
+  ] as const) {
+    if (banned in value) {
+      failDecode(`${label}: forbidden non-authority field ${banned}`);
+    }
+  }
+  if (typeof value.taskKey !== "string") {
+    failDecode(`${label}.taskKey: must be string`);
+  }
+  assertValidTaskKey(value.taskKey);
+  if (typeof value.sourceRunTaskWorkflowId !== "string") {
+    failDecode(`${label}.sourceRunTaskWorkflowId: must be string`);
+  }
+  if (typeof value.sourceRunTaskFirstExecutionRunId !== "string") {
+    failDecode(`${label}.sourceRunTaskFirstExecutionRunId: must be string`);
+  }
+  if (typeof value.commitWorkflowId !== "string") {
+    failDecode(`${label}.commitWorkflowId: must be string`);
+  }
+  const expectedCommitId = buildCommitWorkflowId(
+    value.sourceRunTaskFirstExecutionRunId,
+  );
+  if (value.commitWorkflowId !== expectedCommitId) {
+    failDecode(
+      `${label}.commitWorkflowId: must equal buildCommitWorkflowId(sourceRunTaskFirstExecutionRunId)`,
+    );
+  }
+  return {
+    planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
+    taskKey: value.taskKey,
+    definitionDigest: decodeTaskDefinitionDigest(
+      value.definitionDigest,
+      `${label}.definitionDigest`,
+    ),
+    acceptedRevision: decodeTreeRevision(
+      value.acceptedRevision,
+      `${label}.acceptedRevision`,
+    ),
+    committedRevision: decodeTreeRevision(
+      value.committedRevision,
+      `${label}.committedRevision`,
+    ),
+    sourceRunTaskWorkflowId: value.sourceRunTaskWorkflowId,
+    sourceRunTaskFirstExecutionRunId: value.sourceRunTaskFirstExecutionRunId,
+    commitWorkflowId: value.commitWorkflowId,
+  };
+}
+
+/**
+ * Decode Continue-As-New checkpoint. Rejects external-start / initial shapes.
+ */
+export function decodeDevelopmentRunCheckpoint(
+  value: unknown,
+  label = "DevelopmentRunCheckpoint",
+): DevelopmentRunCheckpoint {
+  assertObject(value, label);
+  assertExactKeys(
+    value,
+    [
+      "schemaVersion",
+      "plan",
+      "completed",
+      "executionBaseRevision",
+      "orchestrationPolicyVersion",
+      "policyVersion",
+      "status",
+    ],
+    label,
+  );
+  for (const banned of [
+    "runTaskRequestCorrelationId",
+    "taskKey",
+    "activeTaskKey",
+    "acceptedRevision",
+    "targetRef",
+    "commitMessage",
+    "planId",
+  ] as const) {
+    if (banned in value) {
+      failDecode(`${label}: forbidden field ${banned}`);
+    }
+  }
+  if (value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION) {
+    failDecode(`${label}.schemaVersion: unsupported`);
+  }
+  if (value.status !== "running") {
+    failDecode(`${label}.status: must be running`);
+  }
+  if (
+    value.orchestrationPolicyVersion !== SUPPORTED_ORCHESTRATION_POLICY_VERSION
+  ) {
+    failDecode(`${label}.orchestrationPolicyVersion: unsupported`);
+  }
+  if (value.policyVersion !== SUPPORTED_AGENT_POLICY_VERSION) {
+    failDecode(`${label}.policyVersion: unsupported`);
+  }
+  if (!Array.isArray(value.completed)) {
+    failDecode(`${label}.completed: must be array`);
+  }
+  const plan = decodeTrustedPlanSnapshot(value.plan, `${label}.plan`);
+  const completed = value.completed.map((entry, i) =>
+    decodeTrustedTaskCompletion(entry, `${label}.completed[${i}]`),
+  );
+  for (const completion of completed) {
+    const expectedWf = buildWorkflowId(
+      plan.sourceRepositoryKey,
+      completion.taskKey,
+    );
+    if (completion.sourceRunTaskWorkflowId !== expectedWf) {
+      failDecode(
+        `${label}: sourceRunTaskWorkflowId must be canonical for repository/task`,
+      );
+    }
+  }
+  const checkpoint: DevelopmentRunCheckpoint = {
+    schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+    plan,
+    completed,
+    executionBaseRevision: decodeTreeRevision(
+      value.executionBaseRevision,
+      `${label}.executionBaseRevision`,
+    ),
+    orchestrationPolicyVersion:
+      SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+    policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+    status: "running",
+  };
+  try {
+    assertDevelopmentRunCheckpoint(checkpoint);
+  } catch (error) {
+    failDecode(
+      `${label}: ${error instanceof Error ? error.message : "checkpoint invalid"}`,
+    );
+  }
+  return checkpoint;
+}
+
 const DEVELOPMENT_RUN_STAGES = new Set([
   "STARTED",
   "PLAN_VERIFIED",
   "TASK_SELECTED",
   "DEFINITION_PROVING",
   "TASK_RUNNING",
+  "COMMIT_RUNNING",
+  "TASK_COMPLETED",
 ]);
 
 export function decodeDevelopmentRunStatus(
@@ -302,11 +483,21 @@ export function decodeDevelopmentRunStatus(
       "activeTaskKey",
       "sourceRunTaskWorkflowId",
       "sourceRunTaskFirstExecutionRunId",
+      "completedCount",
+      "executionBaseRevision",
+      "commitWorkflowId",
     ],
     label,
   );
   if (typeof value.stage !== "string" || !DEVELOPMENT_RUN_STAGES.has(value.stage)) {
     failDecode(`${label}.stage: unknown`);
+  }
+  if (
+    typeof value.completedCount !== "number" ||
+    !Number.isInteger(value.completedCount) ||
+    value.completedCount < 0
+  ) {
+    failDecode(`${label}.completedCount: must be non-negative integer`);
   }
   const activeTaskKey =
     value.activeTaskKey === null
@@ -340,6 +531,15 @@ export function decodeDevelopmentRunStatus(
           }
           return value.sourceRunTaskFirstExecutionRunId;
         })();
+  const commitWorkflowId =
+    value.commitWorkflowId === null
+      ? null
+      : (() => {
+          if (typeof value.commitWorkflowId !== "string") {
+            failDecode(`${label}.commitWorkflowId: must be string or null`);
+          }
+          return value.commitWorkflowId;
+        })();
 
   return {
     stage: value.stage as DevelopmentRunStatus["stage"],
@@ -347,6 +547,12 @@ export function decodeDevelopmentRunStatus(
     activeTaskKey,
     sourceRunTaskWorkflowId,
     sourceRunTaskFirstExecutionRunId,
+    completedCount: value.completedCount,
+    executionBaseRevision: decodeTreeRevision(
+      value.executionBaseRevision,
+      `${label}.executionBaseRevision`,
+    ),
+    commitWorkflowId,
   };
 }
 
@@ -357,6 +563,13 @@ const SUPERVISOR_FAILURE_KINDS = new Set<DevelopmentRunSupervisorFailureKind>([
   "child_result_invalid",
   "child_identity_mismatch",
   "campaign_invariant_failed",
+  "commit_child_start_failed",
+  "commit_result_invalid",
+  "commit_identity_mismatch",
+  "continuation_rejected",
+  "checkpoint_invalid",
+  "none_eligible_partial",
+  "campaign_payload_capacity_exceeded",
 ]);
 
 function decodeOptionalTaskKey(
@@ -485,6 +698,53 @@ export function decodeDevelopmentRunResult(
     };
   }
 
+  if (value.outcome === "completed") {
+    assertExactKeys(
+      value,
+      [
+        "schemaVersion",
+        "outcome",
+        "planDigest",
+        "sourceRepositoryKey",
+        "planSourceRevision",
+        "sourcePlanLocator",
+        "executionBaseRevision",
+        "completed",
+      ],
+      label,
+    );
+    if (typeof value.sourceRepositoryKey !== "string") {
+      failDecode(`${label}.sourceRepositoryKey: must be string`);
+    }
+    assertValidRepositoryKey(value.sourceRepositoryKey);
+    if (typeof value.sourcePlanLocator !== "string") {
+      failDecode(`${label}.sourcePlanLocator: must be string`);
+    }
+    if (!Array.isArray(value.completed)) {
+      failDecode(`${label}.completed: must be array`);
+    }
+    const completed = value.completed.map((entry, i) =>
+      decodeTrustedTaskCompletion(entry, `${label}.completed[${i}]`),
+    );
+    const result: DevelopmentRunCampaignCompletedResult = {
+      schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
+      outcome: "completed",
+      planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
+      sourceRepositoryKey: value.sourceRepositoryKey,
+      planSourceRevision: decodeTreeRevision(
+        value.planSourceRevision,
+        `${label}.planSourceRevision`,
+      ),
+      sourcePlanLocator: value.sourcePlanLocator,
+      executionBaseRevision: decodeTreeRevision(
+        value.executionBaseRevision,
+        `${label}.executionBaseRevision`,
+      ),
+      completed,
+    };
+    return result;
+  }
+
   if (value.outcome === "blocked") {
     assertExactKeys(
       value,
@@ -517,6 +777,54 @@ export function decodeDevelopmentRunResult(
   }
 
   if (value.outcome === "cancelled") {
+    if (value.kind === "after_commit") {
+      assertExactKeys(
+        value,
+        [
+          "schemaVersion",
+          "outcome",
+          "kind",
+          "planDigest",
+          "sourceRepositoryKey",
+          "planSourceRevision",
+          "sourcePlanLocator",
+          "executionBaseRevision",
+          "completed",
+        ],
+        label,
+      );
+      if (typeof value.sourceRepositoryKey !== "string") {
+        failDecode(`${label}.sourceRepositoryKey: must be string`);
+      }
+      assertValidRepositoryKey(value.sourceRepositoryKey);
+      if (typeof value.sourcePlanLocator !== "string") {
+        failDecode(`${label}.sourcePlanLocator: must be string`);
+      }
+      if (!Array.isArray(value.completed) || value.completed.length === 0) {
+        failDecode(`${label}.completed: must be non-empty array`);
+      }
+      const completed = value.completed.map((entry, i) =>
+        decodeTrustedTaskCompletion(entry, `${label}.completed[${i}]`),
+      );
+      const result: DevelopmentRunCancelledAfterCommitResult = {
+        schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
+        outcome: "cancelled",
+        kind: "after_commit",
+        planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
+        sourceRepositoryKey: value.sourceRepositoryKey,
+        planSourceRevision: decodeTreeRevision(
+          value.planSourceRevision,
+          `${label}.planSourceRevision`,
+        ),
+        sourcePlanLocator: value.sourcePlanLocator,
+        executionBaseRevision: decodeTreeRevision(
+          value.executionBaseRevision,
+          `${label}.executionBaseRevision`,
+        ),
+        completed,
+      };
+      return result;
+    }
     assertExactKeys(
       value,
       [
@@ -580,6 +888,74 @@ export function decodeDevelopmentRunResult(
         ),
       };
     }
+    if (value.kind === "commit") {
+      assertExactKeys(
+        value,
+        [
+          "schemaVersion",
+          "outcome",
+          "kind",
+          "planDigest",
+          "sourceRepositoryKey",
+          "planSourceRevision",
+          "sourcePlanLocator",
+          "executionBaseRevision",
+          "taskKey",
+          "definitionDigest",
+          "sourceRunTaskWorkflowId",
+          "sourceRunTaskFirstExecutionRunId",
+          "commitWorkflowId",
+          "commitResult",
+        ],
+        label,
+      );
+      const identity = decodeAuthorityIdentityFields(value, label);
+      if (typeof value.commitWorkflowId !== "string") {
+        failDecode(`${label}.commitWorkflowId: must be string`);
+      }
+      const expectedCommitWorkflowId = buildCommitWorkflowId(
+        identity.sourceRunTaskFirstExecutionRunId,
+      );
+      if (value.commitWorkflowId !== expectedCommitWorkflowId) {
+        failDecode(
+          `${label}.commitWorkflowId: must equal buildCommitWorkflowId(sourceRunTaskFirstExecutionRunId)`,
+        );
+      }
+      const commitResult = decodeCommitFailedResult(
+        value.commitResult,
+        `${label}.commitResult`,
+      );
+      if (commitResult.sourceWorkflowId !== identity.sourceRunTaskWorkflowId) {
+        failDecode(
+          `${label}.commitResult.sourceWorkflowId: must equal sourceRunTaskWorkflowId`,
+        );
+      }
+      if (
+        commitResult.sourceFirstExecutionRunId !==
+        identity.sourceRunTaskFirstExecutionRunId
+      ) {
+        failDecode(
+          `${label}.commitResult.sourceFirstExecutionRunId: must equal sourceRunTaskFirstExecutionRunId`,
+        );
+      }
+      if (
+        commitResult.taskKey !== undefined &&
+        commitResult.taskKey !== identity.taskKey
+      ) {
+        failDecode(
+          `${label}.commitResult.taskKey: when present must equal outer taskKey`,
+        );
+      }
+      const result: DevelopmentRunCommitFailedResult = {
+        schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
+        outcome: "failed",
+        kind: "commit",
+        ...identity,
+        commitWorkflowId: value.commitWorkflowId,
+        commitResult,
+      };
+      return result;
+    }
     if (value.kind === "supervisor") {
       const allowed = new Set([
         "schemaVersion",
@@ -596,6 +972,7 @@ export function decodeDevelopmentRunResult(
         "definitionDigest",
         "sourceRunTaskWorkflowId",
         "sourceRunTaskFirstExecutionRunId",
+        "commitWorkflowId",
       ]);
       for (const key of Object.keys(value)) {
         if (!allowed.has(key)) {
@@ -685,6 +1062,13 @@ export function decodeDevelopmentRunResult(
         (
           result as { sourceRunTaskFirstExecutionRunId?: string }
         ).sourceRunTaskFirstExecutionRunId = childRun;
+      }
+      const commitWf = decodeOptionalString(
+        value.commitWorkflowId,
+        `${label}.commitWorkflowId`,
+      );
+      if (commitWf !== undefined) {
+        (result as { commitWorkflowId?: string }).commitWorkflowId = commitWf;
       }
       return result;
     }

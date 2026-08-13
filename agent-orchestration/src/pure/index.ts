@@ -15,3 +15,8 @@ export * from "./commit-authority.js";
 export * from "./commit-provenance.js";
 export * from "./development-run-workflow-id.js";
 export * from "./development-run-terminal.js";
+export * from "./trusted-task-completion.js";
+export * from "./development-run-payload-capacity.js";
+export * from "./development-run-checkpoint.js";
+export * from "./commit-task-result-provenance.js";
+export * from "./development-run-invocation.js";
