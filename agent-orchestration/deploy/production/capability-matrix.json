@@ -29,6 +29,11 @@
     "mode": "0700",
     "owner": "lewo-commit"
   },
+  "idempotency.publisher": {
+    "group": "lewo-publisher",
+    "mode": "0700",
+    "owner": "lewo-publisher"
+  },
   "idempotency.executor": {
     "group": "lewo-executor",
     "mode": "0700",

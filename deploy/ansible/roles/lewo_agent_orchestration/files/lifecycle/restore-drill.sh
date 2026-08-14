@@ -143,6 +143,7 @@ restic init >/dev/null
 
 for cap in artifacts.workspace artifacts.executor artifacts.validation artifacts.reviewer \
   idempotency.workspace idempotency.executor idempotency.validation idempotency.reviewer idempotency.commit \
+  idempotency.publisher \
   workspaces workspace-registry workspace-cleanup snapshot-authorizations snapshot-objects \
   executor-attempts reviewer-attempts reviewer-views reviewer-provider-state; do
   mkdir -p "$STAGE/filesystem/cap/${cap}"

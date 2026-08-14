@@ -45,6 +45,7 @@ export const RUN_SCOPE_RETENTION_CAPABILITIES = [
   "idempotency.validation",
   "idempotency.reviewer",
   "idempotency.commit",
+  "idempotency.publisher",
   "workspaces",
   "workspace-registry",
   "workspace-cleanup",

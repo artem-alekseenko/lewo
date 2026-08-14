@@ -29,6 +29,11 @@ export {
   sha256ActivityInputDigest,
 } from "./activity-input.js";
 export {
+  canonicalizePublishRemoteRevisionInvocation,
+  canonicalizeRemotePublicationExecutionAuthority,
+  digestPublishRemoteRevisionInvocation,
+} from "./activity-input-publication.js";
+export {
   canonicalizeImplementationSourceProvenance,
   sha256SourceBindingDigest,
 } from "./implementation-source.js";

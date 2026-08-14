@@ -1,6 +1,6 @@
 # ADR 0001: Local-First Development Control Plane
 
-- **Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
+- **Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
 - **Date**: 2026-08-10
 - **Decision owners**: Developer-platform architecture
 - **Related**: `002` ADR-0001; FR-DCP-001–017; post-TA013 baseline + correction pass;
@@ -55,8 +55,9 @@ and chose local-first operation, but left three blocking gaps:
 - Mutable working-tree `tasks.md` cannot silently become execution authority.
 - Long-running campaigns may advance `executionBaseRevision` while definitions
   remain frozen at `planSourceRevision`.
-- Autonomous loop is an accepted TA017 milestone. TA018 remote publication
-  remains out of scope / not started.
+- Autonomous loop is an accepted TA017 milestone. TA018 optional remote
+  publication is implemented as a separate post-completion Workflow/Worker;
+  local DevelopmentRun completion remains authoritative.
 - Temporary manual-commit synchronization complexity is not built.
 
 ## Risks

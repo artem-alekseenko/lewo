@@ -9,6 +9,8 @@ lewo_capability_roots:
   idempotency.validation: { owner: lewo-validation, group: lewo-validation, mode: "0700" }
   idempotency.reviewer: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
   idempotency.commit: { owner: lewo-commit, group: lewo-commit, mode: "0700" }
+  # TA018: capability root reserved; production publisher Worker deployment deferred.
+  idempotency.publisher: { owner: lewo-publisher, group: lewo-publisher, mode: "0700" }
   workspaces: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
   workspace-registry: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
   workspace-cleanup: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }

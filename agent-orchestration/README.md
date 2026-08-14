@@ -180,10 +180,11 @@ outcomes (Temporal patch `ta011-full-pipeline-v1`; pre-TA011 histories replay th
 legacy cancellation stub).
 Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
-Still not available (execution-plane deferred / next capability):
+Still not available on the ordinary DevelopmentRun / CommitTask path:
 
-- `git push` / PR creation — optional later remote publication (`003` / TA018);
-  never required for local autonomous development
+- automatic `git push` / PR creation — optional **TA018** remote publication is a
+  separate explicit `development:publish` step after campaign completion; never
+  required for local autonomous development
 - Plan scheduling / next-task advancement — capability
   `003-agent-development-control-plane` (TA015–TA017), not `RunTaskWorkflow`
 
@@ -361,7 +362,8 @@ npm --prefix agent-orchestration run worker:orchestration
 ```
 
 - task queue: `agent-orchestration`
-- hosts `RunTaskWorkflow` and `CommitTaskWorkflow`
+- hosts `RunTaskWorkflow`, `CommitTaskWorkflow`, `DevelopmentRunWorkflow`, and
+  `RemotePublicationWorkflow`
 - registers **no** Activities
 - graceful SIGINT/SIGTERM shutdown
 
@@ -383,7 +385,31 @@ npm --prefix agent-orchestration run worker:commit
 - task queue: `agent-commit`
 - registers exactly `commitAcceptedRevision` (Activity-only; no Workflow definitions)
 - local Git commit of exact `acceptedRevision` from trusted `ReadyForCommitResult`
-- no `git push`; no PR / next-task advancement
+- no `git push`; no PR / next-task advancement (optional TA018 is a separate Worker)
+
+### Publisher Worker (TA018 — Activity-only)
+
+```bash
+# Required env (fail-closed):
+#   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
+#   LEWO_PUBLICATION_MODE          push | github_pr
+#   LEWO_PUBLICATION_LOCAL_REF     refs/heads/…
+#   LEWO_PUBLICATION_REMOTE_URL    credential-free remote URL
+#   LEWO_PUBLICATION_REMOTE_REF    refs/heads/…
+#   LEWO_PUBLICATION_SSH_PRIVATE_KEY_PATH / LEWO_PUBLICATION_SSH_KNOWN_HOSTS_PATH
+# github_pr also requires:
+#   LEWO_PUBLICATION_GITHUB_OWNER / REPO / BASE_REF / TOKEN_PATH
+# Plus Temporal:
+#   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE
+
+npm --prefix agent-orchestration run worker:publisher
+```
+
+- task queue: `agent-publisher`
+- registers exactly `publishRemoteRevision` (Activity-only)
+- private bare Git push of exact completed DevelopmentRun revision; optional GitHub PR
+- no executor/reviewer/commit model credentials; no authoritative local repo mutation
+- not started by DevelopmentRunWorkflow — explicit `development:publish` only
 
 ### Report validation CLI (TA006)
 
@@ -577,6 +603,10 @@ npm --prefix agent-orchestration run development:query -- \
 
 npm --prefix agent-orchestration run development:result -- \
   lewo:development:v1:<repositoryKey>:<planDigestHex>
+
+# Optional TA018 — after campaign outcome === completed only
+npm --prefix agent-orchestration run development:publish -- \
+  --source-workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
 ```
 
 `development:start` binds `TrustedPlanSnapshot` from the exact Git revision,
@@ -608,6 +638,12 @@ supervisor commit). Manual `workflow:commit` remains available for that path.
 **TA017 replay corpus:** `development-run-ta017-can-source.history.json` (CAN
 command + checkpoint) and `development-run-ta017-can-continuation.history.json`
 (continued Run). TA016 Ready fixture is retained unchanged.
+
+**TA018 optional publication:** after `outcome: completed`, operators may run
+`development:publish` to start `RemotePublicationWorkflow` on a separate
+`agent-publisher` Worker. Local campaign completion never requires publisher,
+network, or publication credentials. Replay:
+`remote-publication-ta018-happy.history.json`.
 
 Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling:
 
@@ -700,7 +736,7 @@ is forbidden.
 | TA015 | Trusted Task Plan Authority (`003`) — **accepted** |
 | TA016 | DevelopmentRunWorkflow supervisor (`003`) — **accepted** |
 | TA017 | Autonomous commit + next-task — **accepted** |
-| TA018 | Optional remote publication (push/PR) — not started |
+| TA018 | Optional remote publication (push/PR) — **accepted** |
 
 After TA014 human acceptance, `002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.

@@ -7,6 +7,7 @@
 export { RunTaskWorkflow } from "./run-task.js";
 export { CommitTaskWorkflow } from "./commit-task.js";
 export { DevelopmentRunWorkflow } from "./development-run.js";
+export { RemotePublicationWorkflow } from "./remote-publication.js";
 export {
   getArtifactRefs,
   getAttemptSummary,

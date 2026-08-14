@@ -30,6 +30,21 @@ export function ta016HarnessWorkflowsPath(): string {
   );
 }
 
+/**
+ * Test-only Workflow bundle for TA018 Client source-gate seeding.
+ * Includes a provenance stub registered as `DevelopmentRunWorkflow` plus
+ * deliberately wrong-type fixtures (`Ta018SeedDevelopmentRunResultWorkflow`).
+ */
+export function ta018HarnessWorkflowsPath(): string {
+  return path.join(
+    agentOrchestrationRoot(),
+    "dist-test",
+    "test",
+    "helpers",
+    "ta018-harness-workflows.js",
+  );
+}
+
 export function replayFixturesDir(): string {
   // Production replay gate sets LEWO_REPLAY_CORPUS_DIR to the exact combined
   // golden+live corpus that must be replayed and attested.

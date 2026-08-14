@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
+**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
 **Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
 `002` RunTask/Commit contracts
 
@@ -215,6 +215,36 @@ path without starting CommitTask.
 | `002` `workflowId` | Still `lewo:v1:<repositoryKey>:<taskKey>` per task execution |
 | `planDigest` + Git source binding | Plan authority (no separate planId / registry) |
 | `sourceRunTaskFirstExecutionRunId` | Canonical RunTask source chain identity (002) |
+| Publication Workflow ID | `lewo:publication:v1:<repositoryKey>:<planDigestHex>:<revision>:<mode>` (TA018) |
+
+## Optional remote publication (TA018)
+
+Local DevelopmentRun completion is authoritative. Remote publication is an
+optional post-completion capability.
+
+Trusted Client loads a closed `DevelopmentRunCampaignCompletedResult` only after
+proving trusted Temporal execution provenance on the exact described source
+execution: Workflow Type must be `DevelopmentRunWorkflow` (from `describe().type`,
+never inferred from Workflow ID or result shape), task queue must be the canonical
+orchestration queue `agent-orchestration` (from `describe().taskQueue`), the
+execution must be closed (RUNNING/PAUSED/open rejected immediately; unclassifiable
+statuses fail closed), and that exact closed execution's Run ID is bound before
+`result()` is read. Temporal Run ID is observational binding only — not publication
+domain authority. The Client then requires `outcome === "completed"` and proves
+`sourceDevelopmentRunWorkflowId` equals the canonical DevelopmentRun Workflow ID
+derived from `sourceRepositoryKey` + `planDigest`. A compatible result payload under
+a DevelopmentRun-shaped Workflow ID is **not** sufficient if the Temporal execution
+is a different Workflow Type. Publication revision comes exclusively from
+`executionBaseRevision` (must equal last trusted `committedRevision`). Operator
+cannot supply revision/remote/PR/credential/`publicationMode` overrides — mode
+comes only from trusted Client runtime configuration. Destination authority comes
+from publisher Worker configuration; `RemotePublicationExecutionAuthorityV1` is
+bound before the first network mutation and includes GitHub API provider identity +
+endpoint digest for `github_pr` (production API base is hard-coded
+`https://api.github.com`; no production env redirection of the bearer token).
+
+Publication state is **not** part of `DevelopmentRunCheckpoint` or
+`TrustedTaskCompletion`.
 
 ## Persistence map
 

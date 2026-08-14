@@ -22,6 +22,7 @@ export const IDEMPOTENCY_ROLES = [
   "validation",
   "reviewer",
   "commit",
+  "publisher",
 ] as const;
 export type IdempotencyRole = (typeof IDEMPOTENCY_ROLES)[number];
 
@@ -39,6 +40,7 @@ export const STORAGE_CAPABILITY_IDS = [
   "idempotency.validation",
   "idempotency.reviewer",
   "idempotency.commit",
+  "idempotency.publisher",
   "workspaces",
   "workspace-registry",
   "workspace-cleanup",
@@ -63,6 +65,7 @@ export const CAPABILITY_ENV_KEYS: Record<StorageCapabilityId, string> = {
   "idempotency.validation": "LEWO_CAP_IDEMPOTENCY_VALIDATION",
   "idempotency.reviewer": "LEWO_CAP_IDEMPOTENCY_REVIEWER",
   "idempotency.commit": "LEWO_CAP_IDEMPOTENCY_COMMIT",
+  "idempotency.publisher": "LEWO_CAP_IDEMPOTENCY_PUBLISHER",
   workspaces: "LEWO_CAP_WORKSPACES",
   "workspace-registry": "LEWO_CAP_WORKSPACE_REGISTRY",
   "workspace-cleanup": "LEWO_CAP_WORKSPACE_CLEANUP",
@@ -88,6 +91,7 @@ export const DEV_CAPABILITY_SEGMENTS: Record<
   "idempotency.validation": ["cap", "idempotency", "validation"],
   "idempotency.reviewer": ["cap", "idempotency", "reviewer"],
   "idempotency.commit": ["cap", "idempotency", "commit"],
+  "idempotency.publisher": ["cap", "idempotency", "publisher"],
   workspaces: ["cap", "workspaces"],
   "workspace-registry": ["cap", "workspace-registry"],
   "workspace-cleanup": ["cap", "workspace-cleanup"],

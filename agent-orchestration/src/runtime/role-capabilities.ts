@@ -76,6 +76,17 @@ export interface CommitFilesystemCapabilities {
 }
 
 /**
+ * Optional remote publication (agent-publisher / TA018).
+ * Read-only authoritative repository access + publisher idempotency only.
+ * No model credentials; no ArtifactStore mutation; no commit ref-write;
+ * no snapshot mutation; no unrelated idempotency roots.
+ */
+export interface PublisherFilesystemCapabilities {
+  idempotencyRoot: CapabilityRoot;
+  repository: RepositoryCapability;
+}
+
+/**
  * agent-orchestration: Temporal only. No ArtifactStore / workspace / snapshot /
  * repository filesystem capability. TLS credential files are transport secrets.
  */

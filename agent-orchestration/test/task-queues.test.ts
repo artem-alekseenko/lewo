@@ -20,6 +20,7 @@ describe("task queue isolation", () => {
       reportValidator: "agent-report-validator",
       reviewer: "agent-reviewer",
       commit: "agent-commit",
+      publisher: "agent-publisher",
     });
 
     const values = Object.values(TASK_QUEUES);
@@ -39,6 +40,7 @@ describe("task queue isolation", () => {
         ["report-validator", "agent-report-validator"],
         ["reviewer", "agent-reviewer"],
         ["commit", "agent-commit"],
+        ["publisher", "agent-publisher"],
       ],
     );
   });

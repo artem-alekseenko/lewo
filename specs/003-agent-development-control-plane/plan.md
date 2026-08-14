@@ -145,7 +145,37 @@ advancement after ReadyForCommit.
 
 Optional push/PR with separate credentials. Not required for local autonomy.
 
-**Status:** not started.
+**Status:** TA018 accepted.
+
+**Local-first statement:** Local DevelopmentRun completion is authoritative.
+Remote publication is an optional post-completion capability.
+
+**Boundary:**
+
+```text
+DevelopmentRunWorkflow → completed → LOCAL AUTONOMY COMPLETE
+
+explicit operator action:
+development:publish → trusted Client
+  (prove describe().type == DevelopmentRunWorkflow,
+   describe().taskQueue == agent-orchestration,
+   exact closed runId bind, outcome === completed,
+   canonical source Workflow ID)
+  → RemotePublicationWorkflow
+  → agent-publisher Activities → remote Git push → optional GitHub PR
+```
+
+Publication MUST NOT be added to `DevelopmentRunWorkflow`, Continue-As-New, or
+`DevelopmentRunCheckpoint`. Ordinary campaigns complete without publisher Worker,
+network, or publication credentials. Trusted Client MUST NOT accept a source
+merely from Workflow ID spelling + result shape.
+
+**Module:** `agent-orchestration/src/publication/` + `src/workflows/remote-publication.ts`
+**Worker:** `worker:publisher` / task queue `agent-publisher` (Activity-only)
+**CLI:** `development:publish -- --source-workflow-id <DevelopmentRunWorkflowId>`
+**Authority:** `RemotePublicationExecutionAuthorityV1` (no secrets)
+**Coverage:** `agent-orchestration/test/TA018-coverage.md`
+**Replay:** `remote-publication-ta018-happy.history.json`
 
 **Depends on:** TA017. Optional.
 
@@ -173,7 +203,8 @@ tasks remain after a successful completion, Continue-As-New immediately.
 
 ## Open implementation details
 
-Deferred: Search Attributes; TA018 remote publication.
+Deferred: Search Attributes; production publisher VPS/Ansible deployment
+(TA018 runtime is local-first; optional remote publication is implemented).
 
 Resolved in TA015: trusted Git seam is argv-based `git cat-file` on
 `<planSourceRevision>:<sourcePlanLocator>` via `agent-orchestration/src/plan/`.

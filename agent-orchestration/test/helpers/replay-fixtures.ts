@@ -34,6 +34,11 @@ export const REQUIRED_TA017_REPLAY_FIXTURES: readonly string[] = [
   "development-run-ta017-can-continuation.history.json",
 ] as const;
 
+/** Minimum TA018 RemotePublicationWorkflow history that must remain replayable. */
+export const REQUIRED_TA018_REPLAY_FIXTURES: readonly string[] = [
+  "remote-publication-ta018-happy.history.json",
+] as const;
+
 const HISTORY_SUFFIX = ".history.json";
 
 /**
@@ -63,6 +68,7 @@ export function assertRequiredReplayFixturesPresent(
     ...REQUIRED_TA012_REPLAY_FIXTURES,
     ...REQUIRED_TA016_REPLAY_FIXTURES,
     ...REQUIRED_TA017_REPLAY_FIXTURES,
+    ...REQUIRED_TA018_REPLAY_FIXTURES,
   ]) {
     if (!set.has(required)) {
       throw new Error(

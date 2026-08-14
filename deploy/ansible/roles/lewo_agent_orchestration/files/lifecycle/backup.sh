@@ -120,6 +120,7 @@ log "staging capability roots as filesystem/cap/<id>/ (no symlink follow)"
 CAP_BASE="${LEWO_BASE}/cap"
 for cap in artifacts.workspace artifacts.executor artifacts.validation artifacts.reviewer \
   idempotency.workspace idempotency.executor idempotency.validation idempotency.reviewer idempotency.commit \
+  idempotency.publisher \
   workspaces workspace-registry workspace-cleanup snapshot-authorizations snapshot-objects \
   executor-attempts reviewer-attempts reviewer-views reviewer-provider-state; do
   src="${CAP_BASE}/${cap}"

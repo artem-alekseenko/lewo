@@ -1,7 +1,7 @@
 # TA017 Autonomous Commit + TrustedTaskCompletion — Coverage Matrix
 
 **Status:** TA017 accepted.
-TA014–TA016 remain accepted. TA018 not started.
+TA014–TA016 remain accepted. TA018 accepted.
 
 Scope: canonical `TrustedTaskCompletion` causal proof, supervisor-owned
 `CommitTaskWorkflow`, irreversible commit settlement, Continue-As-New

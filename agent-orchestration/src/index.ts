@@ -1,13 +1,14 @@
 /**
- * Public export surface for @lewo/agent-orchestration (TA004–TA017).
+ * Public export surface for @lewo/agent-orchestration (TA004–TA018).
  *
  * Workflow entrypoints are consumed via the Worker workflowsPath bundle.
  * This module exports contracts, pure helpers, decoders, report validation,
  * TA007–TA010 Activity trust boundaries, TA011 correction/rework
  * orchestration (RunTaskWorkflow full pipeline), TA012 CommitTaskWorkflow,
  * TA014 authorizeRerun, TA015 trusted Task Plan Authority primitives, TA016
- * DevelopmentRunWorkflow campaign plane, and TA017 autonomous commit +
- * TrustedTaskCompletion + Continue-As-New (capability 003).
+ * DevelopmentRunWorkflow campaign plane, TA017 autonomous commit +
+ * TrustedTaskCompletion + Continue-As-New, and TA018 optional remote
+ * publication (capability 003).
  */
 
 export * from "./contracts/index.js";
@@ -139,6 +140,24 @@ export type {
   CommitActivities,
   CommitServiceDeps,
 } from "./commit/index.js";
+
+export {
+  PublicationService,
+  loadPublisherRuntimeConfig,
+  createPublicationActivities,
+  requireTrustedPublicationActivityScope,
+  verifyTrustedPublicationActivityScope,
+  PublicationBoundaryError,
+  failPublication,
+  isPublicationBoundaryError,
+  validatePublicationRef,
+  validatePublicationRemoteUrl,
+} from "./publication/index.js";
+export type {
+  PublisherRuntimeConfig,
+  PublicationActivities,
+  PublicationServiceDeps,
+} from "./publication/index.js";
 
 export {
   PLAN_BOUNDS,

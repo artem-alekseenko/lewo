@@ -53,6 +53,13 @@ import {
 import { createCommitActivities } from "../commit/activities.js";
 import { loadCommitRuntimeConfig } from "../commit/config.js";
 import { CommitService } from "../commit/service.js";
+import {
+  assertPublisherWorkerIsActivityOnly,
+  buildPublisherWorkerOptions,
+} from "./publisher-worker-options.js";
+import { createPublicationActivities } from "../publication/activities.js";
+import { loadPublisherRuntimeConfig } from "../publication/config.js";
+import { PublicationService } from "../publication/service.js";
 
 /**
  * Activity-role Worker entrypoint.
@@ -248,6 +255,32 @@ async function runCommitWorker(): Promise<void> {
   }
 }
 
+async function runPublisherWorker(): Promise<void> {
+  const publisherConfig = loadPublisherRuntimeConfig();
+  const service = new PublicationService({ config: publisherConfig });
+  const activities = createPublicationActivities(service);
+  const { connection, address, namespace, mode } = await connectTemporal();
+  const workerOptions = buildPublisherWorkerOptions({
+    connection,
+    namespace,
+    activities,
+  });
+  assertPublisherWorkerIsActivityOnly(workerOptions);
+
+  const worker = await Worker.create(workerOptions);
+  installWorkerSignalShutdown(worker);
+
+  console.error(
+    `publisher worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("publisher")} mode=${mode}`,
+  );
+
+  try {
+    await worker.run();
+  } finally {
+    await connection.close();
+  }
+}
+
 function main(argv: string[]): void {
   const roleArg = argv[2];
   if (roleArg === undefined || !isActivityWorkerRole(roleArg)) {
@@ -314,6 +347,16 @@ function main(argv: string[]): void {
     runCommitWorker().catch((error: unknown) => {
       console.error(
         error instanceof Error ? error.message : "commit worker failed",
+      );
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (roleArg === "publisher") {
+    runPublisherWorker().catch((error: unknown) => {
+      console.error(
+        error instanceof Error ? error.message : "publisher worker failed",
       );
       process.exitCode = 1;
     });

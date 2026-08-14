@@ -3,7 +3,7 @@
 **Status:** TA016 accepted. Live executions after TA017 use the autonomous commit
 path (`ta017-autonomous-loop-v1`). TA016 ReadyForExplicitCommit remains the
 replay/compatibility behavior for histories without the patch marker.
-TA017 accepted. TA018 not started.
+TA017 accepted. TA018 accepted.
 
 Scope: pure functions, decoders, canonicalizers, and single-Activity
 `MockActivityEnvironment` checks are unit-tested in `ta016-unit.test.ts` and

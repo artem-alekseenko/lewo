@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 not started
+**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
 **Inputs**: Accepted `002` TA001–TA013 implementation; deferred `authorizeRerun`
 (FR-ORCH-010); Speckit `tasks.md` usage; local-first product constraint;
 post-baseline correction (definition bind, completion authority, TA016 close)
@@ -167,5 +167,7 @@ orchestration invariant (fail closed; never truncate).
 Not introduced in v1 design: accounts/tenants/RBAC/OAuth, web UI, REST control
 API, Kubernetes, service discovery, extra queues, control-plane SQL/SQLite,
 plan registry, completion repository, task-definition ArtifactStore, event bus,
-Signals for manual commit, remote-Git authority, parallel scheduler,
-multi-campaign coordination service.
+Signals for manual commit, remote-Git as task/completion authority, parallel
+scheduler, multi-campaign coordination service. Optional remote publication
+(TA018) is a separate post-completion Workflow with its own credential boundary
+and does not make remote Git authoritative for local campaigns.

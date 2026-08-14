@@ -3,7 +3,7 @@
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
-accepted**; **TA016 accepted**; **TA017 accepted**; TA018 not started
+accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 

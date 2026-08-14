@@ -11,6 +11,7 @@ replay gating (FR-ORCH-036).
   - `scripts/generate-ta012-replay-fixture.cjs` (TA012 CommitTaskWorkflow with fake commit Activity)
   - `scripts/generate-ta016-replay-fixture.cjs` (TA016 ReadyForExplicitCommit; do not overwrite for TA017)
   - `scripts/generate-ta017-replay-fixture.cjs` (TA017 two-task Continue-As-New: source + continuation)
+  - `scripts/generate-ta018-replay-fixture.cjs` (TA018 RemotePublicationWorkflow with fake publish Activity)
 - `test:replay` **loads** fixtures only; it never regenerates or overwrites them.
 - Regeneration is an explicit developer operation (requires host `temporal` CLI):
 
@@ -20,6 +21,7 @@ replay gating (FR-ORCH-036).
   npm --prefix agent-orchestration run replay:fixtures:generate:ta012 -- --force
   npm --prefix agent-orchestration run replay:fixtures:generate:ta016 -- --force
   npm --prefix agent-orchestration run replay:fixtures:generate:ta017 -- --force
+  npm --prefix agent-orchestration run replay:fixtures:generate:ta018 -- --force
   ```
 
 - Fixtures must not contain secrets, credentials, Task Tokens, prompts, raw
@@ -56,6 +58,7 @@ and must replay successfully.
 | `development-run-ta016-ready.history.json` | TA016 ReadyForExplicitCommit (no TA017 patch) | Agent `1.0.0`, Orchestration `1.0.0` | must not start CommitTask |
 | `development-run-ta017-can-source.history.json` | TA017 first Run: Ready→Commit→TrustedTaskCompletion→Continue-As-New | Agent `1.0.0`, Orchestration `1.0.0` | patch `ta017-autonomous-loop-v1`; compact checkpoint CAN payload |
 | `development-run-ta017-can-continuation.history.json` | TA017 continued Run: checkpoint→second task→campaign completed | Agent `1.0.0`, Orchestration `1.0.0` | same execution chain; no further CAN |
+| `remote-publication-ta018-happy.history.json` | TA018 RemotePublicationWorkflow → published | n/a (publication Workflow) | fake `publishRemoteRevision` on `agent-publisher` |
 
 Policy versions are asserted in `test:replay` by decoding the
 `WorkflowExecutionStarted` input payload (not README metadata alone).

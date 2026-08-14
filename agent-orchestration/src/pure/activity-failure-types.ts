@@ -17,6 +17,16 @@ export const NON_RETRYABLE_BOUNDARY_FAILURE_TYPES = [
   "commit_ref_conflict",
   "commit_tree_unavailable",
   "commit_failed_technical",
+  "publication_source_not_completed",
+  "publication_revision_mismatch",
+  "publication_local_ref_conflict",
+  "publication_remote_ref_conflict",
+  "publication_remote_state_ambiguous",
+  "publication_authentication_failed",
+  "publication_remote_unavailable",
+  "publication_pr_conflict",
+  "publication_pr_state_ambiguous",
+  "publication_failed_technical",
 ] as const;
 
 export type NonRetryableBoundaryFailureType =

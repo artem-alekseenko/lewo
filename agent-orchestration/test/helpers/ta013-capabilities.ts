@@ -10,6 +10,7 @@ import {
 import type {
   CommitFilesystemCapabilities,
   ExecutorFilesystemCapabilities,
+  PublisherFilesystemCapabilities,
   ReportValidatorFilesystemCapabilities,
   ReviewerFilesystemCapabilities,
   ValidationFilesystemCapabilities,
@@ -30,6 +31,7 @@ const ALL_CAPS = Object.keys(
     "idempotency.validation": 1,
     "idempotency.reviewer": 1,
     "idempotency.commit": 1,
+    "idempotency.publisher": 1,
     workspaces: 1,
     "workspace-registry": 1,
     "workspace-cleanup": 1,
@@ -207,6 +209,20 @@ export function commitCapabilitiesFromLayout(
     workspaceCleanupRoot: r["workspace-cleanup"],
     snapshotAuthorizationsRoot: r["snapshot-authorizations"],
     snapshotObjectsRoot: r["snapshot-objects"],
+    repository: {
+      repositoryKey: repository.repositoryKey,
+      repositoryRoot: fs.realpathSync(repository.repositoryRoot),
+    },
+  };
+}
+
+export function publisherCapabilitiesFromLayout(
+  layout: DevCapabilityLayout,
+  repository: { repositoryKey: string; repositoryRoot: string },
+): PublisherFilesystemCapabilities {
+  const r = layout.roots;
+  return {
+    idempotencyRoot: r["idempotency.publisher"],
     repository: {
       repositoryKey: repository.repositoryKey,
       repositoryRoot: fs.realpathSync(repository.repositoryRoot),
