@@ -14,6 +14,7 @@ import type {
   DevelopmentRunSupervisorFailureKind,
   DevelopmentRunTaskFailedResult,
   ReadyForExplicitCommitResult,
+  TrustedDevelopmentCompletionBaselineV1,
   TrustedTaskCompletion,
 } from "../contracts/development-run.js";
 import { DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION } from "../contracts/development-run.js";
@@ -44,6 +45,10 @@ export function buildReadyForExplicitCommitResult(input: {
   };
 }
 
+/**
+ * TA019: `completionBaseline` is provenance only. It is emitted when the
+ * campaign was adopted and never converted into TrustedTaskCompletion entries.
+ */
 export function buildDevelopmentRunCampaignCompletedResult(input: {
   planDigest: TaskPlanDigest;
   sourceRepositoryKey: string;
@@ -51,6 +56,7 @@ export function buildDevelopmentRunCampaignCompletedResult(input: {
   sourcePlanLocator: string;
   executionBaseRevision: TreeRevision;
   completed: readonly TrustedTaskCompletion[];
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }): DevelopmentRunCampaignCompletedResult {
   const result: DevelopmentRunCampaignCompletedResult = {
     schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
@@ -61,6 +67,9 @@ export function buildDevelopmentRunCampaignCompletedResult(input: {
     sourcePlanLocator: input.sourcePlanLocator,
     executionBaseRevision: input.executionBaseRevision,
     completed: input.completed,
+    ...(input.completionBaseline === undefined
+      ? {}
+      : { completionBaseline: input.completionBaseline }),
   };
   assertCampaignPayloadByteLength(
     JSON.stringify(result),
@@ -101,6 +110,7 @@ export function buildDevelopmentRunCancelledAfterCommitResult(input: {
   sourcePlanLocator: string;
   executionBaseRevision: TreeRevision;
   completed: readonly TrustedTaskCompletion[];
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }): DevelopmentRunCancelledAfterCommitResult {
   const result: DevelopmentRunCancelledAfterCommitResult = {
     schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
@@ -112,6 +122,9 @@ export function buildDevelopmentRunCancelledAfterCommitResult(input: {
     sourcePlanLocator: input.sourcePlanLocator,
     executionBaseRevision: input.executionBaseRevision,
     completed: input.completed,
+    ...(input.completionBaseline === undefined
+      ? {}
+      : { completionBaseline: input.completionBaseline }),
   };
   assertCampaignPayloadByteLength(
     JSON.stringify(result),

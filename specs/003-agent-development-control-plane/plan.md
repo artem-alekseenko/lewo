@@ -57,6 +57,46 @@ wait for manual commit.
   → PAUSED / BLOCKED / FAILED (fail closed)
 ```
 
+### TA019 (extends — PAUSED is a durable, resumable application state)
+
+`PAUSED` is application campaign state layered on top of the ordinary Temporal
+open-Workflow state (`describe().status.name` stays `RUNNING` while paused —
+there is no distinct native Temporal "paused" status). It is entered only at a
+safe boundary and always exits back into the same selection loop on resume:
+
+```text
+SELECT_ELIGIBLE_TASK (no active child, no active commit)
+  ── operator requestDevelopmentRunPause Signal ──▶ PAUSED (operator_requested)
+
+TASK_RUNNING (RunTaskWorkflow) ── blocked, retry-safe ──▶ PAUSED (run_task_blocked)
+TASK_RUNNING (RunTaskWorkflow) ── failed, retry-safe ──▶ PAUSED (run_task_failed_retryable)
+
+TASK_COMPLETED (after CommitTask settles)
+  ── operator requestDevelopmentRunPause Signal (latched during the task) ──▶
+     PAUSED (after_commit_before_next)
+
+PAUSED (any reason, resumeAllowed=true)
+  ── operator requestDevelopmentRunResume Signal ──▶ SELECT_ELIGIBLE_TASK
+     (run_task_blocked / run_task_failed_retryable resume forces the SAME
+      taskKey with ALLOW_DUPLICATE reuse of its RunTaskWorkflow ID and a
+      fresh requestCorrelationId; operator_requested / after_commit_before_next
+      resume re-enters ordinary eligible-task selection)
+```
+
+Invariants:
+
+- Pause is **latched**, not preemptive: a pause requested mid-`TASK_RUNNING` or
+  mid-`COMMIT_RUNNING` never abandons that task or its irreversible commit
+  settlement — it is honored only once no child/commit is active.
+- `PAUSED` survives Worker restart (ordinary Temporal Workflow durability —
+  `condition()` wait replays deterministically; no in-memory-only state).
+- Security/orchestration-invariant supervisor failures (`definition_proof_failed`,
+  identity mismatches, capacity exceeded, …) and non-retry-safe `failed`
+  `workflowFailureCode`s (`orchestration_invariant_failed`,
+  `correlation_id_reused`, `artifact_digest_mismatch`) are **terminal** — the
+  Workflow **closes** (`describe().status.name === "COMPLETED"`); they never
+  enter `PAUSED` and resume cannot recover them.
+
 ## Roadmap
 
 ### TA014 — Auditable Authorized Rerun (still in `002`)
@@ -178,6 +218,42 @@ merely from Workflow ID spelling + result shape.
 **Replay:** `remote-publication-ta018-happy.history.json`
 
 **Depends on:** TA017. Optional.
+
+### TA019 — Existing Plan Adoption + Resumable Campaign
+
+**Purpose:** Adopt pre-control-plane product progress without fabricating
+TA017 `TrustedTaskCompletion` records, and make long campaigns pausable /
+resumable at safe boundaries (FR-DCP-012 / FR-DCP-018 / FR-DCP-019).
+
+**Status:** accepted.
+**Patch:** `ta019-resumable-campaign-v1`
+**Coverage:** `agent-orchestration/test/TA019-coverage.md`
+
+**Must prove:**
+
+1. human-reviewed `development-completion-baseline/1` source binds at the same
+   exact `planSourceRevision` as the plan; digests come only from the bound plan;
+2. baseline is dependency-closed; checkbox Markdown is diagnostic only;
+3. eligibility = baseline projection ∪ TA017 completions; provenance stays distinct;
+4. current product plan: 332 tasks, baseline T001–T096, first selected = t097
+   **only** (not Phase 12 / not T097–T118 as a set; neighbors remain context /
+   future eligibility);
+5. `development:adopt|pause|resume` CLI with exact argv allowlists;
+6. pause latched until safe boundary; CommitTask settlement never abandoned;
+7. retry-safe blocked/failed → PAUSED; security/invariant failures terminal;
+8. Continue-As-New checkpoint v2 carries compact baseline authority;
+9. TA014–TA018 replay fixtures remain green;
+10. single-task atomicity: multiple simultaneously eligible tasks still yield
+    exactly one RunTask + one CommitTask + one TrustedTaskCompletion per
+    Workflow Run before the next selection (FR-DCP-009).
+
+**CLI:** `development:adopt|pause|resume` (+ existing start/query/result/publish)
+**Baseline (current product):**
+`specs/001-language-profile-onboarding/development-baseline.json`
+**Full plan source:**
+`specs/001-language-profile-onboarding/tasks.generated.md`
+
+**Depends on:** TA017 (TA018 compatible).
 
 ## Persistence policy
 

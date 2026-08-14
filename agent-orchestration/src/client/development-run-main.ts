@@ -1,21 +1,34 @@
 /**
- * Campaign-plane CLI surface (TA016).
+ * Campaign-plane CLI surface (TA016 / TA019).
  *
- * Commands: start | query | result
+ * Commands: start | adopt | pause | resume | query | result
  * Separate from workflow:* execution-plane CLI.
  */
 
 import { createTemporalClient } from "./connection.js";
-import { parseDevelopmentStartCliArgv } from "./development-run-cli.js";
+import {
+  parseDevelopmentAdoptCliArgv,
+  parseDevelopmentPauseCliArgv,
+  parseDevelopmentResumeCliArgv,
+  parseDevelopmentStartCliArgv,
+} from "./development-run-cli.js";
+import {
+  pauseDevelopmentRun,
+  resumeDevelopmentRun,
+} from "./development-run-control.js";
 import {
   getDevelopmentRunResult,
   queryDevelopmentRunStatus,
 } from "./development-run-query.js";
-import { startDevelopmentRunWorkflow } from "./start-development-run.js";
+import {
+  adoptDevelopmentRunWorkflow,
+  startDevelopmentRunWorkflow,
+} from "./start-development-run.js";
 import { isPlanAuthorityError } from "../plan/errors.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { DecodeError } from "../decode/errors.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
+import { DevelopmentCompletionBaselineError } from "../pure/development-completion-baseline.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -26,6 +39,14 @@ function printError(error: unknown): void {
     printJson({
       error: "start_rejection",
       code: error.code,
+      message: error.message,
+    });
+    return;
+  }
+  if (error instanceof DevelopmentCompletionBaselineError) {
+    printJson({
+      error: "development_completion_baseline",
+      kind: error.kind,
       message: error.message,
     });
     return;
@@ -59,6 +80,39 @@ async function cmdStart(argv: string[]): Promise<void> {
   const { client, config, connection } = await createTemporalClient();
   try {
     const response = await startDevelopmentRunWorkflow(client, config, request);
+    printJson(response);
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdAdopt(argv: string[]): Promise<void> {
+  const request = parseDevelopmentAdoptCliArgv(argv);
+  const { client, config, connection } = await createTemporalClient();
+  try {
+    const response = await adoptDevelopmentRunWorkflow(client, config, request);
+    printJson(response);
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdPause(argv: string[]): Promise<void> {
+  const request = parseDevelopmentPauseCliArgv(argv);
+  const { client, connection } = await createTemporalClient();
+  try {
+    const response = await pauseDevelopmentRun(client, request.workflowId);
+    printJson(response);
+  } finally {
+    await connection.close();
+  }
+}
+
+async function cmdResume(argv: string[]): Promise<void> {
+  const request = parseDevelopmentResumeCliArgv(argv);
+  const { client, connection } = await createTemporalClient();
+  try {
+    const response = await resumeDevelopmentRun(client, request.workflowId);
     printJson(response);
   } finally {
     await connection.close();
@@ -106,6 +160,15 @@ async function main(): Promise<void> {
       case "start":
         await cmdStart(rest);
         break;
+      case "adopt":
+        await cmdAdopt(rest);
+        break;
+      case "pause":
+        await cmdPause(rest);
+        break;
+      case "resume":
+        await cmdResume(rest);
+        break;
       case "query":
         await cmdQuery(rest);
         break;
@@ -114,7 +177,7 @@ async function main(): Promise<void> {
         break;
       default:
         throw new Error(
-          "usage: development-run-cli <start|query|result> ...",
+          "usage: development-run-cli <start|adopt|pause|resume|query|result> ...",
         );
     }
   } catch (error) {

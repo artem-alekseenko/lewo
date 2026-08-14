@@ -4,7 +4,7 @@ Maps Auditable Authorized Rerun (`authorizeRerun` / `workflow:rerun`) acceptance
 scenarios to executable tests. Globally content-addressed `SnapshotObject` reuse
 remains legal under existing TA007–TA013 contracts and is not re-proven here.
 
-**Status:** implementation complete; awaiting human acceptance.
+**Status:** accepted.
 
 | # | Scenario class | Required result/invariant | Executable coverage |
 | - | -------------- | ------------------------- | ------------------- |

@@ -1,6 +1,6 @@
 # ADR 0001: Local-First Development Control Plane
 
-- **Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
+- **Status**: TA015–TA019 accepted
 - **Date**: 2026-08-10
 - **Decision owners**: Developer-platform architecture
 - **Related**: `002` ADR-0001; FR-DCP-001–017; post-TA013 baseline + correction pass;
@@ -49,6 +49,12 @@ and chose local-first operation, but left three blocking gaps:
    continuation histories. Campaign continuation/result capacity is proven at
    initial start before the first execution side effect — capacity cannot first
    fail after an irreversible commit.
+10. **TA019 legacy baseline + resumable campaign:** adopt pre-control-plane work
+    via human-reviewed `development-completion-baseline/1` bound at the same
+    exact `planSourceRevision` (never Markdown checkboxes; never fabricated
+    `TrustedTaskCompletion`). Operator pause/resume at safe boundaries;
+    retry-safe blocked/failed enter durable PAUSED; security/invariant failures
+    remain terminal. Checkpoint v2 carries compact baseline authority.
 
 ## Consequences
 
@@ -59,6 +65,9 @@ and chose local-first operation, but left three blocking gaps:
   publication is implemented as a separate post-completion Workflow/Worker;
   local DevelopmentRun completion remains authoritative.
 - Temporary manual-commit synchronization complexity is not built.
+- Existing product campaigns start via `development:adopt` with
+  `tasks.generated.md` + reviewed `development-baseline.json` (T001–T096), not
+  by inventing historical CommitTask proofs.
 
 ## Risks
 

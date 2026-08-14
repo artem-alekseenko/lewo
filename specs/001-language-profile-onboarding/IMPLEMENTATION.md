@@ -7,7 +7,12 @@
 - **Task execution**: [`tasks.md`](./tasks.md) is the compact implementation entry.
   Editable task sources live under [`tasks/`](./tasks/); the full assembled view is
   [`tasks.generated.md`](./tasks.generated.md) (regenerate from sources — do not edit
-  manually). Execute tasks in dependency order; do not invent work outside that list.
+  manually). Autonomous DevelopmentRun campaigns bind
+  `tasks.generated.md` as the full campaign plan, but each `RunTaskWorkflow`
+  executes exactly **one** frozen task definition (`taskKey` +
+  `definitionDigest`) — not a phase and not a task range. Surrounding tasks
+  may be inspected for context only. Execute tasks in dependency order; do not
+  invent work outside that list.
 - **Wire contracts**: [`contracts/`](./contracts/) remains the canonical TypeSpec source.
   Generated OpenAPI, JSON Schema, SDK inputs, and documentation under
   `contracts/generated/` are derived artifacts and must never be hand-edited to satisfy

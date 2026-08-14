@@ -15,12 +15,18 @@
 
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
   type DevelopmentRunCampaignCompletedResult,
   type DevelopmentRunCancelledAfterCommitResult,
   type DevelopmentRunCheckpoint,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
+import {
+  TRUSTED_DEVELOPMENT_COMPLETION_BASELINE_SCHEMA_VERSION,
+  type BaselineTaskCompletion,
+  type TrustedDevelopmentCompletionBaselineV1,
+} from "../contracts/development-completion-baseline.js";
 import {
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
@@ -54,6 +60,31 @@ export const CAMPAIGN_PAYLOAD_DIGEST_CHARS = 71;
 export const MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES = measureMaxCompletionBytes();
 
 /**
+ * Worst-case JSON UTF-8 bytes for one BaselineTaskCompletion (TA019).
+ * Baseline entries carry only taskKey / plan definitionDigest / Speckit id.
+ */
+export const MAX_BASELINE_TASK_COMPLETION_JSON_BYTES =
+  measureMaxBaselineEntryBytes();
+
+/**
+ * Envelope slack for the compact trusted baseline outside its `tasks[]`
+ * (schemaVersion, repository key, revision, locators, two digests, punctuation).
+ */
+const BASELINE_ENVELOPE_SLACK_BYTES = 2048;
+
+/**
+ * Derived TA019 baseline ceiling: every plan task may be baseline-completed.
+ */
+export const DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES =
+  BASELINE_ENVELOPE_SLACK_BYTES +
+  PLAN_MAX_LOCATOR_BYTES +
+  KEY_MAX_LENGTH +
+  2 * CAMPAIGN_PAYLOAD_DIGEST_CHARS +
+  CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS +
+  PLAN_MAX_TASK_COUNT * MAX_BASELINE_TASK_COMPLETION_JSON_BYTES +
+  Math.max(0, PLAN_MAX_TASK_COUNT - 1);
+
+/**
  * Envelope slack for checkpoint metadata outside the plan body + completions
  * (schemaVersion, policies, status, executionBaseRevision, JSON punctuation)
  * plus embedding `planDigest` on the snapshot beyond the compact-manifest body.
@@ -77,7 +108,9 @@ export const DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES =
   PLAN_MAX_COMPACT_MANIFEST_BYTES +
   CHECKPOINT_ENVELOPE_SLACK_BYTES +
   PLAN_MAX_TASK_COUNT * MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES +
-  Math.max(0, PLAN_MAX_TASK_COUNT - 1);
+  Math.max(0, PLAN_MAX_TASK_COUNT - 1) +
+  // TA019 checkpoint v2 may embed the compact baseline authority.
+  DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES;
 
 /**
  * Derived final `outcome=completed` ceiling (identity fields + completed[]).
@@ -89,7 +122,9 @@ export const DEVELOPMENT_RUN_CAMPAIGN_COMPLETED_RESULT_MAX_BYTES =
   CAMPAIGN_PAYLOAD_DIGEST_CHARS +
   2 * CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS +
   PLAN_MAX_TASK_COUNT * MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES +
-  Math.max(0, PLAN_MAX_TASK_COUNT - 1);
+  Math.max(0, PLAN_MAX_TASK_COUNT - 1) +
+  // TA019 terminal results may carry baseline provenance.
+  DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES;
 
 /**
  * Derived cancelled-after-commit ceiling (same completed[] carriage as final).
@@ -141,6 +176,40 @@ function measureMaxCompletionBytes(): number {
     commitWorkflowId: `${COMMIT_WORKFLOW_ID_PREFIX}${runId}`,
   };
   return utf8ByteLength(JSON.stringify(completion));
+}
+
+function measureMaxBaselineEntryBytes(): number {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const task = "t".repeat(KEY_MAX_LENGTH);
+  const entry: BaselineTaskCompletion = {
+    taskKey: task,
+    definitionDigest: digest as BaselineTaskCompletion["definitionDigest"],
+    sourceTaskId: `T${"9".repeat(Math.max(3, KEY_MAX_LENGTH - 1))}`,
+  };
+  return utf8ByteLength(JSON.stringify(entry));
+}
+
+/**
+ * Worst-case baseline for this exact plan: every task baseline-completed.
+ * Used for capacity arithmetic only (not a bound authority claim).
+ */
+function worstCaseBaseline(
+  plan: TrustedPlanSnapshot,
+): TrustedDevelopmentCompletionBaselineV1 {
+  return {
+    schemaVersion: TRUSTED_DEVELOPMENT_COMPLETION_BASELINE_SCHEMA_VERSION,
+    sourceRepositoryKey: plan.sourceRepositoryKey,
+    planSourceRevision: plan.planSourceRevision,
+    sourcePlanLocator: plan.sourcePlanLocator,
+    planDigest: plan.planDigest,
+    baselineSourceLocator: "b".repeat(PLAN_MAX_LOCATOR_BYTES),
+    baselineDigest: plan.planDigest,
+    tasks: plan.tasks.map((task) => ({
+      taskKey: task.taskKey,
+      definitionDigest: task.definitionDigest,
+      sourceTaskId: `T${"9".repeat(Math.max(3, KEY_MAX_LENGTH - 1))}`,
+    })),
+  };
 }
 
 /**
@@ -198,24 +267,40 @@ function worstCaseCompletions(
 function measureCheckpointBytes(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null,
 ): number {
-  const checkpoint: DevelopmentRunCheckpoint = {
-    schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-    plan,
-    completed,
-    executionBaseRevision: (completed.length > 0
+  const executionBaseRevision =
+    completed.length > 0
       ? completed[completed.length - 1]!.committedRevision
-      : ("e".repeat(CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS) as TreeRevision)),
-    orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-    policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-    status: "running",
-  };
+      : ("e".repeat(CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS) as TreeRevision);
+  const checkpoint: DevelopmentRunCheckpoint =
+    completionBaseline === undefined
+      ? {
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          plan,
+          completed,
+          executionBaseRevision,
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+          policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+          status: "running",
+        }
+      : {
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+          plan,
+          completed,
+          completionBaseline,
+          executionBaseRevision,
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+          policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+          status: "running",
+        };
   return utf8ByteLength(JSON.stringify(checkpoint));
 }
 
 function measureCompletedResultBytes(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null,
 ): number {
   const result: DevelopmentRunCampaignCompletedResult = {
     schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
@@ -229,6 +314,7 @@ function measureCompletedResultBytes(
         ? completed[completed.length - 1]!.committedRevision
         : plan.planSourceRevision,
     completed,
+    ...(completionBaseline === undefined ? {} : { completionBaseline }),
   };
   return utf8ByteLength(JSON.stringify(result));
 }
@@ -236,6 +322,7 @@ function measureCompletedResultBytes(
 function measureCancelledAfterCommitBytes(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null,
 ): number {
   const result: DevelopmentRunCancelledAfterCommitResult = {
     schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
@@ -250,19 +337,50 @@ function measureCancelledAfterCommitBytes(
         ? completed[completed.length - 1]!.committedRevision
         : plan.planSourceRevision,
     completed,
+    ...(completionBaseline === undefined ? {} : { completionBaseline }),
   };
   return utf8ByteLength(JSON.stringify(result));
+}
+
+function isCapacityBounds(
+  value: unknown,
+): value is DevelopmentRunPayloadCapacityBounds {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { checkpointMaxBytes?: unknown }).checkpointMaxBytes ===
+      "number"
+  );
 }
 
 /**
  * Prove that worst-case campaign payloads for this exact plan fit the explicit
  * Continue-As-New / terminal-result bounds. Call on INITIAL DevelopmentRun
  * start only — before prove / RunTask / CommitTask / Git mutation.
+ *
+ * The second parameter accepts either the TA019 adopted baseline (measured into
+ * checkpoint v2 / terminal-result provenance) or, for the pre-TA019 call form,
+ * injected bounds.
  */
 export function proveDevelopmentRunCampaignPayloadCapacity(
   plan: TrustedPlanSnapshot,
-  bounds: DevelopmentRunPayloadCapacityBounds = DEVELOPMENT_RUN_PAYLOAD_CAPACITY_BOUNDS,
+  completionBaselineOrBounds?:
+    | TrustedDevelopmentCompletionBaselineV1
+    | null
+    | DevelopmentRunPayloadCapacityBounds,
+  boundsArg: DevelopmentRunPayloadCapacityBounds = DEVELOPMENT_RUN_PAYLOAD_CAPACITY_BOUNDS,
 ): void {
+  const bounds = isCapacityBounds(completionBaselineOrBounds)
+    ? completionBaselineOrBounds
+    : boundsArg;
+  // Explicit null (TA019 baseline-empty) must measure checkpoint v2 with
+  // `"completionBaseline":null`. Omitting the argument keeps pre-TA019 v1.
+  const baselineForMeasure: TrustedDevelopmentCompletionBaselineV1 | null | undefined =
+    isCapacityBounds(completionBaselineOrBounds) ||
+    completionBaselineOrBounds === undefined
+      ? undefined
+      : completionBaselineOrBounds;
+
   if (!Array.isArray(plan.tasks)) {
     throw new DevelopmentRunPayloadCapacityError(
       "campaign payload capacity proof requires plan.tasks",
@@ -273,14 +391,36 @@ export function proveDevelopmentRunCampaignPayloadCapacity(
       `plan task count ${plan.tasks.length} exceeds PLAN_MAX_TASK_COUNT ${PLAN_MAX_TASK_COUNT}`,
     );
   }
+  if (
+    baselineForMeasure != null &&
+    baselineForMeasure.tasks.length > plan.tasks.length
+  ) {
+    throw new DevelopmentRunPayloadCapacityError(
+      "completion baseline carries more tasks than the bound plan",
+    );
+  }
 
   const completions = worstCaseCompletions(plan);
+
+  // Measure the widest baseline this plan could carry so an adopt-started
+  // campaign is proven representable before any side effect. A baseline-empty
+  // campaign under TA019 is measured with checkpoint v2 + null baseline.
+  const measureBaseline: TrustedDevelopmentCompletionBaselineV1 | null | undefined =
+    baselineForMeasure === undefined
+      ? undefined
+      : baselineForMeasure === null
+        ? null
+        : worstCaseBaseline(plan);
 
   // Largest CAN payload: all-but-final completion when more than one task remains
   // after the commit that triggers Continue-As-New (completed.length === n-1).
   if (completions.length >= 2) {
     const canCompletions = completions.slice(0, completions.length - 1);
-    const checkpointBytes = measureCheckpointBytes(plan, canCompletions);
+    const checkpointBytes = measureCheckpointBytes(
+      plan,
+      canCompletions,
+      measureBaseline,
+    );
     if (checkpointBytes > bounds.checkpointMaxBytes) {
       throw new DevelopmentRunPayloadCapacityError(
         `worst-case Continue-As-New checkpoint ${checkpointBytes} exceeds bound ${bounds.checkpointMaxBytes}`,
@@ -292,14 +432,22 @@ export function proveDevelopmentRunCampaignPayloadCapacity(
   // measure a one-completion checkpoint shape as defense in depth when n === 1
   // is not applicable — skip. Final/cancel results always include all completions.
 
-  const completedBytes = measureCompletedResultBytes(plan, completions);
+  const completedBytes = measureCompletedResultBytes(
+    plan,
+    completions,
+    measureBaseline,
+  );
   if (completedBytes > bounds.completedResultMaxBytes) {
     throw new DevelopmentRunPayloadCapacityError(
       `worst-case campaign completed result ${completedBytes} exceeds bound ${bounds.completedResultMaxBytes}`,
     );
   }
 
-  const cancelledBytes = measureCancelledAfterCommitBytes(plan, completions);
+  const cancelledBytes = measureCancelledAfterCommitBytes(
+    plan,
+    completions,
+    measureBaseline,
+  );
   if (cancelledBytes > bounds.cancelledAfterCommitMaxBytes) {
     throw new DevelopmentRunPayloadCapacityError(
       `worst-case cancelled-after-commit result ${cancelledBytes} exceeds bound ${bounds.cancelledAfterCommitMaxBytes}`,

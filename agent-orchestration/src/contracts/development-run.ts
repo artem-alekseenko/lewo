@@ -1,5 +1,5 @@
 /**
- * Development campaign plane contracts (TA016 / TA017 / capability 003).
+ * Development campaign plane contracts (TA016 / TA017 / TA019 / capability 003).
  */
 
 import type {
@@ -18,20 +18,43 @@ import type {
 import type { CommitFailedResult } from "./commit.js";
 import type { TrustedPlanSnapshot } from "../plan/types.js";
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import type {
+  DevelopmentRunPauseReason,
+  TrustedDevelopmentCompletionBaselineV1,
+} from "./development-completion-baseline.js";
 
 export type { TrustedTaskExecutionAuthority };
+export type {
+  BaselineTaskCompletion,
+  DevelopmentCompletionBaselineSourceV1,
+  DevelopmentRunPauseReason,
+  DevelopmentRunResumeClassification,
+  TrustedDevelopmentCompletionBaselineV1,
+} from "./development-completion-baseline.js";
 
 export const DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION =
   "development-run-result/1" as const;
 
+/** TA016/TA017 Continue-As-New checkpoint (no baseline field). */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION =
   "development-run-checkpoint/1" as const;
 
+/** TA019 Continue-As-New checkpoint carrying compact baseline authority. */
+export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 =
+  "development-run-checkpoint/2" as const;
+
 export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
+
+/** TA019 resumable campaign + baseline adoption version gate. */
+export const TA019_RESUMABLE_CAMPAIGN_PATCH =
+  "ta019-resumable-campaign-v1" as const;
 
 /**
  * Trusted DevelopmentRunWorkflow start payload (external client start only).
  * taskKey / completed / commit authority are never caller-supplied.
+ *
+ * TA019: `completionBaseline` is null on ordinary `development:start` and
+ * non-null only on the distinct `development:adopt` path after trusted bind.
  */
 export interface DevelopmentRunInput {
   readonly plan: TrustedPlanSnapshot;
@@ -39,6 +62,11 @@ export interface DevelopmentRunInput {
   readonly runTaskRequestCorrelationId: string;
   readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
   readonly policyVersion: AgentPolicyVersion;
+  /**
+   * Bound legacy baseline or null. Absent on pre-TA019 histories (replay).
+   * Never a TrustedTaskCompletion[] injection.
+   */
+  readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }
 
 /**
@@ -63,8 +91,10 @@ export interface TrustedTaskCompletion {
  * Compact Continue-As-New checkpoint (supervisor-only; not externally startable).
  * At a Continue-As-New boundary: status=running, no activeTaskKey, both children
  * terminal, completed.length > 0, executionBaseRevision == last committedRevision.
+ *
+ * V1: pre-TA019 (replay). V2: carries compact baseline authority.
  */
-export interface DevelopmentRunCheckpoint {
+export interface DevelopmentRunCheckpointV1 {
   readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION;
   readonly plan: TrustedPlanSnapshot;
   readonly completed: readonly TrustedTaskCompletion[];
@@ -74,6 +104,22 @@ export interface DevelopmentRunCheckpoint {
   readonly status: "running";
 }
 
+export interface DevelopmentRunCheckpointV2 {
+  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
+  readonly plan: TrustedPlanSnapshot;
+  readonly completed: readonly TrustedTaskCompletion[];
+  /** Compact baseline authority; null when campaign started without adopt. */
+  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  readonly executionBaseRevision: TreeRevision;
+  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
+  readonly policyVersion: AgentPolicyVersion;
+  readonly status: "running";
+}
+
+export type DevelopmentRunCheckpoint =
+  | DevelopmentRunCheckpointV1
+  | DevelopmentRunCheckpointV2;
+
 export type DevelopmentRunStage =
   | "STARTED"
   | "PLAN_VERIFIED"
@@ -81,10 +127,14 @@ export type DevelopmentRunStage =
   | "DEFINITION_PROVING"
   | "TASK_RUNNING"
   | "COMMIT_RUNNING"
-  | "TASK_COMPLETED";
+  | "TASK_COMPLETED"
+  | "PAUSED";
+
+export type DevelopmentRunCampaignStatus = "running" | "paused";
 
 /**
  * Compact open-run query. No full task definition / child terminal / Run ID authority.
+ * TA019 extends with baseline counts, pause/resume visibility.
  */
 export interface DevelopmentRunStatus {
   readonly stage: DevelopmentRunStage;
@@ -92,9 +142,20 @@ export interface DevelopmentRunStatus {
   readonly activeTaskKey: string | null;
   readonly sourceRunTaskWorkflowId: string | null;
   readonly sourceRunTaskFirstExecutionRunId: string | null;
+  /** Autonomous TA017 TrustedTaskCompletion count (excludes baseline). */
   readonly completedCount: number;
   readonly executionBaseRevision: TreeRevision;
   readonly commitWorkflowId: string | null;
+  /** running | paused — application campaign status (not Temporal native PAUSED). */
+  readonly campaignStatus: DevelopmentRunCampaignStatus;
+  /** Legacy baseline completion count (0 when no baseline). */
+  readonly baselineCompletedCount: number;
+  /** Same as completedCount; explicit alias for operator clarity. */
+  readonly autonomousCompletedCount: number;
+  /** Bounded pause category; null when not paused. */
+  readonly pauseReason: DevelopmentRunPauseReason | null;
+  /** Whether operator resume is allowed in the current paused state. */
+  readonly resumeAllowed: boolean;
 }
 
 export type DevelopmentRunSupervisorFailureKind =
@@ -138,7 +199,10 @@ export interface ReadyForExplicitCommitResult
 }
 
 /**
- * Full autonomous campaign completed (all plan tasks trusted-completed).
+ * Full autonomous campaign completed (all plan tasks accounted for).
+ *
+ * `completed` remains TA017 TrustedTaskCompletion[] only — never includes
+ * legacy baseline entries. Optional `completionBaseline` exposes provenance.
  */
 export interface DevelopmentRunCampaignCompletedResult {
   readonly schemaVersion: typeof DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION;
@@ -150,6 +214,11 @@ export interface DevelopmentRunCampaignCompletedResult {
   /** Final execution base after last trusted commit. */
   readonly executionBaseRevision: TreeRevision;
   readonly completed: readonly TrustedTaskCompletion[];
+  /**
+   * Explicit baseline provenance when the campaign was adopted.
+   * Absent on pre-TA019 / baseline-empty campaigns (backward compatible).
+   */
+  readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }
 
 export interface DevelopmentRunBlockedResult
@@ -182,6 +251,7 @@ export interface DevelopmentRunCancelledAfterCommitResult {
   /** executionBaseRevision after the committed task (== last committedRevision). */
   readonly executionBaseRevision: TreeRevision;
   readonly completed: readonly TrustedTaskCompletion[];
+  readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }
 
 export interface DevelopmentRunTaskFailedResult

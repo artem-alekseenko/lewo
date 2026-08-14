@@ -10,6 +10,10 @@ import type {
   DevelopmentRunInput,
 } from "../contracts/development-run.js";
 import {
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+} from "../contracts/development-run.js";
+import {
   decodeDevelopmentRunCheckpoint,
   decodeDevelopmentRunInput,
 } from "../decode/development-run.js";
@@ -31,12 +35,13 @@ export type DevelopmentRunInvocationClassification =
     };
 
 function looksLikeCheckpoint(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || !("schemaVersion" in value)) {
+    return false;
+  }
+  const schemaVersion = (value as { schemaVersion?: unknown }).schemaVersion;
   return (
-    value !== null &&
-    typeof value === "object" &&
-    "schemaVersion" in value &&
-    (value as { schemaVersion?: unknown }).schemaVersion ===
-      "development-run-checkpoint/1"
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
   );
 }
 
@@ -50,6 +55,10 @@ function looksLikeInitialInput(value: unknown): boolean {
   );
 }
 
+/**
+ * External starts may carry `completionBaseline` (TA019 adopt) but never a raw
+ * `completed[]`: TrustedTaskCompletion is only ever supervisor-derived.
+ */
 function hasCompletedInjection(value: unknown): boolean {
   return (
     value !== null &&

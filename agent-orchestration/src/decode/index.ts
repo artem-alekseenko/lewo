@@ -25,4 +25,5 @@ export * from "./task-named-commands.js";
 export * from "./report-validator-activity.js";
 export * from "./commit.js";
 export * from "./development-run.js";
+export * from "./development-completion-baseline.js";
 export * from "./publication.js";

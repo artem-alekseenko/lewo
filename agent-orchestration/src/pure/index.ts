@@ -20,6 +20,8 @@ export * from "./development-run-payload-capacity.js";
 export * from "./development-run-checkpoint.js";
 export * from "./commit-task-result-provenance.js";
 export * from "./development-run-invocation.js";
+export * from "./development-completion-baseline.js";
+export * from "./development-run-resume-classification.js";
 export * from "./publication-workflow-id.js";
 export * from "./publication-authority.js";
 export * from "./publication-pr-metadata.js";

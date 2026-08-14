@@ -25,3 +25,16 @@ export const requestCancellation = defineSignal("requestCancellation");
 /** Compact DevelopmentRunWorkflow open-run status (TA016). */
 export const getDevelopmentRunStatus =
   defineQuery<DevelopmentRunStatus>("getDevelopmentRunStatus");
+
+/**
+ * TA019 operator pause request — latched; honoured only at safe boundaries
+ * (never abandons an in-flight CommitTask settlement).
+ */
+export const requestDevelopmentRunPause = defineSignal(
+  "requestDevelopmentRunPause",
+);
+
+/** TA019 operator resume request — accepted only while paused + resumeAllowed. */
+export const requestDevelopmentRunResume = defineSignal(
+  "requestDevelopmentRunResume",
+);

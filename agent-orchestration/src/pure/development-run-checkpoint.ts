@@ -1,10 +1,17 @@
 /**
  * DevelopmentRunCheckpoint validation + size bound (TA017 Continue-As-New).
+ *
+ * TA019 adds checkpoint v2, which carries the compact trusted completion
+ * baseline so an adopted campaign survives Continue-As-New without re-reading
+ * mutable Markdown. Baseline entries are NEVER TrustedTaskCompletion.
  */
 
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   type DevelopmentRunCheckpoint,
+  type DevelopmentRunCheckpointV2,
+  type TrustedDevelopmentCompletionBaselineV1,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
 import {
@@ -13,7 +20,15 @@ import {
 } from "../contracts/enums.js";
 import { assertTrustedPlanSnapshotIntegrity } from "../plan/canonicalize.js";
 import { selectEligibleTask } from "../plan/eligibility.js";
-import type { TrustedPlanSnapshot } from "../plan/types.js";
+import type {
+  PlanEligibilityCompletion,
+  TrustedPlanSnapshot,
+} from "../plan/types.js";
+import {
+  assertTrustedDevelopmentCompletionBaseline,
+  DevelopmentCompletionBaselineError,
+  projectBaselineForEligibility,
+} from "./development-completion-baseline.js";
 import {
   assertCampaignPayloadByteLength,
   DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES,
@@ -61,8 +76,18 @@ export function assertDevelopmentRunCheckpoint(
   if (value === null || typeof value !== "object") {
     fail("checkpoint must be an object");
   }
-  if (value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION) {
+  if (
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
+  ) {
     fail("checkpoint.schemaVersion unsupported");
+  }
+  const baseline = isCheckpointV2(value) ? value.completionBaseline : null;
+  if (
+    value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
+    "completionBaseline" in (value as unknown as Record<string, unknown>)
+  ) {
+    fail("checkpoint v1 must not carry completionBaseline");
   }
   if (value.status !== "running") {
     fail("checkpoint.status must be running at Continue-As-New boundary");
@@ -101,11 +126,22 @@ export function assertDevelopmentRunCheckpoint(
     fail("checkpoint plan snapshot integrity failed");
   }
 
+  if (baseline !== null) {
+    try {
+      assertTrustedDevelopmentCompletionBaseline(baseline, value.plan);
+    } catch (error) {
+      if (error instanceof DevelopmentCompletionBaselineError) {
+        fail(`checkpoint.completionBaseline invalid: ${error.message}`);
+      }
+      throw error;
+    }
+  }
+
   if (!Array.isArray(value.completed) || value.completed.length === 0) {
     fail("checkpoint.completed must be a non-empty array");
   }
 
-  assertCompletionPrefix(value.plan, value.completed);
+  assertCompletionPrefix(value.plan, value.completed, baseline);
 
   const last = value.completed[value.completed.length - 1]!;
   if (value.executionBaseRevision !== last.committedRevision) {
@@ -128,14 +164,28 @@ export function assertDevelopmentRunCheckpoint(
   }
 }
 
+/** Narrow a checkpoint union to the TA019 baseline-carrying shape. */
+export function isCheckpointV2(
+  value: DevelopmentRunCheckpoint,
+): value is DevelopmentRunCheckpointV2 {
+  return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
+}
+
 /**
  * Completions must be a deterministic selection prefix: each successive
  * completion must have been the unique eligible task given prior completions.
+ *
+ * TA019: prior eligibility includes the trusted baseline projection, so an
+ * adopted campaign's first autonomous completion is the task that follows the
+ * legacy baseline — never a manufactured baseline TrustedTaskCompletion.
  */
 export function assertCompletionPrefix(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null,
 ): void {
+  const baselinePrior: readonly PlanEligibilityCompletion[] =
+    projectBaselineForEligibility(completionBaseline);
   const seen = new Set<string>();
   for (let i = 0; i < completed.length; i += 1) {
     const completion = completed[i]!;
@@ -156,7 +206,10 @@ export function assertCompletionPrefix(
       );
     }
 
-    const prior = completed.slice(0, i).map(projectCompletionForEligibility);
+    const prior = [
+      ...baselinePrior,
+      ...completed.slice(0, i).map(projectCompletionForEligibility),
+    ];
     const selection = selectEligibleTask({
       plan,
       completed: prior,
@@ -178,22 +231,51 @@ export function assertCompletionPrefix(
   }
 }
 
+/**
+ * Build a Continue-As-New checkpoint.
+ *
+ * Omitting `completionBaseline` yields schema v1 (pre-TA019 shape, unchanged).
+ * Passing it explicitly (including `null`) yields schema v2, which is what the
+ * TA019-patched supervisor always emits so continuation decode is unambiguous.
+ */
 export function buildDevelopmentRunCheckpoint(input: {
   plan: TrustedPlanSnapshot;
   completed: readonly TrustedTaskCompletion[];
   executionBaseRevision: string;
   orchestrationPolicyVersion: typeof SUPPORTED_ORCHESTRATION_POLICY_VERSION;
   policyVersion: typeof SUPPORTED_AGENT_POLICY_VERSION;
+  completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }): DevelopmentRunCheckpoint {
-  const checkpoint: DevelopmentRunCheckpoint = {
-    schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-    plan: input.plan,
-    completed: input.completed,
-    executionBaseRevision: input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"],
-    orchestrationPolicyVersion: input.orchestrationPolicyVersion,
-    policyVersion: input.policyVersion,
-    status: "running",
-  };
+  const executionBaseRevision =
+    input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"];
+  const checkpoint: DevelopmentRunCheckpoint =
+    input.completionBaseline === undefined
+      ? {
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          plan: input.plan,
+          completed: input.completed,
+          executionBaseRevision,
+          orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+          policyVersion: input.policyVersion,
+          status: "running",
+        }
+      : {
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+          plan: input.plan,
+          completed: input.completed,
+          completionBaseline: input.completionBaseline,
+          executionBaseRevision,
+          orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+          policyVersion: input.policyVersion,
+          status: "running",
+        };
   assertDevelopmentRunCheckpoint(checkpoint);
   return checkpoint;
+}
+
+/** Read the checkpoint baseline regardless of schema version. */
+export function checkpointCompletionBaseline(
+  checkpoint: DevelopmentRunCheckpoint,
+): TrustedDevelopmentCompletionBaselineV1 | null {
+  return isCheckpointV2(checkpoint) ? checkpoint.completionBaseline : null;
 }

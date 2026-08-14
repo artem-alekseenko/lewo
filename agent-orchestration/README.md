@@ -188,9 +188,8 @@ Still not available on the ordinary DevelopmentRun / CommitTask path:
 - Plan scheduling / next-task advancement — capability
   `003-agent-development-control-plane` (TA015–TA017), not `RunTaskWorkflow`
 
-`authorizeRerun` / `workflow:rerun` — **TA014** implementation complete; awaiting
-human acceptance (ordinary start must not substitute; see
-`test/TA014-coverage.md`).
+`authorizeRerun` / `workflow:rerun` — **TA014 accepted** (ordinary start must
+not substitute; see `test/TA014-coverage.md`).
 
 Production lifecycle code exists under `deploy/ansible/` + `src/lifecycle/`
 (TA013.3 accepted as implementation). Live production VPS apply requires a
@@ -588,15 +587,31 @@ Trusted Client computes `workflowId = lewo:v1:<repositoryKey>:<taskKey>`.
 `ExecutionScopeKey` is derived from namespace + workflowId + requestCorrelationId
 and is **not** a start input field. Numeric budgets are not CLI flags.
 
-### Development campaign plane (TA016 / TA017)
+### Development campaign plane (TA016 / TA017 / TA018 / TA019)
 
 ```bash
+# Ordinary fresh-plan start (baseline-empty)
 npm --prefix agent-orchestration run development:start -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
-  --source-plan-locator specs/003-agent-development-control-plane/tasks.md \
+  --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --orchestration-policy-version 1.0.0 \
   --policy-version 1.0.0
+
+# Adopt existing product plan with human-reviewed legacy baseline (TA019)
+npm --prefix agent-orchestration run development:adopt -- \
+  --repository-key lewo \
+  --plan-source-revision <FULL_COMMIT_SHA> \
+  --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
+  --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
+  --orchestration-policy-version 1.0.0 \
+  --policy-version 1.0.0
+
+npm --prefix agent-orchestration run development:pause -- \
+  --workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
+
+npm --prefix agent-orchestration run development:resume -- \
+  --workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
 
 npm --prefix agent-orchestration run development:query -- \
   lewo:development:v1:<repositoryKey>:<planDigestHex>
@@ -609,10 +624,22 @@ npm --prefix agent-orchestration run development:publish -- \
   --source-workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
 ```
 
+For the current LEWO product campaign, the full parseable Speckit plan is
+`specs/001-language-profile-onboarding/tasks.generated.md` (332 tasks). The
+compact index `tasks.md` is **not** the full plan source. Pre-control-plane
+completions T001–T096 are adopted only via the reviewed
+`development-baseline.json` artifact — Markdown checkboxes are never completion
+authority, and baseline entries are never fabricated `TrustedTaskCompletion`
+records.
+
 `development:start` binds `TrustedPlanSnapshot` from the exact Git revision,
 derives `executionBaseRevision` from configured `LEWO_COMMIT_TARGET_REF` tip
-(not a caller SHA), and starts `DevelopmentRunWorkflow`. The supervisor selects
-the eligible task, proves the frozen definition, and starts `RunTaskWorkflow`.
+(not a caller SHA), and starts `DevelopmentRunWorkflow` with an empty baseline.
+`development:adopt` binds the same plan plus a trusted completion baseline from
+the **same** `planSourceRevision`. The supervisor selects the eligible task
+(union of baseline + TA017 completions), proves the frozen definition, and
+starts `RunTaskWorkflow`. Operator `pause` / `resume` use only `--workflow-id`;
+resume cannot inject task/plan/completion/base-revision authority.
 
 **TA017 (live path):** after `ReadyForCommit`, the supervisor starts
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,
@@ -624,6 +651,25 @@ for the bound plan fit the derived byte ceilings — before prove, RunTask,
 CommitTask, or Git mutation — so capacity cannot first fail after an
 irreversible commit.
 
+**Single-task atomicity (FR-DCP-009):** each campaign cycle owns exactly one
+selected `taskKey` + `definitionDigest`. The bound plan (including future /
+neighbor tasks and phases) is inspectable **context**, not execution authority.
+There is no phase-level, array, or batch task execution. One successful
+`CommitTask` / `TrustedTaskCompletion` settles one task before the next
+`RunTask` may start. Production executor/reviewer/correction instructions encode
+this boundary (context-aware scope; justified edits to previously accepted code
+via existing report evidence fields; proactive future-task work is a scope
+violation). Broad regression validation remains evidence for the current task
+only.
+
+**TA019 (resumable campaign):** operator pause is latched and honored only at
+safe boundaries (never abandons in-flight CommitTask). Retry-safe
+blocked/failed RunTask results enter application `PAUSED` (campaign stays open)
+instead of destroying progress; resume re-runs the same logical task with a
+fresh `requestCorrelationId`. Security/invariant failures remain terminal.
+`PAUSED` state survives an orchestration Worker restart (durable Workflow
+state, not in-memory). Coverage: `test/TA019-coverage.md` — **TA019 accepted**.
+
 **Commit settlement cancellation:** once autonomous CommitTask settlement
 begins, campaign cancellation cannot abandon the in-flight CommitTask. After a
 successful settlement under cancellation, the campaign closes as
@@ -634,6 +680,8 @@ cancellation still returns the causally validated commit failure.
 **TA016 replay compatibility:** histories without patch marker
 `ta017-autonomous-loop-v1` still close at `ready_for_explicit_commit` (no
 supervisor commit). Manual `workflow:commit` remains available for that path.
+Histories without `ta019-resumable-campaign-v1` keep pre-TA019 terminal
+blocked/failed close semantics.
 
 **TA017 replay corpus:** `development-run-ta017-can-source.history.json` (CAN
 command + checkpoint) and `development-run-ta017-can-continuation.history.json`
@@ -643,7 +691,8 @@ command + checkpoint) and `development-run-ta017-can-continuation.history.json`
 `development:publish` to start `RemotePublicationWorkflow` on a separate
 `agent-publisher` Worker. Local campaign completion never requires publisher,
 network, or publication credentials. Replay:
-`remote-publication-ta018-happy.history.json`.
+`remote-publication-ta018-happy.history.json`. Publication uses only the final
+`executionBaseRevision` — not baseline details.
 
 Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling:
 
@@ -660,8 +709,8 @@ classified as `agent_policy_version_mismatch` by `validateImplementationReport`
 (FR-ORCH-075). Orchestration policy version remains a separate check
 (`unknown_orchestration_policy_version`).
 
-`authorizeRerun` / `workflow:rerun` is **TA014** (implementation complete;
-awaiting human acceptance — see `test/TA014-coverage.md`): separate trusted
+`authorizeRerun` / `workflow:rerun` is **TA014 accepted** (see
+`test/TA014-coverage.md`): separate trusted
 Client path, fresh UUIDv4 `requestCorrelationId` generated by trusted code
 (caller cannot supply/reuse), auditable via structured authorizeRerun JSON
 response (Temporal Run IDs observational; no separate audit DB), new Temporal
@@ -737,8 +786,9 @@ is forbidden.
 | TA016 | DevelopmentRunWorkflow supervisor (`003`) — **accepted** |
 | TA017 | Autonomous commit + next-task — **accepted** |
 | TA018 | Optional remote publication (push/PR) — **accepted** |
+| TA019 | Existing plan adoption + resumable pause/resume — **accepted** |
 
-After TA014 human acceptance, `002-agent-orchestration` is the stable **Task Execution Plane**
+`002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.
 
 Architecture authority: `specs/002-agent-orchestration/` and

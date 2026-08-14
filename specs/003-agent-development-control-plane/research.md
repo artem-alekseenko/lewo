@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
+**Status**: TA015–TA019 accepted
 **Inputs**: Accepted `002` TA001–TA013 implementation; deferred `authorizeRerun`
 (FR-ORCH-010); Speckit `tasks.md` usage; local-first product constraint;
 post-baseline correction (definition bind, completion authority, TA016 close)
@@ -18,6 +18,15 @@ provenance and isolation. Extending it with plan scheduling would:
 
 A separate durable supervisor keeps `002` reusable across repositories while
 `003` owns campaign semantics.
+
+**Single-task atomicity (FR-DCP-009):** the campaign may inspect the whole bound
+plan for context, but each Workflow Run still selects exactly one
+`taskKey` + `definitionDigest`, runs one `RunTaskWorkflow`, settles one
+`CommitTaskWorkflow`, and records one `TrustedTaskCompletion` before
+Continue-As-New. There is no phase-level or batch execution authority. Context
+from neighboring/future tasks does not authorize implementing them; previously
+accepted code may change only when necessary and justified for the current task.
+Broad regression gates are evidence for that one task, not multi-task completion.
 
 ## 2. Local-first vs VPS
 
@@ -161,6 +170,8 @@ orchestration invariant (fail closed; never truncate).
 | TA016 `awaiting_manual_commit` | Removed; close at ReadyForCommit |
 | `planId` dual identity | Removed from authoritative model |
 | `commitRunId` / time as authority | Removed from canonical completion |
+| Pre-control-plane progress vs empty campaign | TA019 explicit baseline artifact (not checkboxes / not fake TrustedTaskCompletion) |
+| Blocked/failed closing long campaigns | TA019 resumable PAUSED; security/invariant failures stay terminal |
 
 ## 9. Complexity explicitly deferred
 
@@ -170,4 +181,5 @@ plan registry, completion repository, task-definition ArtifactStore, event bus,
 Signals for manual commit, remote-Git as task/completion authority, parallel
 scheduler, multi-campaign coordination service. Optional remote publication
 (TA018) is a separate post-completion Workflow with its own credential boundary
-and does not make remote Git authoritative for local campaigns.
+and does not make remote Git authoritative for local campaigns. TA019 adds
+operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).

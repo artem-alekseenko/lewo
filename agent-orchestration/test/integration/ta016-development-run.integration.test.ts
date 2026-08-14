@@ -1126,7 +1126,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     }
   });
 
-  it("L — executor external block maps to campaign blocked", async () => {
+  it("L — executor external block maps to TA019 resumable pause (run_task_blocked)", async () => {
     const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta016-block-"));
     runGit(repoRoot, ["init"]);
     runGit(repoRoot, ["config", "user.email", "ta016@example.com"]);
@@ -1211,13 +1211,25 @@ describe("TA016 supervisor failures + blocked mapping", () => {
             }),
         },
       );
-      const result = await getDevelopmentRunResult(env.client, started.workflowId);
-      assert.equal(result.outcome, "blocked");
-      if (result.outcome === "blocked") {
-        assert.equal(result.runTaskResult.outcome, "blocked");
-        assert.equal(result.runTaskResult.kind, "external");
-        assert.equal(result.taskKey, "t062");
+      let status = await queryDevelopmentRunStatus(
+        env.client,
+        started.workflowId,
+      );
+      for (let i = 0; i < 200 && status.campaignStatus !== "paused"; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        status = await queryDevelopmentRunStatus(
+          env.client,
+          started.workflowId,
+        );
       }
+      assert.equal(status.campaignStatus, "paused");
+      assert.equal(status.pauseReason, "run_task_blocked");
+      assert.equal(status.resumeAllowed, true);
+      assert.equal(status.activeTaskKey, "t062");
+      const desc = await env.client.workflow
+        .getHandle(started.workflowId)
+        .describe();
+      assert.equal(desc.status.name, "RUNNING");
     } finally {
       orchWorker.shutdown();
       for (const w of activityWorkers) {
@@ -1530,7 +1542,7 @@ describe("TA016 correction — plan failure non-retryable + attempts==1", () => 
 });
 
 describe("TA016 correction — FailedResult child mapping", () => {
-  it("E — RunTask FailedResult → campaign failed/run_task", async () => {
+  it("E — RunTask FailedResult → TA019 resumable pause (run_task_failed_retryable)", async () => {
     const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta016-fail-"));
     runGit(repoRoot, ["init"]);
     runGit(repoRoot, ["config", "user.email", "ta016@example.com"]);
@@ -1615,13 +1627,25 @@ describe("TA016 correction — FailedResult child mapping", () => {
             }),
         },
       );
-      const result = await getDevelopmentRunResult(env.client, started.workflowId);
-      assert.equal(result.outcome, "failed");
-      if (result.outcome === "failed") {
-        assert.equal(result.kind, "run_task");
-        assert.equal(result.taskKey, "t092");
-        assert.equal(result.runTaskResult.outcome, "failed");
+      let status = await queryDevelopmentRunStatus(
+        env.client,
+        started.workflowId,
+      );
+      for (let i = 0; i < 200 && status.campaignStatus !== "paused"; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        status = await queryDevelopmentRunStatus(
+          env.client,
+          started.workflowId,
+        );
       }
+      assert.equal(status.campaignStatus, "paused");
+      assert.equal(status.pauseReason, "run_task_failed_retryable");
+      assert.equal(status.resumeAllowed, true);
+      assert.equal(status.activeTaskKey, "t092");
+      const desc = await env.client.workflow
+        .getHandle(started.workflowId)
+        .describe();
+      assert.equal(desc.status.name, "RUNNING");
     } finally {
       orchWorker.shutdown();
       for (const w of activityWorkers) {
@@ -1634,10 +1658,13 @@ describe("TA016 correction — FailedResult child mapping", () => {
 });
 
 describe("TA016 correction — harness terminal probes (invalid + identity)", () => {
-  async function runHarnessCampaign(taskId: string): Promise<{
-    outcome: string;
-    result: Awaited<ReturnType<typeof getDevelopmentRunResult>>;
-  }> {
+  async function withHarnessCampaign<T>(
+    taskId: string,
+    observe: (input: {
+      client: TestWorkflowEnvironment["client"];
+      workflowId: string;
+    }) => Promise<T>,
+  ): Promise<T> {
     const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta016-har-"));
     runGit(repoRoot, ["init"]);
     runGit(repoRoot, ["config", "user.email", "ta016@example.com"]);
@@ -1699,8 +1726,10 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
             }),
         },
       );
-      const result = await getDevelopmentRunResult(env.client, started.workflowId);
-      return { outcome: result.outcome, result };
+      return await observe({
+        client: env.client,
+        workflowId: started.workflowId,
+      });
     } finally {
       orchWorker.shutdown();
       for (const w of activityWorkers) {
@@ -1709,6 +1738,16 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
       await Promise.allSettled(runs);
       await env.teardown();
     }
+  }
+
+  async function runHarnessCampaign(taskId: string): Promise<{
+    outcome: string;
+    result: Awaited<ReturnType<typeof getDevelopmentRunResult>>;
+  }> {
+    return withHarnessCampaign(taskId, async ({ client, workflowId }) => {
+      const result = await getDevelopmentRunResult(client, workflowId);
+      return { outcome: result.outcome, result };
+    });
   }
 
   it("F — malformed child result → child_result_invalid", async () => {
@@ -1748,11 +1787,33 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
     }
   });
 
-  it("E-harness — FailedResult stub also maps failed/run_task", async () => {
-    const { result } = await runHarnessCampaign("T070");
-    assert.equal(result.outcome, "failed");
-    if (result.outcome === "failed") {
-      assert.equal(result.kind, "run_task");
-    }
+  it("E-harness — FailedResult stub maps to TA019 resumable pause (run_task_failed_retryable)", async () => {
+    const observed = await withHarnessCampaign(
+      "T070",
+      async ({ client, workflowId }) => {
+        let status: Awaited<ReturnType<typeof queryDevelopmentRunStatus>> | null =
+          null;
+        for (let i = 0; i < 200; i += 1) {
+          try {
+            const next = await queryDevelopmentRunStatus(client, workflowId);
+            if (next.campaignStatus === "paused") {
+              status = next;
+              break;
+            }
+          } catch {
+            // not queryable yet
+          }
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const desc = await client.workflow.getHandle(workflowId).describe();
+        return { status, workflowStatus: desc.status.name };
+      },
+    );
+
+    assert.ok(observed.status, "expected paused campaign status");
+    assert.equal(observed.status!.pauseReason, "run_task_failed_retryable");
+    assert.equal(observed.status!.resumeAllowed, true);
+    assert.equal(observed.status!.activeTaskKey, "t070");
+    assert.equal(observed.workflowStatus, "RUNNING");
   });
 });

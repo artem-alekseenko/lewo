@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015 accepted; TA016 accepted; TA017 accepted; TA018 accepted
+**Status**: TA015–TA019 accepted
 **Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
 `002` RunTask/Commit contracts
 
@@ -145,20 +145,75 @@ Non-authority (MUST NOT alone complete a task):
 - Markdown `[x]` edits
 - current Temporal Run ID of any Workflow
 
-## DevelopmentRunCheckpoint (Workflow)
+## TrustedDevelopmentCompletionBaselineV1 (TA019 legacy adoption)
 
-Compact supervisor checkpoint and Continue-As-New carry payload only:
+Explicit human-reviewed adoption of work completed **before** DevelopmentRun
+existed. Distinct from `TrustedTaskCompletion` — never synthesizes RunTask /
+CommitTask / acceptedRevision / committedRevision.
+
+Source artifact (`development-completion-baseline/1`):
 
 ```ts
-interface DevelopmentRunCheckpoint {
+interface DevelopmentCompletionBaselineSourceV1 {
+  schemaVersion: "development-completion-baseline/1";
+  completedSourceTaskIds: readonly string[]; // e.g. T001…T096
+}
+```
+
+Trusted bound form (`trusted-development-completion-baseline/1`):
+
+```ts
+interface BaselineTaskCompletion {
+  taskKey: string;
+  definitionDigest: Sha256Digest<"task-definition">; // from bound plan only
+  sourceTaskId: string; // Speckit id
+}
+
+interface TrustedDevelopmentCompletionBaselineV1 {
+  schemaVersion: "trusted-development-completion-baseline/1";
+  sourceRepositoryKey: string;
+  planSourceRevision: string; // same exact revision as plan
+  sourcePlanLocator: string;
+  planDigest: Sha256Digest<"task-plan">;
+  baselineSourceLocator: string;
+  baselineDigest: Sha256Digest<"task-plan">;
+  tasks: readonly BaselineTaskCompletion[];
+}
+```
+
+Eligibility uses the union of baseline projections + TA017 `completed[]`.
+Campaign completed results may optionally expose `completionBaseline` for
+provenance; `completed` remains TA017-only.
+
+## DevelopmentRunCheckpoint (Workflow)
+
+Compact supervisor checkpoint and Continue-As-New carry payload only.
+
+**v1** (pre-TA019 / replay):
+
+```ts
+interface DevelopmentRunCheckpointV1 {
   schemaVersion: "development-run-checkpoint/1";
   plan: TrustedPlanSnapshot; // compact manifest only
   completed: readonly TrustedTaskCompletion[];
-  /** Implementation Git base for the next task (== last committedRevision). */
   executionBaseRevision: string;
   orchestrationPolicyVersion: string;
   policyVersion: string;
-  /** At Continue-As-New boundary always "running" with no active child. */
+  status: "running";
+}
+```
+
+**v2** (TA019):
+
+```ts
+interface DevelopmentRunCheckpointV2 {
+  schemaVersion: "development-run-checkpoint/2";
+  plan: TrustedPlanSnapshot;
+  completed: readonly TrustedTaskCompletion[]; // TA017 only
+  completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  executionBaseRevision: string;
+  orchestrationPolicyVersion: string;
+  policyVersion: string;
   status: "running";
 }
 ```
@@ -175,8 +230,9 @@ depth. Fail closed — never truncate.
 
 No `awaiting_manual_commit`. TA016 does not remain open awaiting external commit.
 
-Eligibility (TA017): task in snapshot, not completed, all `dependsOn` present in
-`completed` with matching digests, sequential v1 (one task per Workflow Run).
+Eligibility (TA017/TA019): task in snapshot, not accounted by baseline∪completed,
+all `dependsOn` present in that union with matching digests, sequential v1
+(one trusted-completed autonomous task per Workflow Run).
 
 ### Event History / payload discipline
 

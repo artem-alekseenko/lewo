@@ -3,7 +3,8 @@
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
-accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**
+accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
+accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -123,12 +124,45 @@ out of scope).
 | FR-DCP-009 | v1 MUST support one active development campaign per repository/plan binding and sequential task execution. |
 | FR-DCP-010 | Durable campaign state MUST prefer Temporal Workflow state/history; no new control-plane DB. Canonical task definition bytes remain in immutable Git at `planSourceRevision`. |
 | FR-DCP-011 | Event History MUST carry only compact deterministic metadata; Continue-As-New only between completed tasks with no active child, carrying compact checkpoint only. |
-| FR-DCP-012 | Local CLI MUST be sufficient to start/resume/inspect a campaign without a network listener accessible from another machine. |
+| FR-DCP-012 | Local CLI MUST be sufficient to start/adopt/pause/resume/inspect a campaign without a network listener accessible from another machine. Resume MUST NOT accept caller-supplied taskKey, plan digests, completions, executionBaseRevision, correlation ids, or child Workflow IDs. |
+| FR-DCP-018 | Pre-control-plane legacy completions MAY be adopted only via an explicit human-reviewed baseline artifact bound at the same exact `planSourceRevision` as the plan. Markdown checkbox state is NOT completion authority. Baseline entries MUST NOT be synthesized as `TrustedTaskCompletion`. |
+| FR-DCP-019 | Retry-safe blocked/failed RunTask outcomes MUST enter a durable resumable PAUSED campaign state that preserves plan/baseline/TA017 completions. Security and orchestration-invariant failures MUST remain terminal. |
 | FR-DCP-013 | Optional remote publication (TA018) MUST use a separate credential/trust boundary and MUST NOT be required for local autonomy. |
 | FR-DCP-014 | TA016 MUST close with a typed ReadyForCommit (or non-success) campaign result and MUST NOT remain open awaiting external commit. TA017 adds supervisor-invoked commit + next-task advancement. |
 | FR-DCP-015 | Before `RunTaskWorkflow`, trusted code MUST resolve the exact canonical task definition from the bound Git plan source and prove `digest(definition) == TrustedPlanTask.definitionDigest`; otherwise fail closed. |
 | FR-DCP-016 | `planSourceRevision` (definition freeze) MUST remain distinct from `executionBaseRevision` (implementation base). |
 | FR-DCP-017 | Plan authority identity is `planDigest` + Git source binding; no authoritative `planId`. |
+
+### Single-task atomicity (operational clarification of FR-DCP-009)
+
+The autonomous campaign MAY know and inspect the whole product plan, surrounding
+phases, dependencies, previous tasks, and future tasks for **context**.
+
+However each execution / review / commit cycle owns **exactly one** selected
+task (`taskKey` + `definitionDigest`). There is no phase-level execution
+authority, no taskKey array, and no multi-task ReadyForCommit /
+TrustedTaskCompletion / CommitTask.
+
+```text
+select one eligible task
+  → one RunTaskWorkflow
+  → one accepted revision
+  → one CommitTaskWorkflow settlement
+  → one TrustedTaskCompletion
+  → Continue-As-New / safe boundary
+  → only then may the next eligible task start
+```
+
+The campaign MAY continue automatically to the next task after a successful
+commit. No human stop between every successful task is required. The invariant
+is atomicity, not manual advancement.
+
+Context (including neighboring/future task text) does not grant execution
+authority. Previously accepted code MAY be modified when necessary for the
+current task when the change is minimal, justified in existing implementation
+evidence fields, and regression-safe; unjustified cross-task work is a
+reviewer scope violation. Broad regression validation commands remain evidence
+for the current task only and do not imply multi-task completion.
 
 ## Task-definition authority
 
@@ -175,6 +209,18 @@ authorized task execution (002)
 
 Canonical completion fields: see [data-model.md](data-model.md). `commitRunId` and
 `completedAtUtc` are not completion authority.
+
+**Completion provenance (TA019):** two distinct sources feed eligibility and MUST
+NOT be conflated:
+
+| Source | Created by | Authority for |
+|--------|-----------|----------------|
+| `TrustedTaskCompletion` | Successful `CommitTaskWorkflow` inside this campaign (TA017) | Autonomous next-task eligibility; campaign `completed[]` |
+| `TrustedDevelopmentCompletionBaselineV1` (legacy adoption) | Human-reviewed `development-completion-baseline/1` bound at the adopt-time `planSourceRevision` (`development:adopt`) | Eligibility projection only — never appears in `completed[]`, never a synthesized `TrustedTaskCompletion` |
+
+Eligibility for the next task is the **union** of the baseline projection and
+`completed[]`; campaign `completed[]` and any returned `completionBaseline`
+provenance field remain visibly distinct in every campaign result.
 
 **Commit settlement cancellation:** once ReadyForCommit is accepted and autonomous
 CommitTask settlement begins, DevelopmentRunWorkflow MUST NOT close until that
