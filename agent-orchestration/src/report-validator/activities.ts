@@ -4,6 +4,7 @@ import type {
   ValidateImplementationReportActivityResult,
   ValidateReviewResultActivityResult,
 } from "../contracts/report-validator-activity.js";
+import type { ImplementationReportProtocolDiagnostic } from "../contracts/implementation-report-protocol.js";
 import type { ReviewerRenderProtocolDiagnostic } from "../contracts/reviewer-protocol.js";
 import { DecodeError } from "../decode/errors.js";
 import {
@@ -15,6 +16,7 @@ import { persistReviewerRenderProtocolDiagnostic } from "../reviewer/render-prot
 import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
+import { buildImplementationReportProtocolDiagnostic } from "../validate/build-implementation-report-protocol-diagnostic.js";
 import { ReportValidationRejection } from "../validate/errors.js";
 import { validateImplementationReport } from "../validate/implementation-report.js";
 import { validateReviewResult } from "../validate/review-result.js";
@@ -34,6 +36,31 @@ function decodeActivityInputOrFail<T>(fn: () => T): T {
     }
     throw error;
   }
+}
+
+/**
+ * Build a bounded diagnostic for the exact implementation_report_invalid
+ * rejection. Uses already-verified candidate bytes from the rejection — no
+ * second artifact re-read and no integrity-failure downgrade. Not persisted:
+ * report bytes already live under artifacts.validation.
+ */
+function buildImplementationProtocolDiagnosticFromRejection(
+  rejection: ReportValidationRejection,
+): ImplementationReportProtocolDiagnostic {
+  const authority = rejection.implementationProtocol;
+  if (authority === undefined) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "implementation_report_invalid missing protocol rejection authority",
+    );
+  }
+  return buildImplementationReportProtocolDiagnostic({
+    reportBytes: authority.reportBytes,
+    rejectionClassification: {
+      failureClass: authority.failureClass,
+      categories: authority.categories,
+    },
+  });
 }
 
 /**
@@ -110,6 +137,14 @@ export function createReportValidatorActivities(
         return { kind: "validated", implementation };
       } catch (error) {
         if (error instanceof ReportValidationRejection) {
+          if (error.code === "implementation_report_invalid") {
+            return {
+              kind: "rejected",
+              code: error.code,
+              protocolDiagnostic:
+                buildImplementationProtocolDiagnosticFromRejection(error),
+            };
+          }
           return { kind: "rejected", code: error.code };
         }
         rethrowKnownBoundaryAsNonRetryable(error);

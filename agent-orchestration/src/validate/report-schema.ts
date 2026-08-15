@@ -5,6 +5,10 @@ import Ajv2020, {
 } from "ajv/dist/2020.js";
 import { sha256 } from "@noble/hashes/sha256";
 import type {
+  ImplementationReportProtocolDecoderCategory,
+  ImplementationReportProtocolInspection,
+} from "../contracts/implementation-report-protocol.js";
+import type {
   ReviewProtocolDecoderCategory,
   ReviewResultProtocolInspection,
 } from "../contracts/reviewer-protocol.js";
@@ -12,8 +16,8 @@ import { loadKnownRuleIds } from "./known-rule-ids.js";
 import { agentSchemaPath, readJsonFile } from "./paths.js";
 import {
   ReportValidationRejection,
+  rejectImplementationReportProtocol,
   rejectReviewResultProtocol,
-  rejectValidation,
 } from "./errors.js";
 
 const SUPPORTED_SCHEMA_VERSION = "1.0.0";
@@ -105,10 +109,12 @@ export function parseUtf8JsonObject(
         message: "review report: malformed UTF-8",
       });
     }
-    rejectValidation(
-      "implementation_report_invalid",
-      "implementation report: malformed UTF-8",
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "malformed_json",
+      categories: [],
+      message: "implementation report: malformed UTF-8",
+    });
   }
   let parsed: unknown;
   try {
@@ -122,10 +128,12 @@ export function parseUtf8JsonObject(
         message: "review report: malformed JSON",
       });
     }
-    rejectValidation(
-      "implementation_report_invalid",
-      "implementation report: malformed JSON",
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "malformed_json",
+      categories: [],
+      message: "implementation report: malformed JSON",
+    });
   }
   if (
     parsed === null ||
@@ -140,10 +148,12 @@ export function parseUtf8JsonObject(
         message: "review report: root must be a JSON object",
       });
     }
-    rejectValidation(
-      "implementation_report_invalid",
-      "implementation report: root must be a JSON object",
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      message: "implementation report: root must be a JSON object",
+    });
   }
   return parsed as Record<string, unknown>;
 }
@@ -170,35 +180,53 @@ export function validateImplementationReportBytes(
   const raw = parseUtf8JsonObject(bytes, "implementation");
   const validate = loadImplementationValidator();
   if (!validate(raw)) {
-    rejectValidation(
-      "implementation_report_invalid",
-      formatAjvErrors(validate.errors),
+    const categories = sortUniqueImplementationCategories(
+      (validate.errors ?? []).map((err) =>
+        implementationCategoryFromAjvError(err),
+      ),
     );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: categories.length > 0 ? categories : ["unknown"],
+      message: formatAjvErrors(validate.errors),
+    });
   }
-  const crossFieldError = checkImplementationCrossFields(raw);
-  if (crossFieldError !== undefined) {
-    rejectValidation("implementation_report_invalid", crossFieldError);
+  const crossFieldIssue = checkImplementationCrossFields(raw);
+  if (crossFieldIssue !== undefined) {
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: [crossFieldIssue.category],
+      message: crossFieldIssue.message,
+    });
   }
   const schemaVersion = raw.schema_version;
   const taskId = raw.task_id;
   const status = raw.status;
   if (schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
-    rejectValidation(
-      "implementation_report_invalid",
-      `unsupported schema_version`,
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      message: "unsupported schema_version",
+    });
   }
   if (typeof taskId !== "string" || taskId.length === 0) {
-    rejectValidation(
-      "implementation_report_invalid",
-      "task_id must be a non-empty string",
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["task_identity"],
+      message: "task_id must be a non-empty string",
+    });
   }
   if (status !== "completed" && status !== "blocked") {
-    rejectValidation(
-      "implementation_report_invalid",
-      "status must be completed or blocked",
-    );
+    rejectImplementationReportProtocol({
+      reportBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      message: "status must be completed or blocked",
+    });
   }
   return {
     schemaVersion,
@@ -295,9 +323,24 @@ export function validateReviewResultBytes(
   };
 }
 
-function checkImplementationCrossFields(
+/**
+ * Typed cross-field rejection for implementation reports (TA024 correction #1).
+ * Category is branch authority — never derived from message text.
+ */
+export interface ImplementationCrossFieldIssue {
+  category: ImplementationReportProtocolDecoderCategory;
+  /** Human-readable forensic / local-error text only. */
+  message: string;
+}
+
+/**
+ * Single semantic cross-field classification authority for
+ * {@link validateImplementationReportBytes} and
+ * {@link inspectImplementationReportProtocol}.
+ */
+export function checkImplementationCrossFields(
   data: Record<string, unknown>,
-): string | undefined {
+): ImplementationCrossFieldIssue | undefined {
   const status = data.status;
   const blockers = data.blockers;
   const commands = data.commands;
@@ -306,16 +349,19 @@ function checkImplementationCrossFields(
   const knownRuleIds = loadKnownRuleIds();
 
   if (!Array.isArray(blockers)) {
-    return "blockers must be an array";
+    return { category: "blockers", message: "blockers must be an array" };
   }
   if (!Array.isArray(commands)) {
-    return "commands must be an array";
+    return { category: "commands", message: "commands must be an array" };
   }
   if (!Array.isArray(mappings)) {
-    return "requirement_mapping must be an array";
+    return {
+      category: "requirement_mapping",
+      message: "requirement_mapping must be an array",
+    };
   }
   if (git === null || typeof git !== "object" || Array.isArray(git)) {
-    return "git must be an object";
+    return { category: "git", message: "git must be an object" };
   }
 
   for (let index = 0; index < blockers.length; index += 1) {
@@ -325,7 +371,10 @@ function checkImplementationCrossFields(
     }
     const ruleId = (blocker as { rule_id?: unknown }).rule_id;
     if (typeof ruleId === "string" && ruleId.length > 0 && !knownRuleIds.has(ruleId)) {
-      return `blockers[${index}].rule_id is not a known rule ID`;
+      return {
+        category: "blockers",
+        message: `blockers[${index}].rule_id is not a known rule ID`,
+      };
     }
   }
 
@@ -346,20 +395,26 @@ function checkImplementationCrossFields(
         ruleId.length > 0 &&
         !knownRuleIds.has(ruleId)
       ) {
-        return `deviations[${index}].rule_id is not a known rule ID`;
+        return {
+          category: "deviations",
+          message: `deviations[${index}].rule_id is not a known rule ID`,
+        };
       }
     }
   }
 
   const commandError = checkCommandEvidence(commands, "commands");
   if (commandError !== undefined) {
-    return commandError;
+    return { category: "commands", message: commandError };
   }
 
   const gitObj = git as Record<string, unknown>;
   if (gitObj.commit_created === true) {
     if (!isMeaningfulNonEmptyString(gitObj.commit_sha)) {
-      return "git.commit_created is true but commit_sha is missing";
+      return {
+        category: "git",
+        message: "git.commit_created is true but commit_sha is missing",
+      };
     }
   } else if (gitObj.commit_created === false) {
     if (
@@ -367,17 +422,27 @@ function checkImplementationCrossFields(
       gitObj.commit_sha !== undefined &&
       gitObj.commit_sha !== ""
     ) {
-      return "git.commit_created is false but commit_sha is present";
+      return {
+        category: "git",
+        message: "git.commit_created is false but commit_sha is present",
+      };
     }
   }
 
   if (status === "completed") {
     if (blockers.length > 0) {
-      return "status completed requires blockers to be empty";
+      return {
+        category: "status_invariant",
+        message: "status completed requires blockers to be empty",
+      };
     }
-    const term = checkRequiredCommandsPassed(commands, "commands", "status completed");
+    const term = checkRequiredCommandsPassed(
+      commands,
+      "commands",
+      "status completed",
+    );
     if (term !== undefined) {
-      return term;
+      return { category: "status_invariant", message: term };
     }
     for (const mapping of mappings) {
       if (mapping === null || typeof mapping !== "object" || Array.isArray(mapping)) {
@@ -385,21 +450,35 @@ function checkImplementationCrossFields(
       }
       const m = mapping as Record<string, unknown>;
       if (m.satisfaction === "blocked" || m.satisfaction === "unsatisfied") {
-        return "status completed forbids blocked/unsatisfied requirement_mapping";
+        return {
+          category: "status_invariant",
+          message:
+            "status completed forbids blocked/unsatisfied requirement_mapping",
+        };
       }
       // required absent => required (Python mapping_is_required)
       if (m.satisfaction === "partial" && mappingIsRequired(m)) {
-        return "status completed forbids required partial requirement_mapping";
+        return {
+          category: "status_invariant",
+          message:
+            "status completed forbids required partial requirement_mapping",
+        };
       }
     }
   }
 
   if (status === "blocked") {
     if (blockers.length < 1) {
-      return "status blocked requires at least one blockers entry";
+      return {
+        category: "status_invariant",
+        message: "status blocked requires at least one blockers entry",
+      };
     }
     if (gitObj.commit_created !== false) {
-      return "status blocked requires git.commit_created to remain false";
+      return {
+        category: "status_invariant",
+        message: "status blocked requires git.commit_created to remain false",
+      };
     }
   }
 
@@ -741,6 +820,228 @@ function sortUniqueCategories(
   ];
   const set = new Set(categories);
   return order.filter((c) => set.has(c));
+}
+
+function implementationCategoryFromInstancePath(
+  instancePath: string,
+): ImplementationReportProtocolDecoderCategory | null {
+  if (instancePath.startsWith("/commands")) {
+    return "commands";
+  }
+  if (instancePath.startsWith("/generated_artifacts")) {
+    return "generated_artifacts";
+  }
+  if (instancePath.startsWith("/requirement_mapping")) {
+    return "requirement_mapping";
+  }
+  if (instancePath.startsWith("/deviations")) {
+    return "deviations";
+  }
+  if (instancePath.startsWith("/blockers")) {
+    return "blockers";
+  }
+  if (instancePath.startsWith("/changed_files")) {
+    return "changed_files";
+  }
+  if (instancePath.startsWith("/initial_git_state")) {
+    return "initial_git_state";
+  }
+  if (instancePath.startsWith("/summary")) {
+    return "summary";
+  }
+  if (instancePath.startsWith("/git")) {
+    return "git";
+  }
+  if (instancePath.startsWith("/task_id")) {
+    return "task_identity";
+  }
+  if (
+    instancePath === "" ||
+    instancePath === "/" ||
+    instancePath.startsWith("/schema_version") ||
+    instancePath.startsWith("/status")
+  ) {
+    return "schema_envelope";
+  }
+  return null;
+}
+
+function implementationCategoryFromAjvError(
+  error: ErrorObject,
+): ImplementationReportProtocolDecoderCategory {
+  const path = error.instancePath || "";
+  // status-conditioned schema branches (completed/blocked)
+  if (
+    (error.keyword === "if" || error.keyword === "then" || error.keyword === "contains") &&
+    (path === "" || path === "/" || path.startsWith("/commands"))
+  ) {
+    if (path.startsWith("/commands") && error.keyword === "contains") {
+      return "status_invariant";
+    }
+    if (error.keyword === "if" || error.keyword === "then") {
+      return "status_invariant";
+    }
+  }
+  const fromPath = implementationCategoryFromInstancePath(path);
+  if (fromPath !== null) {
+    return fromPath;
+  }
+  return "unknown";
+}
+
+function sortUniqueImplementationCategories(
+  categories: Iterable<ImplementationReportProtocolDecoderCategory>,
+): ImplementationReportProtocolDecoderCategory[] {
+  const order: ImplementationReportProtocolDecoderCategory[] = [
+    "schema_envelope",
+    "task_identity",
+    "summary",
+    "initial_git_state",
+    "changed_files",
+    "requirement_mapping",
+    "commands",
+    "generated_artifacts",
+    "deviations",
+    "blockers",
+    "git",
+    "status_invariant",
+    "unknown",
+  ];
+  const set = new Set(categories);
+  return order.filter((c) => set.has(c));
+}
+
+/**
+ * Forensic inspection via the production implementation-report validator.
+ *
+ * Collects closed failure categories from AJV `allErrors` plus cross-field
+ * checks. Does not weaken the schema; does not synthesize missing fields.
+ * `firstRejectionMessage` is forensic-only and must not enter Temporal diagnostics.
+ */
+export function inspectImplementationReportProtocol(
+  bytes: Uint8Array,
+): ImplementationReportProtocolInspection {
+  const byteLength = bytes.byteLength;
+  const sha256Hex = toSha256Hex(bytes);
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "fail",
+      productionValid: false,
+      protocolFailureClass: "malformed_json",
+      categories: [],
+      firstRejectionMessage: "implementation report: malformed UTF-8",
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "fail",
+      productionValid: false,
+      protocolFailureClass: "malformed_json",
+      categories: [],
+      firstRejectionMessage: "implementation report: malformed JSON",
+    };
+  }
+
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed)
+  ) {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "ok",
+      productionValid: false,
+      protocolFailureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      firstRejectionMessage: "implementation report: JSON root must be an object",
+    };
+  }
+
+  const raw = parsed as Record<string, unknown>;
+  const categories = new Set<ImplementationReportProtocolDecoderCategory>();
+  let firstRejectionMessage: string | null = null;
+
+  const validate = loadImplementationValidator();
+  const ajvOk = validate(raw);
+  if (!ajvOk) {
+    firstRejectionMessage = formatAjvErrors(validate.errors);
+    for (const err of validate.errors ?? []) {
+      categories.add(implementationCategoryFromAjvError(err));
+    }
+  }
+
+  const crossFieldIssue = checkImplementationCrossFields(raw);
+  if (crossFieldIssue !== undefined) {
+    categories.add(crossFieldIssue.category);
+    if (firstRejectionMessage === null) {
+      firstRejectionMessage = crossFieldIssue.message;
+    }
+  }
+
+  if (ajvOk) {
+    if (raw.schema_version !== SUPPORTED_SCHEMA_VERSION) {
+      categories.add("schema_envelope");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "unsupported schema_version";
+      }
+    }
+    if (typeof raw.task_id !== "string" || raw.task_id.length === 0) {
+      categories.add("task_identity");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "task_id must be a non-empty string";
+      }
+    }
+    if (raw.status !== "completed" && raw.status !== "blocked") {
+      categories.add("schema_envelope");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "status must be completed or blocked";
+      }
+    }
+  }
+
+  const sorted = sortUniqueImplementationCategories(categories);
+  const productionValid = sorted.length === 0;
+  if (productionValid) {
+    try {
+      validateImplementationReportBytes(bytes);
+    } catch (err) {
+      if (err instanceof ReportValidationRejection) {
+        return {
+          byteLength,
+          sha256Hex,
+          jsonParse: "ok",
+          productionValid: false,
+          protocolFailureClass: "schema_invalid",
+          categories: ["unknown"],
+          firstRejectionMessage: err.message,
+        };
+      }
+      throw err;
+    }
+  }
+
+  return {
+    byteLength,
+    sha256Hex,
+    jsonParse: "ok",
+    productionValid,
+    protocolFailureClass: productionValid ? null : "schema_invalid",
+    categories: sorted,
+    firstRejectionMessage: productionValid ? null : firstRejectionMessage,
+  };
 }
 
 /**

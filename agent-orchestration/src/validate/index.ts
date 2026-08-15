@@ -10,18 +10,26 @@ export {
 } from "./evidence-set.js";
 export {
   ReportValidationRejection,
+  rejectImplementationReportProtocol,
   rejectReviewResultProtocol,
   rejectValidation,
 } from "./errors.js";
-export type { ReviewProtocolRejectionAuthority } from "./errors.js";
+export type {
+  ImplementationProtocolRejectionAuthority,
+  ReviewProtocolRejectionAuthority,
+} from "./errors.js";
 export { validateImplementationReport } from "./implementation-report.js";
 export { validateReviewResult } from "./review-result.js";
 export {
+  inspectImplementationReportProtocol,
   inspectReviewResultProtocol,
   validateReviewResultBytes,
   validateImplementationReportBytes,
+  checkImplementationCrossFields,
   resetReportSchemaValidatorsForTests,
 } from "./report-schema.js";
+export type { ImplementationCrossFieldIssue } from "./report-schema.js";
+export { buildImplementationReportProtocolDiagnostic } from "./build-implementation-report-protocol-diagnostic.js";
 export {
   brandEvidenceSetDigest,
   sha256ArtifactDigest,

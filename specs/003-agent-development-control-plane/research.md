@@ -263,3 +263,27 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
     synthetic sanitized malformed regressions
 - Adopt a **new** campaign from the post-TA023 HEAD; do not resume `ea0563b4…`
   (or pre-TA022 `aaecdefe…`) after main advances.
+
+### TA024 notes (research.md)
+
+**Status:** accepted (after correction pass #1).
+
+- Defect: post-TA023 T097 campaign (`5d651568…`) — executor + validation passed;
+  assembled ImplementationReportCandidateEnvelope rejected by
+  `validateImplementationReportBytes` (`deviations[0].rule_id is not a known
+  rule ID`). Reviewer never reached. Not a product review rejection. T097 itself
+  was **not** accepted as a product task.
+- Root cause: assembler copied freeform draft `rule_id` values into the final
+  `.agent` report while the validator enforces known `RV-*` ids.
+- Fix: producer strips unknown draft `rule_id`s; schema stays strict; Activity
+  carries bounded `protocolDiagnostic` without a second raw-payload capability.
+- Adopt a **new** campaign from the post-TA024 HEAD; do not resume
+  `5d651568…` / `ea0563b4…` / `aaecdefe…`.
+
+### TA024 correction pass #1 (research.md)
+
+- Defect in initial TA024 diagnostics: cross-field categories reconstructed via
+  message `startsWith`/`includes`.
+- Fix: typed `ImplementationCrossFieldIssue` returned from each branch; shared
+  by byte validator + inspector; decoder binds diagnostic only to
+  `implementation_report_invalid`. Retained under accepted TA024.

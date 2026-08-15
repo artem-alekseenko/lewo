@@ -136,8 +136,8 @@ export async function validateImplementationReport(
 
   if (reportBytes === undefined) {
     rejectValidation(
-      "implementation_report_invalid",
-      "implementation report bytes unavailable",
+      "orchestration_invariant_failed",
+      "implementation report bytes unavailable after binding verification",
     );
   }
 

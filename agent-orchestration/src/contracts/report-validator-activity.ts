@@ -1,6 +1,7 @@
 import type { WorkflowFailureCode } from "./enums.js";
 import type { ValidatedImplementationReport } from "./validation.js";
 import type { ValidatedReviewResult } from "./review.js";
+import type { ImplementationReportProtocolDiagnostic } from "./implementation-report-protocol.js";
 import type { ReviewerRenderProtocolDiagnostic } from "./reviewer-protocol.js";
 
 /**
@@ -16,6 +17,11 @@ export type ValidateImplementationReportActivityResult =
   | {
       kind: "rejected";
       code: WorkflowFailureCode;
+      /**
+       * TA024: present only for `implementation_report_invalid`.
+       * Metadata only — no raw report payload. Pre-TA024 `{ kind, code }` remains valid.
+       */
+      protocolDiagnostic?: ImplementationReportProtocolDiagnostic;
     };
 
 /**

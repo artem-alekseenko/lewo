@@ -355,7 +355,7 @@ the committed Compose file is the repository-canonical local topology.
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
-### Normal local runtime (TA020–TA023)
+### Normal local runtime (TA020–TA024)
 
 Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
 **one operator/client terminal**. Do not start eight Worker tabs by default.
@@ -372,10 +372,15 @@ diagnostics.
 TA023 (accepted): reviewer instructions share one canonical review-result
 protocol (accepted/changes_required/blocked examples); `review_result_invalid`
 carries bounded protocol diagnostics persisted under dedicated
-`reviewer-protocol-diagnostics` (not `reviewer-attempts`). Start a **new**
-product campaign from the post-TA023 HEAD — do not resume the paused
-`ea0563b4…` or pre-TA022 `aaecdefe…` campaigns. T097 from those campaigns was
-never product-accepted.
+`reviewer-protocol-diagnostics` (not `reviewer-attempts`).
+
+TA024 (accepted, after correction pass #1): implementation-report assembler
+retains only known `RV-*` draft deviation `rule_id`s; cross-field diagnostic
+categories are branch-typed (not message-parsed); `implementation_report_invalid`
+carries bounded Activity `protocolDiagnostic` (no second raw-payload CAP).
+Start a **new** product campaign from the post-TA024 HEAD — do not resume paused
+`5d651568…`, `ea0563b4…`, or `aaecdefe…` campaigns. T097 from those campaigns
+was never product-accepted.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -888,11 +893,17 @@ is forbidden.
 | TA021 | Local development operator CLI defaults parity — **accepted** |
 | TA022 | Executor outcome contract parity & render diagnostics — **accepted** |
 | TA023 | Reviewer result contract parity & runtime protocol diagnostics — **accepted** |
+| TA024 | Implementation-report assembly contract parity & runtime diagnostics — **accepted** |
 
-Adopt a **new** product campaign from the post-TA023 HEAD.
-Do **not** resume the paused `ea0563b4…` or `aaecdefe…` T097 campaigns after
-`main` advances (old history remains preserved for forensics; T097 was never
-product-accepted). See `test/TA022-coverage.md` and `test/TA023-coverage.md`.
+Adopt a **new** product campaign from the post-TA024 HEAD.
+Do **not** resume the paused `5d651568…`, `ea0563b4…`, or `aaecdefe…` T097
+campaigns after `main` advances (old history remains preserved for forensics;
+T097 was never product-accepted). See `test/TA022-coverage.md`,
+`test/TA023-coverage.md`, and `test/TA024-coverage.md`.
+
+Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
+results only — passing a RunTaskWorkflow id yields
+`DevelopmentRunResult.schemaVersion: unsupported`.
 
 `002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.

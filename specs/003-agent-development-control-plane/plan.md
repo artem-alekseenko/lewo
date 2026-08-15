@@ -369,3 +369,25 @@ first fail after an irreversible commit).
 - Old `ea0563b4…` T097 campaign remains paused/preserved; adopt a **new**
   product campaign from the post-TA023 HEAD (do not resume the old campaign).
   T097 from that campaign was never product-accepted.
+
+### TA024 notes (plan.md)
+
+**Status:** accepted (after correction pass #1).
+
+- Assembler/validator contract parity for implementation reports.
+- Retain known `RV-*` draft deviation rule ids only; omit freeform unknowns.
+- Bounded Activity `protocolDiagnostic` on `implementation_report_invalid`
+  (no new writable CAP; bytes already under `artifacts.validation`).
+- Strict schema retained; pre-TA024 rejected Activity shape remains decodable;
+  replay corpus green.
+- No raw live assembled-report JSON in Git; forensic metadata + synthetic
+  sanitized regressions only.
+- Old `5d651568…` T097 campaign remains paused/preserved; adopt a **new**
+  product campaign from the post-TA024 HEAD (do not resume).
+  T097 from that campaign was never product-accepted.
+
+### TA024 correction pass #1 (plan.md)
+
+- Typed cross-field issue authority; delete implementation message→category
+  mapper; decoder rejects diagnostic on non-protocol failure codes.
+  Retained under accepted TA024.

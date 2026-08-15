@@ -21,6 +21,7 @@ import { decodeWorkspaceChangeBytes } from "../decode/workspace-change.js";
 import type { ExecutorAttemptedCommand } from "../executor/draft-report-content.js";
 import { failBoundary } from "../storage/errors.js";
 import type { ArtifactStore } from "../storage/filesystem-artifact-store.js";
+import { loadKnownRuleIds } from "../validate/known-rule-ids.js";
 import type { ValidationResultArtifactV1 } from "./evidence.js";
 import { mapExternalBlockCodeToBlockerCategory } from "./classify.js";
 
@@ -30,7 +31,8 @@ import { mapExternalBlockCodeToBlockerCategory } from "./classify.js";
  * Authority split:
  * - Untrusted executor draft may supply report content (summary, requirement
  *   mapping, implementation notes, descriptive command history, artifacts,
- *   deviations) after strict decode/bounds.
+ *   deviations) after strict decode/bounds. Draft deviation `rule_id` values
+ *   are retained only when they are known production policy ids.
  * - Trusted TA009 validation evidence owns authoritative validation command
  *   results and output_ref bindings.
  * - Envelope metadata (scope, source, policyVersion, attempt, sourceTaskKey)
@@ -203,11 +205,7 @@ function buildCompletedRawReport(input: {
     commands,
     generated_artifacts: generatedArtifactsFromDraft(draft),
     deviations: [
-      ...draft.reportContent.deviations.map((d) => ({
-        description: d.description,
-        justification: d.justification,
-        ...(d.rule_id !== undefined ? { rule_id: d.rule_id } : {}),
-      })),
+      ...deviationsFromDraft(draft),
       ...historyDeviations,
     ],
     blockers: [],
@@ -253,11 +251,7 @@ function buildBlockedRawReport(input: {
     commands,
     generated_artifacts: generatedArtifactsFromDraft(draft),
     deviations: [
-      ...draft.reportContent.deviations.map((d) => ({
-        description: d.description,
-        justification: d.justification,
-        ...(d.rule_id !== undefined ? { rule_id: d.rule_id } : {}),
-      })),
+      ...deviationsFromDraft(draft),
       ...historyDeviations,
     ],
     blockers: [
@@ -381,6 +375,34 @@ function requirementMappingFromDraft(
     evidence: m.evidence,
     required: m.required,
   }));
+}
+
+/**
+ * Copy untrusted draft deviations into the final `.agent` report.
+ *
+ * Draft `rule_id` is descriptive executor narrative only (TA022). The final
+ * report may retain `rule_id` solely when it is a known production policy id;
+ * unknown freeform ids are omitted so the assembler never publishes a
+ * predictably schema-invalid report. Description/justification remain.
+ */
+function deviationsFromDraft(
+  draft: ReturnType<typeof decodeExecutionDraftBytes>,
+): Record<string, unknown>[] {
+  const knownRuleIds = loadKnownRuleIds();
+  return draft.reportContent.deviations.map((d) => {
+    const entry: Record<string, unknown> = {
+      description: d.description,
+      justification: d.justification,
+    };
+    if (
+      typeof d.rule_id === "string" &&
+      d.rule_id.length > 0 &&
+      knownRuleIds.has(d.rule_id)
+    ) {
+      entry.rule_id = d.rule_id;
+    }
+    return entry;
+  });
 }
 
 /**

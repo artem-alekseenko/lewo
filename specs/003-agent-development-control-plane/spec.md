@@ -5,7 +5,7 @@
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
-accepted**
+accepted**; **TA024 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -410,3 +410,48 @@ syntactically valid JSON with `verdict=accepted` and empty findings, but nested
   not product-accepted.)
 - Out of scope: executor protocol (TA022); publication; T097 product content;
   Temporal history reset; increasing review render budget.
+
+## TA024 — Implementation Report Assembly Contract Parity & Runtime Diagnostics
+
+**Status:** accepted (after correction pass #1).
+
+TA014–TA023 remain accepted. TA024 is a post-acceptance control-plane correction
+discovered by the first real post-TA023 T097 campaign (`5d651568…`): executor
+`draft_ready` and deterministic validation `passed`, but
+`validateImplementationReport` rejected the assembler output with
+`implementation_report_invalid` before reviewer/CommitTask. T097 from that
+campaign remains **not** product-accepted / not committed.
+
+### Accepted invariants
+
+- Production assembler and `validateImplementationReportBytes` have contract
+  parity for completed / blocked_external / executor_blocked sources.
+- Untrusted draft `deviations[].rule_id` MAY be freeform narrative; final
+  `.agent` reports retain `rule_id` only when it is a known production
+  `RV-*` policy id (omit unknown ids). Schema remains strict.
+- Final `.agent commands[]` trust-bearing fields derive from trusted
+  ValidationGateEvidence, not executor `commandsAttempted` narrative.
+- Cross-field diagnostic categories are branch-typed
+  (`ImplementationCrossFieldIssue { category, message }`); no implementation
+  message→category parser. AJV categories use structured keyword/instancePath.
+- `implementation_report_invalid` MAY carry bounded
+  `implementation-report-protocol-diagnostic/1` (metadata only; no second
+  artifact read; no raw payload in Temporal).
+- Strong failure precedence preserved (`artifact_digest_mismatch`,
+  `review_revision_mismatch`, `orchestration_invariant_failed`,
+  `agent_policy_version_mismatch`, containment/I/O fail-closed).
+- Activity decoder accepts `protocolDiagnostic` only when
+  `code == implementation_report_invalid`; pre-TA024 `{ kind, code }` remains
+  decodable; replay corpus green.
+- Verbatim live assembled-report JSON MUST NOT be committed as Git fixtures.
+- Campaigns `5d651568…`, `ea0563b4…`, `aaecdefe…` remain preserved and MUST
+  NOT be resumed; next real campaign MUST be newly adopted from post-TA024 HEAD.
+- Out of scope (separate): CLI `development:result` vs RunTask type confusion.
+
+### Correction pass #1 (retained)
+
+Cross-field diagnostic categories MUST be branch-typed
+(`ImplementationCrossFieldIssue { category, message }`), never derived from
+free-form rejection message text. `implementationCategoryFromCrossFieldMessage`
+is removed for the implementation path. Activity decoder MUST reject
+`protocolDiagnostic` when `code !== "implementation_report_invalid"`.
