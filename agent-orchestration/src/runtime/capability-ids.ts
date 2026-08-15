@@ -48,6 +48,7 @@ export const STORAGE_CAPABILITY_IDS = [
   "snapshot-objects",
   "executor-attempts",
   "reviewer-attempts",
+  "reviewer-protocol-diagnostics",
   "reviewer-views",
   "reviewer-provider-state",
 ] as const;
@@ -73,6 +74,7 @@ export const CAPABILITY_ENV_KEYS: Record<StorageCapabilityId, string> = {
   "snapshot-objects": "LEWO_CAP_SNAPSHOT_OBJECTS",
   "executor-attempts": "LEWO_CAP_EXECUTOR_ATTEMPTS",
   "reviewer-attempts": "LEWO_CAP_REVIEWER_ATTEMPTS",
+  "reviewer-protocol-diagnostics": "LEWO_CAP_REVIEWER_PROTOCOL_DIAGNOSTICS",
   "reviewer-views": "LEWO_CAP_REVIEWER_VIEWS",
   "reviewer-provider-state": "LEWO_CAP_REVIEWER_PROVIDER_STATE",
 };
@@ -99,6 +101,7 @@ export const DEV_CAPABILITY_SEGMENTS: Record<
   "snapshot-objects": ["cap", "snapshot-objects"],
   "executor-attempts": ["cap", "executor-attempts"],
   "reviewer-attempts": ["cap", "reviewer-attempts"],
+  "reviewer-protocol-diagnostics": ["cap", "reviewer-protocol-diagnostics"],
   "reviewer-views": ["cap", "reviewer-views"],
   "reviewer-provider-state": ["cap", "reviewer-provider-state"],
 };

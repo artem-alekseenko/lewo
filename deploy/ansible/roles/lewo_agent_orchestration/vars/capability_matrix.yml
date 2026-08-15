@@ -18,6 +18,8 @@ lewo_capability_roots:
   snapshot-objects: { owner: lewo-workspace, group: lewo-workspace, mode: "0710" }
   executor-attempts: { owner: lewo-executor, group: lewo-executor, mode: "0700" }
   reviewer-attempts: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
+  # TA023: durable bounded review-protocol diagnostics (report-validator owned).
+  reviewer-protocol-diagnostics: { owner: lewo-report-validator, group: lewo-report-validator, mode: "0700" }
   reviewer-views: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
   reviewer-provider-state: { owner: lewo-reviewer, group: lewo-reviewer, mode: "0700" }
 
@@ -36,7 +38,7 @@ lewo_role_filesystem_matrix:
     ro: [artifacts.executor, artifacts.workspace, workspace-registry]
     git: "repository metadata read-only"
   report-validator:
-    rw: []
+    rw: [reviewer-protocol-diagnostics]
     ro: [artifacts.workspace, artifacts.executor, artifacts.validation, artifacts.reviewer]
     git: "none"
   reviewer:

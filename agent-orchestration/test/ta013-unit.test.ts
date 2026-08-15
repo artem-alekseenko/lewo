@@ -484,11 +484,21 @@ describe("TA013.1 capability roots", () => {
     }
   });
 
-  it("report-validator has artifact read authority only (no write root)", () => {
+  it("report-validator has diagnostic write root; no reviewer-attempts; no artifact write", () => {
     const layout = makeDevCapabilityLayout();
     const caps = reportValidatorCapabilitiesFromLayout(layout);
     assert.equal(caps.artifacts.writeRoot, undefined);
     assert.ok(caps.artifacts.readRoots.length >= 4);
+    assert.ok(caps.reviewerProtocolDiagnosticsRoot.length > 0);
+    assert.equal(
+      "reviewerAttemptsRoot" in caps,
+      false,
+      "report-validator must not receive reviewer-attempts",
+    );
+    assert.equal(
+      caps.reviewerProtocolDiagnosticsRoot,
+      layout.roots["reviewer-protocol-diagnostics"],
+    );
     const store = new FilesystemArtifactStore(caps.artifacts);
     const scope = scopeFor({
       workflowId: "lewo:v1:demo-repo:demo-task",
@@ -592,6 +602,11 @@ describe("TA013.1 capability roots", () => {
 
     const report = loadReportValidatorRuntimeConfig(env);
     assert.equal(report.capabilities.artifacts.writeRoot, undefined);
+    assert.ok(report.capabilities.reviewerProtocolDiagnosticsRoot);
+    assert.equal(
+      "reviewerAttemptsRoot" in report.capabilities,
+      false,
+    );
 
     const commit = loadCommitRuntimeConfig(env);
     assert.equal(commit.capabilities.artifacts.writeRoot, undefined);

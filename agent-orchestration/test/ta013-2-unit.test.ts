@@ -251,6 +251,11 @@ describe("TA013.2 production deployment fixtures", () => {
     assert.match(report, /InaccessiblePaths=.*workspaces/);
     assert.match(report, /snapshot-authorizations/);
     assert.doesNotMatch(report, /ReadWritePaths=.*workspaces/);
+    assert.match(
+      report,
+      /ReadWritePaths=.*reviewer-protocol-diagnostics/,
+    );
+    assert.doesNotMatch(report, /ReadWritePaths=.*reviewer-attempts/);
 
     const reviewer = readFixture("systemd/lewo-agent-reviewer.service");
     assert.match(reviewer, /InaccessiblePaths=.*workspaces/);
@@ -685,6 +690,15 @@ describe("TA013.2 DAC ACL model coding", () => {
     );
     assert.match(acl, /workspaces:[\s\S]*writers:[\s\S]*lewo-executor/);
     assert.match(acl, /idempotency\.executor/);
+    assert.match(acl, /reviewer-attempts/);
+    assert.match(
+      acl,
+      /lewo_capability_owner_only:[\s\S]*reviewer-attempts[\s\S]*reviewer-protocol-diagnostics/,
+    );
+    assert.doesNotMatch(
+      acl,
+      /reviewer-attempts:[\s\S]*writers:[\s\S]*lewo-report-validator/,
+    );
     assert.match(acl, /Do NOT introduce a shared lewo-agent mega-group/);
     assert.doesNotMatch(acl, /^[^#]*\blewo_shared_group\b/m);
     assert.doesNotMatch(acl, /groups:\s*\[[^\]]*lewo-agent[^\]]*\]/);

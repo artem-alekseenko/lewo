@@ -25,6 +25,29 @@ export type {
   ControllableReviewerFailure,
 } from "./model.js";
 export { buildReviewerInstruction } from "./instruction.js";
+export {
+  buildCanonicalAcceptedReviewResultExample,
+  buildCanonicalBlockedReviewResultExample,
+  buildCanonicalChangesRequiredReviewResultExample,
+  buildReviewerResultProtocolDescription,
+  inspectReviewResultBytes,
+  inspectReviewResultProtocol,
+  REVIEW_PROTOCOL_DECODER_CATEGORIES,
+  REVIEW_PROTOCOL_FAILURE_CLASSES,
+} from "./result-protocol.js";
+export type {
+  ReviewProtocolDecoderCategory,
+  ReviewProtocolFailureClass,
+  ReviewResultProtocolInspection,
+  ReviewerRenderProtocolDiagnostic,
+} from "./result-protocol.js";
+export {
+  persistReviewerRenderProtocolDiagnostic,
+  readReviewerRenderProtocolDiagnostic,
+  reviewerRenderDiagnosticRelativePath,
+  decodeReviewerRenderProtocolDiagnostic,
+} from "./render-protocol-diagnostic.js";
+export { buildReviewerRenderProtocolDiagnostic } from "./build-protocol-diagnostic.js";
 export { reviewerEvidenceSetsEqual } from "./evidence-equality.js";
 export { FilesystemReviewerAttemptJournal } from "./attempt-journal.js";
 export {

@@ -3,9 +3,18 @@ import Ajv2020, {
   type ErrorObject,
   type ValidateFunction,
 } from "ajv/dist/2020.js";
+import { sha256 } from "@noble/hashes/sha256";
+import type {
+  ReviewProtocolDecoderCategory,
+  ReviewResultProtocolInspection,
+} from "../contracts/reviewer-protocol.js";
 import { loadKnownRuleIds } from "./known-rule-ids.js";
 import { agentSchemaPath, readJsonFile } from "./paths.js";
-import { rejectValidation } from "./errors.js";
+import {
+  ReportValidationRejection,
+  rejectReviewResultProtocol,
+  rejectValidation,
+} from "./errors.js";
 
 const SUPPORTED_SCHEMA_VERSION = "1.0.0";
 
@@ -88,22 +97,34 @@ export function parseUtf8JsonObject(
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
+    if (kind === "review") {
+      rejectReviewResultProtocol({
+        reviewBytes: bytes,
+        failureClass: "malformed_json",
+        categories: [],
+        message: "review report: malformed UTF-8",
+      });
+    }
     rejectValidation(
-      kind === "implementation"
-        ? "implementation_report_invalid"
-        : "review_result_invalid",
-      `${kind} report: malformed UTF-8`,
+      "implementation_report_invalid",
+      "implementation report: malformed UTF-8",
     );
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
+    if (kind === "review") {
+      rejectReviewResultProtocol({
+        reviewBytes: bytes,
+        failureClass: "malformed_json",
+        categories: [],
+        message: "review report: malformed JSON",
+      });
+    }
     rejectValidation(
-      kind === "implementation"
-        ? "implementation_report_invalid"
-        : "review_result_invalid",
-      `${kind} report: malformed JSON`,
+      "implementation_report_invalid",
+      "implementation report: malformed JSON",
     );
   }
   if (
@@ -111,11 +132,17 @@ export function parseUtf8JsonObject(
     typeof parsed !== "object" ||
     Array.isArray(parsed)
   ) {
+    if (kind === "review") {
+      rejectReviewResultProtocol({
+        reviewBytes: bytes,
+        failureClass: "schema_invalid",
+        categories: ["schema_envelope"],
+        message: "review report: root must be a JSON object",
+      });
+    }
     rejectValidation(
-      kind === "implementation"
-        ? "implementation_report_invalid"
-        : "review_result_invalid",
-      `${kind} report: root must be a JSON object`,
+      "implementation_report_invalid",
+      "implementation report: root must be a JSON object",
     );
   }
   return parsed as Record<string, unknown>;
@@ -187,40 +214,64 @@ export function validateReviewResultBytes(
   const raw = parseUtf8JsonObject(bytes, "review");
   const validate = loadReviewValidator();
   if (!validate(raw)) {
-    rejectValidation(
-      "review_result_invalid",
-      formatAjvErrors(validate.errors),
+    const categories = sortUniqueCategories(
+      (validate.errors ?? []).map((err) => categoryFromAjvError(err)),
     );
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: categories.length > 0 ? categories : ["unknown"],
+      message: formatAjvErrors(validate.errors),
+    });
   }
   const crossFieldError = checkReviewCrossFields(raw);
   if (crossFieldError !== undefined) {
-    rejectValidation("review_result_invalid", crossFieldError);
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: [categoryFromCrossFieldMessage(crossFieldError)],
+      message: crossFieldError,
+    });
   }
   const schemaVersion = raw.schema_version;
   const taskId = raw.task_id;
   const policyVersion = raw.policy_version;
   const verdict = raw.verdict;
   if (schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
-    rejectValidation("review_result_invalid", "unsupported schema_version");
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      message: "unsupported schema_version",
+    });
   }
   if (typeof taskId !== "string" || taskId.length === 0) {
-    rejectValidation(
-      "review_result_invalid",
-      "task_id must be a non-empty string",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["task_identity"],
+      message: "task_id must be a non-empty string",
+    });
   }
   if (typeof policyVersion !== "string" || policyVersion.length === 0) {
-    rejectValidation(
-      "review_result_invalid",
-      "policy_version must be a non-empty string",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["policy_version"],
+      message: "policy_version must be a non-empty string",
+    });
   }
   if (
     verdict !== "accepted" &&
     verdict !== "changes_required" &&
     verdict !== "blocked"
   ) {
-    rejectValidation("review_result_invalid", "invalid verdict");
+    rejectReviewResultProtocol({
+      reviewBytes: bytes,
+      failureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      message: "invalid verdict",
+    });
   }
   const findings = Array.isArray(raw.findings) ? raw.findings : [];
   let blockingFindingCount = 0;
@@ -555,4 +606,286 @@ function checkRequiredCommandsPassed(
     }
   }
   return undefined;
+}
+
+function toSha256Hex(bytes: Uint8Array): string {
+  const digest = sha256(bytes);
+  let out = "";
+  for (const b of digest) {
+    out += b.toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function categoryFromInstancePath(
+  instancePath: string,
+): ReviewProtocolDecoderCategory | null {
+  if (instancePath.startsWith("/commands_reviewed")) {
+    return "commands_reviewed";
+  }
+  if (instancePath.startsWith("/residual_risks")) {
+    return "residual_risks";
+  }
+  if (instancePath.startsWith("/findings")) {
+    return "findings";
+  }
+  if (instancePath.startsWith("/scope_violations")) {
+    return "scope_violations";
+  }
+  if (instancePath.startsWith("/external_blockers")) {
+    return "external_blockers";
+  }
+  if (instancePath.startsWith("/task_id")) {
+    return "task_identity";
+  }
+  if (instancePath.startsWith("/policy_version")) {
+    return "policy_version";
+  }
+  if (
+    instancePath === "" ||
+    instancePath === "/" ||
+    instancePath.startsWith("/schema_version") ||
+    instancePath.startsWith("/verdict") ||
+    instancePath.startsWith("/summary")
+  ) {
+    return "schema_envelope";
+  }
+  return null;
+}
+
+function categoryFromAjvError(
+  error: ErrorObject,
+): ReviewProtocolDecoderCategory {
+  const path = error.instancePath || "";
+  // accepted → commands_reviewed must contain required:true
+  if (
+    error.keyword === "contains" &&
+    path.startsWith("/commands_reviewed")
+  ) {
+    return "verdict_invariant";
+  }
+  // parent `if`/`then` for verdict-conditioned branches
+  if (
+    (error.keyword === "if" || error.keyword === "then") &&
+    (path === "" || path === "/")
+  ) {
+    return "verdict_invariant";
+  }
+  const fromPath = categoryFromInstancePath(path);
+  if (fromPath !== null) {
+    return fromPath;
+  }
+  return "unknown";
+}
+
+function categoryFromCrossFieldMessage(
+  message: string,
+): ReviewProtocolDecoderCategory {
+  if (
+    message.startsWith("verdict ") ||
+    message.includes("requires at least one commands_reviewed entry with required") ||
+    message.includes("requires commands_reviewed to contain") ||
+    message.includes("requires required commands_reviewed") ||
+    message.includes("blocked implementation cannot be paired") ||
+    message.includes("completed implementation cannot produce")
+  ) {
+    return "verdict_invariant";
+  }
+  if (message.startsWith("commands_reviewed") || message.includes("commands_reviewed[")) {
+    return "commands_reviewed";
+  }
+  if (message.startsWith("residual_risks") || message.includes("residual_risks[")) {
+    return "residual_risks";
+  }
+  if (message.startsWith("findings") || message.includes("findings[")) {
+    return "findings";
+  }
+  if (
+    message.startsWith("scope_violations") ||
+    message.includes("scope_violations[")
+  ) {
+    return "scope_violations";
+  }
+  if (
+    message.startsWith("external_blockers") ||
+    message.includes("external_blockers[")
+  ) {
+    return "external_blockers";
+  }
+  if (message.includes("task_id")) {
+    return "task_identity";
+  }
+  if (message.includes("policy_version") || message.includes("policyVersion")) {
+    return "policy_version";
+  }
+  if (message.includes("schema_version") || message.includes("invalid verdict")) {
+    return "schema_envelope";
+  }
+  return "unknown";
+}
+
+function sortUniqueCategories(
+  categories: Iterable<ReviewProtocolDecoderCategory>,
+): ReviewProtocolDecoderCategory[] {
+  const order: ReviewProtocolDecoderCategory[] = [
+    "schema_envelope",
+    "task_identity",
+    "policy_version",
+    "findings",
+    "scope_violations",
+    "commands_reviewed",
+    "residual_risks",
+    "external_blockers",
+    "verdict_invariant",
+    "unknown",
+  ];
+  const set = new Set(categories);
+  return order.filter((c) => set.has(c));
+}
+
+/**
+ * Forensic inspection via the production review-result validator.
+ *
+ * Collects closed failure categories from AJV `allErrors` plus cross-field
+ * checks. Does not weaken the schema; does not synthesize missing fields.
+ * `firstRejectionMessage` is forensic-only and must not enter durable diagnostics.
+ */
+export function inspectReviewResultProtocol(
+  bytes: Uint8Array,
+): ReviewResultProtocolInspection {
+  const byteLength = bytes.byteLength;
+  const sha256Hex = toSha256Hex(bytes);
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "fail",
+      productionValid: false,
+      protocolFailureClass: "malformed_json",
+      categories: [],
+      firstRejectionMessage: "review report: malformed UTF-8",
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "fail",
+      productionValid: false,
+      protocolFailureClass: "malformed_json",
+      categories: [],
+      firstRejectionMessage: "review report: malformed JSON",
+    };
+  }
+
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed)
+  ) {
+    return {
+      byteLength,
+      sha256Hex,
+      jsonParse: "ok",
+      productionValid: false,
+      protocolFailureClass: "schema_invalid",
+      categories: ["schema_envelope"],
+      firstRejectionMessage: "review report: JSON root must be an object",
+    };
+  }
+
+  const raw = parsed as Record<string, unknown>;
+  const categories = new Set<ReviewProtocolDecoderCategory>();
+  let firstRejectionMessage: string | null = null;
+
+  const validate = loadReviewValidator();
+  const ajvOk = validate(raw);
+  if (!ajvOk) {
+    firstRejectionMessage = formatAjvErrors(validate.errors);
+    for (const err of validate.errors ?? []) {
+      categories.add(categoryFromAjvError(err));
+    }
+  }
+
+  const crossFieldError = checkReviewCrossFields(raw);
+  if (crossFieldError !== undefined) {
+    categories.add(categoryFromCrossFieldMessage(crossFieldError));
+    if (firstRejectionMessage === null) {
+      firstRejectionMessage = crossFieldError;
+    }
+  }
+
+  // Mirror post-AJV scalar checks from validateReviewResultBytes when AJV passed.
+  if (ajvOk) {
+    if (raw.schema_version !== SUPPORTED_SCHEMA_VERSION) {
+      categories.add("schema_envelope");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "unsupported schema_version";
+      }
+    }
+    if (typeof raw.task_id !== "string" || raw.task_id.length === 0) {
+      categories.add("task_identity");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "task_id must be a non-empty string";
+      }
+    }
+    if (
+      typeof raw.policy_version !== "string" ||
+      raw.policy_version.length === 0
+    ) {
+      categories.add("policy_version");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "policy_version must be a non-empty string";
+      }
+    }
+    if (
+      raw.verdict !== "accepted" &&
+      raw.verdict !== "changes_required" &&
+      raw.verdict !== "blocked"
+    ) {
+      categories.add("schema_envelope");
+      if (firstRejectionMessage === null) {
+        firstRejectionMessage = "invalid verdict";
+      }
+    }
+  }
+
+  const sorted = sortUniqueCategories(categories);
+  const productionValid = sorted.length === 0;
+  if (productionValid) {
+    try {
+      validateReviewResultBytes(bytes);
+    } catch (err) {
+      if (err instanceof ReportValidationRejection) {
+        return {
+          byteLength,
+          sha256Hex,
+          jsonParse: "ok",
+          productionValid: false,
+          protocolFailureClass: "schema_invalid",
+          categories: ["unknown"],
+          firstRejectionMessage: err.message,
+        };
+      }
+      throw err;
+    }
+  }
+
+  return {
+    byteLength,
+    sha256Hex,
+    jsonParse: "ok",
+    productionValid,
+    protocolFailureClass: productionValid ? null : "schema_invalid",
+    categories: sorted,
+    firstRejectionMessage: productionValid ? null : firstRejectionMessage,
+  };
 }

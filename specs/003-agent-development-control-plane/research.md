@@ -236,3 +236,30 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
   as the sole repository-global policy example).
 - Accepted only after both correction passes. Adopt a **new** campaign from the
   post-TA022 HEAD; do not resume `aaecdefe…` after main advances.
+
+### TA023 notes (research.md)
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+- Defect: post-TA022 T097 campaign (`ea0563b4…`) — both Codex reviewer renders
+  wrote syntactically valid JSON with `verdict=accepted`, empty findings /
+  scope_violations / external_blockers, but non-canonical nested shapes:
+  `commands_reviewed` used forbidden `basis`/`source`, invented
+  `reported_passed`, missing `required`/`output_ref`; `residual_risks` as
+  `array<string>`. Strict schema correctly rejected both →
+  `review_result_invalid` ×2. Not an implementation rejection. T097 itself was
+  **not** accepted as a product task.
+- Root cause class = TA022: production prompt listed arrays without nested
+  shapes / populated examples while validator stayed strict.
+- Fix (retained + correction pass #2):
+  - producer contract with accepted/changes_required/blocked examples
+  - runtime bounded diagnostics on the real invalid validateReviewResult path
+  - dedicated `reviewer-protocol-diagnostics` capability (report-validator
+    owned); `reviewer-attempts` restored owner-only to reviewer
+  - branch-exact trusted-context classification (`policy_version`,
+    `verdict_invariant`, …) without message parsing or artifact re-read
+    downgrade
+  - remove verbatim live reviewer JSON from Git; keep FORENSICS metadata +
+    synthetic sanitized malformed regressions
+- Adopt a **new** campaign from the post-TA023 HEAD; do not resume `ea0563b4…`
+  (or pre-TA022 `aaecdefe…`) after main advances.

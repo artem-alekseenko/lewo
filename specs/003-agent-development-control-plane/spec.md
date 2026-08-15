@@ -4,7 +4,8 @@
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
-accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**
+accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
+accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -359,3 +360,53 @@ invalid draft_ready `git diff --check` = `not_run`. Required before acceptance.
   unrelated concrete subsystem commands (e.g. `npm --prefix agent-orchestration
   run test:unit`).
 - Required before acceptance; TA022 is now **accepted**.
+
+## TA023 — Reviewer Result Contract Parity & Runtime Protocol Diagnostics
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+TA014–TA022 remain accepted. TA023 is a post-acceptance correction discovered by
+the next real T097 product campaign after TA022: both reviewer renders returned
+syntactically valid JSON with `verdict=accepted` and empty findings, but nested
+`commands_reviewed` / `residual_risks` shapes violated the authoritative schema
+→ `review_result_invalid` (not an implementation rejection). T097 itself was
+**not** accepted as a product task.
+
+- Production reviewer instructions MUST share one canonical protocol-description
+  builder (`buildReviewerResultProtocolDescription`) that states exact nested
+  shapes for review-result schema `1.0.0`, including complete populated examples
+  for **accepted**, **changes_required**, and **blocked**.
+- Populated examples MUST use the current report `task_id` / `policy_version`
+  only (no foreign-task / product-specific contamination).
+- Contract-parity proofs MUST validate examples **extracted from the actual
+  production prompt** via `validateReviewResultBytes`.
+- The strict schema/validator MUST NOT be weakened to accept `basis` / `source`
+  aliases, `reported_passed`, residual-risk string shorthand, or missing field
+  synthesis; `additionalProperties: false` remains; review render budget remains 2.
+- On every `review_result_invalid` Activity outcome, the report-validator MUST
+  derive and return a bounded `protocolDiagnostic` (and persist it under the
+  dedicated `reviewer-protocol-diagnostics` capability — **not**
+  `reviewer-attempts`) keyed by `executionScopeKey` + `logicalReviewAttempt` +
+  `renderAttempt`. Diagnostics MUST use closed failure classes
+  (`malformed_json` | `schema_invalid`) and closed `decoderCategories` (including
+  distinct `task_identity`, `policy_version`, and trusted-context
+  `verdict_invariant`). Classification MUST come from the exact validation branch
+  (plus raw schema inspection), never free-form rejection message parsing.
+- `reviewer-attempts` MUST remain reviewer-owned / owner-only (spawn claims).
+  report-validator MUST NOT receive RW on `reviewer-attempts`.
+- Diagnostic derivation MUST use the already-verified candidate bytes from the
+  typed rejection; it MUST NOT catch-all re-read artifact bytes and downgrade
+  digest/containment/I/O failures into `review_result_invalid`.
+- Durable diagnostic persistence MUST be same-byte idempotent and conflict /
+  corrupt / symlink / unexpected-I/O fail-closed; genuine absence returns null.
+- Pre-TA023 `{ kind: "rejected", code }` Activity results MUST remain decodable;
+  old Event Histories remain replayable; optional diagnostics MUST NOT alter
+  render retry admission.
+- Verbatim live reviewer payloads MUST NOT be committed as Git fixtures; forensic
+  metadata-only records are allowed.
+- Old paused `ea0563b4…` campaign MUST be preserved and MUST NOT be resumed after
+  main advances; a new campaign must be adopted from the post-TA023 HEAD.
+  (T097 from that campaign remains historical candidate/reviewer evidence only —
+  not product-accepted.)
+- Out of scope: executor protocol (TA022); publication; T097 product content;
+  Temporal history reset; increasing review render budget.

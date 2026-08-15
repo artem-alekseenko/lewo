@@ -15,7 +15,11 @@ import {
   artifactBindingsEqual,
   verifyArtifactBinding,
 } from "./artifact-binding.js";
-import { ReportValidationRejection, rejectValidation } from "./errors.js";
+import {
+  ReportValidationRejection,
+  rejectReviewResultProtocol,
+  rejectValidation,
+} from "./errors.js";
 import {
   validateImplementationReportBytes,
   validateReviewResultBytes,
@@ -206,14 +210,14 @@ export async function validateReviewResult(
 
   if (reviewBytes === undefined) {
     rejectValidation(
-      "review_result_invalid",
-      "review artifact bytes unavailable",
+      "orchestration_invariant_failed",
+      "review artifact bytes unavailable after binding verification",
     );
   }
   if (implementationBytes === undefined) {
     rejectValidation(
-      "review_result_invalid",
-      "implementation artifact bytes unavailable",
+      "orchestration_invariant_failed",
+      "implementation artifact bytes unavailable after binding verification",
     );
   }
 
@@ -227,26 +231,32 @@ export async function validateReviewResult(
     );
   }
   if (parsed.policyVersion !== input.expectedPolicyVersion) {
-    rejectValidation(
-      "review_result_invalid",
-      "review policyVersion does not match expectedPolicyVersion",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes,
+      failureClass: "schema_invalid",
+      categories: ["policy_version"],
+      message: "review policyVersion does not match expectedPolicyVersion",
+    });
   }
 
   // FR-ORCH-058 / AC-ORCH-058: blocked implementation + accepted review.
   if (implParsed.status === "blocked" && parsed.verdict === "accepted") {
-    rejectValidation(
-      "review_result_invalid",
-      "blocked implementation cannot be paired with accepted review",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes,
+      failureClass: "schema_invalid",
+      categories: ["verdict_invariant"],
+      message: "blocked implementation cannot be paired with accepted review",
+    });
   }
 
   // Completed implementation cannot produce a trusted blocked review.
   if (implParsed.status === "completed" && parsed.verdict === "blocked") {
-    rejectValidation(
-      "review_result_invalid",
-      "completed implementation cannot produce a trusted blocked review",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes,
+      failureClass: "schema_invalid",
+      categories: ["verdict_invariant"],
+      message: "completed implementation cannot produce a trusted blocked review",
+    });
   }
 
   const expectedSnap = input.expectedReviewSnapshotRef;
@@ -301,16 +311,20 @@ export async function validateReviewResult(
 
   // Blocked: workflow codes come only from trusted orchestration input.
   if (input.expectedExternalBlockCodes === undefined) {
-    rejectValidation(
-      "review_result_invalid",
-      "blocked review requires trusted expectedExternalBlockCodes",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes,
+      failureClass: "schema_invalid",
+      categories: ["verdict_invariant"],
+      message: "blocked review requires trusted expectedExternalBlockCodes",
+    });
   }
   if (implParsed.status !== "blocked") {
-    rejectValidation(
-      "review_result_invalid",
-      "blocked review requires a blocked implementation",
-    );
+    rejectReviewResultProtocol({
+      reviewBytes,
+      failureClass: "schema_invalid",
+      categories: ["verdict_invariant"],
+      message: "blocked review requires a blocked implementation",
+    });
   }
 
   const blocked: ValidatedBlockedReview = {

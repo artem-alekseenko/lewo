@@ -4,11 +4,14 @@ import type {
   ValidateImplementationReportActivityResult,
   ValidateReviewResultActivityResult,
 } from "../contracts/report-validator-activity.js";
+import type { ReviewerRenderProtocolDiagnostic } from "../contracts/reviewer-protocol.js";
 import { DecodeError } from "../decode/errors.js";
 import {
   decodeValidateImplementationReportInput,
   decodeValidateReviewResultInput,
 } from "../decode/validate-input.js";
+import { buildReviewerRenderProtocolDiagnostic } from "../reviewer/build-protocol-diagnostic.js";
+import { persistReviewerRenderProtocolDiagnostic } from "../reviewer/render-protocol-diagnostic.js";
 import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
@@ -31,6 +34,40 @@ function decodeActivityInputOrFail<T>(fn: () => T): T {
     }
     throw error;
   }
+}
+
+/**
+ * Persist a bounded diagnostic for the exact review_result_invalid rejection.
+ * Uses the already-verified candidate bytes from the rejection — no second
+ * artifact re-read and no integrity-failure downgrade.
+ */
+function persistReviewProtocolDiagnosticFromRejection(input: {
+  config: ReportValidatorRuntimeConfig;
+  decoded: ValidateReviewResultInput;
+  rejection: ReportValidationRejection;
+}): ReviewerRenderProtocolDiagnostic {
+  const authority = input.rejection.reviewProtocol;
+  if (authority === undefined) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "review_result_invalid missing protocol rejection authority",
+    );
+  }
+  const protocolDiagnostic = buildReviewerRenderProtocolDiagnostic({
+    logicalReviewAttempt: input.decoded.expectedLogicalReviewAttempt,
+    renderAttempt: input.decoded.expectedRenderAttempt,
+    reviewBytes: authority.reviewBytes,
+    rejectionClassification: {
+      failureClass: authority.failureClass,
+      categories: authority.categories,
+    },
+  });
+  persistReviewerRenderProtocolDiagnostic({
+    storageRoot: input.config.capabilities.reviewerProtocolDiagnosticsRoot,
+    executionScopeKey: input.decoded.expectedExecutionScopeKey,
+    diagnostic: protocolDiagnostic,
+  });
+  return protocolDiagnostic;
 }
 
 /**
@@ -98,6 +135,23 @@ export function createReportValidatorActivities(
         return { kind: "validated", review };
       } catch (error) {
         if (error instanceof ReportValidationRejection) {
+          if (error.code === "review_result_invalid") {
+            try {
+              const protocolDiagnostic =
+                persistReviewProtocolDiagnosticFromRejection({
+                  config,
+                  decoded,
+                  rejection: error,
+                });
+              return {
+                kind: "rejected",
+                code: error.code,
+                protocolDiagnostic,
+              };
+            } catch (persistError) {
+              rethrowKnownBoundaryAsNonRetryable(persistError);
+            }
+          }
           return { kind: "rejected", code: error.code };
         }
         rethrowKnownBoundaryAsNonRetryable(error);

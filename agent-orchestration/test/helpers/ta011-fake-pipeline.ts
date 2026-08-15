@@ -543,7 +543,19 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
     ): Promise<ValidateReviewResultActivityResult> {
       if (reviewerInvalidRemaining > 0) {
         reviewerInvalidRemaining -= 1;
-        return { kind: "rejected", code: "review_result_invalid" };
+        return {
+          kind: "rejected",
+          code: "review_result_invalid",
+          protocolDiagnostic: {
+            schemaVersion: "reviewer-render-protocol-diagnostic/1",
+            logicalReviewAttempt: input.expectedLogicalReviewAttempt,
+            renderAttempt: input.expectedRenderAttempt,
+            protocolFailureClass: "schema_invalid",
+            reviewByteLength: 42,
+            reviewSha256Hex: "a".repeat(64),
+            decoderCategories: ["commands_reviewed"],
+          },
+        };
       }
       if (!lastImplementation) {
         return { kind: "rejected", code: "orchestration_invariant_failed" };

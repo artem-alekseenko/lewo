@@ -341,3 +341,31 @@ first fail after an irreversible commit).
 - Replay: plain `{ kind: "render_invalid" }` unchanged; full corpus green.
 - Old `aaecdefe…` T097 campaign remains paused/preserved; adopt a **new**
   product campaign from the post-TA022 HEAD (do not resume the old campaign).
+
+### TA023 notes (plan.md)
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+- Shared review-result protocol authority:
+  `buildReviewerResultProtocolDescription({ reportTaskId, policyVersion })` +
+  accepted / changes_required / blocked canonical examples.
+- Actual-prompt validator parity for extracted examples (T097 + T098); synthetic
+  command neutrality retained.
+- Runtime: `createReportValidatorActivities.validateReviewResult` attaches
+  bounded `protocolDiagnostic` on `review_result_invalid` and persists under
+  dedicated `reviewer-protocol-diagnostics` via `atomicPublishBytes`
+  (idempotent / conflict fail-closed; symlink/corrupt/I/O fail-closed;
+  absence → null). Uses already-verified candidate bytes from the typed
+  rejection — never catch-all artifact re-read downgrade.
+- Closed classes: `malformed_json` | `schema_invalid`. Closed categories include
+  distinct `task_identity` / `policy_version` / `verdict_invariant` (trusted-
+  context invariants classified at the validation branch, not via message parse).
+- Capability isolation: `reviewer-attempts` remains reviewer owner-only;
+  report-validator RW only `reviewer-protocol-diagnostics`.
+- Strict schema retained; render budget 2; pre-TA023 rejected Activity shape
+  remains decodable; replay corpus green.
+- No raw live reviewer JSON in Git; FORENSICS metadata + synthetic malformed
+  helpers only.
+- Old `ea0563b4…` T097 campaign remains paused/preserved; adopt a **new**
+  product campaign from the post-TA023 HEAD (do not resume the old campaign).
+  T097 from that campaign was never product-accepted.

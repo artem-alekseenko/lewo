@@ -1,6 +1,7 @@
 import type { WorkflowFailureCode } from "./enums.js";
 import type { ValidatedImplementationReport } from "./validation.js";
 import type { ValidatedReviewResult } from "./review.js";
+import type { ReviewerRenderProtocolDiagnostic } from "./reviewer-protocol.js";
 
 /**
  * Typed successful Activity outcomes for report-validator Activities.
@@ -17,6 +18,10 @@ export type ValidateImplementationReportActivityResult =
       code: WorkflowFailureCode;
     };
 
+/**
+ * TA023: `review_result_invalid` MAY carry optional bounded `protocolDiagnostic`.
+ * Pre-TA023 Event History values `{ kind: "rejected", code }` remain valid.
+ */
 export type ValidateReviewResultActivityResult =
   | {
       kind: "validated";
@@ -25,4 +30,5 @@ export type ValidateReviewResultActivityResult =
   | {
       kind: "rejected";
       code: WorkflowFailureCode;
+      protocolDiagnostic?: ReviewerRenderProtocolDiagnostic;
     };

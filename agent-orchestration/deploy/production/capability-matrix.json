@@ -29,15 +29,15 @@
     "mode": "0700",
     "owner": "lewo-commit"
   },
-  "idempotency.publisher": {
-    "group": "lewo-publisher",
-    "mode": "0700",
-    "owner": "lewo-publisher"
-  },
   "idempotency.executor": {
     "group": "lewo-executor",
     "mode": "0700",
     "owner": "lewo-executor"
+  },
+  "idempotency.publisher": {
+    "group": "lewo-publisher",
+    "mode": "0700",
+    "owner": "lewo-publisher"
   },
   "idempotency.reviewer": {
     "group": "lewo-reviewer",
@@ -58,6 +58,11 @@
     "group": "lewo-reviewer",
     "mode": "0700",
     "owner": "lewo-reviewer"
+  },
+  "reviewer-protocol-diagnostics": {
+    "group": "lewo-report-validator",
+    "mode": "0700",
+    "owner": "lewo-report-validator"
   },
   "reviewer-provider-state": {
     "group": "lewo-reviewer",

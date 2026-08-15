@@ -166,7 +166,8 @@ Conceptual storage layout (development derivation under `LEWO_STORAGE_ROOT`):
   workspace-cleanup/runs/<ExecutionScopeKey>/workspace-cleanup/
   snapshot-authorizations/runs/<ExecutionScopeKey>/snapshot-authorizations/
   snapshot-objects/snapshots/objects/
-  executor-attempts/ / reviewer-attempts/ / reviewer-views/ / reviewer-provider-state/
+  executor-attempts/ / reviewer-attempts/ / reviewer-protocol-diagnostics/ /
+  reviewer-views/ / reviewer-provider-state/
 ```
 
 Production supplies each capability via absolute `LEWO_CAP_*` paths that Ansible
@@ -354,7 +355,7 @@ the committed Compose file is the repository-canonical local topology.
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
-### Normal local runtime (TA020–TA022 accepted)
+### Normal local runtime (TA020–TA023)
 
 Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
 **one operator/client terminal**. Do not start eight Worker tabs by default.
@@ -364,10 +365,17 @@ apply the same non-secret local defaults when `LEWO_RUNTIME_MODE` is absent or
 (no synthesized repository/storage/backend defaults). No giant `LEWO_*`
 export block is required for normal local mode.
 
-TA022 (accepted after correction passes #1–#2): executor/correction instructions
-share one canonical outcome-protocol description; `render_invalid` carries
-bounded protocol diagnostics. Start a **new** product campaign from the
-post-TA022 HEAD — do not resume the paused pre-TA022 `aaecdefe…` campaign.
+TA022 (accepted): executor/correction instructions share one canonical
+outcome-protocol description; `render_invalid` carries bounded protocol
+diagnostics.
+
+TA023 (accepted): reviewer instructions share one canonical review-result
+protocol (accepted/changes_required/blocked examples); `review_result_invalid`
+carries bounded protocol diagnostics persisted under dedicated
+`reviewer-protocol-diagnostics` (not `reviewer-attempts`). Start a **new**
+product campaign from the post-TA023 HEAD — do not resume the paused
+`ea0563b4…` or pre-TA022 `aaecdefe…` campaigns. T097 from those campaigns was
+never product-accepted.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -879,10 +887,12 @@ is forbidden.
 | TA020 | Real-runtime operator gaps — **accepted** |
 | TA021 | Local development operator CLI defaults parity — **accepted** |
 | TA022 | Executor outcome contract parity & render diagnostics — **accepted** |
+| TA023 | Reviewer result contract parity & runtime protocol diagnostics — **accepted** |
 
-Adopt a **new** product campaign from the post-TA022 HEAD.
-Do **not** resume the paused `aaecdefe…` T097 campaign after `main` advances
-(old history remains preserved for forensics). See `test/TA022-coverage.md`.
+Adopt a **new** product campaign from the post-TA023 HEAD.
+Do **not** resume the paused `ea0563b4…` or `aaecdefe…` T097 campaigns after
+`main` advances (old history remains preserved for forensics; T097 was never
+product-accepted). See `test/TA022-coverage.md` and `test/TA023-coverage.md`.
 
 `002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.

@@ -108,12 +108,27 @@ export {
   FakeReviewerModel,
   ProcessReviewerModel,
   buildReviewerInstruction,
+  buildCanonicalAcceptedReviewResultExample,
+  buildCanonicalBlockedReviewResultExample,
+  buildCanonicalChangesRequiredReviewResultExample,
+  buildReviewerResultProtocolDescription,
+  inspectReviewResultBytes,
+  inspectReviewResultProtocol,
+  REVIEW_PROTOCOL_DECODER_CATEGORIES,
+  REVIEW_PROTOCOL_FAILURE_CLASSES,
+  persistReviewerRenderProtocolDiagnostic,
+  readReviewerRenderProtocolDiagnostic,
+  buildReviewerRenderProtocolDiagnostic,
 } from "./reviewer/index.js";
 export type {
   ReviewerRuntimeConfig,
   ReviewerActivities,
   ReviewerProvider,
   ReviewerModel,
+  ReviewProtocolDecoderCategory,
+  ReviewProtocolFailureClass,
+  ReviewResultProtocolInspection,
+  ReviewerRenderProtocolDiagnostic,
 } from "./reviewer/index.js";
 
 export {

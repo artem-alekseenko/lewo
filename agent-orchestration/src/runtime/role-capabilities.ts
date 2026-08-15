@@ -46,9 +46,14 @@ export interface ValidationFilesystemCapabilities {
   repository: RepositoryCapability;
 }
 
-/** Artifact read-only (agent-report-validator). No workspace/snapshot/idempotency. */
+/** Artifact read + durable reviewer-protocol diagnostic write (agent-report-validator). */
 export interface ReportValidatorFilesystemCapabilities {
   artifacts: ArtifactStoreAuthority;
+  /**
+   * Dedicated write authority for bounded reviewer-render-protocol diagnostics
+   * (TA023). Distinct from reviewer-attempts (reviewer-owned spawn claims).
+   */
+  reviewerProtocolDiagnosticsRoot: CapabilityRoot;
 }
 
 /** Sealed review views + snapshot read + reviewer artifacts (agent-reviewer). */

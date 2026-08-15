@@ -70,6 +70,7 @@ const REAL_CODEX_CAPABILITY_IDS = [
   "snapshot-objects",
   "executor-attempts",
   "reviewer-attempts",
+  "reviewer-protocol-diagnostics",
   "reviewer-views",
   "reviewer-provider-state",
 ] as StorageCapabilityId[];

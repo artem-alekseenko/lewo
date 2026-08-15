@@ -1,4 +1,5 @@
 import type { RunReviewerInput } from "../contracts/review.js";
+import { buildReviewerResultProtocolDescription } from "./result-protocol.js";
 
 /**
  * Trusted reviewer instruction. Uses implementation.reportTaskId for
@@ -6,6 +7,10 @@ import type { RunReviewerInput } from "../contracts/review.js";
  *
  * Identifies the sealed subject root and trusted evidence manifest paths
  * under the reviewer view wrapper (never ArtifactStore / executor worktree).
+ *
+ * TA023: nested review-result schema text comes only from
+ * {@link buildReviewerResultProtocolDescription} (contract-identical with the
+ * strict production validator).
  */
 export function buildReviewerInstruction(input: RunReviewerInput): string {
   const reportTaskId = input.implementation.reportTaskId;
@@ -48,17 +53,10 @@ export function buildReviewerInstruction(input: RunReviewerInput): string {
     "  blocking entries in scope_violations (and findings as needed) and return",
     '  verdict "changes_required" when the subject is otherwise reviewable.',
     "",
-    "Required JSON fields (schema_version 1.0.0):",
-    `  "schema_version": "1.0.0"`,
-    `  "task_id": "${reportTaskId}"`,
-    `  "policy_version": "${policyVersion}"`,
-    `  "verdict": "accepted" | "changes_required" | "blocked"`,
-    `  "summary": string`,
-    `  "findings": array`,
-    `  "scope_violations": array`,
-    `  "commands_reviewed": array`,
-    `  "residual_risks": array`,
-    `  "external_blockers": array`,
+    buildReviewerResultProtocolDescription({
+      reportTaskId,
+      policyVersion,
+    }),
     "",
     "Rules:",
     `- task_id MUST be exactly "${reportTaskId}" (report identity, not orchestration taskKey).`,

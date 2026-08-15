@@ -719,6 +719,7 @@ describe("TA010 boundary hardening", () => {
           "snapshot-objects",
           "executor-attempts",
           "reviewer-attempts",
+          "reviewer-protocol-diagnostics",
           "reviewer-views",
           "reviewer-provider-state",
         ] as StorageCapabilityId[]);

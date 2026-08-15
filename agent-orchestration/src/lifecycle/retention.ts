@@ -52,6 +52,7 @@ export const RUN_SCOPE_RETENTION_CAPABILITIES = [
   "snapshot-authorizations",
   "executor-attempts",
   "reviewer-attempts",
+  "reviewer-protocol-diagnostics",
   "reviewer-views",
   "reviewer-provider-state",
 ] as const;

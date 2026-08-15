@@ -10,10 +10,18 @@ export {
 } from "./evidence-set.js";
 export {
   ReportValidationRejection,
+  rejectReviewResultProtocol,
   rejectValidation,
 } from "./errors.js";
+export type { ReviewProtocolRejectionAuthority } from "./errors.js";
 export { validateImplementationReport } from "./implementation-report.js";
 export { validateReviewResult } from "./review-result.js";
+export {
+  inspectReviewResultProtocol,
+  validateReviewResultBytes,
+  validateImplementationReportBytes,
+  resetReportSchemaValidatorsForTests,
+} from "./report-schema.js";
 export {
   brandEvidenceSetDigest,
   sha256ArtifactDigest,

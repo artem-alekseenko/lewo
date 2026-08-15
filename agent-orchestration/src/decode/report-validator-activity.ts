@@ -6,6 +6,7 @@ import type {
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeValidatedImplementationReport } from "./validation.js";
 import { decodeValidatedReviewResult } from "./review.js";
+import { decodeReviewerRenderProtocolDiagnostic } from "./reviewer-protocol-diagnostic.js";
 
 const WORKFLOW_FAILURE_CODES: readonly WorkflowFailureCode[] = [
   "implementation_report_invalid",
@@ -70,10 +71,25 @@ export function decodeValidateReviewResultActivityResult(
     };
   }
   if (value.kind === "rejected") {
-    assertExactKeys(value, ["kind", "code"], label);
+    // Pre-TA023: exact { kind, code }. TA023 may add protocolDiagnostic.
+    if (
+      !("protocolDiagnostic" in value) ||
+      value.protocolDiagnostic === undefined
+    ) {
+      assertExactKeys(value, ["kind", "code"], label);
+      return {
+        kind: "rejected",
+        code: decodeWorkflowFailureCode(value.code, `${label}.code`),
+      };
+    }
+    assertExactKeys(value, ["kind", "code", "protocolDiagnostic"], label);
     return {
       kind: "rejected",
       code: decodeWorkflowFailureCode(value.code, `${label}.code`),
+      protocolDiagnostic: decodeReviewerRenderProtocolDiagnostic(
+        value.protocolDiagnostic,
+        `${label}.protocolDiagnostic`,
+      ),
     };
   }
   failDecode(`${label}: unknown kind`);

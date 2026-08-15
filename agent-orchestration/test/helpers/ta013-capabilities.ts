@@ -39,6 +39,7 @@ const ALL_CAPS = Object.keys(
     "snapshot-objects": 1,
     "executor-attempts": 1,
     "reviewer-attempts": 1,
+    "reviewer-protocol-diagnostics": 1,
     "reviewer-views": 1,
     "reviewer-provider-state": 1,
   },
@@ -187,6 +188,7 @@ export function reportValidatorCapabilitiesFromLayout(
       },
       readProducers: ARTIFACT_ROLE_MATRIX["report-validator"].readProducers,
     }),
+    reviewerProtocolDiagnosticsRoot: r["reviewer-protocol-diagnostics"],
   };
 }
 

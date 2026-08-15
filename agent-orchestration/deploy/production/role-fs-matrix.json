@@ -41,7 +41,9 @@
       "artifacts.validation",
       "artifacts.reviewer"
     ],
-    "rw": []
+    "rw": [
+      "reviewer-protocol-diagnostics"
+    ]
   },
   "reviewer": {
     "git": "none",
