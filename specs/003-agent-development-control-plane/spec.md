@@ -4,7 +4,7 @@
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
-accepted**; **TA020 accepted**
+accepted**; **TA020 accepted**; **TA021 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -284,3 +284,18 @@ operating model:
 - Ordinary local operation is **one runtime terminal** (`development:runtime`) plus **one operator/client terminal** — not eight manual Worker tabs.
 - Core campaign Workers are the explicit set: orchestration, workspace, executor, validation, report-validator, reviewer, commit. Publisher remains optional (`--with-publisher`).
 - Operators SHOULD run baseline-aware `development:preflight` (same trusted plan + baseline bind as `development:adopt`) before `development:adopt` (no model inference).
+
+## TA021 — Local Development Operator CLI Defaults Parity
+
+**Status:** accepted.
+
+TA014–TA020 remain accepted. TA021 is a post-acceptance correction: the first
+real post-TA020 operator run showed `development:preflight` applied non-secret
+local defaults while `development:adopt` did not, failing closed on
+`LEWO_REPOSITORY_KEY` before Workflow start.
+
+- Local operator CLIs MUST share one composition boundary (`applyDevelopmentOperatorEnvironment`) so preflight/start/adopt/pause/resume/query/result resolve identical non-secret defaults when mode is absent or `development`.
+- `LEWO_RUNTIME_MODE=production` MUST NOT receive synthesized development repository/storage/backend/commit defaults; missing production configuration fails closed.
+- Explicit non-empty environment values MUST win over local defaults.
+- Config/environment resolution remains before Temporal DevelopmentRun start (invalid config → no Workflow start, no model call, no Git mutation).
+- Product authority (plan/baseline/T097) is unchanged by TA021.

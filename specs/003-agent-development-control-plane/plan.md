@@ -309,3 +309,12 @@ first fail after an irreversible commit).
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local operating model: `development:runtime` (single supervisor) + operator client commands; publisher optional.
 - Adopt preflight binds the same trusted plan + baseline as `development:adopt` (never `completed=[]` for adopt readiness).
+
+### TA021 notes (plan.md)
+
+**Status:** accepted.
+
+- Shared operator CLI boundary: `applyDevelopmentOperatorEnvironment` (mode-aware; production untouched).
+- Entrypoints: `development-run-main`, `development-preflight-main`, and non-secret defaults for `development-publish-main`.
+- Preflight/adopt parity for non-secret local authority fields; explicit env wins; production fail-closed.
+- No product campaign start; no T097 execution; no Temporal history reset.

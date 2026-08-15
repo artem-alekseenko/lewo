@@ -2,9 +2,13 @@
  * Non-secret local development defaults for agent-orchestration (TA020).
  *
  * Environment always wins when a key is already set. Never writes secrets
- * (Codex tokens, GitHub tokens, SSH private keys). Production semantics are
- * unchanged — callers must only apply this under development mode / local
- * runtime supervisor / preflight.
+ * (Codex tokens, GitHub tokens, SSH private keys).
+ *
+ * Production semantics are unchanged — callers must only apply this under
+ * development mode / local runtime supervisor. Operator CLI entrypoints
+ * (`development:preflight|start|adopt|pause|resume|query|result|publish`)
+ * MUST go through `applyDevelopmentOperatorEnvironment` so production
+ * mode stays fail-closed (TA021).
  */
 
 import { spawnSync } from "node:child_process";

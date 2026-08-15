@@ -10,6 +10,7 @@ import { parseDevelopmentPublishCliArgv } from "./development-publish-cli.js";
 import { startRemotePublicationWorkflow } from "./start-publication.js";
 import { DecodeError } from "../decode/errors.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
+import { applyDevelopmentOperatorEnvironment } from "../runtime/development-operator-environment.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -41,6 +42,9 @@ function printError(error: unknown): void {
 
 async function main(): Promise<void> {
   try {
+    // Non-secret Temporal/repo defaults only — never synthesizes publication
+    // credentials or remote secrets (those remain explicit + fail-closed).
+    applyDevelopmentOperatorEnvironment(process.env);
     const request = parseDevelopmentPublishCliArgv(process.argv.slice(2));
     const { client, config, connection } = await createTemporalClient();
     try {

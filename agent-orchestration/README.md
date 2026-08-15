@@ -354,10 +354,15 @@ the committed Compose file is the repository-canonical local topology.
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
-### Normal local runtime (TA020 accepted — preferred)
+### Normal local runtime (TA020 accepted; TA021 accepted)
 
 Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
 **one operator/client terminal**. Do not start eight Worker tabs by default.
+Operator CLIs (`development:preflight|start|adopt|pause|resume|query|result`)
+apply the same non-secret local defaults when `LEWO_RUNTIME_MODE` is absent or
+`development`; explicit env always wins. Production mode stays fail-closed
+(no synthesized repository/storage/backend defaults). No giant `LEWO_*`
+export block is required for normal local mode.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -404,7 +409,9 @@ Non-secret local defaults (env always wins when set): `TEMPORAL_ADDRESS`,
 `TEMPORAL_NAMESPACE=lewo-agent-dev`, `LEWO_REPOSITORY_KEY=lewo`,
 `LEWO_REPOSITORY_ROOT` (git top-level), `LEWO_STORAGE_ROOT`, Codex backends,
 `LEWO_COMMIT_TARGET_REF=refs/heads/main`, local commit author identity. Secrets
-are never written into committed config.
+are never written into committed config. The shared operator boundary is
+`applyDevelopmentOperatorEnvironment` (TA021) — used by preflight and
+campaign-plane CLIs so they resolve identical local defaults.
 
 ### Debugging: individual Worker commands
 
@@ -660,9 +667,11 @@ npm --prefix agent-orchestration run development:start -- \
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
 # Terminal 1 must already be running: development:runtime
+# No giant LEWO_* export block required for normal local mode (TA021).
+HEAD="$(git rev-parse HEAD)"
 npm --prefix agent-orchestration run development:preflight -- \
   --repository-key lewo \
-  --plan-source-revision <FULL_COMMIT_SHA> \
+  --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json
 # Baseline-aware readiness: same trusted plan+baseline bind as adopt, core role
@@ -672,7 +681,7 @@ npm --prefix agent-orchestration run development:preflight -- \
 
 npm --prefix agent-orchestration run development:adopt -- \
   --repository-key lewo \
-  --plan-source-revision <FULL_COMMIT_SHA> \
+  --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
   --orchestration-policy-version 1.0.0 \

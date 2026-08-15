@@ -13,11 +13,11 @@
 import { runDevelopmentAdoptPreflight } from "./development-preflight.js";
 import { parseDevelopmentPreflightAdoptCliArgv } from "./development-run-cli.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
-import { applyDevelopmentLocalDefaults } from "../runtime/development-local-defaults.js";
+import { applyDevelopmentOperatorEnvironment } from "../runtime/development-operator-environment.js";
 
 async function main(): Promise<void> {
   try {
-    applyDevelopmentLocalDefaults(process.env);
+    applyDevelopmentOperatorEnvironment(process.env);
     const request = parseDevelopmentPreflightAdoptCliArgv(process.argv.slice(2));
     const result = await runDevelopmentAdoptPreflight(request);
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

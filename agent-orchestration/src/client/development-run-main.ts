@@ -29,6 +29,7 @@ import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { DecodeError } from "../decode/errors.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
 import { DevelopmentCompletionBaselineError } from "../pure/development-completion-baseline.js";
+import { applyDevelopmentOperatorEnvironment } from "../runtime/development-operator-environment.js";
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -154,6 +155,7 @@ async function cmdResult(argv: string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  applyDevelopmentOperatorEnvironment(process.env);
   const [command, ...rest] = process.argv.slice(2);
   try {
     switch (command) {

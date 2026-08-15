@@ -195,3 +195,12 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local runtime supervisor owns Temporal readiness + core Worker children with structured `LEWO_WORKER_READY` signals; Ctrl+C leaves Temporal running; `development:runtime:down` stops Workers and Temporal (volume preserved).
 - Core campaign roles are an explicit set (not inferred by slicing); publisher is optional TA018 infrastructure.
+
+### TA021 notes (research.md)
+
+**Status:** accepted.
+
+- Defect: preflight called `applyDevelopmentLocalDefaults`; adopt/campaign-plane CLI did not → `LEWO_REPOSITORY_KEY must be set` before Workflow start.
+- Fix stays at the local/operator CLI composition boundary (not permissive production loaders).
+- Shared helper inspects `LEWO_RUNTIME_MODE`: production untouched; development/absent apply non-secret defaults; secrets never synthesized.
+- Regression matrix: absent defaults, preflight/adopt parity, explicit override, production fail-closed, no Workflow start on config failure, no `shell:true`.
