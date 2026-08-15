@@ -53,6 +53,7 @@ import { loadAuthorizedRerunBaseAuthority } from "../../src/client/rerun-base-au
 import { createPlanActivities } from "../../src/plan/activities.js";
 import type { DevelopmentRunStatus } from "../../src/contracts/development-run.js";
 import { buildWorkflowId } from "../../src/pure/workflow-id.js";
+import { buildDevelopmentRunTaskWorkflowId } from "../../src/pure/development-run-task-workflow-id.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
 import {
   assertOrchestrationWorkerIsWorkflowOnly,
@@ -464,7 +465,11 @@ describe("TA019 adopt — baseline eligibility skips completed roots", () => {
     assert.equal(
       runTaskStarts[0]!.startChildWorkflowExecutionInitiatedEventAttributes!
         .workflowId,
-      buildWorkflowId(REPO_KEY, "t003"),
+      buildDevelopmentRunTaskWorkflowId({
+        repositoryKey: REPO_KEY,
+        planDigest: started.planDigest,
+        taskKey: "t003",
+      }),
     );
     assert.equal(harness.fakes.counters.executorSpawns, 1);
   });
@@ -1183,7 +1188,11 @@ describe("TA019 single-task atomicity — three eligible roots stay serial", () 
       assert.equal(
         runTaskStarts[0]!.startChildWorkflowExecutionInitiatedEventAttributes!
           .workflowId,
-        buildWorkflowId(REPO_KEY, expectedTask),
+        buildDevelopmentRunTaskWorkflowId({
+          repositoryKey: REPO_KEY,
+          planDigest: started.planDigest,
+          taskKey: expectedTask,
+        }),
       );
 
       const childInput = decodeTa019ChildStartInput(runTaskStarts[0]!);

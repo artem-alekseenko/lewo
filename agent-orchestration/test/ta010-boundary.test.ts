@@ -26,6 +26,8 @@ import {
   ReviewerService,
 } from "../src/reviewer/index.js";
 import { loadReportValidatorRuntimeConfig } from "../src/report-validator/config.js";
+import { materializeDevelopmentCapabilityLayout } from "../src/runtime/capability-roots.js";
+import type { StorageCapabilityId } from "../src/runtime/capability-ids.js";
 import { isOrchestrationBoundaryError } from "../src/storage/errors.js";
 import { hashToSafeFileStem } from "../src/storage/opaque-id.js";
 import {
@@ -694,31 +696,64 @@ describe("TA010 boundary hardening", () => {
     });
 
     it("Codex exact readable-root policy: view readable, ArtifactStore/workspace sentinels denied; network+web_search disabled", () => {
-      const layout = makeDevCapabilityLayout();
-      const storageRoot = layout.baseRoot;
-      const fake = writeFakeCodexWithSandboxPolicy(storageRoot);
-      const sealed = ensureReviewerCodexHome({
-        providerStateRoot: layout.roots["reviewer-provider-state"],
-        codexExecutable: fake,
-      });
-      const sealedConfig = fs.readFileSync(sealed.configAbs, "utf8");
-      assert.match(sealedConfig, /default_permissions = "lewo-reviewer"/);
-      assert.match(sealedConfig, /web_search = "disabled"/);
-      assert.match(
-        sealedConfig,
-        /\[permissions\.lewo-reviewer\.network\]\s*\nenabled = false\b/,
+      // Real Codex denies :tmpdir — capability root must sit outside OS /tmp.
+      const baseRoot = fs.mkdtempSync(
+        path.join(os.homedir(), ".cache", "lewo-ta010-codex-cap-"),
       );
-      assert.doesNotMatch(
-        sealedConfig,
-        /\[permissions\.lewo-reviewer\.network\][\s\S]*?\benabled\s*=\s*true\b/,
-      );
-      assert.doesNotMatch(sealedConfig, /domains\s*=\s*\[\s*"\*"\s*\]/);
-      assert.doesNotThrow(() =>
-        assertCodexExactReadableRootPolicy({
+      try {
+        const roots = materializeDevelopmentCapabilityLayout(baseRoot, [
+          "artifacts.workspace",
+          "artifacts.executor",
+          "artifacts.validation",
+          "artifacts.reviewer",
+          "idempotency.workspace",
+          "idempotency.executor",
+          "idempotency.validation",
+          "idempotency.reviewer",
+          "idempotency.commit",
+          "idempotency.publisher",
+          "workspaces",
+          "workspace-registry",
+          "workspace-cleanup",
+          "snapshot-authorizations",
+          "snapshot-objects",
+          "executor-attempts",
+          "reviewer-attempts",
+          "reviewer-views",
+          "reviewer-provider-state",
+        ] as StorageCapabilityId[]);
+        const layout = { baseRoot, roots };
+        const fake = writeFakeCodexWithSandboxPolicy(layout.baseRoot);
+        const sealed = ensureReviewerCodexHome({
+          providerStateRoot: layout.roots["reviewer-provider-state"],
           codexExecutable: fake,
-          codexHomeAbs: sealed.codexHomeAbs,
-        }),
-      );
+        });
+        const sealedConfig = fs.readFileSync(sealed.configAbs, "utf8");
+        assert.match(sealedConfig, /default_permissions = "lewo-reviewer"/);
+        assert.match(sealedConfig, /web_search = "disabled"/);
+        assert.match(
+          sealedConfig,
+          /\[permissions\.lewo-reviewer\.network\]\s*\nenabled = false\b/,
+        );
+        assert.doesNotMatch(
+          sealedConfig,
+          /\[permissions\.lewo-reviewer\.network\][\s\S]*?\benabled\s*=\s*true\b/,
+        );
+        assert.doesNotMatch(sealedConfig, /domains\s*=\s*\[\s*"\*"\s*\]/);
+        assert.doesNotThrow(() =>
+          assertCodexExactReadableRootPolicy({
+            codexExecutable: fake,
+            codexHomeAbs: sealed.codexHomeAbs,
+            providerStateRoot: layout.roots["reviewer-provider-state"],
+          }),
+        );
+      } finally {
+        try {
+          fs.rmSync(baseRoot, { recursive: true, force: true });
+        } catch {
+          // best-effort
+        }
+      }
     });
 
     it("missing report-validator capability roots fail closed without creating them", () => {

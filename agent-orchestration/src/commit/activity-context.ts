@@ -5,6 +5,11 @@ import { decodeExecutionScopeKey } from "../decode/artifacts.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
 import { buildCommitWorkflowId } from "../pure/commit-workflow-id.js";
 import { buildWorkflowId } from "../pure/workflow-id.js";
+import {
+  buildDevelopmentRunTaskWorkflowId,
+  isDevelopmentRunTaskWorkflowId,
+  parseDevelopmentRunTaskWorkflowId,
+} from "../pure/development-run-task-workflow-id.js";
 import { failCommit } from "./errors.js";
 
 export interface TrustedCommitActivityScope {
@@ -117,16 +122,55 @@ export function verifyTrustedCommitActivityScope(input: {
       "configured repositoryKey/taskKey cannot form source workflowId",
     );
   }
-  if (input.sourceWorkflowId !== expectedSourceWorkflowId) {
-    failCommit(
-      "orchestration_invariant_failed",
-      "sourceWorkflowId mismatch versus configured repositoryKey and Ready taskKey",
-    );
+  if (input.sourceWorkflowId === expectedSourceWorkflowId) {
+    return {
+      namespace: input.namespace,
+      commitWorkflowId: input.commitWorkflowId,
+      sourceExecutionScopeKey,
+    };
   }
 
-  return {
-    namespace: input.namespace,
-    commitWorkflowId: input.commitWorkflowId,
-    sourceExecutionScopeKey,
-  };
+  // TA020: DevelopmentRun campaign child IDs are legal when they bind the
+  // configured repository + Ready taskKey (planDigest is embedded in the ID).
+  if (isDevelopmentRunTaskWorkflowId(input.sourceWorkflowId)) {
+    let parsed;
+    try {
+      parsed = parseDevelopmentRunTaskWorkflowId(input.sourceWorkflowId);
+    } catch {
+      failCommit(
+        "orchestration_invariant_failed",
+        "sourceWorkflowId campaign form malformed",
+      );
+    }
+    if (
+      parsed.repositoryKey !== input.configuredRepositoryKey ||
+      parsed.taskKey !== ready.taskKey
+    ) {
+      failCommit(
+        "orchestration_invariant_failed",
+        "sourceWorkflowId campaign binding mismatch versus configured repositoryKey and Ready taskKey",
+      );
+    }
+    const expectedCampaign = buildDevelopmentRunTaskWorkflowId({
+      repositoryKey: input.configuredRepositoryKey,
+      planDigest: parsed.planDigest,
+      taskKey: ready.taskKey,
+    });
+    if (input.sourceWorkflowId !== expectedCampaign) {
+      failCommit(
+        "orchestration_invariant_failed",
+        "sourceWorkflowId campaign form mismatch",
+      );
+    }
+    return {
+      namespace: input.namespace,
+      commitWorkflowId: input.commitWorkflowId,
+      sourceExecutionScopeKey,
+    };
+  }
+
+  failCommit(
+    "orchestration_invariant_failed",
+    "sourceWorkflowId mismatch versus configured repositoryKey and Ready taskKey",
+  );
 }

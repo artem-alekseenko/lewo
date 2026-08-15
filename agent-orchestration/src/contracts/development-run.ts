@@ -50,6 +50,13 @@ export const TA019_RESUMABLE_CAMPAIGN_PATCH =
   "ta019-resumable-campaign-v1" as const;
 
 /**
+ * TA020 campaign-scoped RunTask child Workflow ID.
+ * Histories without this marker keep legacy `lewo:v1:<repo>:<task>`.
+ */
+export const TA020_CAMPAIGN_RUN_TASK_ID_PATCH =
+  "ta020-campaign-run-task-id-v1" as const;
+
+/**
  * Trusted DevelopmentRunWorkflow start payload (external client start only).
  * taskKey / completed / commit authority are never caller-supplied.
  *

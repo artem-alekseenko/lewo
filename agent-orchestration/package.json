@@ -54,6 +54,10 @@
     "development:resume": "node dist/client/development-run-main.js resume",
     "development:query": "node dist/client/development-run-main.js query",
     "development:result": "node dist/client/development-run-main.js result",
+    "development:preflight": "node dist/client/development-preflight-main.js",
+    "development:runtime": "node dist/client/development-runtime-main.js start",
+    "development:runtime:status": "node dist/client/development-runtime-main.js status",
+    "development:runtime:down": "node dist/client/development-runtime-main.js down",
     "development:publish": "node dist/client/development-publish-main.js",
     "report:validate": "node dist/cli/report-validate.js",
     "replay:fixtures:generate:ta016": "npm run build && npm exec -- tsc -p tsconfig.test.json && node scripts/generate-ta016-replay-fixture.cjs",
@@ -64,7 +68,8 @@
     "temporal:down": "node scripts/temporal-stack.cjs down",
     "temporal:reset": "node scripts/temporal-stack.cjs reset",
     "temporal:status": "node scripts/temporal-stack.cjs status",
-    "temporal:verify": "node scripts/temporal-stack.cjs verify"
+    "temporal:verify": "node scripts/temporal-stack.cjs verify",
+    "temporal:ensure-namespace": "node scripts/temporal-stack.cjs ensure-namespace"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",

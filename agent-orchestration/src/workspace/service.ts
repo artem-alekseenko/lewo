@@ -149,6 +149,9 @@ export class WorkspaceService {
       repositoryKey: input.repositoryKey,
       taskKey: input.taskKey,
       agentPolicyVersion: input.agentPolicyVersion,
+      ...(input.taskDefinitionAuthority !== undefined
+        ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+        : {}),
     });
     // Same trust boundary as cache reuse — normalize before identity/commit.
     let normalized: TrustedTaskContext;

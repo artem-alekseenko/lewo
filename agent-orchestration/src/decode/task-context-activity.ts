@@ -12,6 +12,7 @@ import {
   assertValidUuidV4,
   decodeAgentReportTaskId,
 } from "../pure/keys.js";
+import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import { decodeExecutionScopeKey } from "./artifacts.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTaskNamedCommands } from "./task-named-commands.js";
@@ -33,17 +34,18 @@ export function decodeLoadTaskContextInput(
   label = "LoadTaskContextInput",
 ): LoadTaskContextInput {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "repositoryKey",
-      "taskKey",
-      "executionScopeKey",
-      "requestCorrelationId",
-      "agentPolicyVersion",
-    ],
-    label,
-  );
+  const requiredKeys = [
+    "repositoryKey",
+    "taskKey",
+    "executionScopeKey",
+    "requestCorrelationId",
+    "agentPolicyVersion",
+  ];
+  const allowedKeys =
+    "taskDefinitionAuthority" in value
+      ? [...requiredKeys, "taskDefinitionAuthority"]
+      : requiredKeys;
+  assertExactKeys(value, allowedKeys, label);
   if (typeof value.repositoryKey !== "string") {
     failDecode(`${label}.repositoryKey: must be string`);
   }
@@ -57,13 +59,25 @@ export function decodeLoadTaskContextInput(
   assertValidTaskKey(value.taskKey);
   assertValidUuidV4(value.requestCorrelationId);
 
-  for (const banned of ["workspacePath", "cwd", "absolutePath", "path"] as const) {
+  for (const banned of [
+    "workspacePath",
+    "cwd",
+    "absolutePath",
+    "path",
+    "reportTaskId",
+    "sourceTaskId",
+    "definitionDigest",
+    "planSourceRevision",
+    "taskNamedCommands",
+    "canonicalUtf8",
+    "instruction",
+  ] as const) {
     if (banned in value) {
-      failDecode(`${label}: must not contain filesystem path field ${banned}`);
+      failDecode(`${label}: must not contain forbidden field ${banned}`);
     }
   }
 
-  return {
+  const decoded: LoadTaskContextInput = {
     repositoryKey: value.repositoryKey,
     taskKey: value.taskKey,
     executionScopeKey: decodeExecutionScopeKey(
@@ -76,6 +90,24 @@ export function decodeLoadTaskContextInput(
       `${label}.agentPolicyVersion`,
     ),
   };
+
+  if ("taskDefinitionAuthority" in value) {
+    const authority = decodeTrustedTaskExecutionAuthority(
+      value.taskDefinitionAuthority,
+      `${label}.taskDefinitionAuthority`,
+    );
+    if (authority.taskKey !== decoded.taskKey) {
+      failDecode(`${label}.taskDefinitionAuthority.taskKey: must match taskKey`);
+    }
+    if (authority.sourceRepositoryKey !== decoded.repositoryKey) {
+      failDecode(
+        `${label}.taskDefinitionAuthority.sourceRepositoryKey: must match repositoryKey`,
+      );
+    }
+    decoded.taskDefinitionAuthority = authority;
+  }
+
+  return decoded;
 }
 
 export function decodeTrustedTaskContext(

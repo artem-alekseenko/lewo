@@ -21,6 +21,9 @@ export type ActivityWorkerRole =
   | "commit"
   | "publisher";
 
+/**
+ * Exhaustive union of all Activity Worker roles (including optional publisher).
+ */
 export const ACTIVITY_WORKER_ROLES: readonly ActivityWorkerRole[] = [
   "workspace",
   "executor",
@@ -30,6 +33,33 @@ export const ACTIVITY_WORKER_ROLES: readonly ActivityWorkerRole[] = [
   "commit",
   "publisher",
 ] as const;
+
+/**
+ * Mandatory Activity Worker roles for ordinary local DevelopmentRun campaigns.
+ *
+ * Explicit list — never inferred by slicing ACTIVITY_WORKER_ROLES or string
+ * matching. Publisher is TA018 optional post-completion infrastructure and is
+ * intentionally absent.
+ */
+export const DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES: readonly Exclude<
+  ActivityWorkerRole,
+  "publisher"
+>[] = [
+  "workspace",
+  "executor",
+  "validation",
+  "report-validator",
+  "reviewer",
+  "commit",
+] as const;
+
+/**
+ * Optional Activity Worker roles for publication (not required for DevelopmentRun).
+ */
+export const OPTIONAL_PUBLICATION_ACTIVITY_WORKER_ROLES: readonly Extract<
+  ActivityWorkerRole,
+  "publisher"
+>[] = ["publisher"] as const;
 
 export function taskQueueForActivityRole(role: ActivityWorkerRole): string {
   switch (role) {

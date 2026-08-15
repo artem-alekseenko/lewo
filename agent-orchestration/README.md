@@ -354,6 +354,65 @@ the committed Compose file is the repository-canonical local topology.
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
+### Normal local runtime (TA020 accepted — preferred)
+
+Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
+**one operator/client terminal**. Do not start eight Worker tabs by default.
+
+```bash
+# Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
+npm --prefix agent-orchestration run development:runtime
+
+# Optional publication Worker (TA018) — not required for DevelopmentRun
+npm --prefix agent-orchestration run development:runtime -- --with-publisher
+
+# Status / clean stop (Workers + Temporal; persistence volume preserved)
+npm --prefix agent-orchestration run development:runtime:status
+npm --prefix agent-orchestration run development:runtime:down
+```
+
+Core campaign roles (explicit; publisher excluded):
+
+| Role | Task queue |
+|------|------------|
+| orchestration | `agent-orchestration` |
+| workspace | `agent-workspace` |
+| executor | `agent-executor` |
+| validation | `agent-validation` |
+| report-validator | `agent-report-validator` |
+| reviewer | `agent-reviewer` |
+| commit | `agent-commit` |
+
+Temporal ownership: Ctrl+C stops Workers and leaves repository Temporal running
+for fast restart. Use `development:runtime:down` to stop Workers/runtime state
+and Temporal (does not delete the Temporal persistence volume).
+
+Process ownership fencing: PIDs in the supervisor state file are diagnostic
+only. Ownership and external signaling require PID plus the Linux
+`/proc/<pid>/stat` starttime (field 22). Stale or PID-reused state never
+authorizes `SIGTERM`/`SIGKILL`. Prefer signaling a verified supervisor and
+letting it stop its owned `ChildProcess` handles; orphan Workers are signaled
+only when their saved identity still matches. Unprovable identity fails closed.
+
+Supervisor state absence is not the same as an unreadable state file:
+missing state permits start / idempotent down; malformed JSON, unsupported
+schema (including legacy v1), invalid shape, or permission/I/O errors fail
+closed — no overwrite, no process signaling, and `runtime:down` does not stop
+Temporal until ownership ambiguity is resolved.
+
+Non-secret local defaults (env always wins when set): `TEMPORAL_ADDRESS`,
+`TEMPORAL_NAMESPACE=lewo-agent-dev`, `LEWO_REPOSITORY_KEY=lewo`,
+`LEWO_REPOSITORY_ROOT` (git top-level), `LEWO_STORAGE_ROOT`, Codex backends,
+`LEWO_COMMIT_TARGET_REF=refs/heads/main`, local commit author identity. Secrets
+are never written into committed config.
+
+### Debugging: individual Worker commands
+
+Individual `worker:*` commands remain for debugging. If documenting manual tabs,
+use these names: `LEWO orchestration`, `LEWO workspace`, `LEWO executor`,
+`LEWO validation`, `LEWO report-validator`, `LEWO reviewer`, `LEWO commit`,
+`LEWO publisher`. Manual tabs are **not** the primary operating procedure.
+
 ### Orchestration Worker (Workflow-only)
 
 ```bash
@@ -365,6 +424,7 @@ npm --prefix agent-orchestration run worker:orchestration
   `RemotePublicationWorkflow`
 - registers **no** Activities
 - graceful SIGINT/SIGTERM shutdown
+- emits structured `LEWO_WORKER_READY role=orchestration taskQueue=agent-orchestration`
 
 ### Commit Worker (TA012 — Activity-only)
 
@@ -599,6 +659,17 @@ npm --prefix agent-orchestration run development:start -- \
   --policy-version 1.0.0
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
+# Terminal 1 must already be running: development:runtime
+npm --prefix agent-orchestration run development:preflight -- \
+  --repository-key lewo \
+  --plan-source-revision <FULL_COMMIT_SHA> \
+  --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
+  --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json
+# Baseline-aware readiness: same trusted plan+baseline bind as adopt, core role
+# config validation, GitBound task-context probe on the next eligible task,
+# reviewer Codex filesystem probe. Does not invoke model inference. Does not
+# claim Worker poller liveness. Does not start a campaign.
+
 npm --prefix agent-orchestration run development:adopt -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
@@ -635,11 +706,15 @@ records.
 `development:start` binds `TrustedPlanSnapshot` from the exact Git revision,
 derives `executionBaseRevision` from configured `LEWO_COMMIT_TARGET_REF` tip
 (not a caller SHA), and starts `DevelopmentRunWorkflow` with an empty baseline.
-`development:adopt` binds the same plan plus a trusted completion baseline from
-the **same** `planSourceRevision`. The supervisor selects the eligible task
-(union of baseline + TA017 completions), proves the frozen definition, and
-starts `RunTaskWorkflow`. Operator `pause` / `resume` use only `--workflow-id`;
-resume cannot inject task/plan/completion/base-revision authority.
+`development:preflight` (adopt mode) and `development:adopt` bind the same plan
+plus a trusted completion baseline from the **same** `planSourceRevision`.
+Preflight selects the next eligible task under the baseline projection (for the
+current product: 332 tasks, baseline 96, next `t097` / `T097`) and probes that
+frozen authority — it must not silently use `completed=[]`. The supervisor
+selects the eligible task (union of baseline + TA017 completions), proves the
+frozen definition, and starts `RunTaskWorkflow`. Operator `pause` / `resume`
+use only `--workflow-id`; resume cannot inject task/plan/completion/base-revision
+authority.
 
 **TA017 (live path):** after `ReadyForCommit`, the supervisor starts
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,

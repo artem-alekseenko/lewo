@@ -28,13 +28,14 @@ import {
   startRunTaskWorkflow,
 } from "../../src/client/start.js";
 import { createPlanActivities } from "../../src/plan/activities.js";
-import { bindTrustedPlanWithRegistry } from "../../src/plan/bind.js";
+import { bindTrustedPlan, bindTrustedPlanWithRegistry } from "../../src/plan/bind.js";
 import { computePlanDigest } from "../../src/plan/canonicalize.js";
 import type { TrustedTaskExecutionAuthority } from "../../src/plan/execution-authority.js";
 import { brandTaskDefinitionDigest } from "../../src/decode/digests.js";
 import { decodeDevelopmentRunInput } from "../../src/decode/development-run.js";
 import { buildDevelopmentRunWorkflowId } from "../../src/pure/development-run-workflow-id.js";
 import { buildWorkflowId } from "../../src/pure/workflow-id.js";
+import { buildDevelopmentRunTaskWorkflowId } from "../../src/pure/development-run-task-workflow-id.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
 import {
   assertOrchestrationWorkerIsWorkflowOnly,
@@ -296,7 +297,11 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     assert.equal(result.completed[0]!.taskKey, "t001");
     assert.equal(
       result.completed[0]!.sourceRunTaskWorkflowId,
-      buildWorkflowId(REPO_KEY, "t001"),
+      buildDevelopmentRunTaskWorkflowId({
+        repositoryKey: REPO_KEY,
+        planDigest: result.completed[0]!.planDigest,
+        taskKey: "t001",
+      }),
     );
     assert.ok(result.completed[0]!.sourceRunTaskFirstExecutionRunId.length > 0);
     assert.equal(result.planSourceRevision, planSourceRevision);
@@ -1009,7 +1014,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     }
   });
 
-  it("T/O — occupied RunTask child ID → child_start_failed; no attach/replace", async () => {
+  it("T/O — occupied campaign-scoped RunTask child ID → child_start_failed; legacy standalone ID does not block", async () => {
     const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta016-child-"));
     runGit(repoRoot, ["init"]);
     runGit(repoRoot, ["config", "user.email", "ta016@example.com"]);
@@ -1024,6 +1029,19 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     const registry = new ConfigRepositoryRegistry({
       repositoryKey: REPO_KEY,
       repositoryRoot: repoRoot,
+    });
+    const plan = bindTrustedPlan(
+      {
+        repositoryKey: REPO_KEY,
+        planSourceRevision: planRev,
+        sourcePlanLocator: PLAN_LOCATOR,
+      },
+      { resolveRepositoryRoot: (key) => registry.resolve(key) },
+    );
+    const campaignChildId = buildDevelopmentRunTaskWorkflowId({
+      repositoryKey: REPO_KEY,
+      planDigest: plan.planDigest,
+      taskKey: "t061",
     });
 
     const env = await createOrchestrationTestEnv();
@@ -1076,7 +1094,8 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     const runs = [orchWorker.run(), ...activityWorkers.map((w) => w.run())];
 
     try {
-      const occupied = await startRunTaskWorkflow(
+      // Occupying the legacy standalone ID must NOT block a TA020 campaign.
+      const legacyOccupied = await startRunTaskWorkflow(
         env.client,
         { address: env.address, namespace },
         {
@@ -1088,7 +1107,28 @@ describe("TA016 supervisor failures + blocked mapping", () => {
           policyVersion: "1.0.0",
         },
       );
-      await env.client.workflow.getHandle(occupied.workflowId).result();
+      await env.client.workflow.getHandle(legacyOccupied.workflowId).result();
+      assert.equal(legacyOccupied.workflowId, buildWorkflowId(REPO_KEY, "t061"));
+
+      // Pre-occupy the exact campaign-scoped child ID (garbage/fail-closed start).
+      await assert.rejects(() =>
+        env.client.workflow.execute("RunTaskWorkflow", {
+          workflowId: campaignChildId,
+          taskQueue: TASK_QUEUES.orchestration,
+          args: [
+            {
+              repositoryKey: REPO_KEY,
+              taskKey: "t061",
+              baseRevision: tip,
+              requestCorrelationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+              orchestrationPolicyVersion: "1.0.0",
+              policyVersion: "1.0.0",
+            },
+          ],
+          workflowIdConflictPolicy: "FAIL",
+          workflowIdReusePolicy: "REJECT_DUPLICATE",
+        }),
+      );
 
       const started = await startDevelopmentRunWorkflow(
         env.client,

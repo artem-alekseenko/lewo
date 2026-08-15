@@ -34,7 +34,7 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES,
   DevelopmentRunPayloadCapacityError,
 } from "./development-run-payload-capacity.js";
-import { buildWorkflowId } from "./workflow-id.js";
+import { assertSourceRunTaskWorkflowIdForPlan } from "./workflow-id.js";
 import {
   assertTrustedTaskCompletionMatchesPlan,
   assertTrustedTaskCompletionShape,
@@ -196,11 +196,14 @@ export function assertCompletionPrefix(
       fail(`duplicate completed taskKey ${completion.taskKey}`);
     }
 
-    const expectedWorkflowId = buildWorkflowId(
-      plan.sourceRepositoryKey,
-      completion.taskKey,
-    );
-    if (completion.sourceRunTaskWorkflowId !== expectedWorkflowId) {
+    try {
+      assertSourceRunTaskWorkflowIdForPlan({
+        sourceRunTaskWorkflowId: completion.sourceRunTaskWorkflowId,
+        repositoryKey: plan.sourceRepositoryKey,
+        taskKey: completion.taskKey,
+        planDigest: plan.planDigest,
+      });
+    } catch {
       fail(
         `completed[${i}].sourceRunTaskWorkflowId must be canonical for repository/task`,
       );

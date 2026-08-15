@@ -297,3 +297,15 @@ checkpoint with `executionBaseRevision` + policy versions; patch
 continuation replay fixtures; campaign continuation/result capacity proven
 at initial start before the first execution side effect (capacity cannot
 first fail after an irreversible commit).
+
+
+### TA020 notes (plan.md)
+
+**Status:** accepted.
+
+- Production `TaskContextProvider` = Git-bound TA015 authority (`GitBoundTaskContextProvider`).
+- Campaign RunTask child identity = `buildDevelopmentRunTaskWorkflowId` (replay-gated).
+- `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
+- Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
+- Local operating model: `development:runtime` (single supervisor) + operator client commands; publisher optional.
+- Adopt preflight binds the same trusted plan + baseline as `development:adopt` (never `completed=[]` for adopt readiness).

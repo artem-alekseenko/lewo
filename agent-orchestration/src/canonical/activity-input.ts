@@ -236,14 +236,20 @@ export function digestRunCorrectionInput(
 export function canonicalizeLoadTaskContextInput(
   input: LoadTaskContextInput,
 ): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     schemaVersion: "activity-input/load-task-context/1",
     repositoryKey: input.repositoryKey,
     taskKey: input.taskKey,
     executionScopeKey: input.executionScopeKey,
     requestCorrelationId: input.requestCorrelationId,
     agentPolicyVersion: input.agentPolicyVersion,
-  });
+  };
+  if (input.taskDefinitionAuthority !== undefined) {
+    body.taskDefinitionAuthority = canonicalizeTrustedTaskExecutionAuthority(
+      input.taskDefinitionAuthority,
+    );
+  }
+  return JSON.stringify(body);
 }
 
 export function digestLoadTaskContextInput(

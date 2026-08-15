@@ -317,3 +317,14 @@ No `planId`, plan registry, completion repository, campaign DB, User,
 Organization, Tenant, Session, OAuthClient, ProjectBoard, Sprint,
 RemoteIssueAdapter, SchedulerLease, or task-definition ArtifactStore (Git source
 sufficient for v1).
+
+
+### TA020 notes (data-model.md)
+
+**Status:** accepted.
+
+- Production `TaskContextProvider` = Git-bound TA015 authority (`GitBoundTaskContextProvider`).
+- Campaign RunTask child identity = `buildDevelopmentRunTaskWorkflowId` (replay-gated).
+- `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
+- Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
+- Local runtime role grouping: explicit `DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES` (+ orchestration); publisher optional.

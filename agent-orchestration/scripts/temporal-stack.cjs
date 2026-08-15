@@ -679,6 +679,105 @@ async function cmdVerify() {
   info("verify OK");
 }
 
+/**
+ * Idempotent namespace ensure for local DevelopmentRun runtime.
+ * Creates the namespace only when absent; never silently falls back to default.
+ */
+function cmdEnsureNamespace(argv) {
+  let namespace = DEFAULT_TEMPORAL_NAMESPACE_ENSURE;
+  let address = `${FRONTEND_HOST}:${FRONTEND_PORT}`;
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === "--namespace") {
+      namespace = argv[i + 1];
+      i += 1;
+      continue;
+    }
+    if (token === "--address") {
+      address = argv[i + 1];
+      i += 1;
+      continue;
+    }
+    fail(`ensure-namespace: unknown argument ${token}`);
+  }
+  if (!namespace || !address) {
+    fail("ensure-namespace requires --namespace and --address");
+  }
+  if (namespace === "default") {
+    fail(
+      'ensure-namespace refuses namespace "default"; configure TEMPORAL_NAMESPACE explicitly',
+    );
+  }
+
+  if (!serviceIsRunning()) {
+    fail("Temporal service is not running; start with npm run temporal:up");
+  }
+
+  const describe = spawnSync(
+    "temporal",
+    [
+      "operator",
+      "namespace",
+      "describe",
+      "--namespace",
+      namespace,
+      "--address",
+      address,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env },
+  );
+  if (describe.status === 0) {
+    info(`namespace already exists: ${namespace}`);
+    return;
+  }
+
+  info(`creating namespace ${namespace} at ${address}`);
+  const create = spawnSync(
+    "temporal",
+    [
+      "operator",
+      "namespace",
+      "create",
+      "--namespace",
+      namespace,
+      "--retention",
+      "72h",
+      "--address",
+      address,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env },
+  );
+  if (create.error) {
+    fail(`namespace create failed to spawn temporal (${create.error.message})`);
+  }
+  if (create.status !== 0) {
+    const detail =
+      ((create.stderr || create.stdout || "")).trim() || `exit ${create.status}`;
+    // Race: another process may have created it between describe and create.
+    const describeAgain = spawnSync(
+      "temporal",
+      [
+        "operator",
+        "namespace",
+        "describe",
+        "--namespace",
+        namespace,
+        "--address",
+        address,
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env },
+    );
+    if (describeAgain.status === 0) {
+      info(`namespace exists after create race: ${namespace}`);
+      return;
+    }
+    fail(`namespace create failed: ${detail}`);
+  }
+  info(`namespace created: ${namespace}`);
+}
+
+const DEFAULT_TEMPORAL_NAMESPACE_ENSURE = "lewo-agent-dev";
+
 async function main() {
   const command = process.argv[2];
   switch (command) {
@@ -700,9 +799,12 @@ async function main() {
     case "verify":
       await cmdVerify();
       break;
+    case "ensure-namespace":
+      cmdEnsureNamespace(process.argv.slice(3));
+      break;
     default:
       fail(
-        "usage: node scripts/temporal-stack.cjs <config|up|down|reset|status|verify>",
+        "usage: node scripts/temporal-stack.cjs <config|up|down|reset|status|verify|ensure-namespace>",
       );
   }
 }

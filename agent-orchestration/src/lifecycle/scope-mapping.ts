@@ -14,10 +14,11 @@ import { decodeRunTaskInput } from "../decode/input.js";
 import { assertCommitWorkflowIdMatchesSourceRun } from "../pure/commit-workflow-id.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
 import {
+  assertRunTaskWorkflowIdMatches,
   assertWorkflowIdMatchesKeys,
-  buildWorkflowId,
   WORKFLOW_ID_PREFIX,
 } from "../pure/workflow-id.js";
+import { DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX } from "../pure/development-run-task-workflow-id.js";
 
 export interface TemporalExecutionMappingInput {
   readonly namespace: string;
@@ -199,11 +200,26 @@ function tryDecodePayloadData(data: string): unknown {
 }
 
 /**
- * Parse `lewo:v1:<repositoryKey>:<taskKey>` for TA012 sourceWorkflowId checks.
+ * Parse standalone `lewo:v1:<repositoryKey>:<taskKey>` or campaign
+ * `lewo:development-task:v1:<repositoryKey>:<planDigestHex>:<taskKey>`.
  */
 export function parseRunTaskWorkflowId(
   workflowId: string,
-): { repositoryKey: string; taskKey: string } | null {
+): { repositoryKey: string; taskKey: string; planDigestHex?: string } | null {
+  if (workflowId.startsWith(DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX)) {
+    const rest = workflowId.slice(DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX.length);
+    const firstSep = rest.indexOf(":");
+    if (firstSep <= 0) return null;
+    const repositoryKey = rest.slice(0, firstSep);
+    const afterRepo = rest.slice(firstSep + 1);
+    const secondSep = afterRepo.indexOf(":");
+    if (secondSep !== 64) return null;
+    const planDigestHex = afterRepo.slice(0, 64);
+    const taskKey = afterRepo.slice(65);
+    if (!/^[0-9a-f]{64}$/.test(planDigestHex)) return null;
+    if (!repositoryKey || !taskKey) return null;
+    return { repositoryKey, taskKey, planDigestHex };
+  }
   if (!workflowId.startsWith(WORKFLOW_ID_PREFIX)) return null;
   const rest = workflowId.slice(WORKFLOW_ID_PREFIX.length);
   const i = rest.indexOf(":");
@@ -293,24 +309,20 @@ function mapRunTaskExecution(
 ): ScopeMappingResult {
   const decoded = decodeRunTaskInput(rawInput);
   try {
-    assertWorkflowIdMatchesKeys(
-      input.workflowId,
-      decoded.repositoryKey,
-      decoded.taskKey,
-    );
+    assertRunTaskWorkflowIdMatches({
+      workflowId: input.workflowId,
+      repositoryKey: decoded.repositoryKey,
+      taskKey: decoded.taskKey,
+      ...(decoded.taskDefinitionAuthority !== undefined
+        ? { taskDefinitionAuthority: decoded.taskDefinitionAuthority }
+        : {}),
+    });
   } catch (e) {
     return {
       ok: false,
       reason: `RunTask workflowId inconsistent with input keys: ${
         e instanceof Error ? e.message : String(e)
       }`,
-    };
-  }
-  const expectedId = buildWorkflowId(decoded.repositoryKey, decoded.taskKey);
-  if (expectedId !== input.workflowId) {
-    return {
-      ok: false,
-      reason: "RunTask workflowId does not match repositoryKey/taskKey",
     };
   }
   const sourceId = resolveRunTaskSourceFirstExecutionRunId({
@@ -381,18 +393,34 @@ function mapCommitTaskExecution(
       reason: "CommitTask sourceWorkflowId is not a canonical RunTask workflowId",
     };
   }
-  try {
-    assertWorkflowIdMatchesKeys(
-      decoded.sourceWorkflowId,
-      parsedSource.repositoryKey,
-      ready.taskKey,
-    );
-  } catch (e) {
+  if (parsedSource.taskKey !== ready.taskKey) {
     return {
       ok: false,
-      reason: `CommitTask sourceWorkflowId inconsistent with readyForCommit.taskKey: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
+      reason: "CommitTask sourceWorkflowId inconsistent with readyForCommit.taskKey",
+    };
+  }
+  if (parsedSource.planDigestHex === undefined) {
+    try {
+      assertWorkflowIdMatchesKeys(
+        decoded.sourceWorkflowId,
+        parsedSource.repositoryKey,
+        ready.taskKey,
+      );
+    } catch (e) {
+      return {
+        ok: false,
+        reason: `CommitTask sourceWorkflowId inconsistent with readyForCommit.taskKey: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      };
+    }
+  } else if (
+    decoded.sourceWorkflowId !==
+    `${DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX}${parsedSource.repositoryKey}:${parsedSource.planDigestHex}:${ready.taskKey}`
+  ) {
+    return {
+      ok: false,
+      reason: "CommitTask sourceWorkflowId campaign form mismatch",
     };
   }
 

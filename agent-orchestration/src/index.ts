@@ -59,6 +59,7 @@ export {
   requireTrustedActivityScope,
   MapTaskContextProvider,
   UnavailableTaskContextProvider,
+  GitBoundTaskContextProvider,
 } from "./workspace/index.js";
 export type {
   WorkspaceRuntimeConfig,

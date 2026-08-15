@@ -158,7 +158,7 @@ Semantics (API spelling deferred to SDK pin at TA004):
 | Queue | Purpose |
 |-------|---------|
 | `agent-orchestration` | `RunTaskWorkflow` and `CommitTaskWorkflow` (Workflow-only; no Activities) |
-| `agent-workspace` | `loadTaskContext`, `prepareWorkspace`, `measureWorkspaceRevision` → `WorkspaceRevisionMeasurement`, `prepareReviewSnapshot`, `cleanupWorkspace` (`WorkspaceRef`; SnapshotObject store; per-attempt ReviewSnapshotRef auth; ExecutionScopeKey paths) |
+| `agent-workspace` | `loadTaskContext`, `prepareWorkspace`, `measureWorkspaceRevision` → `WorkspaceRevisionMeasurement`, `prepareReviewSnapshot`, `cleanupWorkspace` (`WorkspaceRef`; SnapshotObject store; per-attempt ReviewSnapshotRef auth; ExecutionScopeKey paths). Production Workers MUST inject `GitBoundTaskContextProvider` (TA020); default remains fail-closed `UnavailableTaskContextProvider` when unwired. `loadTaskContext` carries compact `taskDefinitionAuthority` and re-proves Git-bound definition before returning `TrustedTaskContext`. |
 | `agent-executor` | `runExecutor`, `runCorrection` (mutable worktree; **no TreeRevision in ExecutionStageResult**; no snapshot auth authority) |
 | `agent-validation` | `runValidation`, `assembleImplementationReport` → discriminated `ImplementationReportCandidateEnvelope` (artifact R/W; worktree RO/exec; no model creds) |
 | `agent-report-validator` | `validateImplementationReport` (compose trusted `ReviewerEvidenceSet`), `validateReviewResult` evidence/scope checks (artifact RO; no workspace/repo/snapshot mount; Temporal only; no model/Git creds) |

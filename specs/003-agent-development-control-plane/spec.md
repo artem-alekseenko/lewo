@@ -4,7 +4,7 @@
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
-accepted**
+accepted**; **TA020 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -267,3 +267,20 @@ via Signals, polling, or a temporary ledger.
 
 This pass establishes authority only. No Workflows, Activities, package
 dependencies, Ansible changes, or VPS access are performed here.
+
+
+## TA020 — Real Product Campaign Runtime Readiness
+
+**Status:** accepted.
+
+Accepted TA014–TA019 remain unchanged. TA020 closes real-runtime gaps discovered
+by the first Learning Words DevelopmentRun campaign and defines the normal local
+operating model:
+
+- Production workspace Workers MUST inject `GitBoundTaskContextProvider` (fail-closed `UnavailableTaskContextProvider` remains the default when unwired).
+- `loadTaskContext` receives compact `TrustedTaskExecutionAuthority`; `reportTaskId` comes only from proven `canonical.sourceTaskId`.
+- DevelopmentRun children use campaign-scoped Workflow IDs (`lewo:development-task:v1:…`) under patch `ta020-campaign-run-task-id-v1` so a failed legacy `lewo:v1:…` execution cannot permanently block a later campaign for the same logical task.
+- Reviewer Codex capability probes MUST place the positive readable view under the reviewer capability root (never OS `/tmp`), preserving `:tmpdir` / `:slash_tmp` deny.
+- Ordinary local operation is **one runtime terminal** (`development:runtime`) plus **one operator/client terminal** — not eight manual Worker tabs.
+- Core campaign Workers are the explicit set: orchestration, workspace, executor, validation, report-validator, reviewer, commit. Publisher remains optional (`--with-publisher`).
+- Operators SHOULD run baseline-aware `development:preflight` (same trusted plan + baseline bind as `development:adopt`) before `development:adopt` (no model inference).

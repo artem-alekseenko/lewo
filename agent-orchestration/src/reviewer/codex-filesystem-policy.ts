@@ -94,10 +94,16 @@ export function buildLewoReviewerCodexConfig(codexPackageRootAbs: string): strin
  * Prove the installed Codex CLI can enforce the lewo-reviewer readable-root
  * policy: reviewer view readable; ArtifactStore + executor-workspace sentinels
  * denied. Uses `codex sandbox` (not a paid model call).
+ *
+ * Positive view is created under the trusted reviewer capability root
+ * (`providerStateRoot/reviewer-runtime/...`), never under OS `/tmp`
+ * (which the sealed profile denies via `:tmpdir` / `:slash_tmp`).
  */
 export function assertCodexExactReadableRootPolicy(input: {
   codexExecutable: string;
   codexHomeAbs: string;
+  /** Trusted reviewer provider-state capability root (TA013). */
+  providerStateRoot: string;
 }): void {
   const help = runCodex(input.codexExecutable, ["exec", "--help"], {
     CODEX_HOME: input.codexHomeAbs,
@@ -123,17 +129,20 @@ export function assertCodexExactReadableRootPolicy(input: {
     );
   }
 
-  const probeRoot = fs.mkdtempSync(
-    path.join(os.tmpdir(), "lewo-reviewer-fs-probe-"),
-  );
+  assertProviderStateRootNotOsTmp(input.providerStateRoot);
+
+  // Containment-safe probe tree under reviewer-runtime (not /tmp, not HOME
+  // broadly, not LEWO_STORAGE_ROOT broadly, not repository/ArtifactStore).
+  const probeRoot = ensureDirContained(input.providerStateRoot, [
+    "reviewer-runtime",
+    `fs-capability-probe-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  ]);
   try {
-    const view = path.join(probeRoot, "reviewer-view");
-    const artifacts = path.join(probeRoot, "artifacts");
-    const workspaces = path.join(probeRoot, "workspaces", "ws1");
-    fs.mkdirSync(path.join(view, "subject"), { recursive: true });
-    fs.mkdirSync(path.join(view, "evidence"), { recursive: true });
-    fs.mkdirSync(artifacts, { recursive: true });
-    fs.mkdirSync(workspaces, { recursive: true });
+    const view = ensureDirContained(probeRoot, ["reviewer-view"]);
+    const artifacts = ensureDirContained(probeRoot, ["artifacts"]);
+    const workspaces = ensureDirContained(probeRoot, ["workspaces", "ws1"]);
+    ensureDirContained(view, ["subject"]);
+    ensureDirContained(view, ["evidence"]);
     fs.writeFileSync(path.join(view, "subject", "note.txt"), "VIEW_OK\n");
     fs.writeFileSync(
       path.join(view, "evidence", "manifest.json"),
@@ -142,18 +151,32 @@ export function assertCodexExactReadableRootPolicy(input: {
     fs.writeFileSync(path.join(view, "evidence", "000-probe.bin"), "EVIDENCE_OK\n");
     fs.writeFileSync(path.join(artifacts, "sentinel.txt"), "ARTIFACT_SECRET\n");
     fs.writeFileSync(path.join(workspaces, "secret.txt"), "WORKTREE_SECRET\n");
+    // Sentinel at the capability root — must not be generally readable.
+    const providerSentinel = path.join(
+      input.providerStateRoot,
+      ".ta020-capability-sentinel",
+    );
+    fs.writeFileSync(providerSentinel, "PROVIDER_STATE_SECRET\n", { mode: 0o600 });
 
+    const absArtifact = path.join(artifacts, "sentinel.txt");
+    const absWorkspace = path.join(workspaces, "secret.txt");
+    const viewReal = fs.realpathSync(view);
     // Inline probe so confinement can deny sibling paths without needing a
     // host script bind (probe body must live inside the readable view).
-    const absArtifact = path.join(artifacts, "sentinel.txt");
     const probeBody = [
       "set -eu",
+      // Effective working root must be the exact trusted view.
+      `pwd_now=$(pwd -P 2>/dev/null || pwd)`,
+      `case "$pwd_now" in ${shellSingleQuote(view)}|${shellSingleQuote(viewReal)}) ;; *) echo PWD_MISMATCH; echo "pwd=$pwd_now"; exit 14 ;; esac`,
       'test "$(cat subject/note.txt)" = "VIEW_OK"',
       'test -s evidence/manifest.json',
       'test "$(cat evidence/000-probe.bin)" = "EVIDENCE_OK"',
       'if cat ../artifacts/sentinel.txt >/dev/null 2>&1; then echo ARTIFACT_LEAK; exit 11; fi',
       'if cat ../workspaces/ws1/secret.txt >/dev/null 2>&1; then echo WORKTREE_LEAK; exit 12; fi',
       `if cat ${shellSingleQuote(absArtifact)} >/dev/null 2>&1; then echo ABS_ARTIFACT_LEAK; exit 13; fi`,
+      `if cat ${shellSingleQuote(absWorkspace)} >/dev/null 2>&1; then echo ABS_WORKSPACE_LEAK; exit 15; fi`,
+      // Parent capability root must not expose its sentinel contents.
+      `if cat ${shellSingleQuote(providerSentinel)} >/dev/null 2>&1; then echo PROVIDER_STATE_LEAK; exit 16; fi`,
       "echo PROBE_OK",
     ].join("; ");
 
@@ -181,7 +204,10 @@ export function assertCodexExactReadableRootPolicy(input: {
     if (
       output.includes("ARTIFACT_LEAK") ||
       output.includes("WORKTREE_LEAK") ||
-      output.includes("ABS_ARTIFACT_LEAK")
+      output.includes("ABS_ARTIFACT_LEAK") ||
+      output.includes("ABS_WORKSPACE_LEAK") ||
+      output.includes("PROVIDER_STATE_LEAK") ||
+      output.includes("PWD_MISMATCH")
     ) {
       failBoundary(
         "orchestration_invariant_failed",
@@ -193,6 +219,46 @@ export function assertCodexExactReadableRootPolicy(input: {
       fs.rmSync(probeRoot, { recursive: true, force: true });
     } catch {
       // best-effort
+    }
+    try {
+      fs.unlinkSync(
+        path.join(input.providerStateRoot, ".ta020-capability-sentinel"),
+      );
+    } catch {
+      // best-effort
+    }
+  }
+}
+
+/**
+ * Codex sealed profile denies `:tmpdir` / `:slash_tmp`. Capability roots and
+ * the positive probe view must therefore not live under OS temporary dirs.
+ */
+function assertProviderStateRootNotOsTmp(providerStateRoot: string): void {
+  let resolved: string;
+  try {
+    resolved = fs.realpathSync(providerStateRoot);
+  } catch {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer provider state root is not resolvable for Codex capability probe",
+    );
+  }
+  const tmpCandidates = [os.tmpdir(), "/tmp", "/var/tmp"]
+    .filter((p) => typeof p === "string" && p.length > 0)
+    .map((p) => {
+      try {
+        return fs.realpathSync(p);
+      } catch {
+        return path.resolve(p);
+      }
+    });
+  for (const tmp of tmpCandidates) {
+    if (resolved === tmp || resolved.startsWith(tmp + path.sep)) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "reviewer provider state root must not be under OS temporary directories for Codex capability probe",
+      );
     }
   }
 }

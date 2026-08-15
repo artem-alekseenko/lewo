@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ACTIVITY_WORKER_ROLES,
+  DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES,
+  OPTIONAL_PUBLICATION_ACTIVITY_WORKER_ROLES,
   TASK_QUEUES,
   taskQueueForActivityRole,
 } from "../src/runtime/task-queues.js";
+import {
+  assertCampaignRuntimeManifestConsistent,
+  DEVELOPMENT_CAMPAIGN_RUNTIME_ROLES,
+  OPTIONAL_PUBLICATION_RUNTIME_ROLES,
+  resolveDevelopmentRuntimeRoles,
+} from "../src/runtime/development-runtime-roles.js";
 import {
   assertOrchestrationWorkerIsWorkflowOnly,
   buildOrchestrationWorkerOptions,
@@ -43,6 +51,54 @@ describe("task queue isolation", () => {
         ["publisher", "agent-publisher"],
       ],
     );
+  });
+
+  it("defines explicit core campaign roles without publisher", () => {
+    assert.deepEqual(DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES, [
+      "workspace",
+      "executor",
+      "validation",
+      "report-validator",
+      "reviewer",
+      "commit",
+    ]);
+    assert.deepEqual(OPTIONAL_PUBLICATION_ACTIVITY_WORKER_ROLES, ["publisher"]);
+    assert.ok(
+      !DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES.includes(
+        "publisher" as never,
+      ),
+    );
+  });
+
+  it("keeps runtime role manifest aligned with core campaign roles", () => {
+    assert.doesNotThrow(() => assertCampaignRuntimeManifestConsistent());
+    assert.equal(
+      DEVELOPMENT_CAMPAIGN_RUNTIME_ROLES.length,
+      1 + DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES.length,
+    );
+    assert.deepEqual(
+      resolveDevelopmentRuntimeRoles({ withPublisher: false }).map((d) => d.role),
+      [
+        "orchestration",
+        "workspace",
+        "executor",
+        "validation",
+        "report-validator",
+        "reviewer",
+        "commit",
+      ],
+    );
+    assert.ok(
+      !resolveDevelopmentRuntimeRoles({ withPublisher: false }).some(
+        (d) => d.role === "publisher",
+      ),
+    );
+    assert.ok(
+      resolveDevelopmentRuntimeRoles({ withPublisher: true }).some(
+        (d) => d.role === "publisher",
+      ),
+    );
+    assert.equal(OPTIONAL_PUBLICATION_RUNTIME_ROLES.length, 1);
   });
 
   it("builds Workflow-only orchestration Worker options without Activities", () => {

@@ -66,6 +66,29 @@ export const DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS = [
   "execution-base-revision",
 ] as const;
 
+/**
+ * Adopt-preflight plan/baseline identity flags (same trusted bind surface as
+ * development:adopt; policy versions are not required for readiness checks).
+ */
+export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
+  "repository-key",
+  "plan-source-revision",
+  "source-plan-locator",
+  "baseline-source-locator",
+] as const;
+
+export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS = [
+  ...DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS,
+  "orchestration-policy-version",
+  "policy-version",
+  "definition-digest",
+  "execution-base-revision",
+  "request-correlation-id",
+  "task-key",
+  "completed",
+  "with-publisher",
+] as const;
+
 export const DEVELOPMENT_CONTROL_CLI_ALLOWED_FLAGS = ["workflow-id"] as const;
 
 export const DEVELOPMENT_CONTROL_CLI_BANNED_FLAGS = [
@@ -140,6 +163,14 @@ export interface DevelopmentAdoptCliRequest {
   policyVersion: string;
 }
 
+/** Plan + baseline identity for adopt-mode development:preflight. */
+export interface DevelopmentPreflightAdoptCliRequest {
+  repositoryKey: string;
+  planSourceRevision: string;
+  sourcePlanLocator: string;
+  baselineSourceLocator: string;
+}
+
 export interface DevelopmentControlCliRequest {
   workflowId: string;
 }
@@ -196,6 +227,35 @@ export function parseDevelopmentAdoptCliArgv(
     baselineSourceLocator: flags["baseline-source-locator"]!,
     orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
     policyVersion: flags["policy-version"]!,
+  };
+}
+
+/**
+ * Parse argv for development:preflight adopt mode (baseline-aware readiness).
+ *
+ * Requires the same plan/baseline identity flags as development:adopt.
+ * Rejects raw task-key / completed / digests / correlation / base revision.
+ */
+export function parseDevelopmentPreflightAdoptCliArgv(
+  argv: string[],
+): DevelopmentPreflightAdoptCliRequest {
+  const flags = parseExactFlagPairs(
+    argv,
+    DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS,
+    DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS,
+  );
+
+  for (const key of DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS) {
+    if (!(key in flags)) {
+      throw new Error(`missing --${key}`);
+    }
+  }
+
+  return {
+    repositoryKey: flags["repository-key"]!,
+    planSourceRevision: flags["plan-source-revision"]!,
+    sourcePlanLocator: flags["source-plan-locator"]!,
+    baselineSourceLocator: flags["baseline-source-locator"]!,
   };
 }
 

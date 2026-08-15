@@ -10,6 +10,7 @@ import {
   assertOrchestrationWorkerIsWorkflowOnly,
   buildOrchestrationWorkerOptions,
 } from "./orchestration-worker-options.js";
+import { emitWorkerReady } from "./emit-worker-ready.js";
 
 /**
  * Workflow-only orchestration Worker.
@@ -37,6 +38,10 @@ async function main(): Promise<void> {
   console.error(
     `orchestration worker listening namespace=${config.namespace} address=${config.address} taskQueue=${TASK_QUEUES.orchestration} mode=${config.mode}`,
   );
+  emitWorkerReady({
+    role: "orchestration",
+    taskQueue: TASK_QUEUES.orchestration,
+  });
 
   try {
     await worker.run();

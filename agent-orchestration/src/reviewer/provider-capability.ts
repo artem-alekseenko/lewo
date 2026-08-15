@@ -29,6 +29,7 @@ export function assertReviewerProviderCapabilities(
     assertCodexExactReadableRootPolicy({
       codexExecutable: config.codexExecutable,
       codexHomeAbs: sealed.codexHomeAbs,
+      providerStateRoot: config.capabilities.reviewerProviderStateRoot,
     });
     return;
   }

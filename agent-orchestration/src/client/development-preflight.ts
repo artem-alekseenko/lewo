@@ -1,0 +1,338 @@
+/**
+ * Local development runtime readiness preflight (TA020).
+ *
+ * Adopt-mode preflight binds the SAME trusted plan + baseline as
+ * development:adopt, then selects the next eligible task under that
+ * eligibility projection. Does NOT fall back to completed=[].
+ *
+ * Does NOT invoke model inference. Does NOT claim Worker poller liveness
+ * (config readiness ≠ process liveness — use development:runtime for that).
+ */
+
+import { Connection } from "@temporalio/client";
+import {
+  buildClientConnectionConnectOptions,
+  loadTemporalConnectionConfig,
+} from "../runtime/temporal-connection.js";
+import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
+import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
+import { GitBoundTaskContextProvider } from "../workspace/git-bound-task-context-provider.js";
+import { loadReviewerRuntimeConfig } from "../reviewer/config.js";
+import { assertReviewerProviderCapabilities } from "../reviewer/provider-capability.js";
+import { loadExecutorRuntimeConfig } from "../executor/config.js";
+import { loadValidationRuntimeConfig } from "../validation/config.js";
+import { loadCommitRuntimeConfig } from "../commit/config.js";
+import { loadReportValidatorRuntimeConfig } from "../report-validator/config.js";
+import { buildTrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import { resolveTrustedTaskDefinition } from "../plan/resolve.js";
+import { selectEligibleTask } from "../plan/eligibility.js";
+import {
+  projectBaselineForEligibility,
+} from "../pure/development-completion-baseline.js";
+import {
+  DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES,
+  OPTIONAL_PUBLICATION_ACTIVITY_WORKER_ROLES,
+  TASK_QUEUES,
+  taskQueueForActivityRole,
+} from "../runtime/task-queues.js";
+import { isOrchestrationBoundaryError } from "../storage/errors.js";
+import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
+import { TASK_NAMED_COMMANDS_AUTHORITY_SOURCE } from "../workspace/task-named-commands-authority.js";
+import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
+import type { DevelopmentPreflightAdoptCliRequest } from "./development-run-cli.js";
+
+export interface DevelopmentPreflightResult {
+  readonly ok: true;
+  readonly mode: "adopt";
+  readonly temporal: {
+    readonly address: string;
+    readonly namespace: string;
+    readonly mode: string;
+    readonly reachable: true;
+    /**
+     * Orchestration has no separate filesystem Worker config beyond Temporal
+     * connection (Workflow-only Worker).
+     */
+    readonly orchestrationConfig: "temporal-connection-only";
+  };
+  readonly requiredCampaignRoles: readonly string[];
+  readonly optionalRoles: readonly string[];
+  readonly taskQueues: readonly string[];
+  readonly roleConfig: {
+    readonly orchestration: "validated";
+    readonly workspace: "validated";
+    readonly executor: "validated";
+    readonly validation: "validated";
+    readonly "report-validator": "validated";
+    readonly reviewer: "validated";
+    readonly commit: "validated";
+    readonly publisher: "not_required";
+  };
+  readonly plan: {
+    readonly planTaskCount: number;
+    readonly planDigest: string;
+    readonly planSourceRevision: string;
+    readonly sourcePlanLocator: string;
+  };
+  readonly baseline: {
+    readonly baselineCompletedCount: number;
+    readonly baselineDigest: string;
+    readonly baselineSourceLocator: string;
+  };
+  readonly nextEligibleTask: {
+    readonly taskKey: string;
+    readonly reportTaskId: string;
+    readonly definitionDigest: string;
+  };
+  readonly taskContext: {
+    readonly repositoryKey: string;
+    readonly taskKey: string;
+    readonly reportTaskId: string;
+    readonly taskNamedCommands: readonly string[];
+    readonly taskNamedCommandsAuthority: string;
+  };
+  readonly reviewer: {
+    readonly backend: string;
+    readonly capabilityProbe: "passed";
+  };
+  readonly git: {
+    readonly repositoryRoot: string;
+    readonly targetRefReadable: true;
+  };
+  readonly workerLiveness: "not_claimed";
+  readonly modelInference: "not_invoked";
+}
+
+function fail(message: string): never {
+  throw new Error(`development preflight failed: ${message}`);
+}
+
+/**
+ * Validate static core campaign role configuration (not Worker liveness).
+ *
+ * Orchestration: Temporal connection only (no separate role filesystem config).
+ * Publisher: not required for ordinary campaign preflight.
+ */
+function validateCoreRoleConfiguration(env: NodeJS.ProcessEnv): {
+  workspaceConfig: ReturnType<typeof loadWorkspaceRuntimeConfig>;
+  reviewerConfig: ReturnType<typeof loadReviewerRuntimeConfig>;
+} {
+  let workspaceConfig;
+  let reviewerConfig;
+  try {
+    // Temporal / orchestration connection surface
+    loadTemporalConnectionConfig(env);
+    workspaceConfig = loadWorkspaceRuntimeConfig(env);
+    loadExecutorRuntimeConfig(env);
+    loadValidationRuntimeConfig(env);
+    loadReportValidatorRuntimeConfig(env);
+    reviewerConfig = loadReviewerRuntimeConfig(env);
+    loadCommitRuntimeConfig(env);
+  } catch (error) {
+    if (isOrchestrationBoundaryError(error)) {
+      fail(`role configuration: ${error.message}`);
+    }
+    throw error;
+  }
+  return { workspaceConfig, reviewerConfig };
+}
+
+/**
+ * Run fail-closed adopt-mode local runtime readiness checks (no model spawn).
+ */
+export async function runDevelopmentAdoptPreflight(
+  request: DevelopmentPreflightAdoptCliRequest,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<DevelopmentPreflightResult> {
+  const { workspaceConfig, reviewerConfig } = validateCoreRoleConfiguration(env);
+
+  if (
+    workspaceConfig.capabilities.repository.repositoryKey !==
+    request.repositoryKey
+  ) {
+    fail(
+      `repositoryKey mismatch versus configured LEWO_REPOSITORY_KEY ` +
+        `(configured=${workspaceConfig.capabilities.repository.repositoryKey} ` +
+        `requested=${request.repositoryKey})`,
+    );
+  }
+
+  const temporal = loadTemporalConnectionConfig(env);
+  let connection: Connection | undefined;
+  try {
+    connection = await Connection.connect(
+      buildClientConnectionConnectOptions(temporal),
+    );
+    await connection.workflowService.getSystemInfo({});
+    await connection.workflowService.describeNamespace({
+      namespace: temporal.namespace,
+    });
+  } catch (error) {
+    fail(
+      `Temporal unreachable at ${temporal.address}/${temporal.namespace}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  } finally {
+    try {
+      await connection?.close();
+    } catch {
+      // best-effort
+    }
+  }
+
+  const registry = new ConfigRepositoryRegistry(
+    workspaceConfig.capabilities.repository,
+  );
+  const repositoryRoot = registry.resolve(
+    workspaceConfig.capabilities.repository.repositoryKey,
+  );
+
+  let bound;
+  try {
+    bound = bindAdoptedCampaignAuthority({
+      repositoryKey: request.repositoryKey,
+      planSourceRevision: request.planSourceRevision,
+      sourcePlanLocator: request.sourcePlanLocator,
+      baselineSourceLocator: request.baselineSourceLocator,
+      repositoryRoot,
+    });
+  } catch (error) {
+    fail(
+      `adopt plan/baseline bind: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+
+  const { plan, completionBaseline } = bound;
+  const baselinePrior = projectBaselineForEligibility(completionBaseline);
+  const selection = selectEligibleTask({
+    plan,
+    completed: baselinePrior,
+  });
+  if (selection.kind !== "eligible") {
+    fail(
+      "no eligible task after baseline projection (adopt preflight must not use completed=[])",
+    );
+  }
+  const selected = selection.task;
+
+  let resolved;
+  try {
+    resolved = resolveTrustedTaskDefinition(plan, selected.taskKey, {
+      resolveRepositoryRoot: (key) => registry.resolve(key),
+    });
+  } catch (error) {
+    fail(
+      `resolveTrustedTaskDefinition: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  if (resolved.definitionDigest !== selected.definitionDigest) {
+    fail("resolved definitionDigest does not match plan row");
+  }
+  const authority = buildTrustedTaskExecutionAuthority({ plan, resolved });
+  const provider = new GitBoundTaskContextProvider({
+    repositoryRegistry: registry,
+  });
+  let taskContext;
+  try {
+    taskContext = provider.resolve({
+      repositoryKey: plan.sourceRepositoryKey,
+      taskKey: selected.taskKey,
+      agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      taskDefinitionAuthority: authority,
+    });
+  } catch (error) {
+    fail(
+      `GitBoundTaskContextProvider: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  if (taskContext.reportTaskId !== resolved.canonical.sourceTaskId) {
+    fail("task context reportTaskId does not match proven sourceTaskId");
+  }
+
+  try {
+    assertReviewerProviderCapabilities(reviewerConfig);
+  } catch (error) {
+    fail(
+      `reviewer capability probe: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+
+  const requiredCampaignRoles = [
+    "orchestration",
+    ...DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES,
+  ];
+  const optionalRoles = [...OPTIONAL_PUBLICATION_ACTIVITY_WORKER_ROLES];
+  const taskQueues = [
+    TASK_QUEUES.orchestration,
+    ...DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES.map((role) =>
+      taskQueueForActivityRole(role),
+    ),
+  ];
+
+  return {
+    ok: true,
+    mode: "adopt",
+    temporal: {
+      address: temporal.address,
+      namespace: temporal.namespace,
+      mode: temporal.mode,
+      reachable: true,
+      orchestrationConfig: "temporal-connection-only",
+    },
+    requiredCampaignRoles,
+    optionalRoles,
+    taskQueues,
+    roleConfig: {
+      orchestration: "validated",
+      workspace: "validated",
+      executor: "validated",
+      validation: "validated",
+      "report-validator": "validated",
+      reviewer: "validated",
+      commit: "validated",
+      publisher: "not_required",
+    },
+    plan: {
+      planTaskCount: plan.tasks.length,
+      planDigest: plan.planDigest,
+      planSourceRevision: plan.planSourceRevision,
+      sourcePlanLocator: plan.sourcePlanLocator,
+    },
+    baseline: {
+      baselineCompletedCount: completionBaseline.tasks.length,
+      baselineDigest: completionBaseline.baselineDigest,
+      baselineSourceLocator: completionBaseline.baselineSourceLocator,
+    },
+    nextEligibleTask: {
+      taskKey: selected.taskKey,
+      reportTaskId: resolved.canonical.sourceTaskId,
+      definitionDigest: selected.definitionDigest,
+    },
+    taskContext: {
+      repositoryKey: taskContext.repositoryKey,
+      taskKey: taskContext.taskKey,
+      reportTaskId: taskContext.reportTaskId,
+      taskNamedCommands: [...taskContext.taskNamedCommands],
+      taskNamedCommandsAuthority: TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
+    },
+    reviewer: {
+      backend: reviewerConfig.backend,
+      capabilityProbe: "passed",
+    },
+    git: {
+      repositoryRoot,
+      targetRefReadable: true,
+    },
+    workerLiveness: "not_claimed",
+    modelInference: "not_invoked",
+  };
+}

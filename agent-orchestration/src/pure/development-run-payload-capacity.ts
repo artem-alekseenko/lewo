@@ -40,7 +40,7 @@ import {
 import type { TrustedPlanSnapshot, TrustedPlanTask } from "../plan/types.js";
 import { COMMIT_WORKFLOW_ID_PREFIX } from "./commit-workflow-id.js";
 import { KEY_MAX_LENGTH } from "./keys.js";
-import { WORKFLOW_ID_PREFIX } from "./workflow-id.js";
+import { DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX } from "./development-run-task-workflow-id.js";
 
 /** Worst-case TreeRevision encoding (full SHA-256 hex). */
 export const CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS = 64;
@@ -171,7 +171,7 @@ function measureMaxCompletionBytes(): number {
     definitionDigest: digest as TrustedTaskCompletion["definitionDigest"],
     acceptedRevision: rev as TreeRevision,
     committedRevision: rev as TreeRevision,
-    sourceRunTaskWorkflowId: `${WORKFLOW_ID_PREFIX}${repo}:${task}`,
+    sourceRunTaskWorkflowId: `${DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX}${repo}:${"a".repeat(64)}:${task}`,
     sourceRunTaskFirstExecutionRunId: runId,
     commitWorkflowId: `${COMMIT_WORKFLOW_ID_PREFIX}${runId}`,
   };
@@ -244,7 +244,7 @@ function worstCaseCompletionForTask(
     committedRevision: "d".repeat(
       CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS,
     ) as TreeRevision,
-    sourceRunTaskWorkflowId: `${WORKFLOW_ID_PREFIX}${plan.sourceRepositoryKey}:${task.taskKey}`,
+    sourceRunTaskWorkflowId: `${DEVELOPMENT_RUN_TASK_WORKFLOW_ID_PREFIX}${plan.sourceRepositoryKey}:${plan.planDigest.slice("sha256:".length)}:${task.taskKey}`,
     sourceRunTaskFirstExecutionRunId: runId,
     commitWorkflowId: `${COMMIT_WORKFLOW_ID_PREFIX}${runId}`,
   };

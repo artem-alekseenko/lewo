@@ -31,10 +31,12 @@ import {
 import { loadAuthorizedRerunBaseAuthority } from "../../src/client/rerun-base-authority.js";
 import { startRunTaskWorkflow } from "../../src/client/start.js";
 import { createPlanActivities } from "../../src/plan/activities.js";
+import { bindTrustedPlan } from "../../src/plan/bind.js";
 import type { DevelopmentRunResult } from "../../src/contracts/development-run.js";
 import { buildCommitWorkflowId } from "../../src/pure/commit-workflow-id.js";
 import { buildDevelopmentRunWorkflowId } from "../../src/pure/development-run-workflow-id.js";
 import { buildWorkflowId } from "../../src/pure/workflow-id.js";
+import { buildDevelopmentRunTaskWorkflowId } from "../../src/pure/development-run-task-workflow-id.js";
 import { UUID_V4_PATTERN } from "../../src/pure/keys.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
 import {
@@ -415,7 +417,11 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
     assert.equal(result.completed[0]!.taskKey, "t001");
     assert.equal(
       result.completed[0]!.sourceRunTaskWorkflowId,
-      buildWorkflowId(REPO_KEY, "t001"),
+      buildDevelopmentRunTaskWorkflowId({
+        repositoryKey: REPO_KEY,
+        planDigest: result.completed[0]!.planDigest,
+        taskKey: "t001",
+      }),
     );
     assert.equal(
       result.completed[0]!.commitWorkflowId,
@@ -580,7 +586,11 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
     );
     assert.equal(chain.runIds.length, 2);
 
-    const childWorkflowId = buildWorkflowId(REPO_KEY, "t021");
+    const childWorkflowId = buildDevelopmentRunTaskWorkflowId({
+      repositoryKey: REPO_KEY,
+      planDigest: result.completed[1]!.planDigest,
+      taskKey: "t021",
+    });
     const firstRunEvents = chain.eventsByRun.get(started.runId) ?? [];
     const t021InFirstRun = firstRunEvents.some(
       (event) =>
@@ -603,24 +613,64 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
     assert.equal(t021InSecondRun, true);
   });
 
-  it("AD — RunTask child conflict fail closed: occupy RunTask id, then start campaign", async () => {
+  it("AD — campaign-scoped RunTask child ID conflict fail closed; legacy standalone occupation does not block", async () => {
     const planRev = writeCommitPlan(
       repoRoot,
       "# Tasks\n\n- [ ] T900 AD conflict task (depends: none)\n",
       "AD conflict plan",
     );
     const tip = runGit(repoRoot, ["rev-parse", "HEAD"]);
-
-    const occupied = await startRunTaskWorkflow(harness.env.client, harness.config(), {
+    const plan = bindTrustedPlan(
+      {
+        repositoryKey: REPO_KEY,
+        planSourceRevision: planRev,
+        sourcePlanLocator: PLAN_LOCATOR,
+      },
+      {
+        resolveRepositoryRoot: () => repoRoot,
+      },
+    );
+    const campaignChildId = buildDevelopmentRunTaskWorkflowId({
       repositoryKey: REPO_KEY,
+      planDigest: plan.planDigest,
       taskKey: "t900",
-      baseRevision: tip,
-      requestCorrelationId: "11111111-1111-4111-8111-111111111111",
-      orchestrationPolicyVersion: "1.0.0",
-      policyVersion: "1.0.0",
     });
-    // Let the occupying execution close (REJECT_DUPLICATE blocks reuse either way).
-    await harness.env.client.workflow.getHandle(occupied.workflowId).result();
+
+    // Legacy standalone occupation must not block TA020 campaign child start.
+    const legacyOccupied = await startRunTaskWorkflow(
+      harness.env.client,
+      harness.config(),
+      {
+        repositoryKey: REPO_KEY,
+        taskKey: "t900",
+        baseRevision: tip,
+        requestCorrelationId: "11111111-1111-4111-8111-111111111111",
+        orchestrationPolicyVersion: "1.0.0",
+        policyVersion: "1.0.0",
+      },
+    );
+    await harness.env.client.workflow.getHandle(legacyOccupied.workflowId).result();
+    assert.equal(legacyOccupied.workflowId, buildWorkflowId(REPO_KEY, "t900"));
+
+    // Pre-occupy the exact campaign-scoped child ID.
+    await assert.rejects(() =>
+      harness.env.client.workflow.execute("RunTaskWorkflow", {
+        workflowId: campaignChildId,
+        taskQueue: TASK_QUEUES.orchestration,
+        args: [
+          {
+            repositoryKey: REPO_KEY,
+            taskKey: "t900",
+            baseRevision: tip,
+            requestCorrelationId: "22222222-2222-4222-8222-222222222222",
+            orchestrationPolicyVersion: "1.0.0",
+            policyVersion: "1.0.0",
+          },
+        ],
+        workflowIdConflictPolicy: "FAIL",
+        workflowIdReusePolicy: "REJECT_DUPLICATE",
+      }),
+    );
 
     const started = await harness.startCampaign(repoRoot, planRev);
     const result = await getDevelopmentRunResult(
@@ -1322,7 +1372,14 @@ describe("TA017 continuation query semantics", () => {
         await delay(25);
       }
       assert.ok(status, "expected continued-Run status for t931 via workflowId-only query");
-      assert.equal(status!.sourceRunTaskWorkflowId, buildWorkflowId(REPO_KEY, "t931"));
+      assert.equal(
+        status!.sourceRunTaskWorkflowId,
+        buildDevelopmentRunTaskWorkflowId({
+          repositoryKey: REPO_KEY,
+          planDigest: started.planDigest,
+          taskKey: "t931",
+        }),
+      );
 
       // A workflowId-only handle's describe() must also target the continued
       // Run, never the original (now-closed) first Run.

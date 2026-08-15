@@ -12,17 +12,7 @@ import type { Client } from "@temporalio/client";
 import type { DevelopmentRunInput } from "../contracts/development-run.js";
 import { decodeDevelopmentRunInput } from "../decode/development-run.js";
 import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
-import {
-  readPlanBlobAtRevision,
-  resolveExactPlanSourceRevision,
-} from "../plan/git-plan-source.js";
-import { assertValidSourcePlanLocator } from "../plan/locator.js";
 import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
-import {
-  assertBaselineCheckboxConsistency,
-  bindTrustedDevelopmentCompletionBaseline,
-  parseDevelopmentCompletionBaselineSource,
-} from "../pure/development-completion-baseline.js";
 import type { TemporalRuntimeConfig } from "../runtime/config.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
@@ -30,6 +20,7 @@ import {
   loadAuthorizedRerunBaseAuthority,
   resolveTrustedBaseRevision,
 } from "./rerun-base-authority.js";
+import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
 
 export const DEVELOPMENT_RUN_WORKFLOW_NAME = "DevelopmentRunWorkflow";
 
@@ -202,55 +193,13 @@ export async function adoptDevelopmentRunWorkflow(
     );
   }
 
-  assertValidSourcePlanLocator(request.baselineSourceLocator);
-
-  const registry = new ConfigRepositoryRegistry({
-    repositoryKey: authority.repositoryKey,
-    repositoryRoot: authority.repositoryRoot,
-  });
-
-  const plan = bindTrustedPlanWithRegistry(
-    {
-      repositoryKey: request.repositoryKey,
-      planSourceRevision: request.planSourceRevision,
-      sourcePlanLocator: request.sourcePlanLocator,
-    },
-    registry,
-  );
-
-  const planSourceRevision = resolveExactPlanSourceRevision(
-    authority.repositoryRoot,
-    request.planSourceRevision,
-  );
-  if (planSourceRevision !== plan.planSourceRevision) {
-    throw new Error("adopt planSourceRevision binding mismatch");
-  }
-
-  const baselineJson = readPlanBlobAtRevision({
-    repositoryRoot: authority.repositoryRoot,
-    planSourceRevision,
-    sourcePlanLocator: request.baselineSourceLocator,
-  });
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(baselineJson) as unknown;
-  } catch {
-    throw new Error("baseline source is not valid JSON");
-  }
-  const source = parseDevelopmentCompletionBaselineSource(parsedJson);
-  const completionBaseline = bindTrustedDevelopmentCompletionBaseline({
-    plan,
-    baselineSourceLocator: request.baselineSourceLocator,
-    source,
-  });
-
-  // Diagnostic only — checkbox is never baseline authority.
-  const planMarkdown = readPlanBlobAtRevision({
-    repositoryRoot: authority.repositoryRoot,
-    planSourceRevision,
+  const { plan, completionBaseline } = bindAdoptedCampaignAuthority({
+    repositoryKey: request.repositoryKey,
+    planSourceRevision: request.planSourceRevision,
     sourcePlanLocator: request.sourcePlanLocator,
+    baselineSourceLocator: request.baselineSourceLocator,
+    repositoryRoot: authority.repositoryRoot,
   });
-  assertBaselineCheckboxConsistency({ markdown: planMarkdown, source });
 
   const executionBaseRevision = resolveBase({
     authority,

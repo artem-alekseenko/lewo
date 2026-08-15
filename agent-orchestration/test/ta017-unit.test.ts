@@ -658,7 +658,7 @@ describe("TA017 X — executionBaseRevision must equal the last committedRevisio
 
 describe("TA017 — campaign payload capacity (derived bounds + preflight)", () => {
   it("MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES matches the explicit max-field fixture", () => {
-    assert.equal(MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES, 744);
+    assert.equal(MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES, 826);
   });
 
   it("derived checkpoint / result bounds cover the global worst-case TA015 plan shape", () => {

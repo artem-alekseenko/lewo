@@ -41,7 +41,7 @@ import {
   buildFailedResult,
   buildReadyForCommitResult,
 } from "../pure/terminal-results.js";
-import { assertWorkflowIdMatchesKeys } from "../pure/workflow-id.js";
+import { assertRunTaskWorkflowIdMatches } from "../pure/workflow-id.js";
 import {
   closeWithOutcome,
   createInitialRunState,
@@ -149,11 +149,23 @@ export async function RunTaskWorkflow(
   const input = decodeRunTaskWorkflowInput(rawInput);
   const info = workflowInfo();
 
-  assertWorkflowIdMatchesKeys(
-    info.workflowId,
-    input.repositoryKey,
-    input.taskKey,
-  );
+  try {
+    assertRunTaskWorkflowIdMatches({
+      workflowId: info.workflowId,
+      repositoryKey: input.repositoryKey,
+      taskKey: input.taskKey,
+      ...(input.taskDefinitionAuthority !== undefined
+        ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+        : {}),
+    });
+  } catch (error) {
+    throw ApplicationFailure.nonRetryable(
+      error instanceof Error
+        ? error.message
+        : "RunTask workflowId identity mismatch",
+      "orchestration_invariant_failed",
+    );
+  }
 
   // Campaign authority proof MUST run before Activities / workspace mutation.
   assertCampaignTaskDefinitionAuthority(input);
@@ -307,6 +319,9 @@ async function runFullPipeline(args: {
     executionScopeKey: getState().executionScopeKey,
     requestCorrelationId: input.requestCorrelationId,
     agentPolicyVersion: input.policyVersion,
+    ...(input.taskDefinitionAuthority !== undefined
+      ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+      : {}),
   });
   ensureNotCancelled(getState());
 

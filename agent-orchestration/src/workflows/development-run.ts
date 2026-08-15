@@ -49,6 +49,7 @@ import type {
 import {
   TA017_AUTONOMOUS_LOOP_PATCH,
   TA019_RESUMABLE_CAMPAIGN_PATCH,
+  TA020_CAMPAIGN_RUN_TASK_ID_PATCH,
 } from "../contracts/development-run.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
@@ -98,6 +99,7 @@ import {
   projectCompletionForEligibility,
 } from "../pure/trusted-task-completion.js";
 import { buildWorkflowId } from "../pure/workflow-id.js";
+import { buildDevelopmentRunTaskWorkflowId } from "../pure/development-run-task-workflow-id.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import { plan } from "./activity-proxies.js";
 import {
@@ -448,10 +450,16 @@ async function runOneTaskCampaign(
       });
     }
 
-    const childWorkflowId = buildWorkflowId(
-      working.plan.sourceRepositoryKey,
-      selected.taskKey,
-    );
+    const childWorkflowId = patched(TA020_CAMPAIGN_RUN_TASK_ID_PATCH)
+      ? buildDevelopmentRunTaskWorkflowId({
+          repositoryKey: working.plan.sourceRepositoryKey,
+          planDigest: working.plan.planDigest,
+          taskKey: selected.taskKey,
+        })
+      : buildWorkflowId(
+          working.plan.sourceRepositoryKey,
+          selected.taskKey,
+        );
     const childInput: RunTaskInput = {
       repositoryKey: working.plan.sourceRepositoryKey,
       taskKey: selected.taskKey,

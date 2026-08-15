@@ -46,7 +46,7 @@ import {
   assertValidTaskKey,
   assertValidUuidV4,
 } from "../pure/keys.js";
-import { buildWorkflowId } from "../pure/workflow-id.js";
+import { assertSourceRunTaskWorkflowIdForPlan } from "../pure/workflow-id.js";
 import {
   decodeTaskDefinitionDigest,
   decodeTaskPlanDigest,
@@ -460,11 +460,14 @@ export function decodeDevelopmentRunCheckpoint(
     decodeTrustedTaskCompletion(entry, `${label}.completed[${i}]`),
   );
   for (const completion of completed) {
-    const expectedWf = buildWorkflowId(
-      plan.sourceRepositoryKey,
-      completion.taskKey,
-    );
-    if (completion.sourceRunTaskWorkflowId !== expectedWf) {
+    try {
+      assertSourceRunTaskWorkflowIdForPlan({
+        sourceRunTaskWorkflowId: completion.sourceRunTaskWorkflowId,
+        repositoryKey: plan.sourceRepositoryKey,
+        taskKey: completion.taskKey,
+        planDigest: plan.planDigest,
+      });
+    } catch {
       failDecode(
         `${label}: sourceRunTaskWorkflowId must be canonical for repository/task`,
       );

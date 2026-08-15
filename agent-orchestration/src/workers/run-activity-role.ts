@@ -31,6 +31,7 @@ import {
 } from "./report-validator-worker-options.js";
 import { createWorkspaceActivities } from "../workspace/activities.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
+import { GitBoundTaskContextProvider } from "../workspace/git-bound-task-context-provider.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { WorkspaceService } from "../workspace/service.js";
 import { createPlanActivities } from "../plan/activities.js";
@@ -60,6 +61,7 @@ import {
 import { createPublicationActivities } from "../publication/activities.js";
 import { loadPublisherRuntimeConfig } from "../publication/config.js";
 import { PublicationService } from "../publication/service.js";
+import { emitWorkerReady } from "./emit-worker-ready.js";
 
 /**
  * Activity-role Worker entrypoint.
@@ -95,9 +97,15 @@ async function runWorkspaceWorker(): Promise<void> {
   const repositoryRegistry = new ConfigRepositoryRegistry(
     workspaceConfig.capabilities.repository,
   );
+  // Production: Git-bound TA015 authority. Default remains fail-closed
+  // UnavailableTaskContextProvider when no provider is injected (tests).
+  const taskContextProvider = new GitBoundTaskContextProvider({
+    repositoryRegistry,
+  });
   const service = new WorkspaceService({
     capabilities: workspaceConfig.capabilities,
     repositoryRegistry,
+    taskContextProvider,
   });
   const activities = {
     ...createWorkspaceActivities(service),
@@ -117,6 +125,10 @@ async function runWorkspaceWorker(): Promise<void> {
   console.error(
     `workspace worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("workspace")} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "workspace",
+    taskQueue: taskQueueForActivityRole("workspace"),
+  });
 
   try {
     await worker.run();
@@ -143,6 +155,10 @@ async function runExecutorWorker(): Promise<void> {
   console.error(
     `executor worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "executor",
+    taskQueue: taskQueueForActivityRole("executor"),
+  });
 
   try {
     await worker.run();
@@ -169,6 +185,10 @@ async function runValidationWorker(): Promise<void> {
   console.error(
     `validation worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("validation")} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "validation",
+    taskQueue: taskQueueForActivityRole("validation"),
+  });
 
   try {
     await worker.run();
@@ -196,6 +216,10 @@ async function runReviewerWorker(): Promise<void> {
   console.error(
     `reviewer worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "reviewer",
+    taskQueue: taskQueueForActivityRole("reviewer"),
+  });
 
   try {
     await worker.run();
@@ -221,6 +245,10 @@ async function runReportValidatorWorker(): Promise<void> {
   console.error(
     `report-validator worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("report-validator")} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "report-validator",
+    taskQueue: taskQueueForActivityRole("report-validator"),
+  });
 
   try {
     await worker.run();
@@ -247,6 +275,10 @@ async function runCommitWorker(): Promise<void> {
   console.error(
     `commit worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("commit")} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "commit",
+    taskQueue: taskQueueForActivityRole("commit"),
+  });
 
   try {
     await worker.run();
@@ -273,6 +305,10 @@ async function runPublisherWorker(): Promise<void> {
   console.error(
     `publisher worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("publisher")} mode=${mode}`,
   );
+  emitWorkerReady({
+    role: "publisher",
+    taskQueue: taskQueueForActivityRole("publisher"),
+  });
 
   try {
     await worker.run();
