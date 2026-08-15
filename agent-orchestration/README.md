@@ -354,7 +354,7 @@ the committed Compose file is the repository-canonical local topology.
 
 Build first (`npm --prefix agent-orchestration run build` or `check`).
 
-### Normal local runtime (TA020 accepted; TA021 accepted)
+### Normal local runtime (TA020–TA022 accepted)
 
 Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
 **one operator/client terminal**. Do not start eight Worker tabs by default.
@@ -363,6 +363,11 @@ apply the same non-secret local defaults when `LEWO_RUNTIME_MODE` is absent or
 `development`; explicit env always wins. Production mode stays fail-closed
 (no synthesized repository/storage/backend defaults). No giant `LEWO_*`
 export block is required for normal local mode.
+
+TA022 (accepted after correction passes #1–#2): executor/correction instructions
+share one canonical outcome-protocol description; `render_invalid` carries
+bounded protocol diagnostics. Start a **new** product campaign from the
+post-TA022 HEAD — do not resume the paused pre-TA022 `aaecdefe…` campaign.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -871,6 +876,13 @@ is forbidden.
 | TA017 | Autonomous commit + next-task — **accepted** |
 | TA018 | Optional remote publication (push/PR) — **accepted** |
 | TA019 | Existing plan adoption + resumable pause/resume — **accepted** |
+| TA020 | Real-runtime operator gaps — **accepted** |
+| TA021 | Local development operator CLI defaults parity — **accepted** |
+| TA022 | Executor outcome contract parity & render diagnostics — **accepted** |
+
+Adopt a **new** product campaign from the post-TA022 HEAD.
+Do **not** resume the paused `aaecdefe…` T097 campaign after `main` advances
+(old history remains preserved for forensics). See `test/TA022-coverage.md`.
 
 `002-agent-orchestration` is the stable **Task Execution Plane**
 (maintenance/corrections only). Campaign/plan orchestration lives in `003`.

@@ -30,6 +30,7 @@ import {
 import { buildExecutorInstruction } from "./instruction.js";
 import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-authority.js";
 import { isPlanAuthorityError } from "../plan/errors.js";
+import type { ExecutorRenderProtocolDiagnostic } from "../contracts/executor-protocol.js";
 import {
   assertReservedOutcomeAbsent,
   assertReservedOutcomeNamespaceClean,
@@ -38,7 +39,9 @@ import {
   removeAllReservedOutcomeLeaves,
   removeReservedOutcomeLeaf,
   type AgentOutcomeParsed,
+  type AgentOutcomeProtocolInvalid,
 } from "./outcome.js";
+import { persistExecutorRenderProtocolDiagnostic } from "./render-protocol-diagnostic.js";
 import {
   isExecutorProcessTimeoutError,
   runAgentProcess,
@@ -384,7 +387,7 @@ export class ExecutorService {
 
       const outcomeRead = (():
         | { kind: "ok"; outcome: AgentOutcomeParsed }
-        | { kind: "protocol_invalid" }
+        | ({ kind: "protocol_invalid" } & AgentOutcomeProtocolInvalid)
         | { kind: "process_failed" } => {
         try {
           if (!isSuccessfulCliTermination(processResult)) {
@@ -395,7 +398,8 @@ export class ExecutorService {
             relativeLeafName: outcomeLeaf,
           });
           if (read.kind === "protocol_invalid") {
-            return { kind: "protocol_invalid" };
+            const { kind: _kind, ...protocolInvalid } = read;
+            return { kind: "protocol_invalid", ...protocolInvalid };
           }
           return { kind: "ok", outcome: read.outcome };
         } finally {
@@ -417,7 +421,25 @@ export class ExecutorService {
       assertReservedOutcomeNamespaceClean(worktreeAbs);
 
       if (outcomeRead.kind === "protocol_invalid") {
-        const result: ExecutionStageResult = { kind: "render_invalid" };
+        const protocolDiagnostic: ExecutorRenderProtocolDiagnostic = {
+          schemaVersion: "executor-render-protocol-diagnostic/1",
+          logicalImplementationAttempt: input.logicalImplementationAttempt,
+          renderAttempt: input.renderAttempt,
+          protocolFailureClass: outcomeRead.protocolFailureClass,
+          outcomeByteLength: outcomeRead.outcomeByteLength,
+          outcomeSha256Hex: outcomeRead.outcomeSha256Hex,
+          decoderCategory: outcomeRead.decoderCategory,
+        };
+        // Durable evidence survives outcome-leaf cleanup (no raw model bytes).
+        persistExecutorRenderProtocolDiagnostic({
+          storageRoot: this.config.capabilities.executorAttemptsRoot,
+          executionScopeKey: input.scope,
+          diagnostic: protocolDiagnostic,
+        });
+        const result: ExecutionStageResult = {
+          kind: "render_invalid",
+          protocolDiagnostic,
+        };
         const committed = this.idempotencyStore.commit({
           executionScopeKey: input.scope,
           idempotencyKey: input.key,

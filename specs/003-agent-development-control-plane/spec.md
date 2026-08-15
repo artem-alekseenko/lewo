@@ -4,7 +4,7 @@
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
-accepted**; **TA020 accepted**; **TA021 accepted**
+accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -299,3 +299,63 @@ local defaults while `development:adopt` did not, failing closed on
 - Explicit non-empty environment values MUST win over local defaults.
 - Config/environment resolution remains before Temporal DevelopmentRun start (invalid config → no Workflow start, no model call, no Git mutation).
 - Product authority (plan/baseline/T097) is unchanged by TA021.
+
+## TA022 — Executor Outcome Contract Parity & Render Diagnostics
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+TA014–TA022 are accepted. TA022 is a post-acceptance correction discovered by
+the first real T097 product campaign: both Codex renders wrote syntactically
+valid `draft_ready` outcome files, but production prompt empty-array guidance
+allowed string shorthand in `requirementMapping` / `deviations` while the strict
+decoder required structured objects → `render_invalid` → `execution_draft_invalid`.
+Human acceptance followed only after correction passes #1 and #2.
+
+- Production executor and correction instructions MUST share one canonical
+  protocol-description builder (`buildExecutorOutcomeProtocolDescription`) that
+  states exact nested shapes for `executor-agent-outcome/2` /
+  `executor-draft-report-content/1` (including a complete non-empty example).
+- The populated production example MUST be built from the assigned `taskKey`
+  (no foreign-task / product-specific contamination across tasks).
+- The example MUST be policy-semantically valid: generatedArtifacts are
+  generator-produced only; repository-mandatory gates (e.g. `git diff --check`
+  when textual changes exist) MUST NOT be shown as `not_run` in a draft_ready
+  example (`not_run` only on explicitly optional synthetic commands).
+- Contract-parity proofs MUST decode the example **extracted from the actual
+  production prompt**, not only a standalone constant.
+- The strict decoder MUST NOT be weakened to accept scalar/string shorthand.
+- Soft protocol failures MUST expose a closed class:
+  `outcome_missing` | `malformed_json` | `schema_invalid`.
+- Bounded diagnostics (attempt ids, class, byte length, SHA-256, optional closed
+  decoder category) MAY appear on `render_invalid` Activity results and durable
+  storage; raw outcome JSON / stdout / secrets / prompts MUST NOT be persisted.
+- Durable diagnostic persistence MUST be same-byte idempotent and conflict /
+  corrupt fail-closed (no silent last-writer-wins overwrite).
+- Diagnostic read MUST distinguish genuine absence (`null`) from corrupted or
+  untrusted diagnostic storage (containment/symlink/path-integrity / I/O →
+  fail closed; never collapse unsafe storage to absent).
+- Canonical protocol example commands other than repository-global policy
+  examples (e.g. `git diff --check`) MUST be synthetic placeholders; production
+  prompts MUST NOT embed unrelated concrete subsystem commands.
+- Pre-TA022 `{ kind: "render_invalid" }` Event History MUST remain replayable.
+- Old paused `aaecdefe…` campaign MUST be preserved and MUST NOT be resumed after
+  main advances; a new campaign must be adopted from the post-TA022 HEAD.
+- Out of scope: `development:query` CLI flag inconsistency; publication; T097
+  product content; Temporal history reset.
+
+### Correction pass #1
+
+Addresses blocking production-prompt defects: task-specific canonical example
+contamination, invalid generatedArtifacts teaching (`manual` / migration), and
+invalid draft_ready `git diff --check` = `not_run`. Required before acceptance.
+
+### Correction pass #2
+
+- Diagnostic read: only genuine absence returns `null`; containment/symlink/
+  path-integrity failures, corruption, and unexpected I/O fail closed (never
+  collapsed to absent).
+- Canonical protocol example commands (other than repository-global policy
+  examples such as `git diff --check`) are synthetic placeholders only — no
+  unrelated concrete subsystem commands (e.g. `npm --prefix agent-orchestration
+  run test:unit`).
+- Required before acceptance; TA022 is now **accepted**.

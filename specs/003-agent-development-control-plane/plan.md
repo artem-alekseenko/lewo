@@ -318,3 +318,26 @@ first fail after an irreversible commit).
 - Entrypoints: `development-run-main`, `development-preflight-main`, and non-secret defaults for `development-publish-main`.
 - Preflight/adopt parity for non-secret local authority fields; explicit env wins; production fail-closed.
 - No product campaign start; no T097 execution; no Temporal history reset.
+
+### TA022 notes (plan.md)
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+- Shared outcome-protocol authority:
+  `buildExecutorOutcomeProtocolDescription(outcomeLeaf, taskKey)` +
+  `buildCanonicalDraftReadyOutcomeExample(taskKey)` (executor + correction).
+- Populated example is task-aware and policy-semantically valid (correction
+  pass #1): no foreign-task contamination; generatedArtifacts synthetic
+  generator-only; mandatory `git diff --check` passed in draft_ready example.
+- Actual-prompt decoder parity: extract embedded example from production
+  instructions and decode (t097 + t098).
+- Strict decoder retained; string shorthand in nested arrays remains rejected.
+- Bounded `protocolDiagnostic` on `render_invalid`; durable diagnostics under
+  executor-attempts capability root via `atomicPublishBytes` (idempotent same
+  bytes / conflict fail-closed).
+- Correction pass #2: diagnostic read uses `lookupContainedPath` — absent →
+  null; symlink/escape/corrupt/unexpected I/O → fail closed. Example commands
+  are synthetic (`example-*`) except repository-global `git diff --check`.
+- Replay: plain `{ kind: "render_invalid" }` unchanged; full corpus green.
+- Old `aaecdefe…` T097 campaign remains paused/preserved; adopt a **new**
+  product campaign from the post-TA022 HEAD (do not resume the old campaign).

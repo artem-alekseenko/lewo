@@ -1,6 +1,7 @@
 import type { NonEmptyExternalBlockCodes } from "./enums.js";
 import type { ArtifactBinding } from "./artifacts.js";
 import type { TreeRevision } from "./identifiers.js";
+import type { ExecutorRenderProtocolDiagnostic } from "./executor-protocol.js";
 
 /**
  * Executor / correction stage result. MUST NOT carry TreeRevision.
@@ -9,6 +10,10 @@ import type { TreeRevision } from "./identifiers.js";
  * otherwise-completed model process that emitted malformed/missing structured
  * protocol output. It is not an external blocker, not a correction trigger,
  * and not a Temporal infrastructure failure.
+ *
+ * TA022: `render_invalid` MAY carry optional bounded `protocolDiagnostic`.
+ * Pre-TA022 Event History values `{ kind: "render_invalid" }` remain valid.
+ * Diagnostics never include raw outcome JSON, stdout/stderr, secrets, or prompts.
  */
 export type ExecutionStageResult =
   | {
@@ -23,6 +28,7 @@ export type ExecutionStageResult =
     }
   | {
       kind: "render_invalid";
+      protocolDiagnostic?: ExecutorRenderProtocolDiagnostic;
     };
 
 export type ValidationStageResult =

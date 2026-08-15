@@ -41,6 +41,7 @@ export {
   readAgentOutcome,
   readAgentOutcomeResult,
   decodeAgentOutcome,
+  classifyProtocolDecoderCategory,
   executorOutcomeLeafName,
   assertReservedOutcomeAbsent,
   assertReservedOutcomeNamespaceClean,
@@ -48,4 +49,27 @@ export {
   removeReservedOutcomeLeaf,
   removeAllReservedOutcomeLeaves,
   RESERVED_OUTCOME_LEAF_PATTERN,
+  type AgentOutcomeProtocolInvalid,
+  type AgentOutcomeReadResult,
+  type AgentOutcomeParsed,
 } from "./outcome.js";
+export {
+  buildCanonicalDraftReadyOutcomeExample,
+  buildCanonicalPopulatedReportContent,
+  buildExecutorOutcomeProtocolDescription,
+  EXECUTOR_PROTOCOL_FAILURE_CLASSES,
+  EXECUTOR_PROTOCOL_DECODER_CATEGORIES,
+  type ExecutorProtocolFailureClass,
+  type ExecutorProtocolDecoderCategory,
+  type ExecutorRenderProtocolDiagnostic,
+} from "./outcome-protocol.js";
+export {
+  persistExecutorRenderProtocolDiagnostic,
+  readExecutorRenderProtocolDiagnostic,
+  decodeExecutorRenderProtocolDiagnostic,
+  executorRenderDiagnosticRelativePath,
+} from "./render-protocol-diagnostic.js";
+export {
+  EMPTY_DRAFT_REPORT_CONTENT,
+  type ExecutorDraftReportContentV1,
+} from "./draft-report-content.js";

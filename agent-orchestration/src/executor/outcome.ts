@@ -6,8 +6,13 @@ import { decodeExecutorDraftReportContent } from "../decode/executor-draft.js";
 import { assertObject, DecodeError, failDecode } from "../decode/errors.js";
 import { failBoundary } from "../storage/errors.js";
 import { isInsideRoot } from "../storage/safe-path.js";
+import { sha256HexDigest } from "../validate/hash.js";
 import type { ExecutorDraftReportContentV1 } from "./draft-report-content.js";
 import { EMPTY_DRAFT_REPORT_CONTENT } from "./draft-report-content.js";
+import type {
+  ExecutorProtocolDecoderCategory,
+  ExecutorProtocolFailureClass,
+} from "../contracts/executor-protocol.js";
 
 const OUTCOME_MAX_BYTES = 512 * 1024;
 
@@ -77,12 +82,23 @@ export function assertReservedOutcomeAbsent(input: {
 }
 
 /**
+ * Soft protocol read failure details (TA022). Closed classification only —
+ * never carries raw outcome JSON, DecodeError messages, or secrets.
+ */
+export interface AgentOutcomeProtocolInvalid {
+  protocolFailureClass: ExecutorProtocolFailureClass;
+  outcomeByteLength: number | null;
+  outcomeSha256Hex: string | null;
+  decoderCategory: ExecutorProtocolDecoderCategory | null;
+}
+
+/**
  * Soft protocol read result. Security/invariant failures still throw via
  * {@link failBoundary}; only malformed/missing agent protocol maps to invalid.
  */
 export type AgentOutcomeReadResult =
   | { kind: "ok"; outcome: AgentOutcomeParsed }
-  | { kind: "protocol_invalid"; reason: string };
+  | ({ kind: "protocol_invalid" } & AgentOutcomeProtocolInvalid);
 
 /**
  * Read/decode agent-written outcome from the exact reserved leaf.
@@ -106,7 +122,13 @@ export function readAgentOutcomeResult(input: {
     st = fs.lstatSync(leafAbs);
   } catch (error) {
     if (isEnoent(error)) {
-      return { kind: "protocol_invalid", reason: "executor outcome file missing" };
+      return {
+        kind: "protocol_invalid",
+        protocolFailureClass: "outcome_missing",
+        outcomeByteLength: null,
+        outcomeSha256Hex: null,
+        decoderCategory: null,
+      };
     }
     throw error;
   }
@@ -153,14 +175,31 @@ export function readAgentOutcomeResult(input: {
     );
   }
 
-  const text = fs.readFileSync(leafAbs, "utf8");
+  const bytes = fs.readFileSync(leafAbs);
+  const outcomeByteLength = bytes.byteLength;
+  const outcomeSha256Hex = sha256HexDigest(bytes).slice("sha256:".length);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return {
+      kind: "protocol_invalid",
+      protocolFailureClass: "malformed_json",
+      outcomeByteLength,
+      outcomeSha256Hex,
+      decoderCategory: null,
+    };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch {
     return {
       kind: "protocol_invalid",
-      reason: "executor outcome JSON malformed",
+      protocolFailureClass: "malformed_json",
+      outcomeByteLength,
+      outcomeSha256Hex,
+      decoderCategory: null,
     };
   }
 
@@ -170,11 +209,45 @@ export function readAgentOutcomeResult(input: {
     if (error instanceof DecodeError) {
       return {
         kind: "protocol_invalid",
-        reason: "executor outcome schema invalid",
+        protocolFailureClass: "schema_invalid",
+        outcomeByteLength,
+        outcomeSha256Hex,
+        decoderCategory: classifyProtocolDecoderCategory(error.message),
       };
     }
     throw error;
   }
+}
+
+/**
+ * Map DecodeError messages to a closed category using orchestration-owned
+ * label prefixes only. Never persists the message itself (may include model keys).
+ */
+export function classifyProtocolDecoderCategory(
+  decodeMessage: string,
+): ExecutorProtocolDecoderCategory {
+  if (decodeMessage.includes(".requirementMapping")) {
+    return "requirement_mapping";
+  }
+  if (decodeMessage.includes(".deviations")) {
+    return "deviations";
+  }
+  if (decodeMessage.includes(".generatedArtifacts")) {
+    return "generated_artifacts";
+  }
+  if (decodeMessage.includes(".commandsAttempted")) {
+    return "commands_attempted";
+  }
+  if (decodeMessage.includes(".initialGitObservation")) {
+    return "initial_git_observation";
+  }
+  if (decodeMessage.includes(".reportContent") || decodeMessage.includes("reportContent")) {
+    return "report_content";
+  }
+  if (decodeMessage.startsWith("executorAgentOutcome")) {
+    return "outcome_envelope";
+  }
+  return "unknown";
 }
 
 /**
@@ -188,7 +261,10 @@ export function readAgentOutcome(input: {
 }): AgentOutcomeParsed {
   const result = readAgentOutcomeResult(input);
   if (result.kind === "protocol_invalid") {
-    failBoundary("orchestration_invariant_failed", result.reason);
+    failBoundary(
+      "orchestration_invariant_failed",
+      `executor outcome protocol_invalid:${result.protocolFailureClass}`,
+    );
   }
   return result.outcome;
 }

@@ -204,3 +204,35 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
 - Fix stays at the local/operator CLI composition boundary (not permissive production loaders).
 - Shared helper inspects `LEWO_RUNTIME_MODE`: production untouched; development/absent apply non-secret defaults; secrets never synthesized.
 - Regression matrix: absent defaults, preflight/adopt parity, explicit override, production fail-closed, no Workflow start on config failure, no `shell:true`.
+
+### TA022 notes (research.md)
+
+**Status:** accepted (after correction pass #1 and correction pass #2).
+
+- Defect: first real T097 campaign — Codex wrote valid top-level `draft_ready`
+  outcomes with string `requirementMapping` / `deviations`; production prompt
+  showed empty arrays without element schemas; strict decoder rejected →
+  `render_invalid` ×2 → `execution_draft_invalid`. Campaign paused
+  (`run_task_failed_retryable`); no commit; history preserved.
+- Fix: one shared protocol-description builder for executor + correction;
+  complete nested shapes + populated example; keep decoder strict.
+- Correction pass #1: first populated example contaminated every task with
+  T097/migration/ADR content, taught `generator_command: "manual"` on a
+  migration path, and showed mandatory `git diff --check` as `not_run`. Example
+  is now taskKey-aware and policy-valid; parity tests decode the **extracted
+  production prompt** example for multiple task keys.
+- Diagnostics: closed `outcome_missing` | `malformed_json` | `schema_invalid`;
+  persist attempt ids, class, byte length, SHA-256, optional closed decoder
+  category only — never raw outcome/logs/secrets. Durable leaf uses
+  `atomicPublishBytes` (same-byte reuse; conflict/corrupt fail-closed). Physical
+  attempt claim still blocks re-spawn after crash before Activity idempotency
+  commit, so conflicting re-persist is unreachable on the production path.
+- Correction pass #2: prior read path collapsed `resolveContainedPath` failures
+  into `null` (treated escape/corruption like absence). Fixed to
+  `lookupContainedPath` — only true missing is absent; symlink/path integrity
+  and unexpected I/O fail closed. Also removed concrete
+  `npm --prefix agent-orchestration run test:unit` from the reusable protocol
+  example in favor of synthetic `example-*` commands (keeping `git diff --check`
+  as the sole repository-global policy example).
+- Accepted only after both correction passes. Adopt a **new** campaign from the
+  post-TA022 HEAD; do not resume `aaecdefe…` after main advances.

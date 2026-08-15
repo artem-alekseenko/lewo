@@ -252,13 +252,15 @@ describe("TA008 production executor-agent-outcome/2 instruction seam", () => {
     );
     assert.doesNotMatch(instruction, /"ExecutionScopeKey"\s*:/);
     assert.doesNotMatch(instruction, /"ArtifactBinding"\s*:/);
+    // commandsAttempted examples must not teach required/output_ref (those may
+    // appear on requirementMapping.required in the canonical populated example).
     assert.doesNotMatch(
       instruction,
-      /commandsAttempted[^]*"required"\s*:/,
+      /"status": "passed"[^]*?"required"\s*:/,
     );
     assert.doesNotMatch(
       instruction,
-      /commandsAttempted[^]*"output_ref"\s*:/,
+      /"status": "failed"[^]*?"output_ref"\s*:/,
     );
     assert.match(
       instruction,

@@ -6,6 +6,7 @@ import type { TreeRevision } from "../contracts/identifiers.js";
 import { decodeArtifactBinding } from "./artifacts.js";
 import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
 import { assertObject, failDecode } from "./errors.js";
+import { decodeExecutorRenderProtocolDiagnostic } from "./executor-protocol-diagnostic.js";
 
 const TREE_REVISION_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -44,10 +45,22 @@ export function decodeExecutionStageResult(
 
   if (kind === "render_invalid") {
     const keys = Object.keys(value);
-    if (keys.length !== 1 || keys[0] !== "kind") {
-      failDecode(`${label}: render_invalid must only carry kind`);
+    for (const key of keys) {
+      if (key !== "kind" && key !== "protocolDiagnostic") {
+        failDecode(`${label}: render_invalid unknown field ${key}`);
+      }
     }
-    return { kind: "render_invalid" };
+    if (!("protocolDiagnostic" in value) || value.protocolDiagnostic === undefined) {
+      // Pre-TA022 histories: plain { kind: "render_invalid" }.
+      return { kind: "render_invalid" };
+    }
+    return {
+      kind: "render_invalid",
+      protocolDiagnostic: decodeExecutorRenderProtocolDiagnostic(
+        value.protocolDiagnostic,
+        `${label}.protocolDiagnostic`,
+      ),
+    };
   }
 
   if (kind === "draft_ready") {
