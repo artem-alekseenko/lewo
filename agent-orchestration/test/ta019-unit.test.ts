@@ -1223,7 +1223,7 @@ describe("TA019 G — development:pause / development:resume CLI boundary", () =
 });
 
 // ---------------------------------------------------------------------------
-// H — product plan proof (001 Speckit plan at HEAD, 332 tasks / 96 baseline)
+// H — product plan proof (001 Speckit plan at HEAD, 332 tasks / 98 baseline)
 // ---------------------------------------------------------------------------
 
 const PRODUCT_REPO_KEY = "lewo";
@@ -1270,7 +1270,7 @@ function readProductBaselineJson(
 describe("TA019 H — product 001 plan adoption proof", () => {
   const repositoryRoot = productRepositoryRoot();
 
-  it("binds 332 plan tasks + 96 baseline tasks and selects t097 next", { skip: repositoryRoot === null ? "product plan/baseline not present" : false }, () => {
+  it("binds 332 plan tasks + 98 baseline tasks and selects t099 next", { skip: repositoryRoot === null ? "product plan/baseline not present" : false }, () => {
     assert.ok(repositoryRoot);
     const head = runGit(repositoryRoot!, ["rev-parse", "HEAD"]);
     const registry = new ConfigRepositoryRegistry({
@@ -1285,23 +1285,23 @@ describe("TA019 H — product 001 plan adoption proof", () => {
       },
       registry,
     );
-    // Product campaign: plan = 332 tasks; baseline = T001–T096;
-    // selected execution task = T097 only (not Phase 12 / not T097–T118).
+    // Product campaign: plan = 332 tasks; baseline = T001–T098;
+    // selected execution task = T099 only (not Phase 12 / not T099–T118).
     assert.equal(plan.tasks.length, 332);
 
     const source = parseDevelopmentCompletionBaselineSource(
       JSON.parse(readProductBaselineJson(repositoryRoot!, head)) as unknown,
     );
-    assert.equal(source.completedSourceTaskIds.length, 96);
+    assert.equal(source.completedSourceTaskIds.length, 98);
     assert.equal(source.completedSourceTaskIds[0], "T001");
-    assert.equal(source.completedSourceTaskIds[95], "T096");
+    assert.equal(source.completedSourceTaskIds[97], "T098");
 
     const baseline = bindTrustedDevelopmentCompletionBaseline({
       plan,
       baselineSourceLocator: PRODUCT_BASELINE_LOCATOR,
       source,
     });
-    assert.equal(baseline.tasks.length, 96);
+    assert.equal(baseline.tasks.length, 98);
     assert.equal(baseline.planDigest, plan.planDigest);
     assert.equal(baseline.planSourceRevision, plan.planSourceRevision);
 
@@ -1309,16 +1309,16 @@ describe("TA019 H — product 001 plan adoption proof", () => {
     const selection = selectEligibleTask({ plan, completed: projected });
     assert.equal(selection.kind, "eligible");
     if (selection.kind !== "eligible") return;
-    assert.equal(selection.task.taskKey, "t097");
+    assert.equal(selection.task.taskKey, "t099");
 
-    // Execution authority for this selection is T097 only — future Phase 12
-    // tasks (T098–T118) remain in the bound plan as context / future eligibility,
+    // Execution authority for this selection is T099 only — future Phase 12
+    // tasks (T100–T118) remain in the bound plan as context / future eligibility,
     // not current execution authority.
     const planKeys = new Set(plan.tasks.map((task) => task.taskKey));
-    assert.equal(planKeys.has("t098"), true);
+    assert.equal(planKeys.has("t100"), true);
     assert.equal(planKeys.has("t118"), true);
-    assert.equal(selection.task.taskKey, "t097");
-    assert.notEqual(selection.task.taskKey, "t098");
+    assert.equal(selection.task.taskKey, "t099");
+    assert.notEqual(selection.task.taskKey, "t100");
     assert.equal(
       typeof selection.task.definitionDigest,
       "string",
@@ -1328,8 +1328,8 @@ describe("TA019 H — product 001 plan adoption proof", () => {
     // No baseline task can ever be selected again.
     const baselineKeys = new Set(baseline.tasks.map((task) => task.taskKey));
     assert.equal(baselineKeys.has(selection.task.taskKey), false);
-    assert.equal(baselineKeys.size, 96);
-    for (let i = 1; i <= 96; i += 1) {
+    assert.equal(baselineKeys.size, 98);
+    for (let i = 1; i <= 98; i += 1) {
       assert.equal(
         baselineKeys.has(`t${String(i).padStart(3, "0")}`),
         true,
