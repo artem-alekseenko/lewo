@@ -6,5 +6,11 @@
 //! Must not depend on SQLx, PostgreSQL clients, Axum, Firebase SDK types,
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
+pub mod audit_policy;
 pub mod import_catalogue;
 pub mod ports;
+
+pub use audit_policy::{
+    ProfileAuditPolicy, ProfileCompactionOutcome, ProfileDataActionOutcome,
+    ProfileMutationRejection, ProfileOperationAuthorization,
+};
