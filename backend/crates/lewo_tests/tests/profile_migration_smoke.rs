@@ -19,6 +19,7 @@ use api_runtime::composition::migrate::{
 use api_runtime::config::database::{OwnedSchema, SchemaScopedPoolSet};
 use api_runtime::config::settings::{MapSettingsSource, RuntimeSettings};
 use sqlx::PgPool;
+use sqlx::migrate::Migrator;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 use url::Url;
 
@@ -52,7 +53,12 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] =
-    &[1001, 1002, 2001, 2002, 3001, 3002, 4001, 4002, 4003];
+    &[1001, 1002, 2001, 2002, 2003, 3001, 3002, 4001, 4002, 4003];
+
+const LANGUAGE_PROFILE_BINDING_PRECONDITION: &str =
+    "account binding migration requires empty language_profiles";
+const PROFILE_OPERATIONS_BINDING_PRECONDITION: &str =
+    "account binding migration requires empty profile_operations";
 
 fn unique_suffix() -> String {
     SystemTime::now()
@@ -90,6 +96,87 @@ async fn migrate(
     run_reviewed_migrations(&connection)
         .await
         .context("run_reviewed_migrations")
+}
+
+async fn migrate_without(db: &IsolatedDatabase, excluded_version: i64) -> Result<()> {
+    let reviewed = reviewed_migrator().context("reviewed_migrator")?;
+    let migrations = reviewed
+        .migrations
+        .iter()
+        .filter(|migration| migration.version != excluded_version)
+        .cloned()
+        .collect();
+    let mut migrator = Migrator::with_migrations(migrations);
+    migrator.set_ignore_missing(false);
+    migrator.set_locking(true);
+    let pool = db.connect_pool().await?;
+    migrator
+        .run(&pool)
+        .await
+        .context("run reviewed migrations without excluded version")
+}
+
+async fn profile_binding_schema_shape(
+    pool: &PgPool,
+) -> Result<Vec<(String, String, String, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT table_name, column_name, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'language_profile'
+            AND table_name IN ('language_profiles', 'profile_operations')
+          ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(pool)
+    .await
+    .context("inspect profile binding schema shape")
+}
+
+async fn assert_binding_migration_fails_closed(
+    pool: &PgPool,
+    schema_before: &[(String, String, String, Option<String>)],
+    expected_diagnostic: &str,
+    forbidden_identifier: &str,
+) -> Result<()> {
+    let migrator = reviewed_migrator().context("reviewed_migrator")?;
+    let error = migrator
+        .run(pool)
+        .await
+        .expect_err("legacy rows must reject account binding migration");
+    let diagnostic = error.to_string();
+    assert!(
+        diagnostic.contains(expected_diagnostic),
+        "missing bounded precondition diagnostic: {diagnostic}"
+    );
+    assert!(diagnostic.len() <= 512, "diagnostic must remain bounded");
+    assert!(
+        !diagnostic.contains(forbidden_identifier),
+        "diagnostic leaked a user-scoped identifier"
+    );
+
+    let schema_after = profile_binding_schema_shape(pool).await?;
+    assert_eq!(
+        schema_after, schema_before,
+        "failed migration changed schema"
+    );
+    let binding_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM information_schema.columns
+          WHERE table_schema = 'language_profile'
+            AND table_name IN ('language_profiles', 'profile_operations')
+            AND column_name = 'account_binding_id'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(binding_columns, 0);
+    let migration_recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM public._sqlx_migrations WHERE version = 2003)",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(!migration_recorded);
+
+    Ok(())
 }
 
 async fn admin_exec(pool: &PgPool, sql: &str) -> Result<()> {
@@ -369,6 +456,44 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     .await?;
     assert!(seed_counts.iter().all(|c| *c == 0));
 
+    let binding_columns: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT table_name, data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'language_profile'
+            AND column_name = 'account_binding_id'
+          ORDER BY table_name",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+        binding_columns,
+        vec![
+            (
+                "language_profiles".to_owned(),
+                "uuid".to_owned(),
+                "NO".to_owned(),
+                None,
+            ),
+            (
+                "profile_operations".to_owned(),
+                "uuid".to_owned(),
+                "NO".to_owned(),
+                None,
+            ),
+        ]
+    );
+    let binding_unique: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM pg_catalog.pg_constraint
+             WHERE conrelid = 'language_profile.language_profiles'::regclass
+               AND conname = 'language_profiles_account_binding_id_key'
+               AND contype = 'u')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(binding_unique);
+
     db.cleanup().await?;
     Ok(())
 }
@@ -382,6 +507,123 @@ async fn profile_postgres_second_unchanged_run_is_noop() -> Result<()> {
     assert!(first.newly_applied > 0);
     assert_eq!(second.newly_applied, 0);
     assert_eq!(first.reviewed_count, second.reviewed_count);
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_binding_migration_applies_to_clean_reviewed_ledger() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_binding_clean_ledger")
+        .await?;
+    migrate_without(&db, 2003).await?;
+
+    let first = migrate(&db).await?;
+    assert_eq!(first.newly_applied, 1);
+    let second = migrate(&db).await?;
+    assert_eq!(second.newly_applied, 0);
+    let pool = db.connect_pool().await?;
+    let binding_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM information_schema.columns
+          WHERE table_schema = 'language_profile'
+            AND table_name IN ('language_profiles', 'profile_operations')
+            AND column_name = 'account_binding_id'
+            AND is_nullable = 'NO'
+            AND column_default IS NULL",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(binding_columns, 2);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_binding_migration_rejects_legacy_profile_head_unchanged() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_binding_profile_legacy")
+        .await?;
+    migrate_without(&db, 2003).await?;
+    let pool = db.connect_pool().await?;
+    let schema_before = profile_binding_schema_shape(&pool).await?;
+    let legacy_user = "a1000000-0000-4000-8000-000000000001";
+    admin_exec(
+        &pool,
+        &format!(
+            "INSERT INTO language_profile.language_profiles(
+                product_user_id, active_language_set_id, active_version, updated_at)
+             VALUES ('{legacy_user}', NULL, 0, now())"
+        ),
+    )
+    .await?;
+
+    assert_binding_migration_fails_closed(
+        &pool,
+        &schema_before,
+        LANGUAGE_PROFILE_BINDING_PRECONDITION,
+        legacy_user,
+    )
+    .await?;
+    assert_eq!(
+        scalar_i64(
+            &pool,
+            "SELECT COUNT(*)::bigint FROM language_profile.language_profiles",
+        )
+        .await?,
+        1
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_binding_migration_rejects_legacy_operation_unchanged() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_binding_operation_legacy")
+        .await?;
+    migrate_without(&db, 2003).await?;
+    let pool = db.connect_pool().await?;
+    let schema_before = profile_binding_schema_shape(&pool).await?;
+    let legacy_user = "a2000000-0000-4000-8000-000000000001";
+    let legacy_operation = "a2000000-0000-4000-8000-000000000002";
+    admin_exec(
+        &pool,
+        &format!(
+            "INSERT INTO language_profile.profile_operations(
+                operation_id, product_user_id, onboarding_session_id, document_id,
+                correlation_id, authorized_at, expires_at, state)
+             VALUES (
+                '{legacy_operation}', '{legacy_user}',
+                'a2000000-0000-4000-8000-000000000003',
+                'a2000000-0000-4000-8000-000000000004',
+                'a2000000-0000-4000-8000-000000000005',
+                now(), now() + interval '1 hour', 'authorized')"
+        ),
+    )
+    .await?;
+
+    assert_binding_migration_fails_closed(
+        &pool,
+        &schema_before,
+        PROFILE_OPERATIONS_BINDING_PRECONDITION,
+        legacy_user,
+    )
+    .await?;
+    let retained: (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*)::bigint,
+                COUNT(canonical_payload_hmac)::bigint
+           FROM language_profile.profile_operations",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(retained, (1, 0), "legacy operation or digest was rewritten");
+
     db.cleanup().await?;
     Ok(())
 }
@@ -632,9 +874,11 @@ async fn profile_postgres_profile_head_owner_binding_and_targets() -> Result<()>
     admin_exec(
         &pool,
         "INSERT INTO language_profile.language_profiles(
-            product_user_id, active_language_set_id, active_version, updated_at)
-         VALUES ('11111111-1111-1111-1111-111111111111', NULL, 0, now()),
-                ('22222222-2222-2222-2222-222222222222', NULL, 0, now())",
+            product_user_id, account_binding_id, active_language_set_id, active_version, updated_at)
+         VALUES ('11111111-1111-1111-1111-111111111111',
+                 'a3000000-0000-4000-8000-000000000001', NULL, 0, now()),
+                ('22222222-2222-2222-2222-222222222222',
+                 'a3000000-0000-4000-8000-000000000002', NULL, 0, now())",
     )
     .await?;
 
@@ -2466,8 +2710,10 @@ async fn profile_postgres_deletion_and_lifecycle_compatible() -> Result<()> {
         &admin,
         &format!(
             "INSERT INTO language_profile.language_profiles(
-                product_user_id, active_language_set_id, active_version, updated_at)
-             VALUES ('{user}', NULL, 0, now())"
+                product_user_id, account_binding_id, active_language_set_id,
+                active_version, updated_at)
+             VALUES ('{user}', '{}', NULL, 0, now())",
+            tid(GROUP, 50)
         ),
     )
     .await?;
@@ -2649,6 +2895,7 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     let other_operation = tid(GROUP, 8);
     let other_document = tid(GROUP, 9);
     let other_correlation = tid(GROUP, 10);
+    let other_binding = tid(GROUP, 11);
 
     admin_exec(
         &admin,
@@ -2676,8 +2923,10 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         &admin,
         &format!(
             "INSERT INTO language_profile.language_profiles(
-                product_user_id, active_language_set_id, active_version, updated_at)
-             VALUES ('{user}', NULL, 0, now())"
+                product_user_id, account_binding_id, active_language_set_id,
+                active_version, updated_at)
+             VALUES ('{user}', '{}', NULL, 0, now())",
+            tid(GROUP, 50)
         ),
     )
     .await?;
@@ -2686,10 +2935,11 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         &admin,
         &format!(
             "INSERT INTO language_profile.profile_operations(
-                operation_id, product_user_id, onboarding_session_id, document_id, correlation_id,
-                authorized_at, expires_at, state)
-             VALUES ('{operation}', '{user}', '{session}', '{document}', '{correlation}',
-                     now(), now() + interval '1 hour', 'authorized')"
+                operation_id, product_user_id, account_binding_id, onboarding_session_id,
+                document_id, correlation_id, authorized_at, expires_at, state)
+             VALUES ('{operation}', '{user}', '{}', '{session}', '{document}', '{correlation}',
+                     now(), now() + interval '1 hour', 'authorized')",
+            tid(GROUP, 50)
         ),
     )
     .await?;
@@ -2877,6 +3127,15 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         admin_exec_err(
             &profile,
             &format!(
+                "UPDATE language_profile.language_profiles SET account_binding_id = '{other_binding}' WHERE product_user_id = '{user}'"
+            )
+        )
+        .await
+    );
+    assert!(
+        admin_exec_err(
+            &profile,
+            &format!(
                 "UPDATE language_profile.profile_operations SET operation_id = '{other_operation}' WHERE operation_id = '{operation}'"
             )
         )
@@ -2887,6 +3146,15 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
             &profile,
             &format!(
                 "UPDATE language_profile.profile_operations SET product_user_id = '{other_user}' WHERE operation_id = '{operation}'"
+            )
+        )
+        .await
+    );
+    assert!(
+        admin_exec_err(
+            &profile,
+            &format!(
+                "UPDATE language_profile.profile_operations SET account_binding_id = '{other_binding}' WHERE operation_id = '{operation}'"
             )
         )
         .await
@@ -3119,8 +3387,10 @@ async fn profile_postgres_full_role_matrix_and_temp_denial() -> Result<()> {
         label: "language_profile",
         select_sql: "SELECT 1 FROM language_profile.language_profiles LIMIT 1",
         insert_sql: "INSERT INTO language_profile.language_profiles(
-                         product_user_id, active_language_set_id, active_version, updated_at)
-                     VALUES ('19191919-2222-2222-2222-222222222222'::uuid, NULL, 0, now())",
+                         product_user_id, account_binding_id, active_language_set_id,
+                         active_version, updated_at)
+                     VALUES ('19191919-2222-2222-2222-222222222222'::uuid,
+                             'a4000000-0000-4000-8000-000000000001'::uuid, NULL, 0, now())",
         update_sql: "UPDATE language_profile.language_profiles SET updated_at = now()",
         delete_sql: "DELETE FROM language_profile.language_profiles",
     };

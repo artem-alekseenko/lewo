@@ -38,8 +38,10 @@ tower = { version = "=0.5.3", features = ["util"] }
 anyhow = "1.0.99"
 async-trait = { workspace = true }
 base64 = "0.22.1"
+hex = { workspace = true }
 jsonwebtoken = { workspace = true }
 sqlx = { workspace = true }
+thiserror = { workspace = true }
 url = "2.5.8"
 
 [lints]
