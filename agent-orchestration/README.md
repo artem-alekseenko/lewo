@@ -399,7 +399,9 @@ retained. Historically the `318e5297…` campaign was intentionally paused after
 those commits; after TA026 forensic export that campaign (and the later
 `380df163…` T099 campaign) were **retired/terminated** and must not be
 resumed/reused — adopt a new TA026-protected campaign for future product work.
-T099 product acceptance and baseline advancement past T098 remain separate.
+**Current product state:** T099 is accepted; trusted baseline is T001–T099;
+T100 is **not** accepted; no T100 product commit exists. The blocked pre-TA027
+T100 campaign is forensic history and must not be resumed.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -937,13 +939,18 @@ is forbidden.
 | TA024 | Implementation-report assembly contract parity & runtime diagnostics — **accepted** |
 | TA025 | Checked-out target ref synchronization after autonomous commit — **accepted** |
 | TA026 | Development runtime identity & freshness gate — **accepted** |
+| TA027 | Trusted validation gate authority — **accepted** |
 
-TA014–TA026 are accepted. Pre-TA026 campaigns `318e5297…` and `380df163…` were
+TA014–TA027 are accepted. **Current product state:** T099 accepted;
+baseline T001–T099; T100 not accepted; no T100 product commit. The blocked
+pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and must not
+be resumed. Pre-TA026 campaigns `318e5297…` and `380df163…` were
 retired/terminated after forensic export and must not be resumed/reused; adopt
-a new TA026-protected campaign for future product work. T099 product acceptance
-and baseline advancement past T098 remain separate. See
+a new TA026-protected campaign for future product work.
+**Do not** accept product T100 or advance the baseline beyond T099 as part of
+TA027. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
-`test/TA025-coverage.md`, and `test/TA026-coverage.md`.
+`test/TA025-coverage.md`, `test/TA026-coverage.md`, and `test/TA027-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

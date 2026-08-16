@@ -186,8 +186,11 @@ export class ValidationService {
     }
 
     // Family selection from trusted live Git against the owned worktree.
+    // repositoryKey is the configured Validation Worker authority — never
+    // inferred from worktree shape and never defaulted to "lewo".
     const live = listChangedPathsFromOwnedWorktree(worktreeAbs);
     const selection = this.selectGates({
+      repositoryKey: this.config.capabilities.repository.repositoryKey,
       changedPaths: live.paths,
       taskNamedCommands: input.taskNamedCommands,
     });

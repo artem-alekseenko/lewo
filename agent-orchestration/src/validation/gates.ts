@@ -1,19 +1,30 @@
 /**
- * Deterministic required-gate selection for TA009.
+ * Deterministic required-gate selection for TA009 / TA027.
  *
- * Authority: `.agent/policies/testing.md` selection mechanism.
+ * Authority: `.agent/policies/testing.md` selection mechanism + repository-owned
+ * trusted validation command authority (family gates + sparse taskNamedCommands).
  * Executor self-reported command lists are NEVER sufficient authority for the
  * complete required gate set.
  *
  * Unsupported required command identities fail closed — they are never silently
  * dropped. The catalog may contain known fixed gates, but cannot pretend those
  * six entries are the complete repository policy.
+ *
+ * TA027: backend Rust path family selects scope-appropriate Cargo gates against
+ * the nested `backend/Cargo.toml` workspace via `--manifest-path` (no shell `cd`).
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { failBoundary } from "../storage/errors.js";
 import { isInsideRoot } from "../storage/safe-path.js";
+import {
+  LEWO_BACKEND_RUST_FAMILY_COMMANDS,
+  parseCargoCommandIdentity,
+} from "./cargo-grammar.js";
+import { isSafeRepoRelativePath } from "./gates-path.js";
+
+export { isSafeRepoRelativePath } from "./gates-path.js";
 
 export interface ValidationGate {
   /** Stable identity for evidence (not a filesystem path). */
@@ -33,6 +44,12 @@ export interface UnresolvedRequiredGate {
 }
 
 export interface GateSelectionInput {
+  /**
+   * Proven configured repositoryKey from Validation Worker authority.
+   * Required — never defaulted to `"lewo"`. LEWO backend family gates are
+   * selected only when this exact key is `"lewo"`.
+   */
+  repositoryKey: string;
   /** Paths observed from trusted live Git porcelain against the owned worktree. */
   changedPaths: readonly string[];
   /**
@@ -109,11 +126,6 @@ const SAFE_NPM_PREFIX_RUN =
   /^npm --prefix ([A-Za-z0-9._-]+) run ([A-Za-z0-9:_-]+)$/;
 const SAFE_BASH_SCRIPT =
   /^bash (scripts\/[A-Za-z0-9._/-]+\.sh)$/;
-const SAFE_CARGO_TEST =
-  /^cargo test((?: --[A-Za-z0-9][A-Za-z0-9_-]*(?:=[A-Za-z0-9._:-]+)?| [A-Za-z0-9:_-]+)*)$/;
-const SAFE_CARGO_FMT = /^cargo fmt --all -- --check$/;
-const SAFE_CARGO_CLIPPY =
-  /^cargo clippy((?: --[A-Za-z0-9][A-Za-z0-9_-]*(?:=[A-Za-z0-9._:-]+)?)*)$/;
 const SAFE_GIT_DIFF_CHECK = /^git diff --check$/;
 
 function resolveCommandIdentity(commandIdentity: string):
@@ -240,44 +252,20 @@ function resolveCommandIdentity(commandIdentity: string):
     };
   }
 
-  if (SAFE_CARGO_FMT.test(trimmed)) {
-    return {
-      kind: "resolved",
-      gate: {
-        id: "cargo-fmt-check",
-        argv: ["cargo", "fmt", "--all", "--", "--check"],
-        commandIdentity: trimmed,
-        selectionReason: "trusted cargo fmt grammar",
-      },
-    };
-  }
-
-  match = trimmed.match(SAFE_CARGO_CLIPPY);
-  if (match) {
-    const rest = (match[1] ?? "").trim();
-    return {
-      kind: "resolved",
-      gate: {
-        id: `cargo-clippy:${rest}`,
-        argv: ["cargo", "clippy", ...tokenizeFlags(rest)],
-        commandIdentity: trimmed,
-        selectionReason: "trusted cargo clippy grammar",
-      },
-    };
-  }
-
-  match = trimmed.match(SAFE_CARGO_TEST);
-  if (match) {
-    const rest = (match[1] ?? "").trim();
-    return {
-      kind: "resolved",
-      gate: {
-        id: `cargo-test:${rest}`,
-        argv: ["cargo", "test", ...tokenizeFlags(rest)],
-        commandIdentity: trimmed,
-        selectionReason: "trusted cargo test grammar",
-      },
-    };
+  if (trimmed.startsWith("cargo ")) {
+    const cargo = parseCargoCommandIdentity(trimmed);
+    if (cargo.kind === "resolved") {
+      return {
+        kind: "resolved",
+        gate: {
+          id: cargo.gate.id,
+          argv: cargo.gate.argv,
+          commandIdentity: cargo.gate.commandIdentity,
+          selectionReason: cargo.gate.selectionReason,
+        },
+      };
+    }
+    return unresolvedGrammar(trimmed, cargo.notes);
   }
 
   return {
@@ -313,67 +301,6 @@ function unresolvedGrammar(
 }
 
 /**
- * Segment-level repo-relative path safety (grammar stage).
- * Rejects absolute paths, empty/`.`/`..` segments, NUL/newline.
- * Does not follow symlinks — execution-time containment does.
- */
-export function isSafeRepoRelativePath(
-  relativePath: string,
-  options: { requireScriptsPrefix?: boolean; singleSegment?: boolean } = {},
-): boolean {
-  if (
-    relativePath.length === 0 ||
-    relativePath.includes("\0") ||
-    relativePath.includes("\n") ||
-    relativePath.includes("\r") ||
-    path.isAbsolute(relativePath) ||
-    relativePath.startsWith("/") ||
-    relativePath.startsWith("\\")
-  ) {
-    return false;
-  }
-  const normalized = relativePath.replace(/\\/g, "/");
-  if (normalized !== path.posix.normalize(normalized)) {
-    // path.posix.normalize collapses `.` / `..` — disagreement means traversal.
-    return false;
-  }
-  if (
-    normalized.startsWith("../") ||
-    normalized === ".." ||
-    normalized.includes("/../") ||
-    normalized.endsWith("/..") ||
-    normalized.includes("/./") ||
-    normalized.startsWith("./") ||
-    normalized === "."
-  ) {
-    return false;
-  }
-  const segments = normalized.split("/");
-  if (segments.length === 0) {
-    return false;
-  }
-  if (options.singleSegment === true && segments.length !== 1) {
-    return false;
-  }
-  for (const segment of segments) {
-    if (
-      segment.length === 0 ||
-      segment === "." ||
-      segment === ".." ||
-      !/^[A-Za-z0-9._-]+$/.test(segment)
-    ) {
-      return false;
-    }
-  }
-  if (options.requireScriptsPrefix === true) {
-    if (segments[0] !== "scripts") {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
  * Prove gate argv repo-relative paths stay under the exact owned worktree.
  * Does not follow a symlink escape of the worktree for executable scripts.
  */
@@ -400,6 +327,15 @@ export function assertGatePathsContainedInWorktree(input: {
     typeof argv[2] === "string"
   ) {
     relativeCandidates.push(argv[2]);
+  }
+  // TA027: cargo --manifest-path <repo-relative>
+  for (let i = 0; i < argv.length; i += 1) {
+    const tok = argv[i];
+    if (tok === "--manifest-path" && typeof argv[i + 1] === "string") {
+      relativeCandidates.push(argv[i + 1]!);
+    } else if (typeof tok === "string" && tok.startsWith("--manifest-path=")) {
+      relativeCandidates.push(tok.slice("--manifest-path=".length));
+    }
   }
 
   for (const relative of relativeCandidates) {
@@ -480,7 +416,10 @@ export function selectRequiredGates(
 
   const addIdentity = (
     commandIdentity: string,
-    options?: { ignoreUnresolved?: boolean },
+    options?: {
+      ignoreUnresolved?: boolean;
+      selectionReason?: string;
+    },
   ): void => {
     const resolved = resolveCommandIdentity(commandIdentity);
     if (resolved.kind === "unresolved") {
@@ -499,13 +438,19 @@ export function selectRequiredGates(
     byId.set(resolved.gate.id, {
       ...resolved.gate,
       required: true,
+      ...(options?.selectionReason !== undefined
+        ? { selectionReason: options.selectionReason }
+        : {}),
     });
   };
 
   for (const named of input.taskNamedCommands) {
     // Task-named / checkpoint / quickstart commands are authoritative required
     // identities — unsupported ones fail closed.
-    addIdentity(named);
+    addIdentity(named, {
+      selectionReason:
+        "trusted taskNamedCommands / sparse task validation authority (TA027)",
+    });
   }
 
   const paths = input.changedPaths.map((p) => p.replace(/\\/g, "/"));
@@ -538,16 +483,19 @@ export function selectRequiredGates(
     addIdentity("bash scripts/contracts/verify-generated.sh");
   }
 
-  const touchesRust = paths.some(
-    (p) =>
-      p.endsWith(".rs") ||
-      p === "Cargo.toml" ||
-      p === "Cargo.lock" ||
-      p.startsWith("crates/") ||
-      p.startsWith("src/"),
-  );
-  // Rust family gates are not auto-selected without task naming — task/phase
-  // must name cargo filters. Path touch alone does not invent cargo test.
+  // LEWO nested backend family is repository-bound. Never infer "lewo" from
+  // directory shape; never select backend/Cargo.toml gates for foreign repos.
+  if (
+    input.repositoryKey === "lewo" &&
+    touchesLewoBackendRustFamily(paths)
+  ) {
+    for (const rustCommand of LEWO_BACKEND_RUST_FAMILY_COMMANDS) {
+      addIdentity(rustCommand, {
+        selectionReason:
+          "TA027 LEWO backend Rust path-family gate (nested backend/Cargo.toml)",
+      });
+    }
+  }
 
   const hasTextualChange = paths.length > 0;
   if (input.documentationOnly !== true) {
@@ -580,8 +528,46 @@ export function selectRequiredGates(
     }
   }
 
-  void touchesRust;
   return { gates: ordered, unresolvedRequired: unresolved };
+}
+
+/**
+ * True when changed paths belong to the explicit LEWO nested `backend/` Rust
+ * workspace authority surface. Does not invent exact integration targets.
+ *
+ * Callers MUST also require `repositoryKey === "lewo"` before selecting
+ * {@link LEWO_BACKEND_RUST_FAMILY_COMMANDS}.
+ */
+export function touchesLewoBackendRustFamily(
+  paths: readonly string[],
+): boolean {
+  return paths.some((raw) => {
+    const p = raw.replace(/\\/g, "/");
+    if (p.startsWith("backend/") && p.endsWith(".rs")) {
+      return true;
+    }
+    if (p === "backend/Cargo.toml" || p === "backend/Cargo.lock") {
+      return true;
+    }
+    if (
+      p.startsWith("backend/") &&
+      (p.endsWith("/Cargo.toml") || p.endsWith("/Cargo.lock"))
+    ) {
+      return true;
+    }
+    // Root toolchain intentionally governs the nested backend Cargo toolchain.
+    if (p === "rust-toolchain.toml") {
+      return true;
+    }
+    if (
+      p === "backend/rust-toolchain.toml" ||
+      p === "backend/rustfmt.toml" ||
+      p === "backend/clippy.toml"
+    ) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /**

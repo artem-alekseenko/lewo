@@ -34,7 +34,7 @@ Root causes closed by TA020:
 | Default remains fail-closed Unavailable | `WorkspaceService` when no provider injected |
 | `reportTaskId` from proven `canonical.sourceTaskId` | never `taskKey` uppercasing |
 | Authority = compact `TrustedTaskExecutionAuthority` | LoadTaskContextInput + re-proof against Git |
-| `taskNamedCommands` | `task-named-commands/empty-v1` (empty list; TA009 path gates remain) |
+| `taskNamedCommands` | `task-named-commands/lewo-sparse-v1` (TA027; empty for ordinary tasks; sparse exact gates for t100; backend Rust family gates selected by path) |
 
 ## B — Reviewer Codex probe
 

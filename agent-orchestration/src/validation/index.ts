@@ -20,11 +20,20 @@ export {
   resolveRequiredCommandIdentity,
   isSafeRepoRelativePath,
   assertGatePathsContainedInWorktree,
+  touchesLewoBackendRustFamily,
   type ValidationGate,
   type GateSelectionInput,
   type GateSelectionResult,
   type UnresolvedRequiredGate,
 } from "./gates.js";
+export {
+  parseCargoCommandIdentity,
+  LEWO_BACKEND_MANIFEST_PATH,
+  LEWO_BACKEND_RUST_FAMILY_COMMANDS,
+  type ParsedCargoGate,
+  type CargoParseResult,
+  type CargoSubcommand,
+} from "./cargo-grammar.js";
 export { verifyTrustedValidationResultEvidence } from "./verify-evidence.js";
 export {
   classifyGateProcessResult,

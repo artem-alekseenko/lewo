@@ -347,7 +347,20 @@ sufficient for v1).
 
 - Production `TaskContextProvider` = Git-bound TA015 authority (`GitBoundTaskContextProvider`).
 - Campaign RunTask child identity = `buildDevelopmentRunTaskWorkflowId` (replay-gated).
-- `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
+- `taskNamedCommands` authority source = `task-named-commands/lewo-sparse-v1` (TA027; superseded `empty-v1`).
+
+### TA027 notes (data-model.md)
+
+**Status:** accepted.
+
+- Trusted validation selects LEWO backend Rust family gates only when proven
+  `repositoryKey === "lewo"` and paths match `touchesLewoBackendRustFamily`
+  (nested `backend/` surface → `backend/Cargo.toml` via `--manifest-path`).
+- Sparse per-task additions (e.g. t100 `profile_audit_outbox_t100`) live under
+  `task-named-commands/lewo-sparse-v1`.
+- Executor command history remains non-authoritative (RV-TEST-009 deviations only).
+- Product baseline remains T001–T099; blocked pre-TA027 T100 campaign is forensic
+  history — do not resume.
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local runtime role grouping: explicit `DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES` (+ orchestration); publisher optional.
 

@@ -568,14 +568,14 @@ describe("TA009 porcelain-z rename/copy + live Git family selection", () => {
       runGit(tmp, ["mv", "old/a", "agent-orchestration/src/a.ts"]);
       let porcelain = runGit(tmp, ["status", "-z", "--porcelain"]);
       let paths = parseChangedPathsFromPorcelainZ(porcelain).paths;
-      let selection = selectRequiredGates({ changedPaths: paths, taskNamedCommands: [] });
+      let selection = selectRequiredGates({ repositoryKey: "lewo", changedPaths: paths, taskNamedCommands: [] });
       assert.ok(selection.gates.some((g) => g.id === "ao-typecheck"));
 
       runGit(tmp, ["reset", "--hard", "HEAD"]);
       runGit(tmp, ["mv", "old/b", ".agent/policies/x.md"]);
       porcelain = runGit(tmp, ["status", "-z", "--porcelain"]);
       paths = parseChangedPathsFromPorcelainZ(porcelain).paths;
-      selection = selectRequiredGates({ changedPaths: paths, taskNamedCommands: [] });
+      selection = selectRequiredGates({ repositoryKey: "lewo", changedPaths: paths, taskNamedCommands: [] });
       assert.ok(selection.gates.some((g) => g.id === "verify-agent-policies"));
 
       runGit(tmp, ["reset", "--hard", "HEAD"]);
@@ -587,7 +587,7 @@ describe("TA009 porcelain-z rename/copy + live Git family selection", () => {
       ]);
       porcelain = runGit(tmp, ["status", "-z", "--porcelain"]);
       paths = parseChangedPathsFromPorcelainZ(porcelain).paths;
-      selection = selectRequiredGates({ changedPaths: paths, taskNamedCommands: [] });
+      selection = selectRequiredGates({ repositoryKey: "lewo", changedPaths: paths, taskNamedCommands: [] });
       assert.ok(selection.gates.some((g) => g.id === "ao-typecheck"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

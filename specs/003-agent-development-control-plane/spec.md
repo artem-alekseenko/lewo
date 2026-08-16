@@ -5,7 +5,8 @@
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
-accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**
+accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**;
+**TA027 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -568,3 +569,47 @@ T099 product acceptance and baseline advancement past T098 remain separate.
 - Out of scope: resuming/reusing retired pre-TA026 campaigns; advancing baseline
   past T098; starting T100; product task content; redesigning CommitTask
   checkout semantics.
+
+## TA027 — Trusted Validation Gate Authority
+
+**Status:** accepted.
+
+TA014–TA026 remain accepted. TA027 closes the real T100 campaign defect where
+trusted validation selected only `git diff --check` while executor-run Cargo
+checks remained unmatched descriptive history (RV-TEST-009), producing an
+unsatisfiable correction loop (`correction_limit_exceeded`).
+
+**Current product state:** T099 is accepted; trusted baseline is T001–T099;
+product T100 is **not** accepted; no T100 product commit exists. The blocked
+pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and MUST NOT
+be resumed, adopted, or reused.
+
+### Normative requirements
+
+- Trusted validation command authority MUST be **repository-bound**. LEWO
+  backend Rust family gates that target `backend/Cargo.toml` MAY be
+  auto-selected only when the proven configured `repositoryKey === "lewo"` and
+  changed paths belong to the explicit LEWO `backend/` authority surface.
+  Missing `repositoryKey` MUST NOT default to `"lewo"`. Foreign repositories
+  MUST NOT receive LEWO nested-backend Cargo gates merely because paths look
+  like Rust workspaces.
+- For LEWO backend Rust path changes, trusted validation MUST select
+  scope-appropriate family gates (formatter check, compilation/check, Clippy
+  with warnings denied, architecture regression filter) against the nested
+  backend workspace without shell `cd`.
+- Sparse exact task gates (for example t100 `profile_audit_outbox_t100`) MUST
+  come only from repository-owned taskNamedCommands authority
+  (`task-named-commands/lewo-sparse-v1`), never from model/task prose parsing.
+- Validator-executed gates MUST become `ValidationResult.gates[]` and
+  `ImplementationReport.commands[]` with durable digest-bound logs.
+  Executor/model command history remains diagnostic/deviation evidence only
+  (RV-TEST-009) and MUST NOT replace trusted gate authority.
+- Cargo command grammar MUST be a closed typed parser: fail closed on shell
+  metacharacters, absolute/`../` manifests, symlink escape, environment-prefix
+  injection, and unsupported required identities.
+- Preflight/task-context observability MUST expose the trusted authority
+  version and sparse taskNamedCommands for operators (not a model-controlled
+  command surface).
+- Out of scope for TA027: accepting product T100; advancing the baseline beyond
+  T099; resuming the retired pre-TA027 T100 campaign; starting Temporal /
+  development runtime; product source changes under `backend/`.

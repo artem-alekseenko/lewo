@@ -191,7 +191,15 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
 
 - Production `TaskContextProvider` = Git-bound TA015 authority (`GitBoundTaskContextProvider`).
 - Campaign RunTask child identity = `buildDevelopmentRunTaskWorkflowId` (replay-gated).
-- `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
+- `taskNamedCommands` authority source = `task-named-commands/lewo-sparse-v1` (TA027; superseded `empty-v1`).
+
+### TA027 notes (research.md)
+
+**Status:** accepted.
+
+- Root cause of T100 `correction_limit`: empty-v1 + discarded `touchesRust` left trusted validation as only `git diff --check` while executor Cargo runs were unmatched RV-TEST-009 history.
+- Fix: repository-bound LEWO family Cargo gates (`repositoryKey === "lewo"` + narrow `backend/` paths) + sparse taskNamedCommands; closed Cargo grammar with nested `--manifest-path`; validator-owned evidence.
+- Do not resume the retired T100 campaign; do not accept product T100 in TA027; baseline remains through T099.
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local runtime supervisor owns Temporal readiness + core Worker children with structured `LEWO_WORKER_READY` signals; Ctrl+C leaves Temporal running; `development:runtime:down` stops Workers and Temporal (volume preserved).
 - Core campaign roles are an explicit set (not inferred by slicing); publisher is optional TA018 infrastructure.

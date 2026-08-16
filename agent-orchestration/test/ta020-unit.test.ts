@@ -289,10 +289,10 @@ describe("TA020 GitBoundTaskContextProvider", () => {
     );
   });
 
-  it("empty taskNamedCommands is the explicit empty-v1 authority", () => {
+  it("sparse-v1 authority: empty for ordinary tasks; t100 carries exact gates", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/empty-v1",
+      "task-named-commands/lewo-sparse-v1",
     );
     assert.deepEqual(
       resolveTrustedTaskNamedCommands({
@@ -301,6 +301,18 @@ describe("TA020 GitBoundTaskContextProvider", () => {
         agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       }),
       [],
+    );
+    const t100 = resolveTrustedTaskNamedCommands({
+      repositoryKey: "lewo",
+      taskKey: "t100",
+      agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+    });
+    assert.ok(t100.length >= 3);
+    assert.ok(
+      t100.every((c) => c.includes("--manifest-path backend/Cargo.toml")),
+    );
+    assert.ok(
+      t100.some((c) => c.includes("profile_audit_outbox_t100")),
     );
   });
 

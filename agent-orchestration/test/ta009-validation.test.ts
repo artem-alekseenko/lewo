@@ -281,12 +281,30 @@ describe("TA009 assembleImplementationReport", () => {
   it("34-35,37. assemble cache reuse, digest mismatch, and corruption fail closed", async () => {
     const f = await prepareValidationWorkspace(), p = await f.ctx.validation.runValidation(baseRunValidationInput(f)); assert.equal(p.kind, "passed"); if (p.kind !== "passed") return; const input = assembleInput(f, 0, passedSource(p.validationResult, p.validatedTreeRevision)); assert.match(assembleActivityKey({ executionScopeKey: f.prepared.scope, logicalImplementationAttempt: 0 }), /:assemble:0$/); const a = await f.ctx.validation.assembleImplementationReport(input); assert.deepEqual(await f.ctx.validation.assembleImplementationReport(input), a); await assert.rejects(() => f.ctx.validation.assembleImplementationReport({ ...input, observedPolicyVersion: "1.0.1" }), boundary()); corruptCache(f, assembleActivityKey({ executionScopeKey: f.prepared.scope, logicalImplementationAttempt: 0 }), (r) => ({ ...r, output: { ...a, status: "blocked" } })); await assert.rejects(() => f.ctx.validation.assembleImplementationReport(input), boundary());
   });
-  it("maps blocker categories", () => { assert.equal(mapExternalBlockCodeToBlockerCategory("environment_unavailable"), "environment"); assert.equal(mapExternalBlockCodeToBlockerCategory("external_prerequisite"), "missing_prerequisite"); assert.equal(mapExternalBlockCodeToBlockerCategory("normative_conflict"), "normative_conflict"); });
+  it("19. child env excludes credentials, NODE_OPTIONS, and DOCKER_HOST", () => {
+    const env = buildValidationChildEnvironment({
+      PATH: "/bin",
+      HOME: "/home/test",
+      NODE_OPTIONS: "--require ./evil.js",
+      OPENAI_API_KEY: "sk-secret",
+      DOCKER_HOST: "unix:///evil/docker.sock",
+      DOCKER_CONTEXT: "evil",
+    });
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.OPENAI_API_KEY, undefined);
+    assert.equal(env.DOCKER_HOST, undefined);
+    assert.equal(env.DOCKER_CONTEXT, undefined);
+    assert.equal(env.CI, "1");
+    assert.equal(env.GIT_TERMINAL_PROMPT, "0");
+    assert.equal(env.PATH, "/bin");
+    assert.equal(env.HOME, "/home/test");
+  });
+  it("20. maps blocker categories", () => { assert.equal(mapExternalBlockCodeToBlockerCategory("environment_unavailable"), "environment"); assert.equal(mapExternalBlockCodeToBlockerCategory("external_prerequisite"), "missing_prerequisite"); assert.equal(mapExternalBlockCodeToBlockerCategory("normative_conflict"), "normative_conflict"); });
 });
 
 describe("TA009 gate selection", () => {
   it("family gates use live paths and unsupported commands remain unresolved", () => {
-    const selection = selectRequiredGates({ changedPaths: ["agent-orchestration/src/x.ts", "note.txt"], taskNamedCommands: ["rm -rf /", "git diff --check"] });
+    const selection = selectRequiredGates({ repositoryKey: "lewo", changedPaths: ["agent-orchestration/src/x.ts", "note.txt"], taskNamedCommands: ["rm -rf /", "git diff --check"] });
     assert.ok(selection.gates.some((g) => g.id === "git-diff-check")); assert.ok(selection.gates.some((g) => g.id === "ao-typecheck")); assert.deepEqual(selection.unresolvedRequired.map((g) => g.commandIdentity), ["rm -rf /"]);
     assert.deepEqual(fixedGateSelection([GIT_DIFF_CHECK_GATE]).unresolvedRequired, []);
   });

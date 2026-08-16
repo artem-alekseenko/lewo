@@ -15,11 +15,15 @@ import { Connection } from "@temporalio/client";
 import {
   buildClientConnectionConnectOptions,
   loadTemporalConnectionConfig,
+  type TemporalConnectionConfig,
 } from "../runtime/temporal-connection.js";
 import { loadWorkspaceRuntimeConfig } from "../workspace/config.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { GitBoundTaskContextProvider } from "../workspace/git-bound-task-context-provider.js";
-import { loadReviewerRuntimeConfig } from "../reviewer/config.js";
+import {
+  loadReviewerRuntimeConfig,
+  type ReviewerRuntimeConfig,
+} from "../reviewer/config.js";
 import { assertReviewerProviderCapabilities } from "../reviewer/provider-capability.js";
 import { loadExecutorRuntimeConfig } from "../executor/config.js";
 import { loadValidationRuntimeConfig } from "../validation/config.js";
@@ -50,6 +54,24 @@ import {
   DevelopmentRuntimeFreshnessError,
 } from "../contracts/development-runtime-freshness.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../runtime/development-runtime-identity.js";
+
+export interface DevelopmentPreflightDeps {
+  readonly proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
+  /**
+   * Test/harness seam: replace live Temporal connect + namespace describe.
+   * Production omits this and uses {@link Connection.connect}.
+   */
+  readonly assertTemporalReachable?: (
+    temporal: TemporalConnectionConfig,
+  ) => Promise<void>;
+  /**
+   * Test/harness seam: replace live reviewer Codex capability probe.
+   * Production omits this and uses {@link assertReviewerProviderCapabilities}.
+   */
+  readonly assertReviewerCapabilities?: (
+    config: ReviewerRuntimeConfig,
+  ) => void;
+}
 
 export interface DevelopmentPreflightResult {
   readonly ok: true;
@@ -157,9 +179,7 @@ function validateCoreRoleConfiguration(env: NodeJS.ProcessEnv): {
 export async function runDevelopmentAdoptPreflight(
   request: DevelopmentPreflightAdoptCliRequest,
   env: NodeJS.ProcessEnv = process.env,
-  deps?: {
-    readonly proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
-  },
+  deps?: DevelopmentPreflightDeps,
 ): Promise<DevelopmentPreflightResult> {
   const { workspaceConfig, reviewerConfig } = validateCoreRoleConfiguration(env);
 
@@ -189,26 +209,38 @@ export async function runDevelopmentAdoptPreflight(
   }
 
   const temporal = loadTemporalConnectionConfig(env);
-  let connection: Connection | undefined;
-  try {
-    connection = await Connection.connect(
-      buildClientConnectionConnectOptions(temporal),
-    );
-    await connection.workflowService.getSystemInfo({});
-    await connection.workflowService.describeNamespace({
-      namespace: temporal.namespace,
-    });
-  } catch (error) {
-    fail(
-      `Temporal unreachable at ${temporal.address}/${temporal.namespace}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  } finally {
+  if (deps?.assertTemporalReachable !== undefined) {
     try {
-      await connection?.close();
-    } catch {
-      // best-effort
+      await deps.assertTemporalReachable(temporal);
+    } catch (error) {
+      fail(
+        `Temporal unreachable at ${temporal.address}/${temporal.namespace}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  } else {
+    let connection: Connection | undefined;
+    try {
+      connection = await Connection.connect(
+        buildClientConnectionConnectOptions(temporal),
+      );
+      await connection.workflowService.getSystemInfo({});
+      await connection.workflowService.describeNamespace({
+        namespace: temporal.namespace,
+      });
+    } catch (error) {
+      fail(
+        `Temporal unreachable at ${temporal.address}/${temporal.namespace}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    } finally {
+      try {
+        await connection?.close();
+      } catch {
+        // best-effort
+      }
     }
   }
 
@@ -287,8 +319,10 @@ export async function runDevelopmentAdoptPreflight(
     fail("task context reportTaskId does not match proven sourceTaskId");
   }
 
+  const probeReviewer =
+    deps?.assertReviewerCapabilities ?? assertReviewerProviderCapabilities;
   try {
-    assertReviewerProviderCapabilities(reviewerConfig);
+    probeReviewer(reviewerConfig);
   } catch (error) {
     fail(
       `reviewer capability probe: ${

@@ -15,14 +15,23 @@ TA014–TA019 are **accepted**.
 
 ## Product plan proof
 
-| Check | Expected |
-|-------|----------|
+TA019 product coverage is split so ordinary baseline advancement does not
+force edits to unrelated TA019 algorithm/invariant tests:
+
+| Layer | What it proves | Staleness policy |
+|-------|----------------|------------------|
+| Stable/dynamic smoke | Bind canonical 001 plan (332 tasks) + trusted baseline; prove contiguous `T001..TN`; derive unique next as `T{N+1}` / `t{N+1}` | Count/`next` come from the baseline file — no hardcoded historical N in the algorithm assertions |
+| Current frontier canary | At HEAD: baseline through **T099**, next **t100** | Update **only** this canary when a human product acceptance advances `development-baseline.json` |
+
+| Check | Expected (current HEAD) |
+|-------|-------------------------|
 | Plan task count | 332 |
-| Baseline count | 96 (T001–T096) |
-| First selected | `t097` only |
-| Execution authority | `taskKey=t097` + one `definitionDigest` (not Phase 12, not T097–T118) |
-| T098–T118 in bound plan | context / future eligibility only |
+| Baseline | contiguous through T099 (count derived = 99) |
+| First selected | `t100` only |
+| Execution authority | single `taskKey` + one `definitionDigest` |
+| Later plan tasks | remain context / future eligibility only |
 | Baseline children started | none |
+
 
 ## Single-task atomicity (FR-DCP-009 clarification)
 
@@ -73,7 +82,7 @@ TA014–TA019 are **accepted**.
 |----|-----------|------|
 | U1 | Bind T001–T003 → select t004 | `ta019-unit.test.ts` |
 | U2 | Unknown/duplicate/missing-dep/malformed fail closed | unit |
-| U3 | Product 332 / baseline 96 / next t097 only (T098+ context, not authority) | unit |
+| U3 | Product 332 + dynamic contiguous baseline frontier; canary T099→t100 | unit |
 | U4 | CLI adopt/pause/resume allowlists | unit |
 | U5 | Classification matrix | unit |
 | U6 | Checkpoint v2 + prefix with baseline | unit |

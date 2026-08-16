@@ -305,7 +305,16 @@ first fail after an irreversible commit).
 
 - Production `TaskContextProvider` = Git-bound TA015 authority (`GitBoundTaskContextProvider`).
 - Campaign RunTask child identity = `buildDevelopmentRunTaskWorkflowId` (replay-gated).
-- `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
+- `taskNamedCommands` authority source = `task-named-commands/lewo-sparse-v1` (TA027; superseded `empty-v1`).
+
+### TA027 notes (plan.md)
+
+**Status:** accepted.
+
+- Trusted validation gate authority: repository-bound LEWO path-family Rust profile + sparse t100 PostgreSQL target gates.
+- Nested backend workspace via `--manifest-path backend/Cargo.toml` (no shell `cd`).
+- Fail-closed Cargo grammar; durable ValidationResult gate evidence owns ImplementationReport.commands[].
+- Product T100 / baseline beyond T099 are out of scope; campaign not resumed.
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local operating model: `development:runtime` (single supervisor) + operator client commands; publisher optional.
 - Adopt preflight binds the same trusted plan + baseline as `development:adopt` (never `completed=[]` for adopt readiness).
