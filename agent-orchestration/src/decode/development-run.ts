@@ -529,6 +529,7 @@ const DEVELOPMENT_RUN_PAUSE_REASONS = new Set<DevelopmentRunPauseReason>([
   "run_task_blocked",
   "run_task_failed_retryable",
   "after_commit_before_next",
+  "checkout_synchronization_required",
 ]);
 
 /** TA019 status fields; absent on pre-TA019 Workflow code (replay). */

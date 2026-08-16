@@ -287,3 +287,68 @@ operator pause/resume Signals on DevelopmentRun only (not manual-commit sync).
 - Fix: typed `ImplementationCrossFieldIssue` returned from each branch; shared
   by byte validator + inspector; decoder binds diagnostic only to
   `implementation_report_invalid`. Retained under accepted TA024.
+
+### TA025 notes (research.md)
+
+**Status:** TA025 accepted.
+
+#### Live defect (evidence)
+
+After successful autonomous CommitTask for T097:
+
+| Identity | Value |
+| --- | --- |
+| HEAD / `refs/heads/main` | `6ba51c30bf06503c6cd583698fbafd28dcbf4d20` |
+| Index / worktree (incident) | tree of `376b63a1…` (TA024 tip) |
+| `git diff --cached --quiet 376b63a1…` | true (at incident) |
+| `git diff --quiet` | true (worktree == stale index) |
+
+Staged name-status at incident was the exact inverse of commit `6ba51c30…`.
+The same stale-checkout pattern recurred after T098 (`ca3e374…`) before TA025
+landed. No operator data was lost.
+
+#### Production commit path (unchanged authority)
+
+1. Ensure accepted TreeRevision exists in ODB (`ensureTreeInRepository` /
+   archive import).
+2. `git commit-tree <acceptedTree> -p <trustedBase>` with Workflow-frozen
+   author/committer/+0000 timestamp and trusted message.
+3. Verify produced commit metadata.
+4. `git update-ref <targetRef> <new> <expectedOld>` CAS.
+5. **TA025 addition:** prove configured `targetRef` still tips at the new
+   commit via `git show-ref --verify --hash` (fail closed on drift/absence).
+   If `targetRef` is checked out in exactly one containment-safe worktree,
+   synchronize index/worktree with `git read-tree -u -m <old> <new>` when the
+   checkout is provably still the pre-commit tree; otherwise return typed
+   sync failure without rolling the ref back. Zero matching worktrees yields
+   `not_required` only while the target-ref proof remains exact.
+
+Index is not read or mutated during steps 1–4. Worktree contents are never
+commit authority.
+
+#### Worktree model
+
+- Primary / linked worktrees discovered only via
+  `git worktree list --porcelain` (branch == configured `targetRef`).
+- Detached HEAD / other-branch checkouts → `not_required` only when
+  `targetRef` still tips at the committed revision.
+- Ambiguous / prunable / locked / containment mismatch → fail closed.
+- Target-ref drift / absence → `checkout_target_ref_mismatch` /
+  `checkout_unavailable` (never worktree-as-ref-authority).
+- Resume prove Activity freezes CommitTask `targetRef` + plan
+  `sourceRepositoryKey`; Worker config drift →
+  `checkout_configuration_mismatch` (remain PAUSED).
+
+#### Concurrency / TOCTOU
+
+Naive `check clean → update-ref → reset --hard` is rejected. Sync uses
+`read-tree -u -m`, which holds the index lock and refuses dirty / conflicting
+untracked paths. Concurrent operator edits between observation and sync are
+preserved; outcome is typed `failed` and the campaign pauses.
+
+#### Irreversible commit vs sync
+
+Ref update may already be irreversible from the Workflow's point of view.
+Sync failure never retries commit creation/ref mutation ambiguously, never
+fabricates `outcome=failed` for an already-settled commit, and never auto-
+rolls the target ref backwards.

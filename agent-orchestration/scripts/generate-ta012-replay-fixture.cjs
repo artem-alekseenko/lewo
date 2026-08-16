@@ -145,7 +145,11 @@ function createFakeCommitActivities() {
         reviewedSnapshotAuthorizationDigest:
           input.readyForCommit.review.reviewedSnapshotAuthorizationDigest,
         disposition: "created",
+        checkoutSynchronization: { status: "synchronized" },
       };
+    },
+    async proveCheckedOutTargetCoherent() {
+      return { coherent: true, status: "synchronized" };
     },
   };
 }

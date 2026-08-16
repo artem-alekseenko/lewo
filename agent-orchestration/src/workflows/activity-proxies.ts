@@ -1,4 +1,5 @@
 import { proxyActivities } from "@temporalio/workflow";
+import type { CommitActivities } from "../commit/activities.js";
 import type { ExecutorActivities } from "../executor/activities.js";
 import type { PlanActivities } from "../plan/activities.js";
 import type { ReportValidatorActivities } from "../report-validator/activities.js";
@@ -79,4 +80,16 @@ export const workspaceCleanup = proxyActivities<
     ...DEFAULT_RETRY,
     maximumAttempts: 10,
   },
+});
+
+/**
+ * TA025 resume-time checkout coherence proof on the commit Worker.
+ * Never creates commits or mutates target refs.
+ */
+export const commitCheckout = proxyActivities<
+  Pick<CommitActivities, "proveCheckedOutTargetCoherent">
+>({
+  taskQueue: TASK_QUEUES.commit,
+  startToCloseTimeout: "2m",
+  retry: DEFAULT_RETRY,
 });

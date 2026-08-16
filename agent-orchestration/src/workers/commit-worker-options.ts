@@ -33,7 +33,10 @@ export function assertCommitWorkerIsActivityOnly(options: WorkerOptions): void {
     throw new Error("commit Worker must register commit Activities");
   }
   const names = Object.keys(options.activities).sort();
-  const expected = ["commitAcceptedRevision"];
+  const expected = [
+    "commitAcceptedRevision",
+    "proveCheckedOutTargetCoherent",
+  ].sort();
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
     throw new Error(
       `commit Worker must register exactly ${expected.join(", ")}`,

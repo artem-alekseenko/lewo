@@ -58,6 +58,8 @@ Application authority (agent-commit is TCB):
   config drift is rejected
   performCommit uses only that trusted targetRef
   update-ref uses CAS
+  post-CAS checkout sync (TA025): target-ref tip proof via show-ref
+  --verify --hash, then worktree list porcelain + read-tree -u -m
 ```
 
 `agent-commit` has no model subprocess, no model credentials, no Git push
@@ -381,6 +383,21 @@ carries bounded Activity `protocolDiagnostic` (no second raw-payload CAP).
 Start a **new** product campaign from the post-TA024 HEAD — do not resume paused
 `5d651568…`, `ea0563b4…`, or `aaecdefe…` campaigns. T097 from those campaigns
 was never product-accepted.
+
+TA025 (accepted): after autonomous
+`commit-tree` + `update-ref` CAS, CommitTask proves `targetRef == NEW` via
+`git show-ref --verify --hash`, then synchronizes any unique checked-out
+target worktree with fail-closed `read-tree -u -m` (or returns typed sync /
+target-ref failure). Zero matching worktrees alone never grants
+`not_required` / `coherent: true` when the ref drifted or is absent.
+Resume prove freezes CommitTask `targetRef` + plan `sourceRepositoryKey`
+(Worker config drift → `checkout_configuration_mismatch`). Successful commit +
+sync/ref failure / ABSENT checkoutSynchronization → campaign PAUSED
+(`checkout_synchronization_required`); next task must not start until
+coherence is re-proven. First real autonomous product commits T097/T098 are
+retained; the live `318e5297…` campaign remains intentionally paused — do
+**not** resume it or start T099 from that campaign until trusted adoption
+baseline advancement is handled separately.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -894,12 +911,13 @@ is forbidden.
 | TA022 | Executor outcome contract parity & render diagnostics — **accepted** |
 | TA023 | Reviewer result contract parity & runtime protocol diagnostics — **accepted** |
 | TA024 | Implementation-report assembly contract parity & runtime diagnostics — **accepted** |
+| TA025 | Checked-out target ref synchronization after autonomous commit — **accepted** |
 
-Adopt a **new** product campaign from the post-TA024 HEAD.
-Do **not** resume the paused `5d651568…`, `ea0563b4…`, or `aaecdefe…` T097
-campaigns after `main` advances (old history remains preserved for forensics;
-T097 was never product-accepted). See `test/TA022-coverage.md`,
-`test/TA023-coverage.md`, and `test/TA024-coverage.md`.
+TA014–TA025 are accepted. Do **not** resume the live paused `318e5297…`
+campaign, rerun T097/T098, or start T099 from that campaign until trusted
+adoption baseline advancement is completed separately. See
+`test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
+and `test/TA025-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

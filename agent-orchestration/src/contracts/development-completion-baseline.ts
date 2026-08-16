@@ -56,7 +56,9 @@ export type DevelopmentRunPauseReason =
   | "operator_requested"
   | "run_task_blocked"
   | "run_task_failed_retryable"
-  | "after_commit_before_next";
+  | "after_commit_before_next"
+  /** TA025: commit/ref settled; checked-out target sync not proven coherent. */
+  | "checkout_synchronization_required";
 
 /** Retry-safe vs terminal classification for blocked/failed recovery. */
 export type DevelopmentRunResumeClassification =

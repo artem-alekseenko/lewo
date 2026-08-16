@@ -4,6 +4,9 @@ import type {
   CommitFailedResult,
   CommitTaskResult,
   CommittedResult,
+  CheckoutSynchronizationOutcome,
+  ProveCheckedOutTargetCoherentInput,
+  CheckoutCoherenceProofResult,
 } from "../contracts/commit.js";
 import type { ReadyForCommitResult } from "../contracts/results.js";
 import { digestCommitAcceptedRevisionInvocation } from "../canonical/activity-input.js";
@@ -37,6 +40,10 @@ import {
   readRefCommit,
   updateRefCas,
 } from "./git-commit.js";
+import {
+  proveCheckedOutTargetCoherent,
+  synchronizeCheckedOutTarget,
+} from "./checkout-sync.js";
 import { observeTreeRevisionFromGitArchiveTar } from "../reviewer/snapshot-observe.js";
 
 export interface CommitServiceDeps {
@@ -58,6 +65,11 @@ export interface CommitServiceDeps {
      * regressions can change message bytes without changing Activity input.
      */
     rewriteTrustedCommitMessage?: (message: string) => string;
+    /**
+     * Test-only: run immediately before `git read-tree` during checkout sync
+     * (TOCTOU / concurrent modification coverage).
+     */
+    beforeCheckoutReadTree?: () => void;
   };
 }
 
@@ -153,9 +165,12 @@ export class CommitService {
       canonicalInputDigest,
     });
     if (cached.kind === "reuse") {
-      return decodeCachedOrInvariant(() =>
+      const reused = decodeCachedOrInvariant(() =>
         decodeCommittedResult(cached.output),
       );
+      // Always re-observe checkout sync on reuse — never treat a stale sync
+      // outcome as durable authority after operator repair.
+      return this.withFreshCheckoutSynchronization(reused);
     }
 
     // Freeze semantic authority before any Git mutation. Same key + drifted
@@ -169,12 +184,13 @@ export class CommitService {
 
     try {
       const committed = this.performCommit(input, authority);
+      const withSync = this.withFreshCheckoutSynchronization(committed);
       return this.idempotencyStore.commit({
         executionScopeKey: scope,
         idempotencyKey: key,
         activityName: "commitAcceptedRevision",
         canonicalInputDigest,
-        output: committed,
+        output: withSync,
       });
     } catch (error) {
       if (isCommitBoundaryError(error)) {
@@ -189,6 +205,61 @@ export class CommitService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Resume-time proof that the original CommitTask target checkout is coherent
+   * at the already-committed revision.
+   *
+   * Semantic authority is the frozen Activity input (`sourceRepositoryKey` +
+   * `targetRef` + `expectedCommitRevision`), not ambient Worker config alone.
+   * Config drift versus that frozen authority yields
+   * `checkout_configuration_mismatch` (coherent=false; never retryable throw).
+   * Never mutates refs or creates commits.
+   */
+  proveCheckedOutTargetCoherent(
+    input: ProveCheckedOutTargetCoherentInput,
+  ): CheckoutCoherenceProofResult {
+    const configuredRepositoryKey =
+      this.config.capabilities.repository.repositoryKey;
+    const configuredTargetRef = this.config.targetRef;
+    if (
+      input.sourceRepositoryKey !== configuredRepositoryKey ||
+      input.targetRef !== configuredTargetRef
+    ) {
+      return {
+        coherent: false,
+        failureCode: "checkout_configuration_mismatch",
+      };
+    }
+    // Use frozen input.targetRef (not config) after the equality gate so Worker
+    // config can never silently substitute a different ref into the proof.
+    return proveCheckedOutTargetCoherent({
+      repositoryRoot: this.config.capabilities.repository.repositoryRoot,
+      targetRef: input.targetRef,
+      expectedCommitRevision: input.expectedCommitRevision,
+    });
+  }
+
+  private withFreshCheckoutSynchronization(
+    committed: CommittedResult,
+  ): CommittedResult {
+    const checkoutSynchronization = this.synchronizeAfterCommit(committed);
+    return { ...committed, checkoutSynchronization };
+  }
+
+  private synchronizeAfterCommit(
+    committed: CommittedResult,
+  ): CheckoutSynchronizationOutcome {
+    return synchronizeCheckedOutTarget({
+      repositoryRoot: this.config.capabilities.repository.repositoryRoot,
+      targetRef: committed.targetRef,
+      oldCommit: committed.baseRevision,
+      newCommit: committed.commitRevision,
+      ...(this.hooks.beforeCheckoutReadTree !== undefined
+        ? { beforeReadTree: this.hooks.beforeCheckoutReadTree }
+        : {}),
+    });
   }
 
   private buildAuthority(
@@ -618,6 +689,8 @@ export class CommitService {
       reviewedSnapshotAuthorizationDigest:
         ready.review.reviewedSnapshotAuthorizationDigest,
       disposition: parts.disposition,
+      // Placeholder replaced by withFreshCheckoutSynchronization before return.
+      checkoutSynchronization: { status: "not_required" },
     };
   }
 }

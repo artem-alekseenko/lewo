@@ -5,7 +5,7 @@
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
-accepted**; **TA024 accepted**
+accepted**; **TA024 accepted**; **TA025 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -455,3 +455,73 @@ Cross-field diagnostic categories MUST be branch-typed
 free-form rejection message text. `implementationCategoryFromCrossFieldMessage`
 is removed for the implementation path. Activity decoder MUST reject
 `protocolDiagnostic` when `code !== "implementation_report_invalid"`.
+
+## TA025 — Checked-out Target Ref Synchronization after Autonomous Commit
+
+**Status:** TA025 accepted.
+
+TA014–TA024 remain accepted. TA025 is a post-acceptance control-plane correction
+discovered after the first successful real autonomous product commit:
+
+- Campaign: `lewo:development:v1:lewo:318e5297416a1c20361ed48b267e9ef220e418cf05999482d3522defcf4ab506`
+- T097 product-accepted and committed at `6ba51c30bf06503c6cd583698fbafd28dcbf4d20`
+  (`chore(agent): apply t097`)
+- T098 product-accepted and committed at `ca3e374387b4d5273506d17fa6bfa0fb2a409179`
+  (`chore(agent): apply t098`) — same stale-checkout pattern recurred before
+  TA025 landed
+- TA023 / TA024 live PASS; TA024 commit tip before T097:
+  `376b63a1d5c00bfbf4c4b12ba10349b906266a27`
+- After CommitTask: `refs/heads/main` / HEAD advanced while the primary
+  checkout index/worktree remained at the pre-commit tree. Not operator
+  modification.
+- No operator data was lost. The campaign was intentionally operator-paused at a
+  safe boundary before further autonomous advancement. Do **not** resume it,
+  rerun T097/T098, or start T099 from that campaign as next-task authority
+  until trusted adoption baseline advancement is completed separately.
+
+### Accepted invariants (implementation)
+
+- Commit authority remains `git commit-tree` of the exact accepted TreeRevision
+  + `git update-ref` CAS. Never `git add && git commit`. Never derive the
+  trusted tree from index/worktree.
+- After successful target-ref settlement, CommitTask observes checkout sync via
+  structured Git plumbing (`git show-ref --verify --hash` for target-ref
+  settlement authority, then `git worktree list --porcelain`, `diff-index`,
+  `diff-files`, `read-tree -u -m OLD NEW`) — never free-form `git status` text.
+- Sync outcomes are typed: `not_required` | `synchronized` | `failed{failureCode}`.
+- Every successful sync outcome and every `coherent: true` resume proof implies
+  configured `targetRef ==` the committed / expected revision. Zero matching
+  worktrees alone never grants success when the ref drifted
+  (`checkout_target_ref_mismatch`) or is absent (`checkout_unavailable`).
+  Production workflows never auto-roll the target ref backwards to repair drift.
+- Resume prove Activity input freezes CommitTask semantic authority:
+  `sourceRepositoryKey` (plan), `targetRef` (exact `CommittedResult.targetRef`),
+  `expectedCommitRevision` (completion). Current Worker config must match those
+  fields or return `checkout_configuration_mismatch` (campaign remains PAUSED).
+  Worker ambient `targetRef` must never silently substitute for the frozen
+  input. Resume signals remain authority-free.
+- Under patch `ta025-checkout-target-sync-v1`, ABSENT `checkoutSynchronization`
+  on a successful CommittedResult is UNPROVEN (not positive `not_required`):
+  retain TrustedTaskCompletion, advance executionBaseRevision, PAUSE
+  `checkout_synchronization_required`, resume via prove. Explicit
+  `synchronized` / `not_required` may advance; explicit `failed` pauses.
+  Pre-TA025 decode may still synthesize `not_required` for replay/cache
+  compatibility only (`hasExplicitCheckoutSynchronization` on the raw wire).
+- Successful commit + failed sync MUST NOT fabricate commit failure, roll the
+  target ref backwards, or retry ambiguous ref mutation. TrustedTaskCompletion
+  is retained; DevelopmentRun (patch `ta025-checkout-target-sync-v1`) enters
+  application PAUSED with `pauseReason=checkout_synchronization_required` and
+  MUST NOT start the next RunTask until resume-time coherence proof succeeds.
+  If parent cancellation was requested during irreversible settlement,
+  TA017 cancelled-after-commit closes instead of entering the TA025 pause loop.
+- Never `reset --hard` over unproven dirty checkouts; never delete untracked
+  files; never overwrite operator changes. TOCTOU: `read-tree` refuses dirty /
+  conflicting paths under the index lock.
+- Multi-worktree: synchronize the unique worktree whose `branch == targetRef`,
+  or fail closed on ambiguous / prunable / containment-unsafe identity.
+- Pre-TA025 histories retain prior deterministic behavior (Temporal patch gate).
+  Pre-TA025 `CommittedResult` without `checkoutSynchronization` remains
+  decodable.
+- Out of scope for the TA025 correction itself: resuming the live paused
+  campaign; product task content; publication; Temporal history rewrite;
+  advancing the trusted development completion baseline past T096.

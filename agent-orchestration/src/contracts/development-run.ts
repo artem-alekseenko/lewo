@@ -57,6 +57,13 @@ export const TA020_CAMPAIGN_RUN_TASK_ID_PATCH =
   "ta020-campaign-run-task-id-v1" as const;
 
 /**
+ * TA025 checked-out target synchronization after autonomous commit.
+ * Histories without this marker retain pre-TA025 post-commit advancement.
+ */
+export const TA025_CHECKOUT_SYNC_PATCH =
+  "ta025-checkout-target-sync-v1" as const;
+
+/**
  * Trusted DevelopmentRunWorkflow start payload (external client start only).
  * taskKey / completed / commit authority are never caller-supplied.
  *

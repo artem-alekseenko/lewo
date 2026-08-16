@@ -10,7 +10,10 @@ import type {
   CommittedResult,
 } from "../../src/contracts/commit.js";
 import type { TreeRevision } from "../../src/contracts/identifiers.js";
-import { decodeCommitAcceptedRevisionInput } from "../../src/decode/commit.js";
+import {
+  decodeCommitAcceptedRevisionInput,
+} from "../../src/decode/commit.js";
+import { decodeProveCheckedOutTargetCoherentInput } from "../../src/decode/prove-checkout-coherent.js";
 import { deriveExecutionScopeKey } from "../../src/pure/execution-scope.js";
 
 export type Ta017CommitScenario =
@@ -25,6 +28,10 @@ export type Ta017CommitScenario =
   | "failed_scope_mismatch"
   | "malformed"
   | "pause_once"
+  | "checkout_sync_failed"
+  | "checkout_target_ref_mismatch"
+  | "legacy_committed_without_checkout_sync"
+  | "checkout_sync_not_required"
   | "source_workflow_mismatch"
   | "source_run_mismatch"
   | "task_key_mismatch"
@@ -42,6 +49,11 @@ export interface Ta017FakeCommitControl {
   currentBaseRevision: () => string;
   /** Reset chain base (required between independent campaigns). */
   resetBaseRevision: (revision: string) => void;
+}
+
+export interface Ta017ProveWorkerAuthority {
+  readonly repositoryKey: string;
+  readonly targetRef: string;
 }
 
 function makeCommitSha(seq: number): TreeRevision {
@@ -62,24 +74,89 @@ export function createTa017FakeCommitActivities(input: {
   scenario?: Ta017CommitScenario;
   /** Pause once on entry regardless of scenario (for cancel-during-commit tests). */
   pauseOnce?: boolean;
+  /**
+   * Simulated Commit Worker semantic authority for resume prove
+   * (defaults to committed targetRef + provided repositoryKey).
+   */
+  proveWorkerAuthority?: Ta017ProveWorkerAuthority;
+  /** targetRef written into successful CommittedResult (settlement freeze source). */
+  commitTargetRef?: string;
 }): {
   activities: {
     commitAcceptedRevision: (raw: unknown) => Promise<CommitTaskResult>;
+    proveCheckedOutTargetCoherent: (
+      raw: unknown,
+    ) => Promise<
+      | { coherent: true; status: "not_required" | "synchronized" }
+      | {
+          coherent: false;
+          failureCode:
+            | "checkout_dirty"
+            | "checkout_target_ref_mismatch"
+            | "checkout_configuration_mismatch";
+        }
+    >;
   };
-  control: Ta017FakeCommitControl;
-  counters: { commits: number; failures: number };
+  control: Ta017FakeCommitControl & {
+    /** Mark checkout coherent for TA025 resume proof (default false when sync failed). */
+    setCheckoutCoherent: (value: boolean) => void;
+    /** Simulate Commit Worker restart/config drift before resume prove. */
+    setProveWorkerAuthority: (authority: Ta017ProveWorkerAuthority) => void;
+    /** Last decoded prove Activity input (for authority binding assertions). */
+    lastProveInput: () => {
+      sourceRepositoryKey: string;
+      targetRef: string;
+      expectedCommitRevision: string;
+    } | null;
+  };
+  counters: { commits: number; failures: number; proves: number };
 } {
   const scenario = input.scenario ?? "happy";
+  const commitTargetRef = input.commitTargetRef ?? "refs/heads/main";
   let nextBase = input.initialBaseRevision;
   let seq = 0;
   let lastCommit: string | null = null;
-  const counters = { commits: 0, failures: 0 };
+  let lastProveInput: {
+    sourceRepositoryKey: string;
+    targetRef: string;
+    expectedCommitRevision: string;
+  } | null = null;
+  const counters = { commits: 0, failures: 0, proves: 0 };
+  let checkoutCoherentForProve =
+    scenario !== "checkout_sync_failed" &&
+    scenario !== "checkout_target_ref_mismatch" &&
+    scenario !== "legacy_committed_without_checkout_sync";
+  let syncOutcomeOverride:
+    | { status: "synchronized" }
+    | { status: "not_required" }
+    | { status: "failed"; failureCode: "checkout_dirty" }
+    | { status: "failed"; failureCode: "checkout_target_ref_mismatch" }
+    | null = null;
+  const proveFailureCode:
+    | "checkout_dirty"
+    | "checkout_target_ref_mismatch" =
+    scenario === "checkout_target_ref_mismatch"
+      ? "checkout_target_ref_mismatch"
+      : "checkout_dirty";
+  let proveWorkerAuthority: Ta017ProveWorkerAuthority =
+    input.proveWorkerAuthority ?? {
+      repositoryKey: "ta025-demo",
+      targetRef: commitTargetRef,
+    };
 
   let pauseReached = createDeferred();
   let pauseRelease = createDeferred();
   let pauseArmed = input.pauseOnce === true || scenario === "pause_once";
 
-  const control: Ta017FakeCommitControl = {
+  const control: Ta017FakeCommitControl & {
+    setCheckoutCoherent: (value: boolean) => void;
+    setProveWorkerAuthority: (authority: Ta017ProveWorkerAuthority) => void;
+    lastProveInput: () => {
+      sourceRepositoryKey: string;
+      targetRef: string;
+      expectedCommitRevision: string;
+    } | null;
+  } = {
     waitUntilPaused: () => pauseReached.promise,
     releasePause: () => {
       pauseRelease.resolve();
@@ -89,6 +166,18 @@ export function createTa017FakeCommitActivities(input: {
     resetBaseRevision: (revision: string) => {
       nextBase = revision;
     },
+    setCheckoutCoherent: (value: boolean) => {
+      checkoutCoherentForProve = value;
+      // After operator repair, subsequent commits must not re-fail sync /
+      // must emit explicit current-protocol checkoutSynchronization.
+      if (value) {
+        syncOutcomeOverride = { status: "synchronized" };
+      }
+    },
+    setProveWorkerAuthority: (authority: Ta017ProveWorkerAuthority) => {
+      proveWorkerAuthority = authority;
+    },
+    lastProveInput: () => lastProveInput,
   };
 
   async function commitAcceptedRevision(raw: unknown): Promise<CommitTaskResult> {
@@ -186,8 +275,21 @@ export function createTa017FakeCommitActivities(input: {
     const baseRevision = nextBase;
     const commitRevision = makeCommitSha(seq);
 
-    const committed: CommittedResult = {
-      outcome: "committed",
+    const checkoutSynchronization: CommittedResult["checkoutSynchronization"] =
+      syncOutcomeOverride ??
+      (scenario === "checkout_sync_failed"
+        ? { status: "failed", failureCode: "checkout_dirty" }
+        : scenario === "checkout_target_ref_mismatch"
+          ? {
+              status: "failed",
+              failureCode: "checkout_target_ref_mismatch",
+            }
+          : scenario === "checkout_sync_not_required"
+            ? { status: "not_required" }
+            : { status: "synchronized" });
+
+    const committedBase = {
+      outcome: "committed" as const,
       sourceWorkflowId: decoded.sourceWorkflowId,
       sourceFirstExecutionRunId: decoded.sourceFirstExecutionRunId,
       executionScopeKey: ready.executionScopeKey,
@@ -196,17 +298,39 @@ export function createTa017FakeCommitActivities(input: {
       acceptedRevision: ready.acceptedRevision,
       baseRevision,
       commitRevision,
-      targetRef: "refs/heads/main",
+      targetRef: commitTargetRef,
       implementationReport: ready.implementation.report,
       review: ready.review.review,
       reviewedSnapshotId: ready.review.reviewedSnapshotId,
       reviewedSnapshotAuthorizationDigest:
         ready.review.reviewedSnapshotAuthorizationDigest,
-      disposition: "created",
+      disposition: "created" as const,
+    };
+
+    // Intentional legacy wire payload: omit checkoutSynchronization so the
+    // Workflow can distinguish ABSENT from explicit not_required (TA025).
+    // Cast is deliberate — current CommittedResult type requires the field.
+    if (
+      scenario === "legacy_committed_without_checkout_sync" &&
+      syncOutcomeOverride === null
+    ) {
+      counters.commits += 1;
+      lastCommit = commitRevision;
+      nextBase = commitRevision;
+      return committedBase as unknown as CommitTaskResult;
+    }
+
+    const committed: CommittedResult = {
+      ...committedBase,
+      checkoutSynchronization,
     };
 
     let result: CommitTaskResult = committed;
     switch (scenario) {
+      case "checkout_sync_failed":
+      case "checkout_target_ref_mismatch":
+      case "checkout_sync_not_required":
+        break;
       case "source_workflow_mismatch":
         result = { ...committed, sourceWorkflowId: "lewo:v1:foreign:t001" };
         break;
@@ -258,7 +382,36 @@ export function createTa017FakeCommitActivities(input: {
   }
 
   return {
-    activities: { commitAcceptedRevision },
+    activities: {
+      commitAcceptedRevision,
+      async proveCheckedOutTargetCoherent(raw: unknown) {
+        counters.proves += 1;
+        const decoded = decodeProveCheckedOutTargetCoherentInput(raw);
+        lastProveInput = {
+          sourceRepositoryKey: decoded.sourceRepositoryKey,
+          targetRef: decoded.targetRef,
+          expectedCommitRevision: decoded.expectedCommitRevision,
+        };
+        // Simulate CommitService config-drift gate: frozen input must match
+        // current Worker semantic authority (same-OID alternate ref still fails).
+        if (
+          decoded.sourceRepositoryKey !== proveWorkerAuthority.repositoryKey ||
+          decoded.targetRef !== proveWorkerAuthority.targetRef
+        ) {
+          return {
+            coherent: false as const,
+            failureCode: "checkout_configuration_mismatch" as const,
+          };
+        }
+        if (checkoutCoherentForProve) {
+          return { coherent: true as const, status: "synchronized" as const };
+        }
+        return {
+          coherent: false as const,
+          failureCode: proveFailureCode,
+        };
+      },
+    },
     control,
     counters,
   };

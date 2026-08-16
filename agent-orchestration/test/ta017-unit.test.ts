@@ -241,6 +241,7 @@ function buildCausalFixture(sourceFirstExecutionRunId?: string): {
     reviewedSnapshotAuthorizationDigest:
       prepared.readyForCommit.review.reviewedSnapshotAuthorizationDigest,
     disposition: "created",
+    checkoutSynchronization: { status: "synchronized" },
   };
 
   const proof: TrustedTaskCompletionProof = {

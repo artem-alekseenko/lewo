@@ -1285,5 +1285,6 @@ describe("TA012 CommitService is constructible via activities factory", () => {
       new CommitService({ config: prepared.config }),
     );
     assert.equal(typeof activities.commitAcceptedRevision, "function");
+    assert.equal(typeof activities.proveCheckedOutTargetCoherent, "function");
   });
 });

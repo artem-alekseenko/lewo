@@ -1,7 +1,15 @@
 import type { ArtifactBinding } from "./artifacts.js";
+import type { CheckoutSynchronizationOutcome } from "./checkout-sync.js";
 import type { AuthorizationDigest } from "./digests.js";
 import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
 import type { ReadyForCommitResult } from "./results.js";
+
+export type {
+  CheckoutCoherenceProofResult,
+  CheckoutSynchronizationFailureCode,
+  CheckoutSynchronizationOutcome,
+  ProveCheckedOutTargetCoherentInput,
+} from "./checkout-sync.js";
 
 /**
  * Closed commit failure classification (TA012).
@@ -86,6 +94,12 @@ export interface CommittedResult {
   reviewedSnapshotId: string;
   reviewedSnapshotAuthorizationDigest: AuthorizationDigest;
   disposition: CommitDisposition;
+  /**
+   * TA025: post-commit checked-out target synchronization.
+   * Present on all new CommitTask results. Pre-TA025 histories may omit it;
+   * decoders accept absence for replay compatibility.
+   */
+  checkoutSynchronization: CheckoutSynchronizationOutcome;
 }
 
 export interface CommitFailedResult {

@@ -391,3 +391,31 @@ first fail after an irreversible commit).
 - Typed cross-field issue authority; delete implementation message→category
   mapper; decoder rejects diagnostic on non-protocol failure codes.
   Retained under accepted TA024.
+
+### TA025 notes (plan.md)
+
+**Status:** TA025 accepted.
+
+- Root cause: CommitTask updates the checked-out target ref with plumbing
+  (`commit-tree` + `update-ref` CAS) and did not synchronize the operator
+  checkout index/worktree.
+- Design: fail-closed post-commit sync protocol; split commit/ref settlement
+  from checkout synchronization in the state machine; target-ref tip proof
+  (`show-ref --verify --hash`) is mandatory for every successful sync/prove
+  outcome (including zero-worktree `not_required`).
+- Campaign: on sync failure after successful commit → retain completion →
+  PAUSED (`checkout_synchronization_required`) → resume only after
+  `proveCheckedOutTargetCoherent` bound to frozen CommitTask
+  `sourceRepositoryKey` + `targetRef` + committed revision (Worker config drift
+  → `checkout_configuration_mismatch`, remain PAUSED). Operator restores
+  drifted refs/config externally; workflow never auto-rolls them.
+  Cancel during settlement → TA017 cancelled-after-commit (not TA025 pause).
+  Mixed-version: raw ABSENT `checkoutSynchronization` under TA025 patch is
+  UNPROVEN (pause); explicit `not_required` advances; legacy decode synthesis
+  remains replay-only (`hasExplicitCheckoutSynchronization`).
+- Real Git + Temporal integration matrix; Temporal patch
+  `ta025-checkout-target-sync-v1` for Workflow branching.
+- Live T097 (`6ba51c30…`) and T098 (`ca3e374…`) retained; campaign intentionally
+  paused; do not resume / rerun T097–T098 / start T099 from that campaign until
+  trusted adoption baseline advancement is handled separately.
+- Roadmap: TA014–TA025 accepted.

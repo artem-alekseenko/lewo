@@ -6,8 +6,11 @@ import type {
   CommitTaskInput,
   CommitTaskResult,
   CommittedResult,
+  CheckoutSynchronizationOutcome,
 } from "../contracts/commit.js";
 import { COMMIT_FAILURE_CODES } from "../contracts/commit.js";
+import type { CheckoutSynchronizationFailureCode } from "../contracts/checkout-sync.js";
+import { CHECKOUT_SYNCHRONIZATION_FAILURE_CODES } from "../contracts/checkout-sync.js";
 import { decodeArtifactBinding, decodeExecutionScopeKey } from "./artifacts.js";
 import { decodeAuthorizationDigest } from "./digests.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
@@ -18,6 +21,56 @@ import {
 } from "../pure/commit-workflow-id.js";
 
 const COMMIT_FAILURE_CODE_SET = new Set<string>(COMMIT_FAILURE_CODES);
+const CHECKOUT_SYNC_FAILURE_CODE_SET = new Set<string>(
+  CHECKOUT_SYNCHRONIZATION_FAILURE_CODES,
+);
+
+function decodeCheckoutSynchronizationOutcome(
+  value: unknown,
+  label: string,
+): CheckoutSynchronizationOutcome {
+  assertObject(value, label);
+  if (value.status === "not_required" || value.status === "synchronized") {
+    assertExactKeys(value, ["status"], label);
+    return { status: value.status };
+  }
+  if (value.status === "failed") {
+    assertExactKeys(value, ["status", "failureCode"], label);
+    if (
+      typeof value.failureCode !== "string" ||
+      !CHECKOUT_SYNC_FAILURE_CODE_SET.has(value.failureCode)
+    ) {
+      failDecode(`${label}.failureCode: unknown CheckoutSynchronizationFailureCode`);
+    }
+    return {
+      status: "failed",
+      failureCode: value.failureCode as CheckoutSynchronizationFailureCode,
+    };
+  }
+  failDecode(`${label}.status: must be not_required|synchronized|failed`);
+}
+
+/**
+ * Wire-presence check for CommittedResult.checkoutSynchronization.
+ *
+ * Distinguishes explicit current-protocol evidence from a legacy payload that
+ * omitted the field. Compatibility decoding may synthesize
+ * `{ status: "not_required" }` for absent fields — that synthesized value is
+ * NOT positive synchronization authority for a TA025-patched DevelopmentRun.
+ *
+ * Pure / Workflow-safe: no Node APIs.
+ */
+export function hasExplicitCheckoutSynchronization(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    Object.prototype.hasOwnProperty.call(record, "checkoutSynchronization") &&
+    record.checkoutSynchronization !== undefined
+  );
+}
+
 
 function decodeCommitFailureCode(
   value: unknown,
@@ -159,27 +212,37 @@ export function decodeCommittedResult(
   label = "CommittedResult",
 ): CommittedResult {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "outcome",
-      "sourceWorkflowId",
-      "sourceFirstExecutionRunId",
-      "executionScopeKey",
-      "taskKey",
-      "requestCorrelationId",
-      "acceptedRevision",
-      "baseRevision",
-      "commitRevision",
-      "targetRef",
-      "implementationReport",
-      "review",
-      "reviewedSnapshotId",
-      "reviewedSnapshotAuthorizationDigest",
-      "disposition",
-    ],
-    label,
-  );
+  const requiredKeys = [
+    "outcome",
+    "sourceWorkflowId",
+    "sourceFirstExecutionRunId",
+    "executionScopeKey",
+    "taskKey",
+    "requestCorrelationId",
+    "acceptedRevision",
+    "baseRevision",
+    "commitRevision",
+    "targetRef",
+    "implementationReport",
+    "review",
+    "reviewedSnapshotId",
+    "reviewedSnapshotAuthorizationDigest",
+    "disposition",
+  ] as const;
+  const optionalKeys = ["checkoutSynchronization"] as const;
+  for (const key of Object.keys(value)) {
+    if (
+      !(requiredKeys as readonly string[]).includes(key) &&
+      !(optionalKeys as readonly string[]).includes(key)
+    ) {
+      failDecode(`${label}: unknown field ${key}`);
+    }
+  }
+  for (const key of requiredKeys) {
+    if (!(key in value)) {
+      failDecode(`${label}: missing field ${key}`);
+    }
+  }
   if (value.outcome !== "committed") {
     failDecode(`${label}: outcome must be committed`);
   }
@@ -187,6 +250,22 @@ export function decodeCommittedResult(
   if (disposition !== "created" && disposition !== "recovered") {
     failDecode(`${label}.disposition: must be created|recovered`);
   }
+
+  // Pre-TA025 Event Histories / idempotency caches omit the field. Synthesize
+  // `{ status: "not_required" }` for decode/replay compatibility ONLY.
+  // That synthesized value is NOT positive TA025 synchronization authority —
+  // DevelopmentRun must use hasExplicitCheckoutSynchronization(raw) under
+  // patch ta025-checkout-target-sync-v1 and treat ABSENT as unproven.
+  let checkoutSynchronization: CheckoutSynchronizationOutcome = {
+    status: "not_required",
+  };
+  if (hasExplicitCheckoutSynchronization(value)) {
+    checkoutSynchronization = decodeCheckoutSynchronizationOutcome(
+      value.checkoutSynchronization,
+      `${label}.checkoutSynchronization`,
+    );
+  }
+
   return {
     outcome: "committed",
     sourceWorkflowId: decodeNonEmptyString(
@@ -230,6 +309,7 @@ export function decodeCommittedResult(
       `${label}.reviewedSnapshotAuthorizationDigest`,
     ),
     disposition: disposition as CommitDisposition,
+    checkoutSynchronization,
   };
 }
 

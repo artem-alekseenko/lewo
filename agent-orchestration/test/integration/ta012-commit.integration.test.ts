@@ -282,6 +282,9 @@ describe("TA012 CommitTaskWorkflow integration", () => {
               activityCalls += 1;
               throw new Error("commit Activity must not run");
             },
+            async proveCheckedOutTargetCoherent() {
+              return { coherent: true, status: "synchronized" as const };
+            },
           },
         }),
       );
@@ -374,7 +377,11 @@ describe("TA012 CommitTaskWorkflow integration", () => {
                 decoded.readyForCommit.review
                   .reviewedSnapshotAuthorizationDigest,
               disposition: "created",
+              checkoutSynchronization: { status: "synchronized" },
             };
+          },
+          async proveCheckedOutTargetCoherent() {
+            return { coherent: true, status: "synchronized" as const };
           },
         },
       }),
@@ -571,7 +578,11 @@ describe("TA012 trusted Client startCommitTaskWorkflow", () => {
                 decoded.readyForCommit.review
                   .reviewedSnapshotAuthorizationDigest,
               disposition: "created",
+              checkoutSynchronization: { status: "synchronized" },
             };
+          },
+          async proveCheckedOutTargetCoherent() {
+            return { coherent: true, status: "synchronized" as const };
           },
         },
       }),
@@ -629,6 +640,9 @@ describe("TA012 trusted Client startCommitTaskWorkflow", () => {
           async commitAcceptedRevision(): Promise<CommitTaskResult> {
             commitStarts += 1;
             throw new Error("must not run");
+          },
+          async proveCheckedOutTargetCoherent() {
+            return { coherent: true, status: "synchronized" as const };
           },
         },
       }),
@@ -711,6 +725,9 @@ describe("TA012 trusted Client startCommitTaskWorkflow", () => {
             commitStarts += 1;
             throw new Error("must not run");
           },
+          async proveCheckedOutTargetCoherent() {
+            return { coherent: true, status: "synchronized" as const };
+          },
         },
       }),
     );
@@ -790,7 +807,11 @@ describe("TA012 trusted Client startCommitTaskWorkflow", () => {
                 decoded.readyForCommit.review
                   .reviewedSnapshotAuthorizationDigest,
               disposition: "created",
+              checkoutSynchronization: { status: "synchronized" },
             };
+          },
+          async proveCheckedOutTargetCoherent() {
+            return { coherent: true, status: "synchronized" as const };
           },
         },
       }),

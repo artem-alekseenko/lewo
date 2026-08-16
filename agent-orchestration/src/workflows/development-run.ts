@@ -50,10 +50,14 @@ import {
   TA017_AUTONOMOUS_LOOP_PATCH,
   TA019_RESUMABLE_CAMPAIGN_PATCH,
   TA020_CAMPAIGN_RUN_TASK_ID_PATCH,
+  TA025_CHECKOUT_SYNC_PATCH,
 } from "../contracts/development-run.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
-import { decodeCommitTaskResult } from "../decode/commit.js";
+import {
+  decodeCommitTaskResult,
+  hasExplicitCheckoutSynchronization,
+} from "../decode/commit.js";
 import { decodeRunTaskResult } from "../decode/results.js";
 import { selectEligibleTask } from "../plan/eligibility.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
@@ -101,7 +105,7 @@ import {
 import { buildWorkflowId } from "../pure/workflow-id.js";
 import { buildDevelopmentRunTaskWorkflowId } from "../pure/development-run-task-workflow-id.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
-import { plan } from "./activity-proxies.js";
+import { plan, commitCheckout } from "./activity-proxies.js";
 import {
   getDevelopmentRunStatus,
   requestDevelopmentRunPause,
@@ -141,6 +145,8 @@ interface CampaignContext {
   runTaskRequestCorrelationId: string;
   autonomousCommitEnabled: boolean;
   resumableCampaignEnabled: boolean;
+  /** TA025: pause when checkout sync fails after successful commit. */
+  checkoutSyncEnabled: boolean;
   /** When set, next attempt must select this exact taskKey (retry-safe resume). */
   forcedTaskKey: string | null;
   /** True after a closed prior RunTask for the forced task (ALLOW_DUPLICATE). */
@@ -216,6 +222,7 @@ export async function DevelopmentRunWorkflow(
   // placement is unambiguous (matches TA011 early-patch style).
   const autonomousCommitEnabled = patched(TA017_AUTONOMOUS_LOOP_PATCH);
   const resumableCampaignEnabled = patched(TA019_RESUMABLE_CAMPAIGN_PATCH);
+  const checkoutSyncEnabled = patched(TA025_CHECKOUT_SYNC_PATCH);
 
   const info = workflowInfo();
   let classified;
@@ -254,6 +261,7 @@ export async function DevelopmentRunWorkflow(
       runTaskRequestCorrelationId: uuid4(),
       autonomousCommitEnabled,
       resumableCampaignEnabled,
+      checkoutSyncEnabled,
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
     };
@@ -281,6 +289,7 @@ export async function DevelopmentRunWorkflow(
     runTaskRequestCorrelationId: input.runTaskRequestCorrelationId,
     autonomousCommitEnabled,
     resumableCampaignEnabled,
+    checkoutSyncEnabled,
     forcedTaskKey: null,
     isTaskRetryAttempt: false,
   };
@@ -687,6 +696,15 @@ async function runOneTaskCampaign(
       readonly kind: "committed";
       readonly completion: TrustedTaskCompletion;
       readonly commitWorkflowId: string;
+      /** Explicit `checkoutSynchronization.status === "failed"`. */
+      readonly checkoutSynchronizationFailed: boolean;
+      /**
+       * Raw CommittedResult omitted checkoutSynchronization (legacy wire).
+       * Under TA025 this is UNPROVEN — not equivalent to explicit not_required.
+       */
+      readonly checkoutSynchronizationUnproven: boolean;
+      /** Exact successful CommitTask targetRef (settlement authority). */
+      readonly commitTargetRef: string;
     };
     type SettlementFail = {
       readonly kind: "terminal";
@@ -864,6 +882,13 @@ async function runOneTaskCampaign(
           kind: "committed" as const,
           completion,
           commitWorkflowId: commitHandle.workflowId,
+          checkoutSynchronizationFailed:
+            commitResult.checkoutSynchronization.status === "failed",
+          // Inspect RAW child result before compatibility synthesis erases
+          // absent-vs-explicit-not_required (TA025 mixed-version safety).
+          checkoutSynchronizationUnproven:
+            !hasExplicitCheckoutSynchronization(rawCommitResult),
+          commitTargetRef: commitResult.targetRef,
         };
       });
 
@@ -896,6 +921,10 @@ async function runOneTaskCampaign(
       isTaskRetryAttempt: false,
     };
 
+    // Cancellation during irreversible settlement closes as cancelled-after-commit
+    // (completion retained) and does NOT enter the TA025 checkout-sync pause loop.
+    // Intentional TA017 ordering: cancel-after-commit wins over
+    // checkout_synchronization_required when both apply.
     if (cancelRequestedDuringSettlement) {
       return buildDevelopmentRunCancelledAfterCommitResult({
         planDigest: working.plan.planDigest,
@@ -908,6 +937,43 @@ async function runOneTaskCampaign(
           ? { completionBaseline: working.completionBaseline }
           : {}),
       });
+    }
+
+    // TA025: successful commit/ref retained, but checked-out target sync not
+    // proven — pause before next task. Resume requires coherence proof bound to
+    // original CommitTask targetRef + plan repositoryKey (not Worker ambient).
+    // Explicit failed OR legacy ABSENT checkoutSynchronization (unproven) both
+    // pause. Explicit synchronized|not_required may advance.
+    if (
+      working.checkoutSyncEnabled &&
+      resumableCampaignEnabled &&
+      (settlement.checkoutSynchronizationFailed ||
+        settlement.checkoutSynchronizationUnproven)
+    ) {
+      let checkoutCoherent = false;
+      while (!checkoutCoherent) {
+        await enterPaused(state, {
+          reason: "checkout_synchronization_required",
+          forcedTaskKey: null,
+          onResume: () => {
+            resumeRequested = false;
+            pauseRequested = false;
+          },
+          wait: () => condition(() => resumeRequested),
+          setState: (next) => {
+            state = next;
+          },
+        });
+        pauseRequested = false;
+        resumeRequested = false;
+
+        const proof = await commitCheckout.proveCheckedOutTargetCoherent({
+          sourceRepositoryKey: working.plan.sourceRepositoryKey,
+          targetRef: settlement.commitTargetRef,
+          expectedCommitRevision: completion.committedRevision,
+        });
+        checkoutCoherent = proof.coherent === true;
+      }
     }
 
     // Operator pause after successful settlement — before next task / CAN.

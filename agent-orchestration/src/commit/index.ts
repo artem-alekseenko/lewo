@@ -21,4 +21,14 @@ export {
   readRefCommit,
   updateRefCas,
 } from "./git-commit.js";
+export {
+  parseWorktreeListPorcelain,
+  proveCheckedOutTargetCoherent,
+  readTargetRefCommit,
+  synchronizeCheckedOutTarget,
+} from "./checkout-sync.js";
+export type {
+  SynchronizeCheckedOutTargetInput,
+  ProveCheckedOutTargetCoherentArgs,
+} from "./checkout-sync.js";
 export { importVerifiedArchiveTreeIntoRepository } from "./import-tree.js";
