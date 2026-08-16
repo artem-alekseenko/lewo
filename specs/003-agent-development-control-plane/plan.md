@@ -419,3 +419,28 @@ first fail after an irreversible commit).
   paused; do not resume / rerun T097–T098 / start T099 from that campaign until
   trusted adoption baseline advancement is handled separately.
 - Roadmap: TA014–TA025 accepted.
+
+### TA026 notes (plan.md)
+
+**Status:** accepted.
+
+- Shared live freshness binder: `proveLiveDevelopmentRuntimeFreshness` for
+  preflight + adopt + start (cannot bypass by skipping preflight).
+- Runtime identity: `development-runtime-identity/1` (complete raw package.json
+  bytes + lock + production tsconfig + fail-closed src walk + core roles + Node +
+  repo bindings); supervisor schema `/3`; Workflow-safe canonical digest wire.
+- Build snapshot fence before Worker spawn; late freshness re-proof before
+  `workflow.start` on start/adopt.
+- TOCTOU: freeze identity into DevelopmentRun input/memo; Continue-As-New
+  checkpoint v3 preserves it exactly; Activity assert under
+  `ta026-runtime-identity-v1` before every task cycle.
+- Positive freshness requires fresh supervisor heartbeat (30s, no future skew) +
+  PID/starttime + READY + required children + identity match.
+  `runtimeInstanceId` is diagnostic.
+- Coverage: `test/TA026-coverage.md` + `ta026-unit.test.ts` +
+  `ta026-development-run.integration.test.ts`.
+- Pre-TA026 campaigns (`318e5297…`, `380df163…`) were retired/terminated after
+  forensic export — not resumable/reusable. Future product work requires a new
+  TA026-protected campaign. Baseline remains through T098; T099 product
+  acceptance is separate. Operator must restart `development:runtime` before
+  new adopt (runtime currently stopped; Temporal left running).

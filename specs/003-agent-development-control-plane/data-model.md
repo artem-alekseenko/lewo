@@ -218,12 +218,34 @@ interface DevelopmentRunCheckpointV2 {
 }
 ```
 
+**v3** (TA026):
+
+```ts
+interface DevelopmentRunCheckpointV3 {
+  schemaVersion: "development-run-checkpoint/3";
+  // v2 fields, plus:
+  requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+}
+```
+
+Canonical wire grammar for `DevelopmentRuntimeIdentityDigest`:
+
+```text
+development-runtime-identity/1:sha256:<64 lowercase hex>
+```
+
+Pre-TA026 v1/v2 checkpoints omit `requiredRuntimeIdentity` (replay-compatible
+absence). A v3 checkpoint MUST carry a canonical digest; decode/build fail
+closed on missing, empty, wrong-version, wrong-length, uppercase-hex, or
+otherwise non-canonical values (never silently synthesize null).
+
 At a Continue-As-New boundary: `completed.length > 0`, no `activeTaskKey`,
 both RunTask and CommitTask children terminal, and
 `executionBaseRevision === completed[completed.length - 1].committedRevision`.
 Serialized size is an explicit derived bound covering every TA015-valid
 compact plan plus worst-case `TrustedTaskCompletion[]` (see
-`DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES`). Capacity is proven at **initial**
+`DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES`, including TA026 identity overhead).
+Capacity is proven at **initial**
 campaign start before the first RunTask/CommitTask/Git side effect; the
 Continue-As-New builder retains a fail-closed size assertion as defense in
 depth. Fail closed — never truncate.
@@ -328,3 +350,36 @@ sufficient for v1).
 - `taskNamedCommands` authority source = `task-named-commands/empty-v1`.
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local runtime role grouping: explicit `DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES` (+ orchestration); publisher optional.
+
+### TA026 notes (data-model.md)
+
+**Status:** accepted.
+
+- `development-runtime-identity/1` — Workflow-safe canonical digest
+  `development-runtime-identity/1:sha256:<64 lowercase hex>` (not product HEAD).
+- `development-runtime-supervisor/3` — adds `runtimeIdentity`, `repositoryKey`,
+  `repositoryRoot`, `nodeVersion` to the existing PID+starttime supervisor
+  lease under `LEWO_STORAGE_ROOT/runtime/supervisor.json` (mode `0600`).
+- Ephemeral `runtimeInstanceId` remains correlational only; ownership requires
+  process identity fencing. Dead-process / PID-reuse artifacts fail closed.
+- `DevelopmentRunInput.requiredRuntimeIdentity` — optional frozen client proof
+  typed as `DevelopmentRuntimeIdentityDigest` (absent on pre-TA026 histories).
+  Workflow memo mirrors the same value for operators. Activity
+  `assertDevelopmentRuntimeIdentity` compares to `LEWO_RUNTIME_IDENTITY`.
+- Continue-As-New checkpoint `development-run-checkpoint/3` carries the exact
+  frozen canonical `requiredRuntimeIdentity` across every hop. Pre-TA026 v1/v2
+  checkpoints remain replay-compatible without the field. A v3 checkpoint
+  cannot silently synthesize null / erase TA026 authority; non-canonical
+  digests fail closed.
+- Identity preimage binds complete **raw** `package.json` bytes, `package-lock.json`,
+  production `tsconfig.json`, fail-closed `src/**` walk, core role manifest,
+  Node version, and repository bindings. `runtimeInstanceId` is diagnostic only.
+- Positive `live_current` also requires a fresh supervisor heartbeat
+  (`DEFAULT_HEARTBEAT_FRESH_MS` = 30s; age in `[0, window]`, future timestamps
+  fail closed) in addition to PID/starttime fencing and READY/child readiness.
+- Canonical wire digest is Workflow-safe
+  `development-runtime-identity/1:sha256:[0-9a-f]{64}` on all trusted boundaries.
+- `development:runtime` fences build snapshot: identity before build === after
+  build before spawning Workers.
+- start/adopt re-prove freshness immediately before `workflow.start`.
+- No new database; local-first only.

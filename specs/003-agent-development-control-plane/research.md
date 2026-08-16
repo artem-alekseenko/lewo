@@ -352,3 +352,34 @@ Ref update may already be irreversible from the Workflow's point of view.
 Sync failure never retries commit creation/ref mutation ambiguously, never
 fabricates `outcome=failed` for an already-settled commit, and never auto-
 rolls the target ref backwards.
+
+### TA026 notes (research.md)
+
+**Status:** accepted.
+
+- Defect: after TA025 acceptance, T099 ran under a long-lived
+  `development:runtime` originally built at `376b63a…`. Preflight reported
+  `ok: true` with `workerLiveness = "not_claimed"` — validating disk config +
+  Temporal reachability without proving live Worker implementation identity.
+  Checkout settlement reproduced the pre-TA025 index/worktree defect despite a
+  successful T099 product commit (`6d54172…`). Historically the campaign was
+  PAUSED immediately after T099; after forensic export the operator retired
+  both remaining pre-TA026 runs (`318e5297…` /
+  `7e15a93a-1ec0-492b-a420-cdd2996957ab` and `380df163…` /
+  `01a00993-0155-7167-8342-87f74588df79`) with
+  `retire_pre_ta026_campaign_after_forensic_export`. Those campaigns are not
+  resumable; future work needs a new TA026-protected campaign.
+- Fix: deterministic control-plane runtime identity bound to the live
+  supervisor generation; shared fail-closed freshness gate on preflight/adopt/
+  start; Activity-side identity assert for TOCTOU after Workflow creation.
+- Identity deliberately excludes product-only `backend/` commits so ordinary
+  product work does not force runtime restarts; TA025-style
+  `agent-orchestration` changes must.
+- Replay: optional `requiredRuntimeIdentity` on DevelopmentRun input; checkpoint
+  v3 carries it across Continue-As-New; patch `ta026-runtime-identity-v1`; no
+  nondeterministic FS/process checks in Workflow code.
+- Heartbeat freshness is part of positive live authority for the local
+  supervisor architecture (PID/starttime alone is insufficient if the
+  supervisor loop has stalled).
+- Acceptance disposition: stale development runtime shut down (`not_running`);
+  Temporal Server left running; no Running Workflow executions.

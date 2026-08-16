@@ -29,6 +29,7 @@ import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { DecodeError } from "../decode/errors.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
 import { DevelopmentCompletionBaselineError } from "../pure/development-completion-baseline.js";
+import { DevelopmentRuntimeFreshnessError } from "../contracts/development-runtime-freshness.js";
 import { applyDevelopmentOperatorEnvironment } from "../runtime/development-operator-environment.js";
 
 function printJson(value: unknown): void {
@@ -36,6 +37,14 @@ function printJson(value: unknown): void {
 }
 
 function printError(error: unknown): void {
+  if (error instanceof DevelopmentRuntimeFreshnessError) {
+    printJson({
+      error: "development_runtime_freshness",
+      code: error.code,
+      message: error.message,
+    });
+    return;
+  }
   if (error instanceof StartRejectionError) {
     printJson({
       error: "start_rejection",

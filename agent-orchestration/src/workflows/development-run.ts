@@ -46,11 +46,13 @@ import type {
   TrustedTaskCompletion,
   TrustedTaskExecutionAuthority,
 } from "../contracts/development-run.js";
+import type { DevelopmentRuntimeIdentityDigest } from "../contracts/development-runtime-identity.js";
 import {
   TA017_AUTONOMOUS_LOOP_PATCH,
   TA019_RESUMABLE_CAMPAIGN_PATCH,
   TA020_CAMPAIGN_RUN_TASK_ID_PATCH,
   TA025_CHECKOUT_SYNC_PATCH,
+  TA026_RUNTIME_IDENTITY_PATCH,
 } from "../contracts/development-run.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
@@ -70,6 +72,7 @@ import { projectBaselineForEligibility } from "../pure/development-completion-ba
 import {
   buildDevelopmentRunCheckpoint,
   checkpointCompletionBaseline,
+  checkpointRequiredRuntimeIdentity,
   DevelopmentRunCheckpointError,
 } from "../pure/development-run-checkpoint.js";
 import {
@@ -147,6 +150,9 @@ interface CampaignContext {
   resumableCampaignEnabled: boolean;
   /** TA025: pause when checkout sync fails after successful commit. */
   checkoutSyncEnabled: boolean;
+  /** TA026: Activity-side live runtime identity assert when frozen input present. */
+  runtimeIdentityBindingEnabled: boolean;
+  requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest | null;
   /** When set, next attempt must select this exact taskKey (retry-safe resume). */
   forcedTaskKey: string | null;
   /** True after a closed prior RunTask for the forced task (ALLOW_DUPLICATE). */
@@ -223,6 +229,7 @@ export async function DevelopmentRunWorkflow(
   const autonomousCommitEnabled = patched(TA017_AUTONOMOUS_LOOP_PATCH);
   const resumableCampaignEnabled = patched(TA019_RESUMABLE_CAMPAIGN_PATCH);
   const checkoutSyncEnabled = patched(TA025_CHECKOUT_SYNC_PATCH);
+  const runtimeIdentityBindingEnabled = patched(TA026_RUNTIME_IDENTITY_PATCH);
 
   const info = workflowInfo();
   let classified;
@@ -262,6 +269,12 @@ export async function DevelopmentRunWorkflow(
       autonomousCommitEnabled,
       resumableCampaignEnabled,
       checkoutSyncEnabled,
+      runtimeIdentityBindingEnabled,
+      // TA026: preserve exact frozen identity from checkpoint v3.
+      // Pre-TA026 v1/v2 checkpoints genuinely lack the field → null (replay).
+      // Never synthesize null for a v3/malformed TA026 continuation (decode
+      // already fail-closes missing/empty identity on v3).
+      requiredRuntimeIdentity: checkpointRequiredRuntimeIdentity(checkpoint),
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
     };
@@ -290,6 +303,8 @@ export async function DevelopmentRunWorkflow(
     autonomousCommitEnabled,
     resumableCampaignEnabled,
     checkoutSyncEnabled,
+    runtimeIdentityBindingEnabled,
+    requiredRuntimeIdentity: input.requiredRuntimeIdentity ?? null,
     forcedTaskKey: null,
     isTaskRetryAttempt: false,
   };
@@ -352,6 +367,26 @@ async function runOneTaskCampaign(
         return supervisorFail(ctx, "campaign_payload_capacity_exceeded");
       }
       throw error;
+    }
+  }
+
+  // TA026: bind frozen campaign identity to the live Worker generation before
+  // any task selection / prove / Git work. Skip only when absent (pre-TA026
+  // replay or legacy Continue-As-New without frozen identity). When present
+  // (initial TA026 start or every TA026 continuation Run), assert before work.
+  if (
+    ctx.runtimeIdentityBindingEnabled &&
+    ctx.requiredRuntimeIdentity !== null
+  ) {
+    try {
+      await plan.assertDevelopmentRuntimeIdentity({
+        expectedRuntimeIdentity: ctx.requiredRuntimeIdentity,
+      });
+    } catch (error) {
+      if (isCancellation(error)) {
+        throw error;
+      }
+      return supervisorFail(ctx, "campaign_invariant_failed");
     }
   }
 
@@ -1029,6 +1064,8 @@ async function runOneTaskCampaign(
     // Tasks remain — Continue-As-New at safe between-task boundary.
     let checkpoint;
     try {
+      const frozenIdentity = working.requiredRuntimeIdentity;
+      const carryIdentity = frozenIdentity !== null;
       checkpoint = buildDevelopmentRunCheckpoint({
         plan: working.plan,
         completed: nextCompleted,
@@ -1036,8 +1073,14 @@ async function runOneTaskCampaign(
         orchestrationPolicyVersion: working.orchestrationPolicyVersion,
         policyVersion: working.policyVersion,
         // Explicit null|baseline ⇒ schema v2 under TA019; omit for pre-TA019.
-        ...(resumableCampaignEnabled
+        // TA026 v3 always requires explicit completionBaseline (including null).
+        ...(resumableCampaignEnabled || carryIdentity
           ? { completionBaseline: working.completionBaseline }
+          : {}),
+        // TA026: carry the exact frozen campaign identity into checkpoint v3.
+        // Never recompute. Omit when absent so legacy v1/v2 shape is preserved.
+        ...(carryIdentity
+          ? { requiredRuntimeIdentity: frozenIdentity }
           : {}),
       });
     } catch (error) {

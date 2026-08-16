@@ -18,6 +18,7 @@ import {
   DEVELOPMENT_RUN_WORKFLOW_NAME,
   startDevelopmentRunWorkflow,
 } from "../../src/client/start-development-run.js";
+import { installTestRuntimeIdentityEnv, proveTestRuntimeFreshness } from "../helpers/ta026-runtime-freshness.js";
 import {
   getDevelopmentRunResult,
   queryDevelopmentRunStatus,
@@ -153,6 +154,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     registry = repo.registry;
 
     env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("happy");
     counters = fakes.counters;
@@ -190,6 +192,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -270,6 +273,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
       {
         loadBaseAuthority: () =>
           loadAuthorizedRerunBaseAuthority(baseAuthorityEnv()),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
   }
@@ -563,6 +567,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
     });
 
     const localEnv = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = localEnv.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("pause_during_executor");
     const planActs = createPlanActivities(restartRegistry);
@@ -592,6 +597,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -640,6 +646,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
               LEWO_REPOSITORY_ROOT: restartRepo,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
 
@@ -790,6 +797,7 @@ describe("TA016 cancelled child → campaign cancelled", () => {
     });
 
     env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("cancel_during_executor");
     const planActs = createPlanActivities(registry);
@@ -810,6 +818,7 @@ describe("TA016 cancelled child → campaign cancelled", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -871,6 +880,7 @@ describe("TA016 cancelled child → campaign cancelled", () => {
             LEWO_REPOSITORY_ROOT: repoRoot,
             LEWO_COMMIT_TARGET_REF: "refs/heads/main",
           }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
 
@@ -922,6 +932,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("happy");
     const before = fakes.counters.executorSpawns;
@@ -940,6 +951,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
         taskQueue: TASK_QUEUES.workspace,
         activities: {
           ...fakes.workspaceActivities,
+          assertDevelopmentRuntimeIdentity: async () => undefined,
           proveTrustedTaskDefinition: async () => {
             throw ApplicationFailure.nonRetryable(
               "injected definition proof failure",
@@ -993,6 +1005,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       const result = await getDevelopmentRunResult(env.client, started.workflowId);
@@ -1045,6 +1058,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("happy");
     const planActs = createPlanActivities(registry);
@@ -1064,6 +1078,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -1147,6 +1162,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       const result = await getDevelopmentRunResult(env.client, started.workflowId);
@@ -1183,6 +1199,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("executor_external_block");
     const planActs = createPlanActivities(registry);
@@ -1202,6 +1219,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -1249,6 +1267,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       let status = await queryDevelopmentRunStatus(
@@ -1299,6 +1318,7 @@ describe("TA016 correction — parent-close REQUEST_CANCEL containment", () => {
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("cancel_during_executor");
     const planActs = createPlanActivities(registry);
@@ -1319,6 +1339,7 @@ describe("TA016 correction — parent-close REQUEST_CANCEL containment", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -1366,6 +1387,7 @@ describe("TA016 correction — parent-close REQUEST_CANCEL containment", () => {
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
 
@@ -1483,6 +1505,7 @@ describe("TA016 correction — plan failure non-retryable + attempts==1", () => 
     };
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("happy");
     const planActs = createPlanActivities(registry);
@@ -1502,6 +1525,7 @@ describe("TA016 correction — plan failure non-retryable + attempts==1", () => 
         taskQueue: TASK_QUEUES.workspace,
         activities: {
           ...fakes.workspaceActivities,
+          assertDevelopmentRuntimeIdentity: async () => undefined,
           proveTrustedTaskDefinition: async (input: unknown) => {
             proveAttempts += 1;
             return planActs.proveTrustedTaskDefinition(input);
@@ -1599,6 +1623,7 @@ describe("TA016 correction — FailedResult child mapping", () => {
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("impl_report_rejected");
     const planActs = createPlanActivities(registry);
@@ -1618,6 +1643,7 @@ describe("TA016 correction — FailedResult child mapping", () => {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({
@@ -1665,6 +1691,7 @@ describe("TA016 correction — FailedResult child mapping", () => {
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       let status = await queryDevelopmentRunStatus(
@@ -1721,6 +1748,7 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
     });
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const planActs = createPlanActivities(registry);
     // Stub child needs no activity workers beyond prove.
@@ -1741,6 +1769,7 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
     ];
@@ -1764,6 +1793,7 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
               LEWO_REPOSITORY_ROOT: repoRoot,
               LEWO_COMMIT_TARGET_REF: "refs/heads/main",
             }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       return await observe({

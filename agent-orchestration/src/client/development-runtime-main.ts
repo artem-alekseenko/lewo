@@ -11,6 +11,7 @@ import {
   startDevelopmentRuntime,
   stopDevelopmentRuntime,
 } from "./development-runtime.js";
+import { describeDevelopmentRuntimeFreshness } from "../runtime/development-runtime-freshness.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
 
 function parseStartFlags(argv: string[]): {
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
       return;
     }
     if (command === "status") {
-      const report = getDevelopmentRuntimeStatus();
+      const report = describeDevelopmentRuntimeFreshness();
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
       return;
     }

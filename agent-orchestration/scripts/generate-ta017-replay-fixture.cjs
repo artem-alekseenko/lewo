@@ -304,6 +304,7 @@ async function main() {
         activities: {
           ...fakes.workspaceActivities,
           proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+          assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
         },
       }),
       await Worker.create({

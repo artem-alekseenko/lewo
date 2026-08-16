@@ -22,6 +22,7 @@ import type {
   DevelopmentRunPauseReason,
   TrustedDevelopmentCompletionBaselineV1,
 } from "./development-completion-baseline.js";
+import type { DevelopmentRuntimeIdentityDigest } from "./development-runtime-identity.js";
 
 export type { TrustedTaskExecutionAuthority };
 export type {
@@ -42,6 +43,14 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION =
 /** TA019 Continue-As-New checkpoint carrying compact baseline authority. */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 =
   "development-run-checkpoint/2" as const;
+
+/**
+ * TA026 Continue-As-New checkpoint: TA019 baseline carriage plus the frozen
+ * campaign `requiredRuntimeIdentity`. Pre-TA026 v1/v2 checkpoints remain
+ * replay-compatible without this field.
+ */
+export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 =
+  "development-run-checkpoint/3" as const;
 
 export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
 
@@ -69,6 +78,9 @@ export const TA025_CHECKOUT_SYNC_PATCH =
  *
  * TA019: `completionBaseline` is null on ordinary `development:start` and
  * non-null only on the distinct `development:adopt` path after trusted bind.
+ *
+ * TA026: `requiredRuntimeIdentity` is the live development runtime identity
+ * proven at start/adopt. Absent on pre-TA026 histories (replay).
  */
 export interface DevelopmentRunInput {
   readonly plan: TrustedPlanSnapshot;
@@ -81,7 +93,20 @@ export interface DevelopmentRunInput {
    * Never a TrustedTaskCompletion[] injection.
    */
   readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
+  /**
+   * Live development runtime implementation identity proven at client start.
+   * Frozen trusted input for Activity-side TOCTOU binding — never computed
+   * inside Workflow code. Canonical `development-runtime-identity/1` digest.
+   */
+  readonly requiredRuntimeIdentity?: DevelopmentRuntimeIdentityDigest;
 }
+
+/**
+ * TA026 live runtime identity binding version gate.
+ * Histories without this marker skip Activity identity assert.
+ */
+export const TA026_RUNTIME_IDENTITY_PATCH =
+  "ta026-runtime-identity-v1" as const;
 
 /**
  * Canonical trusted completion — commit-bound only (TA017).
@@ -130,9 +155,29 @@ export interface DevelopmentRunCheckpointV2 {
   readonly status: "running";
 }
 
+/**
+ * TA026 checkpoint: preserves the exact campaign-start runtime identity across
+ * every Continue-As-New hop. `requiredRuntimeIdentity` is mandatory and
+ * must be the canonical digest wire form — absence is legacy v1/v2 only,
+ * never silent null on v3.
+ */
+export interface DevelopmentRunCheckpointV3 {
+  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
+  readonly plan: TrustedPlanSnapshot;
+  readonly completed: readonly TrustedTaskCompletion[];
+  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  readonly executionBaseRevision: TreeRevision;
+  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
+  readonly policyVersion: AgentPolicyVersion;
+  readonly status: "running";
+  /** Exact frozen identity from campaign creation — never recomputed. */
+  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+}
+
 export type DevelopmentRunCheckpoint =
   | DevelopmentRunCheckpointV1
-  | DevelopmentRunCheckpointV2;
+  | DevelopmentRunCheckpointV2
+  | DevelopmentRunCheckpointV3;
 
 export type DevelopmentRunStage =
   | "STARTED"

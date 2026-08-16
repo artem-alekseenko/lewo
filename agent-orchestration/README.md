@@ -395,9 +395,11 @@ Resume prove freezes CommitTask `targetRef` + plan `sourceRepositoryKey`
 sync/ref failure / ABSENT checkoutSynchronization → campaign PAUSED
 (`checkout_synchronization_required`); next task must not start until
 coherence is re-proven. First real autonomous product commits T097/T098 are
-retained; the live `318e5297…` campaign remains intentionally paused — do
-**not** resume it or start T099 from that campaign until trusted adoption
-baseline advancement is handled separately.
+retained. Historically the `318e5297…` campaign was intentionally paused after
+those commits; after TA026 forensic export that campaign (and the later
+`380df163…` T099 campaign) were **retired/terminated** and must not be
+resumed/reused — adopt a new TA026-protected campaign for future product work.
+T099 product acceptance and baseline advancement past T098 remain separate.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -436,9 +438,30 @@ only when their saved identity still matches. Unprovable identity fails closed.
 
 Supervisor state absence is not the same as an unreadable state file:
 missing state permits start / idempotent down; malformed JSON, unsupported
-schema (including legacy v1), invalid shape, or permission/I/O errors fail
+schema (including legacy v1/v2 without identity), invalid shape, or permission/I/O errors fail
 closed — no overwrite, no process signaling, and `runtime:down` does not stop
 Temporal until ownership ambiguity is resolved.
+
+**TA026 runtime identity / freshness:** after READY the supervisor prints
+`runtimeIdentity` and `runtimeInstanceId` (`runtimeInstanceId` is diagnostic /
+correlational only — execution authority is `runtimeIdentity` plus live
+fencing). Supervisor state schema `development-runtime-supervisor/3` persists
+the deterministic control-plane identity loaded by that live generation after a
+build-snapshot fence (identity before production build must equal identity
+after). Canonical wire form is
+`development-runtime-identity/1:sha256:<64 lowercase hex>`.
+`development:preflight`, `development:adopt`, and `development:start` share
+`proveLiveDevelopmentRuntimeFreshness` — start/adopt re-prove immediately before
+`workflow.start` and freeze that late identity. A successful executable
+preflight reports `workerLiveness: "live_current"` (never `not_claimed`).
+Positive freshness requires matched supervisor/children PID+starttime, fresh
+supervisor heartbeat (30s; future timestamps fail closed), READY, and
+identity/config match. Stale, absent, incomplete, or misconfigured live
+runtimes fail closed with typed codes before any Workflow start. TA026 campaigns
+freeze identity into DevelopmentRun input and carry it exactly across
+Continue-As-New (`development-run-checkpoint/3`).
+`development:runtime:status` includes a freshness classification
+(`running_current` / `running_stale` / `not_running` / …).
 
 Non-secret local defaults (env always wins when set): `TEMPORAL_ADDRESS`,
 `TEMPORAL_NAMESPACE=lewo-agent-dev`, `LEWO_REPOSITORY_KEY=lewo`,
@@ -752,13 +775,14 @@ derives `executionBaseRevision` from configured `LEWO_COMMIT_TARGET_REF` tip
 (not a caller SHA), and starts `DevelopmentRunWorkflow` with an empty baseline.
 `development:preflight` (adopt mode) and `development:adopt` bind the same plan
 plus a trusted completion baseline from the **same** `planSourceRevision`.
-Preflight selects the next eligible task under the baseline projection (for the
-current product: 332 tasks, baseline 96, next `t097` / `T097`) and probes that
-frozen authority — it must not silently use `completed=[]`. The supervisor
-selects the eligible task (union of baseline + TA017 completions), proves the
-frozen definition, and starts `RunTaskWorkflow`. Operator `pause` / `resume`
-use only `--workflow-id`; resume cannot inject task/plan/completion/base-revision
-authority.
+Preflight also fail-closed proves the live `development:runtime` matches the
+current control-plane identity (TA026) before Temporal campaign start.
+Preflight selects the next eligible task under the baseline projection and
+probes that frozen authority — it must not silently use `completed=[]`. The
+supervisor selects the eligible task (union of baseline + TA017 completions),
+proves the frozen definition, and starts `RunTaskWorkflow`. Operator `pause` /
+`resume` use only `--workflow-id`; resume cannot inject
+task/plan/completion/base-revision authority.
 
 **TA017 (live path):** after `ReadyForCommit`, the supervisor starts
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,
@@ -912,12 +936,14 @@ is forbidden.
 | TA023 | Reviewer result contract parity & runtime protocol diagnostics — **accepted** |
 | TA024 | Implementation-report assembly contract parity & runtime diagnostics — **accepted** |
 | TA025 | Checked-out target ref synchronization after autonomous commit — **accepted** |
+| TA026 | Development runtime identity & freshness gate — **accepted** |
 
-TA014–TA025 are accepted. Do **not** resume the live paused `318e5297…`
-campaign, rerun T097/T098, or start T099 from that campaign until trusted
-adoption baseline advancement is completed separately. See
+TA014–TA026 are accepted. Pre-TA026 campaigns `318e5297…` and `380df163…` were
+retired/terminated after forensic export and must not be resumed/reused; adopt
+a new TA026-protected campaign for future product work. T099 product acceptance
+and baseline advancement past T098 remain separate. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
-and `test/TA025-coverage.md`.
+`test/TA025-coverage.md`, and `test/TA026-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

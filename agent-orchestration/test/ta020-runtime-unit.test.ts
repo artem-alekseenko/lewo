@@ -29,6 +29,21 @@ import {
 } from "../src/client/development-run-cli.js";
 import { applyDevelopmentLocalDefaults } from "../src/runtime/development-local-defaults.js";
 import { createProcessIdentityFence } from "../src/runtime/local-process-identity.js";
+import type { DevelopmentRuntimeIdentity } from "../src/runtime/development-runtime-identity.js";
+import { brandDevelopmentRuntimeIdentityDigest } from "../src/contracts/development-runtime-identity.js";
+
+const FAKE_RUNTIME_IDENTITY: DevelopmentRuntimeIdentity = {
+  schemaVersion: "development-runtime-identity/1",
+  runtimeIdentity: brandDevelopmentRuntimeIdentityDigest(
+    "development-runtime-identity/1:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  ),
+  bindings: {
+    repositoryKey: "lewo",
+    repositoryRoot: "/tmp/fake-repo",
+    packageRoot: "/tmp/fake-package",
+    nodeVersion: "26.5.0",
+  },
+};
 
 /** Identity fence for fake child PIDs (real /proc would be absent). */
 function fakeProcessIdentityFence() {
@@ -43,6 +58,10 @@ function fakeProcessIdentityFence() {
       return ticks.get(pid)!;
     },
   });
+}
+
+function fakeComputeRuntimeIdentity(): DevelopmentRuntimeIdentity {
+  return FAKE_RUNTIME_IDENTITY;
 }
 
 class FakeChild extends EventEmitter {
@@ -177,6 +196,8 @@ describe("TA020 development runtime supervisor", () => {
         validateConfigs: (_env, withPublisher) => {
           validatedWithPublisher = withPublisher;
         },
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
         log: (line) => logs.push(line),
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,
@@ -210,6 +231,8 @@ describe("TA020 development runtime supervisor", () => {
             writeState: () => undefined,
             clearState: () => undefined,
             validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
             log: () => undefined,
             setTerminalTitle: () => undefined,
             installSignalHandlers: false,
@@ -250,6 +273,8 @@ describe("TA020 development runtime supervisor", () => {
             writeState: () => undefined,
             clearState: () => undefined,
             validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
             log: () => undefined,
             setTerminalTitle: () => undefined,
             installSignalHandlers: false,
@@ -280,6 +305,8 @@ describe("TA020 development runtime supervisor", () => {
         writeState: () => undefined,
         clearState: () => undefined,
         validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
         log: (line) => logs.push(line),
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,
@@ -313,6 +340,8 @@ describe("TA020 development runtime supervisor", () => {
         writeState: () => undefined,
         clearState: () => undefined,
         validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
         log: (line) => logs.push(line),
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,
@@ -349,6 +378,8 @@ describe("TA020 development runtime supervisor", () => {
         writeState: () => undefined,
         clearState: () => undefined,
         validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
         log: () => undefined,
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,
@@ -432,6 +463,8 @@ describe("TA020 development runtime supervisor", () => {
         writeState: () => undefined,
         clearState: () => undefined,
         validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
+        readStateResult: () => ({ kind: "absent" as const }),
         log: () => undefined,
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,

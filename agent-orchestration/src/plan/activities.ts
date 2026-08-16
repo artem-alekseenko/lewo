@@ -20,11 +20,20 @@ import {
 import { assertValidTaskKey } from "../pure/keys.js";
 import { failBoundary } from "../storage/errors.js";
 import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
-import { assertObject, failDecode } from "../decode/errors.js";
+import { assertExactKeys, assertObject, failDecode } from "../decode/errors.js";
+import { readInjectedRuntimeIdentity } from "../runtime/development-runtime-identity.js";
+import {
+  isDevelopmentRuntimeIdentityDigest,
+  type DevelopmentRuntimeIdentityDigest,
+} from "../contracts/development-runtime-identity.js";
 
 export interface ProveTrustedTaskDefinitionInput {
   readonly plan: unknown;
   readonly taskKey: string;
+}
+
+export interface AssertDevelopmentRuntimeIdentityInput {
+  readonly expectedRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
 }
 
 function decodeProveInput(value: unknown): {
@@ -48,6 +57,19 @@ function decodeProveInput(value: unknown): {
     plan: decodeTrustedPlanSnapshot(value.plan, "ProveTrustedTaskDefinitionInput.plan"),
     taskKey: value.taskKey,
   };
+}
+
+function decodeAssertRuntimeIdentityInput(value: unknown): {
+  expectedRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+} {
+  assertObject(value, "AssertDevelopmentRuntimeIdentityInput");
+  assertExactKeys(value, ["expectedRuntimeIdentity"], "AssertDevelopmentRuntimeIdentityInput");
+  if (!isDevelopmentRuntimeIdentityDigest(value.expectedRuntimeIdentity)) {
+    failDecode(
+      "AssertDevelopmentRuntimeIdentityInput.expectedRuntimeIdentity: must be canonical development-runtime-identity/1 digest",
+    );
+  }
+  return { expectedRuntimeIdentity: value.expectedRuntimeIdentity };
 }
 
 /**
@@ -83,6 +105,7 @@ export function createPlanActivities(registry: ConfigRepositoryRegistry): {
   proveTrustedTaskDefinition: (
     input: unknown,
   ) => Promise<TrustedTaskExecutionAuthority>;
+  assertDevelopmentRuntimeIdentity: (input: unknown) => Promise<void>;
 } {
   return {
     async proveTrustedTaskDefinition(
@@ -117,6 +140,37 @@ export function createPlanActivities(registry: ConfigRepositoryRegistry): {
           plan: decoded.plan,
           resolved,
         });
+      } catch (error) {
+        mapPlanFailureToBoundary(error);
+      }
+    },
+
+    /**
+     * TA026 TOCTOU binding: compare frozen campaign identity to the identity
+     * injected into this live Worker by development:runtime.
+     */
+    async assertDevelopmentRuntimeIdentity(input: unknown): Promise<void> {
+      let decoded: ReturnType<typeof decodeAssertRuntimeIdentityInput>;
+      try {
+        decoded = decodeAssertRuntimeIdentityInput(input);
+      } catch (error) {
+        mapPlanFailureToBoundary(error);
+      }
+
+      try {
+        const live = readInjectedRuntimeIdentity();
+        if (live === null) {
+          failBoundary(
+            "orchestration_invariant_failed",
+            "development runtime identity missing on Worker (LEWO_RUNTIME_IDENTITY)",
+          );
+        }
+        if (live !== decoded.expectedRuntimeIdentity) {
+          failBoundary(
+            "orchestration_invariant_failed",
+            "development runtime identity mismatch versus campaign requirement",
+          );
+        }
       } catch (error) {
         mapPlanFailureToBoundary(error);
       }

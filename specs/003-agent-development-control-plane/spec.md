@@ -5,7 +5,7 @@
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
-accepted**; **TA024 accepted**; **TA025 accepted**
+accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -525,3 +525,46 @@ discovered after the first successful real autonomous product commit:
 - Out of scope for the TA025 correction itself: resuming the live paused
   campaign; product task content; publication; Temporal history rewrite;
   advancing the trusted development completion baseline past T096.
+
+## TA026 — Development Runtime Identity & Freshness Gate
+
+**Status:** accepted.
+
+TA014–TA025 remain accepted. TA026 closes the post-T099 control-plane defect:
+`development:preflight` could return `ok: true` with `workerLiveness =
+"not_claimed"` while a stale live `development:runtime` (loaded before later
+control-plane commits such as TA025) executed the campaign. The T099 product
+commit is retained and valid; checkout settlement used pre-TA025 Worker code.
+
+**Historical vs current disposition:** immediately after T099 the affected
+campaign was application-PAUSED (`after_commit_before_next`). After forensic
+export, the operator retired/terminated both remaining pre-TA026 DevelopmentRun
+executions (`318e5297…` / `380df163…`) with reason
+`retire_pre_ta026_campaign_after_forensic_export`. Those campaigns MUST NOT be
+resumed or reused. Future product work MUST use a new TA026-protected campaign.
+T099 product acceptance and baseline advancement past T098 remain separate.
+
+- A versioned deterministic **runtime identity** (`development-runtime-identity/1`)
+  MUST be derived from control-plane implementation authority (agent-orchestration
+  `src/`, package/lock authority, core role queues, Node version, repositoryKey,
+  repositoryRoot) — not file mtimes, not product-only HEAD.
+- `development:runtime` MUST bind that identity to the **live** supervisor
+  generation (supervisor state schema `development-runtime-supervisor/3`,
+  PID+starttime fencing, `LEWO_RUNTIME_IDENTITY` injection, READY only when all
+  required core roles are ready; revoke positive READY on required child loss).
+- `development:preflight`, `development:adopt`, and `development:start` MUST
+  share the same fail-closed freshness proof. Successful executable preflight
+  MUST report `workerLiveness = "live_current"` (never `not_claimed`).
+- Typed rejection codes MUST distinguish absent / stale / incomplete /
+  configuration mismatch / unreadable / identity unverifiable cases.
+- Campaign start MUST freeze the proven identity into DevelopmentRun input (and
+  memo) and Activity-assert it under Temporal patch `ta026-runtime-identity-v1`
+  without nondeterministic filesystem checks inside Workflow code. Every
+  Continue-As-New hop of a TA026 campaign MUST carry the exact frozen identity
+  in checkpoint `development-run-checkpoint/3` and re-assert before task work.
+- Positive live freshness MUST require a fresh supervisor heartbeat in addition
+  to PID/starttime fencing, READY, required children, and identity match.
+- Stale supervisor artifacts from dead processes MUST fail closed.
+- Out of scope: resuming/reusing retired pre-TA026 campaigns; advancing baseline
+  past T098; starting T100; product task content; redesigning CommitTask
+  checkout semantics.

@@ -49,6 +49,13 @@ import {
   type DevelopmentRuntimeRoleId,
 } from "../runtime/development-runtime-roles.js";
 import {
+  computeDevelopmentRuntimeIdentity,
+  isDevelopmentRuntimeIdentityDigest,
+  LEWO_RUNTIME_IDENTITY_ENV,
+  LEWO_RUNTIME_INSTANCE_ID_ENV,
+  type DevelopmentRuntimeIdentityDigest,
+} from "../runtime/development-runtime-identity.js";
+import {
   createProcessIdentityFence,
   defaultProcessIdentityFence,
   isValidLocalProcessIdentity,
@@ -60,8 +67,9 @@ import { loadRuntimeMode } from "../runtime/mode.js";
 
 export const DEVELOPMENT_RUNTIME_STATE_DIR_NAME = "runtime";
 export const DEVELOPMENT_RUNTIME_STATE_FILE = "supervisor.json";
+/** TA026: adds live runtimeIdentity + repository/config bindings. */
 export const DEVELOPMENT_RUNTIME_SUPERVISOR_SCHEMA =
-  "development-runtime-supervisor/2" as const;
+  "development-runtime-supervisor/3" as const;
 
 export const DEFAULT_WORKER_READY_TIMEOUT_MS = 120_000;
 export const DEFAULT_GRACEFUL_SHUTDOWN_MS = 15_000;
@@ -83,6 +91,15 @@ export interface DevelopmentRuntimeSupervisorState {
   readonly schemaVersion: typeof DEVELOPMENT_RUNTIME_SUPERVISOR_SCHEMA;
   /** Correlation id for this supervisor start — not an ownership fence. */
   readonly runtimeInstanceId: string;
+  /**
+   * Deterministic control-plane implementation identity loaded by this live
+   * runtime (TA026). Not a timestamp; not product HEAD.
+   */
+  readonly runtimeIdentity: DevelopmentRuntimeIdentityDigest;
+  readonly repositoryKey: string;
+  /** Canonical realpath of the configured repository root. */
+  readonly repositoryRoot: string;
+  readonly nodeVersion: string;
   readonly supervisor: LocalProcessIdentity;
   readonly startedAtUtc: string;
   readonly packageRoot: string;
@@ -152,10 +169,17 @@ export interface DevelopmentRuntimeDeps {
     env: NodeJS.ProcessEnv,
     withPublisher: boolean,
   ) => void;
+  /** Override identity computation (unit tests with fake package roots). */
+  readonly computeRuntimeIdentity?: typeof computeDevelopmentRuntimeIdentity;
 }
 
 function packageRootFromModule(): string {
   return path.resolve(__dirname, "../..");
+}
+
+/** Public package-root resolver for freshness proofs and tests. */
+export function resolveDevelopmentRuntimePackageRoot(): string {
+  return packageRootFromModule();
 }
 
 export function developmentRuntimeStateDir(
@@ -235,6 +259,13 @@ export function parseSupervisorState(raw: unknown): ParseSupervisorStateResult {
   if (
     typeof parsed.runtimeInstanceId !== "string" ||
     parsed.runtimeInstanceId.length === 0 ||
+    !isDevelopmentRuntimeIdentityDigest(parsed.runtimeIdentity) ||
+    typeof parsed.repositoryKey !== "string" ||
+    parsed.repositoryKey.length === 0 ||
+    typeof parsed.repositoryRoot !== "string" ||
+    parsed.repositoryRoot.length === 0 ||
+    typeof parsed.nodeVersion !== "string" ||
+    parsed.nodeVersion.length === 0 ||
     !isValidLocalProcessIdentity(parsed.supervisor) ||
     parsed.supervisor.expectedKind !== "supervisor" ||
     typeof parsed.startedAtUtc !== "string" ||
@@ -705,7 +736,11 @@ export interface DevelopmentRuntimeStatusReport {
   readonly ownershipStatus: DevelopmentRuntimeOwnershipStatus;
   readonly unreadableReason: DevelopmentRuntimeStateUnreadableReason | null;
   readonly runtimeInstanceId: string | null;
+  /** Live runtime implementation identity from supervisor state, if present. */
+  readonly liveRuntimeIdentity: string | null;
+  readonly repositoryKey: string | null;
   readonly ready: boolean;
+  readonly coreRolesReady: boolean;
   readonly heartbeatFresh: boolean;
   readonly startedAtUtc: string | null;
   readonly heartbeatAtUtc: string | null;
@@ -773,7 +808,10 @@ export function getDevelopmentRuntimeStatus(options?: {
       ownershipStatus: "absent",
       unreadableReason: null,
       runtimeInstanceId: null,
+      liveRuntimeIdentity: null,
+      repositoryKey: null,
       ready: false,
+      coreRolesReady: false,
       heartbeatFresh: false,
       startedAtUtc: null,
       heartbeatAtUtc: null,
@@ -799,7 +837,10 @@ export function getDevelopmentRuntimeStatus(options?: {
       ownershipStatus: "unverifiable",
       unreadableReason: readResult.reason,
       runtimeInstanceId: null,
+      liveRuntimeIdentity: null,
+      repositoryKey: null,
       ready: false,
+      coreRolesReady: false,
       heartbeatFresh: false,
       startedAtUtc: null,
       heartbeatAtUtc: null,
@@ -838,10 +879,21 @@ export function getDevelopmentRuntimeStatus(options?: {
     publisherChild !== undefined &&
     fence.classifyProcessIdentity(publisherChild.identity) === "matched";
 
+  const coreRolesReady =
+    supervisorMatched &&
+    state.ready === true &&
+    coreRoles.every((role) => {
+      const child = children.find((c) => c.role === role);
+      return child !== undefined && child.alive && child.ready;
+    });
+
   const heartbeatAtUtc = state.heartbeatAtUtc;
+  const heartbeatMs = Date.parse(heartbeatAtUtc);
+  const heartbeatAge = nowMs - heartbeatMs;
   const heartbeatFresh =
-    Number.isFinite(Date.parse(heartbeatAtUtc)) &&
-    nowMs - Date.parse(heartbeatAtUtc) <= heartbeatFreshMs;
+    Number.isFinite(heartbeatMs) &&
+    heartbeatAge >= 0 &&
+    heartbeatAge <= heartbeatFreshMs;
 
   return {
     supervisorRunning: supervisorMatched,
@@ -851,7 +903,10 @@ export function getDevelopmentRuntimeStatus(options?: {
     ownershipStatus: "established",
     unreadableReason: null,
     runtimeInstanceId: state.runtimeInstanceId,
-    ready: supervisorMatched && state.ready === true,
+    liveRuntimeIdentity: state.runtimeIdentity,
+    repositoryKey: state.repositoryKey,
+    ready: coreRolesReady,
+    coreRolesReady,
     heartbeatFresh,
     startedAtUtc: state.startedAtUtc,
     heartbeatAtUtc,
@@ -864,7 +919,7 @@ export function getDevelopmentRuntimeStatus(options?: {
     publisherRunning,
     stateFile,
     note:
-      "PID values are diagnostic only. Process ownership requires PID + Linux /proc starttime identity. Stale or PID-reused state never authorizes signals or implies active pollers.",
+      "PID values are diagnostic only. Process ownership requires PID + Linux /proc starttime identity. Stale or PID-reused state never authorizes signals or implies active pollers. Positive READY requires all required core roles identity-matched under the supervisor runtimeIdentity.",
   };
 }
 
@@ -1156,14 +1211,62 @@ export async function startDevelopmentRuntime(
     `[runtime] Temporal: running address=${temporal.address} namespace=${temporal.namespace} ui=${TEMPORAL_UI_URL}`,
   );
 
-  log("[runtime] building agent-orchestration once");
-  runBuild(packageRoot, env);
-
   if (options.deps?.validateConfigs !== undefined) {
     options.deps.validateConfigs(env, withPublisher);
   } else {
     validateStaticCoreConfigs(env, withPublisher, log);
   }
+
+  const workspaceConfig = loadWorkspaceRuntimeConfig(env);
+  const repositoryKey =
+    workspaceConfig.capabilities.repository.repositoryKey;
+  const repositoryRoot =
+    workspaceConfig.capabilities.repository.repositoryRoot;
+  const computeIdentity =
+    options.deps?.computeRuntimeIdentity ?? computeDevelopmentRuntimeIdentity;
+
+  // Build snapshot fence: identity must be identical before and after the
+  // production build so injected Workers cannot load dist A under identity B.
+  let identityBefore;
+  try {
+    identityBefore = computeIdentity({
+      packageRoot,
+      repositoryKey,
+      repositoryRoot,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `development:runtime fail-closed: runtime identity unverifiable before build (${detail}); refusing to spawn Workers`,
+    );
+  }
+  log(`[runtime] pre-build runtimeIdentity = ${identityBefore.runtimeIdentity}`);
+
+  log("[runtime] building agent-orchestration once");
+  runBuild(packageRoot, env);
+
+  let identity;
+  try {
+    identity = computeIdentity({
+      packageRoot,
+      repositoryKey,
+      repositoryRoot,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `development:runtime fail-closed: runtime identity unverifiable after build (${detail}); refusing to spawn Workers`,
+    );
+  }
+  if (identity.runtimeIdentity !== identityBefore.runtimeIdentity) {
+    throw new Error(
+      `development:runtime fail-closed: runtime identity changed during build ` +
+        `(before=${identityBefore.runtimeIdentity} after=${identity.runtimeIdentity}); ` +
+        `refusing to spawn Workers — retry from a stable working tree`,
+    );
+  }
+  log(`[runtime] runtimeIdentity = ${identity.runtimeIdentity}`);
+  log(`[runtime] runtimeInstanceId = ${runtimeInstanceId}`);
 
   const roles = resolveDevelopmentRuntimeRoles({ withPublisher });
   log(`[runtime] starting Workers: ${roles.map((r) => r.role).join(", ")}`);
@@ -1179,14 +1282,21 @@ export async function startDevelopmentRuntime(
   let shuttingDown = false;
   let readyReported = false;
   let failReason: string | null = null;
+  /** Once true, positive READY authority is revoked for freshness proofs. */
+  let positiveAuthorityRevoked = false;
 
   const persist = (ready: boolean) => {
+    const effectiveReady = ready && !positiveAuthorityRevoked;
     const state: DevelopmentRuntimeSupervisorState = {
       schemaVersion: DEVELOPMENT_RUNTIME_SUPERVISOR_SCHEMA,
       runtimeInstanceId,
+      runtimeIdentity: identity.runtimeIdentity,
+      repositoryKey,
+      repositoryRoot,
+      nodeVersion: identity.bindings.nodeVersion,
       supervisor: supervisorIdentity,
       startedAtUtc,
-      packageRoot,
+      packageRoot: identity.bindings.packageRoot,
       withPublisher,
       temporalWasRunningAtStart: temporalWasRunning,
       temporalStartedBySupervisor,
@@ -1199,7 +1309,7 @@ export async function startDevelopmentRuntime(
         taskQueue: entry.descriptor.taskQueue,
         ready: entry.ready,
       })),
-      ready,
+      ready: effectiveReady,
       heartbeatAtUtc: now().toISOString(),
     };
     (options.deps?.writeState ?? ((s) => writeStateFile(s, storageRoot)))(state);
@@ -1241,6 +1351,10 @@ export async function startDevelopmentRuntime(
     }
     shuttingDown = true;
     failReason = reason;
+    // Revoke positive READY authority before signaling children so freshness
+    // proofs cannot observe a half-dead "ready" runtime.
+    positiveAuthorityRevoked = true;
+    persist(false);
     log(`[runtime] shutting down: ${reason}`);
     await stopAllChildren("SIGTERM");
     (options.deps?.clearState ?? (() => clearStateFile(storageRoot)))();
@@ -1252,19 +1366,30 @@ export async function startDevelopmentRuntime(
     }
   };
 
+  const childEnv: NodeJS.ProcessEnv = {
+    ...env,
+    [LEWO_RUNTIME_IDENTITY_ENV]: identity.runtimeIdentity,
+    [LEWO_RUNTIME_INSTANCE_ID_ENV]: runtimeInstanceId,
+  };
+
   for (const descriptor of roles) {
     const child = spawnChild({
       role: descriptor.role,
       argv: descriptor.argv,
       cwd: packageRoot,
-      env: { ...env },
+      env: childEnv,
     });
     // Capture kernel identity immediately after process creation.
-    const identity = fence.captureProcessIdentity(
+    const childIdentity = fence.captureProcessIdentity(
       child.pid,
       descriptor.role,
     );
-    const entry: LiveChild = { descriptor, child, identity, ready: false };
+    const entry: LiveChild = {
+      descriptor,
+      child,
+      identity: childIdentity,
+      ready: false,
+    };
     live.push(entry);
 
     const onReadyLine = (line: string) => {
@@ -1340,6 +1465,8 @@ export async function startDevelopmentRuntime(
   log(
     "[runtime] READY — core campaign Workers are up (no DevelopmentRun started)",
   );
+  log(`[runtime] runtimeIdentity = ${identity.runtimeIdentity}`);
+  log(`[runtime] runtimeInstanceId = ${runtimeInstanceId}`);
   log(
     `[runtime] Temporal: running address=${temporal.address} namespace=${temporal.namespace} ui=${TEMPORAL_UI_URL}`,
   );

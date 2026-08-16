@@ -16,6 +16,7 @@ import { Worker } from "@temporalio/worker";
 import {
   startDevelopmentRunWorkflow,
 } from "../../src/client/start-development-run.js";
+import { installTestRuntimeIdentityEnv, proveTestRuntimeFreshness } from "../helpers/ta026-runtime-freshness.js";
 import type { StartDevelopmentRunResponse } from "../../src/client/start-development-run.js";
 import {
   getDevelopmentRunResult,
@@ -139,6 +140,7 @@ async function createTa025Harness(input: {
   commitPauseOnce?: boolean;
 }): Promise<Ta025Harness> {
   const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
   const namespace = env.namespace ?? TEST_NAMESPACE;
   const fakes = createTa011FakeActivities(input.pipelineScenario);
   const planActs = createPlanActivities(input.registry);
@@ -178,6 +180,7 @@ async function createTa025Harness(input: {
       activities: {
         ...fakes.workspaceActivities,
         proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
       },
     }),
     await Worker.create({
@@ -227,6 +230,7 @@ async function createTa025Harness(input: {
         {
           loadBaseAuthority: () =>
             loadAuthorizedRerunBaseAuthority(baseAuthorityEnv(repoRoot)),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
     },

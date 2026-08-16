@@ -1,15 +1,21 @@
 /**
- * Trusted local start / adopt paths for DevelopmentRunWorkflow (TA016 / TA019).
+ * Trusted local start / adopt paths for DevelopmentRunWorkflow (TA016 / TA019 / TA026).
  *
  * Operator never supplies TrustedPlanSnapshot / taskKey / baseRevision /
  * correlation id / planDigest / raw TrustedTaskCompletion. Client binds plan
  * (and optional baseline) from Git and derives tip.
+ *
+ * TA026: live development runtime freshness is proven before Workflow creation
+ * on both start and adopt (preflight cannot be skipped to bypass the gate).
+ * An early proof may fast-fail; the authoritative proof whose identity is
+ * frozen into DevelopmentRunInput occurs immediately before workflow.start.
  */
 
 import { randomUUID } from "node:crypto";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
 import type { Client } from "@temporalio/client";
 import type { DevelopmentRunInput } from "../contracts/development-run.js";
+import { DevelopmentRuntimeFreshnessError } from "../contracts/development-runtime-freshness.js";
 import { decodeDevelopmentRunInput } from "../decode/development-run.js";
 import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
 import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
@@ -21,8 +27,17 @@ import {
   resolveTrustedBaseRevision,
 } from "./rerun-base-authority.js";
 import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
+import {
+  proveLiveDevelopmentRuntimeFreshness,
+  type DevelopmentRuntimeFreshnessProof,
+} from "../runtime/development-runtime-freshness.js";
+import type { DevelopmentRuntimeIdentityDigest } from "../contracts/development-runtime-identity.js";
 
 export const DEVELOPMENT_RUN_WORKFLOW_NAME = "DevelopmentRunWorkflow";
+
+/** Workflow memo key for operator-visible required runtime identity (TA026). */
+export const DEVELOPMENT_RUN_RUNTIME_IDENTITY_MEMO_KEY =
+  "lewoRequiredRuntimeIdentity" as const;
 
 /**
  * TA016 campaign start ID policies — fail closed on duplicate/reuse.
@@ -61,6 +76,19 @@ export interface StartDevelopmentRunResponse {
   executionBaseRevision: string;
   baselineDigest?: string;
   baselineCompletedCount?: number;
+  runtimeIdentity: DevelopmentRuntimeIdentityDigest;
+  runtimeInstanceId: string;
+}
+
+export interface DevelopmentRunStartFreshnessDeps {
+  loadBaseAuthority?: typeof loadAuthorizedRerunBaseAuthority;
+  resolveBaseRevision?: typeof resolveTrustedBaseRevision;
+  createCorrelationId?: () => string;
+  proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
+  /** Test seam: override start-path plan bind. */
+  bindTrustedPlan?: typeof bindTrustedPlanWithRegistry;
+  /** Test seam: override adopt-path plan+baseline bind. */
+  bindAdoptedCampaign?: typeof bindAdoptedCampaignAuthority;
 }
 
 async function startWithInput(
@@ -68,6 +96,7 @@ async function startWithInput(
   config: TemporalRuntimeConfig,
   input: DevelopmentRunInput,
   label: "development:start" | "development:adopt",
+  freshness: DevelopmentRuntimeFreshnessProof,
 ): Promise<StartDevelopmentRunResponse> {
   const workflowId = buildDevelopmentRunWorkflowId(
     input.plan.sourceRepositoryKey,
@@ -79,6 +108,10 @@ async function startWithInput(
       taskQueue: TASK_QUEUES.orchestration,
       workflowId,
       args: [input],
+      memo: {
+        [DEVELOPMENT_RUN_RUNTIME_IDENTITY_MEMO_KEY]: freshness.runtimeIdentity,
+        lewoRuntimeInstanceId: freshness.runtimeInstanceId,
+      },
       ...DEVELOPMENT_RUN_START_ID_POLICIES,
     });
 
@@ -92,6 +125,8 @@ async function startWithInput(
       planSourceRevision: input.plan.planSourceRevision,
       sourcePlanLocator: input.plan.sourcePlanLocator,
       executionBaseRevision: input.executionBaseRevision,
+      runtimeIdentity: freshness.runtimeIdentity,
+      runtimeInstanceId: freshness.runtimeInstanceId,
     };
     if (input.completionBaseline != null) {
       response.baselineDigest = input.completionBaseline.baselineDigest;
@@ -109,20 +144,43 @@ async function startWithInput(
   }
 }
 
+function requireFreshRuntime(
+  deps?: DevelopmentRunStartFreshnessDeps,
+): DevelopmentRuntimeFreshnessProof {
+  const prove =
+    deps?.proveRuntimeFreshness ?? proveLiveDevelopmentRuntimeFreshness;
+  return prove();
+}
+
+/**
+ * Early fast-fail + authoritative late proof immediately before Workflow start.
+ * Late proof's identity is frozen. Early≠late identity → reject (no silent switch).
+ */
+function proveAuthoritativeFreshness(
+  deps: DevelopmentRunStartFreshnessDeps | undefined,
+  early: DevelopmentRuntimeFreshnessProof,
+): DevelopmentRuntimeFreshnessProof {
+  const late = requireFreshRuntime(deps);
+  if (early.runtimeIdentity !== late.runtimeIdentity) {
+    throw new DevelopmentRuntimeFreshnessError(
+      "development_runtime_stale",
+      "runtime identity changed between early and late freshness proof",
+    );
+  }
+  return late;
+}
+
 export async function startDevelopmentRunWorkflow(
   client: Client,
   config: TemporalRuntimeConfig,
   request: StartDevelopmentRunRequest,
-  deps?: {
-    loadBaseAuthority?: typeof loadAuthorizedRerunBaseAuthority;
-    resolveBaseRevision?: typeof resolveTrustedBaseRevision;
-    createCorrelationId?: () => string;
-  },
+  deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
   const loadAuthority =
     deps?.loadBaseAuthority ?? loadAuthorizedRerunBaseAuthority;
   const resolveBase = deps?.resolveBaseRevision ?? resolveTrustedBaseRevision;
   const createCorrelationId = deps?.createCorrelationId ?? (() => randomUUID());
+  const bindPlan = deps?.bindTrustedPlan ?? bindTrustedPlanWithRegistry;
 
   const authority = loadAuthority();
   if (authority.repositoryKey !== request.repositoryKey) {
@@ -132,12 +190,15 @@ export async function startDevelopmentRunWorkflow(
     );
   }
 
+  // Early fast-fail before potentially expensive Git plan bind.
+  const earlyFreshness = requireFreshRuntime(deps);
+
   const registry = new ConfigRepositoryRegistry({
     repositoryKey: authority.repositoryKey,
     repositoryRoot: authority.repositoryRoot,
   });
 
-  const plan = bindTrustedPlanWithRegistry(
+  const plan = bindPlan(
     {
       repositoryKey: request.repositoryKey,
       planSourceRevision: request.planSourceRevision,
@@ -153,6 +214,9 @@ export async function startDevelopmentRunWorkflow(
 
   const runTaskRequestCorrelationId = createCorrelationId();
 
+  // Authoritative late proof AFTER bind, IMMEDIATELY before Workflow creation.
+  const freshness = proveAuthoritativeFreshness(deps, earlyFreshness);
+
   // Ordinary start: baseline-empty (explicit null under TA019 input shape).
   const input: DevelopmentRunInput = decodeDevelopmentRunInput({
     plan,
@@ -161,9 +225,10 @@ export async function startDevelopmentRunWorkflow(
     orchestrationPolicyVersion: request.orchestrationPolicyVersion,
     policyVersion: request.policyVersion,
     completionBaseline: null,
+    requiredRuntimeIdentity: freshness.runtimeIdentity,
   });
 
-  return startWithInput(client, config, input, "development:start");
+  return startWithInput(client, config, input, "development:start", freshness);
 }
 
 /**
@@ -174,16 +239,14 @@ export async function adoptDevelopmentRunWorkflow(
   client: Client,
   config: TemporalRuntimeConfig,
   request: AdoptDevelopmentRunRequest,
-  deps?: {
-    loadBaseAuthority?: typeof loadAuthorizedRerunBaseAuthority;
-    resolveBaseRevision?: typeof resolveTrustedBaseRevision;
-    createCorrelationId?: () => string;
-  },
+  deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
   const loadAuthority =
     deps?.loadBaseAuthority ?? loadAuthorizedRerunBaseAuthority;
   const resolveBase = deps?.resolveBaseRevision ?? resolveTrustedBaseRevision;
   const createCorrelationId = deps?.createCorrelationId ?? (() => randomUUID());
+  const bindAdopt =
+    deps?.bindAdoptedCampaign ?? bindAdoptedCampaignAuthority;
 
   const authority = loadAuthority();
   if (authority.repositoryKey !== request.repositoryKey) {
@@ -193,7 +256,10 @@ export async function adoptDevelopmentRunWorkflow(
     );
   }
 
-  const { plan, completionBaseline } = bindAdoptedCampaignAuthority({
+  // Early fast-fail before potentially expensive Git adopt bind.
+  const earlyFreshness = requireFreshRuntime(deps);
+
+  const { plan, completionBaseline } = bindAdopt({
     repositoryKey: request.repositoryKey,
     planSourceRevision: request.planSourceRevision,
     sourcePlanLocator: request.sourcePlanLocator,
@@ -208,6 +274,9 @@ export async function adoptDevelopmentRunWorkflow(
 
   const runTaskRequestCorrelationId = createCorrelationId();
 
+  // Authoritative late proof AFTER bind, IMMEDIATELY before Workflow creation.
+  const freshness = proveAuthoritativeFreshness(deps, earlyFreshness);
+
   const input: DevelopmentRunInput = decodeDevelopmentRunInput({
     plan,
     executionBaseRevision,
@@ -215,7 +284,8 @@ export async function adoptDevelopmentRunWorkflow(
     orchestrationPolicyVersion: request.orchestrationPolicyVersion,
     policyVersion: request.policyVersion,
     completionBaseline,
+    requiredRuntimeIdentity: freshness.runtimeIdentity,
   });
 
-  return startWithInput(client, config, input, "development:adopt");
+  return startWithInput(client, config, input, "development:adopt", freshness);
 }

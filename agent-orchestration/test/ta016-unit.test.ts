@@ -30,6 +30,7 @@ import {
   DEVELOPMENT_RUN_START_ID_POLICIES,
   startDevelopmentRunWorkflow,
 } from "../src/client/start-development-run.js";
+import { proveTestRuntimeFreshness } from "./helpers/ta026-runtime-freshness.js";
 import {
   loadAuthorizedRerunBaseAuthority,
   resolveTrustedBaseRevision,
@@ -487,6 +488,7 @@ describe("TA016 D/R — executionBaseRevision independent of planSourceRevision"
       {
         loadBaseAuthority: () => authority,
         createCorrelationId: () => FIXED_CORRELATION,
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
 

@@ -20,8 +20,12 @@ import type {
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
 } from "../contracts/development-run.js";
+import {
+  isDevelopmentRuntimeIdentityDigest,
+} from "../contracts/development-runtime-identity.js";
 import { decodeOptionalCompletionBaseline } from "./development-completion-baseline.js";
 import {
   SUPPORTED_AGENT_POLICY_VERSION,
@@ -244,6 +248,10 @@ export function decodeDevelopmentRunInput(
   if ("completionBaseline" in value) {
     allowedKeys.push("completionBaseline");
   }
+  // TA026: optional frozen live runtime identity from client freshness proof.
+  if ("requiredRuntimeIdentity" in value) {
+    allowedKeys.push("requiredRuntimeIdentity");
+  }
   assertExactKeys(value, allowedKeys, label);
 
   for (const banned of [
@@ -301,17 +309,29 @@ export function decodeDevelopmentRunInput(
       SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
     policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
   };
-  if (!("completionBaseline" in value)) {
-    return input;
+  let withOptional: DevelopmentRunInput = input;
+  if ("completionBaseline" in value) {
+    withOptional = {
+      ...withOptional,
+      completionBaseline: decodeOptionalCompletionBaseline(
+        value.completionBaseline,
+        `${label}.completionBaseline`,
+        plan,
+      ),
+    };
   }
-  return {
-    ...input,
-    completionBaseline: decodeOptionalCompletionBaseline(
-      value.completionBaseline,
-      `${label}.completionBaseline`,
-      plan,
-    ),
-  };
+  if ("requiredRuntimeIdentity" in value) {
+    if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
+      failDecode(
+        `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest`,
+      );
+    }
+    withOptional = {
+      ...withOptional,
+      requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+    };
+  }
+  return withOptional;
 }
 
 /**
@@ -390,6 +410,10 @@ export function decodeTrustedTaskCompletion(
 
 /**
  * Decode Continue-As-New checkpoint. Rejects external-start / initial shapes.
+ *
+ * v1/v2: pre-TA026 (no requiredRuntimeIdentity — replay-compatible absence).
+ * v3: TA026 — requiredRuntimeIdentity MUST be present and canonical; never
+ * silently synthesized as null.
  */
 export function decodeDevelopmentRunCheckpoint(
   value: unknown,
@@ -398,9 +422,11 @@ export function decodeDevelopmentRunCheckpoint(
   assertObject(value, label);
   const isV2 =
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
+  const isV3 =
+    value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
   assertExactKeys(
     value,
-    isV2
+    isV3
       ? [
           "schemaVersion",
           "plan",
@@ -410,16 +436,28 @@ export function decodeDevelopmentRunCheckpoint(
           "orchestrationPolicyVersion",
           "policyVersion",
           "status",
+          "requiredRuntimeIdentity",
         ]
-      : [
-          "schemaVersion",
-          "plan",
-          "completed",
-          "executionBaseRevision",
-          "orchestrationPolicyVersion",
-          "policyVersion",
-          "status",
-        ],
+      : isV2
+        ? [
+            "schemaVersion",
+            "plan",
+            "completed",
+            "completionBaseline",
+            "executionBaseRevision",
+            "orchestrationPolicyVersion",
+            "policyVersion",
+            "status",
+          ]
+        : [
+            "schemaVersion",
+            "plan",
+            "completed",
+            "executionBaseRevision",
+            "orchestrationPolicyVersion",
+            "policyVersion",
+            "status",
+          ],
     label,
   );
   for (const banned of [
@@ -437,7 +475,8 @@ export function decodeDevelopmentRunCheckpoint(
   }
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
-    !isV2
+    !isV2 &&
+    !isV3
   ) {
     failDecode(`${label}.schemaVersion: unsupported`);
   }
@@ -477,32 +516,57 @@ export function decodeDevelopmentRunCheckpoint(
     value.executionBaseRevision,
     `${label}.executionBaseRevision`,
   );
-  const checkpoint: DevelopmentRunCheckpoint = isV2
-    ? {
-        schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+  let checkpoint: DevelopmentRunCheckpoint;
+  if (isV3) {
+    if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
+      failDecode(
+        `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
+      );
+    }
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      plan,
+      completed,
+      completionBaseline: decodeOptionalCompletionBaseline(
+        value.completionBaseline,
+        `${label}.completionBaseline`,
         plan,
-        completed,
-        completionBaseline: decodeOptionalCompletionBaseline(
-          value.completionBaseline,
-          `${label}.completionBaseline`,
-          plan,
-        ),
-        executionBaseRevision,
-        orchestrationPolicyVersion:
-          SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
-        policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
-        status: "running",
-      }
-    : {
-        schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+      ),
+      executionBaseRevision,
+      orchestrationPolicyVersion:
+        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+      requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+    };
+  } else if (isV2) {
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+      plan,
+      completed,
+      completionBaseline: decodeOptionalCompletionBaseline(
+        value.completionBaseline,
+        `${label}.completionBaseline`,
         plan,
-        completed,
-        executionBaseRevision,
-        orchestrationPolicyVersion:
-          SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
-        policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
-        status: "running",
-      };
+      ),
+      executionBaseRevision,
+      orchestrationPolicyVersion:
+        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+    };
+  } else {
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+      plan,
+      completed,
+      executionBaseRevision,
+      orchestrationPolicyVersion:
+        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+    };
+  }
   try {
     assertDevelopmentRunCheckpoint(checkpoint);
   } catch (error) {

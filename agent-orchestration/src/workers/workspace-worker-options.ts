@@ -40,6 +40,7 @@ export function assertWorkspaceWorkerIsActivityOnly(
   }
   const names = Object.keys(options.activities).sort();
   const expected = [
+    "assertDevelopmentRuntimeIdentity",
     "cleanupCancellationSnapshotAuthorizations",
     "cleanupWorkspace",
     "loadTaskContext",

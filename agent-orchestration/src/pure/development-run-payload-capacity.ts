@@ -16,12 +16,18 @@
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
   type DevelopmentRunCampaignCompletedResult,
   type DevelopmentRunCancelledAfterCommitResult,
   type DevelopmentRunCheckpoint,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
+import { DEVELOPMENT_RUNTIME_IDENTITY_DIGEST_CHARS } from "../contracts/development-runtime-identity.js";
+import {
+  brandDevelopmentRuntimeIdentityDigest,
+  type DevelopmentRuntimeIdentityDigest,
+} from "../contracts/development-runtime-identity.js";
 import {
   TRUSTED_DEVELOPMENT_COMPLETION_BASELINE_SCHEMA_VERSION,
   type BaselineTaskCompletion,
@@ -92,6 +98,18 @@ export const DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES =
 const CHECKPOINT_ENVELOPE_SLACK_BYTES = 4096;
 
 /**
+ * TA026 checkpoint v3 adds `requiredRuntimeIdentity` (digest wire + JSON key).
+ * Measured as fixed overhead on the Continue-As-New ceiling.
+ */
+export const DEVELOPMENT_RUN_CHECKPOINT_RUNTIME_IDENTITY_OVERHEAD_BYTES =
+  // JSON fragment: ,"requiredRuntimeIdentity":"<digest>"
+  2 + // ,"
+  "requiredRuntimeIdentity".length +
+  3 + // ":"
+  DEVELOPMENT_RUNTIME_IDENTITY_DIGEST_CHARS +
+  1; // closing "
+
+/**
  * Envelope slack for campaign terminal results that carry `completed[]`
  * without re-embedding the full plan snapshot.
  */
@@ -103,6 +121,8 @@ const RESULT_ENVELOPE_SLACK_BYTES = 4096;
  * + envelope / planDigest embed slack
  * + PLAN_MAX_TASK_COUNT × max completion
  * + commas between completions
+ * + TA019 compact baseline
+ * + TA026 requiredRuntimeIdentity (v3)
  */
 export const DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES =
   PLAN_MAX_COMPACT_MANIFEST_BYTES +
@@ -110,7 +130,9 @@ export const DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES =
   PLAN_MAX_TASK_COUNT * MAX_TRUSTED_TASK_COMPLETION_JSON_BYTES +
   Math.max(0, PLAN_MAX_TASK_COUNT - 1) +
   // TA019 checkpoint v2 may embed the compact baseline authority.
-  DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES;
+  DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES +
+  // TA026 checkpoint v3 carries frozen runtime identity.
+  DEVELOPMENT_RUN_CHECKPOINT_RUNTIME_IDENTITY_OVERHEAD_BYTES;
 
 /**
  * Derived final `outcome=completed` ceiling (identity fields + completed[]).
@@ -268,32 +290,52 @@ function measureCheckpointBytes(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
   completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null,
+  requiredRuntimeIdentity?: DevelopmentRuntimeIdentityDigest,
 ): number {
   const executionBaseRevision =
     completed.length > 0
       ? completed[completed.length - 1]!.committedRevision
       : ("e".repeat(CAMPAIGN_PAYLOAD_MAX_TREE_REVISION_CHARS) as TreeRevision);
-  const checkpoint: DevelopmentRunCheckpoint =
-    completionBaseline === undefined
-      ? {
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-          plan,
-          completed,
-          executionBaseRevision,
-          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-          policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-          status: "running",
-        }
-      : {
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
-          plan,
-          completed,
-          completionBaseline,
-          executionBaseRevision,
-          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-          policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-          status: "running",
-        };
+  let checkpoint: DevelopmentRunCheckpoint;
+  if (requiredRuntimeIdentity !== undefined) {
+    if (completionBaseline === undefined) {
+      throw new DevelopmentRunPayloadCapacityError(
+        "v3 capacity measure requires explicit completionBaseline",
+      );
+    }
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      plan,
+      completed,
+      completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      status: "running",
+      requiredRuntimeIdentity,
+    };
+  } else if (completionBaseline === undefined) {
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+      plan,
+      completed,
+      executionBaseRevision,
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      status: "running",
+    };
+  } else {
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+      plan,
+      completed,
+      completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      status: "running",
+    };
+  }
   return utf8ByteLength(JSON.stringify(checkpoint));
 }
 
@@ -414,12 +456,20 @@ export function proveDevelopmentRunCampaignPayloadCapacity(
 
   // Largest CAN payload: all-but-final completion when more than one task remains
   // after the commit that triggers Continue-As-New (completed.length === n-1).
+  // TA019+TA026 campaigns emit checkpoint v3 with frozen runtime identity.
   if (completions.length >= 2) {
     const canCompletions = completions.slice(0, completions.length - 1);
+    const maxIdentity =
+      measureBaseline === undefined
+        ? undefined
+        : brandDevelopmentRuntimeIdentityDigest(
+            `development-runtime-identity/1:sha256:${"a".repeat(64)}`,
+          );
     const checkpointBytes = measureCheckpointBytes(
       plan,
       canCompletions,
       measureBaseline,
+      maxIdentity,
     );
     if (checkpointBytes > bounds.checkpointMaxBytes) {
       throw new DevelopmentRunPayloadCapacityError(

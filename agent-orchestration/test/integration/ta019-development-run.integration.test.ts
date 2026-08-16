@@ -40,6 +40,7 @@ import {
   adoptDevelopmentRunWorkflow,
   startDevelopmentRunWorkflow,
 } from "../../src/client/start-development-run.js";
+import { installTestRuntimeIdentityEnv, proveTestRuntimeFreshness } from "../helpers/ta026-runtime-freshness.js";
 import type { StartDevelopmentRunResponse } from "../../src/client/start-development-run.js";
 import {
   pauseDevelopmentRun,
@@ -213,6 +214,7 @@ async function createTa019Harness(input: {
   initialBaseRevision: string;
 }): Promise<Ta019Harness> {
   const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
   const namespace = env.namespace ?? TEST_NAMESPACE;
   const fakes = createTa011FakeActivities(input.pipelineScenario);
   const planActs = createPlanActivities(input.registry);
@@ -251,6 +253,7 @@ async function createTa019Harness(input: {
       activities: {
         ...fakes.workspaceActivities,
         proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
       },
     }),
     await Worker.create({
@@ -306,6 +309,7 @@ async function createTa019Harness(input: {
       {
         loadBaseAuthority: () =>
           loadAuthorizedRerunBaseAuthority(baseAuthorityEnv(repoRoot)),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
   }
@@ -331,6 +335,7 @@ async function createTa019Harness(input: {
       {
         loadBaseAuthority: () =>
           loadAuthorizedRerunBaseAuthority(baseAuthorityEnv(adoptInput.repoRoot)),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
   }
@@ -766,6 +771,7 @@ describe("TA019 terminal — definition proof failure never pauses", () => {
     );
 
     const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const fakes = createTa011FakeActivities("happy");
     const executorSpawnsBefore = fakes.counters.executorSpawns;
@@ -784,6 +790,7 @@ describe("TA019 terminal — definition proof failure never pauses", () => {
         taskQueue: TASK_QUEUES.workspace,
         activities: {
           ...fakes.workspaceActivities,
+          assertDevelopmentRuntimeIdentity: async () => undefined,
           proveTrustedTaskDefinition: async () => {
             throw ApplicationFailure.nonRetryable(
               "injected TA019 definition proof failure",
@@ -833,6 +840,7 @@ describe("TA019 terminal — definition proof failure never pauses", () => {
         {
           loadBaseAuthority: () =>
             loadAuthorizedRerunBaseAuthority(baseAuthorityEnv(repoRoot)),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
         },
       );
       const result = await getDevelopmentRunResult(env.client, started.workflowId);

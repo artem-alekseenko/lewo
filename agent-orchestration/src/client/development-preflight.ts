@@ -1,12 +1,14 @@
 /**
- * Local development runtime readiness preflight (TA020).
+ * Local development runtime readiness preflight (TA020 / TA026).
  *
  * Adopt-mode preflight binds the SAME trusted plan + baseline as
  * development:adopt, then selects the next eligible task under that
  * eligibility projection. Does NOT fall back to completed=[].
  *
- * Does NOT invoke model inference. Does NOT claim Worker poller liveness
- * (config readiness ≠ process liveness — use development:runtime for that).
+ * TA026: also fail-closed proves the live development:runtime matches the
+ * current control-plane implementation identity (no stale Workers).
+ *
+ * Does NOT invoke model inference. Does NOT start/signal any Workflow.
  */
 
 import { Connection } from "@temporalio/client";
@@ -40,6 +42,14 @@ import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
 import { TASK_NAMED_COMMANDS_AUTHORITY_SOURCE } from "../workspace/task-named-commands-authority.js";
 import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
 import type { DevelopmentPreflightAdoptCliRequest } from "./development-run-cli.js";
+import {
+  proveLiveDevelopmentRuntimeFreshness,
+  type DevelopmentRuntimeFreshnessProof,
+} from "../runtime/development-runtime-freshness.js";
+import {
+  DevelopmentRuntimeFreshnessError,
+} from "../contracts/development-runtime-freshness.js";
+import type { DevelopmentRuntimeIdentityDigest } from "../runtime/development-runtime-identity.js";
 
 export interface DevelopmentPreflightResult {
   readonly ok: true;
@@ -99,7 +109,11 @@ export interface DevelopmentPreflightResult {
     readonly repositoryRoot: string;
     readonly targetRefReadable: true;
   };
-  readonly workerLiveness: "not_claimed";
+  /** TA026: positive proof that live Workers match current identity. */
+  readonly workerLiveness: "live_current";
+  readonly runtimeIdentity: DevelopmentRuntimeIdentityDigest;
+  readonly runtimeInstanceId: string;
+  readonly runtimeFreshness: DevelopmentRuntimeFreshnessProof;
   readonly modelInference: "not_invoked";
 }
 
@@ -143,6 +157,9 @@ function validateCoreRoleConfiguration(env: NodeJS.ProcessEnv): {
 export async function runDevelopmentAdoptPreflight(
   request: DevelopmentPreflightAdoptCliRequest,
   env: NodeJS.ProcessEnv = process.env,
+  deps?: {
+    readonly proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
+  },
 ): Promise<DevelopmentPreflightResult> {
   const { workspaceConfig, reviewerConfig } = validateCoreRoleConfiguration(env);
 
@@ -155,6 +172,20 @@ export async function runDevelopmentAdoptPreflight(
         `(configured=${workspaceConfig.capabilities.repository.repositoryKey} ` +
         `requested=${request.repositoryKey})`,
     );
+  }
+
+  // TA026: prove live runtime identity before Temporal connect / plan bind so a
+  // stale or absent development:runtime fails closed without Workflow mutation.
+  const prove =
+    deps?.proveRuntimeFreshness ?? proveLiveDevelopmentRuntimeFreshness;
+  let runtimeFreshness: DevelopmentRuntimeFreshnessProof;
+  try {
+    runtimeFreshness = prove({ env });
+  } catch (error) {
+    if (error instanceof DevelopmentRuntimeFreshnessError) {
+      throw error;
+    }
+    throw error;
   }
 
   const temporal = loadTemporalConnectionConfig(env);
@@ -332,7 +363,10 @@ export async function runDevelopmentAdoptPreflight(
       repositoryRoot,
       targetRefReadable: true,
     },
-    workerLiveness: "not_claimed",
+    workerLiveness: "live_current",
+    runtimeIdentity: runtimeFreshness.runtimeIdentity,
+    runtimeInstanceId: runtimeFreshness.runtimeInstanceId,
+    runtimeFreshness,
     modelInference: "not_invoked",
   };
 }

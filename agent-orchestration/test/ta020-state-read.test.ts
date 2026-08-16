@@ -28,6 +28,25 @@ import {
 import { applyDevelopmentLocalDefaults } from "../src/runtime/development-local-defaults.js";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import type { DevelopmentRuntimeIdentity } from "../src/runtime/development-runtime-identity.js";
+import { brandDevelopmentRuntimeIdentityDigest } from "../src/contracts/development-runtime-identity.js";
+
+const FAKE_RUNTIME_IDENTITY: DevelopmentRuntimeIdentity = {
+  schemaVersion: "development-runtime-identity/1",
+  runtimeIdentity: brandDevelopmentRuntimeIdentityDigest(
+    "development-runtime-identity/1:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  ),
+  bindings: {
+    repositoryKey: "lewo",
+    repositoryRoot: "/tmp/fake-repo",
+    packageRoot: "/tmp/fake-package",
+    nodeVersion: "26.5.0",
+  },
+};
+
+function fakeComputeRuntimeIdentity(): DevelopmentRuntimeIdentity {
+  return FAKE_RUNTIME_IDENTITY;
+}
 
 function makeIdentity(
   pid: number,
@@ -44,6 +63,12 @@ function sampleValidState(): DevelopmentRuntimeSupervisorState {
   return {
     schemaVersion: DEVELOPMENT_RUNTIME_SUPERVISOR_SCHEMA,
     runtimeInstanceId: "runtime-test-1",
+    runtimeIdentity: brandDevelopmentRuntimeIdentityDigest(
+      "development-runtime-identity/1:sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ),
+    repositoryKey: "lewo",
+    repositoryRoot: "/tmp/fake-repo",
+    nodeVersion: "26.5.0",
     supervisor: makeIdentity(111, "1000", "supervisor"),
     startedAtUtc: "2026-08-15T00:00:00.000Z",
     packageRoot: "/tmp/fake-package",
@@ -301,6 +326,7 @@ describe("TA020 supervisor state read: absent vs unreadable", () => {
               throw new Error("must not clear");
             },
             validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
             log: () => undefined,
             setTerminalTitle: () => undefined,
             installSignalHandlers: false,
@@ -542,6 +568,7 @@ describe("TA020 supervisor state read: absent vs unreadable", () => {
         writeState: () => undefined,
         clearState: () => undefined,
         validateConfigs: () => undefined,
+        computeRuntimeIdentity: fakeComputeRuntimeIdentity,
         log: () => undefined,
         setTerminalTitle: () => undefined,
         installSignalHandlers: false,

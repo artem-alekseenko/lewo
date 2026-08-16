@@ -12,6 +12,7 @@ import type {
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
 } from "../contracts/development-run.js";
 import {
   decodeDevelopmentRunCheckpoint,
@@ -41,7 +42,8 @@ function looksLikeCheckpoint(value: unknown): boolean {
   const schemaVersion = (value as { schemaVersion?: unknown }).schemaVersion;
   return (
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
   );
 }
 

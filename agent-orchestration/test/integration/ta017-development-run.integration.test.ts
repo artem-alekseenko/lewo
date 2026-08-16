@@ -23,6 +23,7 @@ import {
   DEVELOPMENT_RUN_WORKFLOW_NAME,
   startDevelopmentRunWorkflow,
 } from "../../src/client/start-development-run.js";
+import { installTestRuntimeIdentityEnv, proveTestRuntimeFreshness } from "../helpers/ta026-runtime-freshness.js";
 import type { StartDevelopmentRunResponse } from "../../src/client/start-development-run.js";
 import {
   getDevelopmentRunResult,
@@ -242,6 +243,7 @@ async function createTa017Harness(input: {
   initialBaseRevision: string;
 }): Promise<Ta017Harness> {
   const env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
   const namespace = env.namespace ?? TEST_NAMESPACE;
   const fakes = createTa011FakeActivities(input.pipelineScenario);
   const planActs = createPlanActivities(input.registry);
@@ -281,6 +283,7 @@ async function createTa017Harness(input: {
       activities: {
         ...fakes.workspaceActivities,
         proveTrustedTaskDefinition: planActs.proveTrustedTaskDefinition,
+        assertDevelopmentRuntimeIdentity: planActs.assertDevelopmentRuntimeIdentity,
       },
     }),
     await Worker.create({
@@ -340,6 +343,7 @@ async function createTa017Harness(input: {
             LEWO_REPOSITORY_ROOT: repoRoot,
             LEWO_COMMIT_TARGET_REF: "refs/heads/main",
           }),
+        proveRuntimeFreshness: proveTestRuntimeFreshness,
       },
     );
   }
@@ -1411,6 +1415,7 @@ describe("TA017 forged external start payload rejection", () => {
 
   before(async () => {
     env = await createOrchestrationTestEnv();
+  installTestRuntimeIdentityEnv();
     const namespace = env.namespace ?? TEST_NAMESPACE;
     const options = buildOrchestrationWorkerOptions({
       connection: env.nativeConnection,

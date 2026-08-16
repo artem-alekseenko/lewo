@@ -4,16 +4,26 @@
  * TA019 adds checkpoint v2, which carries the compact trusted completion
  * baseline so an adopted campaign survives Continue-As-New without re-reading
  * mutable Markdown. Baseline entries are NEVER TrustedTaskCompletion.
+ *
+ * TA026 adds checkpoint v3, which preserves the frozen campaign
+ * `requiredRuntimeIdentity` across every Continue-As-New hop. Pre-TA026 v1/v2
+ * checkpoints remain replay-compatible without the field.
  */
 
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   type DevelopmentRunCheckpoint,
   type DevelopmentRunCheckpointV2,
+  type DevelopmentRunCheckpointV3,
   type TrustedDevelopmentCompletionBaselineV1,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
+import {
+  isDevelopmentRuntimeIdentityDigest,
+  type DevelopmentRuntimeIdentityDigest,
+} from "../contracts/development-runtime-identity.js";
 import {
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
@@ -56,6 +66,19 @@ function fail(message: string): never {
   throw new DevelopmentRunCheckpointError(message);
 }
 
+function supportedSchemaVersion(
+  schemaVersion: unknown,
+): schemaVersion is
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 {
+  return (
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
+  );
+}
+
 /**
  * Prove a Continue-As-New checkpoint is safe to resume.
  *
@@ -69,6 +92,7 @@ function fail(message: string): never {
  * - status === "running"
  * - no activeTaskKey encoded
  * - serialized size within bound
+ * - v3 carries canonical requiredRuntimeIdentity (never silent null)
  */
 export function assertDevelopmentRunCheckpoint(
   value: DevelopmentRunCheckpoint,
@@ -76,18 +100,21 @@ export function assertDevelopmentRunCheckpoint(
   if (value === null || typeof value !== "object") {
     fail("checkpoint must be an object");
   }
-  if (
-    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
-    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
-  ) {
+  if (!supportedSchemaVersion(value.schemaVersion)) {
     fail("checkpoint.schemaVersion unsupported");
   }
-  const baseline = isCheckpointV2(value) ? value.completionBaseline : null;
+  const baseline = checkpointCompletionBaseline(value);
   if (
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
     "completionBaseline" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1 must not carry completionBaseline");
+  }
+  if (
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 &&
+    "requiredRuntimeIdentity" in (value as unknown as Record<string, unknown>)
+  ) {
+    fail("checkpoint v1/v2 must not carry requiredRuntimeIdentity");
   }
   if (value.status !== "running") {
     fail("checkpoint.status must be running at Continue-As-New boundary");
@@ -117,6 +144,14 @@ export function assertDevelopmentRunCheckpoint(
   ] as const) {
     if (banned in raw) {
       fail(`checkpoint must not carry ${banned}`);
+    }
+  }
+
+  if (isCheckpointV3(value)) {
+    if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
+      fail(
+        "checkpoint v3 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
+      );
     }
   }
 
@@ -164,11 +199,18 @@ export function assertDevelopmentRunCheckpoint(
   }
 }
 
-/** Narrow a checkpoint union to the TA019 baseline-carrying shape. */
+/** Narrow a checkpoint union to the TA019 baseline-carrying shape (v2 or v3). */
 export function isCheckpointV2(
   value: DevelopmentRunCheckpoint,
 ): value is DevelopmentRunCheckpointV2 {
   return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
+}
+
+/** Narrow a checkpoint union to the TA026 identity-carrying shape. */
+export function isCheckpointV3(
+  value: DevelopmentRunCheckpoint,
+): value is DevelopmentRunCheckpointV3 {
+  return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
 }
 
 /**
@@ -238,8 +280,10 @@ export function assertCompletionPrefix(
  * Build a Continue-As-New checkpoint.
  *
  * Omitting `completionBaseline` yields schema v1 (pre-TA019 shape, unchanged).
- * Passing it explicitly (including `null`) yields schema v2, which is what the
- * TA019-patched supervisor always emits so continuation decode is unambiguous.
+ * Passing `completionBaseline` without `requiredRuntimeIdentity` yields schema
+ * v2 (TA019). Passing a canonical `requiredRuntimeIdentity` yields schema v3
+ * (TA026) and requires `completionBaseline` to be provided explicitly
+ * (including `null`) so baseline carriage stays unambiguous.
  */
 export function buildDevelopmentRunCheckpoint(input: {
   plan: TrustedPlanSnapshot;
@@ -248,9 +292,37 @@ export function buildDevelopmentRunCheckpoint(input: {
   orchestrationPolicyVersion: typeof SUPPORTED_ORCHESTRATION_POLICY_VERSION;
   policyVersion: typeof SUPPORTED_AGENT_POLICY_VERSION;
   completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
+  requiredRuntimeIdentity?: string;
 }): DevelopmentRunCheckpoint {
   const executionBaseRevision =
     input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"];
+
+  if (input.requiredRuntimeIdentity !== undefined) {
+    if (!isDevelopmentRuntimeIdentityDigest(input.requiredRuntimeIdentity)) {
+      fail(
+        "requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest when building checkpoint v3",
+      );
+    }
+    if (input.completionBaseline === undefined) {
+      fail(
+        "checkpoint v3 requires explicit completionBaseline (including null)",
+      );
+    }
+    const checkpoint: DevelopmentRunCheckpointV3 = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      plan: input.plan,
+      completed: input.completed,
+      completionBaseline: input.completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+      policyVersion: input.policyVersion,
+      status: "running",
+      requiredRuntimeIdentity: input.requiredRuntimeIdentity,
+    };
+    assertDevelopmentRunCheckpoint(checkpoint);
+    return checkpoint;
+  }
+
   const checkpoint: DevelopmentRunCheckpoint =
     input.completionBaseline === undefined
       ? {
@@ -280,5 +352,19 @@ export function buildDevelopmentRunCheckpoint(input: {
 export function checkpointCompletionBaseline(
   checkpoint: DevelopmentRunCheckpoint,
 ): TrustedDevelopmentCompletionBaselineV1 | null {
-  return isCheckpointV2(checkpoint) ? checkpoint.completionBaseline : null;
+  if (isCheckpointV3(checkpoint) || isCheckpointV2(checkpoint)) {
+    return checkpoint.completionBaseline;
+  }
+  return null;
+}
+
+/**
+ * Frozen TA026 campaign identity from a checkpoint.
+ * v1/v2 (pre-TA026) → null (replay-compatible absence).
+ * v3 → exact canonical requiredRuntimeIdentity (never synthesized null).
+ */
+export function checkpointRequiredRuntimeIdentity(
+  checkpoint: DevelopmentRunCheckpoint,
+): DevelopmentRuntimeIdentityDigest | null {
+  return isCheckpointV3(checkpoint) ? checkpoint.requiredRuntimeIdentity : null;
 }
