@@ -39,7 +39,9 @@ anyhow = "1.0.99"
 async-trait = { workspace = true }
 base64 = "0.22.1"
 hex = { workspace = true }
+hmac = { workspace = true }
 jsonwebtoken = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
 url = "2.5.8"

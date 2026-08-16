@@ -91,7 +91,7 @@ GRANT UPDATE (active_language_set_id, active_version, updated_at)
     ON language_profile.language_profiles TO lewo_language_profile;
 GRANT SELECT, INSERT ON language_profile.language_sets TO lewo_language_profile;
 GRANT SELECT, INSERT ON language_profile.language_set_targets TO lewo_language_profile;
-GRANT SELECT, INSERT ON language_profile.profile_operations TO lewo_language_profile;
+GRANT SELECT, INSERT, DELETE ON language_profile.profile_operations TO lewo_language_profile;
 GRANT UPDATE (
     canonical_payload_hmac,
     payload_hmac_key_id,
