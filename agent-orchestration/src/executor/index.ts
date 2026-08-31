@@ -27,6 +27,7 @@ export {
 } from "./correction-instruction.js";
 export {
   runAgentProcess,
+  settleAgentProcess,
   ExecutorProcessTimeoutError,
   isExecutorProcessTimeoutError,
   type AgentProcessResult,

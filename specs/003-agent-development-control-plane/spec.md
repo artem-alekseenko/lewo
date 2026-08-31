@@ -6,7 +6,8 @@
 accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
 accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**;
-**TA027 accepted**
+**TA027 accepted**;
+**TA029 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -613,3 +614,96 @@ be resumed, adopted, or reused.
 - Out of scope for TA027: accepting product T100; advancing the baseline beyond
   T099; resuming the retired pre-TA027 T100 campaign; starting Temporal /
   development runtime; product source changes under `backend/`.
+
+## TA029 — Model runtime profiles
+
+**Status:** accepted.
+
+Role, backend, model, and reasoning effort are distinct:
+
+| Concept | Meaning |
+|---------|---------|
+| role | `executor` \| `reviewer` |
+| backend | `codex` \| `cursor` (peer backends; Cursor is not "provider=xai") |
+| model | backend-specific logical identifier (e.g. `grok-4.6`, `gpt-5.6-terra`) |
+| reasoningEffort | backend/model-compatible effort (`high` for the trusted Grok pin) |
+
+Trusted operator profile `model-runtime-profile/1` lives under
+`LEWO_STORAGE_ROOT/model-runtime-profile/profile.json` (mode `0440`). It contains
+no credentials, URLs, executable paths, or shell snippets. The canonical digest
+`model-runtime-profile/1:sha256:<hex>` participates in TA026 runtime identity.
+
+Target reviewer configuration (after human `development:models init`):
+
+- backend = `cursor`
+- model = `grok-4.6`
+- reasoningEffort = `high`
+- Cursor CLI catalog pin = `--model cursor-grok-4.6-high`
+- `--mode ask` is documented read-only exploration (defense-in-depth).
+  Filesystem safety is the LEWO bubblewrap reviewer sandbox (required in
+  development too): sealed reviewer view RO, bounded output RW, no repository /
+  HOME / storage-root mount. Ask-mode help text is not a readable-root proof.
+- Cursor permission deny (installed grammar `Shell(*)` / `Write(*)` /
+  `WebFetch(*)` / `Mcp(*:*)` / `Read(<auth-file>)`) owns model-tool denial on
+  top of bubblewrap. Provider process network is retained for Cursor API
+  transport and is distinct from model WebFetch/shell/MCP.
+- Project Cursor configuration cannot become provider authority: reviewer
+  `--workspace` is a trusted passive projection (`subject-index.json` +
+  opaque `subject-data/` objects + `evidence/`). Nested Cursor auto-discovery
+  (AGENTS.md at any depth, CLAUDE.md, `.cursor/rules|skills`, `.agents` /
+  `.claude` / `.codex` skills, project/nested MCP and cli-config) means a
+  `subject/` prefix alone is insufficient. Product snapshot pathnames are
+  untrusted provider-control material and never become physical Cursor
+  workspace paths. Original product rules/config/instructions remain
+  reviewable DATA via the trusted index. Installed CLI 2026.08.25-3e8eec8
+  does not document `--disable-project-configs`.
+- Per-physical-invocation provenance includes failed, timeout, cancelled, and
+  spawn_error reviewer attempts. Provenance is persisted after process
+  settlement and before typed error mapping or trusted review publication.
+  Duplicate-spawn prevention remains owned by the physical-attempt journal,
+  not the provenance store.
+- Real Cursor sandbox capability (`agent --version`, `agent status`,
+  `agent models`) is proven without inference before a Cursor reviewer Worker
+  is considered capable.
+- Post-TA029 model invocations require provenance authority before spawn.
+  Persistence failure refuses trusted settlement. `development:models audit
+  --task-key <canonical>` audits any future task via durable provenance;
+  T100–T104 are only the no-argument forensic default. Codex session
+  reconstruction without provenance stays restricted to that forensic corpus.
+
+Grok 4.6 is routed **through Cursor**. There is no direct xAI backend,
+`XAI_API_KEY`, `api.x.ai`, or Codex xAI custom provider.
+
+Codex remains a first-class backend for both roles. Executor may later select
+Cursor through the same schema.
+
+Operator interface:
+
+```text
+npm --prefix agent-orchestration run development:models -- show
+npm --prefix agent-orchestration run development:models -- init \
+  --executor-backend codex --executor-model gpt-5.6-terra \
+  --executor-reasoning-effort high \
+  --reviewer-backend cursor --reviewer-model grok-4.6 \
+  --reviewer-reasoning-effort high
+npm --prefix agent-orchestration run development:models -- set \
+  --role reviewer --backend cursor --model grok-4.6 --reasoning-effort xhigh
+npm --prefix agent-orchestration run development:models -- audit
+```
+
+`show` works before initialization (legacy/unproven only; never writes).
+Role-specific `set` refuses if the profile is absent or corrupt.
+Capability is proven against only the selected backends before persist.
+
+Model changes require: runtime stopped → `development:models init|set` → new runtime
+identity → `development:runtime` → `development:preflight` → campaign action.
+`init`/`set` never restart the runtime.
+
+Campaigns freeze TA026 `runtimeIdentity` (Continue-As-New preserves it), which
+transitively freezes backend+model+effort per role. Historical audit reports
+requested vs observed; observed values come only from backend-owned structured
+metadata (never model stdout). Unproven effort stays unproven. Default-high is not
+trusted authority for reproducibility. Durable `model-invocation-provenance/1`
+is authoritative for any canonical taskKey. Codex sessions without durable
+provenance are bound only inside a physical executor/correction window for the
+legacy T100–T104 forensic corpus — never by proximity after `apply tN` commits.

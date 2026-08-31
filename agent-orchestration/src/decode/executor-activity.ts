@@ -76,10 +76,20 @@ export function decodeRunExecutorInput(
   assertValidTaskKey(value.taskKey);
   assertValidUuidV4(value.requestCorrelationId);
 
-  // Reject raw filesystem path smuggling in Temporal inputs.
-  for (const banned of ["workspacePath", "cwd", "absolutePath", "path"] as const) {
+  // Reject raw filesystem path smuggling and caller-injected model authority.
+  for (const banned of [
+    "workspacePath",
+    "cwd",
+    "absolutePath",
+    "path",
+    "model",
+    "provider",
+    "backend",
+    "reasoningEffort",
+    "invocationModel",
+  ] as const) {
     if (banned in value) {
-      failDecode(`${label}: must not contain filesystem path field ${banned}`);
+      failDecode(`${label}: must not contain authority field ${banned}`);
     }
   }
 

@@ -54,6 +54,10 @@ import {
   DevelopmentRuntimeFreshnessError,
 } from "../contracts/development-runtime-freshness.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../runtime/development-runtime-identity.js";
+import {
+  resolveModelRuntimeAuthority,
+  modelRuntimePublicView,
+} from "../runtime/model-runtime-authority.js";
 
 export interface DevelopmentPreflightDeps {
   readonly proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
@@ -71,6 +75,14 @@ export interface DevelopmentPreflightDeps {
   readonly assertReviewerCapabilities?: (
     config: ReviewerRuntimeConfig,
   ) => void;
+  /**
+   * Test/harness seam: replace live model-runtime-profile + CLI catalog probe.
+   * Production omits this and uses {@link resolveModelRuntimeAuthority}.
+   * Must not invoke model inference.
+   */
+  readonly resolveModelRuntime?: (
+    env: NodeJS.ProcessEnv,
+  ) => DevelopmentPreflightResult["modelRuntime"];
 }
 
 export interface DevelopmentPreflightResult {
@@ -136,6 +148,20 @@ export interface DevelopmentPreflightResult {
   readonly runtimeIdentity: DevelopmentRuntimeIdentityDigest;
   readonly runtimeInstanceId: string;
   readonly runtimeFreshness: DevelopmentRuntimeFreshnessProof;
+  readonly modelRuntime: {
+    readonly profileSchemaVersion: string;
+    readonly profileDigest: string;
+    readonly executor: {
+      readonly backend: string;
+      readonly model: string;
+      readonly reasoningEffort: string;
+    };
+    readonly reviewer: {
+      readonly backend: string;
+      readonly model: string;
+      readonly reasoningEffort: string;
+    };
+  };
   readonly modelInference: "not_invoked";
 }
 
@@ -206,6 +232,34 @@ export async function runDevelopmentAdoptPreflight(
       throw error;
     }
     throw error;
+  }
+
+  let modelRuntime: DevelopmentPreflightResult["modelRuntime"];
+  try {
+    if (deps?.resolveModelRuntime !== undefined) {
+      modelRuntime = deps.resolveModelRuntime(env);
+    } else {
+      const authority = resolveModelRuntimeAuthority(env);
+      const view = modelRuntimePublicView(authority);
+      modelRuntime = {
+        profileSchemaVersion: view.profileSchemaVersion,
+        profileDigest: view.profileDigest,
+        executor: {
+          backend: view.executor.backend,
+          model: view.executor.model,
+          reasoningEffort: view.executor.reasoningEffort,
+        },
+        reviewer: {
+          backend: view.reviewer.backend,
+          model: view.reviewer.model,
+          reasoningEffort: view.reviewer.reasoningEffort,
+        },
+      };
+    }
+  } catch (error) {
+    fail(
+      `model runtime: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   const temporal = loadTemporalConnectionConfig(env);
@@ -401,6 +455,7 @@ export async function runDevelopmentAdoptPreflight(
     runtimeIdentity: runtimeFreshness.runtimeIdentity,
     runtimeInstanceId: runtimeFreshness.runtimeInstanceId,
     runtimeFreshness,
+    modelRuntime,
     modelInference: "not_invoked",
   };
 }

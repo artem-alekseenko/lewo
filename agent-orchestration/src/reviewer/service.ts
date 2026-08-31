@@ -34,6 +34,7 @@ import {
 } from "./providers/index.js";
 import {
   ProcessReviewerModel,
+  classifyReviewerProcessSettlement,
   type ReviewerModel,
 } from "./model.js";
 import { publishReviewResultArtifact } from "./result-publish.js";
@@ -42,6 +43,12 @@ import {
   type VerifiedEvidenceItem,
 } from "./reviewer-view.js";
 import { observeTreeRevisionFromGitArchiveTar } from "./snapshot-observe.js";
+import {
+  mapAgentProcessSettlementToProvenanceOutcome,
+  runSpawnGuardedByModelInvocationProvenance,
+  type ModelInvocationProvenanceMode,
+  type ModelInvocationProvenanceStore,
+} from "../runtime/model-invocation-provenance.js";
 
 export interface ReviewerServiceDeps {
   config: ReviewerRuntimeConfig;
@@ -49,6 +56,12 @@ export interface ReviewerServiceDeps {
   reviewerModel?: ReviewerModel;
   provider?: ReviewerProvider;
   parentEnv?: NodeJS.ProcessEnv;
+  /**
+   * Production default is `required`. Pre-TA029 tests must pass
+   * `test_harness_exempt` explicitly — never a silent production skip.
+   */
+  modelInvocationProvenanceMode?: ModelInvocationProvenanceMode;
+  provenanceStore?: ModelInvocationProvenanceStore;
 }
 
 export interface ReviewerRunHooks {
@@ -77,8 +90,10 @@ interface PreModelSuccess {
  * 4. re-hash ReviewerEvidenceSetPayloadV1
  * 5. verify every evidence ArtifactBinding bytes
  * 6. remasure authorized snapshot / Git-faithful TreeRevision
- * 7. fresh sealed reviewer view (subject + exactly verified evidence)
+ * 7. fresh sealed reviewer view (passive subject projection + exactly verified evidence)
  * 8. only then invoke model
+ *    Physical reviewer process settlement is persisted as model-invocation
+ *    provenance before typed timeout/cancel/nonzero/spawn_error mapping.
  *
  * Multi-failure classification: digest > revision > invariant.
  */
@@ -91,6 +106,9 @@ export class ReviewerService {
   readonly attemptJournal: FilesystemReviewerAttemptJournal;
   private readonly config: ReviewerRuntimeConfig;
   private readonly reviewerModel: ReviewerModel;
+  private readonly parentEnv: NodeJS.ProcessEnv;
+  private readonly provenanceMode: ModelInvocationProvenanceMode;
+  private readonly provenanceStore: ModelInvocationProvenanceStore | undefined;
 
   constructor(deps: ReviewerServiceDeps) {
     this.config = deps.config;
@@ -109,7 +127,9 @@ export class ReviewerService {
     this.attemptJournal = new FilesystemReviewerAttemptJournal(
       caps.reviewerAttemptsRoot,
     );
-    const parentEnv = deps.parentEnv ?? process.env;
+    this.parentEnv = deps.parentEnv ?? process.env;
+    this.provenanceMode = deps.modelInvocationProvenanceMode ?? "required";
+    this.provenanceStore = deps.provenanceStore;
     if (deps.reviewerModel !== undefined) {
       this.reviewerModel = deps.reviewerModel;
     } else {
@@ -118,7 +138,7 @@ export class ReviewerService {
       this.reviewerModel = new ProcessReviewerModel(
         provider,
         deps.config,
-        parentEnv,
+        this.parentEnv,
       );
     }
   }
@@ -165,6 +185,7 @@ export class ReviewerService {
 
     // Transitions to true only via onSpawned at OS child creation.
     let physicalSpawnOccurred = false;
+    let provenancePersisted = false;
     try {
       const preModel = this.runPreModelChecks(input, scope);
       const view = materializeTrustedReviewerView({
@@ -191,22 +212,68 @@ export class ReviewerService {
       // fake models share the same host identity layout.
       fs.mkdirSync(outputDirAbs, { recursive: true, mode: 0o700 });
 
-      const modelResult = await this.reviewerModel.run({
-        reviewerViewAbsPath: view.viewRootAbs,
-        instruction,
-        outputDirAbs,
-        onSpawned: () => {
-          physicalSpawnOccurred = true;
+      const modelResult = await runSpawnGuardedByModelInvocationProvenance({
+        mode: this.provenanceMode,
+        prepareInput: {
+          env: this.parentEnv,
+          executionScopeKey: scope,
+          role: "reviewer",
+          idempotencyKey: key,
+          taskKey: input.taskKey,
+          backend: this.config.backend,
+          requestedModel:
+            this.config.backend === "cursor"
+              ? this.config.cursorModel
+              : this.config.codexModel,
+          requestedReasoningEffort: this.config.reasoningEffort,
+          invocationModel:
+            this.config.backend === "cursor"
+              ? this.config.cursorInvocationModel
+              : this.config.codexModel,
+          logicalAttempt: input.logicalReviewAttempt,
+          renderAttempt: input.renderAttempt,
+          ...(this.provenanceStore !== undefined
+            ? { store: this.provenanceStore }
+            : {}),
         },
-        ...(hooks.cancellationSignal !== undefined
-          ? { cancellationSignal: hooks.cancellationSignal }
-          : {}),
-        ...(hooks.onHeartbeat !== undefined
-          ? { onHeartbeat: hooks.onHeartbeat }
-          : {}),
+        spawn: () =>
+          this.reviewerModel.run({
+            reviewerViewAbsPath: view.viewRootAbs,
+            instruction,
+            outputDirAbs,
+            onSpawned: () => {
+              physicalSpawnOccurred = true;
+            },
+            ...(hooks.cancellationSignal !== undefined
+              ? { cancellationSignal: hooks.cancellationSignal }
+              : {}),
+            ...(hooks.onHeartbeat !== undefined
+              ? { onHeartbeat: hooks.onHeartbeat }
+              : {}),
+          }),
+        toPersist: (result) => ({
+          outcome: mapAgentProcessSettlementToProvenanceOutcome(
+            result.processResult,
+          ),
+          stdoutText: Buffer.from(
+            result.processResult.stdout.bytes,
+          ).toString("utf8"),
+          stderrText: Buffer.from(
+            result.processResult.stderr.bytes,
+          ).toString("utf8"),
+        }),
       });
+      provenancePersisted = this.provenanceMode === "required";
       if (modelResult.spawned) {
         physicalSpawnOccurred = true;
+      }
+
+      classifyReviewerProcessSettlement(modelResult.processResult);
+      if (modelResult.reviewResultBytes.byteLength === 0) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          "reviewer model produced empty review result",
+        );
       }
 
       const reviewBinding = publishReviewResultArtifact({
@@ -251,8 +318,10 @@ export class ReviewerService {
         output: envelope,
       });
     } catch (error) {
-      // Clear claim only when certain no model process was started.
-      if (!physicalSpawnOccurred) {
+      // Clear claim only when certain no model process was started and no
+      // invocation provenance was persisted. Required-mode spawn_error still
+      // consumes the physical-attempt claim once provenance exists.
+      if (!physicalSpawnOccurred && !provenancePersisted) {
         this.attemptJournal.clearClaim({
           executionScopeKey: scope,
           idempotencyKey: key,

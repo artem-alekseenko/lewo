@@ -152,12 +152,21 @@ async function runExecutorWorker(): Promise<void> {
   const worker = await Worker.create(workerOptions);
   installWorkerSignalShutdown(worker);
 
+  const executorModel =
+    executorConfig.backend === "cursor"
+      ? executorConfig.cursorModel
+      : executorConfig.codexModel;
   console.error(
-    `executor worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend} mode=${mode}`,
+    `executor worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend} model=${executorModel ?? "unset"} reasoningEffort=${executorConfig.reasoningEffort ?? "unset"} mode=${mode}`,
   );
   emitWorkerReady({
     role: "executor",
     taskQueue: taskQueueForActivityRole("executor"),
+    backend: executorConfig.backend,
+    ...(executorModel !== undefined ? { model: executorModel } : {}),
+    ...(executorConfig.reasoningEffort !== undefined
+      ? { reasoningEffort: executorConfig.reasoningEffort }
+      : {}),
   });
 
   try {
@@ -213,12 +222,21 @@ async function runReviewerWorker(): Promise<void> {
   const worker = await Worker.create(workerOptions);
   installWorkerSignalShutdown(worker);
 
+  const reviewerModel =
+    reviewerConfig.backend === "cursor"
+      ? reviewerConfig.cursorModel
+      : reviewerConfig.codexModel;
   console.error(
-    `reviewer worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend} mode=${mode}`,
+    `reviewer worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend} model=${reviewerModel ?? "unset"} reasoningEffort=${reviewerConfig.reasoningEffort ?? "unset"} mode=${mode}`,
   );
   emitWorkerReady({
     role: "reviewer",
     taskQueue: taskQueueForActivityRole("reviewer"),
+    backend: reviewerConfig.backend,
+    ...(reviewerModel !== undefined ? { model: reviewerModel } : {}),
+    ...(reviewerConfig.reasoningEffort !== undefined
+      ? { reasoningEffort: reviewerConfig.reasoningEffort }
+      : {}),
   });
 
   try {

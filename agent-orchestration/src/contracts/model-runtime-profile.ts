@@ -1,0 +1,178 @@
+/**
+ * Versioned local operator model-runtime profile (TA029).
+ *
+ * Distinct concepts — never collapsed into a generic "provider":
+ *   role            executor | reviewer
+ *   backend         codex | cursor
+ *   model           backend-specific identifier (logical)
+ *   reasoningEffort backend/model-compatible effort
+ *
+ * Cursor Grok 4.6 is routed THROUGH Cursor (catalog id cursor-grok-4.6-high
+ * for effort=high). There is no xAI backend, XAI_API_KEY, or api.x.ai path.
+ *
+ * Credentials, URLs, executable paths, and shell snippets are forbidden.
+ */
+
+export const MODEL_RUNTIME_PROFILE_SCHEMA_VERSION =
+  "model-runtime-profile/1" as const;
+
+export const MODEL_RUNTIME_PROFILE_DIGEST_PREFIX =
+  `${MODEL_RUNTIME_PROFILE_SCHEMA_VERSION}:sha256:` as const;
+
+export const MODEL_RUNTIME_PROFILE_DIGEST_CHARS =
+  MODEL_RUNTIME_PROFILE_DIGEST_PREFIX.length + 64;
+
+export const MODEL_RUNTIME_PROFILE_DIGEST_PATTERN =
+  /^model-runtime-profile\/1:sha256:[0-9a-f]{64}$/;
+
+export type ModelRuntimeRole = "executor" | "reviewer";
+
+export const MODEL_RUNTIME_ROLES: readonly ModelRuntimeRole[] = [
+  "executor",
+  "reviewer",
+] as const;
+
+export type ModelRuntimeBackend = "codex" | "cursor";
+
+export const MODEL_RUNTIME_BACKENDS: readonly ModelRuntimeBackend[] = [
+  "codex",
+  "cursor",
+] as const;
+
+/**
+ * Cursor catalog effort suffixes proven from `agent models` (2026.08.25-3e8eec8):
+ * low | medium | high | xhigh. Fast variants are a separate catalog id suffix
+ * and are not selected by this effort enum.
+ */
+export type CursorReasoningEffort = "low" | "medium" | "high" | "xhigh";
+
+export const CURSOR_REASONING_EFFORTS: readonly CursorReasoningEffort[] = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const;
+
+/**
+ * Codex `-c model_reasoning_effort=` values. `high` is the currently proven
+ * local Codex config (`~/.codex/config.toml`).
+ */
+export type CodexReasoningEffort =
+  | "none"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh";
+
+export const CODEX_REASONING_EFFORTS: readonly CodexReasoningEffort[] = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const;
+
+export type ModelReasoningEffort = CursorReasoningEffort | CodexReasoningEffort;
+
+export interface ModelRuntimeRoleSelection {
+  readonly backend: ModelRuntimeBackend;
+  readonly model: string;
+  readonly reasoningEffort: string;
+}
+
+export interface ModelRuntimeProfile {
+  readonly schemaVersion: typeof MODEL_RUNTIME_PROFILE_SCHEMA_VERSION;
+  readonly roles: {
+    readonly executor: ModelRuntimeRoleSelection;
+    readonly reviewer: ModelRuntimeRoleSelection;
+  };
+}
+
+export type ModelRuntimeProfileDigest =
+  `${typeof MODEL_RUNTIME_PROFILE_SCHEMA_VERSION}:sha256:${string}` & {
+    readonly __modelRuntimeProfileDigest: unique symbol;
+  };
+
+export function isModelRuntimeProfileDigest(
+  value: unknown,
+): value is ModelRuntimeProfileDigest {
+  return (
+    typeof value === "string" &&
+    value.length === MODEL_RUNTIME_PROFILE_DIGEST_CHARS &&
+    MODEL_RUNTIME_PROFILE_DIGEST_PATTERN.test(value)
+  );
+}
+
+export function brandModelRuntimeProfileDigest(
+  value: string,
+): ModelRuntimeProfileDigest {
+  if (!isModelRuntimeProfileDigest(value)) {
+    throw new Error("model runtime profile digest is not canonical wire form");
+  }
+  return value;
+}
+
+export const MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION =
+  "model-invocation-provenance/1" as const;
+
+export type ModelInvocationRole = ModelRuntimeRole;
+
+export type ModelInvocationOutcome =
+  | "spawned"
+  | "completed"
+  | "failed"
+  | "timeout"
+  | "cancelled";
+
+export type ModelObservationStatus = "proven" | "unproven";
+
+/**
+ * Bounded, non-secret per-invocation provenance. Never includes prompts,
+ * hidden reasoning, auth tokens, or raw unrestricted provider responses.
+ */
+export interface ModelInvocationProvenance {
+  readonly schemaVersion: typeof MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION;
+  readonly taskKey: string;
+  readonly role: ModelInvocationRole;
+  readonly backend: ModelRuntimeBackend;
+  readonly requestedModel: string;
+  readonly requestedReasoningEffort: string;
+  /**
+   * Control-plane invocation pin (Cursor catalog id or Codex `-m` token).
+   * Proven from argv/config the control plane built — not from model text.
+   */
+  readonly invocationModel: string;
+  readonly observedModel: string | null;
+  readonly observedReasoningEffort: string | null;
+  readonly observedModelStatus: ModelObservationStatus;
+  readonly observedReasoningEffortStatus: ModelObservationStatus;
+  readonly logicalAttempt: number;
+  readonly renderAttempt: number;
+  readonly runtimeProfileDigest: ModelRuntimeProfileDigest;
+  readonly outcome: ModelInvocationOutcome;
+  readonly backendInvocationId: string | null;
+  readonly usage: {
+    readonly inputTokens: number | null;
+    readonly outputTokens: number | null;
+  };
+}
+
+export type HistoricalAuditEvidenceStatus = "proven" | "unproven";
+
+export interface HistoricalModelInvocationAuditRow {
+  readonly taskKey: string;
+  readonly role: ModelInvocationRole;
+  readonly backend: ModelRuntimeBackend | "unknown";
+  readonly requestedModel: string | null;
+  readonly observedModel: string | null;
+  readonly requestedReasoningEffort: string | null;
+  readonly observedReasoningEffort: string | null;
+  readonly logicalAttempt: number | null;
+  readonly renderAttempt: number | null;
+  readonly evidenceSource: string;
+  readonly bindingBasis: string;
+  readonly modelStatus: HistoricalAuditEvidenceStatus;
+  readonly effortStatus: HistoricalAuditEvidenceStatus;
+}

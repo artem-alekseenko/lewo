@@ -96,8 +96,25 @@ export function resolveDevelopmentRuntimeRoles(options: {
 export function formatWorkerReadyLine(input: {
   readonly role: string;
   readonly taskQueue: string;
+  readonly backend?: string;
+  readonly model?: string;
+  readonly reasoningEffort?: string;
 }): string {
-  return `${LEWO_WORKER_READY_PREFIX} role=${input.role} taskQueue=${input.taskQueue}`;
+  const extras: string[] = [];
+  if (input.backend !== undefined && input.backend.length > 0) {
+    extras.push(`backend=${input.backend}`);
+  }
+  if (input.model !== undefined && input.model.length > 0) {
+    extras.push(`model=${input.model}`);
+  }
+  if (
+    input.reasoningEffort !== undefined &&
+    input.reasoningEffort.length > 0
+  ) {
+    extras.push(`reasoningEffort=${input.reasoningEffort}`);
+  }
+  const suffix = extras.length > 0 ? ` ${extras.join(" ")}` : "";
+  return `${LEWO_WORKER_READY_PREFIX} role=${input.role} taskQueue=${input.taskQueue}${suffix}`;
 }
 
 /**

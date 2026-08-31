@@ -21,6 +21,9 @@ import {
   type DevelopmentRuntimeIdentityDigest,
 } from "./development-runtime-identity.js";
 import {
+  loadRequiredModelRuntimeProfile,
+} from "./model-runtime-profile.js";
+import {
   DEVELOPMENT_CAMPAIGN_RUNTIME_ROLES,
 } from "./development-runtime-roles.js";
 import {
@@ -237,10 +240,16 @@ export function proveLiveDevelopmentRuntimeFreshness(
     options.computeExpectedIdentity ?? computeDevelopmentRuntimeIdentity;
   let expected;
   try {
+    const storageRoot = env.LEWO_STORAGE_ROOT!;
+    const modelRuntimeProfileDigest =
+      options.computeExpectedIdentity !== undefined
+        ? `model-runtime-profile/1:sha256:${"0".repeat(64)}`
+        : loadRequiredModelRuntimeProfile(storageRoot).digest;
     expected = compute({
       packageRoot,
       repositoryKey,
       repositoryRoot,
+      modelRuntimeProfileDigest,
     });
   } catch (error) {
     if (isDevelopmentRuntimeIdentityError(error)) {
@@ -376,6 +385,9 @@ export function describeDevelopmentRuntimeFreshness(options?: {
         packageRoot,
         repositoryKey: workspaceConfig.capabilities.repository.repositoryKey,
         repositoryRoot: workspaceConfig.capabilities.repository.repositoryRoot,
+        modelRuntimeProfileDigest: loadRequiredModelRuntimeProfile(
+          env.LEWO_STORAGE_ROOT!,
+        ).digest,
       }).runtimeIdentity;
     } catch {
       expectedRuntimeIdentity = null;

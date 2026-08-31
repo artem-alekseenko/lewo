@@ -5,6 +5,20 @@ import {
   ensureReviewerCodexHome,
 } from "./codex-filesystem-policy.js";
 import { failBoundary } from "../storage/errors.js";
+import { ensureDirContained } from "../storage/safe-path.js";
+import {
+  assertCursorReviewerHelpContract,
+  discoverCursorCapabilityCatalog,
+  parseCursorHelpCapabilities,
+  parseCursorModelsList,
+  resolveCursorInvocationModel,
+  type CursorCapabilityCatalog,
+} from "../runtime/model-runtime-capability.js";
+import {
+  assertCursorReviewerSandboxAvailable,
+  assertSandboxedCursorReviewerReady,
+  probeSandboxedCursorReviewerCapability,
+} from "../runtime/cursor-reviewer-sandbox.js";
 
 const CAPABILITY_PROBE_TIMEOUT_MS = 15_000;
 const CAPABILITY_PROBE_MAX_BUFFER = 1024 * 1024;
@@ -14,9 +28,10 @@ const CAPABILITY_PROBE_MAX_BUFFER = 1024 * 1024;
  * Must run before the Worker accepts Activities — never inside runReviewer.
  *
  * Codex: prove exact readable-root / split filesystem policy via
- * `codex sandbox -P lewo-reviewer` (legacy `--sandbox read-only` is insufficient).
- * Sealed profile also disables sandbox network and web search.
- * Cursor: fail closed — Ask+`--print` does not prove workspace-only reads.
+ * `codex sandbox -P lewo-reviewer`.
+ * Cursor (TA029): prove bubblewrap confinement substrate, `--mode ask`
+ * help contract, and catalog pin. Never invokes model inference.
+ * Ask-mode help is not the filesystem security proof.
  */
 export function assertReviewerProviderCapabilities(
   config: ReviewerRuntimeConfig,
@@ -34,7 +49,8 @@ export function assertReviewerProviderCapabilities(
     return;
   }
   if (config.backend === "cursor") {
-    assertCursorBackendDisabledForTa010(config.cursorAgentExecutable);
+    assertCursorReviewerSandboxAvailable();
+    assertCursorReviewerCapabilities(config);
     return;
   }
   failBoundary(
@@ -43,32 +59,91 @@ export function assertReviewerProviderCapabilities(
   );
 }
 
+export function assertCursorReviewerCapabilities(
+  config: ReviewerRuntimeConfig,
+  catalog?: CursorCapabilityCatalog,
+): void {
+  const logical = config.cursorModel?.trim();
+  const effort = config.reasoningEffort?.trim();
+  if (logical === undefined || logical.length === 0) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Cursor backend requires an explicit logical model",
+    );
+  }
+  if (effort === undefined || effort.length === 0) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Cursor backend requires explicit reasoningEffort (default-high is not trusted authority)",
+    );
+  }
+  const resolved =
+    catalog ?? discoverCursorCapabilityCatalog(config.cursorAgentExecutable);
+  assertCursorReviewerHelpContract(resolved);
+  const invocationModel = resolveCursorInvocationModel({
+    selection: {
+      backend: "cursor",
+      model: logical,
+      reasoningEffort: effort,
+    },
+    catalog: resolved,
+  });
+  const configuredInvocation = config.cursorInvocationModel?.trim();
+  if (
+    configuredInvocation !== undefined &&
+    configuredInvocation !== invocationModel
+  ) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Cursor invocation model does not match catalog-proven pin",
+    );
+  }
+  const probeView = ensureDirContained(
+    config.capabilities.reviewerProviderStateRoot,
+    ["capability-probe", "view"],
+  );
+  const probeOut = ensureDirContained(
+    config.capabilities.reviewerProviderStateRoot,
+    ["capability-probe", "output"],
+  );
+  const proof = probeSandboxedCursorReviewerCapability({
+    executable: config.cursorAgentExecutable,
+    reviewerViewAbsPath: probeView,
+    outputDirAbs: probeOut,
+    providerStateRoot: config.capabilities.reviewerProviderStateRoot,
+    parentEnv: process.env,
+    requiredCatalogId: invocationModel,
+  });
+  assertSandboxedCursorReviewerReady(proof, invocationModel);
+}
+
 /**
- * Cursor CLI documents `--print` (non-interactive) as having access to all
- * tools including write/shell, while `--mode ask` is described as read-only
- * Q&A. Combined production invocation cannot prove exact workspace-only
- * readable-root confinement. TA010 therefore production-disables Cursor.
+ * @deprecated TA029 enables Cursor Ask-mode reviewer with an explicit catalog
+ * pin. Production-disable is no longer the Cursor capability authority.
  */
 export function assertCursorBackendDisabledForTa010(
   executable: string,
-): never {
-  // Still probe help so operators see a precise, evidence-based rejection.
+): void {
   const help = runCapabilityProbe(executable, ["--help"]);
-  const mentionsAsk = /\bask\b/i.test(help);
-  const mentionsPrintFullAccess =
-    /--print[\s\S]{0,200}write/i.test(help) ||
-    /Has access to all tools/i.test(help);
-  failBoundary(
-    "orchestration_invariant_failed",
-    mentionsAsk && mentionsPrintFullAccess
-      ? "reviewer Cursor backend is production-disabled for TA010: --mode ask does not prove exact readable-root confinement under non-interactive --print"
-      : "reviewer Cursor backend is production-disabled for TA010: exact workspace-only filesystem read policy cannot be proven",
-  );
+  const caps = parseCursorHelpCapabilities(help);
+  if (!caps.askModeDocumented || !caps.printDocumented) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Cursor CLI does not document --mode ask under non-interactive --print",
+    );
+  }
 }
 
-/** @deprecated Use assertCursorBackendDisabledForTa010 — Ask help text alone is insufficient. */
+/** Ask-mode documentation check used by capability tests. */
 export function assertCursorAskModeCapability(executable: string): void {
-  assertCursorBackendDisabledForTa010(executable);
+  const help = runCapabilityProbe(executable, ["--help"]);
+  const caps = parseCursorHelpCapabilities(help);
+  if (!caps.askModeDocumented) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Cursor CLI does not advertise --mode ask",
+    );
+  }
 }
 
 /** @deprecated Prefer assertCodexExactReadableRootPolicy via assertReviewerProviderCapabilities. */
@@ -81,7 +156,6 @@ export function assertCodexReadOnlyCapability(executable: string): void {
       "reviewer Codex CLI does not advertise exec mode",
     );
   }
-  // Legacy keyword check is intentionally insufficient for production enablement.
   if (!normalized.includes("sandbox")) {
     failBoundary(
       "orchestration_invariant_failed",
@@ -131,3 +205,5 @@ function runCapabilityProbe(
   }
   return text;
 }
+
+export { parseCursorModelsList };

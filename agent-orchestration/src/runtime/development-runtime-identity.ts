@@ -108,6 +108,12 @@ export interface ComputeDevelopmentRuntimeIdentityInput {
   /** Must already be canonical (realpath). */
   readonly repositoryRoot: string;
   readonly nodeVersion?: string;
+  /**
+   * Canonical model-runtime-profile digest (TA029). Required — model
+   * backend/model/effort participate in runtime identity. Credentials must
+   * never be passed here.
+   */
+  readonly modelRuntimeProfileDigest: string;
 }
 
 function isDeniedRelativePath(relativePosix: string): boolean {
@@ -262,6 +268,17 @@ export function computeDevelopmentRuntimeIdentity(
   if (input.repositoryKey.trim().length === 0) {
     failIdentity("identity_bindings_invalid", "repositoryKey required");
   }
+  const profileDigest = input.modelRuntimeProfileDigest.trim();
+  if (profileDigest.length === 0) {
+    failIdentity("identity_bindings_invalid", "modelRuntimeProfileDigest required");
+  }
+  if (
+    profileDigest.includes("\0") ||
+    profileDigest.includes("\n") ||
+    profileDigest.includes("\r")
+  ) {
+    failIdentity("identity_bindings_invalid", "modelRuntimeProfileDigest invalid");
+  }
 
   const nodeVersion = input.nodeVersion ?? process.versions.node;
   const hash = createHash("sha256");
@@ -272,6 +289,7 @@ export function computeDevelopmentRuntimeIdentity(
   updateFile(hash, "bindings.packageRoot", packageRoot);
   updateFile(hash, "bindings.nodeVersion", nodeVersion);
   updateFile(hash, "manifest.coreRoles", canonicalCoreRoleManifest());
+  updateFile(hash, "modelRuntimeProfile.digest", profileDigest);
 
   // Complete package.json (raw bytes — not semantic JSON canonicalization).
   updateFile(

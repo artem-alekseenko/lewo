@@ -16,8 +16,10 @@ export interface ReviewerProviderInvocation {
 
 export interface BuildReviewerInvocationInput {
   /**
-   * Sealed reviewer view root (`subject/` + `evidence/`) — never an executor
-   * worktree or ArtifactStore directory. Provider cwd / -C / --workspace.
+   * Sealed reviewer view root (`subject-index.json` + `subject-data/` +
+   * `evidence/`) — never an executor worktree or ArtifactStore directory.
+   * Provider cwd / -C / --workspace. Product original pathnames are not
+   * physical workspace paths.
    */
   snapshotAbsPath: string;
   instruction: string;

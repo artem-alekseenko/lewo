@@ -392,7 +392,50 @@ sufficient for v1).
   fail closed) in addition to PID/starttime fencing and READY/child readiness.
 - Canonical wire digest is Workflow-safe
   `development-runtime-identity/1:sha256:[0-9a-f]{64}` on all trusted boundaries.
+- Identity preimage also binds the canonical `model-runtime-profile/1` digest
+  (TA029). Credentials/session tokens must never enter identity.
 - `development:runtime` fences build snapshot: identity before build === after
   build before spawning Workers.
 - start/adopt re-prove freshness immediately before `workflow.start`.
 - No new database; local-first only.
+
+### TA029 notes (data-model.md)
+
+**Status:** accepted.
+
+- Schema `model-runtime-profile/1` — exact decoder; unknown keys fail closed.
+  Path: `LEWO_STORAGE_ROOT/model-runtime-profile/profile.json` (file `0440`,
+  dir `0700`). Canonical JSON is explicit key order + trailing newline. Digest:
+  `model-runtime-profile/1:sha256:<64 lowercase hex>`.
+- Role selection: `{ backend, model, reasoningEffort }`. No `provider` field.
+  Forbidden: credentials, URLs, executable paths, shell snippets.
+- Target reviewer: `cursor` / `grok-4.6` / `high` → Cursor CLI
+  `--model cursor-grok-4.6-high`. `--mode ask --print` is defense-in-depth.
+  Filesystem isolation is the LEWO bubblewrap reviewer sandbox. Cursor
+  permission deny owns model-tool denial (credential/shell/web/MCP). Product
+  snapshot pathnames are untrusted provider-control material. Nested Cursor
+  AGENTS/rules/skills/MCP discovery means a `subject/` prefix is insufficient.
+  The reviewer sees a trusted passive projection (`subject-index.json` +
+  opaque `subject-data/` objects); original product rules/config/instructions
+  remain reviewable DATA and never become Cursor configuration authority.
+- Target executor (current proven Codex): `codex` / `gpt-5.6-terra` / `high`.
+- Per-invocation provenance `model-invocation-provenance/1` stores requested
+  model/effort, control-plane `invocationModel` pin, and observed model/effort
+  separately. Observed fields are proven only from backend-owned structured
+  metadata — never from model stdout/stderr. Observed null remains unproven.
+  Never stores prompts, hidden reasoning, or tokens. Missing post-TA029
+  provenance authority fails closed before model spawn. Persist failure
+  refuses trusted settlement. Failed, timeout, cancelled, and spawn_error
+  physical reviewer invocations persist provenance before the typed
+  orchestration error is propagated. Duplicate-spawn prevention remains owned
+  by the established physical-attempt journal; the provenance store owns the
+  immutable invocation audit record.
+- Historical audit: durable provenance is authoritative for any canonical
+  taskKey. T100–T104 are only the no-argument forensic default. Codex session
+  reconstruction without provenance stays restricted to that corpus and
+  physical execution windows. Git commit proximity is not task identity.
+- Real Cursor sandbox capability is proven without inference (`--version`,
+  `status`, `models`) before a Cursor reviewer Worker is considered capable.
+- `development:preflight` exposes `modelRuntime` and keeps
+  `modelInference: "not_invoked"`.
+- `development:runtime:status` exposes `models.executor` / `models.reviewer`.

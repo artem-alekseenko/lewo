@@ -780,7 +780,7 @@ describe("TA013.2 provider child environment + sandbox", () => {
     assert.ok(argv.args.includes("--cap-drop"));
   });
 
-  it("development mode does not require bubblewrap", () => {
+    it("development mode does not require bubblewrap", () => {
     const base = {
       backend: "codex" as const,
       executable: "/usr/bin/codex",
@@ -793,6 +793,41 @@ describe("TA013.2 provider child environment + sandbox", () => {
       bubblewrapAvailable: false,
     });
     assert.equal(out.executable, "/usr/bin/codex");
+  });
+
+  it("Cursor reviewer sandbox is required even in development", () => {
+    const base = {
+      backend: "cursor" as const,
+      executable: "/usr/bin/true",
+      args: ["--print", "--mode", "ask"],
+      cwd: "/view",
+      env: buildChildEnvironment({ PATH: "/usr/bin" }),
+    };
+    assert.throws(
+      () =>
+        wrapProviderInvocationForSandbox(base, {
+          env: { LEWO_RUNTIME_MODE: "development" },
+          bubblewrapAvailable: false,
+          requirement: "always",
+          plan: {
+            role: "reviewer",
+            readWriteMounts: [{ hostPath: "/out" }],
+            readOnlyMounts: [{ hostPath: "/view", readOnly: true }],
+          },
+        }),
+      (err: unknown) => isOrchestrationBoundaryError(err),
+    );
+    const wrapped = wrapProviderInvocationForSandbox(base, {
+      env: { LEWO_RUNTIME_MODE: "development" },
+      bubblewrapAvailable: true,
+      requirement: "always",
+      plan: {
+        role: "reviewer",
+        readWriteMounts: [{ hostPath: "/out" }],
+        readOnlyMounts: [{ hostPath: "/view", readOnly: true }],
+      },
+    });
+    assert.equal(wrapped.executable, "bwrap");
   });
 });
 

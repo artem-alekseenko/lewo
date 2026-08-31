@@ -58,6 +58,7 @@
     "development:runtime": "node dist/client/development-runtime-main.js start",
     "development:runtime:status": "node dist/client/development-runtime-main.js status",
     "development:runtime:down": "node dist/client/development-runtime-main.js down",
+    "development:models": "node dist/client/development-models-main.js",
     "development:publish": "node dist/client/development-publish-main.js",
     "report:validate": "node dist/cli/report-validate.js",
     "replay:fixtures:generate:ta016": "npm run build && npm exec -- tsc -p tsconfig.test.json && node scripts/generate-ta016-replay-fixture.cjs",

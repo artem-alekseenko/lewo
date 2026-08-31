@@ -70,6 +70,9 @@ export function decodeRunReviewerInput(
     "env",
     "model",
     "provider",
+    "backend",
+    "reasoningEffort",
+    "invocationModel",
     "expectedExternalBlockCodes",
   ] as const) {
     if (banned in value) {

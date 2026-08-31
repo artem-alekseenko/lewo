@@ -61,6 +61,12 @@ export class CodexReviewerProvider implements ReviewerProvider {
     if (input.config.codexModel !== undefined) {
       args.push("-m", input.config.codexModel);
     }
+    if (input.config.reasoningEffort !== undefined) {
+      args.push(
+        "-c",
+        `model_reasoning_effort=${JSON.stringify(input.config.reasoningEffort)}`,
+      );
+    }
     args.push("-C", input.snapshotAbsPath);
     args.push("-o", input.outputLastMessagePath);
     args.push("--", input.instruction);

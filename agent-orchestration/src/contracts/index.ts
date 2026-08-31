@@ -22,3 +22,4 @@ export * from "./implementation-report-protocol.js";
 export * from "./development-run.js";
 export * from "./development-completion-baseline.js";
 export * from "./publication.js";
+export * from "./model-runtime-profile.js";

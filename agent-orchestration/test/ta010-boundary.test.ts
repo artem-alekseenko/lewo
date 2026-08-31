@@ -23,6 +23,7 @@ import {
   materializeReviewSnapshotTree,
   observeTreeRevisionFromGitArchiveTar,
   ProcessReviewerModel,
+  readPassiveSubjectBytes,
   ReviewerService,
 } from "../src/reviewer/index.js";
 import { loadReportValidatorRuntimeConfig } from "../src/report-validator/config.js";
@@ -180,6 +181,7 @@ describe("TA010 boundary hardening", () => {
       );
       model.failure = failure;
       const reviewer = new ReviewerService({
+        modelInvocationProvenanceMode: "test_harness_exempt",
         config: makeReviewerConfig({ layout: f.layout }),
         reviewerModel: model,
       });
@@ -276,8 +278,11 @@ describe("TA010 boundary hardening", () => {
         assert.deepEqual(staged, verified);
       }
       assert.match(f.fakeModel.lastInstruction ?? "", /evidence\/manifest\.json/);
-      assert.match(f.fakeModel.lastInstruction ?? "", /subject\//);
-      assert.equal(fs.existsSync(path.join(view, "subject")), true);
+      assert.match(f.fakeModel.lastInstruction ?? "", /subject-index\.json/);
+      assert.match(f.fakeModel.lastInstruction ?? "", /subject-data\//);
+      assert.equal(fs.existsSync(path.join(view, "subject")), false);
+      assert.equal(fs.existsSync(path.join(view, "subject-index.json")), true);
+      assert.equal(fs.existsSync(path.join(view, "subject-data")), true);
     });
 
     it("evidence absent from trusted set is not visible; reorder stops before model", async () => {
@@ -435,12 +440,13 @@ describe("TA010 boundary hardening", () => {
       await f.reviewer.runReviewer(f.runInput, reviewerHooks(f.scope));
       const view = f.fakeModel.lastReviewerViewAbsPath!;
       assert.notEqual(view, malicious);
-      const subjectNote = fs.readFileSync(
-        path.join(view, "subject", "note.txt"),
-        "utf8",
-      );
+      const subjectNote = Buffer.from(
+        readPassiveSubjectBytes(view, "note.txt"),
+      ).toString("utf8");
       assert.equal(subjectNote, "ta010 review subject\n");
       assert.notEqual(subjectNote, "TAMPERED\n");
+      assert.equal(fs.existsSync(path.join(view, "subject", "note.txt")), false);
+      assert.equal(fs.existsSync(path.join(view, "AGENTS.md")), false);
 
       // Second render attempt gets a distinct fresh view.
       await f.reviewer.runReviewer(
@@ -671,13 +677,13 @@ describe("TA010 boundary hardening", () => {
   });
 
   describe("provider startup capability + report-validator storage", () => {
-    it("Cursor backend is production-disabled even when help mentions ask", () => {
+    it("Cursor Ask-mode is required; missing ask fails closed", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta010-cap-"));
       const layout = makeDevCapabilityLayout();
       const cursor = writeFakeExecutable(
         dir,
-        "agent-ask",
-        "Usage: agent --mode ask\n--print Has access to all tools, including write and shell.",
+        "agent-no-ask",
+        "Usage: agent --print Has access to all tools, including write and shell.",
       );
       assert.throws(
         () => assertCursorBackendDisabledForTa010(cursor),
@@ -808,6 +814,7 @@ describe("TA010 boundary hardening", () => {
         process.env,
       );
       const reviewerMissing = new ReviewerService({
+        modelInvocationProvenanceMode: "test_harness_exempt",
         config: cfg,
         reviewerModel: modelMissing,
       });
@@ -835,6 +842,7 @@ describe("TA010 boundary hardening", () => {
         process.env,
       );
       const reviewerFalse = new ReviewerService({
+        modelInvocationProvenanceMode: "test_harness_exempt",
         config: cfg,
         reviewerModel: modelFalse,
       });
@@ -866,6 +874,7 @@ describe("TA010 boundary hardening", () => {
         },
       );
       const reviewerRetry = new ReviewerService({
+        modelInvocationProvenanceMode: "test_harness_exempt",
         config: cfg,
         reviewerModel: modelRetry,
       });
@@ -950,6 +959,7 @@ describe("TA010 boundary hardening", () => {
       );
       const fake2 = new FakeReviewerModel(reviewText1);
       const reviewer2 = new ReviewerService({
+        modelInvocationProvenanceMode: "test_harness_exempt",
         config: makeReviewerConfig({ layout: f.layout }),
         reviewerModel: fake2,
       });

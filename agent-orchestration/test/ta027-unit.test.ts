@@ -589,6 +589,21 @@ describe("TA027 trusted validation authority", () => {
           assertReviewerCapabilities: () => {
             // Harness: no live Codex probe.
           },
+          resolveModelRuntime: () => ({
+            profileSchemaVersion: "model-runtime-profile/1",
+            profileDigest:
+              "model-runtime-profile/1:sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            executor: {
+              backend: "codex",
+              model: "gpt-5.6-terra",
+              reasoningEffort: "high",
+            },
+            reviewer: {
+              backend: "cursor",
+              model: "grok-4.6",
+              reasoningEffort: "high",
+            },
+          }),
         },
       );
 
@@ -640,6 +655,9 @@ describe("TA027 trusted validation authority", () => {
       );
       assert.equal(result.workerLiveness, "live_current");
       assert.equal(result.modelInference, "not_invoked");
+      assert.equal(result.modelRuntime.reviewer.backend, "cursor");
+      assert.equal(result.modelRuntime.reviewer.model, "grok-4.6");
+      assert.equal(result.modelRuntime.reviewer.reasoningEffort, "high");
       assert.equal(result.baseline.baselineCompletedCount, 99);
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });

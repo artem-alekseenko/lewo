@@ -44,7 +44,8 @@ import {
 import { persistExecutorRenderProtocolDiagnostic } from "./render-protocol-diagnostic.js";
 import {
   isExecutorProcessTimeoutError,
-  runAgentProcess,
+  settleAgentProcess,
+  ExecutorProcessTimeoutError,
   type AgentProcessResult,
 } from "./process.js";
 import {
@@ -54,6 +55,12 @@ import {
   type ProviderInvocation,
 } from "./providers/index.js";
 import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
+import {
+  mapAgentProcessSettlementToProvenanceOutcome,
+  runSpawnGuardedByModelInvocationProvenance,
+  type ModelInvocationProvenanceMode,
+  type ModelInvocationProvenanceStore,
+} from "../runtime/model-invocation-provenance.js";
 import {
   buildProcessEvidence,
   collectCredentialSecrets,
@@ -67,8 +74,14 @@ export interface ExecutorServiceDeps {
   /** Optional override for tests (fake provider). */
   agentExecutor?: AgentExecutor;
   /** Optional process runner override for tests. */
-  runProcess?: typeof runAgentProcess;
+  runProcess?: typeof settleAgentProcess;
   parentEnv?: NodeJS.ProcessEnv;
+  /**
+   * Production default is `required`. Pre-TA029 tests must pass
+   * `test_harness_exempt` explicitly — never a silent production skip.
+   */
+  modelInvocationProvenanceMode?: ModelInvocationProvenanceMode;
+  provenanceStore?: ModelInvocationProvenanceStore;
 }
 
 export interface ExecutorRunHooks {
@@ -90,8 +103,10 @@ export class ExecutorService {
   private readonly repositoryRegistry: ConfigRepositoryRegistry;
   private readonly config: ExecutorRuntimeConfig;
   private readonly agentExecutor: AgentExecutor;
-  private readonly runProcess: typeof runAgentProcess;
+  private readonly runProcess: typeof settleAgentProcess;
   private readonly parentEnv: NodeJS.ProcessEnv;
+  private readonly provenanceMode: ModelInvocationProvenanceMode;
+  private readonly provenanceStore: ModelInvocationProvenanceStore | undefined;
 
   constructor(deps: ExecutorServiceDeps) {
     this.config = deps.config;
@@ -111,8 +126,10 @@ export class ExecutorService {
     this.repositoryRegistry = new ConfigRepositoryRegistry(caps.repository);
     this.agentExecutor =
       deps.agentExecutor ?? createAgentExecutor(deps.config.backend);
-    this.runProcess = deps.runProcess ?? runAgentProcess;
+    this.runProcess = deps.runProcess ?? settleAgentProcess;
     this.parentEnv = deps.parentEnv ?? process.env;
+    this.provenanceMode = deps.modelInvocationProvenanceMode ?? "required";
+    this.provenanceStore = deps.provenanceStore;
   }
 
   async runExecutor(
@@ -155,6 +172,7 @@ export class ExecutorService {
       workspaceRef: input.workspaceRef,
       logicalImplementationAttempt: input.logicalImplementationAttempt,
       renderAttempt: input.renderAttempt,
+      taskKey: input.taskKey,
       instruction,
       hooks,
     });
@@ -218,6 +236,7 @@ export class ExecutorService {
       workspaceRef: input.workspaceRef,
       logicalImplementationAttempt: input.logicalImplementationAttempt,
       renderAttempt: input.renderAttempt,
+      taskKey: input.taskKey,
       instruction,
       hooks,
     });
@@ -300,6 +319,7 @@ export class ExecutorService {
     workspaceRef: RunExecutorInput["workspaceRef"];
     logicalImplementationAttempt: number;
     renderAttempt: number;
+    taskKey: string;
     instruction: string;
     hooks: ExecutorRunHooks;
   }): Promise<ExecutionStageResult> {
@@ -364,20 +384,57 @@ export class ExecutorService {
         },
       });
 
-      const processResult = await this.runProcess({
-        invocation,
-        timeoutMs: this.config.processTimeoutMs,
-        maxStdoutBytes: this.config.maxStdoutBytes,
-        maxStderrBytes: this.config.maxStderrBytes,
-        ...(input.hooks.cancellationSignal !== undefined
-          ? { cancellationSignal: input.hooks.cancellationSignal }
-          : {}),
-        ...(input.hooks.onHeartbeat !== undefined
-          ? { onHeartbeat: input.hooks.onHeartbeat }
-          : {}),
+      const processResult = await runSpawnGuardedByModelInvocationProvenance({
+        mode: this.provenanceMode,
+        prepareInput: {
+          env: this.parentEnv,
+          executionScopeKey: input.scope,
+          role: "executor",
+          idempotencyKey: input.key,
+          taskKey: input.taskKey,
+          backend: this.config.backend,
+          requestedModel:
+            this.config.backend === "cursor"
+              ? this.config.cursorModel
+              : this.config.codexModel,
+          requestedReasoningEffort: this.config.reasoningEffort,
+          invocationModel:
+            this.config.backend === "cursor"
+              ? this.config.cursorInvocationModel
+              : this.config.codexModel,
+          logicalAttempt: input.logicalImplementationAttempt,
+          renderAttempt: input.renderAttempt,
+          ...(this.provenanceStore !== undefined
+            ? { store: this.provenanceStore }
+            : {}),
+        },
+        spawn: () =>
+          this.runProcess({
+            invocation,
+            timeoutMs: this.config.processTimeoutMs,
+            maxStdoutBytes: this.config.maxStdoutBytes,
+            maxStderrBytes: this.config.maxStderrBytes,
+            ...(input.hooks.cancellationSignal !== undefined
+              ? { cancellationSignal: input.hooks.cancellationSignal }
+              : {}),
+            ...(input.hooks.onHeartbeat !== undefined
+              ? { onHeartbeat: input.hooks.onHeartbeat }
+              : {}),
+          }),
+        toPersist: (result) => ({
+          outcome: mapAgentProcessSettlementToProvenanceOutcome(result),
+          stdoutText: Buffer.from(result.stdout.bytes).toString("utf8"),
+          stderrText: Buffer.from(result.stderr.bytes).toString("utf8"),
+        }),
       });
       spawned = processResult.spawned;
 
+      if (processResult.terminationReason === "cancelled") {
+        throw new CancelledFailure("executor activity cancelled");
+      }
+      if (processResult.terminationReason === "timeout") {
+        throw new ExecutorProcessTimeoutError("executor process timed out");
+      }
       if (processResult.terminationReason === "spawn_error") {
         failBoundary(
           "orchestration_invariant_failed",

@@ -6,7 +6,7 @@ import type { TreeRevision } from "../contracts/identifiers.js";
 import { decodeTreeRevision } from "../decode/stages.js";
 import { failBoundary } from "../storage/errors.js";
 
-interface ParsedTarEntry {
+export interface ParsedTarEntry {
   /** POSIX-style relative path (no leading slash). */
   relPath: string;
   kind: "file" | "symlink" | "dir";
@@ -152,7 +152,7 @@ function chmodTreeReadOnly(rootAbs: string): void {
   }
 }
 
-function parseGitArchiveTar(bytes: Uint8Array): ParsedTarEntry[] {
+export function parseGitArchiveTar(bytes: Uint8Array): ParsedTarEntry[] {
   const entries: ParsedTarEntry[] = [];
   let offset = 0;
   while (offset + 512 <= bytes.length) {
@@ -495,7 +495,7 @@ export function assertSymlinkTargetContained(
   }
 }
 
-function assertSafeSymlinkTargetText(linkName: string): void {
+export function assertSafeSymlinkTargetText(linkName: string): void {
   if (linkName.length === 0 || linkName.includes("\0")) {
     failBoundary(
       "orchestration_invariant_failed",

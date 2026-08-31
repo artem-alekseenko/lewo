@@ -16,8 +16,12 @@ export interface ExecutorRuntimeConfig {
   backend: ExecutorBackend;
   /** Optional Codex `-m` model when backend is codex. */
   codexModel?: string | undefined;
-  /** Optional Cursor `agent --model` when backend is cursor. */
+  /** Optional Cursor logical model when backend is cursor. */
   cursorModel?: string | undefined;
+  /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
+  cursorInvocationModel?: string | undefined;
+  /** Backend-compatible reasoning effort (Codex `-c model_reasoning_effort=`). */
+  reasoningEffort?: string | undefined;
   /** Wall-clock timeout for the single child process. */
   processTimeoutMs: number;
   maxStdoutBytes: number;
@@ -109,6 +113,10 @@ export function loadExecutorRuntimeConfig(
 
   const codexModel = optionalNonEmpty(env.LEWO_EXECUTOR_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_EXECUTOR_CURSOR_MODEL);
+  const cursorInvocationModel = optionalNonEmpty(
+    env.LEWO_EXECUTOR_INVOCATION_MODEL,
+  );
+  const reasoningEffort = optionalNonEmpty(env.LEWO_EXECUTOR_REASONING_EFFORT);
 
   const roots = resolveRequiredCapabilityRoots(
     [
@@ -181,6 +189,8 @@ export function loadExecutorRuntimeConfig(
     backend: backendRaw,
     codexModel,
     cursorModel,
+    cursorInvocationModel,
+    reasoningEffort,
     processTimeoutMs,
     maxStdoutBytes,
     maxStderrBytes,

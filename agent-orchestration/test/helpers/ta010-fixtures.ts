@@ -247,6 +247,7 @@ export async function prepareReviewerFixture(input?: {
   const reviewer = new ReviewerService({
     config: makeReviewerConfig({ layout }),
     reviewerModel: fakeModel,
+    modelInvocationProvenanceMode: "test_harness_exempt",
   });
 
   const runInput: RunReviewerInput = {

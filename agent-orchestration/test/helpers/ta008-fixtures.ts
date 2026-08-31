@@ -183,6 +183,7 @@ export function makeExecutorService(input?: {
       HOME: process.env.HOME,
       ...input?.parentEnv,
     },
+    modelInvocationProvenanceMode: "test_harness_exempt",
   });
   return {
     repoRoot,

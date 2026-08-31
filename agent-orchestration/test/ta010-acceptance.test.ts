@@ -695,6 +695,7 @@ describe("TA010 acceptance matrix", () => {
   it("reviewer Worker registers only runReviewer; no Workflow", () => {
     const layout = makeDevCapabilityLayout();
     const service = new ReviewerService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: makeReviewerConfig({ layout }),
       reviewerModel: new FakeReviewerModel(acceptedReviewResult()),
     });

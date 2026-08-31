@@ -31,6 +31,12 @@ export class CodexAgentExecutor implements AgentExecutor {
     if (input.config.codexModel !== undefined) {
       args.push("-m", input.config.codexModel);
     }
+    if (input.config.reasoningEffort !== undefined) {
+      args.push(
+        "-c",
+        `model_reasoning_effort=${JSON.stringify(input.config.reasoningEffort)}`,
+      );
+    }
     args.push("-C", input.workspaceAbsPath);
     // `--` ensures prompt text cannot be parsed as flags.
     args.push("--", input.instruction);

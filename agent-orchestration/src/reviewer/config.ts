@@ -15,8 +15,12 @@ export interface ReviewerRuntimeConfig {
   backend: ReviewerBackend;
   /** Optional Codex `-m` model when backend is codex. */
   codexModel?: string | undefined;
-  /** Optional Cursor `agent --model` when backend is cursor. */
+  /** Optional Cursor logical model when backend is cursor. */
   cursorModel?: string | undefined;
+  /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
+  cursorInvocationModel?: string | undefined;
+  /** Backend-compatible reasoning effort. */
+  reasoningEffort?: string | undefined;
   processTimeoutMs: number;
   maxStdoutBytes: number;
   maxStderrBytes: number;
@@ -39,8 +43,10 @@ const MAX_STREAM_BYTES = 8 * 1024 * 1024;
  * role-local writable state.
  *
  * Production Codex is enabled only with the sealed `lewo-reviewer` permission
- * profile. Cursor remains production-disabled in TA010. OS/container/cgroup
- * containment remains TA013.2+.
+ * profile. Cursor reviewer (TA029) uses non-interactive `--mode ask` with an
+ * explicit catalog model pin as defense-in-depth; filesystem confinement is
+ * the LEWO bubblewrap reviewer sandbox (required in development too).
+ * `--force`/`--yolo` remain forbidden.
  */
 export function loadReviewerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
@@ -87,6 +93,10 @@ export function loadReviewerRuntimeConfig(
   );
   const codexModel = optionalNonEmpty(env.LEWO_REVIEWER_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_REVIEWER_CURSOR_MODEL);
+  const cursorInvocationModel = optionalNonEmpty(
+    env.LEWO_REVIEWER_INVOCATION_MODEL,
+  );
+  const reasoningEffort = optionalNonEmpty(env.LEWO_REVIEWER_REASONING_EFFORT);
 
   const roots = resolveRequiredCapabilityRoots(
     [
@@ -129,6 +139,8 @@ export function loadReviewerRuntimeConfig(
     backend: backendRaw,
     codexModel,
     cursorModel,
+    cursorInvocationModel,
+    reasoningEffort,
     processTimeoutMs,
     maxStdoutBytes,
     maxStderrBytes,

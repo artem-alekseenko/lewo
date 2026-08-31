@@ -56,6 +56,12 @@ import {
   type DevelopmentRuntimeIdentityDigest,
 } from "../runtime/development-runtime-identity.js";
 import {
+  loadRequiredModelRuntimeProfile,
+} from "../runtime/model-runtime-profile.js";
+import {
+  resolveModelRuntimeAuthority,
+} from "../runtime/model-runtime-authority.js";
+import {
   createProcessIdentityFence,
   defaultProcessIdentityFence,
   isValidLocalProcessIdentity,
@@ -171,6 +177,46 @@ export interface DevelopmentRuntimeDeps {
   ) => void;
   /** Override identity computation (unit tests with fake package roots). */
   readonly computeRuntimeIdentity?: typeof computeDevelopmentRuntimeIdentity;
+  /** Override TA029 profile digest (unit tests). */
+  readonly modelRuntimeProfileDigest?: string;
+}
+
+function readStatusModels(env: NodeJS.ProcessEnv): DevelopmentRuntimeStatusReport["models"] {
+  const storageRoot = env.LEWO_STORAGE_ROOT;
+  if (storageRoot === undefined || storageRoot.trim().length === 0) {
+    return { executor: null, reviewer: null };
+  }
+  try {
+    const loaded = loadRequiredModelRuntimeProfile(storageRoot);
+    return {
+      executor: {
+        backend: loaded.profile.roles.executor.backend,
+        model: loaded.profile.roles.executor.model,
+        reasoningEffort: loaded.profile.roles.executor.reasoningEffort,
+      },
+      reviewer: {
+        backend: loaded.profile.roles.reviewer.backend,
+        model: loaded.profile.roles.reviewer.model,
+        reasoningEffort: loaded.profile.roles.reviewer.reasoningEffort,
+      },
+    };
+  } catch {
+    return { executor: null, reviewer: null };
+  }
+}
+
+function resolveIdentityProfileDigest(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly storageRoot: string;
+  readonly deps?: Partial<DevelopmentRuntimeDeps> | undefined;
+}): string {
+  if (input.deps?.modelRuntimeProfileDigest !== undefined) {
+    return input.deps.modelRuntimeProfileDigest;
+  }
+  if (input.deps?.computeRuntimeIdentity !== undefined) {
+    return `model-runtime-profile/1:sha256:${"0".repeat(64)}`;
+  }
+  return loadRequiredModelRuntimeProfile(input.storageRoot).digest;
 }
 
 function packageRootFromModule(): string {
@@ -753,6 +799,18 @@ export interface DevelopmentRuntimeStatusReport {
   readonly publisherRunning: boolean;
   readonly stateFile: string;
   readonly note: string;
+  readonly models: {
+    readonly executor: {
+      readonly backend: string;
+      readonly model: string;
+      readonly reasoningEffort: string;
+    } | null;
+    readonly reviewer: {
+      readonly backend: string;
+      readonly model: string;
+      readonly reasoningEffort: string;
+    } | null;
+  };
 }
 
 /**
@@ -823,6 +881,7 @@ export function getDevelopmentRuntimeStatus(options?: {
       children: emptyChildren,
       publisherRunning: false,
       stateFile,
+      models: readStatusModels(env),
       note:
         "No supervisor state file. PID values are diagnostic only; ownership requires PID + Linux /proc starttime identity.",
     };
@@ -852,6 +911,7 @@ export function getDevelopmentRuntimeStatus(options?: {
       children: emptyChildren,
       publisherRunning: false,
       stateFile: readResult.stateFile,
+      models: readStatusModels(env),
       note:
         "Supervisor state exists but cannot be safely decoded (absent ≠ unreadable). Ownership is unverifiable; start/down fail closed until resolved. Do not blindly delete the state file.",
     };
@@ -918,6 +978,7 @@ export function getDevelopmentRuntimeStatus(options?: {
     children,
     publisherRunning,
     stateFile,
+    models: readStatusModels(env),
     note:
       "PID values are diagnostic only. Process ownership requires PID + Linux /proc starttime identity. Stale or PID-reused state never authorizes signals or implies active pollers. Positive READY requires all required core roles identity-matched under the supervisor runtimeIdentity.",
   };
@@ -1224,6 +1285,14 @@ export async function startDevelopmentRuntime(
     workspaceConfig.capabilities.repository.repositoryRoot;
   const computeIdentity =
     options.deps?.computeRuntimeIdentity ?? computeDevelopmentRuntimeIdentity;
+  const modelRuntimeProfileDigest = resolveIdentityProfileDigest({
+    env,
+    storageRoot,
+    deps: options.deps,
+  });
+  if (options.deps?.computeRuntimeIdentity === undefined) {
+    resolveModelRuntimeAuthority(env);
+  }
 
   // Build snapshot fence: identity must be identical before and after the
   // production build so injected Workers cannot load dist A under identity B.
@@ -1233,6 +1302,7 @@ export async function startDevelopmentRuntime(
       packageRoot,
       repositoryKey,
       repositoryRoot,
+      modelRuntimeProfileDigest,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -1251,6 +1321,7 @@ export async function startDevelopmentRuntime(
       packageRoot,
       repositoryKey,
       repositoryRoot,
+      modelRuntimeProfileDigest,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -1266,6 +1337,9 @@ export async function startDevelopmentRuntime(
     );
   }
   log(`[runtime] runtimeIdentity = ${identity.runtimeIdentity}`);
+  log(
+    `[runtime] models executor=${env.LEWO_EXECUTOR_BACKEND ?? "unset"}/${env.LEWO_EXECUTOR_CODEX_MODEL ?? env.LEWO_EXECUTOR_CURSOR_MODEL ?? "unset"}/${env.LEWO_EXECUTOR_REASONING_EFFORT ?? "unset"} reviewer=${env.LEWO_REVIEWER_BACKEND ?? "unset"}/${env.LEWO_REVIEWER_CODEX_MODEL ?? env.LEWO_REVIEWER_CURSOR_MODEL ?? "unset"}/${env.LEWO_REVIEWER_REASONING_EFFORT ?? "unset"}`,
+  );
   log(`[runtime] runtimeInstanceId = ${runtimeInstanceId}`);
 
   const roles = resolveDevelopmentRuntimeRoles({ withPublisher });

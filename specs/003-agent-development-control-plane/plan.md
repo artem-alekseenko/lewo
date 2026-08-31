@@ -453,3 +453,31 @@ first fail after an irreversible commit).
   TA026-protected campaign. Baseline remains through T098; T099 product
   acceptance is separate. Operator must restart `development:runtime` before
   new adopt (runtime currently stopped; Temporal left running).
+
+## TA029 — Model runtime profiles
+
+**Status:** accepted.
+
+- Distinct concepts: role ≠ backend ≠ model ≠ reasoning effort.
+- Codex and Cursor are peer backends. Grok 4.6 reviewer uses Cursor, not
+  direct xAI.
+- Versioned operator profile `model-runtime-profile/1` with deterministic
+  digest bound into TA026 runtime identity.
+- Operator CLI `development:models show|init|set|audit`. `init` writes the
+  complete six-field profile after validating both roles. `set` updates one
+  role of an existing complete profile only (no implicit other-role
+  bootstrap). Both refuse while runtime is live; never auto-restart.
+  Capability is proven before persist. `show` is read-only and works when the
+  profile is absent.
+- Cursor reviewer confinement is LEWO bubblewrap (development too), not Ask
+  mode / help text. Cursor permission deny owns model-tool denial. Product
+  snapshot pathnames are untrusted provider-control material; nested Cursor
+  discovery means `subject/` prefix is insufficient. The reviewer sees a
+  trusted passive projection plus original-path index. Per-physical-invocation
+  provenance includes failed/timeout/cancelled reviewer attempts.
+  Duplicate-spawn prevention remains owned by the physical-attempt journal.
+  Future-task provenance audit is general; T100–T104 are only the forensic
+  default. Missing provenance authority fails before model spawn. Real Cursor
+  sandbox capability is proven without inference before Worker capability.
+- Coverage: `test/TA029-coverage.md` + `ta029-unit.test.ts`.
+- TA028 remains unused (this task is TA029 as assigned).

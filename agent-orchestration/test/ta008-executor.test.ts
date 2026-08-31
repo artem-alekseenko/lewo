@@ -510,6 +510,7 @@ describe("TA008 runExecutor workspace + result", () => {
     });
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {
@@ -535,6 +536,7 @@ describe("TA008 runExecutor workspace + result", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {
@@ -734,6 +736,7 @@ describe("TA008 timeout / cancellation / idempotency", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {
@@ -786,6 +789,7 @@ describe("TA008 timeout / cancellation / idempotency", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({
         backend: "codex",
@@ -1071,6 +1075,7 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     );
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {
@@ -1127,6 +1132,7 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     // that writes a real file... Use custom runProcess that creates symlink
     // then returns successful exit without the fake CLI writing the leaf.
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async () => {
@@ -1230,6 +1236,7 @@ describe("TA008 non-successful / stale outcome rejection", () => {
     // Same owned workspace/storage: render 1 writes only a stale render-0 leaf.
     // Foreign reserved leaves are security/invariant failures, not soft render retries.
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({
         backend: "codex",

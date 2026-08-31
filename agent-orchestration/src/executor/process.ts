@@ -54,10 +54,15 @@ const PROCESS_GROUP_KILL_POLL_MS = 50;
 
 /**
  * Spawn exactly one coding-agent child with argv array (no shell).
- * On timeout/cancellation (and after normal parent exit) fully await
- * process-group termination before settling.
+ * Returns structured settlement for every physical launch attempt, including
+ * timeout, cancellation, and spawn_error. Does not throw those outcomes away
+ * before callers can persist invocation provenance.
+ *
+ * `spawn_error` with `spawned: false` means the OS never accepted a child
+ * (sync spawn throw or async error before the `spawn` event). The provider
+ * launch was still attempted; callers may persist failed provenance.
  */
-export async function runAgentProcess(
+export async function settleAgentProcess(
   options: RunAgentProcessOptions,
 ): Promise<AgentProcessResult> {
   if (
@@ -218,7 +223,7 @@ export async function runAgentProcess(
       terminationReason = "exit";
     }
 
-    const result: AgentProcessResult = {
+    return {
       exitCode: code,
       signal,
       stdout: stdout.finish(),
@@ -228,15 +233,6 @@ export async function runAgentProcess(
       // because async ENOENT can still assign a transient ChildProcess.
       spawned: physicalSpawnOccurred,
     };
-
-    if (terminationReason === "cancelled") {
-      throw new CancelledFailure("executor activity cancelled");
-    }
-    if (terminationReason === "timeout") {
-      throw new ExecutorProcessTimeoutError("executor process timed out");
-    }
-
-    return result;
   } finally {
     clearTimeout(timeoutTimer);
     if (heartbeatTimer !== undefined) {
@@ -244,6 +240,25 @@ export async function runAgentProcess(
     }
     options.cancellationSignal?.removeEventListener("abort", onAbort);
   }
+}
+
+/**
+ * Executor/validation compatibility wrapper: same physical spawn as
+ * {@link settleAgentProcess}, then maps timeout/cancel to the historical
+ * thrown types. Reviewer must use {@link settleAgentProcess} so provenance
+ * can persist before classification.
+ */
+export async function runAgentProcess(
+  options: RunAgentProcessOptions,
+): Promise<AgentProcessResult> {
+  const result = await settleAgentProcess(options);
+  if (result.terminationReason === "cancelled") {
+    throw new CancelledFailure("executor activity cancelled");
+  }
+  if (result.terminationReason === "timeout") {
+    throw new ExecutorProcessTimeoutError("executor process timed out");
+  }
+  return result;
 }
 
 export class ExecutorProcessTimeoutError extends Error {

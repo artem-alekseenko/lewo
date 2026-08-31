@@ -75,14 +75,19 @@ export function createTa026IdentityFixture(
   };
 }
 
+export const TA026_FIXTURE_MODEL_RUNTIME_PROFILE_DIGEST =
+  "model-runtime-profile/1:sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
 export function computeFixtureIdentity(
   fixture: Ta026IdentityFixture,
   nodeVersion = "26.5.0",
+  modelRuntimeProfileDigest = TA026_FIXTURE_MODEL_RUNTIME_PROFILE_DIGEST,
 ) {
   return computeDevelopmentRuntimeIdentity({
     packageRoot: fixture.packageRoot,
     repositoryKey: "lewo",
     repositoryRoot: fixture.repositoryRoot,
     nodeVersion,
+    modelRuntimeProfileDigest,
   });
 }

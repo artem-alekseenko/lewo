@@ -391,3 +391,90 @@ rolls the target ref backwards.
   supervisor loop has stalled).
 - Acceptance disposition: stale development runtime shut down (`not_running`);
   Temporal Server left running; no Running Workflow executions.
+
+## TA029 research (model runtime)
+
+**Status:** accepted.
+
+Installed Cursor CLI `agent` `2026.08.25-3e8eec8` lists catalog id
+`cursor-grok-4.6-high` ("Cursor Grok 4.6") for this authenticated account.
+There is no bare `grok-4.6` catalog id and no `--effort` flag. The logical
+operator model is `grok-4.6`. Grok 4.6 supports `low|medium|high|xhigh`.
+Effort is pinned by selecting the explicit catalog id
+`cursor-grok-4.6-<effort>` (or the documented parameterized
+`--model 'id[effort=high]'` form). Default-high from `agent about` is **not**
+trusted reproducibility authority.
+
+Official Cursor contract distinctions (do not collapse these):
+
+- Ask mode is documented as read-only exploration / Q&A and is defense-in-depth
+  only — not filesystem authority.
+- Non-interactive `--print` is a powerful automation mode (help text still
+  says tools including write/shell) and cannot by itself be treated as
+  filesystem containment.
+- `--workspace` selects the repository/project root, not a security sandbox.
+- `--trust` is workspace-trust handling, not reviewer readable-root policy.
+- Cursor permissions / Cursor `--sandbox` are distinct mechanisms.
+  Permission deny owns model-tool denial (Shell/Write/WebFetch/MCP/credential
+  Read) using installed grammar `Kind(pattern)` with glob `*`. The host
+  `~/.cursor/cli-config.json` currently has `approvalMode=unrestricted` and
+  `sandbox.mode=disabled` — it must not be mounted into the reviewer.
+- Outer filesystem confinement is LEWO bubblewrap (reviewer view RO, output
+  RW, sealed `$HOME`). Host browser auth is bind-mounted read-only only after
+  regular-file / owner / mode 0600 / no-symlink validation. Required in
+  development when backend=cursor. Fail closed if `bwrap` is absent.
+- Two network layers must stay distinct: (1) Cursor provider process network
+  needed for inference transport; (2) reviewer tool/network authority denied
+  by Cursor permissions (no Shell/WebFetch/MCP) plus bubblewrap filesystem.
+  Host nftables is not the verified local reviewer-tool proof.
+- Installed CLI 2026.08.25-3e8eec8 does not document
+  `--disable-project-configs`. Nested Cursor auto-discovery applies AGENTS.md
+  at any depth and discovers nested `.cursor` / `.agents` / `.claude` /
+  `.codex` skills, rules, MCP, and cli-config. A `subject/` prefix therefore
+  does not make product files inert. Product snapshot pathnames are untrusted
+  provider-control material. The reviewer workspace is a trusted passive
+  projection: `subject-index.json` maps original repository-relative paths to
+  LEWO-generated opaque `subject-data/` objects. Original product
+  rules/config/instructions remain reviewable DATA. No product-controlled
+  path becomes a Cursor workspace pathname. Git-faithful tree/revision
+  verification remains against the original trusted snapshot, not the
+  passive projection.
+- The real Cursor executable is a bash launcher under
+  `~/.local/share/cursor-agent/versions/<id>/` that requires that bounded
+  versioned install root (`node` + `index.js`). Exact-binary-only mount is
+  not sufficient for the real CLI. `~/.local/bin` is never mounted merely
+  because the `agent` symlink lives there.
+- Worker/preflight Cursor capability is proven inside the same sandbox
+  (`agent --version`, `agent status`, `agent models`) with no model prompt.
+  Unauthenticated status or missing `cursor-grok-4.6-high` fails closed.
+
+`--output-format json|stream-json|text` is documented. The JSON envelope schema
+is **not** independently proven as a trusted model/session/usage channel, so
+reviewer invocations keep `--output-format text`. Observed model/effort stay
+unproven unless a backend-owned structured metadata decoder exists. Model
+stdout/stderr is model-controlled text and must never become observed
+provenance.
+
+Missing post-TA029 provenance authority (storage root, frozen profile digest,
+requested model/effort, invocation pin, taskKey/role/attempts/scope) fails
+closed **before** provider spawn. Every physical reviewer process settlement
+(completed, failed, timeout, cancelled, spawn_error) persists bounded
+invocation provenance before typed error mapping or trusted review
+publication. `spawn_error` with `spawned: false` means the OS never accepted
+a child; the provider launch was still attempted. Persistence failure
+refuses trusted settlement. Identical provenance replay is idempotent;
+conflicting bytes fail closed. Duplicate-spawn prevention remains owned by
+the physical-attempt journal, not the provenance store.
+
+Installed Codex `codex-cli 0.151.0` documents `codex exec -m/--model` and
+`-c/--config` dotted-path overrides. Local `~/.codex/config.toml` currently
+proves `model = gpt-5.6-terra` and `model_reasoning_effort = high`.
+`development:models audit --task-key <canonical>` returns durable provenance
+for any valid future task. T100–T104 are only the no-argument forensic default.
+Historical T100–T104 Codex `turn_context` metadata must not be rebound from
+Git commit proximity: the supervisor starts T(n+1) immediately after
+commit(Tn), so a session after commit(Tn) belongs to T(n+1) if it belongs
+anywhere. Session reconstruction without durable provenance stays restricted
+to that forensic corpus and physical-window evidence. Retained
+LEWO journals/provenance and Temporal history exports were not available for
+T100–T104, so those rows stay unproven rather than guessed.

@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { CancelledFailure } from "@temporalio/activity";
 import {
-  isExecutorProcessTimeoutError,
-  runAgentProcess,
+  settleAgentProcess,
   type AgentProcessResult,
 } from "../executor/process.js";
 import { failBoundary } from "../storage/errors.js";
 import type { ReviewerRuntimeConfig } from "./config.js";
 import type { ReviewerProvider } from "./providers/index.js";
 import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
+import { wrapCursorReviewerInvocation } from "../runtime/cursor-reviewer-sandbox.js";
 
 /**
  * Untrusted model/provider result. Must never carry trusted envelope fields.
@@ -22,8 +22,8 @@ export interface ReviewerModelRawResult {
 
 export interface ReviewerModelRunInput {
   /**
-   * Sealed reviewer view root (subject/ + evidence/). Never an executor
-   * worktree or raw ArtifactStore path.
+   * Sealed reviewer view root (subject-index.json + subject-data/ + evidence/).
+   * Never an executor worktree or raw ArtifactStore path.
    */
   reviewerViewAbsPath: string;
   instruction: string;
@@ -46,7 +46,7 @@ export class ProcessReviewerModel {
     private readonly provider: ReviewerProvider,
     private readonly config: ReviewerRuntimeConfig,
     private readonly parentEnv: NodeJS.ProcessEnv,
-    private readonly runProcess: typeof runAgentProcess = runAgentProcess,
+    private readonly runProcess: typeof settleAgentProcess = settleAgentProcess,
   ) {}
 
   async run(input: ReviewerModelRunInput): Promise<ReviewerModelRawResult> {
@@ -82,96 +82,68 @@ export class ProcessReviewerModel {
       );
     }
 
-    const invocation = wrapProviderInvocationForSandbox(
-      {
-        backend: rawInvocation.backend,
-        executable: rawInvocation.executable,
-        args: rawInvocation.args,
-        cwd: rawInvocation.cwd,
-        env: rawInvocation.env,
-      },
-      {
-        env: this.parentEnv,
-        plan: {
-          role: "reviewer",
-          readWriteMounts: [{ hostPath: input.outputDirAbs }],
-          readOnlyMounts: [
-            { hostPath: input.reviewerViewAbsPath, readOnly: true },
-            {
-              hostPath: this.config.capabilities.reviewerProviderStateRoot,
-              readOnly: true,
+    const rawProviderInvocation = {
+      backend: rawInvocation.backend,
+      executable: rawInvocation.executable,
+      args: rawInvocation.args,
+      cwd: rawInvocation.cwd,
+      env: rawInvocation.env,
+    };
+    const invocation =
+      rawInvocation.backend === "cursor"
+        ? wrapCursorReviewerInvocation({
+            invocation: rawProviderInvocation,
+            reviewerViewAbsPath: input.reviewerViewAbsPath,
+            outputDirAbs: input.outputDirAbs,
+            providerStateRoot:
+              this.config.capabilities.reviewerProviderStateRoot,
+            parentEnv: this.parentEnv,
+          })
+        : wrapProviderInvocationForSandbox(rawProviderInvocation, {
+            env: this.parentEnv,
+            plan: {
+              role: "reviewer",
+              readWriteMounts: [{ hostPath: input.outputDirAbs }],
+              readOnlyMounts: [
+                { hostPath: input.reviewerViewAbsPath, readOnly: true },
+                {
+                  hostPath: this.config.capabilities.reviewerProviderStateRoot,
+                  readOnly: true,
+                },
+              ],
             },
-          ],
-        },
-      },
-    );
+          });
 
     let spawned = false;
-    let processResult: AgentProcessResult;
-    try {
-      processResult = await this.runProcess({
-        invocation,
-        timeoutMs: this.config.processTimeoutMs,
-        maxStdoutBytes: this.config.maxStdoutBytes,
-        maxStderrBytes: this.config.maxStderrBytes,
-        onSpawned: () => {
-          spawned = true;
-          try {
-            input.onSpawned?.();
-          } catch {
-            // ignore observational callback errors
-          }
-        },
-        ...(input.cancellationSignal !== undefined
-          ? { cancellationSignal: input.cancellationSignal }
-          : {}),
-        ...(input.onHeartbeat !== undefined
-          ? { onHeartbeat: input.onHeartbeat }
-          : {}),
-      });
-    } catch (error) {
-      if (isExecutorProcessTimeoutError(error)) {
-        failBoundary(
-          "orchestration_invariant_failed",
-          "reviewer provider process timed out",
-        );
-      }
-      if (error instanceof CancelledFailure) {
-        throw error;
-      }
-      throw error;
-    }
-
-    if (processResult.terminationReason === "spawn_error") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process failed to spawn",
-      );
-    }
-    if (processResult.terminationReason === "timeout") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process timed out",
-      );
-    }
-    if (processResult.terminationReason === "cancelled") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process cancelled",
-      );
-    }
-    if (processResult.exitCode !== 0) {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process exited non-zero",
-      );
-    }
-
-    const reviewResultBytes = extractReviewResultBytes({
-      backend: rawInvocation.backend,
-      outputLastMessagePath,
-      stdout: processResult.stdout.bytes,
+    const processResult = await this.runProcess({
+      invocation,
+      timeoutMs: this.config.processTimeoutMs,
+      maxStdoutBytes: this.config.maxStdoutBytes,
+      maxStderrBytes: this.config.maxStderrBytes,
+      onSpawned: () => {
+        spawned = true;
+        try {
+          input.onSpawned?.();
+        } catch {
+          // ignore observational callback errors
+        }
+      },
+      ...(input.cancellationSignal !== undefined
+        ? { cancellationSignal: input.cancellationSignal }
+        : {}),
+      ...(input.onHeartbeat !== undefined
+        ? { onHeartbeat: input.onHeartbeat }
+        : {}),
     });
+
+    const reviewResultBytes =
+      processResult.terminationReason === "exit" && processResult.exitCode === 0
+        ? extractReviewResultBytesLenient({
+            backend: rawInvocation.backend,
+            outputLastMessagePath,
+            stdout: processResult.stdout.bytes,
+          })
+        : new Uint8Array();
 
     return {
       reviewResultBytes,
@@ -225,35 +197,43 @@ export class ControllableReviewerModel {
     }
     if (this.failure === "spawn_error") {
       // No child created — do not signal onSpawned.
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process failed to spawn",
-      );
+      return {
+        reviewResultBytes: new Uint8Array(),
+        spawned: false,
+        processResult: failedProcessResult("spawn_error", false, null),
+      };
     }
 
     this.physicalSpawnCount += 1;
     input.onSpawned?.();
 
     if (this.failure === "timeout") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process timed out",
-      );
+      return {
+        reviewResultBytes: new Uint8Array(),
+        spawned: true,
+        processResult: failedProcessResult("timeout", true, null),
+      };
     }
     if (this.failure === "cancelled") {
-      throw new CancelledFailure("reviewer activity cancelled");
+      return {
+        reviewResultBytes: new Uint8Array(),
+        spawned: true,
+        processResult: failedProcessResult("cancelled", true, null),
+      };
     }
     if (this.failure === "nonzero") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer provider process exited non-zero",
-      );
+      return {
+        reviewResultBytes: new Uint8Array(),
+        spawned: true,
+        processResult: failedProcessResult("exit", true, 1),
+      };
     }
     if (this.failure === "malformed") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "reviewer model produced empty review result",
-      );
+      return {
+        reviewResultBytes: new Uint8Array(),
+        spawned: true,
+        processResult: failedProcessResult("exit", true, 0),
+      };
     }
 
     return {
@@ -346,7 +326,7 @@ export type ReviewerModel = {
   run(input: ReviewerModelRunInput): Promise<ReviewerModelRawResult>;
 };
 
-function extractReviewResultBytes(input: {
+function extractReviewResultBytesLenient(input: {
   backend: "codex" | "cursor";
   outputLastMessagePath: string;
   stdout: Uint8Array;
@@ -361,11 +341,75 @@ function extractReviewResultBytes(input: {
       // fall through to stdout
     }
   }
-  if (input.stdout.byteLength === 0) {
+  return input.stdout;
+}
+
+function extractReviewResultBytes(input: {
+  backend: "codex" | "cursor";
+  outputLastMessagePath: string;
+  stdout: Uint8Array;
+}): Uint8Array {
+  const bytes = extractReviewResultBytesLenient(input);
+  if (bytes.byteLength === 0) {
     failBoundary(
       "orchestration_invariant_failed",
       "reviewer model produced empty review result",
     );
   }
-  return input.stdout;
+  return bytes;
+}
+
+function failedProcessResult(
+  terminationReason: AgentProcessResult["terminationReason"],
+  spawned: boolean,
+  exitCode: number | null,
+): AgentProcessResult {
+  return {
+    exitCode,
+    signal: null,
+    stdout: {
+      bytes: new Uint8Array(),
+      truncated: false,
+      capturedByteLength: 0,
+      observedByteLength: 0,
+    },
+    stderr: {
+      bytes: new Uint8Array(),
+      truncated: false,
+      capturedByteLength: 0,
+      observedByteLength: 0,
+    },
+    terminationReason,
+    spawned,
+  };
+}
+
+/**
+ * Map a reviewer process settlement to the existing typed orchestration error.
+ * Callers MUST persist provenance first.
+ */
+export function classifyReviewerProcessSettlement(
+  result: AgentProcessResult,
+): void {
+  if (result.terminationReason === "spawn_error") {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer provider process failed to spawn",
+    );
+  }
+  if (result.terminationReason === "timeout") {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer provider process timed out",
+    );
+  }
+  if (result.terminationReason === "cancelled") {
+    throw new CancelledFailure("reviewer activity cancelled");
+  }
+  if (result.exitCode !== 0) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer provider process exited non-zero",
+    );
+  }
 }

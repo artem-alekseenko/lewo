@@ -26,6 +26,7 @@ describe("TA011 runCorrection service", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {
@@ -77,6 +78,7 @@ describe("TA011 runCorrection service", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     let spawns = 0;
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: ctx.config,
       agentExecutor: new FakeNodeAgentExecutor({ backend: "codex" }),
       runProcess: async (options) => {

@@ -29,8 +29,10 @@ export class CursorAgentExecutor implements AgentExecutor {
       "--trust",
       "--force",
     ];
-    if (input.config.cursorModel !== undefined) {
-      args.push("--model", input.config.cursorModel);
+    const cursorModel =
+      input.config.cursorInvocationModel ?? input.config.cursorModel;
+    if (cursorModel !== undefined) {
+      args.push("--model", cursorModel);
     }
     args.push("--workspace", input.workspaceAbsPath);
     args.push("--", input.instruction);

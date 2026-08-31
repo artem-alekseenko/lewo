@@ -18,6 +18,7 @@ export {
   FakeReviewerModel,
   ProcessReviewerModel,
   ControllableReviewerModel,
+  classifyReviewerProcessSettlement,
 } from "./model.js";
 export type {
   ReviewerModel,
@@ -58,12 +59,22 @@ export {
   observeTreeRevisionFromGitArchiveTar,
   materializeReviewSnapshotTree,
   assertSymlinkTargetContained,
+  parseGitArchiveTar,
 } from "./snapshot-observe.js";
-export { materializeTrustedReviewerView } from "./reviewer-view.js";
+export {
+  materializeTrustedReviewerView,
+  assertPassiveReviewerViewInvariant,
+  readPassiveSubjectBytes,
+  decodeReviewerSubjectIndex,
+  derivePassiveSubjectObjectId,
+  REVIEWER_SUBJECT_INDEX_SCHEMA_VERSION,
+} from "./reviewer-view.js";
 export type {
   TrustedReviewerView,
   VerifiedEvidenceItem,
   ReviewerEvidenceManifest,
+  ReviewerSubjectIndex,
+  ReviewerSubjectIndexEntry,
 } from "./reviewer-view.js";
 export {
   assertReviewerProviderCapabilities,
@@ -71,6 +82,22 @@ export {
   assertCursorAskModeCapability,
   assertCursorBackendDisabledForTa010,
 } from "./provider-capability.js";
+export {
+  wrapCursorReviewerInvocation,
+  buildCursorReviewerSandboxPlan,
+  assertCursorReviewerSandboxAvailable,
+  ensureReviewerCursorHome,
+  buildSealedCursorCliConfig,
+  parseSealedCursorCliConfig,
+  validateHostCursorAuthFile,
+  probeSandboxedCursorReviewerCapability,
+  resolveCursorReviewerExecutableRuntime,
+  CURSOR_PERMISSION_DENY_SHELL,
+  CURSOR_PERMISSION_DENY_WRITE,
+  CURSOR_PERMISSION_DENY_WEBFETCH,
+  CURSOR_PERMISSION_DENY_MCP,
+  CURSOR_REVIEWER_PROJECT_CONFIG_ISOLATION,
+} from "../runtime/cursor-reviewer-sandbox.js";
 export {
   ensureReviewerCodexHome,
   assertCodexExactReadableRootPolicy,

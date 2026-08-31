@@ -136,6 +136,7 @@ describe("TA016 production ExecutorService frozen definition", () => {
     };
     const { agent, instructions } = capturingExecutor();
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config,
       agentExecutor: agent,
       runProcess: runAgentProcess,
@@ -206,6 +207,7 @@ describe("TA016 production ExecutorService frozen definition", () => {
     };
     const { agent, instructions } = capturingExecutor();
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config,
       agentExecutor: agent,
       runProcess: runAgentProcess,

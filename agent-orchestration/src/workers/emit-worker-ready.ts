@@ -10,6 +10,9 @@ import { formatWorkerReadyLine } from "../runtime/development-runtime-roles.js";
 export function emitWorkerReady(input: {
   readonly role: string;
   readonly taskQueue: string;
+  readonly backend?: string;
+  readonly model?: string;
+  readonly reasoningEffort?: string;
 }): void {
   // stderr: Worker "listening" logs already use stderr; keep ready on the same stream.
   console.error(formatWorkerReadyLine(input));

@@ -26,7 +26,8 @@ production remains a supported secondary profile and is not deleted.
   `noopAuthorizer` forbidden)
 - Production Compose: dedicated Temporal PostgreSQL, localhost frontend,
   explicit admin-tools schema (no auto-setup), UI disabled by default
-- Provider child bubblewrap sandbox in production (executor/reviewer)
+- Provider child bubblewrap sandbox in production (executor/reviewer); Cursor
+  reviewer also sandboxed in development
 - TA013.3: restic `0.18.1` encrypted off-host backup (RPO≤24h; RTO≤4h is a
   target until Temporal+mTLS recovery drill PASSes), transactional
   `releases/<sha>` + replay gate before `current`, retention 30d/37d +
@@ -361,7 +362,7 @@ Build first (`npm --prefix agent-orchestration run build` or `check`).
 
 Ordinary local DevelopmentRun operation uses **one runtime terminal** plus
 **one operator/client terminal**. Do not start eight Worker tabs by default.
-Operator CLIs (`development:preflight|start|adopt|pause|resume|query|result`)
+Operator CLIs (`development:preflight|start|adopt|pause|resume|query|result|models`)
 apply the same non-secret local defaults when `LEWO_RUNTIME_MODE` is absent or
 `development`; explicit env always wins. Production mode stays fail-closed
 (no synthesized repository/storage/backend defaults). No giant `LEWO_*`
@@ -463,7 +464,38 @@ runtimes fail closed with typed codes before any Workflow start. TA026 campaigns
 freeze identity into DevelopmentRun input and carry it exactly across
 Continue-As-New (`development-run-checkpoint/3`).
 `development:runtime:status` includes a freshness classification
-(`running_current` / `running_stale` / `not_running` / …).
+(`running_current` / `running_stale` / `not_running` / …) and non-secret
+`models.executor` / `models.reviewer` (`backend`, `model`, `reasoningEffort`).
+
+**TA029 model runtime profiles (accepted):**
+role, backend, model, and reasoning effort are distinct. Codex and Cursor are
+peer backends. Grok 4.6 reviewer is **Cursor-routed** (`grok-4.6` / `high` →
+CLI `--model cursor-grok-4.6-high`). `--mode ask` is documented read-only
+exploration, not the filesystem security proof. Reviewer confinement is the
+LEWO bubblewrap sandbox (required in development too). Cursor permission deny
+owns model-tool denial; project Cursor config is inert in the sealed reviewer
+view. There is no direct xAI path. The versioned profile
+`model-runtime-profile/1` contains no credentials. Its digest participates in
+TA026 runtime identity, so campaigns freeze backend+model+effort per role.
+First-time setup is explicit `init` (all six role fields). Role-specific `set`
+updates an existing complete profile only. Changing models requires runtime
+stopped → `development:models init|set` → new runtime → preflight → campaign.
+`audit --task-key` reads durable provenance for any canonical task; T100–T104
+are only the no-argument forensic default.
+
+```bash
+npm --prefix agent-orchestration run development:models -- show
+npm --prefix agent-orchestration run development:models -- init \
+  --executor-backend codex \
+  --executor-model gpt-5.6-terra \
+  --executor-reasoning-effort high \
+  --reviewer-backend cursor \
+  --reviewer-model grok-4.6 \
+  --reviewer-reasoning-effort high
+npm --prefix agent-orchestration run development:models -- set \
+  --role reviewer --backend cursor --model grok-4.6 --reasoning-effort xhigh
+npm --prefix agent-orchestration run development:models -- audit
+```
 
 Non-secret local defaults (env always wins when set): `TEMPORAL_ADDRESS`,
 `TEMPORAL_NAMESPACE=lewo-agent-dev`, `LEWO_REPOSITORY_KEY=lewo`,
@@ -679,11 +711,15 @@ npm --prefix agent-orchestration run worker:reviewer
 - registers exactly `runReviewer` (Activity-only; no Workflow definitions)
 - pre-model evidence/snapshot boundary; never mounts the executor mutable worktree
 - Codex (production-enabled): sealed `lewo-reviewer` permission profile —
-  exact reviewer-view filesystem reads (`subject/**`, `evidence/manifest.json`,
-  verified evidence items); arbitrary sandbox network disabled;
-  `web_search = "disabled"`
-- Cursor: recognized backend/config surface; production-disabled in TA010
-  (Worker startup fails closed if selected)
+  exact reviewer-view filesystem reads (`subject-index.json`,
+  `subject-data/**`, `evidence/manifest.json`, verified evidence items);
+  arbitrary sandbox network disabled; `web_search = "disabled"`
+- Cursor: recognized backend; TA029 enables it only with an explicit catalog
+  pin **and** the LEWO bubblewrap reviewer sandbox (development included).
+  The reviewer workspace is a trusted passive projection so nested product
+  AGENTS/rules/skills/MCP files cannot be auto-discovered. Ask-mode/`--print`
+  help text is not the filesystem security proof. Worker startup fails closed
+  if bubblewrap is unavailable or the catalog pin is missing.
 - application-level separation only — OS/container/cgroup containment is TA013
 
 ### Local storage cleanup (explicit)
@@ -940,8 +976,10 @@ is forbidden.
 | TA025 | Checked-out target ref synchronization after autonomous commit — **accepted** |
 | TA026 | Development runtime identity & freshness gate — **accepted** |
 | TA027 | Trusted validation gate authority — **accepted** |
+| TA029 | Model runtime profiles, Cursor/Codex backends, provenance — **accepted** |
 
-TA014–TA027 are accepted. **Current product state:** T099 accepted;
+TA014–TA027 are accepted. TA029 is accepted
+(TA028 is unused). **Current product state:** T099 accepted;
 baseline T001–T099; T100 not accepted; no T100 product commit. The blocked
 pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and must not
 be resumed. Pre-TA026 campaigns `318e5297…` and `380df163…` were
@@ -950,7 +988,7 @@ a new TA026-protected campaign for future product work.
 **Do not** accept product T100 or advance the baseline beyond T099 as part of
 TA027. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
-`test/TA025-coverage.md`, `test/TA026-coverage.md`, and `test/TA027-coverage.md`.
+`test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, and `test/TA029-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

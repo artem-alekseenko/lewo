@@ -677,6 +677,7 @@ describe("TA008 structured outcome → TA009 → TA006", () => {
       headCommit: ctx.headCommit,
     });
     const executor = new ExecutorService({
+      modelInvocationProvenanceMode: "test_harness_exempt",
       config: makeExecutorConfig({
         layout: ctx.layout,
         repositoryRoot: ctx.repoRoot,

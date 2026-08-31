@@ -4,12 +4,14 @@ import type { ProviderInvocation } from "../executor/providers/types.js";
 import { isProductionMode, loadRuntimeMode } from "./mode.js";
 
 /**
- * Production OS sandbox for model provider child processes (TA013.2).
+ * OS sandbox for model provider child processes (TA013.2 / TA029).
  *
  * Worker process and model subprocess are different trust levels.
- * TA008/TA010 provider controls are not enough — Linux isolation is required.
+ * TA008/TA010 provider argv controls are not enough — Linux isolation is
+ * required for reviewer Cursor even in development.
  *
- * Development/test: no-op (returns invocation unchanged).
+ * Default: production wraps with bubblewrap; development is a no-op.
+ * Cursor reviewer: requirement `always` (development is not unsandboxed).
  * Production: fail closed if bubblewrap is unavailable.
  */
 
@@ -166,8 +168,12 @@ export function buildBubblewrapArgv(
     "--ro-bind-try",
     "/etc/nsswitch.conf",
     "/etc/nsswitch.conf",
-    "--chdir",
-    invocation.cwd,
+    "--ro-bind-try",
+    "/etc/passwd",
+    "/etc/passwd",
+    "--ro-bind-try",
+    "/etc/group",
+    "/etc/group",
   ];
 
   for (const mount of plan.readOnlyMounts) {
@@ -180,23 +186,37 @@ export function buildBubblewrapArgv(
     args.push(...plan.extraArgs);
   }
 
-  // Do not unshare network by default — model provider needs egress; host
-  // nftables/allowlist owns that boundary.
+  // chdir after mounts so cwd is the bound inode, not a writable tmpfs
+  // directory created to satisfy an early --chdir.
+  args.push("--chdir", invocation.cwd);
+
+  // Do not unshare network: the Cursor/Codex provider process needs
+  // inference-service transport. That is distinct from model-driven
+  // WebFetch / shell / MCP, which Cursor reviewer permissions deny.
+
 
   args.push("--", invocation.executable, ...invocation.args);
   return { executable: BUBBLEWRAP_EXECUTABLE, args };
 }
+
+export type ProviderSandboxRequirement = "production-only" | "always";
 
 export interface WrapProviderInvocationOptions {
   env?: NodeJS.ProcessEnv;
   plan?: ProviderSandboxPlan | undefined;
   /** Override availability probe (tests). */
   bubblewrapAvailable?: boolean;
+  /**
+   * `production-only` (default): development returns the invocation unchanged.
+   * `always`: wrap even in development (Cursor reviewer).
+   */
+  requirement?: ProviderSandboxRequirement;
 }
 
 /**
- * In production, wrap executor/reviewer provider invocations with bubblewrap.
- * Development: return invocation unchanged.
+ * Wrap executor/reviewer provider invocations with bubblewrap when required.
+ * Development executor/Codex reviewer remain production-only (Codex has its
+ * own sealed permission profile). Cursor reviewer uses `requirement: always`.
  */
 export function wrapProviderInvocationForSandbox(
   invocation: ProviderInvocation,
@@ -206,22 +226,31 @@ export function wrapProviderInvocationForSandbox(
   const mode = loadRuntimeMode(env);
   assertProviderChildEnvironmentClean(invocation.env);
 
-  if (!isProductionMode(mode)) {
+  const requirement = options.requirement ?? "production-only";
+  const mustSandbox =
+    requirement === "always" || isProductionMode(mode);
+  if (!mustSandbox) {
     return invocation;
   }
 
-  const sandboxFlag = env.LEWO_PROVIDER_SANDBOX?.trim();
-  if (sandboxFlag !== undefined && sandboxFlag.length > 0 && sandboxFlag !== "bubblewrap") {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "LEWO_PROVIDER_SANDBOX must be bubblewrap in production",
-    );
+  if (isProductionMode(mode)) {
+    const sandboxFlag = env.LEWO_PROVIDER_SANDBOX?.trim();
+    if (
+      sandboxFlag !== undefined &&
+      sandboxFlag.length > 0 &&
+      sandboxFlag !== "bubblewrap"
+    ) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "LEWO_PROVIDER_SANDBOX must be bubblewrap in production",
+      );
+    }
   }
 
   if (options.plan === undefined) {
     failBoundary(
       "orchestration_invariant_failed",
-      "production provider sandbox requires an explicit mount plan",
+      "provider sandbox requires an explicit mount plan",
     );
   }
 
@@ -230,7 +259,9 @@ export function wrapProviderInvocationForSandbox(
   if (!available) {
     failBoundary(
       "orchestration_invariant_failed",
-      "production provider sandbox substrate (bubblewrap) is unavailable",
+      requirement === "always"
+        ? "Cursor reviewer sandbox substrate (bubblewrap) is unavailable"
+        : "production provider sandbox substrate (bubblewrap) is unavailable",
     );
   }
 
