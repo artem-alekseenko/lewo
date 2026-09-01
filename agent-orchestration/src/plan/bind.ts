@@ -74,6 +74,7 @@ export function bindTrustedPlan(
     definitionDigest: digestTaskDefinitionV1(task.canonical),
     dependsOn: [...task.dependsOn],
     ordinal: task.ordinal,
+    phaseKey: task.phaseKey,
   }));
 
   const { planDigest } = digestTrustedPlanSnapshotBody({

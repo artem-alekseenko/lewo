@@ -478,3 +478,36 @@ anywhere. Session reconstruction without durable provenance stays restricted
 to that forensic corpus and physical-window evidence. Retained
 LEWO journals/provenance and Temporal history exports were not available for
 T100–T104, so those rows stay unproven rather than guessed.
+
+## TA028 research (phase-bounded stop policy)
+
+**Status:** accepted.
+
+Product plan authority is `specs/001-language-profile-onboarding/tasks.generated.md`
+(ATX h2 `## Phase N: Title`). Split `tasks/phase-XX-*.md` files are not mixed
+into bind. Canonical `phaseKey` is `phase-{n}` from the enclosing ATX H2 heading number
+(n ∈ 1–9999, no leading zeros). Duplicate titles would collide if used as
+identity; the number does not. A peer non-phase H2 or H1 terminates the
+active phase so later tasks cannot inherit it. Nested H3+ headings stay
+inside the Phase. Phase-like malformed H2 headings (any casing of `phase`
+that is not exact `## Phase N: Title`) fail closed.
+
+Decision: store `phaseKey` on each `TrustedPlanTask` rather than a parallel
+phase graph. Compact schema `task-plan/v2` vs legacy `task-plan/v1` (no
+phaseKey). Mixed presence fails closed. New `bindTrustedPlan` always emits v2.
+
+Stop policy is evaluated only after settlement + checkout proof + operator
+pause latch, against the already-selected next eligible task — never against
+ordinal+1. No new checkpoint schema: phase is already on the frozen snapshot
+that Continue-As-New carries. Pre-TA028 v1 snapshots skip phase-boundary
+(pure continue) so replay command streams stay identical without a Temporal
+patch marker.
+
+Adoption at a phase edge starts the operator-selected next task (the operator
+explicitly chose that authority). Mid-phase adoption continues the rest of
+the phase, then pauses before the following phase.
+
+Token/cost/time budgets remain a future policy at the same
+`evaluateCampaignContinuationPolicy` boundary. The live paused T100–T104
+campaign has no frozen phase metadata and must not be claimed to have TA028
+protection.

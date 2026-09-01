@@ -36,6 +36,11 @@ export const DEVELOPMENT_START_CLI_BANNED_FLAGS = [
   "definition-digest",
   "execution-base-revision",
   "baseline-source-locator",
+  "phase-key",
+  "next-phase-key",
+  "next-task-key",
+  "completed-phase-key",
+  "current-phase-key",
 ] as const;
 
 export const DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS = [
@@ -64,6 +69,11 @@ export const DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS = [
   "completed-through",
   "definition-digest",
   "execution-base-revision",
+  "phase-key",
+  "next-phase-key",
+  "next-task-key",
+  "completed-phase-key",
+  "current-phase-key",
 ] as const;
 
 /**
@@ -102,6 +112,11 @@ export const DEVELOPMENT_CONTROL_CLI_BANNED_FLAGS = [
   "plan-digest",
   "task-key",
   "execution-base-revision",
+  "phase-key",
+  "next-phase-key",
+  "next-task-key",
+  "completed-phase-key",
+  "current-phase-key",
 ] as const;
 
 function parseExactFlagPairs(

@@ -16,8 +16,11 @@ import {
   PLAN_MAX_LOCATOR_BYTES,
   PLAN_MAX_LOCATOR_SEGMENT_CHARS,
   PLAN_MAX_SOURCE_FILE_BYTES,
+  PLAN_MAX_PHASE_KEY_LENGTH,
+  PLAN_MAX_PHASE_NUMBER,
   PLAN_MAX_TASK_COUNT,
   PLAN_MAX_TASK_KEY_LENGTH,
+  inspectTrustedPhaseKey,
   TASK_DEFINITION_SCHEMA_VERSION,
   TASK_PLAN_SCHEMA_VERSION,
   assertTrustedPlanSnapshotIntegrity,
@@ -41,9 +44,16 @@ import {
 import { ConfigRepositoryRegistry } from "../src/workspace/repository-registry.js";
 import { brandTaskDefinitionDigest } from "../src/decode/digests.js";
 import { KEY_MAX_LENGTH } from "../src/pure/keys.js";
+import { ensureTestPhaseHeading } from "./helpers/speckit-phase-fixture.js";
 
 const REPO_KEY = "ta015-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
+const TEST_PHASE_HEADING = "## Phase 1: Setup";
+
+/** TA015 parse helper: insert a phase heading without placing it before `# Tasks`. */
+function parseMd(markdown: string) {
+  return parseSpeckitTasksMarkdown(ensureTestPhaseHeading(markdown));
+}
 
 /** Speckit digit count for max KEY_PATTERN length: `t` + digits ≤ 64. */
 const MAX_SPECKIT_DIGITS = KEY_MAX_LENGTH - 1;
@@ -56,6 +66,10 @@ function runGit(cwd: string, args: string[]): string {
     );
   }
   return (result.stdout ?? "").trim();
+}
+
+function withPhase(markdown: string): string {
+  return ensureTestPhaseHeading(markdown);
 }
 
 function writePlan(repoRoot: string, content: string | Buffer): void {
@@ -81,7 +95,10 @@ function makePlanRepo(initialPlan: string | Buffer): {
   runGit(repoRoot, ["config", "user.email", "ta015@example.test"]);
   runGit(repoRoot, ["config", "user.name", "TA015"]);
   runGit(repoRoot, ["checkout", "-b", "main"]);
-  writePlan(repoRoot, initialPlan);
+  writePlan(
+    repoRoot,
+    typeof initialPlan === "string" ? withPhase(initialPlan) : initialPlan,
+  );
   const revision = commitAll(repoRoot, "initial plan");
   const registry = new ConfigRepositoryRegistry({
     repositoryKey: REPO_KEY,
@@ -129,7 +146,7 @@ function locatorOfExactBytes(byteLength: number): string {
 
 const SAMPLE_PLAN = `# Tasks
 
-## Phase 1
+## Phase 1: Setup
 
 - [ ] T001 Create skeleton (refs: plan) (depends: none)
 - [ ] T002 [P] Add module (refs: plan) (depends: T001)
@@ -269,9 +286,9 @@ describe("TA015 E — checkbox semantics", () => {
     const checked = `- [x] T100 Implement feature (refs: plan) (depends: none)\n`;
     const changed = `- [ ] T100 Implement feature differently (refs: plan) (depends: none)\n`;
 
-    const a = parseSpeckitTasksMarkdown(unchecked).tasks[0]!;
-    const b = parseSpeckitTasksMarkdown(checked).tasks[0]!;
-    const c = parseSpeckitTasksMarkdown(changed).tasks[0]!;
+    const a = parseMd(unchecked).tasks[0]!;
+    const b = parseMd(checked).tasks[0]!;
+    const c = parseMd(changed).tasks[0]!;
 
     assert.equal(
       digestTaskDefinitionV1(a.canonical),
@@ -293,7 +310,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on duplicate taskKey", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 One (depends: none)
 - [ ] T001 Two (depends: none)
 `),
@@ -318,7 +335,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on valid + malformed T12 (cannot silently skip)", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] T12 Broken task id (depends: none)
 `),
@@ -330,7 +347,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on valid + malformed TABC (cannot silently skip)", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] TABC Broken task id (depends: none)
 `),
@@ -342,7 +359,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on valid + lowercase t001-looking task", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] t001 lowercase id (depends: none)
 `),
@@ -354,7 +371,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on valid + malformed T01A", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] T01A mixed id (depends: none)
 `),
@@ -366,7 +383,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on valid + punctuation malformed T-001 / T_001", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] T-001 punctuated id (depends: none)
 `),
@@ -375,7 +392,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
     );
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T001 Valid task (depends: none)
 - [ ] T_001 underscored id (depends: none)
 `),
@@ -392,7 +409,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
     ]) {
       assert.throws(
         () =>
-          parseSpeckitTasksMarkdown(
+          parseMd(
             `- [ ] T100 Valid peer (depends: none)\n${bad}\n`,
           ),
         (err: unknown) =>
@@ -405,7 +422,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("valid T100 + malformed T001a fails whole parse (does not return only T100)", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(`
+        parseMd(`
 - [ ] T100 Keep (depends: none)
 - [ ] T001a Broken task (depends: none)
 `),
@@ -415,7 +432,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   });
 
   it("ignores ordinary non-Speckit checklist rows including T-words", () => {
-    const parsed = parseSpeckitTasksMarkdown(`
+    const parsed = parseMd(`
 - [ ] Buy milk
 - [ ] Test deployment
 - [ ] Testing locally
@@ -431,7 +448,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on ambiguous Speckit syntax (missing depends)", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(
+        parseMd(
           `- [ ] T001 Missing depends marker entirely\n`,
         ),
       (err: unknown) =>
@@ -442,7 +459,7 @@ describe("TA015 F — duplicate / malformed / ambiguous", () => {
   it("fails closed on task line prefix with broken markers", () => {
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(
+        parseMd(
           `- [ ] T001 [US1] [P] wrong marker order (depends: none)\n`,
         ),
       (err: unknown) =>
@@ -757,7 +774,7 @@ describe("TA015 I — eligibility", () => {
 - [ ] T010 First free (depends: none)
 - [ ] T011 Second free (depends: none)
 `;
-    const parsed = parseSpeckitTasksMarkdown(freePlan);
+    const parsed = parseMd(freePlan);
     const tasks: TrustedPlanTask[] = parsed.tasks.map((t) => ({
       taskKey: t.taskKey,
       definitionDigest: digestTaskDefinitionV1(t.canonical),
@@ -801,6 +818,36 @@ describe("TA015 J — all configured bounds", () => {
     assert.equal(PLAN_MAX_INSTRUCTION_BYTES, 8 * 1024);
     assert.equal(PLAN_MAX_TASK_KEY_LENGTH, KEY_MAX_LENGTH);
     assert.equal(PLAN_MAX_LOCATOR_SEGMENT_CHARS, 128);
+    assert.equal(PLAN_BOUNDS.maxPhaseNumber, 9999);
+    assert.equal(PLAN_BOUNDS.maxPhaseKeyLength, KEY_MAX_LENGTH);
+    assert.equal(PLAN_MAX_PHASE_NUMBER, 9999);
+    assert.equal(PLAN_MAX_PHASE_KEY_LENGTH, KEY_MAX_LENGTH);
+  });
+
+  it("boundary-pass and boundary-fail for phase number (9999/10000)", () => {
+    const atLimit = parseMd(
+      `## Phase 9999: Max\n- [ ] T001 at bound (depends: none)\n`,
+    );
+    assert.equal(atLimit.tasks[0]!.phaseKey, "phase-9999");
+
+    assert.throws(
+      () =>
+        parseMd(`## Phase 10000: Over\n- [ ] T001 over (depends: none)\n`),
+      (err: unknown) =>
+        isPlanAuthorityError(err) && err.code === "malformed_phase_identity",
+    );
+  });
+
+  it("boundary-pass and boundary-fail for phaseKey length", () => {
+    assert.equal(inspectTrustedPhaseKey("phase-9999"), "phase-9999");
+    assert.equal(
+      inspectTrustedPhaseKey("p".repeat(PLAN_MAX_PHASE_KEY_LENGTH)),
+      null,
+    );
+    assert.equal(
+      inspectTrustedPhaseKey("p".repeat(PLAN_MAX_PHASE_KEY_LENGTH + 1)),
+      null,
+    );
   });
 
   it("boundary-pass and boundary-fail for max depends per task (64/65)", () => {
@@ -812,7 +859,7 @@ describe("TA015 J — all configured bounds", () => {
       ...ids.map((id) => `- [ ] ${id} dep (depends: none)`),
       `- [ ] T900 over (depends: ${ids.join(", ")})`,
     ];
-    const ok = parseSpeckitTasksMarkdown(lines.join("\n") + "\n");
+    const ok = parseMd(lines.join("\n") + "\n");
     assert.equal(ok.tasks.length, PLAN_MAX_DEPENDS_PER_TASK + 1);
 
     const tooManyIds = [
@@ -824,7 +871,7 @@ describe("TA015 J — all configured bounds", () => {
       `- [ ] T900 over (depends: ${tooManyIds.join(", ")})`,
     ].join("\n");
     assert.throws(
-      () => parseSpeckitTasksMarkdown(tooMany + "\n"),
+      () => parseMd(tooMany + "\n"),
       (err: unknown) =>
         isPlanAuthorityError(err) && err.code === "plan_bounds_exceeded",
     );
@@ -835,12 +882,12 @@ describe("TA015 J — all configured bounds", () => {
       const n = String(i + 1).padStart(3, "0");
       return `- [ ] T${n} task (depends: none)`;
     }).join("\n");
-    const ok = parseSpeckitTasksMarkdown(atLimit + "\n");
+    const ok = parseMd(atLimit + "\n");
     assert.equal(ok.tasks.length, PLAN_MAX_TASK_COUNT);
 
     const over = `${atLimit}\n- [ ] T999 overflow (depends: none)\n`;
     assert.throws(
-      () => parseSpeckitTasksMarkdown(over),
+      () => parseMd(over),
       (err: unknown) =>
         isPlanAuthorityError(err) && err.code === "plan_bounds_exceeded",
     );
@@ -875,7 +922,7 @@ describe("TA015 J — all configured bounds", () => {
     const suffixBytes = Buffer.byteLength(dependsSuffix, "utf8");
     const atLimitBody = "x".repeat(PLAN_MAX_INSTRUCTION_BYTES - suffixBytes);
     const atLimit = `- [ ] T001 ${atLimitBody}${dependsSuffix}\n`;
-    const parsed = parseSpeckitTasksMarkdown(atLimit);
+    const parsed = parseMd(atLimit);
     assert.equal(
       Buffer.byteLength(parsed.tasks[0]!.instruction, "utf8"),
       PLAN_MAX_INSTRUCTION_BYTES,
@@ -884,7 +931,7 @@ describe("TA015 J — all configured bounds", () => {
     const overBody = "x".repeat(PLAN_MAX_INSTRUCTION_BYTES - suffixBytes + 1);
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(
+        parseMd(
           `- [ ] T001 ${overBody}${dependsSuffix}\n`,
         ),
       (err: unknown) =>
@@ -899,7 +946,7 @@ describe("TA015 J — all configured bounds", () => {
     assert.equal(maxKey.length, KEY_MAX_LENGTH);
     assert.equal(maxKey, `t${"1".repeat(MAX_SPECKIT_DIGITS)}`);
 
-    const ok = parseSpeckitTasksMarkdown(
+    const ok = parseMd(
       `- [ ] ${maxId} max key (depends: none)\n`,
     );
     assert.equal(ok.tasks[0]!.taskKey, maxKey);
@@ -907,7 +954,7 @@ describe("TA015 J — all configured bounds", () => {
     const overId = `T${"1".repeat(MAX_SPECKIT_DIGITS + 1)}`;
     assert.throws(
       () =>
-        parseSpeckitTasksMarkdown(
+        parseMd(
           `- [ ] ${overId} over key (depends: none)\n`,
         ),
       (err: unknown) =>
@@ -917,7 +964,7 @@ describe("TA015 J — all configured bounds", () => {
 
   it("boundary-pass and boundary-fail for Git source file bytes", () => {
     // Isolate the Git read seam: pad a valid one-task plan to exact size.
-    const header = "- [ ] T001 pad (depends: none)\n#";
+    const header = `${TEST_PHASE_HEADING}\n- [ ] T001 pad (depends: none)\n#`;
     const headerBytes = Buffer.byteLength(header, "utf8");
     const padAt = "p".repeat(PLAN_MAX_SOURCE_FILE_BYTES - headerBytes);
     const atLimitContent = `${header}${padAt}`;
@@ -1340,7 +1387,7 @@ describe("TA015 K3 — no lazy promisor fetch", () => {
 
 describe("TA015 K4 — ordinary T-word checklist vs malformed Speckit IDs", () => {
   it("ignores Test/Write checklists while malformed Speckit IDs fail closed", () => {
-    const ignored = parseSpeckitTasksMarkdown(`
+    const ignored = parseMd(`
 - [ ] Test deployment
 - [ ] Testing locally
 - [ ] Tomorrow deploy
@@ -1364,7 +1411,7 @@ describe("TA015 K4 — ordinary T-word checklist vs malformed Speckit IDs", () =
     ]) {
       assert.throws(
         () =>
-          parseSpeckitTasksMarkdown(
+          parseMd(
             `- [ ] T100 Keep (depends: none)\n${bad}\n`,
           ),
         (err: unknown) =>

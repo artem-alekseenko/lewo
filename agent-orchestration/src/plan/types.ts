@@ -20,6 +20,12 @@ export interface TrustedPlanTask {
   readonly dependsOn: readonly string[];
   /** Stable document order (0-based) when dependencies are equal/absent. */
   readonly ordinal: number;
+  /**
+   * Frozen source-plan phase identity (`phase-{n}`). Required on TA028-native
+   * snapshots; absent only on pre-TA028 replay/legacy compact rows. Mixed
+   * presence is forbidden.
+   */
+  readonly phaseKey?: string;
 }
 
 /**

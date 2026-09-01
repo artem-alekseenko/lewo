@@ -89,6 +89,8 @@ function makeReplayPlanRepo() {
     [
       "# Tasks",
       "",
+      "## Phase 1: Test",
+      "",
       `- [ ] T001 Replay ready task ${FROZEN_SENTINEL} (depends: none)`,
       "",
     ].join("\n"),

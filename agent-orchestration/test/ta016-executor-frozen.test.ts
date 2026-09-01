@@ -63,7 +63,7 @@ function makeFrozenMutatedPlanRepo(): {
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(
     abs,
-    `# Tasks\n\n- [ ] T001 Frozen task ${FROZEN} (depends: none)\n`,
+    `# Tasks\n\n## Phase 1: Test\n\n- [ ] T001 Frozen task ${FROZEN} (depends: none)\n`,
     "utf8",
   );
   runGit(repoRoot, ["add", "-A"]);
@@ -72,7 +72,7 @@ function makeFrozenMutatedPlanRepo(): {
 
   fs.writeFileSync(
     abs,
-    `# Tasks\n\n- [ ] T001 Frozen task ${MUTATED} (depends: none)\n`,
+    `# Tasks\n\n## Phase 1: Test\n\n- [ ] T001 Frozen task ${MUTATED} (depends: none)\n`,
     "utf8",
   );
   runGit(repoRoot, ["add", "-A"]);

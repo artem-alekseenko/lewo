@@ -148,6 +148,8 @@ function makePlanRepo(initialPlan: string): {
 /** Sample plan from the TA016 brief: T001/T002 roots, T003 depends T001. */
 const SAMPLE_PLAN = `# Tasks
 
+## Phase 1: Test
+
 - [ ] T001 First root FROZEN_SENTINEL_TA016 (depends: none)
 - [ ] T002 Second root (depends: none)
 - [ ] T003 Depends (depends: T001)

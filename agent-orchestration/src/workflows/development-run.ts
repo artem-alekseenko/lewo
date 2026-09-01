@@ -14,6 +14,14 @@
  *   - operator pause/resume at safe boundaries
  *   - retry-safe blocked/failed → PAUSED (resumable) instead of campaign close
  *
+ * TA028 (same TA019 resumable path; no new patch marker):
+ *   After CommitTask + TrustedTaskCompletion + TA025 checkout proof + any
+ *   latched operator pause, evaluate phase-boundary stop policy against the
+ *   already-selected next eligible task. Same frozen phaseKey → Continue-As-New.
+ *   Different phaseKey → PAUSED phase_boundary (zero next-phase RunTask until
+ *   existing development:resume). Pre-TA028 snapshots without phaseKey continue
+ *   (no manufactured phase proof). One RunTask still equals one product task.
+ *
  * Cancellation semantics:
  * - Before autonomous commit settlement begins: campaign may close via the
  *   RunTask await path without starting CommitTask.
@@ -39,6 +47,7 @@ import type {
   DevelopmentRunCheckpoint,
   DevelopmentRunInput,
   DevelopmentRunPauseReason,
+  DevelopmentRunPhaseBoundary,
   DevelopmentRunResult,
   DevelopmentRunStage,
   DevelopmentRunStatus,
@@ -83,6 +92,10 @@ import {
   classifyDevelopmentRunInvocation,
   DevelopmentRunInvocationError,
 } from "../pure/development-run-invocation.js";
+import {
+  CampaignContinuationPolicyError,
+  evaluateCampaignContinuationPolicy,
+} from "../pure/development-run-continuation-policy.js";
 import {
   classifyBlockedForResume,
   classifyFailedForResume,
@@ -136,6 +149,7 @@ interface DevelopmentRunState {
   autonomousCompletedCount: number;
   pauseReason: DevelopmentRunPauseReason | null;
   resumeAllowed: boolean;
+  phaseBoundary: DevelopmentRunPhaseBoundary | null;
 }
 
 interface CampaignContext {
@@ -180,6 +194,7 @@ function toStatus(state: DevelopmentRunState): DevelopmentRunStatus {
     autonomousCompletedCount: state.autonomousCompletedCount,
     pauseReason: state.pauseReason,
     resumeAllowed: state.resumeAllowed,
+    phaseBoundary: state.phaseBoundary,
   };
 }
 
@@ -337,6 +352,7 @@ async function runOneTaskCampaign(
     autonomousCompletedCount: ctx.completed.length,
     pauseReason: null,
     resumeAllowed: false,
+    phaseBoundary: null,
   };
 
   setHandler(getDevelopmentRunStatus, () => toStatus(state));
@@ -462,6 +478,7 @@ async function runOneTaskCampaign(
       campaignStatus: "running",
       pauseReason: null,
       resumeAllowed: false,
+      phaseBoundary: null,
     };
 
     state = { ...state, stage: "DEFINITION_PROVING" };
@@ -1061,6 +1078,50 @@ async function runOneTaskCampaign(
       );
     }
 
+    // TA028: phase-boundary stop policy — after settlement, checkout sync,
+    // and any latched operator pause. Never starts the next-phase RunTask.
+    if (resumableCampaignEnabled) {
+      let continuation;
+      try {
+        continuation = evaluateCampaignContinuationPolicy({
+          currentTask: selected,
+          nextTask: nextSelection.task,
+        });
+      } catch (error) {
+        if (error instanceof CampaignContinuationPolicyError) {
+          return supervisorFail(
+            working,
+            "campaign_invariant_failed",
+            {
+              taskKey: selected.taskKey,
+              definitionDigest: authority.definitionDigest,
+              sourceRunTaskWorkflowId: childHandle.workflowId,
+              sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+              commitWorkflowId: settlement.commitWorkflowId,
+            },
+          );
+        }
+        throw error;
+      }
+      if (continuation.kind === "pause") {
+        await enterPaused(state, {
+          reason: "phase_boundary",
+          forcedTaskKey: null,
+          phaseBoundary: continuation.phaseBoundary,
+          onResume: () => {
+            resumeRequested = false;
+            pauseRequested = false;
+          },
+          wait: () => condition(() => resumeRequested),
+          setState: (next) => {
+            state = next;
+          },
+        });
+        pauseRequested = false;
+        resumeRequested = false;
+      }
+    }
+
     // Tasks remain — Continue-As-New at safe between-task boundary.
     let checkpoint;
     try {
@@ -1113,11 +1174,14 @@ async function enterPaused(
   args: {
     reason: DevelopmentRunPauseReason;
     forcedTaskKey: string | null;
+    phaseBoundary?: DevelopmentRunPhaseBoundary | null;
     wait: () => Promise<unknown>;
     onResume: () => void;
     setState: (next: DevelopmentRunState) => void;
   },
 ): Promise<void> {
+  const phaseBoundary =
+    args.reason === "phase_boundary" ? (args.phaseBoundary ?? null) : null;
   args.setState({
     ...state,
     stage: "PAUSED",
@@ -1126,6 +1190,7 @@ async function enterPaused(
     resumeAllowed: true,
     activeTaskKey: args.forcedTaskKey,
     commitWorkflowId: null,
+    phaseBoundary,
   });
   await args.wait();
   args.onResume();
@@ -1137,6 +1202,7 @@ async function enterPaused(
     resumeAllowed: false,
     activeTaskKey: null,
     commitWorkflowId: null,
+    phaseBoundary: null,
   });
 }
 

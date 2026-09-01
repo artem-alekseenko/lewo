@@ -401,7 +401,8 @@ those commits; after TA026 forensic export that campaign (and the later
 `380df163…` T099 campaign) were **retired/terminated** and must not be
 resumed/reused — adopt a new TA026-protected campaign for future product work.
 **Current product state:** T099 is accepted; trusted baseline is T001–T099;
-T100 is **not** accepted; no T100 product commit exists. The blocked pre-TA027
+T100–T104 have autonomous local product commits but are **not** human accepted
+and the baseline was not advanced for them. The blocked pre-TA027
 T100 campaign is forensic history and must not be resumed.
 
 ```bash
@@ -820,13 +821,19 @@ probes that frozen authority — it must not silently use `completed=[]`. The
 supervisor selects the eligible task (union of baseline + TA017 completions),
 proves the frozen definition, and starts `RunTaskWorkflow`. Operator `pause` /
 `resume` use only `--workflow-id`; resume cannot inject
-task/plan/completion/base-revision authority.
+task/plan/completion/base-revision/phase/next-task authority.
 
 **TA017 (live path):** after `ReadyForCommit`, the supervisor starts
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,
 builds canonical `TrustedTaskCompletion`, advances `executionBaseRevision` to
-`committedRevision`, and Continue-As-New between tasks (compact checkpoint
-only) until the plan is complete (`outcome: completed`). At **initial** start
+`committedRevision`, proves TA025 checkout synchronization when required, then
+evaluates TA028 phase-boundary stop policy against the next eligible task
+before Continue-As-New. Same frozen `phaseKey` continues autonomously; a
+different phase pauses with `pauseReason=phase_boundary` (`resumeAllowed=true`,
+`activeTaskKey=null`, bounded `phaseBoundary` context). Existing
+`development:resume` continues into the frozen next phase — no task/phase
+injection. No next task completes the campaign (not a phase-boundary pause).
+At **initial** start
 the supervisor proves that worst-case checkpoint / completed-result payloads
 for the bound plan fit the derived byte ceilings — before prove, RunTask,
 CommitTask, or Git mutation — so capacity cannot first fail after an
@@ -976,11 +983,13 @@ is forbidden.
 | TA025 | Checked-out target ref synchronization after autonomous commit — **accepted** |
 | TA026 | Development runtime identity & freshness gate — **accepted** |
 | TA027 | Trusted validation gate authority — **accepted** |
+| TA028 | Phase-bounded campaign execution & stop policy — **accepted** |
 | TA029 | Model runtime profiles, Cursor/Codex backends, provenance — **accepted** |
 
-TA014–TA027 are accepted. TA029 is accepted
-(TA028 is unused). **Current product state:** T099 accepted;
-baseline T001–T099; T100 not accepted; no T100 product commit. The blocked
+TA014–TA027 are accepted. TA028 is accepted. TA029 is accepted.
+**Current product state:** T099 accepted;
+baseline T001–T099; T100–T104 have autonomous local product commits but are
+not human accepted and the baseline was not advanced for them. The blocked
 pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and must not
 be resumed. Pre-TA026 campaigns `318e5297…` and `380df163…` were
 retired/terminated after forensic export and must not be resumed/reused; adopt
@@ -988,7 +997,7 @@ a new TA026-protected campaign for future product work.
 **Do not** accept product T100 or advance the baseline beyond T099 as part of
 TA027. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
-`test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, and `test/TA029-coverage.md`.
+`test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, `test/TA028-coverage.md`, and `test/TA029-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

@@ -179,6 +179,8 @@ function planMarkdown(checked: boolean, marker: number): string {
   return [
     "# Tasks",
     "",
+    "## Phase 1: Test",
+    "",
     `<!-- ta019 fixture ${marker} -->`,
     "",
     `- [${box}] T001 Legacy first (depends: none)`,
@@ -1582,6 +1584,8 @@ describe("TA019 single-task atomicity — multiple eligible roots stay serial", 
         planPath,
         [
           "# Tasks",
+          "",
+          "## Phase 1: Test",
           "",
           "- [ ] T010 First independent root (depends: none)",
           "- [ ] T011 Second independent root (depends: none)",

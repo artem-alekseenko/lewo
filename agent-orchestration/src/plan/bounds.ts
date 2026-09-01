@@ -41,6 +41,12 @@ export const PLAN_MAX_INSTRUCTION_BYTES = 8 * 1024;
 /** Re-export existing orchestration taskKey length bound. */
 export const PLAN_MAX_TASK_KEY_LENGTH = KEY_MAX_LENGTH;
 
+/** Maximum source-plan phase number encoded as `phase-{n}`. */
+export const PLAN_MAX_PHASE_NUMBER = 9999;
+
+/** phaseKey uses the same KEY_PATTERN length cap as taskKey. */
+export const PLAN_MAX_PHASE_KEY_LENGTH = KEY_MAX_LENGTH;
+
 export const PLAN_BOUNDS = {
   maxTaskCount: PLAN_MAX_TASK_COUNT,
   maxDependsPerTask: PLAN_MAX_DEPENDS_PER_TASK,
@@ -49,4 +55,6 @@ export const PLAN_BOUNDS = {
   maxCompactManifestBytes: PLAN_MAX_COMPACT_MANIFEST_BYTES,
   maxInstructionBytes: PLAN_MAX_INSTRUCTION_BYTES,
   maxTaskKeyLength: PLAN_MAX_TASK_KEY_LENGTH,
+  maxPhaseNumber: PLAN_MAX_PHASE_NUMBER,
+  maxPhaseKeyLength: PLAN_MAX_PHASE_KEY_LENGTH,
 } as const;

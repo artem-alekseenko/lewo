@@ -2,7 +2,8 @@
  * Versioned Speckit task-definition canonicalization + digests (TA015).
  *
  * Canonicalization version: `task-definition/speckit-v1`
- * Plan snapshot version: `task-plan/v1`
+ * Plan snapshot versions: `task-plan/v1` (legacy, no phaseKey) and
+ * `task-plan/v2` (TA028-native, every task carries frozen phaseKey).
  *
  * Checkbox state (`[ ]` / `[x]` / `[X]`) is excluded from the canonical
  * definition and therefore from definitionDigest.
@@ -19,6 +20,11 @@ import {
 import { sha256HexDigest } from "../validate/hash.js";
 import { PLAN_MAX_COMPACT_MANIFEST_BYTES } from "./bounds.js";
 import { failPlan, isPlanAuthorityError } from "./errors.js";
+import {
+  decodeTrustedPhaseKey,
+  TASK_PLAN_SCHEMA_VERSION_V2,
+  trustedPlanHasPhaseAuthority,
+} from "./phase.js";
 import type {
   CanonicalTaskDefinitionV1,
   TrustedPlanSnapshot,
@@ -27,7 +33,10 @@ import type {
 
 export const TASK_DEFINITION_SCHEMA_VERSION =
   "task-definition/speckit-v1" as const;
+/** Pre-TA028 compact plan body (no phaseKey). */
 export const TASK_PLAN_SCHEMA_VERSION = "task-plan/v1" as const;
+/** TA028-native compact plan body (every task carries frozen phaseKey). */
+export { TASK_PLAN_SCHEMA_VERSION_V2 } from "./phase.js";
 
 /**
  * Deterministic UTF-8 canonical serialization of a Speckit task definition.
@@ -62,6 +71,10 @@ export function digestTaskDefinitionV1(
 /**
  * Compact plan-manifest preimage for planDigest.
  * Excludes planDigest itself. Task order is ordinal/document order.
+ *
+ * `task-plan/v1` — legacy/pre-TA028 rows (no phaseKey).
+ * `task-plan/v2` — TA028-native rows (phaseKey required on every task).
+ * Mixed presence fails closed.
  */
 export function canonicalizeTrustedPlanSnapshotBody(input: {
   sourceRepositoryKey: string;
@@ -69,17 +82,33 @@ export function canonicalizeTrustedPlanSnapshotBody(input: {
   sourcePlanLocator: string;
   tasks: readonly TrustedPlanTask[];
 }): string {
+  const phaseAware = trustedPlanHasPhaseAuthority(input.tasks);
+  const schemaVersion = phaseAware
+    ? TASK_PLAN_SCHEMA_VERSION_V2
+    : TASK_PLAN_SCHEMA_VERSION;
   return JSON.stringify({
-    schemaVersion: TASK_PLAN_SCHEMA_VERSION,
+    schemaVersion,
     sourceRepositoryKey: input.sourceRepositoryKey,
     planSourceRevision: input.planSourceRevision,
     sourcePlanLocator: input.sourcePlanLocator,
-    tasks: input.tasks.map((task) => ({
-      taskKey: task.taskKey,
-      definitionDigest: task.definitionDigest,
-      dependsOn: [...task.dependsOn],
-      ordinal: task.ordinal,
-    })),
+    tasks: input.tasks.map((task) => {
+      const row: {
+        taskKey: string;
+        definitionDigest: string;
+        dependsOn: string[];
+        ordinal: number;
+        phaseKey?: string;
+      } = {
+        taskKey: task.taskKey,
+        definitionDigest: task.definitionDigest,
+        dependsOn: [...task.dependsOn],
+        ordinal: task.ordinal,
+      };
+      if (phaseAware) {
+        row.phaseKey = decodeTrustedPhaseKey(task.phaseKey, "phaseKey");
+      }
+      return row;
+    }),
   });
 }
 
@@ -115,8 +144,8 @@ export function computePlanDigest(
 
 /**
  * Integrity gate for materially supplied {@link TrustedPlanSnapshot} authority.
- * Recomputes `task-plan/v1` planDigest from the compact body and requires exact
- * equality with `plan.planDigest`. Fail closed on mismatch.
+ * Recomputes `task-plan/v1` or `task-plan/v2` planDigest from the compact body
+ * and requires exact equality with `plan.planDigest`. Fail closed on mismatch.
  *
  * Does not re-read Git; callers that need exact-definition proof must also use
  * {@link resolveTrustedTaskDefinition}.

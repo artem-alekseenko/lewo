@@ -26,7 +26,13 @@
  * - `[USn]` → story marker (authoritative content).
  * - Exactly one `(depends: …)` marker required per task line.
  * - `depends: none` → empty dependsOn.
- * - Other Markdown (headings, tables, non-Speckit checklists) is ignored.
+ * - Other Markdown (tables, paragraphs, non-Speckit checklists) is ignored.
+ *   ATX headings own TA028 phase-section boundaries:
+ *   H1 ends any active phase; H2 `## Phase N: Title` activates that phase;
+ *   a phase-like malformed H2 fails closed (cannot inherit the prior phase);
+ *   any other H2 ends the active phase; H3–H6 stay nested inside it.
+ *   Every recognized task MUST belong to the currently enclosing valid
+ *   phase; missing/ambiguous/malformed phase identity fails closed.
  */
 
 import {
@@ -35,6 +41,10 @@ import {
   PLAN_MAX_TASK_COUNT,
 } from "./bounds.js";
 import { failPlan } from "./errors.js";
+import {
+  classifyAtxHeadingLine,
+  parseSpeckitPhaseHeadingLine,
+} from "./phase.js";
 import { mapSpeckitTaskIdToTaskKey } from "./task-key-map.js";
 import type { CanonicalTaskDefinitionV1 } from "./types.js";
 
@@ -81,6 +91,8 @@ export interface ParsedSpeckitTask {
   readonly dependsOnSourceIds: readonly string[];
   readonly dependsOn: readonly string[];
   readonly ordinal: number;
+  /** Frozen source-plan phase identity extracted from the enclosing heading. */
+  readonly phaseKey: string;
   readonly canonical: CanonicalTaskDefinitionV1;
 }
 
@@ -99,11 +111,46 @@ export function parseSpeckitTasksMarkdown(markdown: string): ParseSpeckitTasksRe
   const lines = markdown.split(/\r?\n/);
   const parsed: ParsedSpeckitTask[] = [];
   const seenKeys = new Set<string>();
+  const seenPhaseKeys = new Set<string>();
+  let currentPhaseKey: string | null = null;
 
   for (const line of lines) {
+    const heading = classifyAtxHeadingLine(line);
+    if (heading !== null) {
+      if (heading.level === 1) {
+        currentPhaseKey = null;
+        continue;
+      }
+      if (heading.level === 2) {
+        const phaseKeyFromHeading = parseSpeckitPhaseHeadingLine(line);
+        if (phaseKeyFromHeading !== null) {
+          if (seenPhaseKeys.has(phaseKeyFromHeading)) {
+            failPlan(
+              "ambiguous_phase_membership",
+              "duplicate canonical phase identity in source plan",
+            );
+          }
+          seenPhaseKeys.add(phaseKeyFromHeading);
+          currentPhaseKey = phaseKeyFromHeading;
+        } else {
+          currentPhaseKey = null;
+        }
+        continue;
+      }
+      // H3–H6 remain nested inside the enclosing H2 phase.
+      continue;
+    }
+
     const candidate = TASK_CANDIDATE.exec(line);
     if (!candidate) {
       continue;
+    }
+
+    if (currentPhaseKey === null) {
+      failPlan(
+        "missing_phase_membership",
+        "Speckit task is outside any recognized phase heading",
+      );
     }
 
     const idToken = candidate[1]!;
@@ -212,6 +259,7 @@ export function parseSpeckitTasksMarkdown(markdown: string): ParseSpeckitTasksRe
       dependsOnSourceIds,
       dependsOn,
       ordinal,
+      phaseKey: currentPhaseKey,
       canonical,
     });
 

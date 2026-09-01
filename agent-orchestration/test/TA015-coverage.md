@@ -85,16 +85,18 @@ Uses existing `KEY_PATTERN` after lowercasing. Max mapped length = `KEY_MAX_LENG
 
 ### Plan digest / integrity
 
-- Version: `task-plan/v1`
+- Version: `task-plan/v1` (legacy compact rows without `phaseKey`)
+- TA028 extends new binds to `task-plan/v2` with required per-task `phaseKey`
+  (`phase-{n}`); mixed presence fails closed. See `TA028-coverage.md`.
 - Preimage: schemaVersion, sourceRepositoryKey, planSourceRevision,
-  sourcePlanLocator, ordered tasks `{taskKey, definitionDigest, dependsOn, ordinal}`
+  sourcePlanLocator, ordered tasks `{taskKey, definitionDigest, dependsOn, ordinal[, phaseKey]}`
 - Excludes `planDigest` itself.
 - Branded `task-plan`.
 - `assertTrustedPlanSnapshotIntegrity(plan)` recomputes digest and requires
   equality before trusted consumers (`resolveTrustedTaskDefinition`,
   `selectEligibleTask`) use manifest fields.
 - Resolver additionally proves the compact row
-  `{taskKey, definitionDigest, dependsOn, ordinal}` against the exact Git parse.
+  `{taskKey, definitionDigest, dependsOn, ordinal[, phaseKey]}` against the exact Git parse.
 
 ### Git seam
 
@@ -127,9 +129,11 @@ without contacting a remote / materializing objects.
 | max locator bytes | 512 | UTF-8 bytes of full locator |
 | max locator segment | 128 chars | additional path-segment ceiling (512 still reachable) |
 | max source file bytes | 2 MiB | Git blob size before decode |
-| max compact manifest bytes | 256 KiB | `task-plan/v1` serialization |
+| max compact manifest bytes | 256 KiB | `task-plan/v1` or `task-plan/v2` serialization |
 | max instruction bytes | 8 KiB | full parsed instruction **including** `(depends: …)` |
 | max taskKey length | 64 | existing `KEY_PATTERN` / mapped Speckit id |
+| max phase number | 9999 | source `## Phase N:` → `phase-{n}` |
+| max phaseKey length | 64 | same `KEY_PATTERN` cap as taskKey |
 
 ### Eligibility (pure)
 

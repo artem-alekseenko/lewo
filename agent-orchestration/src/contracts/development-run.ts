@@ -192,8 +192,19 @@ export type DevelopmentRunStage =
 export type DevelopmentRunCampaignStatus = "running" | "paused";
 
 /**
+ * Bounded phase-transition context while `pauseReason=phase_boundary`.
+ * Values come only from the frozen TrustedPlanSnapshot / checkpoint plan.
+ */
+export interface DevelopmentRunPhaseBoundary {
+  readonly completedPhaseKey: string;
+  readonly nextPhaseKey: string;
+  readonly nextTaskKey: string;
+}
+
+/**
  * Compact open-run query. No full task definition / child terminal / Run ID authority.
  * TA019 extends with baseline counts, pause/resume visibility.
+ * TA028 adds optional `phaseBoundary` while paused at a trusted phase edge.
  */
 export interface DevelopmentRunStatus {
   readonly stage: DevelopmentRunStage;
@@ -215,6 +226,11 @@ export interface DevelopmentRunStatus {
   readonly pauseReason: DevelopmentRunPauseReason | null;
   /** Whether operator resume is allowed in the current paused state. */
   readonly resumeAllowed: boolean;
+  /**
+   * Frozen phase-edge context. Non-null only while pauseReason=phase_boundary.
+   * Absent on pre-TA028 query payloads (decode defaults to null).
+   */
+  readonly phaseBoundary: DevelopmentRunPhaseBoundary | null;
 }
 
 export type DevelopmentRunSupervisorFailureKind =

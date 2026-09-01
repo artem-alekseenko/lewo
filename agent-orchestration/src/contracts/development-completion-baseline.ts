@@ -58,7 +58,13 @@ export type DevelopmentRunPauseReason =
   | "run_task_failed_retryable"
   | "after_commit_before_next"
   /** TA025: commit/ref settled; checked-out target sync not proven coherent. */
-  | "checkout_synchronization_required";
+  | "checkout_synchronization_required"
+  /**
+   * TA028: current task settled; next eligible task belongs to a different
+   * frozen trusted phase. Resume (no task/phase injection) authorizes the
+   * already-selected next-phase task.
+   */
+  | "phase_boundary";
 
 /** Retry-safe vs terminal classification for blocked/failed recovery. */
 export type DevelopmentRunResumeClassification =

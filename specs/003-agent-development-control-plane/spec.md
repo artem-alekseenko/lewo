@@ -7,6 +7,7 @@ accepted**; **TA016 accepted**; **TA017 accepted**; **TA018 accepted**; **TA019
 accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
 accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**;
 **TA027 accepted**;
+**TA028 accepted**;
 **TA029 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
@@ -135,6 +136,7 @@ out of scope).
 | FR-DCP-015 | Before `RunTaskWorkflow`, trusted code MUST resolve the exact canonical task definition from the bound Git plan source and prove `digest(definition) == TrustedPlanTask.definitionDigest`; otherwise fail closed. |
 | FR-DCP-016 | `planSourceRevision` (definition freeze) MUST remain distinct from `executionBaseRevision` (implementation base). |
 | FR-DCP-017 | Plan authority identity is `planDigest` + Git source binding; no authoritative `planId`. |
+| FR-DCP-020 | After a task is trusted-settled (CommitTask success, TrustedTaskCompletion, required checkout-synchronization proof), the campaign MAY Continue-As-New into the next eligible task only when that task's frozen `phaseKey` equals the settled task's `phaseKey`. A different next-phase task MUST pause with `pauseReason=phase_boundary` and MUST NOT start `RunTaskWorkflow` until explicit operator resume. Resume MUST NOT inject taskKey/phaseKey. Missing/ambiguous phase membership on a TA028-native plan MUST fail closed. Pre-TA028 snapshots without frozen phaseKey MUST NOT manufacture phase-boundary proof. Token/resource budgets are out of scope. |
 
 ### Single-task atomicity (operational clarification of FR-DCP-009)
 
@@ -192,7 +194,7 @@ explicit trusted rebind/replan; v1 fails closed.
 | Supported syntax | Speckit single-line `- [ ] Tnnn [P]? [USn]? … (depends: …)` only |
 | taskKey mapping | Speckit `T123` → orchestration `t123` (existing KEY_PATTERN) |
 | Canonicalization | `task-definition/speckit-v1`; checkbox excluded; `[P]`/story/instruction/dependsOn included |
-| Plan digest | `task-plan/v1` over compact manifest fields; no `planDigest` in preimage |
+| Plan digest | `task-plan/v1` (legacy, no phaseKey) or TA028 `task-plan/v2` (every task carries frozen `phaseKey`); no `planDigest` in preimage |
 | Git seam | argv `git cat-file` on `<commit>:<locator>`; never working-tree post-bind |
 | Dependencies | Explicit `(depends:)` only; document ordinal as stable order; cycles fail closed |
 | Bounds | max 512 tasks, 64 depends/task, 512 locator bytes, 2 MiB source, 256 KiB compact manifest |
@@ -207,7 +209,9 @@ authorized task execution (002)
   → CommitTaskWorkflow (supervisor-invoked; irreversible settlement scope)
   → successful trusted commit
   → canonical TrustedTaskCompletion
-  → next-task eligibility | campaign completed | cancelled-after-commit
+  → checkout synchronization proof (TA025, when required)
+  → continuation stop policy (TA028 phase boundary; operator pause first)
+  → next-task eligibility | phase_boundary pause | campaign completed | cancelled-after-commit
 ```
 
 Canonical completion fields: see [data-model.md](data-model.md). `commitRunId` and
@@ -707,3 +711,75 @@ trusted authority for reproducibility. Durable `model-invocation-provenance/1`
 is authoritative for any canonical taskKey. Codex sessions without durable
 provenance are bound only inside a physical executor/correction window for the
 legacy T100–T104 forensic corpus — never by proximity after `apply tN` commits.
+
+## TA028 — Phase-bounded campaign execution & stop policy
+
+**Status:** accepted.
+
+TA014–TA027 remain **accepted**. TA029 remains **accepted**.
+
+A DevelopmentRun campaign MAY continue autonomously across product tasks
+**within the same frozen trusted phase**, then MUST pause before starting the
+first task of the next phase.
+
+Phase membership is Task Plan Authority, not a diagnostic:
+
+- Extracted at bind from the authorized Speckit source. A Phase is the
+  enclosing valid ATX H2 `## Phase N: Title` → canonical `phaseKey` `phase-{n}`.
+  A peer non-phase H2 or H1 terminates membership. Nested H3+ headings remain
+  inside the Phase. Phase-like malformed H2 headings fail closed and cannot
+  inherit the previous phase.
+- The human title is not identity (titles may collide).
+- `phaseKey` participates in `task-plan/v2` canonicalization and therefore in
+  `planDigest`.
+- Never accepted from executor/reviewer/model output, working-tree HEAD,
+  resume CLI, or environment variables.
+- Missing, ambiguous, or malformed phase membership on a TA028-native plan
+  fails closed. Mixed v1/v2 task rows fail closed.
+
+Stop-policy evaluation occurs only after:
+
+```text
+RunTask (exactly one selected task)
+  → ReadyForCommit
+  → CommitTask success / TrustedTaskCompletion
+  → TA025 checkout-synchronization proof (when required)
+  → latched operator pause (when requested)
+  → selectEligibleTask(next)
+  → evaluateCampaignContinuationPolicy
+```
+
+Precedence (stronger states win; `phase_boundary` does not rewrite them):
+
+1. hard terminal / cancel-after-commit / orchestration invariant
+2. blocked / retry-safe failed pause
+3. `checkout_synchronization_required`
+4. explicit operator pause (`after_commit_before_next` / `operator_requested`)
+5. `phase_boundary`
+6. same-phase Continue-As-New
+7. campaign completed when no next eligible task exists
+
+While paused at a phase edge, query status exposes:
+
+- `campaignStatus=paused`, `stage=PAUSED`, `pauseReason=phase_boundary`
+- `activeTaskKey=null`, `resumeAllowed=true`
+- bounded `phaseBoundary: { completedPhaseKey, nextPhaseKey, nextTaskKey }`
+  from the frozen snapshot only
+
+Existing `development:resume` (workflow-id only) authorizes continuation into
+the already frozen next phase. No separate "continue phase" command. No
+taskKey/phaseKey injection.
+
+Adoption/start may begin mid-phase or at a phase edge: the operator-selected
+first task starts. Phase-boundary policy applies **between** autonomous
+settlements, not retroactively before the campaign's first selected task.
+
+Pre-TA028 campaigns/checkpoints without frozen `phaseKey` remain replayable and
+MUST NOT be claimed to have TA028 phase-boundary protection. The live paused
+T100–T104 campaign is not retrofitted.
+
+Out of scope: token/cost/time/quota/context/task-count/daily budgets (future
+policy at the same post-settlement boundary); TA029 redesign; product T100–T104
+acceptance.
+
+Coverage: `agent-orchestration/test/TA028-coverage.md`.

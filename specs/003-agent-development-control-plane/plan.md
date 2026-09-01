@@ -132,7 +132,8 @@ Unchanged. Closes deferred `authorizeRerun`. See
 - `assertTrustedPlanSnapshotIntegrity`
 - `resolveTrustedTaskDefinition`
 - `selectEligibleTask` (pure)
-- Speckit parse + `task-definition/speckit-v1` + `task-plan/v1` digests
+- Speckit parse + `task-definition/speckit-v1` + `task-plan/v1` (legacy) /
+  `task-plan/v2` (TA028, per-task `phaseKey`) digests
 - read-only Git blob seam `readPlanBlobAtRevision` (fatal UTF-8)
 
 ### TA016 — Development Run Supervisor
@@ -480,4 +481,33 @@ first fail after an irreversible commit).
   default. Missing provenance authority fails before model spawn. Real Cursor
   sandbox capability is proven without inference before Worker capability.
 - Coverage: `test/TA029-coverage.md` + `ta029-unit.test.ts`.
-- TA028 remains unused (this task is TA029 as assigned).
+
+## TA028 — Phase-bounded campaign execution & stop policy
+
+**Status:** accepted.
+
+TA029 remains accepted. This task does not redesign model runtime profiles.
+
+- Extract canonical `phaseKey` (`phase-{n}`) from frozen Speckit
+  enclosing ATX H2 `## Phase N: Title` at bind. Title is not identity.
+  A peer non-phase H2 or H1 ends membership; H3+ stay nested. Phase-like
+  malformed H2 (`## PHASE 2: …`) fail closed and cannot inherit the prior phase.
+- Compact schema `task-plan/v2` includes `phaseKey` on every task; it
+  participates in `planDigest`. New binds fail closed on missing/ambiguous/
+  malformed phase membership. Pre-TA028 `task-plan/v1` rows remain replayable
+  without manufactured phase-boundary proof.
+- After CommitTask + TrustedTaskCompletion + TA025 checkout proof + any latched
+  operator pause, `evaluateCampaignContinuationPolicy` compares the settled
+  task's `phaseKey` with `selectEligibleTask`'s next task. Same phase →
+  Continue-As-New. Different phase → PAUSED `phase_boundary` (zero next-phase
+  RunTask until `development:resume`). No next task → campaign completed.
+- Checkpoint schema stays `development-run-checkpoint/1|2|3`; phase lives on
+  the frozen snapshot. No new `patched()` marker.
+- Adoption may start mid-phase or at a phase edge; stop policy applies between
+  settlements only.
+- Query exposes bounded `phaseBoundary` only while paused at the edge.
+- Token/resource-budget stopping is out of scope (future policy at the same
+  boundary).
+- Coverage: `test/TA028-coverage.md` + `ta028-unit.test.ts` +
+  `integration/ta028-development-run.integration.test.ts`.
+- Do not retrofit the live paused T100–T104 campaign.

@@ -11,6 +11,7 @@ import type {
   DevelopmentRunCommitFailedResult,
   DevelopmentRunInput,
   DevelopmentRunPauseReason,
+  DevelopmentRunPhaseBoundary,
   DevelopmentRunResult,
   DevelopmentRunStatus,
   DevelopmentRunSupervisorFailureKind,
@@ -43,6 +44,10 @@ import type {
   TrustedPlanSnapshot,
   TrustedPlanTask,
 } from "../plan/types.js";
+import {
+  inspectTrustedPhaseKey,
+  trustedPlanHasPhaseAuthority,
+} from "../plan/phase.js";
 import { assertDevelopmentRunCheckpoint } from "../pure/development-run-checkpoint.js";
 import { buildCommitWorkflowId } from "../pure/commit-workflow-id.js";
 import {
@@ -65,14 +70,24 @@ import {
 import { decodeCommitFailedResult } from "./commit.js";
 import { decodeTreeRevision } from "./stages.js";
 
+const PLAN_TASK_LEGACY_KEYS = [
+  "taskKey",
+  "definitionDigest",
+  "dependsOn",
+  "ordinal",
+] as const;
+
+const PLAN_TASK_PHASE_KEYS = [...PLAN_TASK_LEGACY_KEYS, "phaseKey"] as const;
+
 function decodePlanTask(
   value: unknown,
   label: string,
 ): TrustedPlanTask {
   assertObject(value, label);
+  const hasPhaseKey = "phaseKey" in value;
   assertExactKeys(
     value,
-    ["taskKey", "definitionDigest", "dependsOn", "ordinal"],
+    hasPhaseKey ? PLAN_TASK_PHASE_KEYS : PLAN_TASK_LEGACY_KEYS,
     label,
   );
   if (typeof value.taskKey !== "string") {
@@ -98,7 +113,13 @@ function decodePlanTask(
   ) {
     failDecode(`${label}.ordinal: must be non-negative integer`);
   }
-  return {
+  const task: {
+    taskKey: string;
+    definitionDigest: ReturnType<typeof decodeTaskDefinitionDigest>;
+    dependsOn: string[];
+    ordinal: number;
+    phaseKey?: string;
+  } = {
     taskKey: value.taskKey,
     definitionDigest: decodeTaskDefinitionDigest(
       value.definitionDigest,
@@ -107,6 +128,14 @@ function decodePlanTask(
     dependsOn,
     ordinal: value.ordinal,
   };
+  if (hasPhaseKey) {
+    const phaseKey = inspectTrustedPhaseKey(value.phaseKey);
+    if (phaseKey === null) {
+      failDecode(`${label}.phaseKey: failed exact phaseKey grammar`);
+    }
+    task.phaseKey = phaseKey;
+  }
+  return task;
 }
 
 /**
@@ -144,6 +173,13 @@ export function decodeTrustedPlanSnapshot(
   const tasks = value.tasks.map((task, i) =>
     decodePlanTask(task, `${label}.tasks[${i}]`),
   );
+  try {
+    trustedPlanHasPhaseAuthority(tasks);
+  } catch {
+    failDecode(
+      `${label}.tasks: mixed or invalid phase membership is not allowed`,
+    );
+  }
   const plan: TrustedPlanSnapshot = {
     planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
     sourceRepositoryKey: value.sourceRepositoryKey,
@@ -274,6 +310,12 @@ export function decodeDevelopmentRunInput(
     "authorEmail",
     "committerName",
     "committerEmail",
+    "phaseBoundary",
+    "nextPhaseKey",
+    "nextTaskKey",
+    "completedPhaseKey",
+    "currentPhaseKey",
+    "phaseKey",
   ] as const) {
     if (banned in value) {
       failDecode(`${label}: forbidden field ${banned}`);
@@ -468,6 +510,11 @@ export function decodeDevelopmentRunCheckpoint(
     "targetRef",
     "commitMessage",
     "planId",
+    "phaseBoundary",
+    "nextPhaseKey",
+    "nextTaskKey",
+    "completedPhaseKey",
+    "currentPhaseKey",
   ] as const) {
     if (banned in value) {
       failDecode(`${label}: forbidden field ${banned}`);
@@ -594,6 +641,7 @@ const DEVELOPMENT_RUN_PAUSE_REASONS = new Set<DevelopmentRunPauseReason>([
   "run_task_failed_retryable",
   "after_commit_before_next",
   "checkout_synchronization_required",
+  "phase_boundary",
 ]);
 
 /** TA019 status fields; absent on pre-TA019 Workflow code (replay). */
@@ -604,6 +652,43 @@ const DEVELOPMENT_RUN_STATUS_TA019_KEYS = [
   "pauseReason",
   "resumeAllowed",
 ] as const;
+
+/** TA028 bounded phase-edge context; absent on pre-TA028 query payloads. */
+const DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY = "phaseBoundary" as const;
+
+function decodePhaseBoundary(
+  value: unknown,
+  label: string,
+): DevelopmentRunPhaseBoundary {
+  assertObject(value, label);
+  assertExactKeys(
+    value,
+    ["completedPhaseKey", "nextPhaseKey", "nextTaskKey"],
+    label,
+  );
+  const completedPhaseKey = inspectTrustedPhaseKey(value.completedPhaseKey);
+  if (completedPhaseKey === null) {
+    failDecode(`${label}.completedPhaseKey: failed exact phaseKey grammar`);
+  }
+  const nextPhaseKey = inspectTrustedPhaseKey(value.nextPhaseKey);
+  if (nextPhaseKey === null) {
+    failDecode(`${label}.nextPhaseKey: failed exact phaseKey grammar`);
+  }
+  if (typeof value.nextTaskKey !== "string") {
+    failDecode(`${label}.nextTaskKey: must be string`);
+  }
+  assertValidTaskKey(value.nextTaskKey);
+  if (completedPhaseKey === nextPhaseKey) {
+    failDecode(
+      `${label}: completedPhaseKey and nextPhaseKey must differ at a phase boundary`,
+    );
+  }
+  return {
+    completedPhaseKey,
+    nextPhaseKey,
+    nextTaskKey: value.nextTaskKey,
+  };
+}
 
 /**
  * Decode the open-run status query.
@@ -639,9 +724,24 @@ export function decodeDevelopmentRunStatus(
     );
   }
   const hasTa019 = presentTa019.length === DEVELOPMENT_RUN_STATUS_TA019_KEYS.length;
+  const hasPhaseBoundaryField =
+    DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY in value;
+  if (hasPhaseBoundaryField && !hasTa019) {
+    failDecode(
+      `${label}: phaseBoundary requires TA019 status fields`,
+    );
+  }
   assertExactKeys(
     value,
-    hasTa019 ? [...baseKeys, ...DEVELOPMENT_RUN_STATUS_TA019_KEYS] : baseKeys,
+    hasTa019
+      ? hasPhaseBoundaryField
+        ? [
+            ...baseKeys,
+            ...DEVELOPMENT_RUN_STATUS_TA019_KEYS,
+            DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY,
+          ]
+        : [...baseKeys, ...DEVELOPMENT_RUN_STATUS_TA019_KEYS]
+      : baseKeys,
     label,
   );
   if (typeof value.stage !== "string" || !DEVELOPMENT_RUN_STAGES.has(value.stage)) {
@@ -756,6 +856,34 @@ export function decodeDevelopmentRunStatus(
     }
   }
 
+  let phaseBoundary: DevelopmentRunPhaseBoundary | null = null;
+  if (hasPhaseBoundaryField) {
+    if (value.phaseBoundary === null) {
+      phaseBoundary = null;
+    } else {
+      phaseBoundary = decodePhaseBoundary(
+        value.phaseBoundary,
+        `${label}.phaseBoundary`,
+      );
+    }
+  }
+  if (pauseReason === "phase_boundary") {
+    if (phaseBoundary === null) {
+      failDecode(
+        `${label}.phaseBoundary: required while pauseReason=phase_boundary`,
+      );
+    }
+    if (activeTaskKey !== null) {
+      failDecode(
+        `${label}.activeTaskKey: must be null while pauseReason=phase_boundary`,
+      );
+    }
+  } else if (phaseBoundary !== null) {
+    failDecode(
+      `${label}.phaseBoundary: must be null unless pauseReason=phase_boundary`,
+    );
+  }
+
   return {
     stage: value.stage as DevelopmentRunStatus["stage"],
     planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
@@ -773,6 +901,7 @@ export function decodeDevelopmentRunStatus(
     autonomousCompletedCount,
     pauseReason,
     resumeAllowed,
+    phaseBoundary,
   };
 }
 

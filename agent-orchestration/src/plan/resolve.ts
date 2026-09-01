@@ -102,6 +102,14 @@ export function resolveTrustedTaskDefinition(
       "TrustedPlanSnapshot compact row does not match bound Git plan source",
     );
   }
+  if (manifestTask.phaseKey !== undefined) {
+    if (found.phaseKey !== manifestTask.phaseKey) {
+      failPlan(
+        "definition_digest_mismatch",
+        "TrustedPlanSnapshot phaseKey does not match bound Git plan source",
+      );
+    }
+  }
 
   const canonicalUtf8 = canonicalizeTaskDefinitionV1(found.canonical);
   return {

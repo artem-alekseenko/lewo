@@ -2,7 +2,7 @@
 
 **Status:** accepted.
 
-TA014–TA027 remain **accepted**. TA028 is unused. TA029 is **accepted**.
+TA014–TA027 remain **accepted**. TA028 is **accepted**. TA029 is **accepted**.
 Do **not** accept product T100 or advance the baseline.
 
 ## Concepts

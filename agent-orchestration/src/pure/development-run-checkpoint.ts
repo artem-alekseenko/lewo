@@ -141,6 +141,11 @@ export function assertDevelopmentRunCheckpoint(
     "implementationReport",
     "review",
     "readyForCommit",
+    "phaseBoundary",
+    "nextPhaseKey",
+    "nextTaskKey",
+    "completedPhaseKey",
+    "currentPhaseKey",
   ] as const) {
     if (banned in raw) {
       fail(`checkpoint must not carry ${banned}`);

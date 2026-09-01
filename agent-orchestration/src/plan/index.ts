@@ -11,6 +11,8 @@ export {
   PLAN_MAX_DEPENDS_PER_TASK,
   PLAN_MAX_INSTRUCTION_BYTES,
   PLAN_MAX_LOCATOR_BYTES,
+  PLAN_MAX_PHASE_KEY_LENGTH,
+  PLAN_MAX_PHASE_NUMBER,
   PLAN_MAX_SOURCE_FILE_BYTES,
   PLAN_MAX_TASK_COUNT,
   PLAN_MAX_TASK_KEY_LENGTH,
@@ -18,6 +20,7 @@ export {
 export {
   TASK_DEFINITION_SCHEMA_VERSION,
   TASK_PLAN_SCHEMA_VERSION,
+  TASK_PLAN_SCHEMA_VERSION_V2,
   assertTrustedPlanSnapshotIntegrity,
   canonicalizeTaskDefinitionV1,
   canonicalizeTrustedPlanSnapshotBody,
@@ -48,6 +51,15 @@ export type {
   ParseSpeckitTasksResult,
   ParsedSpeckitTask,
 } from "./parse-speckit.js";
+export {
+  classifyAtxHeadingLine,
+  decodeTrustedPhaseKey,
+  inspectTrustedPhaseKey,
+  parseSpeckitPhaseHeadingLine,
+  phaseKeyFromSourceNumber,
+  trustedPlanHasPhaseAuthority,
+} from "./phase.js";
+export type { AtxHeadingLevel } from "./phase.js";
 export { resolveTrustedTaskDefinition } from "./resolve.js";
 export type { ResolveTrustedTaskDefinitionDeps } from "./resolve.js";
 export { resolveExactTaskDefinitionFromAuthority } from "./resolve-from-authority.js";

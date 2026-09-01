@@ -110,6 +110,8 @@ function makeReplayPlanRepo() {
     [
       "# Tasks",
       "",
+      "## Phase 1: Test",
+      "",
       `- [ ] T001 Replay CAN first ${FROZEN_SENTINEL} (depends: none)`,
       `- [ ] T002 Replay CAN second ${FROZEN_SENTINEL} (depends: none)`,
       "",

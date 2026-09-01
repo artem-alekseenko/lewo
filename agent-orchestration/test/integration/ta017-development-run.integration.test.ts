@@ -62,6 +62,7 @@ import {
   createOrchestrationTestEnv,
   TEST_NAMESPACE,
 } from "../helpers/temporal-integration.js";
+import { ensureTestPhaseHeading } from "../helpers/speckit-phase-fixture.js";
 
 const REPO_KEY = "ta017-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -98,7 +99,7 @@ function writeCommitPlan(
 ): string {
   const abs = path.join(repoRoot, PLAN_LOCATOR);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, content);
+  fs.writeFileSync(abs, ensureTestPhaseHeading(content));
   runGit(repoRoot, ["add", "-A"]);
   runGit(repoRoot, ["commit", "-m", message]);
   return runGit(repoRoot, ["rev-parse", "HEAD"]);

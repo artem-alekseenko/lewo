@@ -78,6 +78,7 @@ import {
   createOrchestrationTestEnv,
   TEST_NAMESPACE,
 } from "../helpers/temporal-integration.js";
+import { ensureTestPhaseHeading } from "../helpers/speckit-phase-fixture.js";
 
 const REPO_KEY = "ta019-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -118,7 +119,7 @@ function writeCommitPlan(
   content: string,
   message: string,
 ): string {
-  writeFile(repoRoot, PLAN_LOCATOR, content);
+  writeFile(repoRoot, PLAN_LOCATOR, ensureTestPhaseHeading(content));
   runGit(repoRoot, ["add", "-A"]);
   runGit(repoRoot, ["commit", "-m", message]);
   return runGit(repoRoot, ["rev-parse", "HEAD"]);
@@ -131,7 +132,7 @@ function writeCommitPlanAndBaseline(
   baselineContent: string,
   message: string,
 ): string {
-  writeFile(repoRoot, PLAN_LOCATOR, planContent);
+  writeFile(repoRoot, PLAN_LOCATOR, ensureTestPhaseHeading(planContent));
   writeFile(repoRoot, BASELINE_LOCATOR, baselineContent);
   runGit(repoRoot, ["add", "-A"]);
   runGit(repoRoot, ["commit", "-m", message]);

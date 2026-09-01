@@ -2,7 +2,7 @@
 
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
-**Status**: TA015–TA019 accepted
+**Status**: TA015–TA019 accepted; TA028 phaseKey on TrustedPlanTask (accepted)
 **Authoritative inputs**: [spec.md](spec.md), [plan.md](plan.md),
 `002` RunTask/Commit contracts
 
@@ -35,6 +35,12 @@ interface TrustedPlanTask {
   dependsOn: readonly string[];
   /** Stable order hint from source plan when dependencies are equal/absent. */
   ordinal: number;
+  /**
+   * Frozen source-plan phase identity (`phase-{n}`). Required on TA028-native
+   * `task-plan/v2` snapshots; absent only on pre-TA028 `task-plan/v1` replay
+   * rows. Mixed presence is forbidden.
+   */
+  phaseKey?: string;
 }
 ```
 
@@ -79,7 +85,7 @@ explicit trusted rebind/replan (not designed in detail here). v1 fails closed.
 |------|----------|
 | Canonical task definition | JSON `task-definition/speckit-v1` (checkbox omitted) |
 | `definitionDigest` | `sha256:` + SHA-256 of canonical UTF-8 |
-| Compact plan body | JSON `task-plan/v1` (no `planDigest` field in preimage) |
+| Compact plan body | JSON `task-plan/v1` (legacy, no phaseKey) or `task-plan/v2` (TA028, every task has `phaseKey`; no `planDigest` field in preimage) |
 | `planDigest` | `sha256:` + SHA-256 of compact plan body |
 | Speckit → taskKey | `T123` → `t123` |
 | Bind request | `{ repositoryKey, planSourceRevision, sourcePlanLocator }` |
@@ -439,3 +445,24 @@ sufficient for v1).
 - `development:preflight` exposes `modelRuntime` and keeps
   `modelInference: "not_invoked"`.
 - `development:runtime:status` exposes `models.executor` / `models.reviewer`.
+
+### TA028 notes (data-model.md)
+
+**Status:** accepted.
+
+- `TrustedPlanTask.phaseKey` is frozen `phase-{n}` from the enclosing source
+  ATX H2 `## Phase N: Title`. A peer non-phase H2 or H1 ends membership;
+  nested H3+ remain inside the Phase. Phase-like malformed H2 headings fail
+  closed and cannot inherit the previous phase.
+  Required on `task-plan/v2`; absent only on pre-TA028 `task-plan/v1` replay rows.
+- `planDigest` binds phase membership. Tampering fails integrity / resolve.
+- `DevelopmentRunPauseReason` includes `phase_boundary`.
+- Query field `phaseBoundary: { completedPhaseKey, nextPhaseKey, nextTaskKey } | null`
+  is non-null only while `pauseReason=phase_boundary`. Pre-TA028 payloads omit it
+  (decode defaults null).
+- No second unbound "phase digest". No new checkpoint schema: phase travels
+  inside the frozen `TrustedPlanSnapshot` already carried by
+  `development-run-checkpoint/1|2|3`.
+- Checkpoint/input/resume forbid operator injection of `nextPhaseKey` /
+  `nextTaskKey` / `phaseBoundary`.
+- Token/resource budgets are not modeled.
