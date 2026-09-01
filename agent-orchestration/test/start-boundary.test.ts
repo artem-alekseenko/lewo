@@ -13,7 +13,7 @@ const BASE_INPUT = {
   taskKey: "demo-task",
   baseRevision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   requestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
-  orchestrationPolicyVersion: "1.0.0",
+  orchestrationPolicyVersion: "1.1.0",
   policyVersion: "1.0.0",
 } as const;
 
@@ -88,9 +88,34 @@ describe("AgentPolicyVersion pre-start rejection", () => {
     assert.equal(startCalled, false);
   });
 
-  it("accepts supported AgentPolicyVersion 1.0.0", () => {
+  it("accepts current orchestration policy 1.1.0 and AgentPolicyVersion 1.0.0", () => {
     const input = decodeRunTaskInput(BASE_INPUT);
     assert.equal(input.policyVersion, "1.0.0");
-    assert.equal(input.orchestrationPolicyVersion, "1.0.0");
+    assert.equal(input.orchestrationPolicyVersion, "1.1.0");
+  });
+
+  it("rejects legacy orchestrationPolicyVersion 1.0.0 before Temporal start", async () => {
+    let startCalled = false;
+    const client = {
+      workflow: {
+        start: async () => {
+          startCalled = true;
+          throw new Error("Temporal start must not be called");
+        },
+      },
+    };
+    await assert.rejects(
+      () =>
+        startRunTaskWorkflow(
+          client as never,
+          { address: "127.0.0.1:7233", namespace: "lewo-agent-dev" },
+          { ...BASE_INPUT, orchestrationPolicyVersion: "1.0.0" },
+        ),
+      (error: unknown) =>
+        error instanceof StartRejectionError &&
+        error.code === "unknown_orchestration_policy_version" &&
+        startCalled === false,
+    );
+    assert.equal(startCalled, false);
   });
 });

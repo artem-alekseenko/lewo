@@ -21,8 +21,9 @@ export type CorrectionAdmissionDecision =
  * Atomically (Workflow semantics): correctionAttempts += 1,
  * logicalImplementationAttempt += 1, executor render resets to 0.
  *
- * After three corrections have already been admitted, further triggers are
- * blocked with attempts = 3 and no fourth correction process is spawned.
+ * After `policy.maxCorrectionAttempts` corrections have been admitted,
+ * further triggers are blocked with attempts equal to that cap and no
+ * additional correction process is spawned.
  */
 export function admitCorrection(input: {
   counters: CorrectionCounters;

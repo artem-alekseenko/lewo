@@ -1,7 +1,7 @@
 import type { StartWorkflowRequest } from "../../src/client/start.js";
 
 export const SUPPORTED_POLICY = {
-  orchestrationPolicyVersion: "1.0.0",
+  orchestrationPolicyVersion: "1.1.0",
   policyVersion: "1.0.0",
 } as const;
 

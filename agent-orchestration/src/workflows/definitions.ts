@@ -1,6 +1,7 @@
 import {
   defineQuery,
   defineSignal,
+  defineUpdate,
 } from "@temporalio/workflow";
 import type {
   ArtifactRefsQueryResult,
@@ -9,6 +10,9 @@ import type {
 } from "../contracts/queries.js";
 import type { DevelopmentRunStatus } from "../contracts/development-run.js";
 import type { OrchestrationStage } from "../contracts/identifiers.js";
+import type {
+  SetDevelopmentRunBudgetCapResult,
+} from "../contracts/campaign-resource-budget.js";
 
 export const getRunStatus =
   defineQuery<RunStatusQueryResult>("getRunStatus");
@@ -38,3 +42,9 @@ export const requestDevelopmentRunPause = defineSignal(
 export const requestDevelopmentRunResume = defineSignal(
   "requestDevelopmentRunResume",
 );
+
+/** TA030 absolute budget policy update (caps monotonic; threshold bidirectional). Never starts a task. */
+export const setDevelopmentRunBudgetCap = defineUpdate<
+  SetDevelopmentRunBudgetCapResult,
+  [unknown]
+>("setDevelopmentRunBudgetCap");

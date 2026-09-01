@@ -65,7 +65,7 @@ describe("stub workflow pure state", () => {
         taskKey: "demo-task",
         baseRevision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         requestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
-        orchestrationPolicyVersion: "1.0.0",
+        orchestrationPolicyVersion: "1.1.0",
         policyVersion: "1.0.0",
         executionScopeKey: SCOPE,
       }),

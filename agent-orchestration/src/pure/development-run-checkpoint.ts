@@ -14,9 +14,11 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
   type DevelopmentRunCheckpoint,
   type DevelopmentRunCheckpointV2,
   type DevelopmentRunCheckpointV3,
+  type DevelopmentRunCheckpointV4,
   type TrustedDevelopmentCompletionBaselineV1,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
@@ -25,8 +27,10 @@ import {
   type DevelopmentRuntimeIdentityDigest,
 } from "../contracts/development-runtime-identity.js";
 import {
+  REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS,
   SUPPORTED_AGENT_POLICY_VERSION,
-  SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+  isReplayCompatibleOrchestrationPolicyVersion,
+  type OrchestrationPolicyVersion,
 } from "../contracts/enums.js";
 import { assertTrustedPlanSnapshotIntegrity } from "../plan/canonicalize.js";
 import { selectEligibleTask } from "../plan/eligibility.js";
@@ -50,6 +54,7 @@ import {
   assertTrustedTaskCompletionShape,
   projectCompletionForEligibility,
 } from "./trusted-task-completion.js";
+import type { CampaignResourceBudgetStateV1 } from "../contracts/campaign-resource-budget.js";
 
 export { DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES };
 
@@ -71,11 +76,13 @@ function supportedSchemaVersion(
 ): schemaVersion is
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
-  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 {
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 {
   return (
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4
   );
 }
 
@@ -112,17 +119,28 @@ export function assertDevelopmentRunCheckpoint(
   }
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
     "requiredRuntimeIdentity" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1/v2 must not carry requiredRuntimeIdentity");
+  }
+  if (
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
+    "resourceBudget" in (value as unknown as Record<string, unknown>)
+  ) {
+    fail("checkpoint v1/v2/v3 must not carry resourceBudget");
   }
   if (value.status !== "running") {
     fail("checkpoint.status must be running at Continue-As-New boundary");
   }
   if (
-    value.orchestrationPolicyVersion !== SUPPORTED_ORCHESTRATION_POLICY_VERSION
+    !isReplayCompatibleOrchestrationPolicyVersion(
+      value.orchestrationPolicyVersion,
+    )
   ) {
-    fail("checkpoint.orchestrationPolicyVersion unsupported");
+    fail(
+      `checkpoint.orchestrationPolicyVersion unsupported (replay-compatible=${REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS.join("|")})`,
+    );
   }
   if (value.policyVersion !== SUPPORTED_AGENT_POLICY_VERSION) {
     fail("checkpoint.policyVersion unsupported");
@@ -146,16 +164,20 @@ export function assertDevelopmentRunCheckpoint(
     "nextTaskKey",
     "completedPhaseKey",
     "currentPhaseKey",
+    "consumed",
+    "providerInvocationAttempts",
+    "totalTokens",
+    "exhaustedDimensions",
   ] as const) {
     if (banned in raw) {
       fail(`checkpoint must not carry ${banned}`);
     }
   }
 
-  if (isCheckpointV3(value)) {
+  if (isCheckpointV3(value) || isCheckpointV4(value)) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       fail(
-        "checkpoint v3 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
+        "checkpoint v3/v4 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
       );
     }
   }
@@ -216,6 +238,12 @@ export function isCheckpointV3(
   value: DevelopmentRunCheckpoint,
 ): value is DevelopmentRunCheckpointV3 {
   return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
+}
+
+export function isCheckpointV4(
+  value: DevelopmentRunCheckpoint,
+): value is DevelopmentRunCheckpointV4 {
+  return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
 }
 
 /**
@@ -294,13 +322,44 @@ export function buildDevelopmentRunCheckpoint(input: {
   plan: TrustedPlanSnapshot;
   completed: readonly TrustedTaskCompletion[];
   executionBaseRevision: string;
-  orchestrationPolicyVersion: typeof SUPPORTED_ORCHESTRATION_POLICY_VERSION;
+  orchestrationPolicyVersion: OrchestrationPolicyVersion;
   policyVersion: typeof SUPPORTED_AGENT_POLICY_VERSION;
   completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
   requiredRuntimeIdentity?: string;
+  resourceBudget?: CampaignResourceBudgetStateV1 | null;
 }): DevelopmentRunCheckpoint {
   const executionBaseRevision =
     input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"];
+
+  if (input.resourceBudget !== undefined) {
+    if (input.requiredRuntimeIdentity === undefined) {
+      fail("checkpoint v4 requires requiredRuntimeIdentity");
+    }
+    if (!isDevelopmentRuntimeIdentityDigest(input.requiredRuntimeIdentity)) {
+      fail(
+        "requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest when building checkpoint v4",
+      );
+    }
+    if (input.completionBaseline === undefined) {
+      fail(
+        "checkpoint v4 requires explicit completionBaseline (including null)",
+      );
+    }
+    const checkpoint: DevelopmentRunCheckpointV4 = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
+      plan: input.plan,
+      completed: input.completed,
+      completionBaseline: input.completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+      policyVersion: input.policyVersion,
+      status: "running",
+      requiredRuntimeIdentity: input.requiredRuntimeIdentity,
+      resourceBudget: input.resourceBudget,
+    };
+    assertDevelopmentRunCheckpoint(checkpoint);
+    return checkpoint;
+  }
 
   if (input.requiredRuntimeIdentity !== undefined) {
     if (!isDevelopmentRuntimeIdentityDigest(input.requiredRuntimeIdentity)) {
@@ -357,7 +416,11 @@ export function buildDevelopmentRunCheckpoint(input: {
 export function checkpointCompletionBaseline(
   checkpoint: DevelopmentRunCheckpoint,
 ): TrustedDevelopmentCompletionBaselineV1 | null {
-  if (isCheckpointV3(checkpoint) || isCheckpointV2(checkpoint)) {
+  if (
+    isCheckpointV4(checkpoint) ||
+    isCheckpointV3(checkpoint) ||
+    isCheckpointV2(checkpoint)
+  ) {
     return checkpoint.completionBaseline;
   }
   return null;
@@ -366,10 +429,18 @@ export function checkpointCompletionBaseline(
 /**
  * Frozen TA026 campaign identity from a checkpoint.
  * v1/v2 (pre-TA026) → null (replay-compatible absence).
- * v3 → exact canonical requiredRuntimeIdentity (never synthesized null).
+ * v3/v4 → exact canonical requiredRuntimeIdentity (never synthesized null).
  */
 export function checkpointRequiredRuntimeIdentity(
   checkpoint: DevelopmentRunCheckpoint,
 ): DevelopmentRuntimeIdentityDigest | null {
-  return isCheckpointV3(checkpoint) ? checkpoint.requiredRuntimeIdentity : null;
+  return isCheckpointV3(checkpoint) || isCheckpointV4(checkpoint)
+    ? checkpoint.requiredRuntimeIdentity
+    : null;
+}
+
+export function checkpointResourceBudget(
+  checkpoint: DevelopmentRunCheckpoint,
+): CampaignResourceBudgetStateV1 | null {
+  return isCheckpointV4(checkpoint) ? checkpoint.resourceBudget : null;
 }

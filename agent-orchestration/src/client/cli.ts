@@ -14,8 +14,8 @@ import { startCommitTaskWorkflow } from "./start-commit.js";
 
 function usage(): never {
   console.error(`usage:
-  workflow:start --repository-key <k> --task-key <k> --base-revision <sha> --request-correlation-id <uuid-v4> --orchestration-policy-version 1.0.0 --policy-version <v>
-  workflow:rerun --repository-key <k> --task-key <k> --orchestration-policy-version 1.0.0 --policy-version <v>
+  workflow:start --repository-key <k> --task-key <k> --base-revision <sha> --request-correlation-id <uuid-v4> --orchestration-policy-version 1.1.0 --policy-version <v>
+  workflow:rerun --repository-key <k> --task-key <k> --orchestration-policy-version 1.1.0 --policy-version <v>
   workflow:commit --source-workflow-id <id> --source-first-execution-run-id <run-id>
   workflow:query -- <workflow-id> <getRunStatus|getCurrentStage|getArtifactRefs|getAttemptSummary>
   workflow:cancel -- <workflow-id>`);

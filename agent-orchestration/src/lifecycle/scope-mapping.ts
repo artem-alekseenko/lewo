@@ -10,7 +10,7 @@
  */
 
 import { decodeCommitTaskInput } from "../decode/commit.js";
-import { decodeRunTaskInput } from "../decode/input.js";
+import { decodeRunTaskWorkflowInput } from "../decode/input.js";
 import { assertCommitWorkflowIdMatchesSourceRun } from "../pure/commit-workflow-id.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
 import {
@@ -307,7 +307,7 @@ function mapRunTaskExecution(
   rawInput: unknown,
   historyFirstExecutionRunId: string | null,
 ): ScopeMappingResult {
-  const decoded = decodeRunTaskInput(rawInput);
+  const decoded = decodeRunTaskWorkflowInput(rawInput);
   try {
     assertRunTaskWorkflowIdMatches({
       workflowId: input.workflowId,

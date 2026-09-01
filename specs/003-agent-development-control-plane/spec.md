@@ -8,7 +8,8 @@ accepted**; **TA020 accepted**; **TA021 accepted**; **TA022 accepted**; **TA023
 accepted**; **TA024 accepted**; **TA025 accepted**; **TA026 accepted**;
 **TA027 accepted**;
 **TA028 accepted**;
-**TA029 accepted**
+**TA029 accepted**;
+**TA030 accepted**
 **Depends on**: Stable Task Execution Plane `002-agent-orchestration` (through TA014
 accepted)
 
@@ -136,7 +137,7 @@ out of scope).
 | FR-DCP-015 | Before `RunTaskWorkflow`, trusted code MUST resolve the exact canonical task definition from the bound Git plan source and prove `digest(definition) == TrustedPlanTask.definitionDigest`; otherwise fail closed. |
 | FR-DCP-016 | `planSourceRevision` (definition freeze) MUST remain distinct from `executionBaseRevision` (implementation base). |
 | FR-DCP-017 | Plan authority identity is `planDigest` + Git source binding; no authoritative `planId`. |
-| FR-DCP-020 | After a task is trusted-settled (CommitTask success, TrustedTaskCompletion, required checkout-synchronization proof), the campaign MAY Continue-As-New into the next eligible task only when that task's frozen `phaseKey` equals the settled task's `phaseKey`. A different next-phase task MUST pause with `pauseReason=phase_boundary` and MUST NOT start `RunTaskWorkflow` until explicit operator resume. Resume MUST NOT inject taskKey/phaseKey. Missing/ambiguous phase membership on a TA028-native plan MUST fail closed. Pre-TA028 snapshots without frozen phaseKey MUST NOT manufacture phase-boundary proof. Token/resource budgets are out of scope. |
+| FR-DCP-020 | After a task is trusted-settled (CommitTask success, TrustedTaskCompletion, required checkout-synchronization proof), the campaign MAY Continue-As-New into the next eligible task only when that task's frozen `phaseKey` equals the settled task's `phaseKey`. A different next-phase task MUST pause with `pauseReason=phase_boundary` and MUST NOT start `RunTaskWorkflow` until explicit operator resume. Resume MUST NOT inject taskKey/phaseKey. Missing/ambiguous phase membership on a TA028-native plan MUST fail closed. Pre-TA028 snapshots without frozen phaseKey MUST NOT manufacture phase-boundary proof. TA030 campaign resource continuation (invocation/token) is evaluated at the same post-settlement boundary and takes precedence over `phase_boundary` when both apply. |
 
 ### Single-task atomicity (operational clarification of FR-DCP-009)
 
@@ -746,8 +747,17 @@ RunTask (exactly one selected task)
   → TA025 checkout-synchronization proof (when required)
   → latched operator pause (when requested)
   → selectEligibleTask(next)
+  → campaign resource-budget check (TA030; skipped when no next task)
   → evaluateCampaignContinuationPolicy
 ```
+
+Resource-budget exhaustion/unproven takes precedence over `phase_boundary`
+when both would apply. The budget is a **continuation** budget: the current
+task may overshoot; no next task starts.
+
+Out of scope for TA028 itself: dollar/time/per-role/hard-request budgets.
+TA030 implements campaign invocation/token continuation budgets at this
+boundary.
 
 Precedence (stronger states win; `phase_boundary` does not rewrite them):
 
@@ -755,9 +765,11 @@ Precedence (stronger states win; `phase_boundary` does not rewrite them):
 2. blocked / retry-safe failed pause
 3. `checkout_synchronization_required`
 4. explicit operator pause (`after_commit_before_next` / `operator_requested`)
-5. `phase_boundary`
-6. same-phase Continue-As-New
-7. campaign completed when no next eligible task exists
+5. `resource_accounting_unproven` (TA030)
+6. `resource_budget_exhausted` (TA030)
+7. `phase_boundary`
+8. same-phase Continue-As-New
+9. campaign completed when no next eligible task exists
 
 While paused at a phase edge, query status exposes:
 
@@ -778,8 +790,119 @@ Pre-TA028 campaigns/checkpoints without frozen `phaseKey` remain replayable and
 MUST NOT be claimed to have TA028 phase-boundary protection. The live paused
 T100–T104 campaign is not retrofitted.
 
-Out of scope: token/cost/time/quota/context/task-count/daily budgets (future
-policy at the same post-settlement boundary); TA029 redesign; product T100–T104
-acceptance.
+Out of scope: dollar/cost/time/quota/context/task-count/daily budgets;
+TA029 redesign; product T100–T104 acceptance. Campaign invocation/token
+continuation budgets are TA030.
 
 Coverage: `agent-orchestration/test/TA028-coverage.md`.
+
+## TA030 — Campaign token & model-invocation budget
+
+**Status:** accepted.
+
+TA028 remains **accepted**. TA029 remains **accepted**.
+
+Intended mixed runtime profile for capability analysis (not the reversed
+TA029 fixture):
+
+- executor = Cursor / grok-4.6 / high (Grok is Cursor-only; no xAI backend)
+- reviewer = Codex / gpt-5.6-terra / high
+
+The campaign resource budget is DevelopmentRun continuation authority. It does
+not participate in `task-plan/v2`, `planDigest`, task definition digest, or
+`phaseKey`. Changing caps does not change TA026 runtime identity. Changing
+orchestration pass-limit **source** under `agent-orchestration/src/` does,
+because TA026 hashes that tree.
+
+Continuation budget, not a mid-task kill switch:
+
+- Dimensions: `maxProviderInvocationAttempts`, `maxTotalTokens` (one or both).
+- Evaluated after the current RunTask has settled and a next eligible task
+  exists.
+- Hard cap and continuation safety threshold are different things.
+- Default continuation threshold is 80% (`stopThresholdBasisPoints=8000`)
+  from `DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS`.
+- A current task is never killed because the threshold or hard cap was
+  crossed; the threshold is evaluated only before starting another product
+  task.
+- Integer comparison: `consumed * 10000 >= hardCap * stopThresholdBasisPoints`.
+- Pause reasons, in resource-policy order:
+  `resource_accounting_unproven`, `resource_budget_exhausted`,
+  `resource_budget_threshold_reached`.
+- Hard-cap exhaustion takes precedence over threshold reached.
+- Resource threshold takes precedence over `phase_boundary`.
+- If there is no next eligible task, the campaign completes even if the final
+  task crossed the continuation threshold.
+- Changing the source constant is **not hot reload**. The new TypeScript
+  default is observed only after it is built/deployed into the current local
+  Node/client control-plane. Because that source is executable control-plane
+  code, TA026 identity/freshness must be re-proven before starting a **new**
+  campaign under the changed tree.
+- Existing campaigns ignore a source edit. After the updated Node/client is
+  active, `development:budget sync-defaults --workflow-id …` records the new
+  threshold through Temporal Update. Workflow never reads the constants file,
+  process.env, or filesystem for threshold authority.
+- Threshold may be raised or lowered by absolute Temporal Update.
+- Policy Update never auto-resumes; explicit `development:resume` is required
+  after resource eligibility becomes true.
+
+Physical invocation counting uses TA029 provenance / Activity results
+(`providerInvocationAttempts`), including failed/timeout/cancelled/spawn_error
+attempts and the extra executor/reviewer pass. Never from model prose.
+
+Trusted token totals require backend-owned structured metadata. The accepted
+Cursor `--print --output-format text` path and Codex `exec --ephemeral` path
+do **not** currently prove per-invocation totals without inference, so
+`maxTotalTokens` **fails closed** for this mixed profile. Invocation-only
+budgets remain usable. Unavailable usage is never treated as zero; a token cap
+plus unproven usage pauses `resource_accounting_unproven` (`resumeAllowed=false`).
+Cap-update `resumeAllowed` uses the same eligibility rule as Workflow state
+(`accountingStatus === "ok"` and no exhausted or threshold-reached dimensions).
+Raising caps cannot clear unproven accounting. Raising caps or the stop
+threshold can restore resource eligibility while the campaign remains paused.
+
+Budget-enabled campaigns require each newly settled RunTask to carry
+TA030-native `resourceUsage`. Absence is a supervisor `campaign_invariant_failed`
+(unknown invocation count is never recorded as zero). No-budget and pre-TA030
+results may omit the field.
+
+Executor/reviewer complete passes: policy `1.0.0` allowed 4 (1 initial + 3
+corrections). Policy `1.1.0` allows **5** (exactly +1). Current authority is
+`1.1.0` on **both** official new-start clients and native Temporal Workflow
+histories (`patched("ta030-current-orchestration-policy-v1")`). `1.0.0` is
+accepted only while replaying already-recorded historical Workflow
+authority/checkpoints. A fresh direct Temporal `workflow.start` is not replay
+and cannot select `1.0.0`. Old histories that froze `1.0.0` keep 4 passes.
+The extra pass is fully resource-accounted.
+
+Checkpoint `development-run-checkpoint/4` carries frozen budget state (null
+when disabled). Pre-TA030 campaigns are not retrofitted.
+
+Operator surface:
+
+- `development:start|adopt --max-provider-invocations N --max-total-tokens N`
+  `[--budget-stop-threshold-percent 1..100]` (default 80)
+- `development:budget show --workflow-id …`
+- `development:budget set-policy --workflow-id …` (canonical; caps and/or
+  `--stop-threshold-percent`)
+- `development:budget set-cap` remains a hard-cap-only alias
+- `development:budget sync-defaults --workflow-id …` copies the current
+  control-plane default threshold through Temporal Update
+- Sufficient cap/threshold raise sets `resumeAllowed=true`; operator must
+  `development:resume`
+
+Post-settlement ordering (after hard terminal / blocked / checkout / operator
+pause):
+
+1. `resource_accounting_unproven`
+2. `resource_budget_exhausted`
+3. `resource_budget_threshold_reached`
+4. `phase_boundary`
+5. same-phase Continue-As-New
+5. no-next-task completion
+
+Out of scope: dollar/currency, wall-clock, calendar quota, context-window,
+hard per-request cap, mid-inference cancel, per-role/per-model token budgets,
+GPU/CPU/RAM, phase redesign, product T100–T104 acceptance.
+
+Coverage: `agent-orchestration/test/TA030-coverage.md`.

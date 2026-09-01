@@ -9,6 +9,8 @@ import type {
   TreeRevision,
   WorkspaceRef,
 } from "../contracts/identifiers.js";
+import type { RunTaskResult } from "../contracts/results.js";
+import type { RunTaskResourceUsageV1 } from "../contracts/resource-usage.js";
 import type {
   CancelledResult,
   CorrectionLimitBlockedResult,
@@ -342,4 +344,12 @@ function codesEqual(
     }
   }
   return true;
+}
+
+/** Attach TA030 resourceUsage without changing terminal discriminant/shape. */
+export function withRunTaskResourceUsage<T extends RunTaskResult>(
+  result: T,
+  resourceUsage: RunTaskResourceUsageV1,
+): T {
+  return { ...result, resourceUsage };
 }

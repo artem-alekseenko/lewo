@@ -23,3 +23,5 @@ export * from "./development-run.js";
 export * from "./development-completion-baseline.js";
 export * from "./publication.js";
 export * from "./model-runtime-profile.js";
+export * from "./resource-usage.js";
+export * from "./campaign-resource-budget.js";

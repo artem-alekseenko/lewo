@@ -13,6 +13,7 @@ import type {
 } from "./identifiers.js";
 import type { ValidatedImplementationReport } from "./validation.js";
 import type { ReviewerEvidenceSet } from "./validation.js";
+import type { ModelInvocationResourceUsageV1 } from "./resource-usage.js";
 
 export interface SnapshotObjectRef {
   objectId: string;
@@ -99,6 +100,7 @@ export interface ReviewCandidateEnvelope {
   sourceRequestCorrelationId: string;
   logicalReviewAttempt: number;
   renderAttempt: number;
+  resourceUsage?: ModelInvocationResourceUsageV1;
 }
 
 export interface ValidateReviewResultInput {

@@ -20,6 +20,7 @@ import { describe, it } from "node:test";
 import {
   DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS,
   DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS,
+  DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS,
   DEVELOPMENT_CONTROL_CLI_ALLOWED_FLAGS,
   DEVELOPMENT_START_CLI_BANNED_FLAGS,
   parseDevelopmentAdoptCliArgv,
@@ -1089,6 +1090,9 @@ describe("TA019 G — development:adopt CLI boundary", () => {
     });
     assert.deepEqual([...DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS].sort(), [
       "baseline-source-locator",
+      "budget-stop-threshold-percent",
+      "max-provider-invocations",
+      "max-total-tokens",
       "orchestration-policy-version",
       "plan-source-revision",
       "policy-version",
@@ -1097,8 +1101,8 @@ describe("TA019 G — development:adopt CLI boundary", () => {
     ]);
   });
 
-  it("requires every allowlisted flag", () => {
-    for (const flag of DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS) {
+  it("requires every required flag", () => {
+    for (const flag of DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS) {
       const index = validArgv.indexOf(`--${flag}`);
       const argv = [...validArgv];
       argv.splice(index, 2);

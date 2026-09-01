@@ -17,6 +17,16 @@ import type { Client } from "@temporalio/client";
 import type { DevelopmentRunInput } from "../contracts/development-run.js";
 import { DevelopmentRuntimeFreshnessError } from "../contracts/development-runtime-freshness.js";
 import { decodeDevelopmentRunInput } from "../decode/development-run.js";
+import { decodeCampaignResourceBudgetPolicy } from "../decode/campaign-resource-budget.js";
+import { assertCurrentOrchestrationPolicyVersion } from "../decode/input.js";
+import {
+  CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
+  CAMPAIGN_RESOURCE_BUDGET_BASIS_POINTS,
+  MIN_STOP_THRESHOLD_BASIS_POINTS,
+  MAX_STOP_THRESHOLD_BASIS_POINTS,
+} from "../contracts/campaign-resource-budget.js";
+import type { CampaignResourceBudgetPolicyV1 } from "../contracts/campaign-resource-budget.js";
+import { DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS } from "../config/development-budget-defaults.js";
 import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
 import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
 import type { TemporalRuntimeConfig } from "../runtime/config.js";
@@ -32,6 +42,8 @@ import {
   type DevelopmentRuntimeFreshnessProof,
 } from "../runtime/development-runtime-freshness.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../contracts/development-runtime-identity.js";
+import { resolveModelRuntimeAuthority } from "../runtime/model-runtime-authority.js";
+import { assertTokenBudgetSupportedForProfile } from "../runtime/resource-accounting-capability.js";
 
 export const DEVELOPMENT_RUN_WORKFLOW_NAME = "DevelopmentRunWorkflow";
 
@@ -53,6 +65,9 @@ export interface StartDevelopmentRunRequest {
   sourcePlanLocator: string;
   orchestrationPolicyVersion: string;
   policyVersion: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
 }
 
 export interface AdoptDevelopmentRunRequest {
@@ -62,6 +77,9 @@ export interface AdoptDevelopmentRunRequest {
   baselineSourceLocator: string;
   orchestrationPolicyVersion: string;
   policyVersion: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
 }
 
 export interface StartDevelopmentRunResponse {
@@ -89,6 +107,112 @@ export interface DevelopmentRunStartFreshnessDeps {
   bindTrustedPlan?: typeof bindTrustedPlanWithRegistry;
   /** Test seam: override adopt-path plan+baseline bind. */
   bindAdoptedCampaign?: typeof bindAdoptedCampaignAuthority;
+  /** Test seam: override model-runtime profile resolution (no inference). */
+  resolveModelRuntime?: typeof resolveModelRuntimeAuthority;
+  /** Test seam: Workflow-level token-cap tests may bypass client capability. */
+  assertTokenBudgetSupported?: typeof assertTokenBudgetSupportedForProfile;
+}
+
+export function stopThresholdPercentToBasisPoints(percent: number): number {
+  if (
+    typeof percent !== "number" ||
+    !Number.isInteger(percent) ||
+    !Number.isSafeInteger(percent) ||
+    percent < 1 ||
+    percent > 100
+  ) {
+    throw new Error("budget-stop-threshold-percent must be an integer in 1..100");
+  }
+  return percent * (CAMPAIGN_RESOURCE_BUDGET_BASIS_POINTS / 100);
+}
+
+export function resourceBudgetPolicyFromOptionalCaps(input: {
+  readonly maxProviderInvocationAttempts?: number;
+  readonly maxTotalTokens?: number;
+  readonly budgetStopThresholdPercent?: number;
+  readonly stopThresholdBasisPoints?: number;
+}): CampaignResourceBudgetPolicyV1 | undefined {
+  if (
+    input.maxProviderInvocationAttempts === undefined &&
+    input.maxTotalTokens === undefined
+  ) {
+    if (
+      input.budgetStopThresholdPercent !== undefined ||
+      input.stopThresholdBasisPoints !== undefined
+    ) {
+      throw new Error(
+        "budget-stop-threshold-percent requires a resource budget cap",
+      );
+    }
+    return undefined;
+  }
+  if (
+    input.budgetStopThresholdPercent !== undefined &&
+    input.stopThresholdBasisPoints !== undefined
+  ) {
+    throw new Error(
+      "stopThresholdBasisPoints and budget-stop-threshold-percent cannot both be supplied",
+    );
+  }
+  const stopThresholdBasisPoints =
+    input.stopThresholdBasisPoints !== undefined
+      ? input.stopThresholdBasisPoints
+      : input.budgetStopThresholdPercent !== undefined
+        ? stopThresholdPercentToBasisPoints(input.budgetStopThresholdPercent)
+        : DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS;
+  if (
+    stopThresholdBasisPoints < MIN_STOP_THRESHOLD_BASIS_POINTS ||
+    stopThresholdBasisPoints > MAX_STOP_THRESHOLD_BASIS_POINTS
+  ) {
+    throw new Error("stopThresholdBasisPoints out of range");
+  }
+  return decodeCampaignResourceBudgetPolicy({
+    schemaVersion: CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
+    ...(input.maxProviderInvocationAttempts !== undefined
+      ? { maxProviderInvocationAttempts: input.maxProviderInvocationAttempts }
+      : {}),
+    ...(input.maxTotalTokens !== undefined
+      ? { maxTotalTokens: input.maxTotalTokens }
+      : {}),
+    stopThresholdBasisPoints,
+  });
+}
+
+function proveTokenBudgetCapability(
+  policy: CampaignResourceBudgetPolicyV1 | undefined,
+  deps: DevelopmentRunStartFreshnessDeps | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (policy?.maxTotalTokens === undefined) {
+    return;
+  }
+  if (deps?.assertTokenBudgetSupported !== undefined) {
+    deps.assertTokenBudgetSupported({
+      maxTotalTokens: policy.maxTotalTokens,
+      profile: {
+        schemaVersion: "model-runtime-profile/1",
+        roles: {
+          executor: {
+            backend: "cursor",
+            model: "grok-4.6",
+            reasoningEffort: "high",
+          },
+          reviewer: {
+            backend: "codex",
+            model: "gpt-5.6-terra",
+            reasoningEffort: "high",
+          },
+        },
+      },
+    });
+    return;
+  }
+  const resolve = deps?.resolveModelRuntime ?? resolveModelRuntimeAuthority;
+  const authority = resolve(env);
+  assertTokenBudgetSupportedForProfile({
+    maxTotalTokens: policy.maxTotalTokens,
+    profile: authority.loaded.profile,
+  });
 }
 
 async function startWithInput(
@@ -176,6 +300,10 @@ export async function startDevelopmentRunWorkflow(
   request: StartDevelopmentRunRequest,
   deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
+  // Current-start authority: reject legacy 1.0.0 before Git bind, freshness,
+  // or Temporal Workflow creation.
+  assertCurrentOrchestrationPolicyVersion(request.orchestrationPolicyVersion);
+
   const loadAuthority =
     deps?.loadBaseAuthority ?? loadAuthorizedRerunBaseAuthority;
   const resolveBase = deps?.resolveBaseRevision ?? resolveTrustedBaseRevision;
@@ -217,6 +345,9 @@ export async function startDevelopmentRunWorkflow(
   // Authoritative late proof AFTER bind, IMMEDIATELY before Workflow creation.
   const freshness = proveAuthoritativeFreshness(deps, earlyFreshness);
 
+  const resourceBudgetPolicy = resourceBudgetPolicyFromOptionalCaps(request);
+  proveTokenBudgetCapability(resourceBudgetPolicy, deps);
+
   // Ordinary start: baseline-empty (explicit null under TA019 input shape).
   const input: DevelopmentRunInput = decodeDevelopmentRunInput({
     plan,
@@ -226,6 +357,7 @@ export async function startDevelopmentRunWorkflow(
     policyVersion: request.policyVersion,
     completionBaseline: null,
     requiredRuntimeIdentity: freshness.runtimeIdentity,
+    ...(resourceBudgetPolicy !== undefined ? { resourceBudgetPolicy } : {}),
   });
 
   return startWithInput(client, config, input, "development:start", freshness);
@@ -241,6 +373,10 @@ export async function adoptDevelopmentRunWorkflow(
   request: AdoptDevelopmentRunRequest,
   deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
+  // Current-start authority: reject legacy 1.0.0 before Git bind, freshness,
+  // or Temporal Workflow creation.
+  assertCurrentOrchestrationPolicyVersion(request.orchestrationPolicyVersion);
+
   const loadAuthority =
     deps?.loadBaseAuthority ?? loadAuthorizedRerunBaseAuthority;
   const resolveBase = deps?.resolveBaseRevision ?? resolveTrustedBaseRevision;
@@ -277,6 +413,9 @@ export async function adoptDevelopmentRunWorkflow(
   // Authoritative late proof AFTER bind, IMMEDIATELY before Workflow creation.
   const freshness = proveAuthoritativeFreshness(deps, earlyFreshness);
 
+  const resourceBudgetPolicy = resourceBudgetPolicyFromOptionalCaps(request);
+  proveTokenBudgetCapability(resourceBudgetPolicy, deps);
+
   const input: DevelopmentRunInput = decodeDevelopmentRunInput({
     plan,
     executionBaseRevision,
@@ -285,6 +424,7 @@ export async function adoptDevelopmentRunWorkflow(
     policyVersion: request.policyVersion,
     completionBaseline,
     requiredRuntimeIdentity: freshness.runtimeIdentity,
+    ...(resourceBudgetPolicy !== undefined ? { resourceBudgetPolicy } : {}),
   });
 
   return startWithInput(client, config, input, "development:adopt", freshness);

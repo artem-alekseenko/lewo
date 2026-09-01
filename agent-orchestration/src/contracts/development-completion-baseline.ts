@@ -64,7 +64,26 @@ export type DevelopmentRunPauseReason =
    * frozen trusted phase. Resume (no task/phase injection) authorizes the
    * already-selected next-phase task.
    */
-  | "phase_boundary";
+  | "phase_boundary"
+  /**
+   * TA030: next eligible task exists but campaign token accounting is
+   * unproven while maxTotalTokens is configured. resumeAllowed=false.
+   */
+  | "resource_accounting_unproven"
+  /**
+   * TA030: next eligible task exists but a continuation budget dimension is
+   * exhausted (consumed >= max) after the current task settled. Overshoot of
+   * the current task is allowed. resumeAllowed=false until a sufficient
+   * absolute cap raise.
+   */
+  | "resource_budget_exhausted"
+  /**
+   * TA030: accounting is proven and no hard cap is exhausted, but at least
+   * one configured dimension reached the frozen continuation safety
+   * threshold. Current task already settled. resumeAllowed=false until a
+   * sufficient absolute cap or threshold Update.
+   */
+  | "resource_budget_threshold_reached";
 
 /** Retry-safe vs terminal classification for blocked/failed recovery. */
 export type DevelopmentRunResumeClassification =

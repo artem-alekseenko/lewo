@@ -7,6 +7,7 @@
 
 import {
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+  MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
   brandModelRuntimeProfileDigest,
   isModelRuntimeProfileDigest,
   type ModelInvocationOutcome,
@@ -14,6 +15,13 @@ import {
   type ModelRuntimeProfileDigest,
 } from "../contracts/model-runtime-profile.js";
 import { decodeModelInvocationProvenance } from "../decode/model-runtime-profile.js";
+import { unavailableInvocationUsage } from "../pure/resource-usage.js";
+import { extractTrustedTokenUsageFromStructuredMetadata } from "./model-invocation-resource-usage.js";
+import {
+  MODEL_INVOCATION_RESOURCE_USAGE_SCHEMA_VERSION,
+  PHYSICAL_PROVIDER_INVOCATION_ATTEMPT,
+  type ModelInvocationResourceUsageV1,
+} from "../contracts/resource-usage.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import { decodeExecutionScopeKey } from "../decode/artifacts.js";
 import { assertValidTaskKey } from "../pure/keys.js";
@@ -35,8 +43,8 @@ import path from "node:path";
 export function canonicalizeModelInvocationProvenance(
   record: ModelInvocationProvenance,
 ): string {
-  return `${JSON.stringify({
-    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+  const body: Record<string, unknown> = {
+    schemaVersion: record.schemaVersion,
     taskKey: record.taskKey,
     role: record.role,
     backend: record.backend,
@@ -56,7 +64,11 @@ export function canonicalizeModelInvocationProvenance(
       inputTokens: record.usage.inputTokens,
       outputTokens: record.usage.outputTokens,
     },
-  })}\n`;
+  };
+  if (record.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2) {
+    body.resourceUsage = record.resourceUsage;
+  }
+  return `${JSON.stringify(body)}\n`;
 }
 
 function provenanceRelativeSegments(
@@ -453,8 +465,20 @@ export function persistPreparedModelInvocationProvenance(input: {
     stderrText: input.stderrText,
     structuredMetadata: input.structuredMetadata ?? null,
   });
+  const tokenUsage = extractTrustedTokenUsageFromStructuredMetadata({
+    backend: input.prepared.backend,
+    structuredMetadata: input.structuredMetadata ?? null,
+  });
+  const resourceUsage: ModelInvocationResourceUsageV1 =
+    tokenUsage.status === "trusted"
+      ? {
+          schemaVersion: MODEL_INVOCATION_RESOURCE_USAGE_SCHEMA_VERSION,
+          providerInvocationAttempts: PHYSICAL_PROVIDER_INVOCATION_ATTEMPT,
+          tokenUsage,
+        }
+      : unavailableInvocationUsage();
   const record: ModelInvocationProvenance = {
-    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
     taskKey: input.prepared.taskKey,
     role: input.prepared.role,
     backend: input.prepared.backend,
@@ -471,6 +495,7 @@ export function persistPreparedModelInvocationProvenance(input: {
     outcome: input.outcome,
     backendInvocationId: observed.backendInvocationId,
     usage: { inputTokens: null, outputTokens: null },
+    resourceUsage,
   };
   try {
     input.prepared.store.persist({

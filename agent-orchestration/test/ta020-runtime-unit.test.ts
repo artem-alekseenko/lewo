@@ -495,6 +495,9 @@ describe("TA020 development runtime supervisor", () => {
         "plan-source-revision",
         "source-plan-locator",
         "baseline-source-locator",
+        "max-provider-invocations",
+        "max-total-tokens",
+        "budget-stop-threshold-percent",
       ],
     );
     const parsed = parseDevelopmentPreflightAdoptCliArgv([

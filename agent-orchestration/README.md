@@ -484,6 +484,50 @@ stopped → `development:models init|set` → new runtime → preflight → camp
 `audit --task-key` reads durable provenance for any canonical task; T100–T104
 are only the no-argument forensic default.
 
+**TA030 campaign resource budget (accepted):**
+continuation caps for trusted provider invocation attempts and (when proven)
+token totals. Not a mid-task kill switch. Intended future campaign profile
+for capability analysis:
+
+- executor = Cursor / grok-4.6 / high
+- reviewer = Codex / gpt-5.6-terra / high
+
+Invocation-only budgets are usable. `maxTotalTokens` currently fails closed
+because neither accepted headless interface proves per-invocation totals.
+Hard cap and continuation safety threshold are different things. Default
+continuation threshold is 80% (`DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS
+= 8000`). The current task is never killed because the threshold was crossed;
+the threshold is evaluated only before starting another product task. Pause
+reasons: `resource_accounting_unproven`, `resource_budget_exhausted`,
+`resource_budget_threshold_reached`. Hard-cap exhaustion wins over threshold;
+resource threshold wins over `phase_boundary`. Editing
+`DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS` is not hot reload: rebuild
+the current Node/client (and re-prove TA026 runtime freshness) before new
+campaigns observe it. Existing campaigns stay frozen until `set-policy` /
+`sync-defaults` against that updated client. Workflow never reads the constants
+file. Policy Update never auto-resumes.
+Orchestration policy `1.1.0` allows one additional complete executor/reviewer
+pass (4 → 5). Current `1.1.0` is required by official new-start clients and
+native Temporal Workflow histories. `1.0.0` is accepted only while replaying
+already-recorded historical Workflow authority/checkpoints. A fresh direct
+Temporal `workflow.start` is not replay and cannot select `1.0.0`. Caps and
+threshold do not change TA026 identity; the pass-limit source change does.
+
+```bash
+npm --prefix agent-orchestration run development:start -- \
+  ...existing authority flags... \
+  --max-provider-invocations 120 \
+  --budget-stop-threshold-percent 80
+npm --prefix agent-orchestration run development:budget -- show \
+  --workflow-id <id>
+npm --prefix agent-orchestration run development:budget -- set-policy \
+  --workflow-id <id> \
+  --max-provider-invocations 200 \
+  --stop-threshold-percent 75
+npm --prefix agent-orchestration run development:budget -- sync-defaults \
+  --workflow-id <id>
+```
+
 ```bash
 npm --prefix agent-orchestration run development:models -- show
 npm --prefix agent-orchestration run development:models -- init \
@@ -737,7 +781,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --task-key demo-task \
   --base-revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --request-correlation-id 01234567-89ab-4cde-8901-23456789abcd \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.1.0 \
   --policy-version 1.0.0
 
 npm --prefix agent-orchestration run workflow:query -- \
@@ -759,7 +803,7 @@ npm --prefix agent-orchestration run development:start -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.1.0 \
   --policy-version 1.0.0
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
@@ -781,7 +825,7 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.1.0 \
   --policy-version 1.0.0
 
 npm --prefix agent-orchestration run development:pause -- \
@@ -827,12 +871,14 @@ task/plan/completion/base-revision/phase/next-task authority.
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,
 builds canonical `TrustedTaskCompletion`, advances `executionBaseRevision` to
 `committedRevision`, proves TA025 checkout synchronization when required, then
-evaluates TA028 phase-boundary stop policy against the next eligible task
-before Continue-As-New. Same frozen `phaseKey` continues autonomously; a
-different phase pauses with `pauseReason=phase_boundary` (`resumeAllowed=true`,
-`activeTaskKey=null`, bounded `phaseBoundary` context). Existing
-`development:resume` continues into the frozen next phase — no task/phase
-injection. No next task completes the campaign (not a phase-boundary pause).
+evaluates TA030 resource-budget continuation then TA028 phase-boundary stop
+policy against the next eligible task before Continue-As-New. Resource
+exhaustion/unproven pauses take precedence over `phase_boundary`. Same frozen
+`phaseKey` continues autonomously when budget allows; a different phase pauses
+with `pauseReason=phase_boundary` (`resumeAllowed=true`, `activeTaskKey=null`,
+bounded `phaseBoundary` context). Existing `development:resume` continues into
+the frozen next phase — no task/phase injection. No next task completes the
+campaign (not a resource or phase-boundary pause).
 At **initial** start
 the supervisor proves that worst-case checkpoint / completed-result payloads
 for the bound plan fit the derived byte ceilings — before prove, RunTask,
@@ -915,7 +961,7 @@ After a closed prior `RunTaskWorkflow` execution for the same logical task:
 npm --prefix agent-orchestration run workflow:rerun -- \
   --repository-key demo-repo \
   --task-key demo-task \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.1.0 \
   --policy-version 1.0.0
 ```
 
@@ -985,8 +1031,10 @@ is forbidden.
 | TA027 | Trusted validation gate authority — **accepted** |
 | TA028 | Phase-bounded campaign execution & stop policy — **accepted** |
 | TA029 | Model runtime profiles, Cursor/Codex backends, provenance — **accepted** |
+| TA030 | Campaign token & model-invocation budget — **accepted** |
 
 TA014–TA027 are accepted. TA028 is accepted. TA029 is accepted.
+TA030 is accepted.
 **Current product state:** T099 accepted;
 baseline T001–T099; T100–T104 have autonomous local product commits but are
 not human accepted and the baseline was not advanced for them. The blocked
@@ -997,7 +1045,7 @@ a new TA026-protected campaign for future product work.
 **Do not** accept product T100 or advance the baseline beyond T099 as part of
 TA027. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
-`test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, `test/TA028-coverage.md`, and `test/TA029-coverage.md`.
+`test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, `test/TA028-coverage.md`, `test/TA029-coverage.md`, and `test/TA030-coverage.md`.
 
 Separate out-of-scope CLI UX note: `development:result` decodes DevelopmentRun
 results only — passing a RunTaskWorkflow id yields

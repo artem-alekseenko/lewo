@@ -31,6 +31,11 @@ import type {
 } from "../../src/contracts/workspace.js";
 import { brandCandidateAgentPolicyVersion } from "../../src/decode/candidates.js";
 import {
+  unavailableInvocationUsage,
+  trustedInvocationUsage,
+} from "../../src/pure/resource-usage.js";
+import type { ModelInvocationResourceUsageV1 } from "../../src/contracts/resource-usage.js";
+import {
   acceptedReview,
   binding,
   blockedImplementation,
@@ -46,8 +51,12 @@ import {
 export type PipelineScenario =
   | "happy"
   | "one_changes_required"
+  /** One changes_required correction on every product task, not just the first. */
+  | "every_task_one_changes_required"
   | "failed_domain_then_accept"
   | "three_corrections_then_limit"
+  | "four_corrections_then_accept"
+  | "five_corrections_then_limit"
   | "executor_invalid_then_valid"
   | "executor_invalid_twice"
   | "reviewer_invalid_then_valid"
@@ -103,7 +112,10 @@ export interface FakePipelineControl {
  * Controllable fake Activities for TA011 Temporal integration tests.
  * Returns contract-shaped trusted results; never invokes real models.
  */
-export function createTa011FakeActivities(scenario: PipelineScenario) {
+export function createTa011FakeActivities(
+  scenario: PipelineScenario,
+  options?: { readonly trustedTokensPerInvocation?: number },
+) {
   const counters: FakePipelineCounters = {
     executorSpawns: 0,
     correctionSpawns: 0,
@@ -115,13 +127,25 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
     measureCalls: 0,
   };
 
+  const invocationUsage = (): ModelInvocationResourceUsageV1 =>
+    options?.trustedTokensPerInvocation !== undefined
+      ? trustedInvocationUsage({
+          totalTokens: options.trustedTokensPerInvocation,
+        })
+      : unavailableInvocationUsage();
+
   let workspace: WorkspaceRef = workspaceRef("ws-ta011");
   let changesRequiredRemaining =
-    scenario === "one_changes_required"
+    scenario === "one_changes_required" ||
+    scenario === "every_task_one_changes_required"
       ? 1
       : scenario === "three_corrections_then_limit"
         ? 4
-        : 0;
+        : scenario === "four_corrections_then_accept"
+          ? 4
+          : scenario === "five_corrections_then_limit"
+            ? 5
+            : 0;
   let executorInvalidRemaining =
     scenario === "executor_invalid_then_valid"
       ? 1
@@ -259,6 +283,9 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
       };
     },
     async prepareWorkspace(input: PrepareWorkspaceInput): Promise<WorkspaceRef> {
+      if (scenario === "every_task_one_changes_required") {
+        changesRequiredRemaining = 1;
+      }
       workspace = workspaceRef(`ws-${input.executionScopeKey.slice(0, 8)}`);
       return workspace;
     },
@@ -353,11 +380,12 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
             "ab",
           ),
           externalBlockCodes: ["external_prerequisite"],
+          resourceUsage: invocationUsage(),
         };
       }
       if (executorInvalidRemaining > 0) {
         executorInvalidRemaining -= 1;
-        return { kind: "render_invalid" };
+        return { kind: "render_invalid", resourceUsage: invocationUsage() };
       }
       return {
         kind: "draft_ready",
@@ -369,6 +397,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
           `change-${input.logicalImplementationAttempt}`,
           "22",
         ),
+        resourceUsage: invocationUsage(),
       };
     },
     async runCorrection(input: RunCorrectionInput): Promise<ExecutionStageResult> {
@@ -382,7 +411,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
       }
       if (executorInvalidRemaining > 0) {
         executorInvalidRemaining -= 1;
-        return { kind: "render_invalid" };
+        return { kind: "render_invalid", resourceUsage: invocationUsage() };
       }
       return {
         kind: "draft_ready",
@@ -394,6 +423,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
           `correction-change-${input.logicalImplementationAttempt}`,
           "44",
         ),
+        resourceUsage: invocationUsage(),
       };
     },
   };
@@ -640,6 +670,7 @@ export function createTa011FakeActivities(scenario: PipelineScenario) {
         sourceRequestCorrelationId: input.requestCorrelationId,
         logicalReviewAttempt: input.logicalReviewAttempt,
         renderAttempt: input.renderAttempt,
+        resourceUsage: invocationUsage(),
       };
     },
   };

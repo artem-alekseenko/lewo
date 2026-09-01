@@ -24,6 +24,7 @@ import {
 } from "../src/client/start.js";
 import { DecodeError } from "../src/decode/errors.js";
 import { decodeAuthorizeRerunRequest } from "../src/decode/authorize-rerun.js";
+import { StartRejectionError } from "../src/contracts/start-rejection.js";
 import { deriveExecutionScopeKey } from "../src/pure/execution-scope.js";
 import { buildWorkflowId } from "../src/pure/workflow-id.js";
 import {
@@ -36,7 +37,7 @@ import { makeGitRepo } from "./helpers/ta007-fixtures.js";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
 
 const POLICY = {
-  orchestrationPolicyVersion: "1.0.0",
+  orchestrationPolicyVersion: "1.1.0",
   policyVersion: "1.0.0",
 } as const;
 
@@ -111,6 +112,22 @@ describe("TA014 decoder / caller authority rejection (D)", () => {
     });
     assert.equal(decoded.repositoryKey, "demo-repo");
     assert.equal(decoded.taskKey, "demo-task");
+    assert.equal(decoded.orchestrationPolicyVersion, "1.1.0");
+  });
+
+  it("rejects legacy orchestrationPolicyVersion 1.0.0 as new-start authority", () => {
+    assert.throws(
+      () =>
+        decodeAuthorizeRerunRequest({
+          repositoryKey: "demo-repo",
+          taskKey: "demo-task",
+          orchestrationPolicyVersion: "1.0.0",
+          policyVersion: "1.0.0",
+        }),
+      (error: unknown) =>
+        error instanceof StartRejectionError &&
+        error.code === "unknown_orchestration_policy_version",
+    );
   });
 
   it("rejects caller-supplied requestCorrelationId", () => {

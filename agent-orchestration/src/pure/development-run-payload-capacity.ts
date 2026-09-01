@@ -17,12 +17,24 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
   type DevelopmentRunCampaignCompletedResult,
   type DevelopmentRunCancelledAfterCommitResult,
   type DevelopmentRunCheckpoint,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
+import type { CampaignResourceBudgetStateV1 } from "../contracts/campaign-resource-budget.js";
+import {
+  CAMPAIGN_RESOURCE_BUDGET_DIGEST_PREFIX,
+  CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
+  CAMPAIGN_RESOURCE_BUDGET_STATE_SCHEMA_VERSION,
+  MAX_PROVIDER_INVOCATION_ATTEMPTS_BOUND,
+  MAX_STOP_THRESHOLD_BASIS_POINTS,
+  MAX_TOTAL_TOKENS_BOUND,
+  brandCampaignResourceBudgetDigest,
+} from "../contracts/campaign-resource-budget.js";
+import { CAMPAIGN_RESOURCE_USAGE_SCHEMA_VERSION } from "../contracts/resource-usage.js";
 import { DEVELOPMENT_RUNTIME_IDENTITY_DIGEST_CHARS } from "../contracts/development-runtime-identity.js";
 import {
   brandDevelopmentRuntimeIdentityDigest,
@@ -110,6 +122,13 @@ export const DEVELOPMENT_RUN_CHECKPOINT_RUNTIME_IDENTITY_OVERHEAD_BYTES =
   1; // closing "
 
 /**
+ * TA030 checkpoint v4 adds `resourceBudget` (null or frozen state + usage).
+ * Fixed overhead on the Continue-As-New ceiling so v4 cannot exceed the
+ * proven bound.
+ */
+export const DEVELOPMENT_RUN_CHECKPOINT_RESOURCE_BUDGET_OVERHEAD_BYTES = 2048;
+
+/**
  * Envelope slack for campaign terminal results that carry `completed[]`
  * without re-embedding the full plan snapshot.
  */
@@ -132,7 +151,9 @@ export const DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES =
   // TA019 checkpoint v2 may embed the compact baseline authority.
   DEVELOPMENT_RUN_COMPLETION_BASELINE_MAX_BYTES +
   // TA026 checkpoint v3 carries frozen runtime identity.
-  DEVELOPMENT_RUN_CHECKPOINT_RUNTIME_IDENTITY_OVERHEAD_BYTES;
+  DEVELOPMENT_RUN_CHECKPOINT_RUNTIME_IDENTITY_OVERHEAD_BYTES +
+  // TA030 checkpoint v4 carries frozen resource-budget state (or null).
+  DEVELOPMENT_RUN_CHECKPOINT_RESOURCE_BUDGET_OVERHEAD_BYTES;
 
 /**
  * Derived final `outcome=completed` ceiling (identity fields + completed[]).
@@ -286,6 +307,34 @@ function worstCaseCompletions(
   );
 }
 
+function worstCaseResourceBudgetState(): CampaignResourceBudgetStateV1 {
+  const policy = {
+    schemaVersion: CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
+    maxProviderInvocationAttempts: MAX_PROVIDER_INVOCATION_ATTEMPTS_BOUND,
+    maxTotalTokens: MAX_TOTAL_TOKENS_BOUND,
+    stopThresholdBasisPoints: MAX_STOP_THRESHOLD_BASIS_POINTS,
+  };
+  return {
+    schemaVersion: CAMPAIGN_RESOURCE_BUDGET_STATE_SCHEMA_VERSION,
+    initialPolicy: policy,
+    currentPolicy: policy,
+    policyRevision: Number.MAX_SAFE_INTEGER,
+    policyDigest: brandCampaignResourceBudgetDigest(
+      `${CAMPAIGN_RESOURCE_BUDGET_DIGEST_PREFIX}${"a".repeat(64)}`,
+    ),
+    usage: {
+      schemaVersion: CAMPAIGN_RESOURCE_USAGE_SCHEMA_VERSION,
+      providerInvocationAttempts: MAX_PROVIDER_INVOCATION_ATTEMPTS_BOUND,
+      tokenAccounting: "unavailable",
+      totalTokens: null,
+    },
+    lastCountedChild: {
+      workflowId: "w".repeat(256),
+      firstExecutionRunId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    },
+  };
+}
+
 function measureCheckpointBytes(
   plan: TrustedPlanSnapshot,
   completed: readonly TrustedTaskCompletion[],
@@ -304,7 +353,7 @@ function measureCheckpointBytes(
       );
     }
     checkpoint = {
-      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
       plan,
       completed,
       completionBaseline,
@@ -313,6 +362,7 @@ function measureCheckpointBytes(
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       status: "running",
       requiredRuntimeIdentity,
+      resourceBudget: worstCaseResourceBudgetState(),
     };
   } else if (completionBaseline === undefined) {
     checkpoint = {

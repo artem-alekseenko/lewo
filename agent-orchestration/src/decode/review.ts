@@ -26,6 +26,7 @@ import {
 } from "./digests.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTreeRevision } from "./stages.js";
+import { decodeModelInvocationResourceUsage } from "./resource-usage.js";
 import { assertValidRepositoryKey } from "../pure/keys.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -344,6 +345,14 @@ export function decodeReviewCandidateEnvelope(
       value.renderAttempt,
       `${label}.renderAttempt`,
     ),
+    ...("resourceUsage" in value && value.resourceUsage !== undefined
+      ? {
+          resourceUsage: decodeModelInvocationResourceUsage(
+            value.resourceUsage,
+            `${label}.resourceUsage`,
+          ),
+        }
+      : {}),
   };
 }
 

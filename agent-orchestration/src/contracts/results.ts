@@ -2,6 +2,7 @@ import type {
   NonEmptyExternalBlockCodes,
   WorkflowFailureCode,
 } from "./enums.js";
+import type { RunTaskResourceUsageV1 } from "./resource-usage.js";
 import type { ArtifactBinding } from "./artifacts.js";
 import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
 import type {
@@ -22,6 +23,8 @@ export interface ReadyForCommitResult {
   implementation: ValidatedCompletedImplementationReport;
   review: ValidatedAcceptedReview;
   acceptedRevision: TreeRevision;
+  /** TA030-native terminals only; absent on pre-TA030 histories. */
+  resourceUsage?: RunTaskResourceUsageV1;
 }
 
 export interface CorrectionLimitBlockedResult {
@@ -32,6 +35,7 @@ export interface CorrectionLimitBlockedResult {
   requestCorrelationId: string;
   attempts: number;
   workflowBlockCode: "correction_limit_exceeded";
+  resourceUsage?: RunTaskResourceUsageV1;
 }
 
 export interface ExternalBlockedResult {
@@ -44,6 +48,7 @@ export interface ExternalBlockedResult {
   implementation: ValidatedBlockedImplementationReport;
   review: ValidatedBlockedReview;
   externalBlockCodes: NonEmptyExternalBlockCodes;
+  resourceUsage?: RunTaskResourceUsageV1;
 }
 
 export interface CancelledResult {
@@ -52,6 +57,7 @@ export interface CancelledResult {
   taskKey: string;
   requestCorrelationId: string;
   attempts: number;
+  resourceUsage?: RunTaskResourceUsageV1;
 }
 
 /**
@@ -66,6 +72,7 @@ export interface FailedResult {
   attempts: number;
   workflowFailureCode: WorkflowFailureCode;
   failureEvidence?: ArtifactBinding;
+  resourceUsage?: RunTaskResourceUsageV1;
 }
 
 export type RunTaskResult =

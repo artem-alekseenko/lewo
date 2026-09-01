@@ -8,8 +8,8 @@ genuinely future-phase (TA012+) — not omitted for convenience.
 | Initial happy path | validation passes → implementation validated → review accepted → `ReadyForCommit` | `integration/ta011-pipeline.integration.test.ts` (`happy`) |
 | One `changes_required` | fresh correction → validation → fresh logical review snapshot → accepted | `ta011-pipeline` (`one_changes_required`) |
 | `failed_domain` | no implementation report for failed iteration; correction path entered | `ta011-pipeline` (`failed_domain_then_accept`; `assembleCalls === 1`) |
-| Three corrections used | exactly three correction executions allowed | `ta011-pipeline` (`three_corrections_then_limit`); `ta011-unit` admission |
-| Fourth correction trigger | `CorrectionLimitBlockedResult`, no fourth correction spawn | `ta011-pipeline` (`three_corrections_then_limit`) |
+| Three corrections used | exactly three correction executions allowed under historical 1.0.0 | `ta011-unit` admission; `ta030-unit` PASS-7; committed replay |
+| Fourth correction trigger | historical 1.0.0: `CorrectionLimitBlockedResult`, no fourth spawn (replay/unit). Current 1.1.0: fifth trigger blocked | `ta011-pipeline` (`five_corrections_then_limit`); `ta030-unit` PASS-7 |
 | Executor invalid render then valid | render `0 → 1`; no correction/logical-attempt increment | `ta011-pipeline` (`executor_invalid_then_valid`) |
 | Executor invalid twice | terminal `execution_draft_invalid` | `ta011-pipeline` (`executor_invalid_twice`) |
 | Reviewer invalid then valid | same logical review and same snapshot | `ta011-pipeline` (`reviewer_invalid_then_valid`) |

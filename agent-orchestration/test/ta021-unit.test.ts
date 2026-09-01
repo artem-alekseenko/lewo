@@ -348,7 +348,7 @@ describe("TA021 H — invalid config → no Temporal Workflow start", () => {
               "specs/001-language-profile-onboarding/tasks.generated.md",
             baselineSourceLocator:
               "specs/001-language-profile-onboarding/development-baseline.json",
-            orchestrationPolicyVersion: "1.0.0",
+            orchestrationPolicyVersion: "1.1.0",
             policyVersion: "1.0.0",
           },
           {

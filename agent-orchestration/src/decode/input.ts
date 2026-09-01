@@ -1,7 +1,10 @@
 import type { RunTaskInput } from "../contracts/identifiers.js";
 import {
+  REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+  isCurrentOrchestrationPolicyVersion,
+  isReplayCompatibleOrchestrationPolicyVersion,
   type AgentPolicyVersion,
   type OrchestrationPolicyVersion,
 } from "../contracts/enums.js";
@@ -16,12 +19,29 @@ import {
 } from "../pure/keys.js";
 
 /**
+ * New-start authority: operator-controlled execution must select the current
+ * orchestration policy. Historical 1.0.0 is not selectable here.
+ */
+export function assertCurrentOrchestrationPolicyVersion(
+  version: unknown,
+): asserts version is OrchestrationPolicyVersion {
+  if (!isCurrentOrchestrationPolicyVersion(version)) {
+    throw new StartRejectionError(
+      "unknown_orchestration_policy_version",
+      `supported=${SUPPORTED_ORCHESTRATION_POLICY_VERSION} got=${String(version)}`,
+    );
+  }
+}
+
+/**
  * Decode and validate ordinary / direct RunTaskInput (workflow:start, authorizeRerun).
  * Rejects caller-controlled executionScopeKey, budget overrides, and
  * taskDefinitionAuthority (campaign-only; TA016).
  *
- * Unknown OrchestrationPolicyVersion / AgentPolicyVersion reject with typed
- * StartRejectionError (StartRejectionCode) before any Temporal start RPC.
+ * New-start OrchestrationPolicyVersion must equal the current supported
+ * version. Unknown / legacy versions reject with typed StartRejectionError
+ * before any Temporal start RPC. Replay of already-recorded input uses
+ * {@link decodeRunTaskWorkflowInput}.
  */
 export function decodeRunTaskInput(
   value: unknown,
@@ -49,13 +69,20 @@ export function decodeRunTaskInput(
     }
   }
 
-  return decodeRunTaskInputCore(value, label, { allowAuthority: false });
+  return decodeRunTaskInputCore(value, label, {
+    allowAuthority: false,
+    policyAuthority: "current-start",
+  });
 }
 
 /**
  * Decode RunTaskWorkflow boundary input: legacy direct OR campaign-authorized.
  * When taskDefinitionAuthority is present it is structurally decoded; parent
  * proof remains a Workflow-side Temporal invariant.
+ *
+ * Structural decode remains replay-compatible (`1.0.0 | 1.1.0`). Native
+ * Workflow histories overlay `ta030-current-orchestration-policy-v1` and
+ * reject a brand-new 1.0.0 execution. A fresh Temporal start is not replay.
  */
 export function decodeRunTaskWorkflowInput(
   value: unknown,
@@ -78,13 +105,19 @@ export function decodeRunTaskWorkflowInput(
     }
   }
 
-  return decodeRunTaskInputCore(value, label, { allowAuthority: true });
+  return decodeRunTaskInputCore(value, label, {
+    allowAuthority: true,
+    policyAuthority: "replay",
+  });
 }
 
 function decodeRunTaskInputCore(
   value: Record<string, unknown>,
   label: string,
-  options: { allowAuthority: boolean },
+  options: {
+    allowAuthority: boolean;
+    policyAuthority: "current-start" | "replay";
+  },
 ): RunTaskInput {
   if (typeof value.repositoryKey !== "string") {
     failDecode(`${label}.repositoryKey: must be string`);
@@ -102,12 +135,16 @@ function decodeRunTaskInputCore(
     failDecode(`${label}.orchestrationPolicyVersion: must be string`);
   }
 
-  if (
-    value.orchestrationPolicyVersion !== SUPPORTED_ORCHESTRATION_POLICY_VERSION
+  if (options.policyAuthority === "current-start") {
+    assertCurrentOrchestrationPolicyVersion(value.orchestrationPolicyVersion);
+  } else if (
+    !isReplayCompatibleOrchestrationPolicyVersion(
+      value.orchestrationPolicyVersion,
+    )
   ) {
     throw new StartRejectionError(
       "unknown_orchestration_policy_version",
-      `supported=${SUPPORTED_ORCHESTRATION_POLICY_VERSION} got=${value.orchestrationPolicyVersion}`,
+      `supported=${REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS.join("|")} got=${value.orchestrationPolicyVersion}`,
     );
   }
 
@@ -127,8 +164,7 @@ function decodeRunTaskInputCore(
     taskKey: value.taskKey,
     baseRevision: decodeTreeRevision(value.baseRevision, `${label}.baseRevision`),
     requestCorrelationId: value.requestCorrelationId,
-    orchestrationPolicyVersion:
-      SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+    orchestrationPolicyVersion: value.orchestrationPolicyVersion,
     policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
   };
 

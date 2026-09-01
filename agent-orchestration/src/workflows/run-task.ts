@@ -16,7 +16,8 @@ import type {
   WorkspaceRef,
 } from "../contracts/identifiers.js";
 import {
-  ORCHESTRATION_POLICY_V1,
+  isReplayCompatibleOrchestrationPolicyVersion,
+  resolveOrchestrationPolicy,
   type OrchestrationPolicyV1,
   type WorkflowFailureCode,
 } from "../contracts/enums.js";
@@ -40,6 +41,7 @@ import {
   buildExternalBlockedResult,
   buildFailedResult,
   buildReadyForCommitResult,
+  withRunTaskResourceUsage,
 } from "../pure/terminal-results.js";
 import { assertRunTaskWorkflowIdMatches } from "../pure/workflow-id.js";
 import {
@@ -71,6 +73,18 @@ import {
   getRunStatus,
   requestCancellation,
 } from "./definitions.js";
+import {
+  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
+  TA030_RESOURCE_USAGE_PATCH,
+} from "../contracts/campaign-resource-budget.js";
+import { assertNativeCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
+import type { ModelInvocationResourceUsageV1 } from "../contracts/resource-usage.js";
+import type { RunTaskResourceUsageV1 } from "../contracts/resource-usage.js";
+import {
+  addRunTaskUsage,
+  emptyRunTaskResourceUsage,
+  unavailableInvocationUsage,
+} from "../pure/resource-usage.js";
 
 /** Stable Temporal patch id for TA011 full pipeline. */
 export const TA011_FULL_PIPELINE_PATCH = "ta011-full-pipeline-v1";
@@ -146,7 +160,18 @@ function assertCampaignTaskDefinitionAuthority(
 export async function RunTaskWorkflow(
   rawInput: RunTaskInput,
 ): Promise<RunTaskResult> {
+  // History-backed current-policy discriminator. New executions record the
+  // marker and require 1.1.0. Pre-TA030 replay lacks the marker and keeps
+  // frozen 1.0.0. Must stay at this Workflow location.
+  const currentPolicyAuthorityEnabled = patched(
+    TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
+  );
+
   const input = decodeRunTaskWorkflowInput(rawInput);
+  assertNativeCurrentOrchestrationPolicy(
+    currentPolicyAuthorityEnabled,
+    input.orchestrationPolicyVersion,
+  );
   const info = workflowInfo();
 
   try {
@@ -202,10 +227,28 @@ export async function RunTaskWorkflow(
       },
     );
   }
+  const resourceUsageEnabled = patched(TA030_RESOURCE_USAGE_PATCH);
 
-  const policy = resolveOrchestrationPolicy(input.orchestrationPolicyVersion);
+  const policy = resolveAcceptedOrchestrationPolicy(
+    input.orchestrationPolicyVersion,
+  );
   let workspaceRef: WorkspaceRef | undefined;
   let committedTerminal: RunTaskResult | undefined;
+  let resourceUsage = emptyRunTaskResourceUsage();
+  const recordInvocation = (
+    invocation?: ModelInvocationResourceUsageV1,
+  ): void => {
+    resourceUsage = addRunTaskUsage(
+      resourceUsage,
+      invocation ?? unavailableInvocationUsage(),
+    );
+  };
+  const attachUsage = (result: RunTaskResult): RunTaskResult => {
+    if (!resourceUsageEnabled) {
+      return result;
+    }
+    return withRunTaskResourceUsage(result, resourceUsage);
+  };
 
   try {
     committedTerminal = await pipelineScope.run(async () =>
@@ -219,6 +262,7 @@ export async function RunTaskWorkflow(
         setWorkspaceRef: (ref) => {
           workspaceRef = ref;
         },
+        recordInvocation,
       }),
     );
   } catch (error) {
@@ -276,6 +320,7 @@ export async function RunTaskWorkflow(
       "orchestration_invariant_failed",
     );
   }
+  committedTerminal = attachUsage(committedTerminal);
 
   state = closeWithOutcome(
     state,
@@ -309,8 +354,10 @@ async function runFullPipeline(args: {
   getState: () => RunTaskWorkflowState;
   setState: (state: RunTaskWorkflowState) => void;
   setWorkspaceRef: (ref: WorkspaceRef) => void;
+  recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
 }): Promise<RunTaskResult> {
-  const { input, policy, getState, setState, setWorkspaceRef } = args;
+  const { input, policy, getState, setState, setWorkspaceRef, recordInvocation } =
+    args;
 
   setState(setStage(getState(), "CONTEXT_LOADED"));
   const taskContext = await workspace.loadTaskContext({
@@ -351,6 +398,7 @@ async function runFullPipeline(args: {
           policy,
           getState,
           setState,
+          recordInvocation,
         })
       : await runModelWithRenderBudget({
           mode: "executor",
@@ -359,6 +407,7 @@ async function runFullPipeline(args: {
           policy,
           getState,
           setState,
+          recordInvocation,
         });
     pendingCorrection = undefined;
 
@@ -464,6 +513,7 @@ async function runFullPipeline(args: {
       setHasReachedReview: (v) => {
         hasReachedReview = v;
       },
+      recordInvocation,
     });
 
     if (reviewOutcome.kind === "continue_correction") {
@@ -482,11 +532,13 @@ async function runModelWithRenderBudget(args: {
   policy: OrchestrationPolicyV1;
   getState: () => RunTaskWorkflowState;
   setState: (state: RunTaskWorkflowState) => void;
+  recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
 }): Promise<
   | { kind: "ok"; stage: DraftOrBlocked }
   | { kind: "failed"; result: RunTaskResult }
 > {
-  const { mode, workspaceRef, input, policy, getState, setState } = args;
+  const { mode, workspaceRef, input, policy, getState, setState, recordInvocation } =
+    args;
   for (;;) {
     ensureNotCancelled(getState());
     setState(
@@ -499,35 +551,42 @@ async function runModelWithRenderBudget(args: {
       withExecutorRenderAttempt(getState(), getState().executorRenderAttempt),
     );
 
-    const stage =
-      mode === "correction"
-        ? await executor.runCorrection({
-            workspaceRef,
-            executionScopeKey: getState().executionScopeKey,
-            taskKey: input.taskKey,
-            requestCorrelationId: input.requestCorrelationId,
-            logicalImplementationAttempt:
-              getState().logicalImplementationAttempt,
-            renderAttempt: getState().executorRenderAttempt,
-            agentPolicyVersion: input.policyVersion,
-            trigger: args.trigger!,
-            ...(input.taskDefinitionAuthority !== undefined
-              ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
-              : {}),
-          })
-        : await executor.runExecutor({
-            workspaceRef,
-            executionScopeKey: getState().executionScopeKey,
-            taskKey: input.taskKey,
-            requestCorrelationId: input.requestCorrelationId,
-            logicalImplementationAttempt:
-              getState().logicalImplementationAttempt,
-            renderAttempt: getState().executorRenderAttempt,
-            agentPolicyVersion: input.policyVersion,
-            ...(input.taskDefinitionAuthority !== undefined
-              ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
-              : {}),
-          });
+    let stage: ExecutionStageResult;
+    try {
+      stage =
+        mode === "correction"
+          ? await executor.runCorrection({
+              workspaceRef,
+              executionScopeKey: getState().executionScopeKey,
+              taskKey: input.taskKey,
+              requestCorrelationId: input.requestCorrelationId,
+              logicalImplementationAttempt:
+                getState().logicalImplementationAttempt,
+              renderAttempt: getState().executorRenderAttempt,
+              agentPolicyVersion: input.policyVersion,
+              trigger: args.trigger!,
+              ...(input.taskDefinitionAuthority !== undefined
+                ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+                : {}),
+            })
+          : await executor.runExecutor({
+              workspaceRef,
+              executionScopeKey: getState().executionScopeKey,
+              taskKey: input.taskKey,
+              requestCorrelationId: input.requestCorrelationId,
+              logicalImplementationAttempt:
+                getState().logicalImplementationAttempt,
+              renderAttempt: getState().executorRenderAttempt,
+              agentPolicyVersion: input.policyVersion,
+              ...(input.taskDefinitionAuthority !== undefined
+                ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
+                : {}),
+            });
+    } catch (error) {
+      recordInvocation(undefined);
+      throw error;
+    }
+    recordInvocation(stage.resourceUsage);
 
     if (stage.kind === "render_invalid") {
       if (
@@ -568,6 +627,7 @@ async function assembleValidateAndReview(args: {
   setState: (state: RunTaskWorkflowState) => void;
   hasReachedReview: boolean;
   setHasReachedReview: (v: boolean) => void;
+  recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
 }): Promise<
   | { kind: "terminal"; result: RunTaskResult }
   | { kind: "continue_correction"; trigger: CorrectionTrigger }
@@ -584,6 +644,7 @@ async function assembleValidateAndReview(args: {
     setState,
     hasReachedReview,
     setHasReachedReview,
+    recordInvocation,
   } = args;
 
   setState(setStage(getState(), "IMPLEMENTATION_ASSEMBLING"));
@@ -654,16 +715,23 @@ async function assembleValidateAndReview(args: {
       withReviewerRenderAttempt(getState(), getState().reviewerRenderAttempt),
     );
     setState(setStage(getState(), "REVIEW_RUNNING"));
-    const candidateReview = await reviewer.runReviewer({
-      implementation,
-      reviewSnapshotRef,
-      evidenceSet: implementation.reviewerEvidenceSet,
-      executionScopeKey: getState().executionScopeKey,
-      taskKey: input.taskKey,
-      requestCorrelationId: input.requestCorrelationId,
-      logicalReviewAttempt: getState().logicalReviewAttempt,
-      renderAttempt: getState().reviewerRenderAttempt,
-    });
+    let candidateReview: Awaited<ReturnType<typeof reviewer.runReviewer>>;
+    try {
+      candidateReview = await reviewer.runReviewer({
+        implementation,
+        reviewSnapshotRef,
+        evidenceSet: implementation.reviewerEvidenceSet,
+        executionScopeKey: getState().executionScopeKey,
+        taskKey: input.taskKey,
+        requestCorrelationId: input.requestCorrelationId,
+        logicalReviewAttempt: getState().logicalReviewAttempt,
+        renderAttempt: getState().reviewerRenderAttempt,
+      });
+    } catch (error) {
+      recordInvocation(undefined);
+      throw error;
+    }
+    recordInvocation(candidateReview.resourceUsage);
     noteBinding(getState, setState, candidateReview.review);
 
     setState(setStage(getState(), "REVIEW_RESULT_VALIDATING"));
@@ -824,16 +892,16 @@ function tryAdmitCorrection(
   return { kind: "admitted" };
 }
 
-function resolveOrchestrationPolicy(
+function resolveAcceptedOrchestrationPolicy(
   version: RunTaskInput["orchestrationPolicyVersion"],
 ): OrchestrationPolicyV1 {
-  if (version !== ORCHESTRATION_POLICY_V1.version) {
+  if (!isReplayCompatibleOrchestrationPolicyVersion(version)) {
     throw ApplicationFailure.nonRetryable(
       "unsupported orchestration policy version",
       "orchestration_invariant_failed",
     );
   }
-  return ORCHESTRATION_POLICY_V1;
+  return resolveOrchestrationPolicy(version);
 }
 
 function treeRevisionFromSource(source: ImplementationSourceProvenance) {

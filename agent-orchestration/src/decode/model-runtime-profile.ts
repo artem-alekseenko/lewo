@@ -2,6 +2,7 @@ import {
   CODEX_REASONING_EFFORTS,
   CURSOR_REASONING_EFFORTS,
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+  MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
   MODEL_RUNTIME_BACKENDS,
   MODEL_RUNTIME_PROFILE_SCHEMA_VERSION,
   MODEL_RUNTIME_ROLES,
@@ -17,6 +18,7 @@ import {
 } from "../contracts/model-runtime-profile.js";
 import { assertValidTaskKey } from "../pure/keys.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
+import { decodeModelInvocationResourceUsage } from "./resource-usage.js";
 
 const PROFILE_KEYS = ["schemaVersion", "roles"] as const;
 const ROLES_KEYS = ["executor", "reviewer"] as const;
@@ -196,6 +198,8 @@ const PROVENANCE_KEYS = [
   "usage",
 ] as const;
 
+const PROVENANCE_V2_KEYS = [...PROVENANCE_KEYS, "resourceUsage"] as const;
+
 const USAGE_KEYS = ["inputTokens", "outputTokens"] as const;
 
 const OUTCOMES: readonly ModelInvocationOutcome[] = [
@@ -249,8 +253,8 @@ function decodeAttempt(value: unknown, label: string): number {
 }
 
 /**
- * Exact decoder for model-invocation-provenance/1.
- * Rejects prompt/credential-shaped keys.
+ * Exact decoder for model-invocation-provenance/1 and /2.
+ * Rejects prompt/credential-shaped keys. Does not invent usage for v1.
  */
 export function decodeModelInvocationProvenance(
   value: unknown,
@@ -273,12 +277,17 @@ export function decodeModelInvocationProvenance(
       failDecode(`${label}: forbidden field ${banned}`);
     }
   }
-  assertExactKeys(value, PROVENANCE_KEYS, label);
-  if (value.schemaVersion !== MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION) {
+  const isV2 =
+    value.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2;
+  if (
+    value.schemaVersion !== MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION &&
+    !isV2
+  ) {
     failDecode(
-      `${label}.schemaVersion: must be ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION}`,
+      `${label}.schemaVersion: must be ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION} or ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2}`,
     );
   }
+  assertExactKeys(value, isV2 ? PROVENANCE_V2_KEYS : PROVENANCE_KEYS, label);
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
@@ -346,7 +355,9 @@ export function decodeModelInvocationProvenance(
           `${label}.backendInvocationId`,
         );
   return {
-    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+    schemaVersion: isV2
+      ? MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2
+      : MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
     taskKey: value.taskKey,
     role: value.role,
     backend: value.backend as ModelRuntimeBackend,
@@ -394,5 +405,13 @@ export function decodeModelInvocationProvenance(
         `${label}.usage.outputTokens`,
       ),
     },
-  };
+    ...(isV2
+      ? {
+          resourceUsage: decodeModelInvocationResourceUsage(
+            value.resourceUsage,
+            `${label}.resourceUsage`,
+          ),
+        }
+      : {}),
+  } as ModelInvocationProvenance;
 }

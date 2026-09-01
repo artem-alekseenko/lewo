@@ -2,6 +2,7 @@ import type { NonEmptyExternalBlockCodes } from "./enums.js";
 import type { ArtifactBinding } from "./artifacts.js";
 import type { TreeRevision } from "./identifiers.js";
 import type { ExecutorRenderProtocolDiagnostic } from "./executor-protocol.js";
+import type { ModelInvocationResourceUsageV1 } from "./resource-usage.js";
 
 /**
  * Executor / correction stage result. MUST NOT carry TreeRevision.
@@ -20,15 +21,18 @@ export type ExecutionStageResult =
       kind: "draft_ready";
       executionDraft: ArtifactBinding;
       workspaceChange: ArtifactBinding;
+      resourceUsage?: ModelInvocationResourceUsageV1;
     }
   | {
       kind: "blocked";
       blockerEvidence: ArtifactBinding;
       externalBlockCodes: NonEmptyExternalBlockCodes;
+      resourceUsage?: ModelInvocationResourceUsageV1;
     }
   | {
       kind: "render_invalid";
       protocolDiagnostic?: ExecutorRenderProtocolDiagnostic;
+      resourceUsage?: ModelInvocationResourceUsageV1;
     };
 
 export type ValidationStageResult =

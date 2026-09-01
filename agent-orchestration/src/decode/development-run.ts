@@ -22,6 +22,7 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
 } from "../contracts/development-run.js";
 import {
@@ -29,11 +30,16 @@ import {
 } from "../contracts/development-runtime-identity.js";
 import { decodeOptionalCompletionBaseline } from "./development-completion-baseline.js";
 import {
+  REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS,
   SUPPORTED_AGENT_POLICY_VERSION,
-  SUPPORTED_ORCHESTRATION_POLICY_VERSION,
+  isReplayCompatibleOrchestrationPolicyVersion,
   type AgentPolicyVersion,
-  type OrchestrationPolicyVersion,
 } from "../contracts/enums.js";
+import {
+  decodeCampaignResourceBudgetPolicy,
+  decodeCampaignResourceBudgetState,
+  decodeDevelopmentRunResourceBudgetStatus,
+} from "./campaign-resource-budget.js";
 import type { TaskDefinitionDigest, TaskPlanDigest } from "../contracts/digests.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
 import { TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION } from "../plan/execution-authority.js";
@@ -266,7 +272,12 @@ export function decodeTrustedTaskExecutionAuthority(
 }
 
 /**
- * Decode DevelopmentRunInput at Workflow / client boundary (external start only).
+ * Decode DevelopmentRunInput at Workflow / client structural boundary.
+ *
+ * Structural/replay-compatible decode may carry historical `1.0.0`.
+ * That is not current-start authority: official clients reject 1.0.0 before
+ * Temporal start, and native Workflow histories overlay a patched() gate
+ * requiring 1.1.0. A fresh `workflow.start` is not replay.
  */
 export function decodeDevelopmentRunInput(
   value: unknown,
@@ -287,6 +298,9 @@ export function decodeDevelopmentRunInput(
   // TA026: optional frozen live runtime identity from client freshness proof.
   if ("requiredRuntimeIdentity" in value) {
     allowedKeys.push("requiredRuntimeIdentity");
+  }
+  if ("resourceBudgetPolicy" in value) {
+    allowedKeys.push("resourceBudgetPolicy");
   }
   assertExactKeys(value, allowedKeys, label);
 
@@ -316,6 +330,14 @@ export function decodeDevelopmentRunInput(
     "completedPhaseKey",
     "currentPhaseKey",
     "phaseKey",
+    "resourceBudget",
+    "resourceBudgetState",
+    "providerInvocationAttempts",
+    "totalTokens",
+    "tokenAccounting",
+    "exhaustedDimensions",
+    "accountingStatus",
+    "consumed",
   ] as const) {
     if (banned in value) {
       failDecode(`${label}: forbidden field ${banned}`);
@@ -323,10 +345,12 @@ export function decodeDevelopmentRunInput(
   }
 
   if (
-    value.orchestrationPolicyVersion !== SUPPORTED_ORCHESTRATION_POLICY_VERSION
+    !isReplayCompatibleOrchestrationPolicyVersion(
+      value.orchestrationPolicyVersion,
+    )
   ) {
     failDecode(
-      `${label}.orchestrationPolicyVersion: unsupported (supported=${SUPPORTED_ORCHESTRATION_POLICY_VERSION})`,
+      `${label}.orchestrationPolicyVersion: unsupported (replay-compatible=${REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS.join("|")})`,
     );
   }
   if (value.policyVersion !== SUPPORTED_AGENT_POLICY_VERSION) {
@@ -347,8 +371,7 @@ export function decodeDevelopmentRunInput(
       `${label}.executionBaseRevision`,
     ),
     runTaskRequestCorrelationId: value.runTaskRequestCorrelationId,
-    orchestrationPolicyVersion:
-      SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+    orchestrationPolicyVersion: value.orchestrationPolicyVersion,
     policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
   };
   let withOptional: DevelopmentRunInput = input;
@@ -371,6 +394,18 @@ export function decodeDevelopmentRunInput(
     withOptional = {
       ...withOptional,
       requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+    };
+  }
+  if ("resourceBudgetPolicy" in value) {
+    withOptional = {
+      ...withOptional,
+      resourceBudgetPolicy:
+        value.resourceBudgetPolicy === null
+          ? null
+          : decodeCampaignResourceBudgetPolicy(
+              value.resourceBudgetPolicy,
+              `${label}.resourceBudgetPolicy`,
+            ),
     };
   }
   return withOptional;
@@ -466,9 +501,24 @@ export function decodeDevelopmentRunCheckpoint(
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
   const isV3 =
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
+  const isV4 =
+    value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
   assertExactKeys(
     value,
-    isV3
+    isV4
+      ? [
+          "schemaVersion",
+          "plan",
+          "completed",
+          "completionBaseline",
+          "executionBaseRevision",
+          "orchestrationPolicyVersion",
+          "policyVersion",
+          "status",
+          "requiredRuntimeIdentity",
+          "resourceBudget",
+        ]
+      : isV3
       ? [
           "schemaVersion",
           "plan",
@@ -515,6 +565,9 @@ export function decodeDevelopmentRunCheckpoint(
     "nextTaskKey",
     "completedPhaseKey",
     "currentPhaseKey",
+    "consumed",
+    "providerInvocationAttempts",
+    "totalTokens",
   ] as const) {
     if (banned in value) {
       failDecode(`${label}: forbidden field ${banned}`);
@@ -523,7 +576,8 @@ export function decodeDevelopmentRunCheckpoint(
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
     !isV2 &&
-    !isV3
+    !isV3 &&
+    !isV4
   ) {
     failDecode(`${label}.schemaVersion: unsupported`);
   }
@@ -531,7 +585,9 @@ export function decodeDevelopmentRunCheckpoint(
     failDecode(`${label}.status: must be running`);
   }
   if (
-    value.orchestrationPolicyVersion !== SUPPORTED_ORCHESTRATION_POLICY_VERSION
+    !isReplayCompatibleOrchestrationPolicyVersion(
+      value.orchestrationPolicyVersion,
+    )
   ) {
     failDecode(`${label}.orchestrationPolicyVersion: unsupported`);
   }
@@ -563,8 +619,37 @@ export function decodeDevelopmentRunCheckpoint(
     value.executionBaseRevision,
     `${label}.executionBaseRevision`,
   );
+  const orchestrationPolicyVersion = value.orchestrationPolicyVersion;
   let checkpoint: DevelopmentRunCheckpoint;
-  if (isV3) {
+  if (isV4) {
+    if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
+      failDecode(
+        `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
+      );
+    }
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
+      plan,
+      completed,
+      completionBaseline: decodeOptionalCompletionBaseline(
+        value.completionBaseline,
+        `${label}.completionBaseline`,
+        plan,
+      ),
+      executionBaseRevision,
+      orchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+      requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+      resourceBudget:
+        value.resourceBudget === null
+          ? null
+          : decodeCampaignResourceBudgetState(
+              value.resourceBudget,
+              `${label}.resourceBudget`,
+            ),
+    };
+  } else if (isV3) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       failDecode(
         `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
@@ -580,8 +665,7 @@ export function decodeDevelopmentRunCheckpoint(
         plan,
       ),
       executionBaseRevision,
-      orchestrationPolicyVersion:
-        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      orchestrationPolicyVersion,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
       status: "running",
       requiredRuntimeIdentity: value.requiredRuntimeIdentity,
@@ -597,8 +681,7 @@ export function decodeDevelopmentRunCheckpoint(
         plan,
       ),
       executionBaseRevision,
-      orchestrationPolicyVersion:
-        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      orchestrationPolicyVersion,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
       status: "running",
     };
@@ -608,8 +691,7 @@ export function decodeDevelopmentRunCheckpoint(
       plan,
       completed,
       executionBaseRevision,
-      orchestrationPolicyVersion:
-        SUPPORTED_ORCHESTRATION_POLICY_VERSION as OrchestrationPolicyVersion,
+      orchestrationPolicyVersion,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
       status: "running",
     };
@@ -642,6 +724,9 @@ const DEVELOPMENT_RUN_PAUSE_REASONS = new Set<DevelopmentRunPauseReason>([
   "after_commit_before_next",
   "checkout_synchronization_required",
   "phase_boundary",
+  "resource_accounting_unproven",
+  "resource_budget_exhausted",
+  "resource_budget_threshold_reached",
 ]);
 
 /** TA019 status fields; absent on pre-TA019 Workflow code (replay). */
@@ -655,6 +740,9 @@ const DEVELOPMENT_RUN_STATUS_TA019_KEYS = [
 
 /** TA028 bounded phase-edge context; absent on pre-TA028 query payloads. */
 const DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY = "phaseBoundary" as const;
+
+/** TA030 resource budget; absent on pre-TA030 query payloads. */
+const DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY = "resourceBudget" as const;
 
 function decodePhaseBoundary(
   value: unknown,
@@ -726,24 +814,31 @@ export function decodeDevelopmentRunStatus(
   const hasTa019 = presentTa019.length === DEVELOPMENT_RUN_STATUS_TA019_KEYS.length;
   const hasPhaseBoundaryField =
     DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY in value;
+  const hasResourceBudgetField =
+    DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY in value;
   if (hasPhaseBoundaryField && !hasTa019) {
     failDecode(
       `${label}: phaseBoundary requires TA019 status fields`,
     );
   }
-  assertExactKeys(
-    value,
-    hasTa019
-      ? hasPhaseBoundaryField
-        ? [
-            ...baseKeys,
-            ...DEVELOPMENT_RUN_STATUS_TA019_KEYS,
-            DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY,
-          ]
-        : [...baseKeys, ...DEVELOPMENT_RUN_STATUS_TA019_KEYS]
-      : baseKeys,
-    label,
-  );
+  if (hasResourceBudgetField && !hasTa019) {
+    failDecode(
+      `${label}: resourceBudget requires TA019 status fields`,
+    );
+  }
+  const statusKeys = hasTa019
+    ? [
+        ...baseKeys,
+        ...DEVELOPMENT_RUN_STATUS_TA019_KEYS,
+        ...(hasPhaseBoundaryField
+          ? [DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY]
+          : []),
+        ...(hasResourceBudgetField
+          ? [DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY]
+          : []),
+      ]
+    : baseKeys;
+  assertExactKeys(value, statusKeys, label);
   if (typeof value.stage !== "string" || !DEVELOPMENT_RUN_STAGES.has(value.stage)) {
     failDecode(`${label}.stage: unknown`);
   }
@@ -884,6 +979,36 @@ export function decodeDevelopmentRunStatus(
     );
   }
 
+  if (
+    (pauseReason === "resource_budget_exhausted" ||
+      pauseReason === "resource_accounting_unproven" ||
+      pauseReason === "resource_budget_threshold_reached") &&
+    activeTaskKey !== null
+  ) {
+    failDecode(
+      `${label}.activeTaskKey: must be null while pauseReason=${pauseReason}`,
+    );
+  }
+  if (
+    pauseReason === "resource_accounting_unproven" &&
+    resumeAllowed
+  ) {
+    failDecode(
+      `${label}.resumeAllowed: must be false while pauseReason=resource_accounting_unproven`,
+    );
+  }
+
+  let resourceBudget: DevelopmentRunStatus["resourceBudget"] = null;
+  if (hasResourceBudgetField) {
+    resourceBudget =
+      value.resourceBudget === null
+        ? null
+        : decodeDevelopmentRunResourceBudgetStatus(
+            value.resourceBudget,
+            `${label}.resourceBudget`,
+          );
+  }
+
   return {
     stage: value.stage as DevelopmentRunStatus["stage"],
     planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
@@ -902,6 +1027,7 @@ export function decodeDevelopmentRunStatus(
     pauseReason,
     resumeAllowed,
     phaseBoundary,
+    resourceBudget,
   };
 }
 

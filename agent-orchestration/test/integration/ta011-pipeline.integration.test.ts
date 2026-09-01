@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Worker } from "@temporalio/worker";
 import type { TestWorkflowEnvironment } from "@temporalio/testing";
-import { startRunTaskWorkflow } from "../../src/client/start.js";
+import { startRunTaskWorkflow, RUN_TASK_WORKFLOW_NAME, ORDINARY_WORKFLOW_START_ID_POLICIES } from "../../src/client/start.js";
 import {
   getArtifactRefs,
   getAttemptSummary,
@@ -11,6 +11,7 @@ import {
   requestCancellation,
 } from "../../src/workflows/definitions.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
+import { buildWorkflowId } from "../../src/pure/workflow-id.js";
 import { assertOrchestrationWorkerIsWorkflowOnly } from "../../src/workers/orchestration-worker-options.js";
 import { buildOrchestrationWorkerOptions } from "../../src/workers/orchestration-worker-options.js";
 import { buildStartRequest } from "../helpers/run-task-test-input.js";
@@ -28,6 +29,11 @@ async function runScenario(input: {
   env: TestWorkflowEnvironment;
   scenario: PipelineScenario;
   cancelAfterMs?: number;
+  orchestrationPolicyVersion?: string;
+  trustedTokensPerInvocation?: number;
+  taskKey?: string;
+  requestCorrelationId?: string;
+  bypassOfficialClient?: boolean;
   onStarted?: (
     handle: Awaited<
       ReturnType<TestWorkflowEnvironment["client"]["workflow"]["getHandle"]>
@@ -35,7 +41,11 @@ async function runScenario(input: {
     fakes: ReturnType<typeof createTa011FakeActivities>,
   ) => Promise<void>;
 }) {
-  const fakes = createTa011FakeActivities(input.scenario);
+  const fakes = createTa011FakeActivities(input.scenario, {
+    ...(input.trustedTokensPerInvocation !== undefined
+      ? { trustedTokensPerInvocation: input.trustedTokensPerInvocation }
+      : {}),
+  });
   const namespace = input.env.namespace ?? TEST_NAMESPACE;
 
   const orchOptions = buildOrchestrationWorkerOptions({
@@ -87,15 +97,37 @@ async function runScenario(input: {
   ];
 
   try {
-    const started = await startRunTaskWorkflow(
-      input.env.client,
-      { address: input.env.address, namespace },
-      buildStartRequest({
-        repositoryKey: "ta011-repo",
-        taskKey: `task-${input.scenario.replace(/_/g, "-")}`.slice(0, 64),
-        requestCorrelationId: cryptoRandomUuid(input.scenario),
-      }),
-    );
+    const request = buildStartRequest({
+      repositoryKey: "ta011-repo",
+      taskKey:
+        input.taskKey ??
+        `task-${input.scenario.replace(/_/g, "-")}`.slice(0, 64),
+      requestCorrelationId:
+        input.requestCorrelationId ?? cryptoRandomUuid(input.scenario),
+      ...(input.orchestrationPolicyVersion !== undefined
+        ? { orchestrationPolicyVersion: input.orchestrationPolicyVersion }
+        : {}),
+    });
+    const started = input.bypassOfficialClient
+      ? await input.env.client.workflow
+          .start(RUN_TASK_WORKFLOW_NAME, {
+            taskQueue: TASK_QUEUES.orchestration,
+            workflowId: buildWorkflowId(
+              request.repositoryKey,
+              request.taskKey,
+            ),
+            args: [request],
+            ...ORDINARY_WORKFLOW_START_ID_POLICIES,
+          })
+          .then((handle) => ({
+            workflowId: handle.workflowId,
+            runId: handle.firstExecutionRunId,
+          }))
+      : await startRunTaskWorkflow(
+          input.env.client,
+          { address: input.env.address, namespace },
+          request,
+        );
 
     const handle = input.env.client.workflow.getHandle(started.workflowId);
 
@@ -137,8 +169,11 @@ async function runScenario(input: {
 const SCENARIO_CORRELATION: Record<PipelineScenario, string> = {
   happy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
   one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+  every_task_one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
   failed_domain_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
   three_corrections_then_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+  four_corrections_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15",
+  five_corrections_then_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa16",
   executor_invalid_then_valid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5",
   executor_invalid_twice: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6",
   reviewer_invalid_then_valid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7",
@@ -213,18 +248,18 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     assert.equal(counters.assembleCalls, 1);
   });
 
-  it("fourth correction trigger → CorrectionLimitBlocked, no fourth spawn", async () => {
+  it("fifth correction trigger under current 1.1.0 → CorrectionLimitBlocked", async () => {
     const { result, counters } = await runScenario({
       env,
-      scenario: "three_corrections_then_limit",
+      scenario: "five_corrections_then_limit",
     });
     assert.equal(result.outcome, "blocked");
     if (result.outcome === "blocked") {
       assert.equal(result.kind, "correction_limit");
-      assert.equal(result.attempts, 3);
+      assert.equal(result.attempts, 4);
       assert.equal(result.workflowBlockCode, "correction_limit_exceeded");
     }
-    assert.equal(counters.correctionSpawns, 3);
+    assert.equal(counters.correctionSpawns, 4);
   });
 
   it("executor invalid render then valid does not increment correction", async () => {
@@ -429,7 +464,8 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     });
     assert.equal(result.outcome, "cancelled");
     if (result.outcome === "cancelled") {
-      assert.deepEqual(result, {
+      const { resourceUsage: _usage, ...rest } = result;
+      assert.deepEqual(rest, {
         outcome: "cancelled",
         executionScopeKey: result.executionScopeKey,
         taskKey: "task-cleanup-fails-after-cancel",
@@ -450,7 +486,8 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     });
     assert.equal(result.outcome, "cancelled");
     if (result.outcome === "cancelled") {
-      assert.deepEqual(result, {
+      const { resourceUsage: _usage, ...rest } = result;
+      assert.deepEqual(rest, {
         outcome: "cancelled",
         executionScopeKey: result.executionScopeKey,
         taskKey: "task-cancellation-auth-cleanup-fails",
@@ -471,5 +508,182 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     });
     assertOrchestrationWorkerIsWorkflowOnly(options);
     assert.equal(options.activities, undefined);
+  });
+});
+
+describe("TA030 extra executor/reviewer pass (policy 1.1.0)", () => {
+  let env: TestWorkflowEnvironment;
+
+  before(async () => {
+    env = await createOrchestrationTestEnv();
+  });
+
+  after(async () => {
+    await env.teardown();
+  });
+
+  it("PASS-2. four changes_required then accept uses the extra complete pass", async () => {
+    const { result, counters } = await runScenario({
+      env,
+      scenario: "four_corrections_then_accept",
+      orchestrationPolicyVersion: "1.1.0",
+    });
+    assert.equal(result.outcome, "ready_for_commit");
+    assert.equal(counters.correctionSpawns, 4);
+    if (result.outcome === "ready_for_commit") {
+      assert.equal(result.attempts, 4);
+    }
+  });
+
+  it("PASS-3/PASS-4. fifth correction trigger still CorrectionLimitBlocked", async () => {
+    const { result, counters } = await runScenario({
+      env,
+      scenario: "five_corrections_then_limit",
+      orchestrationPolicyVersion: "1.1.0",
+    });
+    assert.equal(result.outcome, "blocked");
+    if (result.outcome === "blocked") {
+      assert.equal(result.kind, "correction_limit");
+      assert.equal(result.attempts, 4);
+      assert.equal(result.workflowBlockCode, "correction_limit_exceeded");
+    }
+    assert.equal(counters.correctionSpawns, 4);
+  });
+
+  it("PASS-5/PASS-8. extra pass physical invocations are counted", async () => {
+    const extra = await runScenario({
+      env,
+      scenario: "four_corrections_then_accept",
+      orchestrationPolicyVersion: "1.1.0",
+      taskKey: "task-four-corrections-pass5",
+      requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
+    });
+    assert.ok(extra.result.resourceUsage);
+    // 1 initial executor + 4 corrections + 5 reviewer (initial + 4 CR reviews)
+    assert.equal(extra.counters.executorSpawns, 1);
+    assert.equal(extra.counters.correctionSpawns, 4);
+    assert.equal(
+      extra.result.resourceUsage?.providerInvocationAttempts,
+      1 + 4 + 5,
+    );
+  });
+
+  it("PASS-6. trusted token totals include the extra round", async () => {
+    const { result } = await runScenario({
+      env,
+      scenario: "four_corrections_then_accept",
+      orchestrationPolicyVersion: "1.1.0",
+      trustedTokensPerInvocation: 100,
+      taskKey: "task-four-corrections-pass6",
+      requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa19",
+    });
+    assert.equal(result.resourceUsage?.tokenAccounting, "trusted");
+    assert.equal(result.resourceUsage?.totalTokens, 100 * (1 + 4 + 5));
+  });
+});
+
+describe("TA030 correction #2 — raw RunTask current-policy Workflow gate", () => {
+  let env: TestWorkflowEnvironment;
+
+  before(async () => {
+    env = await createOrchestrationTestEnv();
+  });
+
+  after(async () => {
+    await env.teardown();
+  });
+
+  it("R1. raw new RunTask start with 1.0.0 fails closed; zero provider work", async () => {
+    const fakes = createTa011FakeActivities("happy");
+    const namespace = env.namespace ?? TEST_NAMESPACE;
+    const orchOptions = buildOrchestrationWorkerOptions({
+      connection: env.nativeConnection,
+      namespace,
+      workflowsPath: orchestrationWorkflowsPath(),
+    });
+    assertOrchestrationWorkerIsWorkflowOnly(orchOptions);
+    const orchWorker = await Worker.create(orchOptions);
+    const activityWorkers = [
+      await Worker.create({
+        connection: env.nativeConnection,
+        namespace,
+        taskQueue: TASK_QUEUES.workspace,
+        activities: fakes.workspaceActivities,
+      }),
+      await Worker.create({
+        connection: env.nativeConnection,
+        namespace,
+        taskQueue: TASK_QUEUES.executor,
+        activities: fakes.executorActivities,
+      }),
+      await Worker.create({
+        connection: env.nativeConnection,
+        namespace,
+        taskQueue: TASK_QUEUES.reviewer,
+        activities: fakes.reviewerActivities,
+      }),
+    ];
+    const runs = [orchWorker.run(), ...activityWorkers.map((w) => w.run())];
+    const request = buildStartRequest({
+      repositoryKey: "ta011-repo",
+      taskKey: "task-raw-legacy-policy",
+      requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20",
+      orchestrationPolicyVersion: "1.0.0",
+    });
+    try {
+      const handle = await env.client.workflow.start(RUN_TASK_WORKFLOW_NAME, {
+        taskQueue: TASK_QUEUES.orchestration,
+        workflowId: buildWorkflowId(request.repositoryKey, request.taskKey),
+        args: [request],
+        ...ORDINARY_WORKFLOW_START_ID_POLICIES,
+      });
+      await assert.rejects(
+        () => handle.result(),
+        (error: unknown) => {
+          const parts: string[] = [];
+          let cur: unknown = error;
+          for (let i = 0; i < 8 && cur instanceof Error; i += 1) {
+            parts.push(cur.message);
+            cur = cur.cause;
+          }
+          const joined = parts.join(" | ");
+          return (
+            joined.includes("orchestration_invariant_failed") ||
+            joined.includes("current orchestration policy required")
+          );
+        },
+      );
+      const history = await env.client.workflowService.getWorkflowExecutionHistory({
+        namespace,
+        execution: { workflowId: handle.workflowId, runId: handle.firstExecutionRunId },
+      });
+      const scheduled = (history.history?.events ?? []).filter(
+        (event) => event.activityTaskScheduledEventAttributes != null,
+      );
+      assert.equal(scheduled.length, 0);
+      assert.equal(fakes.counters.executorSpawns, 0);
+      assert.equal(fakes.counters.correctionSpawns, 0);
+      assert.equal(fakes.counters.snapshotPrepares, 0);
+      assert.equal(fakes.counters.measureCalls, 0);
+    } finally {
+      orchWorker.shutdown();
+      for (const w of activityWorkers) {
+        w.shutdown();
+      }
+      await Promise.allSettled(runs.map((r) => r.catch(() => undefined)));
+    }
+  });
+
+  it("R2. raw new RunTask start with 1.1.0 passes the current-policy gate", async () => {
+    const { result, counters } = await runScenario({
+      env,
+      scenario: "happy",
+      orchestrationPolicyVersion: "1.1.0",
+      taskKey: "task-raw-current-policy",
+      requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21",
+      bypassOfficialClient: true,
+    });
+    assert.equal(result.outcome, "ready_for_commit");
+    assert.equal(counters.executorSpawns, 1);
   });
 });

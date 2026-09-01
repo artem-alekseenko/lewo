@@ -54,10 +54,14 @@ import {
   DevelopmentRuntimeFreshnessError,
 } from "../contracts/development-runtime-freshness.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../runtime/development-runtime-identity.js";
+import { resolveModelRuntimeAuthority, modelRuntimePublicView } from "../runtime/model-runtime-authority.js";
 import {
-  resolveModelRuntimeAuthority,
-  modelRuntimePublicView,
-} from "../runtime/model-runtime-authority.js";
+  profileResourceAccountingCapability,
+  assertTokenBudgetSupportedForProfile,
+} from "../runtime/resource-accounting-capability.js";
+import { resourceBudgetPolicyFromOptionalCaps } from "./start-development-run.js";
+import type { ModelRuntimeProfile } from "../contracts/model-runtime-profile.js";
+import { MODEL_RUNTIME_PROFILE_SCHEMA_VERSION } from "../contracts/model-runtime-profile.js";
 
 export interface DevelopmentPreflightDeps {
   readonly proveRuntimeFreshness?: typeof proveLiveDevelopmentRuntimeFreshness;
@@ -163,6 +167,25 @@ export interface DevelopmentPreflightResult {
     };
   };
   readonly modelInference: "not_invoked";
+  readonly resourceAccounting: {
+    readonly executor: {
+      readonly backend: string;
+      readonly model: string;
+      readonly providerInvocationAccounting: "trusted";
+      readonly tokenAccounting: "trusted" | "unsupported";
+    };
+    readonly reviewer: {
+      readonly backend: string;
+      readonly model: string;
+      readonly providerInvocationAccounting: "trusted";
+      readonly tokenAccounting: "trusted" | "unsupported";
+    };
+  };
+  readonly requestedResourceBudgetPolicy: {
+    readonly maxProviderInvocationAttempts: number | null;
+    readonly maxTotalTokens: number | null;
+    readonly stopThresholdBasisPoints: number | null;
+  };
 }
 
 function fail(message: string): never {
@@ -260,6 +283,34 @@ export async function runDevelopmentAdoptPreflight(
     fail(
       `model runtime: ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+
+  const resourceBudgetPolicy = resourceBudgetPolicyFromOptionalCaps(request);
+  const profileForAccounting: ModelRuntimeProfile = {
+    schemaVersion: MODEL_RUNTIME_PROFILE_SCHEMA_VERSION,
+    roles: {
+      executor: {
+        backend: modelRuntime.executor.backend as ModelRuntimeProfile["roles"]["executor"]["backend"],
+        model: modelRuntime.executor.model,
+        reasoningEffort:
+          modelRuntime.executor.reasoningEffort as ModelRuntimeProfile["roles"]["executor"]["reasoningEffort"],
+      },
+      reviewer: {
+        backend: modelRuntime.reviewer.backend as ModelRuntimeProfile["roles"]["reviewer"]["backend"],
+        model: modelRuntime.reviewer.model,
+        reasoningEffort:
+          modelRuntime.reviewer.reasoningEffort as ModelRuntimeProfile["roles"]["reviewer"]["reasoningEffort"],
+      },
+    },
+  };
+  const capability = profileResourceAccountingCapability(profileForAccounting);
+  try {
+    assertTokenBudgetSupportedForProfile({
+      maxTotalTokens: resourceBudgetPolicy?.maxTotalTokens,
+      profile: profileForAccounting,
+    });
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
 
   const temporal = loadTemporalConnectionConfig(env);
@@ -457,5 +508,26 @@ export async function runDevelopmentAdoptPreflight(
     runtimeFreshness,
     modelRuntime,
     modelInference: "not_invoked",
+    resourceAccounting: {
+      executor: {
+        backend: capability.executor.backend,
+        model: capability.executor.model,
+        providerInvocationAccounting: capability.executor.providerInvocationAccounting,
+        tokenAccounting: capability.executor.tokenAccounting,
+      },
+      reviewer: {
+        backend: capability.reviewer.backend,
+        model: capability.reviewer.model,
+        providerInvocationAccounting: capability.reviewer.providerInvocationAccounting,
+        tokenAccounting: capability.reviewer.tokenAccounting,
+      },
+    },
+    requestedResourceBudgetPolicy: {
+      maxProviderInvocationAttempts:
+        resourceBudgetPolicy?.maxProviderInvocationAttempts ?? null,
+      maxTotalTokens: resourceBudgetPolicy?.maxTotalTokens ?? null,
+      stopThresholdBasisPoints:
+        resourceBudgetPolicy?.stopThresholdBasisPoints ?? null,
+    },
   };
 }

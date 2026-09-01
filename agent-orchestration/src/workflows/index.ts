@@ -15,4 +15,7 @@ export {
   getDevelopmentRunStatus,
   getRunStatus,
   requestCancellation,
+  requestDevelopmentRunPause,
+  requestDevelopmentRunResume,
+  setDevelopmentRunBudgetCap,
 } from "./definitions.js";

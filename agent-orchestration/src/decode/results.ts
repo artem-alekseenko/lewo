@@ -19,10 +19,12 @@ import {
   decodeValidatedBlockedReview,
 } from "./review.js";
 import { decodeTreeRevision } from "./stages.js";
+import { decodeOptionalRunTaskResourceUsage } from "./resource-usage.js";
 import {
   decodeValidatedBlockedImplementationReport,
   decodeValidatedCompletedImplementationReport,
 } from "./validation.js";
+import type { RunTaskResourceUsageV1 } from "../contracts/resource-usage.js";
 
 const WORKFLOW_FAILURE_CODES = new Set<WorkflowFailureCode>([
   "implementation_report_invalid",
@@ -56,14 +58,18 @@ function decodeCommonTerminalFields(
   taskKey: string;
   requestCorrelationId: string;
   attempts: number;
-} {
+} & (
+  | { readonly resourceUsage: RunTaskResourceUsageV1 }
+  | Record<never, never>
+) {
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
   if (typeof value.requestCorrelationId !== "string") {
     failDecode(`${label}.requestCorrelationId: must be string`);
   }
-  return {
+  const resourceUsage = decodeOptionalRunTaskResourceUsage(value, label);
+  const common = {
     executionScopeKey: decodeExecutionScopeKey(
       value.executionScopeKey,
       `${label}.executionScopeKey`,
@@ -72,6 +78,9 @@ function decodeCommonTerminalFields(
     requestCorrelationId: value.requestCorrelationId,
     attempts: decodeAttempts(value.attempts, `${label}.attempts`),
   };
+  return resourceUsage !== undefined
+    ? { ...common, resourceUsage }
+    : common;
 }
 
 export function decodeCancelledResult(

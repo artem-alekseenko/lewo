@@ -507,7 +507,69 @@ Adoption at a phase edge starts the operator-selected next task (the operator
 explicitly chose that authority). Mid-phase adoption continues the rest of
 the phase, then pauses before the following phase.
 
-Token/cost/time budgets remain a future policy at the same
-`evaluateCampaignContinuationPolicy` boundary. The live paused T100–T104
-campaign has no frozen phase metadata and must not be claimed to have TA028
-protection.
+Token/cost/time budgets are composed at the same
+`evaluateCampaignContinuationPolicy` boundary by TA030. The live paused
+T100–T104 campaign has no frozen phase metadata and must not be claimed to
+have TA028 protection.
+
+## TA030 research (campaign resource budget)
+
+**Status:** accepted.
+
+Decision: continuation budget after settlement, not a mid-task kill switch.
+One RunTask remains one product task and may overshoot the campaign threshold.
+
+Decision: count physical provider launch attempts from TA029 journals /
+Activity `resourceUsage`, never model text. Preferred name
+`providerInvocationAttempts`.
+
+Decision: token totals only from backend-owned structured metadata. Read-only
+evidence on 2026-09-01 (no inference):
+
+- Cursor CLI `2026.08.31-4057e58`: accepted `--print --output-format text`.
+  JSON output-format exists but schema unproven. Token accounting unsupported.
+- Codex CLI `0.151.0`: historical TUI `token_count` exists, but accepted
+  `codex exec --ephemeral` does not persist sessions or prove exec JSONL
+  token schema. Token accounting unsupported at the accepted interface.
+
+Therefore invocation-only budgets are usable; `maxTotalTokens` fails closed
+for executor=Cursor/grok-4.6/high + reviewer=Codex/gpt-5.6-terra/high.
+
+Decision: orchestration policy `1.1.0` for exactly +1 complete pass
+(`maxCorrectionAttempts` 3→4). Current `1.1.0` is required by official
+new-start clients **and** native Workflow histories
+(`patched("ta030-current-orchestration-policy-v1")` at RunTask and
+DevelopmentRun entry). `1.0.0` is accepted only while replaying
+already-recorded historical Workflow authority/checkpoints. A fresh Temporal
+`workflow.start` is not replay and cannot select `1.0.0`.
+
+Decision: continuation safety threshold is frozen campaign policy
+(`stopThresholdBasisPoints`, default 8000 = 80% from
+`DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS`). Node/client resolves
+the default before Workflow start. Workflow never reads the constant.
+Editing the TypeScript default is not hot reload: rebuild the Node/client
+and re-prove TA026 runtime freshness before new campaigns observe it.
+Existing campaigns stay frozen until explicit Update / `sync-defaults`
+against the already-updated client.
+Integer comparison: `consumed * 10000 >= hardCap * bps`. Hard-cap exhaustion
+wins over threshold reached; threshold wins over `phase_boundary`. Current
+task is never cancelled for budget.
+
+Decision: budget-enabled campaigns fail closed when a settled RunTask omits
+`resourceUsage` (`campaign_invariant_failed`). Missing usage is never zero.
+No-budget/pre-TA030 results may omit the field.
+
+Decision: cap-update `resumeAllowed` is the same eligibility as Workflow
+state: `accountingStatus === "ok"` AND no exhausted dimensions AND no
+threshold-reached dimensions. Cap/threshold increases cannot repair
+`resource_accounting_unproven`. Threshold may move in either direction;
+hard caps remain monotonic.
+
+Decision: checkpoint v4 + `patched("ta030-resource-budget-v1")` so pre-TA030
+histories keep emitting v1/v2/v3. Native current-policy authority uses
+`patched("ta030-current-orchestration-policy-v1")` at RunTask and
+DevelopmentRun entry. Cap mutation uses Temporal Update
+`setDevelopmentRunBudgetCap` (absolute caps, idempotent equal values).
+
+Do not retrofit old campaigns. Campaign caps are not TA026 identity inputs;
+changing pass-limit source under `src/` is.

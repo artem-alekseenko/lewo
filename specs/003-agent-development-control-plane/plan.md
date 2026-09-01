@@ -506,8 +506,45 @@ TA029 remains accepted. This task does not redesign model runtime profiles.
 - Adoption may start mid-phase or at a phase edge; stop policy applies between
   settlements only.
 - Query exposes bounded `phaseBoundary` only while paused at the edge.
-- Token/resource-budget stopping is out of scope (future policy at the same
-  boundary).
+- Campaign invocation/token continuation budgets are TA030 (same boundary;
+  resource pause precedes phase_boundary).
 - Coverage: `test/TA028-coverage.md` + `ta028-unit.test.ts` +
   `integration/ta028-development-run.integration.test.ts`.
 - Do not retrofit the live paused T100–T104 campaign.
+
+## TA030 — Campaign token & model-invocation budget
+
+**Status:** accepted.
+
+TA028 remains accepted. TA029 remains accepted.
+
+- Frozen `CampaignResourceBudgetPolicyV1` on DevelopmentRun input/checkpoint v4.
+  Caps are campaign continuation authority, not plan/runtime-identity authority.
+- CLI: `--max-provider-invocations`, `--max-total-tokens`; no silent defaults.
+  `maxTotalTokens` fails closed unless every selected backend proves trusted
+  per-invocation totals (Cursor executor + Codex reviewer currently do not).
+- Physical `providerInvocationAttempts` from TA029 Activity/provenance.
+  Unavailable tokens never count as zero. Budget-enabled settled RunTask
+  results MUST carry `resourceUsage`; absence is `campaign_invariant_failed`
+  (never synthesized as zero).
+- Extra complete executor/reviewer pass: orchestration policy `1.1.0`
+  (`maxCorrectionAttempts` 3 → 4; complete passes 4 → 5). Current `1.1.0` is
+  required by official new-start clients **and** native Workflow histories
+  (`ta030-current-orchestration-policy-v1`). `1.0.0` is accepted only while
+  replaying already-recorded histories/checkpoints. A fresh `workflow.start`
+  is not replay.
+- Continuation safety threshold: frozen `stopThresholdBasisPoints` (default
+  8000 = 80%) evaluated only before the next product task. Hard cap remains
+  absolute. Pause `resource_budget_threshold_reached` is distinct from
+  exhaustion. Integer comparison only.
+- Temporal Update `setDevelopmentRunBudgetCap` for absolute policy mutation
+  (monotonic caps; bidirectional threshold). Update `resumeAllowed` matches
+  Workflow eligibility (`accountingStatus=ok` AND no exhausted AND no
+  threshold-reached dimensions); cap/threshold raises cannot clear unproven
+  accounting and never auto-resume.
+- `development:budget set-policy` is canonical; `set-cap` is the hard-cap
+  alias; `sync-defaults` copies the Node config constant through Update.
+  Editing the TypeScript default is not hot reload: rebuild/current
+  control-plane freshness is required for new campaigns; running campaigns
+  need explicit `sync-defaults` after the updated client is active.
+- Coverage: `test/TA030-coverage.md`.

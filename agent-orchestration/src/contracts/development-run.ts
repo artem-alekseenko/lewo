@@ -23,6 +23,11 @@ import type {
   TrustedDevelopmentCompletionBaselineV1,
 } from "./development-completion-baseline.js";
 import type { DevelopmentRuntimeIdentityDigest } from "./development-runtime-identity.js";
+import type { CampaignResourceBudgetPolicyV1 } from "./campaign-resource-budget.js";
+import type {
+  CampaignResourceBudgetStateV1,
+  DevelopmentRunResourceBudgetStatus,
+} from "./campaign-resource-budget.js";
 
 export type { TrustedTaskExecutionAuthority };
 export type {
@@ -51,6 +56,13 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 =
  */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 =
   "development-run-checkpoint/3" as const;
+
+/**
+ * TA030 Continue-As-New checkpoint: TA026 identity plus frozen campaign
+ * resource-budget state (null when budget policy is disabled).
+ */
+export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 =
+  "development-run-checkpoint/4" as const;
 
 export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
 
@@ -99,6 +111,11 @@ export interface DevelopmentRunInput {
    * inside Workflow code. Canonical `development-runtime-identity/1` digest.
    */
   readonly requiredRuntimeIdentity?: DevelopmentRuntimeIdentityDigest;
+  /**
+   * TA030 campaign continuation budget. Absent/null on pre-TA030 and on
+   * campaigns started without budget flags. Operator cannot inject usage.
+   */
+  readonly resourceBudgetPolicy?: CampaignResourceBudgetPolicyV1 | null;
 }
 
 /**
@@ -174,10 +191,28 @@ export interface DevelopmentRunCheckpointV3 {
   readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
 }
 
+/**
+ * TA030 checkpoint. `resourceBudget` is null when the campaign froze no
+ * budget policy. Usage is Workflow-derived and cannot appear on initial input.
+ */
+export interface DevelopmentRunCheckpointV4 {
+  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
+  readonly plan: TrustedPlanSnapshot;
+  readonly completed: readonly TrustedTaskCompletion[];
+  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  readonly executionBaseRevision: TreeRevision;
+  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
+  readonly policyVersion: AgentPolicyVersion;
+  readonly status: "running";
+  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+  readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
+}
+
 export type DevelopmentRunCheckpoint =
   | DevelopmentRunCheckpointV1
   | DevelopmentRunCheckpointV2
-  | DevelopmentRunCheckpointV3;
+  | DevelopmentRunCheckpointV3
+  | DevelopmentRunCheckpointV4;
 
 export type DevelopmentRunStage =
   | "STARTED"
@@ -231,6 +266,11 @@ export interface DevelopmentRunStatus {
    * Absent on pre-TA028 query payloads (decode defaults to null).
    */
   readonly phaseBoundary: DevelopmentRunPhaseBoundary | null;
+  /**
+   * TA030 campaign resource budget. Absent on pre-TA030 payloads (decode
+   * defaults to null). Null when the campaign froze no budget policy.
+   */
+  readonly resourceBudget: DevelopmentRunResourceBudgetStatus | null;
 }
 
 export type DevelopmentRunSupervisorFailureKind =

@@ -13,6 +13,8 @@
  * Credentials, URLs, executable paths, and shell snippets are forbidden.
  */
 
+import type { ModelInvocationResourceUsageV1 } from "./resource-usage.js";
+
 export const MODEL_RUNTIME_PROFILE_SCHEMA_VERSION =
   "model-runtime-profile/1" as const;
 
@@ -117,6 +119,9 @@ export function brandModelRuntimeProfileDigest(
 export const MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION =
   "model-invocation-provenance/1" as const;
 
+export const MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2 =
+  "model-invocation-provenance/2" as const;
+
 export type ModelInvocationRole = ModelRuntimeRole;
 
 export type ModelInvocationOutcome =
@@ -132,7 +137,7 @@ export type ModelObservationStatus = "proven" | "unproven";
  * Bounded, non-secret per-invocation provenance. Never includes prompts,
  * hidden reasoning, auth tokens, or raw unrestricted provider responses.
  */
-export interface ModelInvocationProvenance {
+export interface ModelInvocationProvenanceV1 {
   readonly schemaVersion: typeof MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION;
   readonly taskKey: string;
   readonly role: ModelInvocationRole;
@@ -159,6 +164,20 @@ export interface ModelInvocationProvenance {
   };
 }
 
+/**
+ * TA030 provenance: v1 fields plus bounded trusted resourceUsage.
+ * Historical v1 bytes are never mutated; v1 means token accounting unrecorded.
+ */
+export interface ModelInvocationProvenanceV2
+  extends Omit<ModelInvocationProvenanceV1, "schemaVersion"> {
+  readonly schemaVersion: typeof MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2;
+  readonly resourceUsage: ModelInvocationResourceUsageV1;
+}
+
+export type ModelInvocationProvenance =
+  | ModelInvocationProvenanceV1
+  | ModelInvocationProvenanceV2;
+
 export type HistoricalAuditEvidenceStatus = "proven" | "unproven";
 
 export interface HistoricalModelInvocationAuditRow {
@@ -175,4 +194,6 @@ export interface HistoricalModelInvocationAuditRow {
   readonly bindingBasis: string;
   readonly modelStatus: HistoricalAuditEvidenceStatus;
   readonly effortStatus: HistoricalAuditEvidenceStatus;
+  readonly tokenAccounting?: "trusted" | "unavailable";
+  readonly totalTokens?: number | null;
 }

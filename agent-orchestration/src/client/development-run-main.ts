@@ -27,6 +27,7 @@ import {
 import { isPlanAuthorityError } from "../plan/errors.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { DecodeError } from "../decode/errors.js";
+import { TokenAccountingUnsupportedError } from "../runtime/resource-accounting-capability.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
 import { DevelopmentCompletionBaselineError } from "../pure/development-completion-baseline.js";
 import { DevelopmentRuntimeFreshnessError } from "../contracts/development-runtime-freshness.js";
@@ -79,6 +80,14 @@ function printError(error: unknown): void {
   }
   if (error instanceof DecodeError) {
     printJson({ error: "decode", message: error.message });
+    return;
+  }
+  if (error instanceof TokenAccountingUnsupportedError) {
+    printJson({
+      error: "token_accounting_unsupported",
+      code: error.code,
+      message: error.message,
+    });
     return;
   }
   const message = error instanceof Error ? error.message : String(error);

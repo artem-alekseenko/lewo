@@ -304,7 +304,7 @@ async function createTa019Harness(input: {
         repositoryKey: REPO_KEY,
         planSourceRevision: planRev,
         sourcePlanLocator: PLAN_LOCATOR,
-        orchestrationPolicyVersion: "1.0.0",
+        orchestrationPolicyVersion: "1.1.0",
         policyVersion: "1.0.0",
       },
       {
@@ -330,7 +330,7 @@ async function createTa019Harness(input: {
         planSourceRevision: adoptInput.planRev,
         sourcePlanLocator: PLAN_LOCATOR,
         baselineSourceLocator: adoptInput.baselineSourceLocator,
-        orchestrationPolicyVersion: "1.0.0",
+        orchestrationPolicyVersion: "1.1.0",
         policyVersion: "1.0.0",
       },
       {
@@ -835,7 +835,7 @@ describe("TA019 terminal — definition proof failure never pauses", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.0.0",
+          orchestrationPolicyVersion: "1.1.0",
           policyVersion: "1.0.0",
         },
         {

@@ -7,6 +7,7 @@ import { decodeArtifactBinding } from "./artifacts.js";
 import { decodeNonEmptyExternalBlockCodes } from "./block-codes.js";
 import { assertObject, failDecode } from "./errors.js";
 import { decodeExecutorRenderProtocolDiagnostic } from "./executor-protocol-diagnostic.js";
+import { decodeModelInvocationResourceUsage } from "./resource-usage.js";
 
 const TREE_REVISION_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -46,13 +47,26 @@ export function decodeExecutionStageResult(
   if (kind === "render_invalid") {
     const keys = Object.keys(value);
     for (const key of keys) {
-      if (key !== "kind" && key !== "protocolDiagnostic") {
+      if (
+        key !== "kind" &&
+        key !== "protocolDiagnostic" &&
+        key !== "resourceUsage"
+      ) {
         failDecode(`${label}: render_invalid unknown field ${key}`);
       }
     }
+    const resourceUsage =
+      "resourceUsage" in value && value.resourceUsage !== undefined
+        ? decodeModelInvocationResourceUsage(
+            value.resourceUsage,
+            `${label}.resourceUsage`,
+          )
+        : undefined;
     if (!("protocolDiagnostic" in value) || value.protocolDiagnostic === undefined) {
-      // Pre-TA022 histories: plain { kind: "render_invalid" }.
-      return { kind: "render_invalid" };
+      return {
+        kind: "render_invalid",
+        ...(resourceUsage !== undefined ? { resourceUsage } : {}),
+      };
     }
     return {
       kind: "render_invalid",
@@ -60,10 +74,18 @@ export function decodeExecutionStageResult(
         value.protocolDiagnostic,
         `${label}.protocolDiagnostic`,
       ),
+      ...(resourceUsage !== undefined ? { resourceUsage } : {}),
     };
   }
 
   if (kind === "draft_ready") {
+    const resourceUsage =
+      "resourceUsage" in value && value.resourceUsage !== undefined
+        ? decodeModelInvocationResourceUsage(
+            value.resourceUsage,
+            `${label}.resourceUsage`,
+          )
+        : undefined;
     return {
       kind: "draft_ready",
       executionDraft: decodeArtifactBinding(
@@ -74,9 +96,17 @@ export function decodeExecutionStageResult(
         value.workspaceChange,
         `${label}.workspaceChange`,
       ),
+      ...(resourceUsage !== undefined ? { resourceUsage } : {}),
     };
   }
 
+  const blockedUsage =
+    "resourceUsage" in value && value.resourceUsage !== undefined
+      ? decodeModelInvocationResourceUsage(
+          value.resourceUsage,
+          `${label}.resourceUsage`,
+        )
+      : undefined;
   return {
     kind: "blocked",
     blockerEvidence: decodeArtifactBinding(
@@ -87,6 +117,7 @@ export function decodeExecutionStageResult(
       value.externalBlockCodes,
       `${label}.externalBlockCodes`,
     ),
+    ...(blockedUsage !== undefined ? { resourceUsage: blockedUsage } : {}),
   };
 }
 

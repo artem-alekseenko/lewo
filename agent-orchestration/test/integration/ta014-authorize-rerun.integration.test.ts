@@ -173,7 +173,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
       {
         repositoryKey: "demo-repo",
         taskKey: "ta014-rerun-happy",
-        orchestrationPolicyVersion: "1.0.0",
+        orchestrationPolicyVersion: "1.1.0",
         policyVersion: "1.0.0",
       },
       {
@@ -228,7 +228,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
           {
             repositoryKey: "demo-repo",
             taskKey: "ta014-rerun-open",
-            orchestrationPolicyVersion: "1.0.0",
+            orchestrationPolicyVersion: "1.1.0",
             policyVersion: "1.0.0",
           },
           { baseAuthority: baseAuthority() },
@@ -261,7 +261,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
       {
         repositoryKey: "demo-repo",
         taskKey: "ta014-double-rerun",
-        orchestrationPolicyVersion: "1.0.0",
+        orchestrationPolicyVersion: "1.1.0",
         policyVersion: "1.0.0",
       },
       {
@@ -279,7 +279,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
           {
             repositoryKey: "demo-repo",
             taskKey: "ta014-double-rerun",
-            orchestrationPolicyVersion: "1.0.0",
+            orchestrationPolicyVersion: "1.1.0",
             policyVersion: "1.0.0",
           },
           {

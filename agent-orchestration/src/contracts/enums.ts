@@ -43,7 +43,7 @@ export type StartRejectionCode =
   | "invalid_task_key"
   | "correlation_id_reused";
 
-export type OrchestrationPolicyVersion = "1.0.0";
+export type OrchestrationPolicyVersion = "1.0.0" | "1.1.0";
 
 /**
  * Supported / current start-authority AgentPolicyVersion corresponding to the
@@ -68,12 +68,17 @@ export type CandidateAgentPolicyVersion = string & {
 };
 
 export interface OrchestrationPolicyV1 {
-  version: "1.0.0";
-  maxCorrectionAttempts: 3;
+  version: OrchestrationPolicyVersion;
+  maxCorrectionAttempts: number;
   maxExecutorRenderAttempts: 2;
   maxReviewRenderAttempts: 2;
 }
 
+/**
+ * Pre-TA030 orchestration policy. Frozen for replay of histories that
+ * recorded `orchestrationPolicyVersion: "1.0.0"`.
+ * Effective complete executor/reviewer passes = 1 initial + 3 corrections = 4.
+ */
 export const ORCHESTRATION_POLICY_V1: OrchestrationPolicyV1 = {
   version: "1.0.0",
   maxCorrectionAttempts: 3,
@@ -81,8 +86,75 @@ export const ORCHESTRATION_POLICY_V1: OrchestrationPolicyV1 = {
   maxReviewRenderAttempts: 2,
 };
 
+/**
+ * TA030 orchestration policy: exactly one additional complete
+ * executor/reviewer pass versus 1.0.0.
+ * Effective complete executor/reviewer passes = 1 initial + 4 corrections = 5.
+ */
+export const ORCHESTRATION_POLICY_V1_1: OrchestrationPolicyV1 = {
+  version: "1.1.0",
+  maxCorrectionAttempts: 4,
+  maxExecutorRenderAttempts: 2,
+  maxReviewRenderAttempts: 2,
+};
+
+/** Current start-authority and native-Workflow-history orchestration policy (TA030). */
 export const SUPPORTED_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
+  "1.1.0";
+
+/** Replay/legacy campaigns that froze 1.0.0 before the extra pass. */
+export const LEGACY_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
   "1.0.0";
+
+/**
+ * Versions that may appear on already-recorded Workflow input, checkpoints,
+ * and Event History. Not new-start authority.
+ */
+export const REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
+  ["1.0.0", "1.1.0"];
+
+/** @deprecated Use {@link REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS}. */
+export const ACCEPTED_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
+  REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS;
+
+/** New operator-controlled execution must select exactly this version. */
+export function isCurrentOrchestrationPolicyVersion(
+  value: unknown,
+): value is OrchestrationPolicyVersion {
+  return value === SUPPORTED_ORCHESTRATION_POLICY_VERSION;
+}
+
+/**
+ * Historical/replay decode only. Must not be used as new-start authority.
+ */
+export function isReplayCompatibleOrchestrationPolicyVersion(
+  value: unknown,
+): value is OrchestrationPolicyVersion {
+  return value === "1.0.0" || value === "1.1.0";
+}
+
+/**
+ * @deprecated Replay/historical decode alias of
+ * {@link isReplayCompatibleOrchestrationPolicyVersion}. Not start authority.
+ */
+export function isAcceptedOrchestrationPolicyVersion(
+  value: unknown,
+): value is OrchestrationPolicyVersion {
+  return isReplayCompatibleOrchestrationPolicyVersion(value);
+}
+
+export function resolveOrchestrationPolicy(
+  version: OrchestrationPolicyVersion,
+): OrchestrationPolicyV1 {
+  return version === "1.1.0" ? ORCHESTRATION_POLICY_V1_1 : ORCHESTRATION_POLICY_V1;
+}
+
+/** Complete executor→reviewer passes = 1 initial + maxCorrectionAttempts. */
+export function maxCompleteExecutorReviewerPasses(
+  policy: OrchestrationPolicyV1,
+): number {
+  return 1 + policy.maxCorrectionAttempts;
+}
 
 export const EXTERNAL_WORKFLOW_BLOCK_CODES: readonly ExternalWorkflowBlockCode[] =
   [

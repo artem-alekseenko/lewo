@@ -12,6 +12,17 @@ export const DEVELOPMENT_START_CLI_ALLOWED_FLAGS = [
   "source-plan-locator",
   "orchestration-policy-version",
   "policy-version",
+  "max-provider-invocations",
+  "max-total-tokens",
+  "budget-stop-threshold-percent",
+] as const;
+
+export const DEVELOPMENT_START_CLI_REQUIRED_FLAGS = [
+  "repository-key",
+  "plan-source-revision",
+  "source-plan-locator",
+  "orchestration-policy-version",
+  "policy-version",
 ] as const;
 
 export type DevelopmentStartCliFlag =
@@ -41,9 +52,30 @@ export const DEVELOPMENT_START_CLI_BANNED_FLAGS = [
   "next-task-key",
   "completed-phase-key",
   "current-phase-key",
+  "consumed",
+  "provider-invocation-attempts",
+  "total-tokens",
+  "token-accounting",
+  "exhausted-dimensions",
+  "resource-budget",
+  "resource-budget-state",
+  "stop-threshold-bps",
+  "stop-threshold-basis-points",
 ] as const;
 
 export const DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS = [
+  "repository-key",
+  "plan-source-revision",
+  "source-plan-locator",
+  "baseline-source-locator",
+  "orchestration-policy-version",
+  "policy-version",
+  "max-provider-invocations",
+  "max-total-tokens",
+  "budget-stop-threshold-percent",
+] as const;
+
+export const DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS = [
   "repository-key",
   "plan-source-revision",
   "source-plan-locator",
@@ -74,17 +106,33 @@ export const DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS = [
   "next-task-key",
   "completed-phase-key",
   "current-phase-key",
+  "consumed",
+  "provider-invocation-attempts",
+  "total-tokens",
+  "token-accounting",
+  "exhausted-dimensions",
+  "resource-budget",
+  "resource-budget-state",
+  "stop-threshold-bps",
+  "stop-threshold-basis-points",
 ] as const;
 
 /**
  * Adopt-preflight plan/baseline identity flags (same trusted bind surface as
  * development:adopt; policy versions are not required for readiness checks).
  */
-export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
+export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_REQUIRED_FLAGS = [
   "repository-key",
   "plan-source-revision",
   "source-plan-locator",
   "baseline-source-locator",
+] as const;
+
+export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
+  ...DEVELOPMENT_PREFLIGHT_ADOPT_CLI_REQUIRED_FLAGS,
+  "max-provider-invocations",
+  "max-total-tokens",
+  "budget-stop-threshold-percent",
 ] as const;
 
 export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS = [
@@ -161,12 +209,73 @@ function parseExactFlagPairs(
   return out;
 }
 
+export function parseExactPositiveIntegerFlag(
+  raw: string,
+  flag: string,
+): number {
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    throw new Error(`--${flag} must be a positive integer`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`--${flag} must be a safe integer`);
+  }
+  return value;
+}
+
+function optionalBudgetFields(flags: Record<string, string>): {
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
+} {
+  const out: {
+    maxProviderInvocationAttempts?: number;
+    maxTotalTokens?: number;
+    budgetStopThresholdPercent?: number;
+  } = {};
+  if (flags["max-provider-invocations"] !== undefined) {
+    out.maxProviderInvocationAttempts = parseExactPositiveIntegerFlag(
+      flags["max-provider-invocations"],
+      "max-provider-invocations",
+    );
+  }
+  if (flags["max-total-tokens"] !== undefined) {
+    out.maxTotalTokens = parseExactPositiveIntegerFlag(
+      flags["max-total-tokens"],
+      "max-total-tokens",
+    );
+  }
+  if (flags["budget-stop-threshold-percent"] !== undefined) {
+    const percent = parseExactPositiveIntegerFlag(
+      flags["budget-stop-threshold-percent"],
+      "budget-stop-threshold-percent",
+    );
+    if (percent > 100) {
+      throw new Error("--budget-stop-threshold-percent must be an integer in 1..100");
+    }
+    out.budgetStopThresholdPercent = percent;
+  }
+  if (
+    out.budgetStopThresholdPercent !== undefined &&
+    out.maxProviderInvocationAttempts === undefined &&
+    out.maxTotalTokens === undefined
+  ) {
+    throw new Error(
+      "--budget-stop-threshold-percent requires --max-provider-invocations and/or --max-total-tokens",
+    );
+  }
+  return out;
+}
+
 export interface DevelopmentStartCliRequest {
   repositoryKey: string;
   planSourceRevision: string;
   sourcePlanLocator: string;
   orchestrationPolicyVersion: string;
   policyVersion: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
 }
 
 export interface DevelopmentAdoptCliRequest {
@@ -176,6 +285,9 @@ export interface DevelopmentAdoptCliRequest {
   baselineSourceLocator: string;
   orchestrationPolicyVersion: string;
   policyVersion: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
 }
 
 /** Plan + baseline identity for adopt-mode development:preflight. */
@@ -184,6 +296,9 @@ export interface DevelopmentPreflightAdoptCliRequest {
   planSourceRevision: string;
   sourcePlanLocator: string;
   baselineSourceLocator: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  budgetStopThresholdPercent?: number;
 }
 
 export interface DevelopmentControlCliRequest {
@@ -202,7 +317,7 @@ export function parseDevelopmentStartCliArgv(
     DEVELOPMENT_START_CLI_BANNED_FLAGS,
   );
 
-  for (const key of DEVELOPMENT_START_CLI_ALLOWED_FLAGS) {
+  for (const key of DEVELOPMENT_START_CLI_REQUIRED_FLAGS) {
     if (!(key in flags)) {
       throw new Error(`missing --${key}`);
     }
@@ -214,6 +329,7 @@ export function parseDevelopmentStartCliArgv(
     sourcePlanLocator: flags["source-plan-locator"]!,
     orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
     policyVersion: flags["policy-version"]!,
+    ...optionalBudgetFields(flags),
   };
 }
 
@@ -229,7 +345,7 @@ export function parseDevelopmentAdoptCliArgv(
     DEVELOPMENT_ADOPT_CLI_BANNED_FLAGS,
   );
 
-  for (const key of DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS) {
+  for (const key of DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS) {
     if (!(key in flags)) {
       throw new Error(`missing --${key}`);
     }
@@ -242,6 +358,7 @@ export function parseDevelopmentAdoptCliArgv(
     baselineSourceLocator: flags["baseline-source-locator"]!,
     orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
     policyVersion: flags["policy-version"]!,
+    ...optionalBudgetFields(flags),
   };
 }
 
@@ -260,7 +377,7 @@ export function parseDevelopmentPreflightAdoptCliArgv(
     DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS,
   );
 
-  for (const key of DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS) {
+  for (const key of DEVELOPMENT_PREFLIGHT_ADOPT_CLI_REQUIRED_FLAGS) {
     if (!(key in flags)) {
       throw new Error(`missing --${key}`);
     }
@@ -271,6 +388,7 @@ export function parseDevelopmentPreflightAdoptCliArgv(
     planSourceRevision: flags["plan-source-revision"]!,
     sourcePlanLocator: flags["source-plan-locator"]!,
     baselineSourceLocator: flags["baseline-source-locator"]!,
+    ...optionalBudgetFields(flags),
   };
 }
 
@@ -302,4 +420,164 @@ export function parseDevelopmentResumeCliArgv(
   argv: string[],
 ): DevelopmentControlCliRequest {
   return parseControlCliArgv(argv, "resume");
+}
+
+export const DEVELOPMENT_BUDGET_SHOW_ALLOWED_FLAGS = ["workflow-id"] as const;
+
+export const DEVELOPMENT_BUDGET_SET_CAP_ALLOWED_FLAGS = [
+  "workflow-id",
+  "max-provider-invocations",
+  "max-total-tokens",
+] as const;
+
+export const DEVELOPMENT_BUDGET_SET_POLICY_ALLOWED_FLAGS = [
+  "workflow-id",
+  "max-provider-invocations",
+  "max-total-tokens",
+  "stop-threshold-percent",
+] as const;
+
+export const DEVELOPMENT_BUDGET_SYNC_DEFAULTS_ALLOWED_FLAGS = [
+  "workflow-id",
+] as const;
+
+export const DEVELOPMENT_BUDGET_CLI_BANNED_FLAGS = [
+  ...DEVELOPMENT_CONTROL_CLI_BANNED_FLAGS,
+  "delta",
+  "consumed",
+  "provider-invocation-attempts",
+  "total-tokens",
+  "stop-threshold-bps",
+  "stop-threshold-basis-points",
+] as const;
+
+export interface DevelopmentBudgetShowCliRequest {
+  workflowId: string;
+}
+
+export interface DevelopmentBudgetSetCapCliRequest {
+  workflowId: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+}
+
+export interface DevelopmentBudgetSetPolicyCliRequest {
+  workflowId: string;
+  maxProviderInvocationAttempts?: number;
+  maxTotalTokens?: number;
+  stopThresholdPercent?: number;
+}
+
+export interface DevelopmentBudgetSyncDefaultsCliRequest {
+  workflowId: string;
+}
+
+function parseStopThresholdPercentFlag(raw: string): number {
+  const percent = parseExactPositiveIntegerFlag(raw, "stop-threshold-percent");
+  if (percent > 100) {
+    throw new Error("--stop-threshold-percent must be an integer in 1..100");
+  }
+  return percent;
+}
+
+export function parseDevelopmentBudgetShowCliArgv(
+  argv: string[],
+): DevelopmentBudgetShowCliRequest {
+  const flags = parseExactFlagPairs(
+    argv,
+    DEVELOPMENT_BUDGET_SHOW_ALLOWED_FLAGS,
+    DEVELOPMENT_BUDGET_CLI_BANNED_FLAGS,
+  );
+  if (!("workflow-id" in flags)) {
+    throw new Error("missing --workflow-id");
+  }
+  return { workflowId: flags["workflow-id"]! };
+}
+
+export function parseDevelopmentBudgetSetCapCliArgv(
+  argv: string[],
+): DevelopmentBudgetSetCapCliRequest {
+  const flags = parseExactFlagPairs(
+    argv,
+    DEVELOPMENT_BUDGET_SET_CAP_ALLOWED_FLAGS,
+    DEVELOPMENT_BUDGET_CLI_BANNED_FLAGS,
+  );
+  if (!("workflow-id" in flags)) {
+    throw new Error("missing --workflow-id");
+  }
+  const caps = optionalBudgetFields(flags);
+  if (
+    caps.maxProviderInvocationAttempts === undefined &&
+    caps.maxTotalTokens === undefined
+  ) {
+    throw new Error(
+      "set-cap requires --max-provider-invocations and/or --max-total-tokens",
+    );
+  }
+  return {
+    workflowId: flags["workflow-id"]!,
+    ...(caps.maxProviderInvocationAttempts !== undefined
+      ? { maxProviderInvocationAttempts: caps.maxProviderInvocationAttempts }
+      : {}),
+    ...(caps.maxTotalTokens !== undefined
+      ? { maxTotalTokens: caps.maxTotalTokens }
+      : {}),
+  };
+}
+
+export function parseDevelopmentBudgetSetPolicyCliArgv(
+  argv: string[],
+): DevelopmentBudgetSetPolicyCliRequest {
+  const flags = parseExactFlagPairs(
+    argv,
+    DEVELOPMENT_BUDGET_SET_POLICY_ALLOWED_FLAGS,
+    DEVELOPMENT_BUDGET_CLI_BANNED_FLAGS,
+  );
+  if (!("workflow-id" in flags)) {
+    throw new Error("missing --workflow-id");
+  }
+  const request: DevelopmentBudgetSetPolicyCliRequest = {
+    workflowId: flags["workflow-id"]!,
+  };
+  if (flags["max-provider-invocations"] !== undefined) {
+    request.maxProviderInvocationAttempts = parseExactPositiveIntegerFlag(
+      flags["max-provider-invocations"],
+      "max-provider-invocations",
+    );
+  }
+  if (flags["max-total-tokens"] !== undefined) {
+    request.maxTotalTokens = parseExactPositiveIntegerFlag(
+      flags["max-total-tokens"],
+      "max-total-tokens",
+    );
+  }
+  if (flags["stop-threshold-percent"] !== undefined) {
+    request.stopThresholdPercent = parseStopThresholdPercentFlag(
+      flags["stop-threshold-percent"],
+    );
+  }
+  if (
+    request.maxProviderInvocationAttempts === undefined &&
+    request.maxTotalTokens === undefined &&
+    request.stopThresholdPercent === undefined
+  ) {
+    throw new Error(
+      "set-policy requires --max-provider-invocations, --max-total-tokens, and/or --stop-threshold-percent",
+    );
+  }
+  return request;
+}
+
+export function parseDevelopmentBudgetSyncDefaultsCliArgv(
+  argv: string[],
+): DevelopmentBudgetSyncDefaultsCliRequest {
+  const flags = parseExactFlagPairs(
+    argv,
+    DEVELOPMENT_BUDGET_SYNC_DEFAULTS_ALLOWED_FLAGS,
+    DEVELOPMENT_BUDGET_CLI_BANNED_FLAGS,
+  );
+  if (!("workflow-id" in flags)) {
+    throw new Error("missing --workflow-id");
+  }
+  return { workflowId: flags["workflow-id"]! };
 }

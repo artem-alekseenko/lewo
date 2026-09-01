@@ -63,6 +63,13 @@ import {
   TA025_CHECKOUT_SYNC_PATCH,
   TA026_RUNTIME_IDENTITY_PATCH,
 } from "../contracts/development-run.js";
+import {
+  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
+  TA030_RESOURCE_BUDGET_PATCH,
+  type CampaignResourceBudgetStateV1,
+  type DevelopmentRunResourceBudgetStatus,
+} from "../contracts/campaign-resource-budget.js";
+import { assertNativeCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
 import {
@@ -70,6 +77,8 @@ import {
   hasExplicitCheckoutSynchronization,
 } from "../decode/commit.js";
 import { decodeRunTaskResult } from "../decode/results.js";
+import type { RunTaskResult } from "../contracts/results.js";
+import { decodeSetDevelopmentRunBudgetCapInput } from "../decode/campaign-resource-budget.js";
 import { selectEligibleTask } from "../plan/eligibility.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
 import { buildCommitWorkflowId } from "../pure/commit-workflow-id.js";
@@ -82,6 +91,7 @@ import {
   buildDevelopmentRunCheckpoint,
   checkpointCompletionBaseline,
   checkpointRequiredRuntimeIdentity,
+  checkpointResourceBudget,
   DevelopmentRunCheckpointError,
 } from "../pure/development-run-checkpoint.js";
 import {
@@ -92,6 +102,13 @@ import {
   classifyDevelopmentRunInvocation,
   DevelopmentRunInvocationError,
 } from "../pure/development-run-invocation.js";
+import {
+  applyAbsoluteBudgetCapUpdate,
+  foldSettledRunTaskUsage,
+  freezeInitialBudgetState,
+  toResourceBudgetStatus,
+  withAppliedCap,
+} from "../pure/campaign-resource-budget.js";
 import {
   CampaignContinuationPolicyError,
   evaluateCampaignContinuationPolicy,
@@ -126,6 +143,7 @@ import {
   getDevelopmentRunStatus,
   requestDevelopmentRunPause,
   requestDevelopmentRunResume,
+  setDevelopmentRunBudgetCap,
 } from "./definitions.js";
 import { CommitTaskWorkflow } from "./commit-task.js";
 import { RunTaskWorkflow } from "./run-task.js";
@@ -150,6 +168,7 @@ interface DevelopmentRunState {
   pauseReason: DevelopmentRunPauseReason | null;
   resumeAllowed: boolean;
   phaseBoundary: DevelopmentRunPhaseBoundary | null;
+  resourceBudget: DevelopmentRunResourceBudgetStatus | null;
 }
 
 interface CampaignContext {
@@ -171,6 +190,8 @@ interface CampaignContext {
   forcedTaskKey: string | null;
   /** True after a closed prior RunTask for the forced task (ALLOW_DUPLICATE). */
   isTaskRetryAttempt: boolean;
+  resourceBudgetEnabled: boolean;
+  resourceBudget: CampaignResourceBudgetStateV1 | null;
 }
 
 function baselineCount(
@@ -195,6 +216,7 @@ function toStatus(state: DevelopmentRunState): DevelopmentRunStatus {
     pauseReason: state.pauseReason,
     resumeAllowed: state.resumeAllowed,
     phaseBoundary: state.phaseBoundary,
+    resourceBudget: state.resourceBudget,
   };
 }
 
@@ -233,6 +255,42 @@ function accountedTaskCount(ctx: CampaignContext): number {
   return baselineCount(ctx.completionBaseline) + ctx.completed.length;
 }
 
+function resourceBudgetStatusOf(
+  budget: CampaignResourceBudgetStateV1 | null,
+): DevelopmentRunResourceBudgetStatus | null {
+  return budget === null ? null : toResourceBudgetStatus({ state: budget });
+}
+
+function isResourceBudgetPauseReason(
+  reason: DevelopmentRunPauseReason | null,
+): boolean {
+  return (
+    reason === "resource_budget_exhausted" ||
+    reason === "resource_accounting_unproven" ||
+    reason === "resource_budget_threshold_reached"
+  );
+}
+
+function foldBudgetEnabledChildUsage(
+  budget: CampaignResourceBudgetStateV1,
+  childResult: RunTaskResult,
+  workflowId: string,
+  firstExecutionRunId: string,
+):
+  | { kind: "ok"; budget: CampaignResourceBudgetStateV1 }
+  | { kind: "missing_required_usage" } {
+  const folded = foldSettledRunTaskUsage({
+    budget,
+    childResourceUsage: childResult.resourceUsage,
+    workflowId,
+    firstExecutionRunId,
+  });
+  if (folded.kind === "missing_required_usage") {
+    return folded;
+  }
+  return { kind: "ok", budget: folded.budget };
+}
+
 /**
  * Durable local campaign supervisor.
  */
@@ -245,6 +303,13 @@ export async function DevelopmentRunWorkflow(
   const resumableCampaignEnabled = patched(TA019_RESUMABLE_CAMPAIGN_PATCH);
   const checkoutSyncEnabled = patched(TA025_CHECKOUT_SYNC_PATCH);
   const runtimeIdentityBindingEnabled = patched(TA026_RUNTIME_IDENTITY_PATCH);
+  const resourceBudgetEnabled = patched(TA030_RESOURCE_BUDGET_PATCH);
+  // History-backed current-policy discriminator. New executions record the
+  // marker and require 1.1.0. Pre-TA030 replay lacks the marker and keeps
+  // frozen 1.0.0. Must stay with the other entry version gates.
+  const currentPolicyAuthorityEnabled = patched(
+    TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
+  );
 
   const info = workflowInfo();
   let classified;
@@ -268,6 +333,10 @@ export async function DevelopmentRunWorkflow(
 
   if (classified.kind === "continuation") {
     const checkpoint: DevelopmentRunCheckpoint = classified.checkpoint;
+    assertNativeCurrentOrchestrationPolicy(
+      currentPolicyAuthorityEnabled,
+      checkpoint.orchestrationPolicyVersion,
+    );
     assertDevelopmentRunWorkflowIdMatches(
       info.workflowId,
       checkpoint.plan.sourceRepositoryKey,
@@ -292,11 +361,19 @@ export async function DevelopmentRunWorkflow(
       requiredRuntimeIdentity: checkpointRequiredRuntimeIdentity(checkpoint),
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
+      resourceBudgetEnabled,
+      resourceBudget: resourceBudgetEnabled
+        ? checkpointResourceBudget(checkpoint)
+        : null,
     };
     return runOneTaskCampaign(ctx);
   }
 
   const input: DevelopmentRunInput = classified.input;
+  assertNativeCurrentOrchestrationPolicy(
+    currentPolicyAuthorityEnabled,
+    input.orchestrationPolicyVersion,
+  );
   assertDevelopmentRunWorkflowIdMatches(
     info.workflowId,
     input.plan.sourceRepositoryKey,
@@ -322,6 +399,11 @@ export async function DevelopmentRunWorkflow(
     requiredRuntimeIdentity: input.requiredRuntimeIdentity ?? null,
     forcedTaskKey: null,
     isTaskRetryAttempt: false,
+    resourceBudgetEnabled,
+    resourceBudget:
+      resourceBudgetEnabled && input.resourceBudgetPolicy
+        ? freezeInitialBudgetState(input.resourceBudgetPolicy)
+        : null,
   };
   return runOneTaskCampaign(ctx);
 }
@@ -337,6 +419,7 @@ async function runOneTaskCampaign(
 
   let pauseRequested = false;
   let resumeRequested = false;
+  let working: CampaignContext = ctx;
 
   let state: DevelopmentRunState = {
     stage: "STARTED",
@@ -353,6 +436,7 @@ async function runOneTaskCampaign(
     pauseReason: null,
     resumeAllowed: false,
     phaseBoundary: null,
+    resourceBudget: resourceBudgetStatusOf(ctx.resourceBudget),
   };
 
   setHandler(getDevelopmentRunStatus, () => toStatus(state));
@@ -365,6 +449,49 @@ async function runOneTaskCampaign(
       if (state.campaignStatus === "paused" && state.resumeAllowed) {
         resumeRequested = true;
       }
+    });
+    setHandler(setDevelopmentRunBudgetCap, (raw) => {
+      let decoded;
+      try {
+        decoded = decodeSetDevelopmentRunBudgetCapInput(raw);
+      } catch (error) {
+        throw ApplicationFailure.nonRetryable(
+          error instanceof Error ? error.message : "invalid budget policy update",
+          "invalid_payload",
+        );
+      }
+      if (working.resourceBudget === null) {
+        return {
+          kind: "rejected" as const,
+          code: "budget_policy_disabled" as const,
+          message: "campaign has no frozen resource-budget policy",
+        };
+      }
+      const applied = applyAbsoluteBudgetCapUpdate({
+        state: working.resourceBudget,
+        update: decoded,
+      });
+      if (applied.kind === "rejected") {
+        return applied;
+      }
+      // Deterministic freeze immediately. If TASK_RUNNING, the current
+      // RunTask is never cancelled; the updated policy is enforced at the
+      // next settlement boundary before another product task starts.
+      working = {
+        ...working,
+        resourceBudget: withAppliedCap(working.resourceBudget, applied),
+      };
+      const status = resourceBudgetStatusOf(working.resourceBudget);
+      if (isResourceBudgetPauseReason(state.pauseReason)) {
+        state = {
+          ...state,
+          resourceBudget: status,
+          resumeAllowed: applied.resumeAllowed,
+        };
+      } else {
+        state = { ...state, resourceBudget: status };
+      }
+      return applied;
     });
   }
 
@@ -406,8 +533,7 @@ async function runOneTaskCampaign(
     }
   }
 
-  // Mutable working copy for in-run resume after blocked/failed.
-  let working: CampaignContext = ctx;
+  // Mutable working copy already initialized above for pause/update handlers.
 
   for (;;) {
     if (
@@ -417,7 +543,8 @@ async function runOneTaskCampaign(
       state.activeTaskKey === null &&
       state.commitWorkflowId === null
     ) {
-      await enterPaused(state, {
+      await enterPaused({
+        getState: () => state,
         reason: "operator_requested",
         forcedTaskKey: null,
         onResume: () => {
@@ -643,12 +770,34 @@ async function runOneTaskCampaign(
       });
     }
 
-    // Child settled — clear active markers before pause / terminal branching.
+    // Child settled — fold trusted usage before pause / terminal branching.
+    // Budget-enabled campaigns fail closed if resourceUsage is absent.
+    if (working.resourceBudget !== null) {
+      const folded = foldBudgetEnabledChildUsage(
+        working.resourceBudget,
+        childResult,
+        childHandle.workflowId,
+        firstExecutionRunId,
+      );
+      if (folded.kind === "missing_required_usage") {
+        return supervisorFail(working, "campaign_invariant_failed", {
+          taskKey: selected.taskKey,
+          definitionDigest: authority.definitionDigest,
+          sourceRunTaskWorkflowId: childHandle.workflowId,
+          sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+        });
+      }
+      working = {
+        ...working,
+        resourceBudget: folded.budget,
+      };
+    }
     state = {
       ...state,
       activeTaskKey: null,
       sourceRunTaskWorkflowId: childHandle.workflowId,
       sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+      resourceBudget: resourceBudgetStatusOf(working.resourceBudget),
     };
 
     if (childResult.outcome === "blocked") {
@@ -656,7 +805,8 @@ async function runOneTaskCampaign(
         resumableCampaignEnabled &&
         classifyBlockedForResume(childResult) === "retry_safe"
       ) {
-        await enterPaused(state, {
+        await enterPaused({
+        getState: () => state,
           reason: "run_task_blocked",
           forcedTaskKey: selected.taskKey,
           onResume: () => {
@@ -694,7 +844,8 @@ async function runOneTaskCampaign(
         resumableCampaignEnabled &&
         classifyFailedForResume(childResult) === "retry_safe"
       ) {
-        await enterPaused(state, {
+        await enterPaused({
+        getState: () => state,
           reason: "run_task_failed_retryable",
           forcedTaskKey: selected.taskKey,
           onResume: () => {
@@ -1004,7 +1155,8 @@ async function runOneTaskCampaign(
     ) {
       let checkoutCoherent = false;
       while (!checkoutCoherent) {
-        await enterPaused(state, {
+        await enterPaused({
+        getState: () => state,
           reason: "checkout_synchronization_required",
           forcedTaskKey: null,
           onResume: () => {
@@ -1030,7 +1182,8 @@ async function runOneTaskCampaign(
 
     // Operator pause after successful settlement — before next task / CAN.
     if (resumableCampaignEnabled && pauseRequested) {
-      await enterPaused(state, {
+      await enterPaused({
+        getState: () => state,
         reason: "after_commit_before_next",
         forcedTaskKey: null,
         onResume: () => {
@@ -1078,36 +1231,51 @@ async function runOneTaskCampaign(
       );
     }
 
-    // TA028: phase-boundary stop policy — after settlement, checkout sync,
-    // and any latched operator pause. Never starts the next-phase RunTask.
+    // TA028 + TA030: unified post-settlement continuation (resource then phase).
+    // Re-evaluate after a resource pause resume so a remaining phase_boundary
+    // can still stop before Continue-As-New (two-gate budget then phase).
     if (resumableCampaignEnabled) {
-      let continuation;
-      try {
-        continuation = evaluateCampaignContinuationPolicy({
-          currentTask: selected,
-          nextTask: nextSelection.task,
-        });
-      } catch (error) {
-        if (error instanceof CampaignContinuationPolicyError) {
-          return supervisorFail(
-            working,
-            "campaign_invariant_failed",
-            {
-              taskKey: selected.taskKey,
-              definitionDigest: authority.definitionDigest,
-              sourceRunTaskWorkflowId: childHandle.workflowId,
-              sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
-              commitWorkflowId: settlement.commitWorkflowId,
-            },
-          );
+      for (;;) {
+        let continuation;
+        try {
+          const budgetState = working.resourceBudget;
+          continuation = evaluateCampaignContinuationPolicy({
+            currentTask: selected,
+            nextTask: nextSelection.task,
+            resourceBudgetPolicy: budgetState?.currentPolicy ?? null,
+            ...(budgetState !== null
+              ? { resourceUsage: budgetState.usage }
+              : {}),
+          });
+        } catch (error) {
+          if (error instanceof CampaignContinuationPolicyError) {
+            return supervisorFail(
+              working,
+              "campaign_invariant_failed",
+              {
+                taskKey: selected.taskKey,
+                definitionDigest: authority.definitionDigest,
+                sourceRunTaskWorkflowId: childHandle.workflowId,
+                sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+                commitWorkflowId: settlement.commitWorkflowId,
+              },
+            );
+          }
+          throw error;
         }
-        throw error;
-      }
-      if (continuation.kind === "pause") {
-        await enterPaused(state, {
-          reason: "phase_boundary",
+        if (continuation.kind === "continue") {
+          break;
+        }
+        const resourcePause = isResourceBudgetPauseReason(continuation.reason);
+        await enterPaused({
+          getState: () => state,
+          reason: continuation.reason,
           forcedTaskKey: null,
-          phaseBoundary: continuation.phaseBoundary,
+          phaseBoundary:
+            continuation.reason === "phase_boundary"
+              ? continuation.phaseBoundary
+              : null,
+          resumeAllowed: resourcePause ? false : true,
           onResume: () => {
             resumeRequested = false;
             pauseRequested = false;
@@ -1119,6 +1287,9 @@ async function runOneTaskCampaign(
         });
         pauseRequested = false;
         resumeRequested = false;
+        if (continuation.reason === "phase_boundary") {
+          break;
+        }
       }
     }
 
@@ -1127,6 +1298,23 @@ async function runOneTaskCampaign(
     try {
       const frozenIdentity = working.requiredRuntimeIdentity;
       const carryIdentity = frozenIdentity !== null;
+      const carryBudget =
+        working.resourceBudgetEnabled &&
+        working.resourceBudget !== null &&
+        carryIdentity;
+      if (working.resourceBudget !== null && !carryBudget) {
+        return supervisorFail(
+          working,
+          "campaign_invariant_failed",
+          {
+            taskKey: selected.taskKey,
+            definitionDigest: authority.definitionDigest,
+            sourceRunTaskWorkflowId: childHandle.workflowId,
+            sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+            commitWorkflowId: settlement.commitWorkflowId,
+          },
+        );
+      }
       checkpoint = buildDevelopmentRunCheckpoint({
         plan: working.plan,
         completed: nextCompleted,
@@ -1143,6 +1331,7 @@ async function runOneTaskCampaign(
         ...(carryIdentity
           ? { requiredRuntimeIdentity: frozenIdentity }
           : {}),
+        ...(carryBudget ? { resourceBudget: working.resourceBudget } : {}),
       });
     } catch (error) {
       if (
@@ -1169,33 +1358,34 @@ async function runOneTaskCampaign(
   }
 }
 
-async function enterPaused(
-  state: DevelopmentRunState,
-  args: {
-    reason: DevelopmentRunPauseReason;
-    forcedTaskKey: string | null;
-    phaseBoundary?: DevelopmentRunPhaseBoundary | null;
-    wait: () => Promise<unknown>;
-    onResume: () => void;
-    setState: (next: DevelopmentRunState) => void;
-  },
-): Promise<void> {
+async function enterPaused(args: {
+  reason: DevelopmentRunPauseReason;
+  forcedTaskKey: string | null;
+  phaseBoundary?: DevelopmentRunPhaseBoundary | null;
+  resumeAllowed?: boolean;
+  wait: () => Promise<unknown>;
+  onResume: () => void;
+  getState: () => DevelopmentRunState;
+  setState: (next: DevelopmentRunState) => void;
+}): Promise<void> {
+  const current = args.getState();
   const phaseBoundary =
     args.reason === "phase_boundary" ? (args.phaseBoundary ?? null) : null;
   args.setState({
-    ...state,
+    ...current,
     stage: "PAUSED",
     campaignStatus: "paused",
     pauseReason: args.reason,
-    resumeAllowed: true,
+    resumeAllowed: args.resumeAllowed ?? true,
     activeTaskKey: args.forcedTaskKey,
     commitWorkflowId: null,
     phaseBoundary,
   });
   await args.wait();
   args.onResume();
+  const latest = args.getState();
   args.setState({
-    ...state,
+    ...latest,
     stage: "PLAN_VERIFIED",
     campaignStatus: "running",
     pauseReason: null,

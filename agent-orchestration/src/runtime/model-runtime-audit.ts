@@ -340,6 +340,18 @@ function collectProvenanceRows(
         bindingBasis: "physical-provenance-taskKey",
         modelStatus: record.observedModelStatus,
         effortStatus: record.observedReasoningEffortStatus,
+        ...(record.schemaVersion === "model-invocation-provenance/2"
+          ? {
+              tokenAccounting:
+                record.resourceUsage.tokenUsage.status === "trusted"
+                  ? ("trusted" as const)
+                  : ("unavailable" as const),
+              totalTokens:
+                record.resourceUsage.tokenUsage.status === "trusted"
+                  ? record.resourceUsage.tokenUsage.totalTokens
+                  : null,
+            }
+          : {}),
       });
     } catch {
       continue;

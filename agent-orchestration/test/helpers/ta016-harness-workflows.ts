@@ -11,6 +11,7 @@
  * - t072 → taskKey identity mismatch
  * - t073 → requestCorrelationId identity mismatch
  * - t074 → executionScopeKey identity mismatch
+ * - t080 → identity-valid FailedResult with NO resourceUsage (TA030 B1/B2)
  */
 
 import { workflowInfo } from "@temporalio/workflow";
@@ -82,6 +83,9 @@ export async function RunTaskWorkflow(rawInput: unknown): Promise<unknown> {
         },
         "implementation_report_invalid",
       );
+    case "t080":
+      // TA030 B1/B2: identity-valid FailedResult with NO resourceUsage.
+      return buildFailedResult(identity, "implementation_report_invalid");
     default:
       return buildFailedResult(identity, "orchestration_invariant_failed");
   }

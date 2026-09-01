@@ -465,4 +465,36 @@ sufficient for v1).
   `development-run-checkpoint/1|2|3`.
 - Checkpoint/input/resume forbid operator injection of `nextPhaseKey` /
   `nextTaskKey` / `phaseBoundary`.
-- Token/resource budgets are not modeled.
+- Campaign resource budgets are TA030 (`development-run-checkpoint/4`).
+
+### TA030 notes (data-model.md)
+
+**Status:** accepted.
+
+- `CampaignResourceBudgetPolicyV1` (`campaign-resource-budget/1`): optional
+  `maxProviderInvocationAttempts` (1..1_000_000) and/or `maxTotalTokens`
+  (1..10_000_000_000). At least one dimension required. Unknown fields fail
+  closed. Operator input cannot inject consumed usage.
+- Digest `campaign-resource-budget/1:sha256:<hex>` is status/audit only — not
+  `planDigest` and not TA026 identity.
+- `CampaignResourceBudgetStateV1` is checkpoint v4 internal state: initial
+  vs current policy, `policyRevision`, usage, `lastCountedChild`.
+- `RunTaskResourceUsageV1` / `ModelInvocationResourceUsageV1`: attempts ≥ 0
+  safe integers; tokenAccounting trusted|unavailable; unknown never zero.
+  Budget-enabled campaigns require the field on each newly settled RunTask;
+  absence is a supervisor invariant, not a zero consumption record.
+- Provenance `model-invocation-provenance/2` adds `resourceUsage`. v1 remains
+  readable and does not invent totals.
+- Pause reasons: `resource_budget_exhausted`, `resource_accounting_unproven`,
+  `resource_budget_threshold_reached`.
+- Query `resourceBudget` is null/absent on pre-TA030 payloads.
+- Frozen policy includes `stopThresholdBasisPoints` (1..10000). Default for
+  new campaigns is 8000 (80%) from
+  `DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS`. Digest binds hard
+  caps and the threshold. Changing 8000→7500 changes budget digest, not
+  planDigest / TA026 identity.
+- Orchestration policy `1.1.0`: `maxCorrectionAttempts=4` (complete passes=5).
+  Current `1.1.0` is required by official new-start clients **and** native
+  Workflow histories (`ta030-current-orchestration-policy-v1`). `1.0.0` is
+  accepted only while replaying already-recorded histories/checkpoints
+  (complete passes=4). A fresh Temporal `workflow.start` is not replay.

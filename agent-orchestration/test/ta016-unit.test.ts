@@ -94,7 +94,7 @@ const PLAN_LOCATOR = "specs/demo/tasks.md";
 const NAMESPACE = "lewo-agent-dev";
 const FIXED_CORRELATION = "aaaaaaaa-bbbb-4ccc-8ddd-111111111111";
 const POLICY = {
-  orchestrationPolicyVersion: "1.0.0",
+  orchestrationPolicyVersion: "1.1.0",
   policyVersion: "1.0.0",
 } as const;
 
