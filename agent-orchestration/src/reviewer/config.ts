@@ -7,6 +7,7 @@ import { resolveRequiredCapabilityRoots } from "../runtime/capability-roots.js";
 import { loadRuntimeMode } from "../runtime/mode.js";
 import type { ReviewerFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
+import { MODEL_PROCESS_MAX_TIMEOUT_MS } from "../pure/model-activity-timeouts.js";
 
 export type ReviewerBackend = ExecutorBackend;
 
@@ -31,7 +32,9 @@ export interface ReviewerRuntimeConfig {
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_STREAM_BYTES = 256 * 1024;
 const MIN_TIMEOUT_MS = 1_000;
-const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+// Keep the Worker-owned process deadline inside the shared Temporal Activity
+// envelope so retry cannot overlap a still-settling physical invocation.
+const MAX_TIMEOUT_MS = MODEL_PROCESS_MAX_TIMEOUT_MS;
 const MIN_STREAM_BYTES = 1_024;
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 

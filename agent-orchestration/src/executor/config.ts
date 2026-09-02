@@ -10,6 +10,7 @@ import { loadRuntimeMode } from "../runtime/mode.js";
 import type { ExecutorFilesystemCapabilities } from "../runtime/role-capabilities.js";
 import { failBoundary } from "../storage/errors.js";
 import { assertValidRepositoryKey } from "../pure/keys.js";
+import { MODEL_PROCESS_MAX_TIMEOUT_MS } from "../pure/model-activity-timeouts.js";
 
 export interface ExecutorRuntimeConfig {
   capabilities: ExecutorFilesystemCapabilities;
@@ -35,7 +36,10 @@ export interface ExecutorRuntimeConfig {
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_STREAM_BYTES = 256 * 1024;
 const MIN_TIMEOUT_MS = 1_000;
-const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+// Must remain below the Temporal model Activity deadline; see the shared
+// timeout envelope.  Otherwise Temporal can retry while the first process
+// still owns its durable physical-attempt claim.
+const MAX_TIMEOUT_MS = MODEL_PROCESS_MAX_TIMEOUT_MS;
 const MIN_STREAM_BYTES = 1_024;
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 

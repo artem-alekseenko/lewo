@@ -70,6 +70,7 @@ import {
 } from "./helpers/ta008-fixtures.js";
 import { makeGitRepo, makeWorkspaceService } from "./helpers/ta007-fixtures.js";
 import { makeDevCapabilityLayout } from "./helpers/ta013-capabilities.js";
+import { MODEL_PROCESS_MAX_TIMEOUT_MS } from "../src/pure/model-activity-timeouts.js";
 
 function processAlive(pid: number): boolean {
   try {
@@ -164,6 +165,24 @@ describe("TA008 executor config + provider invocation", () => {
           LEWO_REPOSITORY_KEY: TA008_REPO_KEY,
           LEWO_REPOSITORY_ROOT: repoRoot,
           // missing backend
+        }),
+      (err: unknown) =>
+        err instanceof OrchestrationBoundaryError &&
+        err.code === "orchestration_invariant_failed",
+    );
+  });
+
+  it("rejects a process deadline outside the Temporal model Activity envelope", () => {
+    const { repoRoot } = makeGitRepo();
+    const storageRoot = makeTempStorageRoot("lewo-ta008-timeout-");
+    assert.throws(
+      () =>
+        loadExecutorRuntimeConfig({
+          LEWO_STORAGE_ROOT: storageRoot,
+          LEWO_REPOSITORY_KEY: TA008_REPO_KEY,
+          LEWO_REPOSITORY_ROOT: repoRoot,
+          LEWO_EXECUTOR_BACKEND: "cursor",
+          LEWO_EXECUTOR_TIMEOUT_MS: String(MODEL_PROCESS_MAX_TIMEOUT_MS + 1),
         }),
       (err: unknown) =>
         err instanceof OrchestrationBoundaryError &&

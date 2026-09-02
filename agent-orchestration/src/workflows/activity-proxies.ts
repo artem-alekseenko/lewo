@@ -7,6 +7,7 @@ import type { ReviewerActivities } from "../reviewer/activities.js";
 import type { ValidationActivities } from "../validation/activities.js";
 import type { WorkspaceActivities } from "../workspace/activities.js";
 import { NON_RETRYABLE_BOUNDARY_FAILURE_TYPES } from "../pure/activity-failure-types.js";
+import { MODEL_ACTIVITY_START_TO_CLOSE_TIMEOUT } from "../pure/model-activity-timeouts.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 
 const DEFAULT_RETRY = {
@@ -39,7 +40,7 @@ export const plan = proxyActivities<PlanActivities>({
 /** Executor queue — runExecutor / runCorrection. */
 export const executor = proxyActivities<ExecutorActivities>({
   taskQueue: TASK_QUEUES.executor,
-  startToCloseTimeout: "30m",
+  startToCloseTimeout: MODEL_ACTIVITY_START_TO_CLOSE_TIMEOUT,
   heartbeatTimeout: "60s",
   retry: DEFAULT_RETRY,
 });
@@ -62,7 +63,7 @@ export const reportValidator = proxyActivities<ReportValidatorActivities>({
 /** Reviewer queue — runReviewer. */
 export const reviewer = proxyActivities<ReviewerActivities>({
   taskQueue: TASK_QUEUES.reviewer,
-  startToCloseTimeout: "30m",
+  startToCloseTimeout: MODEL_ACTIVITY_START_TO_CLOSE_TIMEOUT,
   heartbeatTimeout: "60s",
   retry: DEFAULT_RETRY,
 });
