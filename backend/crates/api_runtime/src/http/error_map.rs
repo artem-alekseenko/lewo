@@ -116,6 +116,23 @@ pub fn resolve_product_user_error_response(
     render(map_resolve_product_user_error(error), correlation_id)
 }
 
+/// Public 409 `account_access_unavailable` envelope shared by identity mapping
+/// conflicts and later protected-operation integrity failures.
+#[must_use]
+pub fn account_access_unavailable_error_response(
+    correlation_id: &RequestCorrelationId,
+) -> Response {
+    render(
+        IdentityErrorMapping {
+            status: StatusCode::CONFLICT,
+            code: "account_access_unavailable",
+            message_id: "error.account_access_unavailable",
+            shape: EnvelopeShape::NonRetryableConflict,
+        },
+        correlation_id,
+    )
+}
+
 #[must_use]
 pub fn authorize_active_user_error_response(
     error: AuthorizeActiveUserError,
@@ -455,6 +472,15 @@ mod tests {
 
     #[tokio::test]
     async fn mapping_conflict_body_is_non_retryable_without_details() {
+        let identity = resolve_product_user_error_response(
+            IdentityResolutionApplicationError::MappingConflict,
+            &correlation(),
+        );
+        let shared = account_access_unavailable_error_response(&correlation());
+        let (identity_status, identity_body) = body_json(identity).await;
+        let (shared_status, shared_body) = body_json(shared).await;
+        assert_eq!(identity_status, shared_status);
+        assert_eq!(identity_body, shared_body);
         let response = resolve_product_user_error_response(
             IdentityResolutionApplicationError::MappingConflict,
             &correlation(),
