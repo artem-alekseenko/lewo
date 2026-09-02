@@ -1,0 +1,5 @@
+{
+  "fixtureFamily": "profile/role-invariants",
+  "catalogue": "catalogue.json",
+  "cases": "cases.json"
+}
