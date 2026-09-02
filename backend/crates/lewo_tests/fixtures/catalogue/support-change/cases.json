@@ -1,0 +1,25 @@
+{
+  "storedSelection": {
+    "nativeOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e1",
+    "learningOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e2",
+    "targetOptionIds": ["6a1b0c2d-3e4f-4101-8a11-0000000000e3"]
+  },
+  "stillUnsupportedChange": {
+    "nativeOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e1",
+    "learningOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e4",
+    "targetOptionIds": ["6a1b0c2d-3e4f-4101-8a11-0000000000e3"]
+  },
+  "replacementSelection": {
+    "nativeOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e1",
+    "learningOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e2",
+    "targetOptionIds": ["6a1b0c2d-3e4f-4101-8a11-0000000000e4"]
+  },
+  "expectedAfterSupportChange": {
+    "version": 1,
+    "acceptedCatalogVersion": 1,
+    "nativeSupportStatus": "supported",
+    "learningSupportStatus": "supported",
+    "targetSupportStatuses": ["unsupported_for_new_selection"],
+    "unsupportedTargetLocalizedNameKey": "language.ar.unsupported"
+  }
+}

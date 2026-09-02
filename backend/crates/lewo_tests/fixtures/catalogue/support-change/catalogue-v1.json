@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "catalogueVersion": 1,
+  "options": [
+    {
+      "languageOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e1",
+      "languageSubtag": "en",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "en",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.en",
+      "autonymNfc": "English"
+    },
+    {
+      "languageOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e2",
+      "languageSubtag": "ru",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "ru",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.ru",
+      "autonymNfc": "Русский"
+    },
+    {
+      "languageOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e3",
+      "languageSubtag": "ar",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "ar",
+      "direction": "rtl",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.ar",
+      "autonymNfc": "العربية"
+    },
+    {
+      "languageOptionId": "6a1b0c2d-3e4f-4101-8a11-0000000000e4",
+      "languageSubtag": "de",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "de",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.de",
+      "autonymNfc": "Deutsch"
+    }
+  ]
+}

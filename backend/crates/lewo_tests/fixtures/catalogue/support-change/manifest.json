@@ -1,0 +1,6 @@
+{
+  "fixtureFamily": "catalogue/support-change",
+  "catalogueV1": "catalogue-v1.json",
+  "catalogueV2": "catalogue-v2.json",
+  "cases": "cases.json"
+}

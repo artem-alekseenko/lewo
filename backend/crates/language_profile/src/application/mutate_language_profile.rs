@@ -719,10 +719,10 @@ impl MutateLanguageProfile {
         let observed = command.observed_language_set_version()?;
         if let Some(stored) = current_set {
             if same_normalized_selection(stored, command) {
-                let catalogue = self.load_current_catalogue().await?;
+                let (accepted_catalogue, _) = self.published_catalogues_for(stored).await?;
                 let current_language_set = LanguageSet::try_accept(
                     stored.version(),
-                    &catalogue,
+                    &accepted_catalogue,
                     stored.native_option_id(),
                     stored.learning_option_id(),
                     stored.target_option_ids().iter().copied(),
@@ -888,6 +888,22 @@ impl MutateLanguageProfile {
         stored: &StoredImmutableLanguageSet,
         updated_at: ServerInstant,
     ) -> Result<ActiveLanguageProfile, MutateLanguageProfileError> {
+        let (accepted_catalogue, current_catalogue) = self.published_catalogues_for(stored).await?;
+        project_stored_language_set(
+            account_binding_id,
+            stored,
+            updated_at,
+            &accepted_catalogue,
+            &current_catalogue,
+        )
+        .map_err(map_projection_error)
+    }
+
+    /// Reconstruct stored selections against the accepted snapshot; annotate from current.
+    async fn published_catalogues_for(
+        &self,
+        stored: &StoredImmutableLanguageSet,
+    ) -> Result<(ValidatedCatalogue, ValidatedCatalogue), MutateLanguageProfileError> {
         let current_catalogue = self.load_current_catalogue().await?;
         let accepted_catalogue =
             if current_catalogue.catalogue_version() == stored.accepted_catalogue_version() {
@@ -899,14 +915,7 @@ impl MutateLanguageProfile {
                     .map_err(map_catalogue_error)?
                     .ok_or(MutateLanguageProfileError::CorruptStoredState)?
             };
-        project_stored_language_set(
-            account_binding_id,
-            stored,
-            updated_at,
-            &accepted_catalogue,
-            &current_catalogue,
-        )
-        .map_err(map_projection_error)
+        Ok((accepted_catalogue, current_catalogue))
     }
 
     async fn load_current_catalogue(
