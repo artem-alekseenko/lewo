@@ -555,7 +555,7 @@ describe("TA027 trusted validation authority", () => {
     );
   });
 
-  it("17b. production runDevelopmentAdoptPreflight returns T100 sparse authority", async () => {
+  it("17b. production runDevelopmentAdoptPreflight wires live next-task named-commands and retains t100 sparse authority", async () => {
     const repoRoot = fs.realpathSync(path.resolve(agentOrchestrationRoot(), ".."));
     const head = runGit(repoRoot, ["rev-parse", "HEAD"]);
     const layout = makeDevCapabilityLayout("lewo-ta027-preflight-");
@@ -608,8 +608,9 @@ describe("TA027 trusted validation authority", () => {
       );
 
       assert.equal(result.ok, true);
-      assert.equal(result.nextEligibleTask.taskKey, "t100");
-      assert.equal(result.taskContext.taskKey, "t100");
+      const expectedNextKey = `t${String(result.baseline.baselineCompletedCount + 1).padStart(3, "0")}`;
+      assert.equal(result.nextEligibleTask.taskKey, expectedNextKey);
+      assert.equal(result.taskContext.taskKey, expectedNextKey);
       assert.equal(result.taskContext.repositoryKey, "lewo");
       assert.match(
         result.taskContext.taskNamedCommandsAuthority,
@@ -619,20 +620,28 @@ describe("TA027 trusted validation authority", () => {
         result.taskContext.taskNamedCommandsAuthority,
         TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
       );
-      assert.equal(result.taskContext.taskNamedCommands.length, 3);
-      const cmds = result.taskContext.taskNamedCommands;
+      const expectedCmds = resolveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        taskKey: expectedNextKey,
+        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      });
+      assert.deepEqual(result.taskContext.taskNamedCommands, expectedCmds);
+      // Sparse t100 authority remains in the production table after the live
+      // frontier moves past t100. Do not treat this as a second hardcoded
+      // current-frontier canary — TA019 H owns that edge.
+      assert.equal(T100_SPARSE.length, 3);
       assert.ok(
-        cmds.every((c) => c.includes("--manifest-path backend/Cargo.toml")),
+        T100_SPARSE.every((c) => c.includes("--manifest-path backend/Cargo.toml")),
       );
       assert.ok(
-        cmds.some(
+        T100_SPARSE.some(
           (c) =>
             c.includes("--test profile_audit_outbox_t100") &&
             c.includes("--no-run"),
         ),
       );
       assert.ok(
-        cmds.some(
+        T100_SPARSE.some(
           (c) =>
             c.includes("clippy") &&
             c.includes("profile_audit_outbox_t100") &&
@@ -640,7 +649,7 @@ describe("TA027 trusted validation authority", () => {
         ),
       );
       assert.ok(
-        cmds.some(
+        T100_SPARSE.some(
           (c) =>
             c.includes("--test profile_audit_outbox_t100") &&
             c.includes("--nocapture"),
@@ -658,7 +667,7 @@ describe("TA027 trusted validation authority", () => {
       assert.equal(result.modelRuntime.reviewer.backend, "cursor");
       assert.equal(result.modelRuntime.reviewer.model, "grok-4.6");
       assert.equal(result.modelRuntime.reviewer.reasoningEffort, "high");
-      assert.equal(result.baseline.baselineCompletedCount, 99);
+      assert.ok(result.baseline.baselineCompletedCount > 0);
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });
     }

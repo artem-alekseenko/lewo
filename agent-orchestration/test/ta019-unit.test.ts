@@ -1234,7 +1234,7 @@ describe("TA019 G — development:pause / development:resume CLI boundary", () =
 // Split:
 //   1) Stable/dynamic smoke — derives baseline count + next frontier from the
 //      trusted baseline file (no hardcoded historical count in the algorithm).
-//   2) Explicit current-frontier canary — documents today's T099/T100 edge and
+//   2) Explicit current-frontier canary — documents today's T104/T105 edge and
 //      is the only place that must update after ordinary human product acceptance.
 // ---------------------------------------------------------------------------
 
@@ -1387,7 +1387,7 @@ describe("TA019 H — product 001 plan adoption proof", () => {
   );
 
   it(
-    "current product-frontier canary: baseline through T099, next t100",
+    "current product-frontier canary: baseline through T104, next t105",
     {
       skip:
         repositoryRoot === null
@@ -1412,10 +1412,15 @@ describe("TA019 H — product 001 plan adoption proof", () => {
         registry,
       );
       const source = parseDevelopmentCompletionBaselineSource(
-        JSON.parse(readProductBaselineJson(repositoryRoot!, head)) as unknown,
+        JSON.parse(
+          fs.readFileSync(
+            path.join(repositoryRoot!, PRODUCT_BASELINE_LOCATOR),
+            "utf8",
+          ),
+        ) as unknown,
       );
-      assert.equal(source.completedSourceTaskIds.length, 99);
-      assert.equal(source.completedSourceTaskIds[98], "T099");
+      assert.equal(source.completedSourceTaskIds.length, 104);
+      assert.equal(source.completedSourceTaskIds[103], "T104");
       const baseline = bindTrustedDevelopmentCompletionBaseline({
         plan,
         baselineSourceLocator: PRODUCT_BASELINE_LOCATOR,
@@ -1427,7 +1432,7 @@ describe("TA019 H — product 001 plan adoption proof", () => {
       });
       assert.equal(selection.kind, "eligible");
       if (selection.kind !== "eligible") return;
-      assert.equal(selection.task.taskKey, "t100");
+      assert.equal(selection.task.taskKey, "t105");
     },
   );
 });

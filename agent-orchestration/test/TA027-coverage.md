@@ -83,7 +83,7 @@ discarded `touchesRust` without selecting Cargo gates → only `git diff --check
 | executor history non-authoritative | `ta027-unit` 13 / 13b |
 | ValidationResult + ImplementationReport + digests | `ta027-unit` L / 14–16 |
 | Lower-level TaskContext sparse authority (T100 + ordinary empty) | `ta027-unit` 17a |
-| **Production** `runDevelopmentAdoptPreflight` T100 taskContext | `ta027-unit` 17b |
+| **Production** `runDevelopmentAdoptPreflight` live next-task named-commands + retained t100 sparse table | `ta027-unit` 17b |
 | TA026 identity binds src authority | `ta027-unit` 18 |
 | child env excludes credentials / DOCKER_HOST | `ta027-unit` 19 + `ta009-validation` |
 | TA019 product frontier dynamic + canary | `ta019-unit` H |
