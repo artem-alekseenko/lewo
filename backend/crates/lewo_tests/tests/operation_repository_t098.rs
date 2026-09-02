@@ -12,6 +12,7 @@ use language_profile::domain::catalogue::LanguageOptionId;
 use serde_json::json;
 use shared_kernel::{AccountBindingId, ProductUserId, ServerClock, ServerInstant};
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 
 mod domain {
@@ -113,6 +114,22 @@ async fn migrate(db: &IsolatedDatabase) -> Result<()> {
         .await
         .context("run reviewed migrations")?;
     Ok(())
+}
+
+async fn runtime_role_pool(db: &IsolatedDatabase) -> Result<PgPool> {
+    PgPoolOptions::new()
+        .max_connections(5)
+        .after_connect(|connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE lewo_language_profile")
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await
+        .context("connect lewo_language_profile runtime-role pool")
 }
 
 async fn seed_head(pool: &PgPool, owner: ProductUserId, binding: AccountBindingId) -> Result<()> {
@@ -305,12 +322,12 @@ async fn operation_postgres_compaction_is_atomic_idempotent_and_binding_free() -
     sqlx::query("SET LOCAL ROLE lewo_language_profile")
         .execute(&mut *transaction)
         .await?;
-    assert_eq!(
+    assert!(matches!(
         repository
             .compact_to_tombstone(&mut transaction, owner, request.operation_id(), cutoff)
             .await?,
-        OperationCompactionOutcome::Compacted
-    );
+        OperationCompactionOutcome::Compacted { .. }
+    ));
     transaction.commit().await?;
 
     let counts: (i64, i64) = sqlx::query_as(
@@ -338,23 +355,54 @@ async fn operation_postgres_compaction_is_atomic_idempotent_and_binding_free() -
     .await?;
     assert_eq!(forbidden_columns, 0);
 
-    let mut transaction = pool.begin().await?;
-    assert_eq!(
-        repository
+    let runtime_pool = runtime_role_pool(&db).await?;
+    let runtime_repository =
+        SqlxOperationRepository::new(runtime_pool.clone(), operation_digest(digest_now));
+
+    assert!(matches!(
+        runtime_repository
+            .compact_in_owned_transaction(owner, request.operation_id(), cutoff)
+            .await?,
+        OperationCompactionOutcome::AlreadyCompacted { .. }
+    ));
+
+    let mut transaction = runtime_pool.begin().await?;
+    assert!(matches!(
+        runtime_repository
             .compact_to_tombstone(&mut transaction, owner, request.operation_id(), cutoff)
             .await?,
-        OperationCompactionOutcome::AlreadyCompacted
-    );
+        OperationCompactionOutcome::AlreadyCompacted { .. }
+    ));
     transaction.commit().await?;
 
     assert_eq!(
-        repository.authorize(owner, &request).await,
+        runtime_repository.authorize(owner, &request).await,
         Err(OperationRepositoryError::Conflict)
     );
     assert_eq!(
-        repository.authorize(other_owner, &request).await,
+        runtime_repository.authorize(other_owner, &request).await,
         Err(OperationRepositoryError::NotFound)
     );
+
+    let payload = submission(request, 0xc1);
+    let mut transaction = runtime_pool.begin().await?;
+    assert!(matches!(
+        runtime_repository
+            .classify_submission(&mut transaction, owner, &payload)
+            .await?,
+        OperationSubmissionDecision::Expired
+    ));
+    transaction.commit().await?;
+
+    let mut transaction = runtime_pool.begin().await?;
+    assert_eq!(
+        runtime_repository
+            .classify_submission(&mut transaction, other_owner, &payload)
+            .await
+            .err(),
+        Some(OperationRepositoryError::NotFound)
+    );
+    transaction.commit().await?;
 
     db.cleanup().await?;
     Ok(())

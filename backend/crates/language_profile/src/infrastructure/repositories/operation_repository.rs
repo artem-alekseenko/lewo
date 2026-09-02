@@ -467,8 +467,8 @@ pub(crate) enum OperationSubmissionDecision {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OperationCompactionOutcome {
-    Compacted,
-    AlreadyCompacted,
+    Compacted { expired_at: ServerInstant },
+    AlreadyCompacted { expired_at: ServerInstant },
     NotYetEligible,
 }
 
@@ -774,7 +774,9 @@ impl SqlxOperationRepository {
         let Some(stored) = load_stored_operation_any(connection, operation_id).await? else {
             return match load_tombstone_any(connection, operation_id).await? {
                 Some(tombstone) if tombstone.product_user_id == product_user_id => {
-                    Ok(OperationCompactionOutcome::AlreadyCompacted)
+                    Ok(OperationCompactionOutcome::AlreadyCompacted {
+                        expired_at: tombstone.expired_at,
+                    })
                 }
                 _ => Err(OperationRepositoryError::NotFound),
             };
@@ -828,7 +830,29 @@ impl SqlxOperationRepository {
         if deleted != 1 {
             return Err(OperationRepositoryError::Conflict);
         }
-        Ok(OperationCompactionOutcome::Compacted)
+        Ok(OperationCompactionOutcome::Compacted {
+            expired_at: stored.operation.expires_at,
+        })
+    }
+
+    /// Own the compaction transaction so the application adapter can remain SQLx-free.
+    pub(crate) async fn compact_in_owned_transaction(
+        &self,
+        product_user_id: ProductUserId,
+        operation_id: &[u8; 16],
+        eligible_before: ServerInstant,
+    ) -> Result<OperationCompactionOutcome, OperationRepositoryError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let outcome = self
+            .compact_to_tombstone(
+                &mut transaction,
+                product_user_id,
+                operation_id,
+                eligible_before,
+            )
+            .await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(outcome)
     }
 }
 
@@ -1087,12 +1111,13 @@ async fn load_tombstone_any(
     connection: &mut PgConnection,
     operation_id: &[u8; 16],
 ) -> Result<Option<StoredTombstone>, OperationRepositoryError> {
+    // Tombstones are immutable (runtime role: SELECT, INSERT only). FOR UPDATE would
+    // require UPDATE privilege and fail closed as unavailable after compaction.
     let row = sqlx::query(
         "SELECT product_user_id::pg_catalog.text AS product_user_id,
                 (EXTRACT(EPOCH FROM expired_at) * 1000000)::bigint AS expired_at_micros
            FROM language_profile.operation_nonreuse_tombstones
-          WHERE operation_id = $1::uuid
-          FOR UPDATE",
+          WHERE operation_id = $1::uuid",
     )
     .bind(uuid_text(operation_id))
     .fetch_optional(connection)

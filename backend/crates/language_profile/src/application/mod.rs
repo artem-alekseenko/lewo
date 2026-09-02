@@ -8,6 +8,7 @@
 
 pub mod audit_policy;
 pub mod authorize_profile_operation;
+pub mod compact_operations;
 pub mod import_catalogue;
 pub mod mutate_language_profile;
 pub mod ports;
@@ -24,6 +25,12 @@ pub use authorize_profile_operation::{
     ProfileCorrelationId, ProfileHeadBinding, ProfileHeadRepository, ProfileHeadRepositoryError,
     ProfileOperationAuthorizationRepository, ProfileOperationAuthorizationRepositoryError,
     ProfileOperationAuthorizationStatus, ProfileOperationId, ScreenDocumentId,
+};
+pub use compact_operations::{
+    CompactOperationCommand, CompactOperationResult, CompactOperations, CompactOperationsError,
+    DEFAULT_FULL_OPERATION_RETENTION_MICROS, OperationCompactionRepository,
+    OperationCompactionRepositoryError, OperationTombstoneContribution,
+    PersistedOperationCompaction,
 };
 pub use mutate_language_profile::{
     MutateLanguageProfile, MutateLanguageProfileCommand, MutateLanguageProfileError,
