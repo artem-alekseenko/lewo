@@ -113,7 +113,7 @@ describe("TA027 trusted validation authority", () => {
     );
     assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /lewo-sparse-v1/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
-    assert.deepEqual(listSparseTaskNamedCommandKeys("lewo"), ["t100"]);
+    assert.deepEqual(listSparseTaskNamedCommandKeys("lewo"), ["t100", "t111"]);
   });
 
   it("1. repositoryKey=lewo + real backend Rust path => LEWO family gates", () => {

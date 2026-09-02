@@ -289,7 +289,7 @@ describe("TA020 GitBoundTaskContextProvider", () => {
     );
   });
 
-  it("sparse-v1 authority: empty for ordinary tasks; t100 carries exact gates", () => {
+  it("sparse-v1 authority: empty for ordinary tasks; t100 and t111 carry exact gates", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
       "task-named-commands/lewo-sparse-v1",
@@ -313,6 +313,16 @@ describe("TA020 GitBoundTaskContextProvider", () => {
     );
     assert.ok(
       t100.some((c) => c.includes("profile_audit_outbox_t100")),
+    );
+    assert.deepEqual(
+      resolveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        taskKey: "t111",
+        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      }),
+      [
+        "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test profile_first_save -- --test-threads=1",
+      ],
     );
   });
 

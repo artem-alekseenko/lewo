@@ -34,6 +34,11 @@ const LEWO_SPARSE_TASK_NAMED_COMMANDS: Readonly<
     `cargo clippy --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test profile_audit_outbox_t100 -- -D warnings`,
     `cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test profile_audit_outbox_t100 -- --nocapture`,
   ]),
+  // T111's acceptance is PostgreSQL-backed. The generic Rust family gates
+  // prove compilation/linting but cannot prove first-save behavior.
+  t111: Object.freeze([
+    `cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test profile_first_save -- --test-threads=1`,
+  ]),
 });
 
 /**
