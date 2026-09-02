@@ -30,6 +30,7 @@ import {
   runAgentProcess,
 } from "../src/executor/process.js";
 import { ExecutorService } from "../src/executor/service.js";
+import { readExecutorProviderProcessDiagnostic } from "../src/executor/process-failure-diagnostic.js";
 import { DecodeError } from "../src/decode/errors.js";
 import {
   decodeExecutionDraftBytes,
@@ -1200,7 +1201,7 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
 });
 
 describe("TA008 non-successful / stale outcome rejection", () => {
-  it("non-zero exit with valid draft_ready outcome is not published", async () => {
+  it("non-zero exit with valid draft_ready outcome is diagnostic render_invalid, not published", async () => {
     const ctx = makeExecutorService({ mode: "non_zero_with_outcome" });
     const prepared = prepareOwnedWorkspace(ctx);
     const worktree = ownedWorktreeAbs(ctx, prepared);
@@ -1208,13 +1209,8 @@ describe("TA008 non-successful / stale outcome rejection", () => {
       logicalImplementationAttempt: 0,
       renderAttempt: 0,
     });
-    await assert.rejects(
-      () => ctx.executor.runExecutor(baseInput(prepared)),
-      (err: unknown) =>
-        err instanceof OrchestrationBoundaryError &&
-        err.code === "orchestration_invariant_failed" &&
-        /did not exit successfully/.test(err.message),
-    );
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "render_invalid");
     assert.equal(fs.existsSync(path.join(worktree, leaf)), false);
     const cached = ctx.executor.idempotencyStore.beginOrReuse({
       executionScopeKey: prepared.scope,
@@ -1226,7 +1222,7 @@ describe("TA008 non-successful / stale outcome rejection", () => {
       activityName: "runExecutor",
       canonicalInputDigest: digestRunExecutorInput(baseInput(prepared)),
     });
-    assert.equal(cached.kind, "miss");
+    assert.equal(cached.kind, "reuse");
     // Claim remains — physical spawn happened.
     const claim = ctx.executor.attemptJournal.lookup({
       executionScopeKey: prepared.scope,
@@ -1237,6 +1233,17 @@ describe("TA008 non-successful / stale outcome rejection", () => {
       }),
     });
     assert.equal(claim.kind, "found");
+    const diagnostic = readExecutorProviderProcessDiagnostic({
+      storageRoot: ctx.config.capabilities.executorAttemptsRoot,
+      executionScopeKey: prepared.scope,
+      logicalImplementationAttempt: 0,
+      renderAttempt: 0,
+    });
+    assert.ok(diagnostic);
+    assert.equal(diagnostic.exitCode, 3);
+    assert.equal(diagnostic.terminationReason, "exit");
+    assert.equal(diagnostic.stdout.capturedSha256Hex.length, 64);
+    assert.equal(diagnostic.stderr.capturedSha256Hex.length, 64);
   });
 
   it("exit 0 without current-attempt outcome is typed render_invalid", async () => {

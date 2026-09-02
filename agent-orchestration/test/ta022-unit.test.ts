@@ -31,6 +31,11 @@ import {
   persistExecutorRenderProtocolDiagnostic,
   readExecutorRenderProtocolDiagnostic,
 } from "../src/executor/render-protocol-diagnostic.js";
+import {
+  buildExecutorProviderProcessDiagnostic,
+  persistExecutorProviderProcessDiagnostic,
+  readExecutorProviderProcessDiagnostic,
+} from "../src/executor/process-failure-diagnostic.js";
 import { FilesystemExecutorAttemptJournal } from "../src/executor/attempt-journal.js";
 import { digestRunExecutorInput } from "../src/canonical/activity-input.js";
 import { executorActivityKey } from "../src/pure/activity-keys.js";
@@ -538,6 +543,47 @@ describe("TA022 C — render_invalid diagnostics", () => {
     assert.doesNotMatch(serialized, /requirementMapping/);
     assert.doesNotMatch(serialized, /draftMarkdown/);
     assert.doesNotMatch(serialized, /SECRET|token|password/i);
+  });
+
+  it("provider-process diagnostic records only bounded process metadata", () => {
+    const root = makeTempStorageRoot("lewo-ta022-process-");
+    const scope = "P".repeat(52) as ExecutionScopeKey;
+    const diagnostic = buildExecutorProviderProcessDiagnostic({
+      logicalImplementationAttempt: 1,
+      renderAttempt: 0,
+      processResult: {
+        exitCode: 3,
+        signal: null,
+        terminationReason: "exit",
+        spawned: true,
+        stdout: {
+          bytes: new TextEncoder().encode("provider says SECRET=value"),
+          capturedByteLength: 26,
+          observedByteLength: 26,
+          truncated: false,
+        },
+        stderr: {
+          bytes: new Uint8Array(),
+          capturedByteLength: 0,
+          observedByteLength: 0,
+          truncated: false,
+        },
+      },
+    });
+    persistExecutorProviderProcessDiagnostic({
+      storageRoot: root,
+      executionScopeKey: scope,
+      diagnostic,
+    });
+    const durable = readExecutorProviderProcessDiagnostic({
+      storageRoot: root,
+      executionScopeKey: scope,
+      logicalImplementationAttempt: 1,
+      renderAttempt: 0,
+    });
+    assert.deepEqual(durable, diagnostic);
+    assert.equal(durable?.exitCode, 3);
+    assert.doesNotMatch(JSON.stringify(durable), /SECRET|provider says/);
   });
 });
 

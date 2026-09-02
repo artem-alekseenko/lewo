@@ -71,6 +71,15 @@ export {
   executorRenderDiagnosticRelativePath,
 } from "./render-protocol-diagnostic.js";
 export {
+  buildExecutorProviderProcessDiagnostic,
+  persistExecutorProviderProcessDiagnostic,
+  readExecutorProviderProcessDiagnostic,
+  decodeExecutorProviderProcessDiagnostic,
+  executorProviderProcessDiagnosticRelativePath,
+  type ExecutorProviderProcessDiagnostic,
+  type StreamDiagnostic,
+} from "./process-failure-diagnostic.js";
+export {
   EMPTY_DRAFT_REPORT_CONTENT,
   type ExecutorDraftReportContentV1,
 } from "./draft-report-content.js";

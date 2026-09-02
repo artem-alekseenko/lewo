@@ -43,6 +43,10 @@ import {
 } from "./outcome.js";
 import { persistExecutorRenderProtocolDiagnostic } from "./render-protocol-diagnostic.js";
 import {
+  buildExecutorProviderProcessDiagnostic,
+  persistExecutorProviderProcessDiagnostic,
+} from "./process-failure-diagnostic.js";
+import {
   isExecutorProcessTimeoutError,
   settleAgentProcess,
   ExecutorProcessTimeoutError,
@@ -68,6 +72,7 @@ import {
   publishDraftReadyResult,
 } from "./result-publish.js";
 import { observeWorkspaceChange } from "./worktree-observe.js";
+import { unavailableInvocationUsage } from "../pure/resource-usage.js";
 
 export interface ExecutorServiceDeps {
   config: ExecutorRuntimeConfig;
@@ -436,10 +441,10 @@ export class ExecutorService {
         throw new ExecutorProcessTimeoutError("executor process timed out");
       }
       if (processResult.terminationReason === "spawn_error") {
-        failBoundary(
-          "orchestration_invariant_failed",
-          "executor provider process failed to spawn",
-        );
+        return this.commitProviderProcessFailureAsRenderInvalid({
+          ...input,
+          processResult,
+        });
       }
 
       const outcomeRead = (():
@@ -468,10 +473,10 @@ export class ExecutorService {
       })();
 
       if (outcomeRead.kind === "process_failed") {
-        failBoundary(
-          "orchestration_invariant_failed",
-          "executor provider process did not exit successfully; refusing outcome",
-        );
+        return this.commitProviderProcessFailureAsRenderInvalid({
+          ...input,
+          processResult,
+        });
       }
 
       // Foreign reserved control leaves must not survive into publication.
@@ -601,6 +606,39 @@ export class ExecutorService {
       }
       throw error;
     }
+  }
+
+  private commitProviderProcessFailureAsRenderInvalid(input: {
+    scope: ExecutionScopeKey;
+    key: string;
+    activityName: "runExecutor" | "runCorrection";
+    canonicalInputDigest: ReturnType<typeof digestRunExecutorInput>;
+    logicalImplementationAttempt: number;
+    renderAttempt: number;
+    processResult: AgentProcessResult;
+  }): ExecutionStageResult {
+    persistExecutorProviderProcessDiagnostic({
+      storageRoot: this.config.capabilities.executorAttemptsRoot,
+      executionScopeKey: input.scope,
+      diagnostic: buildExecutorProviderProcessDiagnostic({
+        logicalImplementationAttempt: input.logicalImplementationAttempt,
+        renderAttempt: input.renderAttempt,
+        processResult: input.processResult,
+      }),
+    });
+    const committed = this.idempotencyStore.commit({
+      executionScopeKey: input.scope,
+      idempotencyKey: input.key,
+      activityName: input.activityName,
+      canonicalInputDigest: input.canonicalInputDigest,
+      output: {
+        kind: "render_invalid",
+        // The physical invocation occurred even though no trusted outcome was
+        // accepted; budget accounting must not be bypassed by this soft retry.
+        resourceUsage: unavailableInvocationUsage(),
+      },
+    });
+    return this.reverifyCachedOutput(committed, input.scope);
   }
 }
 

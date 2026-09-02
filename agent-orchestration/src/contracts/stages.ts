@@ -8,9 +8,10 @@ import type { ModelInvocationResourceUsageV1 } from "./resource-usage.js";
  * Executor / correction stage result. MUST NOT carry TreeRevision.
  *
  * TA011: `render_invalid` is a typed successful Activity outcome for an
- * otherwise-completed model process that emitted malformed/missing structured
- * protocol output. It is not an external blocker, not a correction trigger,
- * and not a Temporal infrastructure failure.
+ * model process that emitted malformed/missing structured protocol output, or
+ * an unsuccessful provider process with bounded durable diagnostics. It is
+ * retried only under a fresh render identity, never by replaying a physical
+ * Activity attempt.
  *
  * TA022: `render_invalid` MAY carry optional bounded `protocolDiagnostic`.
  * Pre-TA022 Event History values `{ kind: "render_invalid" }` remain valid.
