@@ -10,6 +10,7 @@ pub mod audit_policy;
 pub mod authorize_profile_operation;
 pub mod import_catalogue;
 pub mod ports;
+pub mod read_catalogue;
 pub mod read_language_profile;
 
 pub use audit_policy::{
@@ -23,6 +24,7 @@ pub use authorize_profile_operation::{
     ProfileOperationAuthorizationRepository, ProfileOperationAuthorizationRepositoryError,
     ProfileOperationAuthorizationStatus, ProfileOperationId, ScreenDocumentId,
 };
+pub use read_catalogue::{ReadCatalogue, ReadCatalogueError};
 pub use read_language_profile::{
     ActiveLanguageProfile, CurrentSupportStatus, LanguageProfileReadRepository,
     LanguageProfileReadRepositoryError, LanguageSetId, ReadLanguageProfile,
