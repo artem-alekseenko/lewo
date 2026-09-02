@@ -66,6 +66,7 @@ import {
 import type { ConfigRepositoryRegistry } from "./repository-registry.js";
 import { UnavailableTaskContextProvider } from "./task-context-provider.js";
 import { FilesystemWorkspaceRegistry } from "./workspace-registry.js";
+import { synchronizeTrustedTaskCompletionTracking } from "./completion-tracking.js";
 
 export interface WorkspaceServiceDeps {
   capabilities: WorkspaceFilesystemCapabilities;
@@ -250,6 +251,11 @@ export class WorkspaceService {
           "existing workspace path mismatch",
         );
       }
+      synchronizeTrustedTaskCompletionTracking({
+        repositoryKey: input.repositoryKey,
+        worktreeAbs: ownedPath,
+        taskKey: input.taskKey,
+      });
       this.idempotencyStore.commit({
         executionScopeKey: scope,
         idempotencyKey: key,
@@ -267,11 +273,16 @@ export class WorkspaceService {
       executionScopeKey: scope,
     });
     if (orphanLookup.kind === "found") {
-      resolveOwnedWorkspacePath({
+      const ownedPath = resolveOwnedWorkspacePath({
         workspacesRoot: this.deps.capabilities.workspacesRoot,
         executionScopeKey: scope,
         repositoryRoot,
         expectedHeadCommit: baseRevision,
+      });
+      synchronizeTrustedTaskCompletionTracking({
+        repositoryKey: input.repositoryKey,
+        worktreeAbs: ownedPath,
+        taskKey: input.taskKey,
       });
       this.workspaceRegistry.persist({
         workspaceRef,
@@ -293,6 +304,11 @@ export class WorkspaceService {
       repositoryRoot,
       worktreePath: worktreeAbs,
       baseRevision,
+    });
+    synchronizeTrustedTaskCompletionTracking({
+      repositoryKey: input.repositoryKey,
+      worktreeAbs,
+      taskKey: input.taskKey,
     });
 
     this.workspaceRegistry.persist({

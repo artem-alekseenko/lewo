@@ -308,7 +308,6 @@ rollout approval. Those remain later tasks.
 **Checkpoint**: Mutation, compaction, and resurrection suites with `profile_*`/`operation_*` prefixes pass.
 
 ---
-
 ## Phase 13: Guided Baseline Screen Workflow (No Experiment Extension)
 
 **Purpose**: Dependency-complete guided ScreenDocument delivery with feature enablement, application-layer reads/resolution, and a runnable guided backend—without assignment, timing anchors, or exposure.

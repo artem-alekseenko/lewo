@@ -33,7 +33,7 @@ export interface ExecutorRuntimeConfig {
   cursorAgentExecutable: string;
 }
 
-const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
+const DEFAULT_TIMEOUT_MS = MODEL_PROCESS_MAX_TIMEOUT_MS;
 const DEFAULT_MAX_STREAM_BYTES = 256 * 1024;
 const MIN_TIMEOUT_MS = 1_000;
 // Must remain below the Temporal model Activity deadline; see the shared

@@ -18,7 +18,7 @@ import {
 } from "./development-run-control.js";
 import {
   getDevelopmentRunResult,
-  queryDevelopmentRunStatus,
+  queryDevelopmentRunExecutionView,
 } from "./development-run-query.js";
 import {
   adoptDevelopmentRunWorkflow,
@@ -148,8 +148,8 @@ async function cmdQuery(argv: string[]): Promise<void> {
   }
   const { client, connection } = await createTemporalClient();
   try {
-    const status = await queryDevelopmentRunStatus(client, workflowId);
-    printJson(status);
+    const view = await queryDevelopmentRunExecutionView(client, workflowId);
+    printJson(view);
   } finally {
     await connection.close();
   }

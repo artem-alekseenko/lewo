@@ -116,6 +116,38 @@ describe("TA027 trusted validation authority", () => {
     assert.deepEqual(listSparseTaskNamedCommandKeys("lewo"), ["t100", "t111"]);
   });
 
+  it("every production sparse command compiles through the closed gate grammar", () => {
+    for (const taskKey of listSparseTaskNamedCommandKeys("lewo")) {
+      for (const command of resolveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        taskKey,
+        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      })) {
+        const resolved = resolveRequiredCommandIdentity(command);
+        assert.equal(resolved.kind, "resolved", `${taskKey}: ${command}`);
+      }
+    }
+  });
+
+  it("accepts only bounded cargo test thread-count passthrough", () => {
+    for (const command of [
+      "cargo test --workspace profile_concurrency_ -- --test-threads=1",
+      "cargo test --workspace profile_concurrency_ -- --test-threads 2",
+      "cargo test --workspace profile_concurrency_ -- --nocapture --test-threads=64",
+    ]) {
+      assert.equal(parseCargoCommandIdentity(command).kind, "resolved", command);
+    }
+    for (const command of [
+      "cargo test --workspace --test-threads=1",
+      "cargo test --workspace profile_concurrency_ -- --test-threads=0",
+      "cargo test --workspace profile_concurrency_ -- --test-threads=65",
+      "cargo test --workspace profile_concurrency_ -- --test-threads=1 --test-threads=2",
+      "cargo test --workspace profile_concurrency_ -- --test-threads=1;evil",
+    ]) {
+      assert.equal(parseCargoCommandIdentity(command).kind, "unresolved", command);
+    }
+  });
+
   it("1. repositoryKey=lewo + real backend Rust path => LEWO family gates", () => {
     const selection = selectLewo({ changedPaths: [T100_OUTBOX_PATH] });
     assert.equal(touchesLewoBackendRustFamily([T100_OUTBOX_PATH]), true);

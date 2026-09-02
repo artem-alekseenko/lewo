@@ -95,6 +95,15 @@ export function parseCargoCommandIdentity(
       if (passthrough.kind === "unresolved") {
         return passthrough;
       }
+      if (
+        passthrough.consumed[0]?.startsWith("--test-threads=") &&
+        afterSep.some((value) => value.startsWith("--test-threads="))
+      ) {
+        return {
+          kind: "unresolved",
+          notes: "duplicate cargo test --test-threads",
+        };
+      }
       afterSep.push(...passthrough.consumed);
       i += passthrough.advance;
       continue;
@@ -372,6 +381,24 @@ function parsePassthrough(
     if (tok === "--nocapture") {
       return { kind: "ok", consumed: ["--nocapture"], advance: 1 };
     }
+    if (tok === "--test-threads") {
+      const parsed = parseTestThreads(tokens[start + 1]);
+      if (parsed.kind === "unresolved") return parsed;
+      return {
+        kind: "ok",
+        consumed: [`--test-threads=${parsed.value}`],
+        advance: 2,
+      };
+    }
+    if (tok.startsWith("--test-threads=")) {
+      const parsed = parseTestThreads(tok.slice("--test-threads=".length));
+      if (parsed.kind === "unresolved") return parsed;
+      return {
+        kind: "ok",
+        consumed: [`--test-threads=${parsed.value}`],
+        advance: 1,
+      };
+    }
     return {
       kind: "unresolved",
       notes: `unsupported cargo test passthrough: ${tok}`,
@@ -398,6 +425,30 @@ function parsePassthrough(
     kind: "unresolved",
     notes: `cargo ${subcommand} does not allow passthrough`,
   };
+}
+
+/**
+ * The Rust test harness accepts a thread count after Cargo's `--` separator.
+ * Keep the trusted grammar deliberately narrow: a bounded decimal integer,
+ * canonicalized to the equals form before it reaches spawn().
+ */
+function parseTestThreads(
+  raw: string | undefined,
+): { kind: "ok"; value: number } | { kind: "unresolved"; notes: string } {
+  if (raw === undefined || !/^[1-9][0-9]*$/.test(raw)) {
+    return {
+      kind: "unresolved",
+      notes: "cargo test --test-threads must be a positive decimal integer",
+    };
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value > 64) {
+    return {
+      kind: "unresolved",
+      notes: "cargo test --test-threads must be between 1 and 64",
+    };
+  }
+  return { kind: "ok", value };
 }
 
 function buildArgv(input: {
