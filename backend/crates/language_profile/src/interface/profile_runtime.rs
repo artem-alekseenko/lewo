@@ -1,4 +1,5 @@
-//! Module-owned construction boundary for profile authorization, mutation, and read.
+//! Module-owned construction boundary for profile authorization, mutation, read,
+//! and compaction.
 //!
 //! Cross-crate composition and PostgreSQL acceptance tests can supply a prepared
 //! `language_profile` capability pool without importing this module's private
@@ -12,6 +13,9 @@ use thiserror::Error;
 
 use crate::application::audit_policy::ProfileAuditPolicy;
 use crate::application::authorize_profile_operation::AuthorizeProfileOperation;
+use crate::application::compact_operations::{
+    CompactOperations, DEFAULT_FULL_OPERATION_RETENTION_MICROS,
+};
 use crate::application::mutate_language_profile::MutateLanguageProfile;
 use crate::application::read_language_profile::ReadLanguageProfile;
 use crate::infrastructure::crypto::operation_digest::{
@@ -35,12 +39,13 @@ pub enum ProfileRuntimeError {
     InvalidConfiguration,
 }
 
-/// Profile authorization/mutation/read facade with private adapter construction.
+/// Profile authorization/mutation/read/compaction facade with private adapter construction.
 #[derive(Clone)]
 pub struct ProfileRuntime {
     authorize: AuthorizeProfileOperation,
     mutate: MutateLanguageProfile,
     read: ReadLanguageProfile,
+    compact: CompactOperations,
 }
 
 impl ProfileRuntime {
@@ -67,6 +72,13 @@ impl ProfileRuntime {
             Arc::new(operations.clone()),
             audit_policy.clone(),
         );
+        let compact = CompactOperations::new(
+            Arc::new(operations.clone()),
+            audit_policy.clone(),
+            Arc::clone(&clock),
+            DEFAULT_FULL_OPERATION_RETENTION_MICROS,
+        )
+        .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
         let mutate = MutateLanguageProfile::new(
             Arc::new(SqlxProfileMutationSessionFactory::new(
                 pool.clone(),
@@ -84,6 +96,7 @@ impl ProfileRuntime {
             authorize,
             mutate,
             read,
+            compact,
         })
     }
 
@@ -103,6 +116,12 @@ impl ProfileRuntime {
     #[must_use]
     pub fn read_language_profile(&self) -> ReadLanguageProfile {
         self.read.clone()
+    }
+
+    /// Full-operation compaction use case. Callers stay on the application surface.
+    #[must_use]
+    pub fn compact_operations(&self) -> CompactOperations {
+        self.compact.clone()
     }
 }
 
