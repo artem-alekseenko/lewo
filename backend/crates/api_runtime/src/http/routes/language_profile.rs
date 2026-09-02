@@ -530,9 +530,10 @@ struct LocalizedCopyBody {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[serde(tag = "kind")]
 enum ProfileMutationResultBody {
-    #[serde(rename = "accepted")]
+    // Internally tagged enums do not apply container `rename_all` to variant fields.
+    #[serde(rename = "accepted", rename_all = "camelCase")]
     Accepted {
         changed: bool,
         operation_id: String,
@@ -540,7 +541,7 @@ enum ProfileMutationResultBody {
         profile: LanguageProfileViewBody,
         created_first_language_set: bool,
     },
-    #[serde(rename = "unchanged")]
+    #[serde(rename = "unchanged", rename_all = "camelCase")]
     Unchanged {
         changed: bool,
         operation_id: String,
@@ -1127,5 +1128,29 @@ mod tests {
         let (status, body) = body_json(authentication_required(&correlation())).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["code"], "authentication_required");
+    }
+
+    #[tokio::test]
+    async fn accepted_mutation_result_uses_typespec_camel_case_and_omits_owner() {
+        let read = read_service(Some(stored_profile()), Arc::new(Mutex::new(Vec::new())));
+        let profile = read.read(owner()).await.expect("profile");
+        let result = MutateLanguageProfileResult::Accepted {
+            profile,
+            terminal_at: ServerInstant::from_unix_micros(VIEW_UPDATED_AT_MICROS),
+            created_first_language_set: true,
+        };
+        let body = mutation_result_body(&result, "00000000-0000-4000-8000-000000000003")
+            .expect("mutation body");
+        let json = serde_json::to_value(&body).expect("json");
+        assert_eq!(json["kind"], "accepted");
+        assert_eq!(json["changed"], true);
+        assert_eq!(json["createdFirstLanguageSet"], true);
+        assert_eq!(json["operationId"], "00000000-0000-4000-8000-000000000003");
+        assert_eq!(json["terminalAt"], "2026-07-20T12:00:00Z");
+        assert!(json.get("created_first_language_set").is_none());
+        assert!(json.get("operation_id").is_none());
+        assert!(json.get("productUserId").is_none());
+        assert!(!json.to_string().contains("productUserId"));
+        assert!(!json.to_string().contains("11111111"));
     }
 }

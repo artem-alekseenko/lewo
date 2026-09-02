@@ -3,7 +3,7 @@
 mod authorize_profile_operation_adapter;
 pub(crate) mod catalogue_repository;
 mod compact_operations_adapter;
-mod mutate_language_profile_adapter;
+pub(crate) mod mutate_language_profile_adapter;
 pub(crate) mod operation_repository;
 pub(crate) mod outbox_repository;
 pub(crate) mod profile_audit_repository;

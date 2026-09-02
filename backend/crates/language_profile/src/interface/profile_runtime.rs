@@ -1,0 +1,139 @@
+//! Module-owned construction boundary for profile authorization, mutation, and read.
+//!
+//! Cross-crate composition and PostgreSQL acceptance tests can supply a prepared
+//! `language_profile` capability pool without importing this module's private
+//! infrastructure namespace. Application services remain SQLx-free.
+
+use std::sync::Arc;
+
+use shared_kernel::{ServerClock, ServerInstant};
+use sqlx::PgPool;
+use thiserror::Error;
+
+use crate::application::audit_policy::ProfileAuditPolicy;
+use crate::application::authorize_profile_operation::AuthorizeProfileOperation;
+use crate::application::mutate_language_profile::MutateLanguageProfile;
+use crate::application::read_language_profile::ReadLanguageProfile;
+use crate::infrastructure::crypto::operation_digest::{
+    ActiveOperationDigestKey, DigestKeyMaterial, DigestKeyPurpose,
+    OPERATION_DIGEST_ENCODING_VERSION, OperationDigest, OperationDigestKeyRing,
+};
+use crate::infrastructure::repositories::mutate_language_profile_adapter::SqlxProfileMutationSessionFactory;
+use crate::infrastructure::repositories::operation_repository::SqlxOperationRepository;
+use crate::infrastructure::repositories::profile_audit_repository::SqlxProfileAuditRepository;
+use crate::infrastructure::repositories::profile_repository::SqlxProfileRepository;
+use crate::infrastructure::repositories::read_language_profile_adapter::SqlxLanguageProfileReadRepository;
+use crate::interface::catalogue_runtime::catalogue_repository;
+
+const DAY_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
+const PROFILE_AUDIT_RULE_VERSION: &str = "profile-audit-v1";
+
+/// Bounded construction failure. Adapter, digest, and credential details are omitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ProfileRuntimeError {
+    #[error("profile runtime configuration is invalid")]
+    InvalidConfiguration,
+}
+
+/// Profile authorization/mutation/read facade with private adapter construction.
+#[derive(Clone)]
+pub struct ProfileRuntime {
+    authorize: AuthorizeProfileOperation,
+    mutate: MutateLanguageProfile,
+    read: ReadLanguageProfile,
+}
+
+impl ProfileRuntime {
+    /// Construct the module facade from a prepared profile-capability pool.
+    ///
+    /// `digest_secret` is purpose-separated HMAC material for the profile-operation
+    /// key family. The injected clock governs active-key coverage; callers that
+    /// persist operations with PostgreSQL `clock_timestamp()` MUST supply a clock
+    /// aligned with that server time.
+    pub fn new(
+        pool: PgPool,
+        digest_secret: Vec<u8>,
+        clock: Arc<dyn ServerClock + Send + Sync>,
+    ) -> Result<Self, ProfileRuntimeError> {
+        let digest = operation_digest(digest_secret, Arc::clone(&clock))?;
+        let profiles = SqlxProfileRepository::new(pool.clone());
+        let operations = SqlxOperationRepository::new(pool.clone(), digest);
+        let audit = Arc::new(SqlxProfileAuditRepository::new(pool.clone()));
+        let audit_policy = ProfileAuditPolicy::new(audit, PROFILE_AUDIT_RULE_VERSION)
+            .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
+        let catalogues = catalogue_repository(pool.clone());
+        let authorize = AuthorizeProfileOperation::new(
+            Arc::new(profiles.clone()),
+            Arc::new(operations.clone()),
+            audit_policy.clone(),
+        );
+        let mutate = MutateLanguageProfile::new(
+            Arc::new(SqlxProfileMutationSessionFactory::new(
+                pool.clone(),
+                operations,
+                profiles,
+            )),
+            Arc::clone(&catalogues),
+            audit_policy,
+        );
+        let read = ReadLanguageProfile::new(
+            Arc::new(SqlxLanguageProfileReadRepository::new(pool)),
+            catalogues,
+        );
+        Ok(Self {
+            authorize,
+            mutate,
+            read,
+        })
+    }
+
+    /// Profile-operation authorization use case (creates or reads the stable binding).
+    #[must_use]
+    pub fn authorize_profile_operation(&self) -> AuthorizeProfileOperation {
+        self.authorize.clone()
+    }
+
+    /// Profile mutation use case.
+    #[must_use]
+    pub fn mutate_language_profile(&self) -> MutateLanguageProfile {
+        self.mutate.clone()
+    }
+
+    /// Owner-scoped profile read use case.
+    #[must_use]
+    pub fn read_language_profile(&self) -> ReadLanguageProfile {
+        self.read.clone()
+    }
+}
+
+fn operation_digest(
+    digest_secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<OperationDigest, ProfileRuntimeError> {
+    let now = clock.now().as_unix_micros();
+    let sign_from = now
+        .checked_sub(DAY_MICROS)
+        .ok_or(ProfileRuntimeError::InvalidConfiguration)?;
+    let sign_until = now
+        .checked_add(8 * DAY_MICROS)
+        .ok_or(ProfileRuntimeError::InvalidConfiguration)?;
+    let verify_until = now
+        .checked_add(9 * DAY_MICROS)
+        .ok_or(ProfileRuntimeError::InvalidConfiguration)?;
+    let material = DigestKeyMaterial::new(
+        DigestKeyPurpose::profile_operation(),
+        OPERATION_DIGEST_ENCODING_VERSION,
+        digest_secret,
+    )
+    .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
+    let active = ActiveOperationDigestKey::new(
+        material,
+        ServerInstant::from_unix_micros(sign_from),
+        ServerInstant::from_unix_micros(sign_until),
+        ServerInstant::from_unix_micros(verify_until),
+    )
+    .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
+    let key_ring = OperationDigestKeyRing::new(active, Vec::new())
+        .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
+    Ok(OperationDigest::new(key_ring, clock))
+}

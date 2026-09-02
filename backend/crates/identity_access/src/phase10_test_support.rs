@@ -21,3 +21,17 @@ pub use crate::infrastructure::repositories::{
     SqlxIdentityAuditRepository, SqlxIdentityResolutionUnitOfWork, SqlxMappingRepository,
     SqlxPolicyProvisioningTransaction, SqlxPolicyRepository, SqlxTombstoneRepository,
 };
+
+use crate::application::ports::{ExternalIdentity, VerifiedExternalPrincipal};
+use shared_kernel::ServerInstant;
+
+/// Construct a verified principal for isolated HTTP adapter tests.
+///
+/// This is not a production constructor and does not verify a bearer credential.
+#[must_use]
+pub fn synthetic_verified_principal(
+    external_identity: ExternalIdentity,
+    at: ServerInstant,
+) -> VerifiedExternalPrincipal {
+    VerifiedExternalPrincipal::from_verified(external_identity, at, at)
+}

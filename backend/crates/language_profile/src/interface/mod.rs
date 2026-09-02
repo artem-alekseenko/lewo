@@ -5,3 +5,4 @@
 
 pub mod catalogue_runtime;
 pub mod catalogue_source;
+pub mod profile_runtime;
