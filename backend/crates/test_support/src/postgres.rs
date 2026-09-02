@@ -61,11 +61,15 @@ impl PostgresTestEnv {
 
     async fn start_once() -> Result<Self> {
         // Configure Postgres credentials before ImageExt wrappers like `with_tag`.
+        // Keep Image::cmd `fsync=off` and raise max_connections so 100 in-flight
+        // mutation retries (T114) can each hold a backend without hitting the
+        // PostgreSQL default of 100 (admin pool + profile pool would overflow).
         let image = Postgres::default()
             .with_user("lewo_test")
             .with_password("lewo_test")
             .with_db_name("postgres")
-            .with_tag(PG_IMAGE_TAG);
+            .with_tag(PG_IMAGE_TAG)
+            .with_cmd(["-c", "fsync=off", "-c", "max_connections=300"]);
 
         let container = match timeout(READY_TIMEOUT, image.start()).await {
             Ok(Ok(container)) => container,

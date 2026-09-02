@@ -463,6 +463,7 @@ pub(crate) enum OperationSubmissionDecision {
     },
     IdentifierReused,
     Expired,
+    IntegrityUnavailable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -595,8 +596,10 @@ impl SqlxOperationRepository {
 
     /// Lock and classify a mutation submission inside the caller-owned transaction.
     ///
-    /// Expiry is evaluated from PostgreSQL after the row lock. For terminal operations,
-    /// the digest is rebuilt with the operation row's binding copy, never request data.
+    /// Expiry is evaluated from PostgreSQL after the row lock. Operation/head binding
+    /// divergence fails closed before replay-or-reuse classification. For terminal
+    /// operations, the digest is rebuilt with the operation row's binding copy, never
+    /// request data.
     pub(crate) async fn classify_submission(
         &self,
         connection: &mut PgConnection,
@@ -621,6 +624,16 @@ impl SqlxOperationRepository {
         let now = database_now(connection).await?;
         if now >= stored.operation.expires_at {
             return Ok(OperationSubmissionDecision::Expired);
+        }
+        let head_binding = match lock_profile_head(connection, product_user_id).await {
+            Ok(binding) => binding,
+            Err(OperationRepositoryError::NotFound) => {
+                return Ok(OperationSubmissionDecision::IntegrityUnavailable);
+            }
+            Err(error) => return Err(error),
+        };
+        if head_binding != stored.operation.account_binding_id {
+            return Ok(OperationSubmissionDecision::IntegrityUnavailable);
         }
         let payload = match CanonicalOperationPayload::new(
             stored.operation.account_binding_id,

@@ -205,7 +205,9 @@ impl fmt::Debug for LockedProfileHead {
     }
 }
 
-/// Operation classification after the operation row lock and stored-binding digest check.
+/// Operation classification after the operation row lock, expiry check, and
+/// operation/head binding comparison. Replay-or-reuse is not exposed when those
+/// bindings diverge.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ClassifiedMutation {
     Fresh {
@@ -217,6 +219,7 @@ pub enum ClassifiedMutation {
     },
     IdentifierReused,
     Expired,
+    IntegrityUnavailable,
 }
 
 impl fmt::Debug for ClassifiedMutation {
@@ -233,6 +236,7 @@ impl fmt::Debug for ClassifiedMutation {
                 .finish(),
             Self::IdentifierReused => formatter.write_str("IdentifierReused"),
             Self::Expired => formatter.write_str("Expired"),
+            Self::IntegrityUnavailable => formatter.write_str("IntegrityUnavailable"),
         }
     }
 }
@@ -523,6 +527,11 @@ impl MutateLanguageProfile {
                 session.abort().await.map_err(map_persistence_error)?;
                 self.record_independent_expired(&command).await?;
                 Err(MutateLanguageProfileError::OperationExpired)
+            }
+            ClassifiedMutation::IntegrityUnavailable => {
+                session.abort().await.map_err(map_persistence_error)?;
+                self.record_independent_integrity(&command).await?;
+                Err(MutateLanguageProfileError::AccountAccessUnavailable)
             }
             ClassifiedMutation::IdentifierReused => {
                 session.abort().await.map_err(map_persistence_error)?;
@@ -1623,6 +1632,33 @@ mod tests {
             conflict.calls.lock().expect("calls lock").as_slice(),
             ["operation", "head", "load_set", "persist", "commit"]
         );
+    }
+
+    #[test]
+    fn classified_binding_divergence_fails_closed_before_replay_or_reuse() {
+        let harness = harness(
+            ClassifiedMutation::IntegrityUnavailable,
+            Ok(LockedProfileHead::new(binding(0x72), None, 0)),
+            Ok(loaded_profile(binding(0x72))),
+            Err(ProfileMutationPersistenceError::CorruptStoredState),
+            Ok(ProfileAuditAppended),
+        );
+
+        assert_eq!(
+            ready(harness.service.mutate(command(None, TARGET_ID))),
+            Err(MutateLanguageProfileError::AccountAccessUnavailable)
+        );
+        assert_eq!(
+            harness.calls.lock().expect("calls lock").as_slice(),
+            ["operation", "abort", "audit"]
+        );
+        let audits = harness.audits.lock().expect("audits lock");
+        assert_eq!(audits[0].category.as_str(), "profile_integrity");
+        assert_eq!(audits[0].reason.as_str(), "account_access_unavailable");
+        assert!(audits[0].details.iter().all(|detail| {
+            detail.value().as_str() != binding(0x71).to_canonical_uuid_text()
+                && detail.value().as_str() != binding(0x72).to_canonical_uuid_text()
+        }));
     }
 
     #[test]

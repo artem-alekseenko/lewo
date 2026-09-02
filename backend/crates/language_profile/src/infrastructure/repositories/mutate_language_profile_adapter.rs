@@ -140,6 +140,9 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
                 Ok(ClassifiedMutation::IdentifierReused)
             }
             OperationSubmissionDecision::Expired => Ok(ClassifiedMutation::Expired),
+            OperationSubmissionDecision::IntegrityUnavailable => {
+                Ok(ClassifiedMutation::IntegrityUnavailable)
+            }
         }
     }
 
