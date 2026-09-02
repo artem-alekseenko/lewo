@@ -517,10 +517,16 @@ impl MutateLanguageProfile {
             .open(command.product_user_id())
             .await
             .map_err(map_persistence_error)?;
-        let classified = session
-            .classify_operation(&command)
-            .await
-            .map_err(map_persistence_error)?;
+        let classified = match session.classify_operation(&command).await {
+            Ok(classified) => classified,
+            Err(ProfileMutationPersistenceError::NotFound) => {
+                // Release the operation-row FOR UPDATE taken during classification so a
+                // subsequent wrong-owner retry stays non-enumerating (FM-OWN-001).
+                session.abort().await.map_err(map_persistence_error)?;
+                return Err(MutateLanguageProfileError::ResourceNotFound);
+            }
+            Err(error) => return Err(map_persistence_error(error)),
+        };
 
         match classified {
             ClassifiedMutation::Expired => {
