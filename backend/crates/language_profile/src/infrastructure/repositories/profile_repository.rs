@@ -69,6 +69,49 @@ impl NewLanguageSetIds {
     }
 }
 
+/// Owner-scoped immutable set fields restored for mutation replay projection.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PersistedImmutableLanguageSet {
+    language_set_id: [u8; 16],
+    version: u64,
+    catalogue_version: u64,
+    native_option_id: String,
+    learning_option_id: String,
+    target_option_ids: Vec<String>,
+}
+
+impl PersistedImmutableLanguageSet {
+    #[must_use]
+    pub(crate) const fn language_set_id(&self) -> [u8; 16] {
+        self.language_set_id
+    }
+
+    #[must_use]
+    pub(crate) const fn version(&self) -> u64 {
+        self.version
+    }
+
+    #[must_use]
+    pub(crate) const fn catalogue_version(&self) -> u64 {
+        self.catalogue_version
+    }
+
+    #[must_use]
+    pub(crate) fn native_option_id(&self) -> &str {
+        &self.native_option_id
+    }
+
+    #[must_use]
+    pub(crate) fn learning_option_id(&self) -> &str {
+        &self.learning_option_id
+    }
+
+    #[must_use]
+    pub(crate) fn target_option_ids(&self) -> &[String] {
+        &self.target_option_ids
+    }
+}
+
 /// Result of storing a normalized selection while the caller owns the transaction.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StoreLanguageSetOutcome {
@@ -171,6 +214,76 @@ impl SqlxProfileRepository {
         }
 
         Err(ProfileRepositoryError::Conflict)
+    }
+
+    /// Read the owner's profile head on a caller-owned connection without locking it.
+    pub(crate) async fn load_head_on_connection(
+        &self,
+        connection: &mut PgConnection,
+        product_user_id: ProductUserId,
+    ) -> Result<Option<ProfileHead>, ProfileRepositoryError> {
+        load_head_on(connection, product_user_id, false).await
+    }
+
+    /// Lock the owner's profile head. Mutation callers must lock the operation row first.
+    pub(crate) async fn lock_head_for_update(
+        &self,
+        connection: &mut PgConnection,
+        product_user_id: ProductUserId,
+    ) -> Result<ProfileHead, ProfileRepositoryError> {
+        load_head_on(connection, product_user_id, true)
+            .await?
+            .ok_or(ProfileRepositoryError::CorruptStoredState)
+    }
+
+    /// Load one owner-scoped immutable set. Used to project replayed mutation results.
+    pub(crate) async fn load_immutable_language_set(
+        &self,
+        connection: &mut PgConnection,
+        product_user_id: ProductUserId,
+        language_set_id: [u8; 16],
+    ) -> Result<Option<PersistedImmutableLanguageSet>, ProfileRepositoryError> {
+        let row = sqlx::query(
+            "SELECT language_set_id::pg_catalog.text AS language_set_id,
+                    version,
+                    catalogue_version,
+                    native_option_id::pg_catalog.text AS native_option_id,
+                    learning_option_id::pg_catalog.text AS learning_option_id
+               FROM language_profile.language_sets
+              WHERE product_user_id = $1::uuid
+                AND language_set_id = $2::uuid",
+        )
+        .bind(uuid_text(product_user_id.as_bytes()))
+        .bind(uuid_text(&language_set_id))
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|_| ProfileRepositoryError::Unavailable)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let selection = load_selection(connection, product_user_id, language_set_id)
+            .await?
+            .ok_or(ProfileRepositoryError::CorruptStoredState)?;
+        let stored_id: String = row
+            .try_get("language_set_id")
+            .map_err(|_| ProfileRepositoryError::CorruptStoredState)?;
+        let version: i64 = row
+            .try_get("version")
+            .map_err(|_| ProfileRepositoryError::CorruptStoredState)?;
+        let catalogue_version: i64 = row
+            .try_get("catalogue_version")
+            .map_err(|_| ProfileRepositoryError::CorruptStoredState)?;
+        Ok(Some(PersistedImmutableLanguageSet {
+            language_set_id: parse_uuid_text(&stored_id)
+                .ok_or(ProfileRepositoryError::CorruptStoredState)?,
+            version: u64::try_from(version)
+                .map_err(|_| ProfileRepositoryError::CorruptStoredState)?,
+            catalogue_version: u64::try_from(catalogue_version)
+                .map_err(|_| ProfileRepositoryError::CorruptStoredState)?,
+            native_option_id: selection.native_option_id,
+            learning_option_id: selection.learning_option_id,
+            target_option_ids: selection.target_option_ids,
+        }))
     }
 
     /// Store a validated immutable set and advance the locked head in the caller's

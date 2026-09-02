@@ -149,7 +149,6 @@ fn submission(
         option(0xb1),
         [option(target)],
     )
-    .expect("valid normalized submission")
 }
 
 #[tokio::test]
@@ -244,7 +243,11 @@ async fn operation_postgres_authorization_copies_locked_binding_and_replays_dige
         .classify_submission(&mut transaction, owner, &first_payload)
         .await?
     {
-        OperationSubmissionDecision::Replay(result) => {
+        OperationSubmissionDecision::Replay {
+            operation_binding,
+            result,
+        } => {
+            assert_eq!(operation_binding, binding);
             assert_eq!(result.kind(), TerminalOperationResultKind::ValidationFailed);
             assert_eq!(result.error_code(), Some("profile_validation_failed"));
         }

@@ -339,52 +339,69 @@ impl ReadLanguageProfile {
                     .ok_or(ReadLanguageProfileError::CorruptStoredState)?
             };
 
-        let immutable = LanguageSet::try_accept(
-            stored_set.version(),
+        project_stored_language_set(
+            stored.account_binding_id(),
+            stored_set,
+            stored.updated_at(),
             &accepted_catalogue,
-            stored_set.native_option_id(),
-            stored_set.learning_option_id(),
-            stored_set.target_option_ids().iter().copied(),
+            &current_catalogue,
         )
-        .map_err(|_| ReadLanguageProfileError::CorruptStoredState)?;
-
-        let native_language = annotate_selection(
-            immutable.native_option_id(),
-            LanguageSetRole::Native,
-            &accepted_catalogue,
-            &current_catalogue,
-        )?;
-        let learning_language = annotate_selection(
-            immutable.learning_option_id(),
-            LanguageSetRole::Learning,
-            &accepted_catalogue,
-            &current_catalogue,
-        )?;
-        let target_languages = immutable
-            .target_option_ids()
-            .iter()
-            .copied()
-            .map(|option_id| {
-                annotate_selection(
-                    option_id,
-                    LanguageSetRole::Target,
-                    &accepted_catalogue,
-                    &current_catalogue,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        Ok(ActiveLanguageProfile {
-            account_binding_id: stored.account_binding_id(),
-            language_set_id: stored_set.language_set_id(),
-            version: immutable.version(),
-            accepted_catalogue_version: immutable.catalogue_version(),
-            native_language,
-            learning_language,
-            target_languages,
-            updated_at: stored.updated_at(),
-        })
     }
+}
+
+/// Reconstruct the public profile projection used by read and mutation results.
+pub(super) fn project_stored_language_set(
+    account_binding_id: AccountBindingId,
+    stored_set: &StoredImmutableLanguageSet,
+    updated_at: ServerInstant,
+    accepted_catalogue: &ValidatedCatalogue,
+    current_catalogue: &ValidatedCatalogue,
+) -> Result<ActiveLanguageProfile, ReadLanguageProfileError> {
+    let immutable = LanguageSet::try_accept(
+        stored_set.version(),
+        accepted_catalogue,
+        stored_set.native_option_id(),
+        stored_set.learning_option_id(),
+        stored_set.target_option_ids().iter().copied(),
+    )
+    .map_err(|_| ReadLanguageProfileError::CorruptStoredState)?;
+
+    let native_language = annotate_selection(
+        immutable.native_option_id(),
+        LanguageSetRole::Native,
+        accepted_catalogue,
+        current_catalogue,
+    )?;
+    let learning_language = annotate_selection(
+        immutable.learning_option_id(),
+        LanguageSetRole::Learning,
+        accepted_catalogue,
+        current_catalogue,
+    )?;
+    let target_languages = immutable
+        .target_option_ids()
+        .iter()
+        .copied()
+        .map(|option_id| {
+            annotate_selection(
+                option_id,
+                LanguageSetRole::Target,
+                accepted_catalogue,
+                current_catalogue,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(ActiveLanguageProfile {
+        account_binding_id,
+        language_set_id: stored_set.language_set_id(),
+        version: immutable.version(),
+        accepted_catalogue_version: immutable.catalogue_version(),
+        native_language,
+        learning_language,
+        target_languages,
+        updated_at,
+    })
 }
 
 fn annotate_selection(

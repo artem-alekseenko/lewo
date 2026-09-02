@@ -86,18 +86,19 @@ pub(crate) struct OperationSubmissionRequest {
 }
 
 impl OperationSubmissionRequest {
+    /// Capture the submitted selection for digest comparison.
+    ///
+    /// Target cardinality is not validated here. Owner, expiry, and replay/reuse
+    /// classification must run first; LanguageSet validation maps empty/oversized
+    /// first-use selections after that.
     pub(crate) fn new(
         authorization: OperationAuthorizationRequest,
         observed_version: Option<u32>,
         native_option_id: LanguageOptionId,
         learning_option_id: LanguageOptionId,
         target_option_ids: impl IntoIterator<Item = LanguageOptionId>,
-    ) -> Result<Self, OperationRepositoryError> {
-        let target_option_ids: Vec<_> = target_option_ids.into_iter().collect();
-        if !(1..=5).contains(&target_option_ids.len()) {
-            return Err(OperationRepositoryError::InvalidInput);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             operation_id: authorization.operation_id,
             onboarding_session_id: authorization.onboarding_session_id,
             document_id: authorization.document_id,
@@ -105,8 +106,8 @@ impl OperationSubmissionRequest {
             observed_version,
             native_option_id,
             learning_option_id,
-            target_option_ids,
-        })
+            target_option_ids: target_option_ids.into_iter().collect(),
+        }
     }
 
     #[must_use]
@@ -323,6 +324,26 @@ impl TerminalOperationResult {
         self.error_code.as_deref()
     }
 
+    #[must_use]
+    pub(crate) fn resulting_language_set_id(&self) -> Option<[u8; 16]> {
+        self.resulting_language_set_id
+    }
+
+    #[must_use]
+    pub(crate) const fn resulting_version(&self) -> Option<u32> {
+        self.resulting_version
+    }
+
+    #[must_use]
+    pub(crate) const fn current_version(&self) -> Option<u32> {
+        self.current_version
+    }
+
+    #[must_use]
+    pub(crate) const fn completed_at(&self) -> Option<ServerInstant> {
+        self.completed_at
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn validated(
         kind: TerminalOperationResultKind,
@@ -408,13 +429,18 @@ impl fmt::Debug for TerminalOperationResult {
 pub(crate) struct FreshOperationSubmission {
     operation: AuthorizedOperation,
     observed_version: Option<u32>,
-    digest: StoredOperationDigest,
+    digest: Option<StoredOperationDigest>,
 }
 
 impl FreshOperationSubmission {
     #[must_use]
     pub(crate) const fn operation(&self) -> AuthorizedOperation {
         self.operation
+    }
+
+    #[must_use]
+    pub(crate) const fn digest(&self) -> Option<&StoredOperationDigest> {
+        self.digest.as_ref()
     }
 }
 
@@ -431,7 +457,10 @@ impl fmt::Debug for FreshOperationSubmission {
 #[derive(Debug)]
 pub(crate) enum OperationSubmissionDecision {
     Fresh(FreshOperationSubmission),
-    Replay(TerminalOperationResult),
+    Replay {
+        operation_binding: AccountBindingId,
+        result: TerminalOperationResult,
+    },
     IdentifierReused,
     Expired,
 }
@@ -593,14 +622,22 @@ impl SqlxOperationRepository {
         if now >= stored.operation.expires_at {
             return Ok(OperationSubmissionDecision::Expired);
         }
-        let payload = CanonicalOperationPayload::new(
+        let payload = match CanonicalOperationPayload::new(
             stored.operation.account_binding_id,
             request.observed_version,
             request.native_option_id,
             request.learning_option_id,
             request.target_option_ids.iter().copied(),
-        )
-        .map_err(map_digest_input)?;
+        ) {
+            Ok(payload) => payload,
+            Err(OperationDigestError::InvalidConfiguration) => {
+                return Ok(classify_noncanonical_selection(
+                    &stored,
+                    request.observed_version,
+                ));
+            }
+            Err(error) => return Err(map_digest_input(error)),
+        };
 
         match stored.state {
             StoredOperationState::Authorized => {
@@ -612,7 +649,7 @@ impl SqlxOperationRepository {
                     FreshOperationSubmission {
                         operation: stored.operation,
                         observed_version: request.observed_version,
-                        digest,
+                        digest: Some(digest),
                     },
                 ))
             }
@@ -628,7 +665,10 @@ impl SqlxOperationRepository {
                     .digest
                     .verify(&digest, &payload, stored.operation.expires_at)
                 {
-                    Ok(()) => Ok(OperationSubmissionDecision::Replay(result)),
+                    Ok(()) => Ok(OperationSubmissionDecision::Replay {
+                        operation_binding: stored.operation.account_binding_id,
+                        result,
+                    }),
                     Err(OperationDigestError::PayloadMismatch) => {
                         Ok(OperationSubmissionDecision::IdentifierReused)
                     }
@@ -648,6 +688,10 @@ impl SqlxOperationRepository {
         if result.completed_at.is_some() {
             return Err(OperationRepositoryError::InvalidInput);
         }
+        let digest = submission
+            .digest
+            .as_ref()
+            .ok_or(OperationRepositoryError::InvalidInput)?;
         let details = result
             .details
             .as_ref()
@@ -677,11 +721,9 @@ impl SqlxOperationRepository {
         )
         .bind(uuid_text(submission.operation.operation_id()))
         .bind(uuid_text(submission.operation.product_user_id.as_bytes()))
-        .bind(submission.digest.digest_bytes().as_slice())
-        .bind(submission.digest.key_id().as_str())
-        .bind(digest_version_text(
-            submission.digest.digest_format_version(),
-        ))
+        .bind(digest.digest_bytes().as_slice())
+        .bind(digest.key_id().as_str())
+        .bind(digest_version_text(digest.digest_format_version()))
         .bind(submission.observed_version.map(i64::from))
         .bind(result.kind.as_str())
         .bind(result.error_code.as_deref())
@@ -1120,6 +1162,22 @@ fn is_bounded_code(value: &str) -> bool {
     value
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn classify_noncanonical_selection(
+    stored: &StoredOperation,
+    observed_version: Option<u32>,
+) -> OperationSubmissionDecision {
+    match &stored.state {
+        StoredOperationState::Authorized => {
+            OperationSubmissionDecision::Fresh(FreshOperationSubmission {
+                operation: stored.operation,
+                observed_version,
+                digest: None,
+            })
+        }
+        StoredOperationState::Terminal { .. } => OperationSubmissionDecision::IdentifierReused,
+    }
 }
 
 fn map_digest_input(_: OperationDigestError) -> OperationRepositoryError {

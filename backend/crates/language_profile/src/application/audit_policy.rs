@@ -456,7 +456,7 @@ impl ProfileAuditPolicy {
         operation_id: ProfileAuditOperationId,
         correlation_id: Option<ProfileAuditCorrelationId>,
         observed_version: Option<LanguageSetVersion>,
-        current_version: LanguageSetVersion,
+        current_version: Option<LanguageSetVersion>,
     ) -> Result<(), ProfileAuditError> {
         self.append_record(self.build_mutation_version_conflict_record(
             product_user_id,
@@ -469,13 +469,15 @@ impl ProfileAuditPolicy {
     }
 
     /// Build a terminal language-set-version-conflict audit record.
+    ///
+    /// `current_version` is omitted when there is no active LanguageSet (version-zero head).
     pub fn build_mutation_version_conflict_record(
         &self,
         product_user_id: ProductUserId,
         operation_id: ProfileAuditOperationId,
         correlation_id: Option<ProfileAuditCorrelationId>,
         observed_version: Option<LanguageSetVersion>,
-        current_version: LanguageSetVersion,
+        current_version: Option<LanguageSetVersion>,
     ) -> Result<AppendProfileAuditRecord, ProfileAuditError> {
         let mut details = vec![
             detail(ProfileAuditDetail::MutationResult, OUTCOME_VERSION_CONFLICT)?,
@@ -483,11 +485,12 @@ impl ProfileAuditPolicy {
                 ProfileAuditDetail::ErrorCode,
                 REASON_LANGUAGE_SET_VERSION_CONFLICT,
             )?,
-            detail(
-                ProfileAuditDetail::CurrentVersion,
-                &current_version.get().to_string(),
-            )?,
         ];
+        push_optional_version(
+            &mut details,
+            current_version,
+            ProfileAuditDetail::CurrentVersion,
+        )?;
         push_optional_version(
             &mut details,
             observed_version,
@@ -828,7 +831,7 @@ mod tests {
                 operation,
                 Some(correlation),
                 Some(LanguageSetVersion::new(1).expect("version")),
-                LanguageSetVersion::new(2).expect("version"),
+                Some(LanguageSetVersion::new(2).expect("version")),
             )
             .expect("version-conflict record");
         assert_eq!(conflict.outcome.as_str(), "version_conflict");
@@ -838,6 +841,24 @@ mod tests {
                 ("mutation_result", "version_conflict"),
                 ("error_code", "language_set_version_conflict"),
                 ("current_version", "2"),
+                ("observed_version", "1"),
+            ]
+        );
+
+        let absent_current = policy
+            .build_mutation_version_conflict_record(
+                owner,
+                operation,
+                Some(correlation),
+                Some(LanguageSetVersion::new(1).expect("version")),
+                None,
+            )
+            .expect("version-zero conflict record");
+        assert_eq!(
+            detail_pairs(&absent_current),
+            vec![
+                ("mutation_result", "version_conflict"),
+                ("error_code", "language_set_version_conflict"),
                 ("observed_version", "1"),
             ]
         );

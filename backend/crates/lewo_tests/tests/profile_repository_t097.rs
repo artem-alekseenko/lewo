@@ -26,6 +26,7 @@ mod domain {
 }
 
 #[path = "../../language_profile/src/infrastructure/repositories/profile_repository.rs"]
+#[allow(dead_code)] // T106 mutation session consumes lock/load/replay helpers.
 mod profile_repository;
 
 use profile_repository::{NewLanguageSetIds, SqlxProfileRepository, StoreLanguageSetOutcome};
