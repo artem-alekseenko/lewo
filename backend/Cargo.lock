@@ -1973,7 +1973,9 @@ dependencies = [
 name = "onboarding"
 version = "0.1.0"
 dependencies = [
+ "shared_kernel",
  "sqlx",
+ "thiserror",
 ]
 
 [[package]]

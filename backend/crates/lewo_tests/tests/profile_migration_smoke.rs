@@ -52,13 +52,16 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
     ("onboarding", "screen_document_resolutions"),
 ];
 
-const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] =
-    &[1001, 1002, 2001, 2002, 2003, 3001, 3002, 4001, 4002, 4003];
+const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
+    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 4001, 4002, 4003, 4004,
+];
 
 const LANGUAGE_PROFILE_BINDING_PRECONDITION: &str =
     "account binding migration requires empty language_profiles";
 const PROFILE_OPERATIONS_BINDING_PRECONDITION: &str =
     "account binding migration requires empty profile_operations";
+const ONBOARDING_BINDING_PRECONDITION: &str =
+    "account binding migration requires empty screen_document_resolutions";
 
 fn unique_suffix() -> String {
     SystemTime::now()
@@ -98,12 +101,12 @@ async fn migrate(
         .context("run_reviewed_migrations")
 }
 
-async fn migrate_without(db: &IsolatedDatabase, excluded_version: i64) -> Result<()> {
+async fn migrate_without(db: &IsolatedDatabase, excluded_versions: &[i64]) -> Result<()> {
     let reviewed = reviewed_migrator().context("reviewed_migrator")?;
     let migrations = reviewed
         .migrations
         .iter()
-        .filter(|migration| migration.version != excluded_version)
+        .filter(|migration| !excluded_versions.contains(&migration.version))
         .cloned()
         .collect();
     let mut migrator = Migrator::with_migrations(migrations);
@@ -175,6 +178,78 @@ async fn assert_binding_migration_fails_closed(
     .fetch_one(pool)
     .await?;
     assert!(!migration_recorded);
+
+    Ok(())
+}
+
+async fn onboarding_binding_schema_shape(
+    pool: &PgPool,
+) -> Result<Vec<(String, String, String, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT table_name, column_name, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'onboarding'
+            AND table_name = 'screen_document_resolutions'
+          ORDER BY ordinal_position",
+    )
+    .fetch_all(pool)
+    .await
+    .context("inspect onboarding binding schema shape")
+}
+
+async fn assert_onboarding_binding_migration_fails_closed(
+    pool: &PgPool,
+    schema_before: &[(String, String, String, Option<String>)],
+    forbidden_identifier: &str,
+) -> Result<()> {
+    let migrator = reviewed_migrator().context("reviewed_migrator")?;
+    let error = migrator
+        .run(pool)
+        .await
+        .expect_err("legacy rows must reject onboarding account binding migration");
+    let diagnostic = error.to_string();
+    assert!(
+        diagnostic.contains(ONBOARDING_BINDING_PRECONDITION),
+        "missing bounded precondition diagnostic: {diagnostic}"
+    );
+    assert!(diagnostic.len() <= 512, "diagnostic must remain bounded");
+    assert!(
+        !diagnostic.contains(forbidden_identifier),
+        "diagnostic leaked a user-scoped identifier"
+    );
+
+    let schema_after = onboarding_binding_schema_shape(pool).await?;
+    assert_eq!(
+        schema_after, schema_before,
+        "failed migration changed schema"
+    );
+    let binding_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM information_schema.columns
+          WHERE table_schema = 'onboarding'
+            AND table_name = 'screen_document_resolutions'
+            AND column_name = 'account_binding_id'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(binding_columns, 0);
+    let migration_recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM public._sqlx_migrations WHERE version = 3003)",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(!migration_recorded);
+    let privilege_recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM public._sqlx_migrations WHERE version = 4004)",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(
+        !privilege_recorded,
+        "binding privilege 4004 must not apply when 3003 fail-closes"
+    );
 
     Ok(())
 }
@@ -385,18 +460,20 @@ async fn seed_issued_document(
     variant: &str,
     timing_anchor: &str,
 ) -> Result<()> {
+    // Distinct from document_id while remaining a syntactically valid UUIDv4.
+    let binding = format!("b{}", &document[1..]);
     admin_exec(
         pool,
         &format!(
             "INSERT INTO onboarding.screen_document_resolutions(
                 document_id, onboarding_session_id, product_user_id, operation_id, correlation_id,
-                capabilities_digest, capability_rule_version, resolution_state,
+                account_binding_id, capabilities_digest, capability_rule_version, resolution_state,
                 schema_version, document_version, catalogue_version, presentation_locale, direction,
                 required_component_manifest, document_digest, assignment_id, experiment_version,
                 variant, created_at, issued_at, expires_at,
                 timing_anchor_id, timing_anchor_key_id, timing_anchor_at)
              VALUES ('{document}', '{session}', '{product_user}', '{operation}', '{correlation}',
-                     decode(repeat('11', 32), 'hex'), 'v1', 'issued',
+                     '{binding}', decode(repeat('11', 32), 'hex'), 'v1', 'issued',
                      '1', 1, 1, 'en', 'ltr',
                      '{{}}'::jsonb, decode(repeat('22', 32), 'hex'), '{assignment}', {experiment_version},
                      '{variant}', now(), now(), now() + interval '1 hour',
@@ -494,6 +571,36 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     .await?;
     assert!(binding_unique);
 
+    let onboarding_binding: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT table_name, data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'onboarding'
+            AND column_name = 'account_binding_id'
+          ORDER BY table_name",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+        onboarding_binding,
+        vec![(
+            "screen_document_resolutions".to_owned(),
+            "uuid".to_owned(),
+            "YES".to_owned(),
+            None,
+        )]
+    );
+    let onboarding_binding_chk: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM pg_catalog.pg_constraint
+             WHERE conrelid = 'onboarding.screen_document_resolutions'::regclass
+               AND conname = 'screen_document_resolutions_account_binding_state_chk'
+               AND contype = 'c')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(onboarding_binding_chk);
+
     db.cleanup().await?;
     Ok(())
 }
@@ -517,7 +624,7 @@ async fn profile_postgres_binding_migration_applies_to_clean_reviewed_ledger() -
     let db = env
         .create_isolated_database("mig_binding_clean_ledger")
         .await?;
-    migrate_without(&db, 2003).await?;
+    migrate_without(&db, &[2003]).await?;
 
     let first = migrate(&db).await?;
     assert_eq!(first.newly_applied, 1);
@@ -547,7 +654,7 @@ async fn profile_postgres_binding_migration_rejects_legacy_profile_head_unchange
     let db = env
         .create_isolated_database("mig_binding_profile_legacy")
         .await?;
-    migrate_without(&db, 2003).await?;
+    migrate_without(&db, &[2003]).await?;
     let pool = db.connect_pool().await?;
     let schema_before = profile_binding_schema_shape(&pool).await?;
     let legacy_user = "a1000000-0000-4000-8000-000000000001";
@@ -587,7 +694,7 @@ async fn profile_postgres_binding_migration_rejects_legacy_operation_unchanged()
     let db = env
         .create_isolated_database("mig_binding_operation_legacy")
         .await?;
-    migrate_without(&db, 2003).await?;
+    migrate_without(&db, &[2003]).await?;
     let pool = db.connect_pool().await?;
     let schema_before = profile_binding_schema_shape(&pool).await?;
     let legacy_user = "a2000000-0000-4000-8000-000000000001";
@@ -623,6 +730,153 @@ async fn profile_postgres_binding_migration_rejects_legacy_operation_unchanged()
     .fetch_one(&pool)
     .await?;
     assert_eq!(retained, (1, 0), "legacy operation or digest was rewritten");
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_onboarding_binding_migration_applies_to_clean_reviewed_ledger()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_onboarding_binding_clean")
+        .await?;
+    migrate_without(&db, &[3003, 4004]).await?;
+
+    let first = migrate(&db).await?;
+    assert_eq!(first.newly_applied, 2);
+    let second = migrate(&db).await?;
+    assert_eq!(second.newly_applied, 0);
+    let pool = db.connect_pool().await?;
+    let binding_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM information_schema.columns
+          WHERE table_schema = 'onboarding'
+            AND table_name = 'screen_document_resolutions'
+            AND column_name = 'account_binding_id'
+            AND is_nullable = 'YES'
+            AND column_default IS NULL",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(binding_columns, 1);
+    let applied_pair: (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version = 3003),
+                EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version = 4004)",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(applied_pair, (true, true));
+    let binding_update: bool = sqlx::query_scalar(
+        "SELECT has_column_privilege(
+            'lewo_onboarding',
+            'onboarding.screen_document_resolutions',
+            'account_binding_id',
+            'UPDATE')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        binding_update,
+        "lewo_onboarding must UPDATE account_binding_id after 4004"
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_onboarding_binding_migration_rejects_legacy_draft_unchanged() -> Result<()>
+{
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_onboarding_binding_draft")
+        .await?;
+    migrate_without(&db, &[3003, 4004]).await?;
+    let pool = db.connect_pool().await?;
+    let schema_before = onboarding_binding_schema_shape(&pool).await?;
+    let legacy_user = "c1000000-0000-4000-8000-000000000001";
+    let legacy_session = "c1000000-0000-4000-8000-000000000002";
+    let legacy_correlation = "c1000000-0000-4000-8000-000000000003";
+    let legacy_document = "c1000000-0000-4000-8000-000000000004";
+    let legacy_operation = "c1000000-0000-4000-8000-000000000005";
+    seed_open_session(&pool, legacy_session, legacy_user, legacy_correlation).await?;
+    seed_draft_document(
+        &pool,
+        legacy_document,
+        legacy_session,
+        legacy_user,
+        legacy_operation,
+        legacy_correlation,
+    )
+    .await?;
+
+    assert_onboarding_binding_migration_fails_closed(&pool, &schema_before, legacy_user).await?;
+    assert_eq!(
+        scalar_i64(
+            &pool,
+            "SELECT COUNT(*)::bigint FROM onboarding.screen_document_resolutions",
+        )
+        .await?,
+        1
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_onboarding_binding_migration_rejects_legacy_issued_unchanged()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_onboarding_binding_issued")
+        .await?;
+    migrate_without(&db, &[3003, 4004]).await?;
+    let pool = db.connect_pool().await?;
+    let schema_before = onboarding_binding_schema_shape(&pool).await?;
+    let legacy_user = "c2000000-0000-4000-8000-000000000001";
+    let legacy_session = "c2000000-0000-4000-8000-000000000002";
+    let legacy_correlation = "c2000000-0000-4000-8000-000000000003";
+    let legacy_document = "c2000000-0000-4000-8000-000000000004";
+    let legacy_operation = "c2000000-0000-4000-8000-000000000005";
+    seed_open_session(&pool, legacy_session, legacy_user, legacy_correlation).await?;
+    admin_exec(
+        &pool,
+        &format!(
+            "INSERT INTO onboarding.screen_document_resolutions(
+                document_id, onboarding_session_id, product_user_id, operation_id, correlation_id,
+                capabilities_digest, capability_rule_version, resolution_state,
+                schema_version, document_version, catalogue_version, presentation_locale, direction,
+                required_component_manifest, document_digest, created_at, issued_at, expires_at)
+             VALUES ('{legacy_document}', '{legacy_session}', '{legacy_user}', '{legacy_operation}',
+                     '{legacy_correlation}', decode(repeat('11', 32), 'hex'), 'v1', 'issued',
+                     '1', 1, 1, 'en', 'ltr', '{{}}'::jsonb, decode(repeat('22', 32), 'hex'),
+                     now(), now(), now() + interval '1 hour')"
+        ),
+    )
+    .await?;
+
+    assert_onboarding_binding_migration_fails_closed(&pool, &schema_before, legacy_user).await?;
+    assert_eq!(
+        scalar_i64(
+            &pool,
+            "SELECT COUNT(*)::bigint FROM onboarding.screen_document_resolutions",
+        )
+        .await?,
+        1
+    );
+    let binding_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM information_schema.columns
+          WHERE table_schema = 'onboarding'
+            AND table_name = 'screen_document_resolutions'
+            AND column_name = 'account_binding_id'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(binding_columns, 0);
 
     db.cleanup().await?;
     Ok(())
@@ -1891,16 +2145,18 @@ async fn profile_postgres_event_assignment_matches_resolved_document() -> Result
     // An issued document with no experiment assignment at all (e.g. the default guided
     // path when no experiment is running): assignment/timing columns are all NULL per the
     // `screen_document_resolutions_assignment_bundle_chk` CHECK.
+    // Distinct from document_id while remaining a syntactically valid UUIDv4.
+    let binding_unassigned = format!("b{}", &document_unassigned[1..]);
     admin_exec(
         &pool,
         &format!(
             "INSERT INTO onboarding.screen_document_resolutions(
                 document_id, onboarding_session_id, product_user_id, operation_id, correlation_id,
-                capabilities_digest, capability_rule_version, resolution_state,
+                account_binding_id, capabilities_digest, capability_rule_version, resolution_state,
                 schema_version, document_version, catalogue_version, presentation_locale, direction,
                 required_component_manifest, document_digest, created_at, issued_at, expires_at)
              VALUES ('{document_unassigned}', '{session}', '{user_a}', '{operation_unassigned}', '{correlation}',
-                     decode(repeat('11', 32), 'hex'), 'v1', 'issued',
+                     '{binding_unassigned}', decode(repeat('11', 32), 'hex'), 'v1', 'issued',
                      '1', 1, 1, 'en', 'ltr',
                      '{{}}'::jsonb, decode(repeat('22', 32), 'hex'), now(), now(), now() + interval '1 hour')"
         ),
@@ -3232,6 +3488,19 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         ),
     )
     .await?;
+    let onboarding_binding_update: bool = sqlx::query_scalar(
+        "SELECT has_column_privilege(
+            'lewo_onboarding',
+            'onboarding.screen_document_resolutions',
+            'account_binding_id',
+            'UPDATE')",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert!(
+        onboarding_binding_update,
+        "lewo_onboarding must UPDATE account_binding_id for draft→issued finalization"
+    );
 
     db.cleanup().await?;
     Ok(())
