@@ -28,6 +28,10 @@ import type {
   CampaignResourceBudgetStateV1,
   DevelopmentRunResourceBudgetStatus,
 } from "./campaign-resource-budget.js";
+import type {
+  CampaignTaskBatchStateV1,
+  DevelopmentRunTaskBatchStatus,
+} from "./campaign-task-batch.js";
 
 export type { TrustedTaskExecutionAuthority };
 export type {
@@ -63,6 +67,13 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 =
  */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 =
   "development-run-checkpoint/4" as const;
+
+/**
+ * Task-window checkpoint: preserves TA030 resource state plus the trusted
+ * task-count window. Older v1-v4 histories remain replay-compatible.
+ */
+export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 =
+  "development-run-checkpoint/5" as const;
 
 export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
 
@@ -116,6 +127,11 @@ export interface DevelopmentRunInput {
    * campaigns started without budget flags. Operator cannot inject usage.
    */
   readonly resourceBudgetPolicy?: CampaignResourceBudgetPolicyV1 | null;
+  /**
+   * Optional trusted execution-window size. It limits committed autonomous
+   * tasks per run window; it never selects tasks or overrides phase authority.
+   */
+  readonly maxTasksPerRun?: number;
 }
 
 /**
@@ -208,11 +224,27 @@ export interface DevelopmentRunCheckpointV4 {
   readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
 }
 
+/** TA031 task-window checkpoint (identity/baseline stay mandatory as v4). */
+export interface DevelopmentRunCheckpointV5 {
+  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
+  readonly plan: TrustedPlanSnapshot;
+  readonly completed: readonly TrustedTaskCompletion[];
+  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  readonly executionBaseRevision: TreeRevision;
+  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
+  readonly policyVersion: AgentPolicyVersion;
+  readonly status: "running";
+  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+  readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
+  readonly taskBatch: CampaignTaskBatchStateV1;
+}
+
 export type DevelopmentRunCheckpoint =
   | DevelopmentRunCheckpointV1
   | DevelopmentRunCheckpointV2
   | DevelopmentRunCheckpointV3
-  | DevelopmentRunCheckpointV4;
+  | DevelopmentRunCheckpointV4
+  | DevelopmentRunCheckpointV5;
 
 export type DevelopmentRunStage =
   | "STARTED"
@@ -271,6 +303,8 @@ export interface DevelopmentRunStatus {
    * defaults to null). Null when the campaign froze no budget policy.
    */
   readonly resourceBudget: DevelopmentRunResourceBudgetStatus | null;
+  /** Null when this campaign was launched without a task-count window. */
+  readonly taskBatch: DevelopmentRunTaskBatchStatus | null;
 }
 
 export type DevelopmentRunSupervisorFailureKind =

@@ -68,6 +68,7 @@ export interface StartDevelopmentRunRequest {
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
+  maxTasksPerRun?: number;
 }
 
 export interface AdoptDevelopmentRunRequest {
@@ -80,6 +81,7 @@ export interface AdoptDevelopmentRunRequest {
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
+  maxTasksPerRun?: number;
 }
 
 export interface StartDevelopmentRunResponse {
@@ -358,6 +360,9 @@ export async function startDevelopmentRunWorkflow(
     completionBaseline: null,
     requiredRuntimeIdentity: freshness.runtimeIdentity,
     ...(resourceBudgetPolicy !== undefined ? { resourceBudgetPolicy } : {}),
+    ...(request.maxTasksPerRun !== undefined
+      ? { maxTasksPerRun: request.maxTasksPerRun }
+      : {}),
   });
 
   return startWithInput(client, config, input, "development:start", freshness);
@@ -425,6 +430,9 @@ export async function adoptDevelopmentRunWorkflow(
     completionBaseline,
     requiredRuntimeIdentity: freshness.runtimeIdentity,
     ...(resourceBudgetPolicy !== undefined ? { resourceBudgetPolicy } : {}),
+    ...(request.maxTasksPerRun !== undefined
+      ? { maxTasksPerRun: request.maxTasksPerRun }
+      : {}),
   });
 
   return startWithInput(client, config, input, "development:adopt", freshness);

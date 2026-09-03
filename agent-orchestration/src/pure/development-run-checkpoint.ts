@@ -15,10 +15,12 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
   type DevelopmentRunCheckpoint,
   type DevelopmentRunCheckpointV2,
   type DevelopmentRunCheckpointV3,
   type DevelopmentRunCheckpointV4,
+  type DevelopmentRunCheckpointV5,
   type TrustedDevelopmentCompletionBaselineV1,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
@@ -55,6 +57,8 @@ import {
   projectCompletionForEligibility,
 } from "./trusted-task-completion.js";
 import type { CampaignResourceBudgetStateV1 } from "../contracts/campaign-resource-budget.js";
+import type { CampaignTaskBatchStateV1 } from "../contracts/campaign-task-batch.js";
+import { assertCampaignTaskBatchState } from "./campaign-task-batch.js";
 
 export { DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES };
 
@@ -77,12 +81,14 @@ function supportedSchemaVersion(
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
-  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 {
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 {
   return (
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 ||
+    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5
   );
 }
 
@@ -120,12 +126,14 @@ export function assertDevelopmentRunCheckpoint(
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 &&
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 &&
     "requiredRuntimeIdentity" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1/v2 must not carry requiredRuntimeIdentity");
   }
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 &&
     "resourceBudget" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1/v2/v3 must not carry resourceBudget");
@@ -174,11 +182,18 @@ export function assertDevelopmentRunCheckpoint(
     }
   }
 
-  if (isCheckpointV3(value) || isCheckpointV4(value)) {
+  if (isCheckpointV3(value) || isCheckpointV4(value) || isCheckpointV5(value)) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       fail(
-        "checkpoint v3/v4 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
+      "checkpoint v3/v4 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
       );
+    }
+  }
+  if (isCheckpointV5(value)) {
+    try {
+      assertCampaignTaskBatchState(value.taskBatch, "checkpoint.taskBatch");
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "checkpoint.taskBatch invalid");
     }
   }
 
@@ -244,6 +259,12 @@ export function isCheckpointV4(
   value: DevelopmentRunCheckpoint,
 ): value is DevelopmentRunCheckpointV4 {
   return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
+}
+
+export function isCheckpointV5(
+  value: DevelopmentRunCheckpoint,
+): value is DevelopmentRunCheckpointV5 {
+  return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
 }
 
 /**
@@ -327,9 +348,44 @@ export function buildDevelopmentRunCheckpoint(input: {
   completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
   requiredRuntimeIdentity?: string;
   resourceBudget?: CampaignResourceBudgetStateV1 | null;
+  taskBatch?: CampaignTaskBatchStateV1;
 }): DevelopmentRunCheckpoint {
   const executionBaseRevision =
     input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"];
+
+  if (input.taskBatch !== undefined) {
+    if (input.requiredRuntimeIdentity === undefined) {
+      fail("checkpoint v5 requires requiredRuntimeIdentity");
+    }
+    if (!isDevelopmentRuntimeIdentityDigest(input.requiredRuntimeIdentity)) {
+      fail(
+        "requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest when building checkpoint v5",
+      );
+    }
+    if (input.completionBaseline === undefined) {
+      fail("checkpoint v5 requires explicit completionBaseline (including null)");
+    }
+    try {
+      assertCampaignTaskBatchState(input.taskBatch, "taskBatch");
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "taskBatch invalid");
+    }
+    const checkpoint: DevelopmentRunCheckpointV5 = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+      plan: input.plan,
+      completed: input.completed,
+      completionBaseline: input.completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+      policyVersion: input.policyVersion,
+      status: "running",
+      requiredRuntimeIdentity: input.requiredRuntimeIdentity,
+      resourceBudget: input.resourceBudget ?? null,
+      taskBatch: input.taskBatch,
+    };
+    assertDevelopmentRunCheckpoint(checkpoint);
+    return checkpoint;
+  }
 
   if (input.resourceBudget !== undefined) {
     if (input.requiredRuntimeIdentity === undefined) {
@@ -417,6 +473,7 @@ export function checkpointCompletionBaseline(
   checkpoint: DevelopmentRunCheckpoint,
 ): TrustedDevelopmentCompletionBaselineV1 | null {
   if (
+    isCheckpointV5(checkpoint) ||
     isCheckpointV4(checkpoint) ||
     isCheckpointV3(checkpoint) ||
     isCheckpointV2(checkpoint)
@@ -434,7 +491,7 @@ export function checkpointCompletionBaseline(
 export function checkpointRequiredRuntimeIdentity(
   checkpoint: DevelopmentRunCheckpoint,
 ): DevelopmentRuntimeIdentityDigest | null {
-  return isCheckpointV3(checkpoint) || isCheckpointV4(checkpoint)
+  return isCheckpointV3(checkpoint) || isCheckpointV4(checkpoint) || isCheckpointV5(checkpoint)
     ? checkpoint.requiredRuntimeIdentity
     : null;
 }
@@ -442,5 +499,13 @@ export function checkpointRequiredRuntimeIdentity(
 export function checkpointResourceBudget(
   checkpoint: DevelopmentRunCheckpoint,
 ): CampaignResourceBudgetStateV1 | null {
-  return isCheckpointV4(checkpoint) ? checkpoint.resourceBudget : null;
+  return isCheckpointV5(checkpoint) || isCheckpointV4(checkpoint)
+    ? checkpoint.resourceBudget
+    : null;
+}
+
+export function checkpointTaskBatch(
+  checkpoint: DevelopmentRunCheckpoint,
+): CampaignTaskBatchStateV1 | null {
+  return isCheckpointV5(checkpoint) ? checkpoint.taskBatch : null;
 }

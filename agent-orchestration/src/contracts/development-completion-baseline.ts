@@ -66,6 +66,11 @@ export type DevelopmentRunPauseReason =
    */
   | "phase_boundary"
   /**
+   * The current trusted task-count execution window settled its configured
+   * number of autonomous tasks. Resume starts a fresh window of the same size.
+   */
+  | "task_count_limit"
+  /**
    * TA030: next eligible task exists but campaign token accounting is
    * unproven while maxTotalTokens is configured. resumeAllowed=false.
    */

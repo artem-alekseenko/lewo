@@ -15,6 +15,7 @@ export const DEVELOPMENT_START_CLI_ALLOWED_FLAGS = [
   "max-provider-invocations",
   "max-total-tokens",
   "budget-stop-threshold-percent",
+  "max-tasks-per-run",
 ] as const;
 
 export const DEVELOPMENT_START_CLI_REQUIRED_FLAGS = [
@@ -73,6 +74,7 @@ export const DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS = [
   "max-provider-invocations",
   "max-total-tokens",
   "budget-stop-threshold-percent",
+  "max-tasks-per-run",
 ] as const;
 
 export const DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS = [
@@ -133,6 +135,7 @@ export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
   "max-provider-invocations",
   "max-total-tokens",
   "budget-stop-threshold-percent",
+  "max-tasks-per-run",
 ] as const;
 
 export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS = [
@@ -267,6 +270,20 @@ function optionalBudgetFields(flags: Record<string, string>): {
   return out;
 }
 
+function optionalTaskBatchFields(flags: Record<string, string>): {
+  maxTasksPerRun?: number;
+} {
+  if (flags["max-tasks-per-run"] === undefined) {
+    return {};
+  }
+  return {
+    maxTasksPerRun: parseExactPositiveIntegerFlag(
+      flags["max-tasks-per-run"]!,
+      "max-tasks-per-run",
+    ),
+  };
+}
+
 export interface DevelopmentStartCliRequest {
   repositoryKey: string;
   planSourceRevision: string;
@@ -276,6 +293,7 @@ export interface DevelopmentStartCliRequest {
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
+  maxTasksPerRun?: number;
 }
 
 export interface DevelopmentAdoptCliRequest {
@@ -288,6 +306,7 @@ export interface DevelopmentAdoptCliRequest {
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
+  maxTasksPerRun?: number;
 }
 
 /** Plan + baseline identity for adopt-mode development:preflight. */
@@ -299,6 +318,7 @@ export interface DevelopmentPreflightAdoptCliRequest {
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
+  maxTasksPerRun?: number;
 }
 
 export interface DevelopmentControlCliRequest {
@@ -330,6 +350,7 @@ export function parseDevelopmentStartCliArgv(
     orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
     policyVersion: flags["policy-version"]!,
     ...optionalBudgetFields(flags),
+    ...optionalTaskBatchFields(flags),
   };
 }
 
@@ -359,6 +380,7 @@ export function parseDevelopmentAdoptCliArgv(
     orchestrationPolicyVersion: flags["orchestration-policy-version"]!,
     policyVersion: flags["policy-version"]!,
     ...optionalBudgetFields(flags),
+    ...optionalTaskBatchFields(flags),
   };
 }
 
@@ -389,6 +411,7 @@ export function parseDevelopmentPreflightAdoptCliArgv(
     sourcePlanLocator: flags["source-plan-locator"]!,
     baselineSourceLocator: flags["baseline-source-locator"]!,
     ...optionalBudgetFields(flags),
+    ...optionalTaskBatchFields(flags),
   };
 }
 

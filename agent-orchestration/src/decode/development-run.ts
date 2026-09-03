@@ -23,6 +23,7 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
 } from "../contracts/development-run.js";
 import {
@@ -40,6 +41,7 @@ import {
   decodeCampaignResourceBudgetState,
   decodeDevelopmentRunResourceBudgetStatus,
 } from "./campaign-resource-budget.js";
+import { createCampaignTaskBatch, assertCampaignTaskBatchState } from "../pure/campaign-task-batch.js";
 import type { TaskDefinitionDigest, TaskPlanDigest } from "../contracts/digests.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
 import { TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION } from "../plan/execution-authority.js";
@@ -302,6 +304,9 @@ export function decodeDevelopmentRunInput(
   if ("resourceBudgetPolicy" in value) {
     allowedKeys.push("resourceBudgetPolicy");
   }
+  if ("maxTasksPerRun" in value) {
+    allowedKeys.push("maxTasksPerRun");
+  }
   assertExactKeys(value, allowedKeys, label);
 
   for (const banned of [
@@ -408,6 +413,19 @@ export function decodeDevelopmentRunInput(
             ),
     };
   }
+  if ("maxTasksPerRun" in value) {
+    try {
+      withOptional = {
+        ...withOptional,
+        maxTasksPerRun: createCampaignTaskBatch(value.maxTasksPerRun)
+          .maxTasksPerRun,
+      };
+    } catch (error) {
+      failDecode(
+        `${label}.maxTasksPerRun: ${error instanceof Error ? error.message : "invalid"}`,
+      );
+    }
+  }
   return withOptional;
 }
 
@@ -503,9 +521,25 @@ export function decodeDevelopmentRunCheckpoint(
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
   const isV4 =
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
+  const isV5 =
+    value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
   assertExactKeys(
     value,
-    isV4
+    isV5
+      ? [
+          "schemaVersion",
+          "plan",
+          "completed",
+          "completionBaseline",
+          "executionBaseRevision",
+          "orchestrationPolicyVersion",
+          "policyVersion",
+          "status",
+          "requiredRuntimeIdentity",
+          "resourceBudget",
+          "taskBatch",
+        ]
+      : isV4
       ? [
           "schemaVersion",
           "plan",
@@ -577,7 +611,8 @@ export function decodeDevelopmentRunCheckpoint(
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION &&
     !isV2 &&
     !isV3 &&
-    !isV4
+    !isV4 &&
+    !isV5
   ) {
     failDecode(`${label}.schemaVersion: unsupported`);
   }
@@ -621,7 +656,43 @@ export function decodeDevelopmentRunCheckpoint(
   );
   const orchestrationPolicyVersion = value.orchestrationPolicyVersion;
   let checkpoint: DevelopmentRunCheckpoint;
-  if (isV4) {
+  if (isV5) {
+    if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
+      failDecode(
+        `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
+      );
+    }
+    try {
+      assertCampaignTaskBatchState(value.taskBatch, `${label}.taskBatch`);
+    } catch (error) {
+      failDecode(
+        `${label}.taskBatch: ${error instanceof Error ? error.message : "invalid"}`,
+      );
+    }
+    checkpoint = {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+      plan,
+      completed,
+      completionBaseline: decodeOptionalCompletionBaseline(
+        value.completionBaseline,
+        `${label}.completionBaseline`,
+        plan,
+      ),
+      executionBaseRevision,
+      orchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+      requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+      resourceBudget:
+        value.resourceBudget === null
+          ? null
+          : decodeCampaignResourceBudgetState(
+              value.resourceBudget,
+              `${label}.resourceBudget`,
+            ),
+      taskBatch: value.taskBatch,
+    };
+  } else if (isV4) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       failDecode(
         `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
@@ -724,6 +795,7 @@ const DEVELOPMENT_RUN_PAUSE_REASONS = new Set<DevelopmentRunPauseReason>([
   "after_commit_before_next",
   "checkout_synchronization_required",
   "phase_boundary",
+  "task_count_limit",
   "resource_accounting_unproven",
   "resource_budget_exhausted",
   "resource_budget_threshold_reached",
@@ -743,6 +815,7 @@ const DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY = "phaseBoundary" as const;
 
 /** TA030 resource budget; absent on pre-TA030 query payloads. */
 const DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY = "resourceBudget" as const;
+const DEVELOPMENT_RUN_STATUS_TASK_BATCH_KEY = "taskBatch" as const;
 
 function decodePhaseBoundary(
   value: unknown,
@@ -816,6 +889,7 @@ export function decodeDevelopmentRunStatus(
     DEVELOPMENT_RUN_STATUS_PHASE_BOUNDARY_KEY in value;
   const hasResourceBudgetField =
     DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY in value;
+  const hasTaskBatchField = DEVELOPMENT_RUN_STATUS_TASK_BATCH_KEY in value;
   if (hasPhaseBoundaryField && !hasTa019) {
     failDecode(
       `${label}: phaseBoundary requires TA019 status fields`,
@@ -825,6 +899,9 @@ export function decodeDevelopmentRunStatus(
     failDecode(
       `${label}: resourceBudget requires TA019 status fields`,
     );
+  }
+  if (hasTaskBatchField && !hasTa019) {
+    failDecode(`${label}: taskBatch requires TA019 status fields`);
   }
   const statusKeys = hasTa019
     ? [
@@ -836,6 +913,7 @@ export function decodeDevelopmentRunStatus(
         ...(hasResourceBudgetField
           ? [DEVELOPMENT_RUN_STATUS_RESOURCE_BUDGET_KEY]
           : []),
+        ...(hasTaskBatchField ? [DEVELOPMENT_RUN_STATUS_TASK_BATCH_KEY] : []),
       ]
     : baseKeys;
   assertExactKeys(value, statusKeys, label);
@@ -978,6 +1056,11 @@ export function decodeDevelopmentRunStatus(
       `${label}.phaseBoundary: must be null unless pauseReason=phase_boundary`,
     );
   }
+  if (pauseReason === "task_count_limit" && activeTaskKey !== null) {
+    failDecode(
+      `${label}.activeTaskKey: must be null while pauseReason=task_count_limit`,
+    );
+  }
 
   if (
     (pauseReason === "resource_budget_exhausted" ||
@@ -1008,6 +1091,29 @@ export function decodeDevelopmentRunStatus(
             `${label}.resourceBudget`,
           );
   }
+  let taskBatch: DevelopmentRunStatus["taskBatch"] = null;
+  if (hasTaskBatchField && value.taskBatch !== null) {
+    try {
+      assertCampaignTaskBatchState(value.taskBatch, `${label}.taskBatch`);
+    } catch (error) {
+      failDecode(
+        `${label}.taskBatch: ${error instanceof Error ? error.message : "invalid"}`,
+      );
+    }
+    taskBatch = {
+      maxTasksPerRun: value.taskBatch.maxTasksPerRun,
+      completedInRun: value.taskBatch.completedInRun,
+      remainingInRun:
+        value.taskBatch.maxTasksPerRun - value.taskBatch.completedInRun,
+    };
+  }
+  if (pauseReason === "task_count_limit") {
+    if (taskBatch === null || taskBatch.remainingInRun !== 0) {
+      failDecode(
+        `${label}.taskBatch: exhausted batch required while pauseReason=task_count_limit`,
+      );
+    }
+  }
 
   return {
     stage: value.stage as DevelopmentRunStatus["stage"],
@@ -1028,6 +1134,7 @@ export function decodeDevelopmentRunStatus(
     resumeAllowed,
     phaseBoundary,
     resourceBudget,
+    taskBatch,
   };
 }
 

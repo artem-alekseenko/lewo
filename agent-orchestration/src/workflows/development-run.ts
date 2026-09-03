@@ -55,6 +55,7 @@ import type {
   TrustedTaskCompletion,
   TrustedTaskExecutionAuthority,
 } from "../contracts/development-run.js";
+import type { CampaignTaskBatchStateV1 } from "../contracts/campaign-task-batch.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../contracts/development-runtime-identity.js";
 import {
   TA017_AUTONOMOUS_LOOP_PATCH,
@@ -92,8 +93,15 @@ import {
   checkpointCompletionBaseline,
   checkpointRequiredRuntimeIdentity,
   checkpointResourceBudget,
+  checkpointTaskBatch,
   DevelopmentRunCheckpointError,
 } from "../pure/development-run-checkpoint.js";
+import {
+  createCampaignTaskBatch,
+  incrementCampaignTaskBatch,
+  resetCampaignTaskBatch,
+  toCampaignTaskBatchStatus,
+} from "../pure/campaign-task-batch.js";
 import {
   DevelopmentRunPayloadCapacityError,
   proveDevelopmentRunCampaignPayloadCapacity,
@@ -169,6 +177,7 @@ interface DevelopmentRunState {
   resumeAllowed: boolean;
   phaseBoundary: DevelopmentRunPhaseBoundary | null;
   resourceBudget: DevelopmentRunResourceBudgetStatus | null;
+  taskBatch: ReturnType<typeof toCampaignTaskBatchStatus>;
 }
 
 interface CampaignContext {
@@ -192,6 +201,7 @@ interface CampaignContext {
   isTaskRetryAttempt: boolean;
   resourceBudgetEnabled: boolean;
   resourceBudget: CampaignResourceBudgetStateV1 | null;
+  taskBatch: CampaignTaskBatchStateV1 | null;
 }
 
 function baselineCount(
@@ -217,6 +227,7 @@ function toStatus(state: DevelopmentRunState): DevelopmentRunStatus {
     resumeAllowed: state.resumeAllowed,
     phaseBoundary: state.phaseBoundary,
     resourceBudget: state.resourceBudget,
+    taskBatch: state.taskBatch,
   };
 }
 
@@ -365,6 +376,7 @@ export async function DevelopmentRunWorkflow(
       resourceBudget: resourceBudgetEnabled
         ? checkpointResourceBudget(checkpoint)
         : null,
+      taskBatch: checkpointTaskBatch(checkpoint),
     };
     return runOneTaskCampaign(ctx);
   }
@@ -404,6 +416,10 @@ export async function DevelopmentRunWorkflow(
       resourceBudgetEnabled && input.resourceBudgetPolicy
         ? freezeInitialBudgetState(input.resourceBudgetPolicy)
         : null,
+    taskBatch:
+      input.maxTasksPerRun === undefined
+        ? null
+        : createCampaignTaskBatch(input.maxTasksPerRun),
   };
   return runOneTaskCampaign(ctx);
 }
@@ -437,6 +453,7 @@ async function runOneTaskCampaign(
     resumeAllowed: false,
     phaseBoundary: null,
     resourceBudget: resourceBudgetStatusOf(ctx.resourceBudget),
+    taskBatch: toCampaignTaskBatchStatus(ctx.taskBatch),
   };
 
   setHandler(getDevelopmentRunStatus, () => toStatus(state));
@@ -798,6 +815,7 @@ async function runOneTaskCampaign(
       sourceRunTaskWorkflowId: childHandle.workflowId,
       sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
       resourceBudget: resourceBudgetStatusOf(working.resourceBudget),
+      taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
     };
 
     if (childResult.outcome === "blocked") {
@@ -1122,6 +1140,14 @@ async function runOneTaskCampaign(
       executionBaseRevision: nextExecutionBaseRevision,
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
+      taskBatch:
+        working.taskBatch === null
+          ? null
+          : incrementCampaignTaskBatch(working.taskBatch),
+    };
+    state = {
+      ...state,
+      taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
     };
 
     // Cancellation during irreversible settlement closes as cancelled-after-commit
@@ -1231,7 +1257,7 @@ async function runOneTaskCampaign(
       );
     }
 
-    // TA028 + TA030: unified post-settlement continuation (resource then phase).
+    // TA028 + TA030 + task window: unified post-settlement continuation.
     // Re-evaluate after a resource pause resume so a remaining phase_boundary
     // can still stop before Continue-As-New (two-gate budget then phase).
     if (resumableCampaignEnabled) {
@@ -1246,6 +1272,7 @@ async function runOneTaskCampaign(
             ...(budgetState !== null
               ? { resourceUsage: budgetState.usage }
               : {}),
+            taskBatch: working.taskBatch,
           });
         } catch (error) {
           if (error instanceof CampaignContinuationPolicyError) {
@@ -1287,7 +1314,20 @@ async function runOneTaskCampaign(
         });
         pauseRequested = false;
         resumeRequested = false;
-        if (continuation.reason === "phase_boundary") {
+        if (
+          continuation.reason === "phase_boundary" ||
+          continuation.reason === "task_count_limit"
+        ) {
+          if (working.taskBatch !== null) {
+            working = {
+              ...working,
+              taskBatch: resetCampaignTaskBatch(working.taskBatch),
+            };
+            state = {
+              ...state,
+              taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
+            };
+          }
           break;
         }
       }
@@ -1302,7 +1342,21 @@ async function runOneTaskCampaign(
         working.resourceBudgetEnabled &&
         working.resourceBudget !== null &&
         carryIdentity;
+      const carryTaskBatch = working.taskBatch !== null && carryIdentity;
       if (working.resourceBudget !== null && !carryBudget) {
+        return supervisorFail(
+          working,
+          "campaign_invariant_failed",
+          {
+            taskKey: selected.taskKey,
+            definitionDigest: authority.definitionDigest,
+            sourceRunTaskWorkflowId: childHandle.workflowId,
+            sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+            commitWorkflowId: settlement.commitWorkflowId,
+          },
+        );
+      }
+      if (working.taskBatch !== null && !carryTaskBatch) {
         return supervisorFail(
           working,
           "campaign_invariant_failed",
@@ -1331,7 +1385,14 @@ async function runOneTaskCampaign(
         ...(carryIdentity
           ? { requiredRuntimeIdentity: frozenIdentity }
           : {}),
-        ...(carryBudget ? { resourceBudget: working.resourceBudget } : {}),
+        ...(working.taskBatch !== null && carryIdentity
+          ? {
+              resourceBudget: working.resourceBudget,
+              taskBatch: working.taskBatch,
+            }
+          : carryBudget
+            ? { resourceBudget: working.resourceBudget }
+            : {}),
       });
     } catch (error) {
       if (

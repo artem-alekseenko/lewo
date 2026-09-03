@@ -828,6 +828,17 @@ npm --prefix agent-orchestration run development:adopt -- \
   --orchestration-policy-version 1.1.0 \
   --policy-version 1.0.0
 
+# Optional bounded execution window: stop after 10 successful autonomous
+# commits, or earlier at a phase boundary.
+npm --prefix agent-orchestration run development:adopt -- \
+  --repository-key lewo \
+  --plan-source-revision "$HEAD" \
+  --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
+  --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
+  --orchestration-policy-version 1.2.0 \
+  --policy-version 1.0.0 \
+  --max-tasks-per-run 10
+
 npm --prefix agent-orchestration run development:pause -- \
   --workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
 
@@ -879,6 +890,15 @@ with `pauseReason=phase_boundary` (`resumeAllowed=true`, `activeTaskKey=null`,
 bounded `phaseBoundary` context). Existing `development:resume` continues into
 the frozen next phase — no task/phase injection. No next task completes the
 campaign (not a resource or phase-boundary pause).
+
+An optional `--max-tasks-per-run N` adds a trusted execution window without
+changing task eligibility. The supervisor still selects exactly one task at a
+time from the frozen plan and settles it atomically. It pauses with
+`pauseReason=task_count_limit` after N successful autonomous commits, or at an
+earlier phase boundary. Resuming from either of those planned boundaries starts
+a fresh N-task window; operator and resource-budget pauses do not bypass the
+current window. The window is checkpointed across Continue-As-New and exposed
+as `status.taskBatch`; it cannot name, skip, reorder, or inject tasks.
 At **initial** start
 the supervisor proves that worst-case checkpoint / completed-result payloads
 for the bound plan fit the derived byte ceilings — before prove, RunTask,
@@ -888,7 +908,8 @@ irreversible commit.
 **Single-task atomicity (FR-DCP-009):** each campaign cycle owns exactly one
 selected `taskKey` + `definitionDigest`. The bound plan (including future /
 neighbor tasks and phases) is inspectable **context**, not execution authority.
-There is no phase-level, array, or batch task execution. One successful
+There is no phase-level, array, or concurrent batch task execution. A bounded
+task-count window is only a post-settlement stop policy. One successful
 `CommitTask` / `TrustedTaskCompletion` settles one task before the next
 `RunTask` may start. Production executor/reviewer/correction instructions encode
 this boundary (context-aware scope; justified edits to previously accepted code

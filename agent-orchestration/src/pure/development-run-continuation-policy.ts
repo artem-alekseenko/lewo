@@ -19,11 +19,13 @@ import type { ResourceBudgetExhaustedDimension } from "../contracts/campaign-res
 import type { ResourceBudgetThresholdDimension } from "../contracts/campaign-resource-budget.js";
 import type { CampaignResourceUsageV1 } from "../contracts/resource-usage.js";
 import type { TrustedPlanTask } from "../plan/types.js";
+import type { CampaignTaskBatchStateV1 } from "../contracts/campaign-task-batch.js";
 import {
   inspectTrustedPhaseKey,
   taskHasTrustedPhaseKey,
 } from "../plan/phase.js";
 import { evaluateCampaignResourceContinuation } from "./campaign-resource-budget.js";
+import { isCampaignTaskBatchExhausted } from "./campaign-task-batch.js";
 
 export type CampaignContinuationDecision =
   | { readonly kind: "continue" }
@@ -45,7 +47,8 @@ export type CampaignContinuationDecision =
       readonly kind: "pause";
       readonly reason: "phase_boundary";
       readonly phaseBoundary: DevelopmentRunPhaseBoundary;
-    };
+    }
+  | { readonly kind: "pause"; readonly reason: "task_count_limit" };
 
 export class CampaignContinuationPolicyError extends Error {
   readonly kind = "campaign_continuation_policy_invalid" as const;
@@ -111,6 +114,7 @@ function evaluatePhaseContinuation(input: {
  *   - resource_accounting_unproven (token cap + unavailable usage)
  *   - resource_budget_exhausted (consumed >= max)
  *   - resource_budget_threshold_reached (consumed/max >= stopThreshold)
+ *   - task_count_limit (successful commits in this run window >= configured max)
  *   - legacy plan (no frozen phaseKey) → continue
  *   - same phaseKey → continue
  *   - different phaseKey → pause phase_boundary
@@ -123,6 +127,7 @@ export function evaluateCampaignContinuationPolicy(input: {
   readonly nextTask: TrustedPlanTask;
   readonly resourceBudgetPolicy?: CampaignResourceBudgetPolicyV1 | null;
   readonly resourceUsage?: CampaignResourceUsageV1;
+  readonly taskBatch?: CampaignTaskBatchStateV1 | null;
 }): CampaignContinuationDecision {
   if (input === null || typeof input !== "object") {
     fail("continuation policy input must be an object");
@@ -155,6 +160,9 @@ export function evaluateCampaignContinuationPolicy(input: {
         thresholdReachedDimensions: resource.thresholdReachedDimensions,
       };
     }
+  }
+  if (isCampaignTaskBatchExhausted(input.taskBatch ?? null)) {
+    return { kind: "pause", reason: "task_count_limit" };
   }
   return evaluatePhaseContinuation({
     currentTask: input.currentTask,
