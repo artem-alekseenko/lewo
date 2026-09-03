@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 # Accepted in artifacts/rollout/sqlx-pg18-gate.md (T016 / T024).
 sqlx = { workspace = true }
+async-trait = { workspace = true }
 shared_kernel = { path = "../shared_kernel" }
 thiserror = { workspace = true }
 

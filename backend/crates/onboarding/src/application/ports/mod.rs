@@ -1,6 +1,14 @@
 //! Application ports for `onboarding`.
 //!
-//! Concrete screen negotiation, experiment assignment, event ingestion, exposure
-//! classification, and persistence ports are introduced by later tasks. This
-//! namespace reserves the dependency-direction boundary without placeholder traits
-//! that would later need removal.
+//! Feature-configuration persistence is the dependency-direction boundary for
+//! enablement (FR-EXP-001, ADR-0001, ADR-0005). Concrete screen negotiation,
+//! experiment assignment, event ingestion, and exposure ports remain deferred
+//! until their feature tasks.
+
+pub mod feature_configuration_repository;
+
+pub use feature_configuration_repository::{
+    FeatureConfiguration, FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
+    FeatureConfigurationVersion, FeatureDefaultBehavior, LANGUAGE_PROFILE_ONBOARDING_FEATURE_KEY,
+    LanguageProfileOnboardingFeatureKey,
+};
