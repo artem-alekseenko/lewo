@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   createCampaignTaskBatch,
+  assertDevelopmentRunTaskBatchStatus,
   incrementCampaignTaskBatch,
   resetCampaignTaskBatch,
   toCampaignTaskBatchStatus,
@@ -50,6 +51,16 @@ describe("TA031 task-count execution windows", () => {
     });
     assert.throws(() => incrementCampaignTaskBatch(exhausted));
     assert.deepEqual(resetCampaignTaskBatch(exhausted), initial);
+    assert.doesNotThrow(() =>
+      assertDevelopmentRunTaskBatchStatus(toCampaignTaskBatchStatus(exhausted)),
+    );
+    assert.throws(() =>
+      assertDevelopmentRunTaskBatchStatus({
+        maxTasksPerRun: 2,
+        completedInRun: 1,
+        remainingInRun: 0,
+      }),
+    );
   });
 
   it("stops at count before a phase edge, without selecting or rewriting the next task", () => {

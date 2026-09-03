@@ -41,7 +41,11 @@ import {
   decodeCampaignResourceBudgetState,
   decodeDevelopmentRunResourceBudgetStatus,
 } from "./campaign-resource-budget.js";
-import { createCampaignTaskBatch, assertCampaignTaskBatchState } from "../pure/campaign-task-batch.js";
+import {
+  assertCampaignTaskBatchState,
+  assertDevelopmentRunTaskBatchStatus,
+  createCampaignTaskBatch,
+} from "../pure/campaign-task-batch.js";
 import type { TaskDefinitionDigest, TaskPlanDigest } from "../contracts/digests.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
 import { TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION } from "../plan/execution-authority.js";
@@ -1094,18 +1098,13 @@ export function decodeDevelopmentRunStatus(
   let taskBatch: DevelopmentRunStatus["taskBatch"] = null;
   if (hasTaskBatchField && value.taskBatch !== null) {
     try {
-      assertCampaignTaskBatchState(value.taskBatch, `${label}.taskBatch`);
+      assertDevelopmentRunTaskBatchStatus(value.taskBatch, `${label}.taskBatch`);
     } catch (error) {
       failDecode(
         `${label}.taskBatch: ${error instanceof Error ? error.message : "invalid"}`,
       );
     }
-    taskBatch = {
-      maxTasksPerRun: value.taskBatch.maxTasksPerRun,
-      completedInRun: value.taskBatch.completedInRun,
-      remainingInRun:
-        value.taskBatch.maxTasksPerRun - value.taskBatch.completedInRun,
-    };
+    taskBatch = value.taskBatch;
   }
   if (pauseReason === "task_count_limit") {
     if (taskBatch === null || taskBatch.remainingInRun !== 0) {

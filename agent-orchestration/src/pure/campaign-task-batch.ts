@@ -106,3 +106,38 @@ export function toCampaignTaskBatchStatus(
     remainingInRun: batch.maxTasksPerRun - batch.completedInRun,
   };
 }
+
+/** Validate the compact query projection; unlike durable state it has no schemaVersion. */
+export function assertDevelopmentRunTaskBatchStatus(
+  value: unknown,
+  label = "taskBatch",
+): asserts value is DevelopmentRunTaskBatchStatus {
+  if (value === null || typeof value !== "object") {
+    fail(`${label} must be an object`);
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const expected = ["completedInRun", "maxTasksPerRun", "remainingInRun"];
+  if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i])) {
+    fail(`${label} has unexpected keys`);
+  }
+  const maxTasksPerRun = assertPositiveBoundedInteger(
+    record.maxTasksPerRun,
+    `${label}.maxTasksPerRun`,
+  );
+  if (
+    typeof record.completedInRun !== "number" ||
+    !Number.isSafeInteger(record.completedInRun) ||
+    record.completedInRun < 0 ||
+    record.completedInRun > maxTasksPerRun
+  ) {
+    fail(`${label}.completedInRun must be an integer in 0..maxTasksPerRun`);
+  }
+  if (
+    typeof record.remainingInRun !== "number" ||
+    !Number.isSafeInteger(record.remainingInRun) ||
+    record.remainingInRun !== maxTasksPerRun - record.completedInRun
+  ) {
+    fail(`${label}.remainingInRun must equal maxTasksPerRun - completedInRun`);
+  }
+}
