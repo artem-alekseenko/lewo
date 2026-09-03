@@ -51,7 +51,17 @@ async fn onboarding_runtime_role_pool(db: &IsolatedDatabase) -> Result<PgPool> {
         .context("connect lewo_onboarding runtime-role pool")
 }
 
+async fn clear_feature_row(pool: &PgPool) -> Result<()> {
+    sqlx::query("DELETE FROM onboarding.onboarding_feature_configurations WHERE feature_key = $1")
+        .bind(LANGUAGE_PROFILE_ONBOARDING_FEATURE_KEY)
+        .execute(pool)
+        .await
+        .context("clear reviewed feature-configuration row")?;
+    Ok(())
+}
+
 async fn insert_feature_row(pool: &PgPool, enabled: bool, version: &str) -> Result<()> {
+    clear_feature_row(pool).await?;
     sqlx::query(
         "INSERT INTO onboarding.onboarding_feature_configurations(
             feature_key, enabled, default_behavior, configuration_version, updated_at)
@@ -120,6 +130,7 @@ async fn feature_configuration_repository_returns_none_when_row_missing() -> Res
         .await?;
     migrate(&db).await?;
     let pool = db.connect_pool().await?;
+    clear_feature_row(&pool).await?;
     insert_active_experiment(&pool).await?;
     let repository = SqlxFeatureConfigurationRepository::new(pool);
 
@@ -231,6 +242,7 @@ async fn feature_configuration_repository_rejects_malformed_stored_default_behav
         .await?;
     migrate(&db).await?;
     let pool = db.connect_pool().await?;
+    clear_feature_row(&pool).await?;
     sqlx::query(
         "ALTER TABLE onboarding.onboarding_feature_configurations
             DROP CONSTRAINT onboarding_feature_configurations_default_behavior_chk",

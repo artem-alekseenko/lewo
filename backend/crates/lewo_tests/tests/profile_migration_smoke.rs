@@ -53,8 +53,14 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
-    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 4001, 4002, 4003, 4004,
+    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 4001, 4002, 4003, 4004,
 ];
+
+const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
+const REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR: &str = "guided";
+const REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION: &str = "v1";
+const ONBOARDING_FEATURE_SEED_DRIFT: &str =
+    "onboarding feature seed rejected: language-profile-onboarding-enabled configuration drift";
 
 const LANGUAGE_PROFILE_BINDING_PRECONDITION: &str =
     "account binding migration requires empty language_profiles";
@@ -531,7 +537,26 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     )
     .fetch_all(&pool)
     .await?;
-    assert!(seed_counts.iter().all(|c| *c == 0));
+    assert_eq!(
+        seed_counts.as_slice(),
+        &[0, 0, 0, 0, 1, 0],
+        "only the reviewed onboarding feature seed may be present after migrate"
+    );
+    let feature_seed: (String, bool, String, String) = sqlx::query_as(
+        "SELECT feature_key, enabled, default_behavior, configuration_version
+           FROM onboarding.onboarding_feature_configurations",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        feature_seed,
+        (
+            REVIEWED_ONBOARDING_FEATURE_KEY.to_owned(),
+            true,
+            REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR.to_owned(),
+            REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION.to_owned(),
+        )
+    );
 
     let binding_columns: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT table_name, data_type, is_nullable, column_default
@@ -600,6 +625,121 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     .fetch_one(&pool)
     .await?;
     assert!(onboarding_binding_chk);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_feature_seed_preserves_matching_reviewed_configuration() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_feature_seed_preserve")
+        .await?;
+    migrate_without(&db, &[3004]).await?;
+    let pool = db.connect_pool().await?;
+    admin_exec(
+        &pool,
+        "INSERT INTO onboarding.onboarding_feature_configurations(
+            feature_key, enabled, default_behavior, configuration_version, updated_at)
+         VALUES (
+            'language-profile-onboarding-enabled',
+            true,
+            'guided',
+            'v1',
+            TIMESTAMPTZ '2000-01-01 00:00:00+00')",
+    )
+    .await?;
+
+    let report = migrate(&db).await?;
+    assert_eq!(report.newly_applied, 1);
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT updated_at = TIMESTAMPTZ '2000-01-01 00:00:00+00'
+           FROM onboarding.onboarding_feature_configurations
+          WHERE feature_key = 'language-profile-onboarding-enabled'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        preserved,
+        "matching reviewed feature configuration must keep its original updated_at"
+    );
+    let seeded: (bool, String, String) = sqlx::query_as(
+        "SELECT enabled, default_behavior, configuration_version
+           FROM onboarding.onboarding_feature_configurations
+          WHERE feature_key = 'language-profile-onboarding-enabled'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        seeded,
+        (
+            true,
+            REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR.to_owned(),
+            REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION.to_owned(),
+        )
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_feature_seed_rejects_incompatible_configuration_unchanged() -> Result<()>
+{
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_feature_seed_drift")
+        .await?;
+    migrate_without(&db, &[3004]).await?;
+    let pool = db.connect_pool().await?;
+    admin_exec(
+        &pool,
+        "INSERT INTO onboarding.onboarding_feature_configurations(
+            feature_key, enabled, default_behavior, configuration_version, updated_at)
+         VALUES (
+            'language-profile-onboarding-enabled',
+            false,
+            'guided',
+            'operator-v2',
+            TIMESTAMPTZ '2001-02-03 04:05:06+00')",
+    )
+    .await?;
+
+    let migrator = reviewed_migrator().context("reviewed_migrator")?;
+    let error = migrator
+        .run(&pool)
+        .await
+        .expect_err("incompatible feature configuration must fail closed");
+    let diagnostic = error.to_string();
+    assert!(
+        diagnostic.contains(ONBOARDING_FEATURE_SEED_DRIFT),
+        "missing bounded drift diagnostic: {diagnostic}"
+    );
+    assert!(diagnostic.len() <= 512, "diagnostic must remain bounded");
+    assert!(no_secrets(&diagnostic));
+
+    let unchanged: (bool, String, String, bool) = sqlx::query_as(
+        "SELECT enabled,
+                default_behavior,
+                configuration_version,
+                updated_at = TIMESTAMPTZ '2001-02-03 04:05:06+00'
+           FROM onboarding.onboarding_feature_configurations
+          WHERE feature_key = 'language-profile-onboarding-enabled'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        unchanged,
+        (false, "guided".to_owned(), "operator-v2".to_owned(), true),
+        "drifted feature configuration must not be overwritten"
+    );
+    let seed_recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version = 3004)",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(!seed_recorded, "failed feature seed must not record 3004");
 
     db.cleanup().await?;
     Ok(())
@@ -2302,14 +2442,6 @@ async fn profile_postgres_counted_event_exposure_consistency() -> Result<()> {
 
     admin_exec(
         &pool,
-        "INSERT INTO onboarding.onboarding_feature_configurations(
-            feature_key, enabled, default_behavior, configuration_version, updated_at)
-         VALUES ('language-profile-onboarding-enabled', true, 'guided', 'v1', now())",
-    )
-    .await?;
-
-    admin_exec(
-        &pool,
         &format!(
             "INSERT INTO onboarding.experiment_configurations(
                 experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
@@ -3822,7 +3954,8 @@ async fn profile_postgres_feature_and_experiment_configuration_constraints() -> 
     migrate(&db).await?;
     let pool = db.connect_pool().await?;
 
-    // Only the one approved feature key is accepted.
+    // Only the one approved feature key is accepted. 3004 already seeded the
+    // reviewed row; a second insert of that key must not silently replace it.
     assert!(
         admin_exec_err(
             &pool,
@@ -3832,13 +3965,30 @@ async fn profile_postgres_feature_and_experiment_configuration_constraints() -> 
         )
         .await
     );
-    admin_exec(
-        &pool,
-        "INSERT INTO onboarding.onboarding_feature_configurations(
-            feature_key, enabled, default_behavior, configuration_version, updated_at)
-         VALUES ('language-profile-onboarding-enabled', true, 'guided', 'v1', now())",
+    let seeded_feature: (String, bool, String, String) = sqlx::query_as(
+        "SELECT feature_key, enabled, default_behavior, configuration_version
+           FROM onboarding.onboarding_feature_configurations",
     )
+    .fetch_one(&pool)
     .await?;
+    assert_eq!(
+        seeded_feature,
+        (
+            REVIEWED_ONBOARDING_FEATURE_KEY.to_owned(),
+            true,
+            REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR.to_owned(),
+            REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION.to_owned(),
+        )
+    );
+    assert!(
+        admin_exec_err(
+            &pool,
+            "INSERT INTO onboarding.onboarding_feature_configurations(
+                feature_key, enabled, default_behavior, configuration_version, updated_at)
+             VALUES ('language-profile-onboarding-enabled', false, 'guided', 'v1', now())"
+        )
+        .await
+    );
 
     // Only the one approved experiment id is accepted.
     assert!(
