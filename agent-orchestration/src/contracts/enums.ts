@@ -43,7 +43,7 @@ export type StartRejectionCode =
   | "invalid_task_key"
   | "correlation_id_reused";
 
-export type OrchestrationPolicyVersion = "1.0.0" | "1.1.0";
+export type OrchestrationPolicyVersion = "1.0.0" | "1.1.0" | "1.2.0";
 
 /**
  * Supported / current start-authority AgentPolicyVersion corresponding to the
@@ -70,8 +70,8 @@ export type CandidateAgentPolicyVersion = string & {
 export interface OrchestrationPolicyV1 {
   version: OrchestrationPolicyVersion;
   maxCorrectionAttempts: number;
-  maxExecutorRenderAttempts: 2;
-  maxReviewRenderAttempts: 2;
+  maxExecutorRenderAttempts: number;
+  maxReviewRenderAttempts: number;
 }
 
 /**
@@ -98,9 +98,21 @@ export const ORCHESTRATION_POLICY_V1_1: OrchestrationPolicyV1 = {
   maxReviewRenderAttempts: 2,
 };
 
+/**
+ * Current policy: one additional correction and one additional render for
+ * each model role. Older versions stay replay-only so recorded histories
+ * retain their original bounded decisions.
+ */
+export const ORCHESTRATION_POLICY_V1_2: OrchestrationPolicyV1 = {
+  version: "1.2.0",
+  maxCorrectionAttempts: 5,
+  maxExecutorRenderAttempts: 3,
+  maxReviewRenderAttempts: 3,
+};
+
 /** Current start-authority and native-Workflow-history orchestration policy (TA030). */
 export const SUPPORTED_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
-  "1.1.0";
+  "1.2.0";
 
 /** Replay/legacy campaigns that froze 1.0.0 before the extra pass. */
 export const LEGACY_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
@@ -111,7 +123,7 @@ export const LEGACY_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
  * and Event History. Not new-start authority.
  */
 export const REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
-  ["1.0.0", "1.1.0"];
+  ["1.0.0", "1.1.0", "1.2.0"];
 
 /** @deprecated Use {@link REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS}. */
 export const ACCEPTED_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
@@ -130,7 +142,7 @@ export function isCurrentOrchestrationPolicyVersion(
 export function isReplayCompatibleOrchestrationPolicyVersion(
   value: unknown,
 ): value is OrchestrationPolicyVersion {
-  return value === "1.0.0" || value === "1.1.0";
+  return value === "1.0.0" || value === "1.1.0" || value === "1.2.0";
 }
 
 /**
@@ -146,6 +158,7 @@ export function isAcceptedOrchestrationPolicyVersion(
 export function resolveOrchestrationPolicy(
   version: OrchestrationPolicyVersion,
 ): OrchestrationPolicyV1 {
+  if (version === "1.2.0") return ORCHESTRATION_POLICY_V1_2;
   return version === "1.1.0" ? ORCHESTRATION_POLICY_V1_1 : ORCHESTRATION_POLICY_V1;
 }
 

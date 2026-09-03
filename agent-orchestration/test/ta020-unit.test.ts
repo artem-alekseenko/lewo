@@ -34,7 +34,7 @@ import { ConfigRepositoryRegistry } from "../src/workspace/repository-registry.j
 import { WorkspaceService } from "../src/workspace/service.js";
 import { UnavailableTaskContextProvider } from "../src/workspace/task-context-provider.js";
 import {
-  resolveTrustedTaskNamedCommands,
+  deriveTrustedTaskNamedCommands,
   TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
 } from "../src/workspace/task-named-commands-authority.js";
 import { materializeDevelopmentCapabilityLayout } from "../src/runtime/capability-roots.js";
@@ -289,41 +289,42 @@ describe("TA020 GitBoundTaskContextProvider", () => {
     );
   });
 
-  it("sparse-v1 authority: empty for ordinary tasks; t100 and t111 carry exact gates", () => {
+  it("derives exact gates from a Git-bound declarative integration-test contract", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-sparse-v1",
+      "task-named-commands/lewo-declarative-test-v1",
     );
     assert.deepEqual(
-      resolveTrustedTaskNamedCommands({
+      deriveTrustedTaskNamedCommands({
         repositoryKey: "lewo",
-        taskKey: "t097",
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+        definition: {
+          schemaVersion: "task-definition/speckit-v1",
+          taskKey: "t097",
+          sourceTaskId: "T097",
+          parallelizable: false,
+          story: null,
+          instruction: "ordinary migration task (depends: none)",
+          dependsOn: [],
+        },
       }),
       [],
     );
-    const t100 = resolveTrustedTaskNamedCommands({
+    const t118 = deriveTrustedTaskNamedCommands({
       repositoryKey: "lewo",
-      taskKey: "t100",
-      agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+      definition: {
+        schemaVersion: "task-definition/speckit-v1",
+        taskKey: "t118",
+        sourceTaskId: "T118",
+        parallelizable: true,
+        story: "US1",
+        instruction:
+          "Implement `backend/crates/lewo_tests/tests/operation_digest_crypto.rs` with `operation_replay_*` test functions (depends: none)",
+        dependsOn: [],
+      },
     });
-    assert.ok(t100.length >= 3);
-    assert.ok(
-      t100.every((c) => c.includes("--manifest-path backend/Cargo.toml")),
-    );
-    assert.ok(
-      t100.some((c) => c.includes("profile_audit_outbox_t100")),
-    );
-    assert.deepEqual(
-      resolveTrustedTaskNamedCommands({
-        repositoryKey: "lewo",
-        taskKey: "t111",
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      }),
-      [
-        "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test profile_first_save -- --test-threads=1",
-      ],
-    );
+    assert.deepEqual(t118, [
+      "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test operation_digest_crypto operation_replay_ -- --nocapture",
+    ]);
   });
 
   it("fails closed without authority; wrong digest/key/revision; no forged sourceTaskId", () => {

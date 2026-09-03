@@ -33,8 +33,7 @@ import { ValidationService } from "../src/validation/service.js";
 import { decodeValidationResultArtifactV1 } from "../src/decode/validation-result.js";
 import { isOrchestrationBoundaryError } from "../src/storage/errors.js";
 import {
-  listSparseTaskNamedCommandKeys,
-  resolveTrustedTaskNamedCommands,
+  deriveTrustedTaskNamedCommands,
   TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
   TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
 } from "../src/workspace/task-named-commands-authority.js";
@@ -77,11 +76,39 @@ const PLAN_LOCATOR = "specs/001-language-profile-onboarding/tasks.generated.md";
 const BASELINE_LOCATOR =
   "specs/001-language-profile-onboarding/development-baseline.json";
 
-const T100_SPARSE = resolveTrustedTaskNamedCommands({
+const T100_SPARSE = deriveTrustedTaskNamedCommands({
   repositoryKey: "lewo",
-  taskKey: "t100",
-  agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
+  definition: {
+    schemaVersion: "task-definition/speckit-v1",
+    taskKey: "t100",
+    sourceTaskId: "T100",
+    parallelizable: true,
+    story: "US1",
+    instruction:
+      "Implement `backend/crates/lewo_tests/tests/profile_audit_outbox_t100.rs` with `profile_audit_*` test functions (depends: none)",
+    dependsOn: [],
+  },
 });
+
+const T118_NAMED = deriveTrustedTaskNamedCommands({
+  repositoryKey: "lewo",
+  definition: {
+    schemaVersion: "task-definition/speckit-v1",
+    taskKey: "t118",
+    sourceTaskId: "T118",
+    parallelizable: true,
+    story: "US1",
+    instruction:
+      "Implement `backend/crates/lewo_tests/tests/operation_digest_crypto.rs` with `operation_replay_*` test functions (depends: none)",
+    dependsOn: [],
+  },
+});
+
+function commandsForTaskFixture(taskKey: string): readonly string[] {
+  if (taskKey === "t100") return T100_SPARSE;
+  if (taskKey === "t118") return T118_NAMED;
+  return [];
+}
 
 function runGit(cwd: string, args: string[]): string {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -106,26 +133,19 @@ function hasCargoGate(selection: ReturnType<typeof selectRequiredGates>): boolea
 }
 
 describe("TA027 trusted validation authority", () => {
-  it("schema is lewo-sparse-v1 (not empty-v1)", () => {
+  it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-sparse-v1",
+      "task-named-commands/lewo-declarative-test-v1",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /lewo-sparse-v1/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v1/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
-    assert.deepEqual(listSparseTaskNamedCommandKeys("lewo"), ["t100", "t111"]);
   });
 
-  it("every production sparse command compiles through the closed gate grammar", () => {
-    for (const taskKey of listSparseTaskNamedCommandKeys("lewo")) {
-      for (const command of resolveTrustedTaskNamedCommands({
-        repositoryKey: "lewo",
-        taskKey,
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      })) {
-        const resolved = resolveRequiredCommandIdentity(command);
-        assert.equal(resolved.kind, "resolved", `${taskKey}: ${command}`);
-      }
+  it("every derived command compiles through the closed gate grammar", () => {
+    for (const command of T100_SPARSE) {
+      const resolved = resolveRequiredCommandIdentity(command);
+      assert.equal(resolved.kind, "resolved", command);
     }
   });
 
@@ -203,7 +223,7 @@ describe("TA027 trusted validation authority", () => {
       taskNamedCommands: [...T100_SPARSE],
     });
     assert.equal(selection.unresolvedRequired.length, 0);
-    assert.ok(T100_SPARSE.length >= 3);
+    assert.equal(T100_SPARSE.length, 1);
     for (const cmd of [...LEWO_BACKEND_RUST_FAMILY_COMMANDS, ...T100_SPARSE]) {
       const resolved = resolveRequiredCommandIdentity(cmd);
       assert.equal(resolved.kind, "resolved", cmd);
@@ -213,7 +233,7 @@ describe("TA027 trusted validation authority", () => {
         `missing ${resolved.gate.id}`,
       );
     }
-    assert.equal(selection.gates.length, 8);
+    assert.equal(selection.gates.length, 6);
   });
 
   it("6. ordinary LEWO backend Rust task => family gates but no T100 exact gates", () => {
@@ -336,11 +356,7 @@ describe("TA027 trusted validation authority", () => {
 
   it("13. executor command history cannot promote itself", () => {
     assert.deepEqual(
-      resolveTrustedTaskNamedCommands({
-        repositoryKey: "lewo",
-        taskKey: "t097",
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      }),
+      commandsForTaskFixture("t097"),
       [],
     );
     assert.ok(!T100_SPARSE.includes("cargo fmt --all -- --check"));
@@ -352,7 +368,7 @@ describe("TA027 trusted validation authority", () => {
       changedPaths: T100_CHANGED_PATHS,
       taskNamedCommands: [...T100_SPARSE],
     });
-    assert.equal(selection.gates.length, 8);
+    assert.equal(selection.gates.length, 6);
     assert.equal(selection.unresolvedRequired.length, 0);
     assert.ok(!selection.gates.every((g) => g.id === "git-diff-check"));
 
@@ -381,7 +397,7 @@ describe("TA027 trusted validation authority", () => {
         ),
       ),
     );
-    assert.equal(artifact.gates.length, 8);
+    assert.equal(artifact.gates.length, 6);
     for (const gate of artifact.gates) {
       assert.equal(gate.required, true);
       assert.ok(gate.selectionReason.length > 0);
@@ -437,7 +453,7 @@ describe("TA027 trusted validation authority", () => {
           "cargo test --locked -p lewo_tests --test profile_audit_outbox_t100 -- --nocapture",
       ),
     );
-    assert.equal(calls.length, 8);
+    assert.equal(calls.length, 6);
   });
 
   it("13b. executor-only history remains RV-TEST-009 deviation", async () => {
@@ -526,7 +542,7 @@ describe("TA027 trusted validation authority", () => {
     );
   });
 
-  it("17a. lower-level TaskContext: T100 sparse + ordinary task empty", () => {
+  it("17a. lower-level TaskContext: declared test contract + ordinary task empty", () => {
     const repoRoot = path.resolve(agentOrchestrationRoot(), "..");
     const head = runGit(repoRoot, ["rev-parse", "HEAD"]);
     const registry = new ConfigRepositoryRegistry({
@@ -545,21 +561,21 @@ describe("TA027 trusted validation authority", () => {
       repositoryRegistry: registry,
     });
 
-    const resolvedT100 = resolveTrustedTaskDefinition(plan, "t100", {
+    const resolvedT118 = resolveTrustedTaskDefinition(plan, "t118", {
       resolveRepositoryRoot: (k) => registry.resolve(k),
     });
-    const ctxT100 = provider.resolve({
+    const ctxT118 = provider.resolve({
       repositoryKey: "lewo",
-      taskKey: "t100",
+      taskKey: "t118",
       agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       taskDefinitionAuthority: buildTrustedTaskExecutionAuthority({
         plan,
-        resolved: resolvedT100,
+        resolved: resolvedT118,
       }),
     });
-    assert.equal(ctxT100.taskNamedCommands.length, 3);
+    assert.equal(ctxT118.taskNamedCommands.length, 1);
     assert.ok(
-      ctxT100.taskNamedCommands.every((c) =>
+      ctxT118.taskNamedCommands.every((c) =>
         c.includes("--manifest-path backend/Cargo.toml"),
       ),
     );
@@ -578,11 +594,7 @@ describe("TA027 trusted validation authority", () => {
     });
     assert.deepEqual(ctxT097.taskNamedCommands, []);
     assert.deepEqual(
-      resolveTrustedTaskNamedCommands({
-        repositoryKey: "lewo",
-        taskKey: "t097",
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      }),
+      commandsForTaskFixture("t097"),
       [],
     );
   });
@@ -646,39 +658,20 @@ describe("TA027 trusted validation authority", () => {
       assert.equal(result.taskContext.repositoryKey, "lewo");
       assert.match(
         result.taskContext.taskNamedCommandsAuthority,
-        /task-named-commands\/lewo-sparse-v1/,
+        /task-named-commands\/lewo-declarative-test-v1/,
       );
       assert.equal(
         result.taskContext.taskNamedCommandsAuthority,
         TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
       );
-      const expectedCmds = resolveTrustedTaskNamedCommands({
-        repositoryKey: "lewo",
-        taskKey: expectedNextKey,
-        agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      });
+      const expectedCmds = commandsForTaskFixture(expectedNextKey);
       assert.deepEqual(result.taskContext.taskNamedCommands, expectedCmds);
       // Sparse t100 authority remains in the production table after the live
       // frontier moves past t100. Do not treat this as a second hardcoded
       // current-frontier canary — TA019 H owns that edge.
-      assert.equal(T100_SPARSE.length, 3);
+      assert.equal(T100_SPARSE.length, 1);
       assert.ok(
         T100_SPARSE.every((c) => c.includes("--manifest-path backend/Cargo.toml")),
-      );
-      assert.ok(
-        T100_SPARSE.some(
-          (c) =>
-            c.includes("--test profile_audit_outbox_t100") &&
-            c.includes("--no-run"),
-        ),
-      );
-      assert.ok(
-        T100_SPARSE.some(
-          (c) =>
-            c.includes("clippy") &&
-            c.includes("profile_audit_outbox_t100") &&
-            c.includes("-D warnings"),
-        ),
       );
       assert.ok(
         T100_SPARSE.some(

@@ -24,7 +24,7 @@ import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-au
 import { decodeAgentReportTaskId } from "../pure/keys.js";
 import { failBoundary } from "../storage/errors.js";
 import type { ConfigRepositoryRegistry } from "./repository-registry.js";
-import { resolveTrustedTaskNamedCommands } from "./task-named-commands-authority.js";
+import { deriveTrustedTaskNamedCommands } from "./task-named-commands-authority.js";
 
 export interface GitBoundTaskContextProviderDeps {
   readonly repositoryRegistry: ConfigRepositoryRegistry;
@@ -116,10 +116,9 @@ export class GitBoundTaskContextProvider implements TaskContextProvider {
     }
 
     const taskNamedCommands = [
-      ...resolveTrustedTaskNamedCommands({
+      ...deriveTrustedTaskNamedCommands({
         repositoryKey: input.repositoryKey,
-        taskKey: input.taskKey,
-        agentPolicyVersion: input.agentPolicyVersion,
+        definition: resolved.canonical,
       }),
     ];
 

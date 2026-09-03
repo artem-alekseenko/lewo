@@ -44,8 +44,6 @@ import {
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
 import {
-  listSparseTaskNamedCommandKeys,
-  resolveTrustedTaskNamedCommands,
   TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
 } from "../workspace/task-named-commands-authority.js";
 import { resolveRequiredCommandIdentity } from "../validation/gates.js";
@@ -198,37 +196,21 @@ function fail(message: string): never {
 }
 
 /**
- * Compile the static validation authority before a campaign can allocate a
- * workspace or invoke a provider. Trusted command data must still be
- * representable by the closed validation grammar. Checking the full sparse
- * table also catches broken commands before their task reaches the frontier.
+ * Compile the selected task's Git-proven validation authority before a
+ * campaign can allocate a workspace or invoke a provider. Trusted command
+ * data must still be representable by the closed validation grammar.
  */
 function assertTrustedValidationCommandAuthority(input: {
   repositoryKey: string;
   selectedTaskKey: string;
   selectedTaskNamedCommands: readonly string[];
 }): void {
-  const candidates: Array<{ taskKey: string; command: string }> = [];
-  for (const taskKey of listSparseTaskNamedCommandKeys(input.repositoryKey)) {
-    for (const command of resolveTrustedTaskNamedCommands({
-      repositoryKey: input.repositoryKey,
-      taskKey,
-      agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-    })) {
-      candidates.push({ taskKey, command });
-    }
-  }
-  // Prove the TaskContext which will be passed to RunTask too, even if it is
-  // not represented by a sparse entry.
   for (const command of input.selectedTaskNamedCommands) {
-    candidates.push({ taskKey: input.selectedTaskKey, command });
-  }
-  for (const candidate of candidates) {
-    const resolved = resolveRequiredCommandIdentity(candidate.command);
+    const resolved = resolveRequiredCommandIdentity(command);
     if (resolved.kind === "unresolved") {
       fail(
         `validation command authority is not executable ` +
-          `(taskKey=${candidate.taskKey}, command=${JSON.stringify(candidate.command)}): ` +
+          `(taskKey=${input.selectedTaskKey}, command=${JSON.stringify(command)}): ` +
           resolved.unresolved.notes,
       );
     }

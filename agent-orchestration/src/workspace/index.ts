@@ -35,8 +35,7 @@ export {
 } from "./task-context-provider.js";
 export { GitBoundTaskContextProvider } from "./git-bound-task-context-provider.js";
 export {
-  resolveTrustedTaskNamedCommands,
-  listSparseTaskNamedCommandKeys,
+  deriveTrustedTaskNamedCommands,
   TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
   TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
 } from "./task-named-commands-authority.js";
