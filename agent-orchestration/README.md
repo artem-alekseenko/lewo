@@ -463,7 +463,9 @@ supervisor heartbeat (30s; future timestamps fail closed), READY, and
 identity/config match. Stale, absent, incomplete, or misconfigured live
 runtimes fail closed with typed codes before any Workflow start. TA026 campaigns
 freeze identity into DevelopmentRun input and carry it exactly across
-Continue-As-New (`development-run-checkpoint/3`).
+Continue-As-New (checkpoint v3 or later).
+Campaigns that enable `--max-tasks-per-run` use checkpoint v5 so the execution
+window is carried with the existing frozen identity and resource-budget state.
 `development:runtime:status` includes a freshness classification
 (`running_current` / `running_stale` / `not_running` / …) and non-secret
 `models.executor` / `models.reviewer` (`backend`, `model`, `reasoningEffort`).
@@ -500,18 +502,20 @@ continuation threshold is 80% (`DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_
 the threshold is evaluated only before starting another product task. Pause
 reasons: `resource_accounting_unproven`, `resource_budget_exhausted`,
 `resource_budget_threshold_reached`. Hard-cap exhaustion wins over threshold;
-resource threshold wins over `phase_boundary`. Editing
+resource pauses win over the task-count limit and `phase_boundary`; the
+task-count limit wins over `phase_boundary`. Editing
 `DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS` is not hot reload: rebuild
 the current Node/client (and re-prove TA026 runtime freshness) before new
 campaigns observe it. Existing campaigns stay frozen until `set-policy` /
 `sync-defaults` against that updated client. Workflow never reads the constants
 file. Policy Update never auto-resumes.
-Orchestration policy `1.1.0` allows one additional complete executor/reviewer
-pass (4 → 5). Current `1.1.0` is required by official new-start clients and
-native Temporal Workflow histories. `1.0.0` is accepted only while replaying
-already-recorded historical Workflow authority/checkpoints. A fresh direct
-Temporal `workflow.start` is not replay and cannot select `1.0.0`. Caps and
-threshold do not change TA026 identity; the pass-limit source change does.
+Current orchestration policy `1.2.0` permits six complete executor/reviewer
+passes (one initial pass plus five corrections) and up to three executor and
+review render attempts. Official new-start clients and native current Workflow
+histories require `1.2.0`; historical `1.0.0` and `1.1.0` remain only
+replay-compatible. A fresh direct Temporal `workflow.start` is not replay and
+cannot select a historical policy. Caps and threshold do not change TA026
+identity; a control-plane source change does.
 
 ```bash
 npm --prefix agent-orchestration run development:start -- \
@@ -781,7 +785,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --task-key demo-task \
   --base-revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --request-correlation-id 01234567-89ab-4cde-8901-23456789abcd \
-  --orchestration-policy-version 1.1.0 \
+  --orchestration-policy-version 1.2.0 \
   --policy-version 1.0.0
 
 npm --prefix agent-orchestration run workflow:query -- \
@@ -803,7 +807,7 @@ npm --prefix agent-orchestration run development:start -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
-  --orchestration-policy-version 1.1.0 \
+  --orchestration-policy-version 1.2.0 \
   --policy-version 1.0.0
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
@@ -825,11 +829,13 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.1.0 \
+  --orchestration-policy-version 1.2.0 \
   --policy-version 1.0.0
 
 # Optional bounded execution window: stop after 10 successful autonomous
 # commits, or earlier at a phase boundary.
+# Pass the same flag to development:preflight to validate it before start;
+# preflight validates but never persists or starts a campaign.
 npm --prefix agent-orchestration run development:adopt -- \
   --repository-key lewo \
   --plan-source-revision "$HEAD" \
@@ -883,13 +889,14 @@ task/plan/completion/base-revision/phase/next-task authority.
 builds canonical `TrustedTaskCompletion`, advances `executionBaseRevision` to
 `committedRevision`, proves TA025 checkout synchronization when required, then
 evaluates TA030 resource-budget continuation then TA028 phase-boundary stop
-policy against the next eligible task before Continue-As-New. Resource
-exhaustion/unproven pauses take precedence over `phase_boundary`. Same frozen
-`phaseKey` continues autonomously when budget allows; a different phase pauses
-with `pauseReason=phase_boundary` (`resumeAllowed=true`, `activeTaskKey=null`,
+policy and the task-window stop policy against the next eligible task before
+Continue-As-New. The precedence order is: resource-accounting/budget pause,
+then task-count limit, then phase boundary. Same frozen `phaseKey` continues
+autonomously when all enabled policies allow it; a different phase pauses with
+`pauseReason=phase_boundary` (`resumeAllowed=true`, `activeTaskKey=null`,
 bounded `phaseBoundary` context). Existing `development:resume` continues into
 the frozen next phase — no task/phase injection. No next task completes the
-campaign (not a resource or phase-boundary pause).
+campaign (not a resource, task-count, or phase-boundary pause).
 
 An optional `--max-tasks-per-run N` adds a trusted execution window without
 changing task eligibility. The supervisor still selects exactly one task at a
@@ -899,6 +906,13 @@ earlier phase boundary. Resuming from either of those planned boundaries starts
 a fresh N-task window; operator and resource-budget pauses do not bypass the
 current window. The window is checkpointed across Continue-As-New and exposed
 as `status.taskBatch`; it cannot name, skip, reorder, or inject tasks.
+
+**Runtime identity during an execution window:** a campaign freezes the live
+control-plane `runtimeIdentity` at start. Do not restart Workers on changed
+source while that campaign is expected to continue: the new runtime identity
+cannot resume its frozen workflow safely. Let the planned window reach its
+pause, record its accepted tasks in the trusted baseline, then restart the
+runtime, run preflight, and start a new adopt campaign from that baseline.
 At **initial** start
 the supervisor proves that worst-case checkpoint / completed-result payloads
 for the bound plan fit the derived byte ceilings — before prove, RunTask,
@@ -982,7 +996,7 @@ After a closed prior `RunTaskWorkflow` execution for the same logical task:
 npm --prefix agent-orchestration run workflow:rerun -- \
   --repository-key demo-repo \
   --task-key demo-task \
-  --orchestration-policy-version 1.1.0 \
+  --orchestration-policy-version 1.2.0 \
   --policy-version 1.0.0
 ```
 
