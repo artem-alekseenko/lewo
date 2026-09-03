@@ -7,30 +7,48 @@
  * a newly authored LEWO integration-test task receives the same authority as
  * every other task with the same declared test shape.
  *
- * This deliberately does not parse shell from task prose. Only this exact
- * structured declaration is recognized:
+ * This deliberately does not parse shell from task prose. It recognizes
+ * only two closed declarations embedded in the immutable task definition:
  *
  *   `backend/crates/lewo_tests/tests/<target>.rs` with `<filter>*` test functions
  *
- * Both values are restricted to Cargo target/filter identifier grammar before
- * interpolation into the closed command identity.
+ *   (validation: cargo-test:<target>[:<filter>]; tasks-generated-check; tasks-verify)
+ *
+ * The latter is an explicit declarative validation contract. It is useful for
+ * implementation tasks which require several integration suites or task-tool
+ * checks but do not themselves create one conventionally named test file.
+ * Neither form carries a shell command; all values are restricted before
+ * interpolation into a closed command identity.
  */
 
 import type { CanonicalTaskDefinitionV1 } from "../plan/types.js";
+import { failBoundary } from "../storage/errors.js";
 
 /** Nested LEWO Rust workspace manifest (must match cargo-grammar constant). */
 const LEWO_BACKEND_MANIFEST_PATH = "backend/Cargo.toml" as const;
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION =
-  "task-named-commands/lewo-declarative-test-v1" as const;
+  "task-named-commands/lewo-declarative-test-v2" as const;
 
 const DECLARED_LEWO_INTEGRATION_TEST =
   /`backend\/crates\/lewo_tests\/tests\/([a-z][a-z0-9_]*)\.rs`\s+with\s+`([a-z][a-z0-9_]*)\*`\s+test functions/;
 
+const VALIDATION_DECLARATION = /\(validation:\s*([^)]*)\)/g;
+const SAFE_CARGO_TEST_TARGET = /^[a-z][a-z0-9_]*$/;
+const SAFE_CARGO_TEST_FILTER = /^[a-z][a-z0-9_]*$/;
+const MAX_DECLARED_VALIDATION_COMMANDS = 16;
+
+const TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
+  "tasks-generated-check":
+    "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
+  "tasks-verify":
+    "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
+});
+
 /**
  * Derive trusted validation commands from an immutable, digest-proven task.
- * The result is intentionally at most one exact test invocation: family
- * gates remain selected independently from changed paths.
+ * Explicit declarations can contain multiple commands. Family gates remain
+ * selected independently from changed paths.
  */
 export function deriveTrustedTaskNamedCommands(input: {
   repositoryKey: string;
@@ -40,17 +58,64 @@ export function deriveTrustedTaskNamedCommands(input: {
     return Object.freeze([]) as readonly string[];
   }
 
+  const commands: string[] = [];
   const match = DECLARED_LEWO_INTEGRATION_TEST.exec(input.definition.instruction);
-  if (match === null) {
-    return Object.freeze([]) as readonly string[];
+  if (match !== null) {
+    const target = match[1]!;
+    const filter = match[2]!;
+    commands.push(
+      `cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test ${target} ${filter} -- --nocapture`,
+    );
   }
 
-  const target = match[1]!;
-  const filter = match[2]!;
-  return Object.freeze([
-    `cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test ${target} ${filter} -- --nocapture`,
-  ]);
+  const declarationMatches = [...input.definition.instruction.matchAll(VALIDATION_DECLARATION)];
+  if (input.definition.instruction.includes("(validation:") && declarationMatches.length !== 1) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "task validation declaration must occur exactly once and close with ')'",
+    );
+  }
+  if (declarationMatches.length === 1) {
+    const entries = declarationMatches[0]![1]!
+      .split(";")
+      .map((entry) => entry.trim());
+    if (
+      entries.length === 0 ||
+      entries.length > MAX_DECLARED_VALIDATION_COMMANDS ||
+      entries.some((entry) => entry.length === 0)
+    ) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "task validation declaration has an invalid command count",
+      );
+    }
+    for (const entry of entries) {
+      const taskToolCommand = TASK_TOOL_COMMANDS[entry];
+      if (taskToolCommand !== undefined) {
+        commands.push(taskToolCommand);
+        continue;
+      }
+      const cargoMatch = /^cargo-test:([a-z][a-z0-9_]*)(?::([a-z][a-z0-9_]*))?$/.exec(entry);
+      if (
+        cargoMatch === null ||
+        !SAFE_CARGO_TEST_TARGET.test(cargoMatch[1]!) ||
+        (cargoMatch[2] !== undefined && !SAFE_CARGO_TEST_FILTER.test(cargoMatch[2]))
+      ) {
+        failBoundary(
+          "orchestration_invariant_failed",
+          `unsupported task validation declaration: ${entry}`,
+        );
+      }
+      const target = cargoMatch[1]!;
+      const filter = cargoMatch[2];
+      commands.push(
+        `cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p lewo_tests --test ${target}${filter === undefined ? "" : ` ${filter}`} -- --nocapture`,
+      );
+    }
+  }
+
+  return Object.freeze([...new Set(commands)]);
 }
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SOURCE =
-  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets derived from Git-proven declarative integration-test contracts; backend Rust family gates via path selection in selectRequiredGates` as const;
+  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets and task-tool gates derived from Git-proven declarative validation contracts; backend Rust family gates via path selection in selectRequiredGates` as const;

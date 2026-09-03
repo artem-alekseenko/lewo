@@ -1070,6 +1070,17 @@ is forbidden.
 
 TA014–TA027 are accepted. TA028 is accepted. TA029 is accepted.
 TA030 is accepted.
+
+### Declarative task validation gates
+
+A Git-bound task definition can declare one or more additional trusted gates
+without giving a model authority to invent shell commands. Use the closed task
+marker `(validation: cargo-test:<target>[:<filter>]; tasks-generated-check;
+tasks-verify)`. `cargo-test` is translated to the fixed `lewo_tests` Cargo
+grammar; the two task-tool entries translate to the repository's generator and
+verifier. Unsupported or malformed entries fail at the orchestration boundary.
+Executor-reported command history remains descriptive evidence and never
+promotes itself to a trusted gate.
 **Current product state:** T099 accepted;
 baseline T001–T099; T100–T104 have autonomous local product commits but are
 not human accepted and the baseline was not advanced for them. The blocked

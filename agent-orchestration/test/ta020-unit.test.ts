@@ -292,7 +292,7 @@ describe("TA020 GitBoundTaskContextProvider", () => {
   it("derives exact gates from a Git-bound declarative integration-test contract", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v1",
+      "task-named-commands/lewo-declarative-test-v2",
     );
     assert.deepEqual(
       deriveTrustedTaskNamedCommands({
@@ -325,6 +325,27 @@ describe("TA020 GitBoundTaskContextProvider", () => {
     assert.deepEqual(t118, [
       "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test operation_digest_crypto operation_replay_ -- --nocapture",
     ]);
+    assert.deepEqual(
+      deriveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        definition: {
+          schemaVersion: "task-definition/speckit-v1",
+          taskKey: "t119",
+          sourceTaskId: "T119",
+          parallelizable: false,
+          story: "US3",
+          instruction:
+            "migration and repository work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119; tasks-generated-check; tasks-verify) (depends: none)",
+          dependsOn: [],
+        },
+      }),
+      [
+        "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test profile_migration_smoke -- --nocapture",
+        "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test session_document_repository_t119 -- --nocapture",
+        "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
+        "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
+      ],
+    );
   });
 
   it("fails closed without authority; wrong digest/key/revision; no forged sourceTaskId", () => {

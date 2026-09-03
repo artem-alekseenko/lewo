@@ -104,6 +104,20 @@ const T118_NAMED = deriveTrustedTaskNamedCommands({
   },
 });
 
+const T119_DECLARED = deriveTrustedTaskNamedCommands({
+  repositoryKey: "lewo",
+  definition: {
+    schemaVersion: "task-definition/speckit-v1",
+    taskKey: "t119",
+    sourceTaskId: "T119",
+    parallelizable: false,
+    story: "US3",
+    instruction:
+      "migration work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119; tasks-generated-check; tasks-verify) (depends: none)",
+    dependsOn: [],
+  },
+});
+
 function commandsForTaskFixture(taskKey: string): readonly string[] {
   if (taskKey === "t100") return T100_SPARSE;
   if (taskKey === "t118") return T118_NAMED;
@@ -136,17 +150,37 @@ describe("TA027 trusted validation authority", () => {
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v1",
+      "task-named-commands/lewo-declarative-test-v2",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v1/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v2/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
   });
 
   it("every derived command compiles through the closed gate grammar", () => {
-    for (const command of T100_SPARSE) {
+    for (const command of [...T100_SPARSE, ...T119_DECLARED]) {
       const resolved = resolveRequiredCommandIdentity(command);
       assert.equal(resolved.kind, "resolved", command);
     }
+  });
+
+  it("rejects malformed explicit validation declarations at the authority boundary", () => {
+    assert.throws(
+      () =>
+        deriveTrustedTaskNamedCommands({
+          repositoryKey: "lewo",
+          definition: {
+            schemaVersion: "task-definition/speckit-v1",
+            taskKey: "t999",
+            sourceTaskId: "T999",
+            parallelizable: false,
+            story: null,
+            instruction:
+              "unsafe declaration (validation: cargo-test:profile_migration_smoke; rm-rf) (depends: none)",
+            dependsOn: [],
+          },
+        }),
+      boundary(),
+    );
   });
 
   it("accepts only bounded cargo test thread-count passthrough", () => {
