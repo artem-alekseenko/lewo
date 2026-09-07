@@ -59,6 +59,10 @@ path = "src/bin/migrate.rs"
 name = "import_catalogue"
 path = "src/bin/import_catalogue.rs"
 
+[[bin]]
+name = "guided_server"
+path = "src/bin/guided_server.rs"
+
 [dev-dependencies]
 async-trait = { workspace = true }
 tokio = { version = "1.51.4", features = [

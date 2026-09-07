@@ -7,7 +7,8 @@
 //! limits, trusted-proxy abuse scope, and graceful drain.
 //!
 //! Does not start experiment delivery, event ingestion, workers, retention, or
-//! full observability. The `guided_server` binary remains a later task.
+//! full observability. The `guided_server` binary (`cargo run -p api_runtime
+//! --bin guided_server`) is the process entrypoint for this composition.
 
 use std::fmt;
 use std::net::SocketAddr;
