@@ -247,6 +247,13 @@ async fn session_document_repository_finalizes_issued_with_binding_atomically() 
         .expect("issued by operation");
     assert_eq!(reloaded.account_binding_id(), Some(account_binding));
     assert_eq!(reloaded.resolution_state(), ResolutionState::Issued);
+    assert_eq!(reloaded.schema_version(), Some("1"));
+    assert_eq!(reloaded.document_version(), Some(1));
+    assert_eq!(reloaded.catalogue_version(), Some(1));
+    assert_eq!(reloaded.presentation_locale(), Some("en"));
+    assert_eq!(reloaded.direction(), Some("ltr"));
+    assert_eq!(reloaded.document_digest(), Some(&digest(0x22)));
+    assert_eq!(reloaded.required_component_manifest(), Some("{}"));
 
     let rendered = format!("{stored:?}");
     assert!(!rendered.contains(&account_binding.to_canonical_uuid_text()));

@@ -18,7 +18,7 @@ use thiserror::Error;
 use super::create_or_resume_screen_resolution::{
     OnboardingSessionId, ScreenCorrelationId, ScreenDocumentId, ScreenOperationId,
     ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
-    ScreenResolutionState, StoredScreenResolution,
+    ScreenResolutionState, StoredIssuedDocument, StoredScreenResolution,
 };
 
 const MAXIMUM_SCHEMA_VERSION_BYTES: usize = 32;
@@ -235,6 +235,7 @@ pub struct IssuedScreenResolution {
     account_binding_id: AccountBindingId,
     resolution_state: ScreenResolutionState,
     outcome: ScreenResolutionOutcome,
+    issued_document: StoredIssuedDocument,
 }
 
 impl IssuedScreenResolution {
@@ -248,6 +249,9 @@ impl IssuedScreenResolution {
         if stored.resolution_state() != ScreenResolutionState::Issued {
             return Err(FinalizeScreenResolutionError::Unavailable);
         }
+        let Some(issued_document) = stored.issued_document().cloned() else {
+            return Err(FinalizeScreenResolutionError::Unavailable);
+        };
         Ok(Self {
             document_id: stored.document_id(),
             onboarding_session_id: stored.onboarding_session_id(),
@@ -256,6 +260,7 @@ impl IssuedScreenResolution {
             account_binding_id,
             resolution_state: stored.resolution_state(),
             outcome,
+            issued_document,
         })
     }
 
@@ -293,6 +298,11 @@ impl IssuedScreenResolution {
     pub const fn outcome(&self) -> ScreenResolutionOutcome {
         self.outcome
     }
+
+    #[must_use]
+    pub const fn issued_document(&self) -> &StoredIssuedDocument {
+        &self.issued_document
+    }
 }
 
 impl fmt::Debug for IssuedScreenResolution {
@@ -306,6 +316,7 @@ impl fmt::Debug for IssuedScreenResolution {
             .field("account_binding_id", &"REDACTED")
             .field("resolution_state", &self.resolution_state)
             .field("outcome", &self.outcome)
+            .field("issued_document", &self.issued_document)
             .finish()
     }
 }
@@ -423,6 +434,12 @@ fn inspect_stored(
         }
         ScreenResolutionState::Issued => match stored.account_binding_id() {
             Some(binding) if binding == command.account_binding_id() => {
+                let Some(stored_issued) = stored.issued_document() else {
+                    return Err(FinalizeScreenResolutionError::Unavailable);
+                };
+                if !issued_evidence_matches(stored_issued, command.issued()) {
+                    return Err(FinalizeScreenResolutionError::Conflict);
+                }
                 Ok(StoredFinalizeAction::Resume)
             }
             Some(_) => Err(FinalizeScreenResolutionError::Conflict),
@@ -448,6 +465,35 @@ fn issued_if_owner_and_binding_match(
         return Err(FinalizeScreenResolutionError::Unavailable);
     }
     IssuedScreenResolution::try_from_stored(&stored, outcome)
+}
+
+fn issued_evidence_matches(
+    stored: &StoredIssuedDocument,
+    command: &IssuedScreenResolutionFinalization,
+) -> bool {
+    stored.schema_version() == command.schema_version()
+        && stored.document_version() == command.document_version()
+        && stored.catalogue_version() == command.catalogue_version()
+        && stored.presentation_locale() == command.presentation_locale()
+        && stored.direction() == command.direction()
+        && stored.document_digest() == command.document_digest()
+        && manifest_matches(
+            stored.required_component_manifest(),
+            command.required_component_manifest(),
+        )
+}
+
+fn manifest_matches(stored: &str, command: &str) -> bool {
+    if stored == command {
+        return true;
+    }
+    match (
+        serde_json::from_str::<serde_json::Value>(stored),
+        serde_json::from_str::<serde_json::Value>(command),
+    ) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
 }
 
 fn map_repository_error(error: ScreenResolutionRepositoryError) -> FinalizeScreenResolutionError {
@@ -495,7 +541,7 @@ mod tests {
 
     fn promote_to_issued(
         stored: &StoredScreenResolution,
-        account_binding_id: AccountBindingId,
+        issued: &IssuedScreenResolutionFinalization,
     ) -> StoredScreenResolution {
         StoredScreenResolution::new(
             stored.document_id(),
@@ -506,8 +552,23 @@ mod tests {
             *stored.capabilities_digest(),
             stored.capability_rule_version().clone(),
             ScreenResolutionState::Issued,
-            Some(account_binding_id),
+            Some(issued.account_binding_id()),
         )
+        .with_issued_document(stored_issued_from(issued))
+        .expect("issued evidence")
+    }
+
+    fn stored_issued_from(issued: &IssuedScreenResolutionFinalization) -> StoredIssuedDocument {
+        StoredIssuedDocument::try_new(
+            issued.schema_version(),
+            issued.document_version(),
+            issued.catalogue_version(),
+            issued.presentation_locale(),
+            issued.direction(),
+            issued.required_component_manifest(),
+            *issued.document_digest(),
+        )
+        .expect("valid issued evidence")
     }
 
     #[async_trait]
@@ -554,7 +615,19 @@ mod tests {
                 else {
                     return Err(ScreenResolutionRepositoryError::Conflict);
                 };
-                rows.insert(operation_bytes, promote_to_issued(&stored, binding));
+                let concurrent = IssuedScreenResolutionFinalization::new(
+                    issued.document_id(),
+                    binding,
+                    issued.schema_version(),
+                    issued.document_version(),
+                    issued.catalogue_version(),
+                    issued.presentation_locale(),
+                    issued.direction(),
+                    issued.required_component_manifest(),
+                    *issued.document_digest(),
+                )
+                .expect("concurrent issued evidence");
+                rows.insert(operation_bytes, promote_to_issued(&stored, &concurrent));
                 return Err(ScreenResolutionRepositoryError::Conflict);
             }
             let mut rows = self.rows.lock().expect("rows");
@@ -570,7 +643,7 @@ mod tests {
             {
                 return Err(ScreenResolutionRepositoryError::Conflict);
             }
-            let updated = promote_to_issued(&stored, issued.account_binding_id());
+            let updated = promote_to_issued(&stored, issued);
             rows.insert(operation_bytes, updated.clone());
             Ok(updated)
         }
@@ -655,6 +728,16 @@ mod tests {
             state,
             account_binding_id,
         );
+        let stored = if state == ScreenResolutionState::Issued {
+            stored
+                .with_issued_document(
+                    StoredIssuedDocument::try_new("1", 1, 1, "en", "ltr", "{}", digest(0x22))
+                        .expect("issued evidence"),
+                )
+                .expect("issued row")
+        } else {
+            stored
+        };
         repo.rows
             .lock()
             .expect("rows")
@@ -679,6 +762,8 @@ mod tests {
         assert_eq!(result.resolution_state(), ScreenResolutionState::Issued);
         assert_eq!(result.account_binding_id(), account_binding);
         assert_eq!(result.document_id(), document());
+        assert_eq!(result.issued_document().catalogue_version(), 1);
+        assert_eq!(result.issued_document().document_digest(), &digest(0x22));
         assert_eq!(
             result.onboarding_session_id(),
             OnboardingSessionId::from_bytes(uuid_bytes(0x31))
@@ -716,6 +801,81 @@ mod tests {
 
         assert_eq!(result.outcome(), ScreenResolutionOutcome::Resumed);
         assert_eq!(result.account_binding_id(), account_binding);
+        assert_eq!(result.issued_document().catalogue_version(), 1);
+        assert_eq!(result.issued_document().schema_version(), "1");
+        assert_eq!(result.issued_document().presentation_locale(), "en");
+        assert_eq!(result.issued_document().direction(), "ltr");
+        assert_eq!(result.issued_document().document_digest(), &digest(0x22));
+        assert_eq!(*repo.finalize_calls.lock().expect("finalize calls"), 0);
+    }
+
+    #[test]
+    fn issued_retry_with_changed_catalogue_version_is_conflict() {
+        let repo = MemoryRepository::new();
+        let account_binding = binding(0x61);
+        seed_row(
+            &repo,
+            owner(),
+            ScreenResolutionState::Issued,
+            Some(account_binding),
+            document(),
+        );
+        let service = FinalizeScreenResolution::new(repo.clone());
+        let error = ready(
+            service.finalize(
+                FinalizeScreenResolutionCommand::new(
+                    owner(),
+                    operation(),
+                    document(),
+                    account_binding,
+                    "1",
+                    1,
+                    2,
+                    "en",
+                    "ltr",
+                    "{}",
+                    digest(0x22),
+                )
+                .expect("valid command"),
+            ),
+        )
+        .expect_err("catalogue changed");
+        assert_eq!(error, FinalizeScreenResolutionError::Conflict);
+        assert_eq!(*repo.finalize_calls.lock().expect("finalize calls"), 0);
+    }
+
+    #[test]
+    fn issued_retry_with_changed_document_digest_is_conflict() {
+        let repo = MemoryRepository::new();
+        let account_binding = binding(0x61);
+        seed_row(
+            &repo,
+            owner(),
+            ScreenResolutionState::Issued,
+            Some(account_binding),
+            document(),
+        );
+        let service = FinalizeScreenResolution::new(repo.clone());
+        let error = ready(
+            service.finalize(
+                FinalizeScreenResolutionCommand::new(
+                    owner(),
+                    operation(),
+                    document(),
+                    account_binding,
+                    "1",
+                    1,
+                    1,
+                    "en",
+                    "ltr",
+                    "{}",
+                    digest(0x99),
+                )
+                .expect("valid command"),
+            ),
+        )
+        .expect_err("digest changed");
+        assert_eq!(error, FinalizeScreenResolutionError::Conflict);
         assert_eq!(*repo.finalize_calls.lock().expect("finalize calls"), 0);
     }
 

@@ -5,3 +5,4 @@
 
 pub mod catalogue_import;
 pub mod migrate;
+pub mod resolve_onboarding_screen;

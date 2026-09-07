@@ -248,6 +248,13 @@ pub(crate) struct StoredResolution {
     resolution_state: ResolutionState,
     capabilities_digest: [u8; 32],
     capability_rule_version: String,
+    schema_version: Option<String>,
+    document_version: Option<i32>,
+    catalogue_version: Option<i64>,
+    presentation_locale: Option<String>,
+    direction: Option<String>,
+    required_component_manifest: Option<String>,
+    document_digest: Option<[u8; 32]>,
 }
 
 impl StoredResolution {
@@ -295,6 +302,41 @@ impl StoredResolution {
     pub(crate) fn capability_rule_version(&self) -> &str {
         &self.capability_rule_version
     }
+
+    #[must_use]
+    pub(crate) fn schema_version(&self) -> Option<&str> {
+        self.schema_version.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) const fn document_version(&self) -> Option<i32> {
+        self.document_version
+    }
+
+    #[must_use]
+    pub(crate) const fn catalogue_version(&self) -> Option<i64> {
+        self.catalogue_version
+    }
+
+    #[must_use]
+    pub(crate) fn presentation_locale(&self) -> Option<&str> {
+        self.presentation_locale.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) fn direction(&self) -> Option<&str> {
+        self.direction.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) fn required_component_manifest(&self) -> Option<&str> {
+        self.required_component_manifest.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) const fn document_digest(&self) -> Option<&[u8; 32]> {
+        self.document_digest.as_ref()
+    }
 }
 
 impl fmt::Debug for StoredResolution {
@@ -309,6 +351,8 @@ impl fmt::Debug for StoredResolution {
             .field("resolution_state", &self.resolution_state)
             .field("capabilities_digest", &"REDACTED")
             .field("capability_rule_version", &self.capability_rule_version)
+            .field("schema_version", &self.schema_version)
+            .field("catalogue_version", &self.catalogue_version)
             .finish()
     }
 }
@@ -392,7 +436,14 @@ impl SqlxSessionDocumentRepository {
                        account_binding_id::pg_catalog.text AS account_binding_id,
                        resolution_state,
                        capabilities_digest,
-                       capability_rule_version",
+                       capability_rule_version,
+                       schema_version,
+                       document_version,
+                       catalogue_version,
+                       presentation_locale,
+                       direction,
+                       required_component_manifest::pg_catalog.text AS required_component_manifest,
+                       document_digest",
         )
         .bind(uuid_text(product_user_id.as_bytes()))
         .bind(uuid_text(&operation_id))
@@ -522,7 +573,14 @@ impl SqlxSessionDocumentRepository {
                        account_binding_id::pg_catalog.text AS account_binding_id,
                        resolution_state,
                        capabilities_digest,
-                       capability_rule_version",
+                       capability_rule_version,
+                       schema_version,
+                       document_version,
+                       catalogue_version,
+                       presentation_locale,
+                       direction,
+                       required_component_manifest::pg_catalog.text AS required_component_manifest,
+                       document_digest",
         )
         .bind(uuid_text(&failure.document_id))
         .bind(&failure.failure_reason)
@@ -548,7 +606,14 @@ impl SqlxSessionDocumentRepository {
                     account_binding_id::pg_catalog.text AS account_binding_id,
                     resolution_state,
                     capabilities_digest,
-                    capability_rule_version
+                    capability_rule_version,
+                    schema_version,
+                    document_version,
+                    catalogue_version,
+                    presentation_locale,
+                    direction,
+                    required_component_manifest::pg_catalog.text AS required_component_manifest,
+                    document_digest
                FROM onboarding.screen_document_resolutions
               WHERE document_id = $1::uuid",
         )
@@ -575,7 +640,14 @@ impl SqlxSessionDocumentRepository {
                     account_binding_id::pg_catalog.text AS account_binding_id,
                     resolution_state,
                     capabilities_digest,
-                    capability_rule_version
+                    capability_rule_version,
+                    schema_version,
+                    document_version,
+                    catalogue_version,
+                    presentation_locale,
+                    direction,
+                    required_component_manifest::pg_catalog.text AS required_component_manifest,
+                    document_digest
                FROM onboarding.screen_document_resolutions
               WHERE operation_id = $1::uuid",
         )
@@ -629,20 +701,134 @@ fn parse_resolution(row: &PgRow) -> Result<StoredResolution, SessionDocumentRepo
     {
         return Err(SessionDocumentRepositoryError::CorruptStoredState);
     }
-    match (resolution_state, account_binding_id) {
-        (ResolutionState::Issued, Some(_))
-        | (ResolutionState::Draft, None)
-        | (ResolutionState::CompatibilityUnavailable, None) => Ok(StoredResolution {
+    let issued_fields = parse_issued_fields(row)?;
+    match (resolution_state, account_binding_id, issued_fields) {
+        (ResolutionState::Issued, Some(binding), Some(issued)) => Ok(StoredResolution {
             document_id,
             onboarding_session_id,
             product_user_id: ProductUserId::from_bytes(product_user_bytes),
             operation_id,
             correlation_id,
-            account_binding_id,
+            account_binding_id: Some(binding),
             resolution_state,
             capabilities_digest,
             capability_rule_version,
+            schema_version: Some(issued.schema_version),
+            document_version: Some(issued.document_version),
+            catalogue_version: Some(issued.catalogue_version),
+            presentation_locale: Some(issued.presentation_locale),
+            direction: Some(issued.direction),
+            required_component_manifest: Some(issued.required_component_manifest),
+            document_digest: Some(issued.document_digest),
         }),
+        (ResolutionState::Draft, None, None)
+        | (ResolutionState::CompatibilityUnavailable, None, None) => Ok(StoredResolution {
+            document_id,
+            onboarding_session_id,
+            product_user_id: ProductUserId::from_bytes(product_user_bytes),
+            operation_id,
+            correlation_id,
+            account_binding_id: None,
+            resolution_state,
+            capabilities_digest,
+            capability_rule_version,
+            schema_version: None,
+            document_version: None,
+            catalogue_version: None,
+            presentation_locale: None,
+            direction: None,
+            required_component_manifest: None,
+            document_digest: None,
+        }),
+        _ => Err(SessionDocumentRepositoryError::CorruptStoredState),
+    }
+}
+
+struct ParsedIssuedFields {
+    schema_version: String,
+    document_version: i32,
+    catalogue_version: i64,
+    presentation_locale: String,
+    direction: String,
+    required_component_manifest: String,
+    document_digest: [u8; 32],
+}
+
+fn parse_issued_fields(
+    row: &PgRow,
+) -> Result<Option<ParsedIssuedFields>, SessionDocumentRepositoryError> {
+    let schema_version: Option<String> = row
+        .try_get("schema_version")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let document_version: Option<i32> = row
+        .try_get("document_version")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let catalogue_version: Option<i64> = row
+        .try_get("catalogue_version")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let presentation_locale: Option<String> = row
+        .try_get("presentation_locale")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let direction: Option<String> = row
+        .try_get("direction")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let required_component_manifest: Option<String> = row
+        .try_get("required_component_manifest")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let document_digest_bytes: Option<Vec<u8>> = row
+        .try_get("document_digest")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    match (
+        schema_version,
+        document_version,
+        catalogue_version,
+        presentation_locale,
+        direction,
+        required_component_manifest,
+        document_digest_bytes,
+    ) {
+        (None, None, None, None, None, None, None) => Ok(None),
+        (
+            Some(schema_version),
+            Some(document_version),
+            Some(catalogue_version),
+            Some(presentation_locale),
+            Some(direction),
+            Some(required_component_manifest),
+            Some(digest_bytes),
+        ) => {
+            if schema_version.is_empty() || schema_version.len() > MAXIMUM_SCHEMA_VERSION_BYTES {
+                return Err(SessionDocumentRepositoryError::CorruptStoredState);
+            }
+            if document_version <= 0 || catalogue_version <= 0 {
+                return Err(SessionDocumentRepositoryError::CorruptStoredState);
+            }
+            if presentation_locale.len() < MINIMUM_LOCALE_BYTES
+                || presentation_locale.len() > MAXIMUM_LOCALE_BYTES
+            {
+                return Err(SessionDocumentRepositoryError::CorruptStoredState);
+            }
+            if direction != "ltr" && direction != "rtl" {
+                return Err(SessionDocumentRepositoryError::CorruptStoredState);
+            }
+            if required_component_manifest.is_empty()
+                || required_component_manifest.len() > MAXIMUM_MANIFEST_BYTES
+            {
+                return Err(SessionDocumentRepositoryError::CorruptStoredState);
+            }
+            let document_digest: [u8; 32] = digest_bytes
+                .try_into()
+                .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+            Ok(Some(ParsedIssuedFields {
+                schema_version,
+                document_version,
+                catalogue_version,
+                presentation_locale,
+                direction,
+                required_component_manifest,
+                document_digest,
+            }))
+        }
         _ => Err(SessionDocumentRepositoryError::CorruptStoredState),
     }
 }

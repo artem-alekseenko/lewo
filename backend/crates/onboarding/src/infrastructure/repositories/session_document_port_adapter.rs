@@ -14,7 +14,8 @@ use async_trait::async_trait;
 use crate::application::create_or_resume_screen_resolution::{
     CapabilityRuleVersion, NewDraftScreenResolution, OnboardingSessionId, ScreenCorrelationId,
     ScreenDocumentId, ScreenOperationId, ScreenResolutionRepository,
-    ScreenResolutionRepositoryError, ScreenResolutionState, StoredScreenResolution,
+    ScreenResolutionRepositoryError, ScreenResolutionState, StoredIssuedDocument,
+    StoredScreenResolution,
 };
 use crate::application::finalize_screen_resolution::{
     FinalizeScreenResolutionRepository, IssuedScreenResolutionFinalization,
@@ -128,7 +129,7 @@ fn to_stored_screen_resolution(
 ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
     let capability_rule_version = CapabilityRuleVersion::try_new(stored.capability_rule_version())
         .map_err(|_| ScreenResolutionRepositoryError::CorruptStoredState)?;
-    Ok(StoredScreenResolution::new(
+    let mapped = StoredScreenResolution::new(
         ScreenDocumentId::from_bytes(*stored.document_id()),
         OnboardingSessionId::from_bytes(*stored.onboarding_session_id()),
         stored.product_user_id(),
@@ -138,7 +139,36 @@ fn to_stored_screen_resolution(
         capability_rule_version,
         map_state(stored.resolution_state()),
         stored.account_binding_id(),
-    ))
+    );
+    match (
+        stored.schema_version(),
+        stored.document_version(),
+        stored.catalogue_version(),
+        stored.presentation_locale(),
+        stored.direction(),
+        stored.required_component_manifest(),
+        stored.document_digest(),
+    ) {
+        (None, None, None, None, None, None, None) => Ok(mapped),
+        (
+            Some(schema_version),
+            Some(document_version),
+            Some(catalogue_version),
+            Some(presentation_locale),
+            Some(direction),
+            Some(required_component_manifest),
+            Some(document_digest),
+        ) => mapped.with_issued_document(StoredIssuedDocument::try_new(
+            schema_version,
+            document_version,
+            catalogue_version,
+            presentation_locale,
+            direction,
+            required_component_manifest,
+            *document_digest,
+        )?),
+        _ => Err(ScreenResolutionRepositoryError::CorruptStoredState),
+    }
 }
 
 const fn map_state(state: ResolutionState) -> ScreenResolutionState {

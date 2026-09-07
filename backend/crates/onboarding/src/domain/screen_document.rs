@@ -1337,6 +1337,49 @@ impl ScreenDocument {
     pub fn required_sections(&self) -> &[RequiredScreenSection] {
         &self.required_sections
     }
+
+    /// Length-prefixed encoding of every response-affecting logical field.
+    ///
+    /// Composition persists a digest of this encoding so an exact retry can return
+    /// the stored logical document or fail closed. This is not a wire format.
+    #[must_use]
+    pub fn canonical_logical_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        append_u16(&mut out, self.contract_major);
+        append_u32(&mut out, self.document_version);
+        append_str(&mut out, self.schema_version.as_str());
+        out.extend_from_slice(&self.screen_document_id.as_bytes());
+        out.extend_from_slice(&self.operation_id.as_bytes());
+        out.extend_from_slice(&self.onboarding_session_id.as_bytes());
+        out.extend_from_slice(&self.correlation_id.as_bytes());
+        out.extend_from_slice(self.account_binding_id.as_uuid_bytes());
+        append_i64(&mut out, self.issued_at.as_unix_micros());
+        append_i64(&mut out, self.expires_at.as_unix_micros());
+        append_i64(&mut out, self.operation_expires_at.as_unix_micros());
+        append_i64(&mut out, self.cache_until.as_unix_micros());
+        append_str(&mut out, self.locale.as_str());
+        append_str(&mut out, self.direction.as_str());
+        append_allowlists(&mut out, &self.allowlists);
+        append_str(&mut out, self.catalog.snapshot_id.as_str());
+        append_u32(&mut out, self.catalog.version);
+        match self.current_profile {
+            None => out.push(0),
+            Some(binding) => {
+                out.push(1);
+                let account_binding_id = binding.account_binding_id();
+                out.extend_from_slice(account_binding_id.as_uuid_bytes());
+            }
+        }
+        append_experiment_delivery(&mut out, self.experiment_delivery);
+        append_u32(
+            &mut out,
+            u32::try_from(self.required_sections.len()).expect("required section count fits u32"),
+        );
+        for section in &self.required_sections {
+            append_required_section(&mut out, section);
+        }
+        out
+    }
 }
 
 /// Compatibility failure identifiers. Binding is intentionally absent.
@@ -1435,6 +1478,267 @@ fn reject_duplicate_section_ids(
 fn has_duplicates<T: Ord>(items: &[T]) -> bool {
     let mut seen = BTreeSet::new();
     items.iter().any(|item| !seen.insert(item))
+}
+
+fn append_u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn append_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn append_i64(out: &mut Vec<u8>, value: i64) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn append_str(out: &mut Vec<u8>, value: &str) {
+    append_u32(
+        out,
+        u32::try_from(value.len()).expect("canonical string length fits u32"),
+    );
+    out.extend_from_slice(value.as_bytes());
+}
+
+fn append_copy(out: &mut Vec<u8>, copy: &LocalizedCopy) {
+    append_str(out, copy.message_id());
+    append_str(out, copy.fallback_text());
+}
+
+fn append_action(out: &mut Vec<u8>, action: &ScreenAction) {
+    append_str(out, action.action_id().as_str());
+    append_str(out, action.action_type().as_str());
+    append_copy(out, action.label());
+    append_str(out, action_emphasis_token(action.emphasis()));
+}
+
+fn action_emphasis_token(emphasis: ActionEmphasis) -> &'static str {
+    match emphasis {
+        ActionEmphasis::Primary => "primary",
+        ActionEmphasis::Secondary => "secondary",
+        ActionEmphasis::Quiet => "quiet",
+    }
+}
+
+fn language_role_token(role: LanguageRole) -> &'static str {
+    match role {
+        LanguageRole::Native => "native",
+        LanguageRole::Learning => "learning",
+        LanguageRole::Target => "target",
+    }
+}
+
+fn append_allowlists(out: &mut Vec<u8>, allowlists: &ScreenAllowlists) {
+    append_u32(out, allowlists.version());
+    append_u32(
+        out,
+        u32::try_from(allowlists.components().len()).expect("allowlist component count fits u32"),
+    );
+    for component in allowlists.components() {
+        append_str(out, component.as_str());
+    }
+    append_u32(
+        out,
+        u32::try_from(allowlists.variants().len()).expect("allowlist variant count fits u32"),
+    );
+    for variant in allowlists.variants() {
+        append_str(out, variant.as_str());
+    }
+    append_u32(
+        out,
+        u32::try_from(allowlists.actions().len()).expect("allowlist action count fits u32"),
+    );
+    for action in allowlists.actions() {
+        append_str(out, action.as_str());
+    }
+}
+
+fn append_experiment_delivery(out: &mut Vec<u8>, delivery: ExperimentDelivery) {
+    match delivery {
+        ExperimentDelivery::GuidedWithoutAssignment { reason } => {
+            append_str(out, "guided_without_assignment");
+            append_str(out, guided_without_assignment_reason_token(reason));
+        }
+    }
+}
+
+fn guided_without_assignment_reason_token(reason: GuidedWithoutAssignmentReason) -> &'static str {
+    match reason {
+        GuidedWithoutAssignmentReason::NotEligible => "not_eligible",
+        GuidedWithoutAssignmentReason::EligibilityUnknown => "eligibility_unknown",
+        GuidedWithoutAssignmentReason::EligibilityUnavailable => "eligibility_unavailable",
+        GuidedWithoutAssignmentReason::ClientIncompatible => "client_incompatible",
+        GuidedWithoutAssignmentReason::ExistingProfile => "existing_profile",
+        GuidedWithoutAssignmentReason::ExcludedByPolicy => "excluded_by_policy",
+        GuidedWithoutAssignmentReason::ExperimentInactive => "experiment_inactive",
+    }
+}
+
+fn append_role_explanation(out: &mut Vec<u8>, component: &RoleExplanationComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_copy(out, &component.body);
+    append_action(out, &component.advance_action);
+}
+
+fn append_text_notice(out: &mut Vec<u8>, component: &TextNoticeFallbackComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_copy(out, &component.body);
+    append_action(out, &component.advance_action);
+}
+
+fn append_role_selector(out: &mut Vec<u8>, component: &LanguageRoleSelectorComponent) {
+    append_str(out, component.component_id.as_str());
+    append_str(out, language_role_token(component.role));
+    append_copy(out, &component.prompt);
+    append_str(out, component.catalog_snapshot_id.as_str());
+    append_action(out, &component.confirm_action);
+}
+
+fn append_native_fallback(out: &mut Vec<u8>, component: &NativeLanguageSelectorFallbackComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.prompt);
+    append_str(out, component.catalog_snapshot_id.as_str());
+    append_action(out, &component.confirm_action);
+}
+
+fn append_learning_fallback(
+    out: &mut Vec<u8>,
+    component: &LearningLanguageSelectorFallbackComponent,
+) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.prompt);
+    append_str(out, component.catalog_snapshot_id.as_str());
+    append_action(out, &component.confirm_action);
+}
+
+fn append_target_fallback(out: &mut Vec<u8>, component: &TargetLanguageSelectorFallbackComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.prompt);
+    append_str(out, component.catalog_snapshot_id.as_str());
+    append_action(out, &component.confirm_action);
+}
+
+fn append_compact_selector(out: &mut Vec<u8>, component: &CompactLanguageProfileSelectorComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_str(out, component.catalog_snapshot_id.as_str());
+    append_action(out, &component.advance_action);
+}
+
+fn append_guided_selection_fallback(
+    out: &mut Vec<u8>,
+    component: &GuidedLanguageProfileSelectionFallbackComponent,
+) {
+    append_str(out, component.component_id.as_str());
+    append_native_fallback(out, &component.native_language_selector);
+    append_learning_fallback(out, &component.learning_language_selector);
+    append_target_fallback(out, &component.target_languages_selector);
+}
+
+fn append_confirmation(out: &mut Vec<u8>, component: &LanguageProfileConfirmationComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_action(out, &component.confirm_action);
+    append_action(out, &component.back_action);
+}
+
+fn append_profile_summary(out: &mut Vec<u8>, component: &ProfileSummaryFallbackComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_action(out, &component.confirm_action);
+    append_action(out, &component.back_action);
+}
+
+fn append_submission(out: &mut Vec<u8>, component: &LanguageProfileSubmissionComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.heading);
+    append_copy(out, &component.body);
+    append_action(out, &component.submit_action);
+    append_action(out, &component.exit_action);
+}
+
+fn append_submission_fallback(out: &mut Vec<u8>, component: &SubmissionFallbackComponent) {
+    append_str(out, component.component_id.as_str());
+    append_copy(out, &component.body);
+    append_action(out, &component.submit_action);
+    append_action(out, &component.exit_action);
+}
+
+fn append_required_section(out: &mut Vec<u8>, section: &RequiredScreenSection) {
+    match section {
+        RequiredScreenSection::RoleExplanation {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "role_explanation");
+            append_str(out, section_id.as_str());
+            append_role_explanation(out, primary);
+            append_text_notice(out, fallback);
+        }
+        RequiredScreenSection::NativeLanguageSelection {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "native_language_selection");
+            append_str(out, section_id.as_str());
+            append_role_selector(out, primary);
+            append_native_fallback(out, fallback);
+        }
+        RequiredScreenSection::LearningLanguageSelection {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "learning_language_selection");
+            append_str(out, section_id.as_str());
+            append_role_selector(out, primary);
+            append_learning_fallback(out, fallback);
+        }
+        RequiredScreenSection::TargetLanguagesSelection {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "target_languages_selection");
+            append_str(out, section_id.as_str());
+            append_role_selector(out, primary);
+            append_target_fallback(out, fallback);
+        }
+        RequiredScreenSection::CompactLanguageProfileSelection {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "compact_language_profile_selection");
+            append_str(out, section_id.as_str());
+            append_compact_selector(out, primary);
+            append_guided_selection_fallback(out, fallback);
+        }
+        RequiredScreenSection::LanguageProfileConfirmation {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "language_profile_confirmation");
+            append_str(out, section_id.as_str());
+            append_confirmation(out, primary);
+            append_profile_summary(out, fallback);
+        }
+        RequiredScreenSection::LanguageProfileSubmission {
+            section_id,
+            primary,
+            fallback,
+        } => {
+            append_str(out, "language_profile_submission");
+            append_str(out, section_id.as_str());
+            append_submission(out, primary);
+            append_submission_fallback(out, fallback);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1678,5 +1982,59 @@ mod tests {
         input.required_sections.clear();
         let error = ScreenDocument::assemble(input).expect_err("empty");
         assert_eq!(error, ScreenDocumentAssemblyError::MissingRequiredSection);
+    }
+
+    #[test]
+    fn canonical_logical_bytes_cover_catalog_snapshot_id() {
+        let baseline = ScreenDocument::assemble(assembly(None)).expect("baseline");
+        let mut mutated_input = assembly(None);
+        mutated_input.catalog = CatalogSnapshotRef::new(
+            CatalogSnapshotId::new("00000000-0000-4000-8000-000000000099").expect("snapshot"),
+            1,
+        )
+        .expect("catalog");
+        let mutated = ScreenDocument::assemble(mutated_input).expect("mutated snapshot");
+        assert_eq!(baseline.catalog().version(), mutated.catalog().version());
+        assert_ne!(
+            baseline.catalog().snapshot_id().as_str(),
+            mutated.catalog().snapshot_id().as_str()
+        );
+        assert_ne!(
+            baseline.canonical_logical_bytes(),
+            mutated.canonical_logical_bytes()
+        );
+    }
+
+    #[test]
+    fn canonical_logical_bytes_cover_required_section_payloads() {
+        let baseline = ScreenDocument::assemble(assembly(None)).expect("baseline");
+        let mut mutated_input = assembly(None);
+        mutated_input.required_sections = vec![RequiredScreenSection::RoleExplanation {
+            section_id: semantic("role_explanation"),
+            primary: RoleExplanationComponent::new(
+                semantic("role_primary"),
+                copy("role.heading", "Roles"),
+                copy("role.body", "Choose roles."),
+                action("advance_role", ScreenActionType::Advance),
+            )
+            .expect("primary"),
+            fallback: TextNoticeFallbackComponent::new(
+                semantic("role_fallback"),
+                copy("role.fallback.heading", "Continue"),
+                copy("role.fallback.body", "Changed fallback body."),
+                action("advance_fallback", ScreenActionType::Advance),
+            )
+            .expect("fallback"),
+        }];
+        let mutated = ScreenDocument::assemble(mutated_input).expect("mutated copy");
+        assert_eq!(
+            baseline.catalog().snapshot_id().as_str(),
+            mutated.catalog().snapshot_id().as_str()
+        );
+        assert_ne!(baseline.required_sections(), mutated.required_sections());
+        assert_ne!(
+            baseline.canonical_logical_bytes(),
+            mutated.canonical_logical_bytes()
+        );
     }
 }

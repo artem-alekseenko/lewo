@@ -23,7 +23,7 @@ pub use create_or_resume_screen_resolution::{
     CreateOrResumeScreenResolutionError, NewDraftScreenResolution, OnboardingSessionId,
     ScreenCorrelationId, ScreenDocumentId, ScreenOperationId, ScreenResolution,
     ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
-    ScreenResolutionState, StoredScreenResolution,
+    ScreenResolutionState, StoredIssuedDocument, StoredScreenResolution,
 };
 pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,

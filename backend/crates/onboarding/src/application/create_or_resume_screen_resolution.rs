@@ -18,6 +18,10 @@ use thiserror::Error;
 
 /// Bounded capability-rule version accepted as idempotency evidence.
 const MAXIMUM_CAPABILITY_RULE_VERSION_BYTES: usize = 128;
+const MAXIMUM_SCHEMA_VERSION_BYTES: usize = 32;
+const MAXIMUM_LOCALE_BYTES: usize = 35;
+const MINIMUM_LOCALE_BYTES: usize = 2;
+const MAXIMUM_MANIFEST_BYTES: usize = 8192;
 
 macro_rules! opaque_uuid_identifier {
     ($(#[$metadata:meta])* $name:ident, $debug_name:literal) => {
@@ -219,10 +223,123 @@ impl fmt::Debug for NewDraftScreenResolution {
     }
 }
 
+/// Persisted issued-document fields recovered for exact retry (data-model Semantic delivery).
+///
+/// Draft and compatibility-unavailable rows leave this absent. Exact retry of an issued
+/// resolution must recover every field so composition can return the stored logical
+/// document or fail closed instead of silently reassembling changed content.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredIssuedDocument {
+    schema_version: Box<str>,
+    document_version: i32,
+    catalogue_version: i64,
+    presentation_locale: Box<str>,
+    direction: Box<str>,
+    required_component_manifest: Box<str>,
+    document_digest: [u8; 32],
+}
+
+impl StoredIssuedDocument {
+    /// Validate bounded issued metadata restored from persistence or finalization.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_new(
+        schema_version: impl Into<String>,
+        document_version: i32,
+        catalogue_version: i64,
+        presentation_locale: impl Into<String>,
+        direction: impl Into<String>,
+        required_component_manifest: impl Into<String>,
+        document_digest: [u8; 32],
+    ) -> Result<Self, ScreenResolutionRepositoryError> {
+        let schema_version = schema_version.into();
+        let presentation_locale = presentation_locale.into();
+        let direction = direction.into();
+        let required_component_manifest = required_component_manifest.into();
+        if schema_version.is_empty() || schema_version.len() > MAXIMUM_SCHEMA_VERSION_BYTES {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        if document_version <= 0 || catalogue_version <= 0 {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        if presentation_locale.len() < MINIMUM_LOCALE_BYTES
+            || presentation_locale.len() > MAXIMUM_LOCALE_BYTES
+        {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        if direction != "ltr" && direction != "rtl" {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        if required_component_manifest.is_empty()
+            || required_component_manifest.len() > MAXIMUM_MANIFEST_BYTES
+        {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        Ok(Self {
+            schema_version: schema_version.into_boxed_str(),
+            document_version,
+            catalogue_version,
+            presentation_locale: presentation_locale.into_boxed_str(),
+            direction: direction.into_boxed_str(),
+            required_component_manifest: required_component_manifest.into_boxed_str(),
+            document_digest,
+        })
+    }
+
+    #[must_use]
+    pub fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+
+    #[must_use]
+    pub const fn document_version(&self) -> i32 {
+        self.document_version
+    }
+
+    #[must_use]
+    pub const fn catalogue_version(&self) -> i64 {
+        self.catalogue_version
+    }
+
+    #[must_use]
+    pub fn presentation_locale(&self) -> &str {
+        &self.presentation_locale
+    }
+
+    #[must_use]
+    pub fn direction(&self) -> &str {
+        &self.direction
+    }
+
+    #[must_use]
+    pub fn required_component_manifest(&self) -> &str {
+        &self.required_component_manifest
+    }
+
+    #[must_use]
+    pub const fn document_digest(&self) -> &[u8; 32] {
+        &self.document_digest
+    }
+}
+
+impl fmt::Debug for StoredIssuedDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("StoredIssuedDocument")
+            .field("schema_version", &self.schema_version)
+            .field("document_version", &self.document_version)
+            .field("catalogue_version", &self.catalogue_version)
+            .field("direction", &self.direction)
+            .field("document_digest", &"REDACTED")
+            .finish()
+    }
+}
+
 /// Owner-scoped stored attempt restored through the application port.
 ///
 /// Binding is present only for `issued` rows written by `finalize_screen_resolution`.
 /// Drafts and compatibility failures remain `None`; this type never invents a binding.
+/// Issued rows also recover [`StoredIssuedDocument`] so exact retry can enforce the
+/// stored logical document.
 #[derive(Clone, PartialEq, Eq)]
 pub struct StoredScreenResolution {
     document_id: ScreenDocumentId,
@@ -234,6 +351,7 @@ pub struct StoredScreenResolution {
     capability_rule_version: CapabilityRuleVersion,
     resolution_state: ScreenResolutionState,
     account_binding_id: Option<AccountBindingId>,
+    issued_document: Option<StoredIssuedDocument>,
 }
 
 impl StoredScreenResolution {
@@ -260,7 +378,22 @@ impl StoredScreenResolution {
             capability_rule_version,
             resolution_state,
             account_binding_id,
+            issued_document: None,
         }
+    }
+
+    /// Attach recovered issued-document metadata. Valid only for `issued` rows.
+    pub fn with_issued_document(
+        mut self,
+        issued_document: StoredIssuedDocument,
+    ) -> Result<Self, ScreenResolutionRepositoryError> {
+        if self.resolution_state != ScreenResolutionState::Issued
+            || self.account_binding_id.is_none()
+        {
+            return Err(ScreenResolutionRepositoryError::CorruptStoredState);
+        }
+        self.issued_document = Some(issued_document);
+        Ok(self)
     }
 
     #[must_use]
@@ -308,6 +441,12 @@ impl StoredScreenResolution {
     pub const fn account_binding_id(&self) -> Option<AccountBindingId> {
         self.account_binding_id
     }
+
+    /// Recovered issued-document fields. Present only for `issued` rows.
+    #[must_use]
+    pub const fn issued_document(&self) -> Option<&StoredIssuedDocument> {
+        self.issued_document.as_ref()
+    }
 }
 
 impl fmt::Debug for StoredScreenResolution {
@@ -323,6 +462,7 @@ impl fmt::Debug for StoredScreenResolution {
             .field("capability_rule_version", &self.capability_rule_version)
             .field("resolution_state", &self.resolution_state)
             .field("account_binding_id", &"REDACTED")
+            .field("issued_document", &self.issued_document)
             .finish()
     }
 }
