@@ -24,18 +24,10 @@ const MAX_ENCODED_DETAILS_BYTES: usize = 8_000;
 
 /// PostgreSQL append-only adapter for module-owned onboarding audit facts.
 #[derive(Clone)]
-#[allow(
-    dead_code,
-    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
-)]
 pub(crate) struct SqlxOnboardingAuditRepository {
     pool: PgPool,
 }
 
-#[allow(
-    dead_code,
-    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
-)]
 impl SqlxOnboardingAuditRepository {
     #[must_use]
     pub(crate) fn new(pool: PgPool) -> Self {
@@ -44,10 +36,6 @@ impl SqlxOnboardingAuditRepository {
 }
 
 #[async_trait]
-#[allow(
-    dead_code,
-    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
-)]
 impl OnboardingAudit for SqlxOnboardingAuditRepository {
     async fn append(
         &self,

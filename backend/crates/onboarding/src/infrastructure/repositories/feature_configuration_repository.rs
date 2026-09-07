@@ -19,8 +19,8 @@ use crate::application::ports::feature_configuration_repository::{
 
 /// PostgreSQL implementation of [`FeatureConfigurationRepository`].
 ///
-/// Construction is crate-private until T125 registers this adapter. Composition
-/// later supplies the onboarding schema-scoped pool's inner [`PgPool`].
+/// Composition supplies the onboarding schema-scoped pool's inner [`PgPool`]
+/// through [`crate::interface::onboarding_runtime::OnboardingRuntime`].
 #[derive(Clone)]
 pub(crate) struct SqlxFeatureConfigurationRepository {
     pool: PgPool,

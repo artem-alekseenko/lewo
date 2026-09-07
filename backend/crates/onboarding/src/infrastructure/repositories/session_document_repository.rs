@@ -40,6 +40,10 @@ pub(crate) struct SqlxSessionDocumentRepository {
 
 /// Identifiers for one newly created open session. Binding is never stored here.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "constructed by create_draft_attempt internals and T119 repository tests"
+)]
 pub(crate) struct NewOnboardingSession {
     onboarding_session_id: [u8; 16],
     product_user_id: ProductUserId,
@@ -48,6 +52,7 @@ pub(crate) struct NewOnboardingSession {
 
 impl NewOnboardingSession {
     #[must_use]
+    #[allow(dead_code, reason = "paired with NewOnboardingSession construction")]
     pub(crate) const fn new(
         onboarding_session_id: [u8; 16],
         product_user_id: ProductUserId,
@@ -73,6 +78,10 @@ impl fmt::Debug for NewOnboardingSession {
 
 /// Draft document-attempt. Deliberately has no `AccountBindingId` field.
 #[derive(Clone, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "constructed by create_draft_attempt internals and T119 repository tests"
+)]
 pub(crate) struct NewDraftResolution {
     document_id: [u8; 16],
     onboarding_session_id: [u8; 16],
@@ -85,6 +94,7 @@ pub(crate) struct NewDraftResolution {
 
 impl NewDraftResolution {
     #[must_use]
+    #[allow(dead_code, reason = "paired with NewDraftResolution construction")]
     pub(crate) fn new(
         document_id: [u8; 16],
         onboarding_session_id: [u8; 16],
@@ -364,6 +374,10 @@ impl SqlxSessionDocumentRepository {
     }
 
     /// Insert an open session. Session rows do not carry a binding.
+    #[allow(
+        dead_code,
+        reason = "low-level helper used by create_draft_attempt internals and T119 tests"
+    )]
     pub(crate) async fn insert_open_session(
         &self,
         session: NewOnboardingSession,
@@ -463,6 +477,10 @@ impl SqlxSessionDocumentRepository {
     }
 
     /// Persist a draft resolution with `account_binding_id` left null.
+    #[allow(
+        dead_code,
+        reason = "low-level helper used by create_draft_attempt internals and T119 tests"
+    )]
     pub(crate) async fn insert_draft_resolution(
         &self,
         draft: NewDraftResolution,
@@ -540,6 +558,10 @@ impl SqlxSessionDocumentRepository {
     }
 
     /// Finalize compatibility failure without writing a binding.
+    #[allow(
+        dead_code,
+        reason = "low-level helper used by record-compatibility-failure internals and T119 tests"
+    )]
     pub(crate) async fn record_compatibility_unavailable(
         &self,
         failure: CompatibilityFailure,

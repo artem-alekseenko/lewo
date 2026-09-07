@@ -1,0 +1,637 @@
+//! Guided runtime composition (T141).
+//!
+//! Wires validated settings, schema-scoped pools, Firebase bearer auth, identity
+//! access/consent resolution, profile and guided ScreenDocument routes, the active
+//! catalogue, static Vue assets, liveness, guided-MVP readiness (feature seed
+//! `language-profile-onboarding-enabled` plus catalogue), input bounds, GCRA rate
+//! limits, trusted-proxy abuse scope, and graceful drain.
+//!
+//! Does not start experiment delivery, event ingestion, workers, retention, or
+//! full observability. The `guided_server` binary remains a later task.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::Response;
+use identity_access::application::ResolveProductUser;
+use identity_access::application::ports::{
+    ExternalTokenVerifier, IdentityAuditCorrelationId, VerifiedExternalPrincipal,
+};
+use identity_access::interface::firebase_verifier::{
+    FirebaseVerifierSettings, build_firebase_verifier,
+};
+use identity_access::interface::identity_runtime::{IdentityRuntime, IdentityRuntimeError};
+use language_profile::application::ReadCatalogue;
+use language_profile::interface::catalogue_runtime::CatalogueRuntime;
+use language_profile::interface::profile_runtime::{ProfileRuntime, ProfileRuntimeError};
+use onboarding::interface::onboarding_runtime::{OnboardingRuntime, OnboardingRuntimeError};
+use rand::RngCore;
+use rand::rngs::OsRng;
+use shared_kernel::{ServerClock, ServerInstant};
+use thiserror::Error;
+use tokio::net::TcpListener;
+
+use super::resolve_onboarding_screen::ResolveOnboardingScreen;
+use crate::config::{
+    EnvSettingsSource, PoolBuildError, RuntimeSettings, SchemaScopedPoolSet, SettingsError,
+    SettingsSource,
+};
+use crate::http::auth_middleware::{ExternalAuthState, require_external_auth};
+use crate::http::error_envelope::{
+    CorrelationIdProvider, RequestCorrelationId, api_error_response,
+};
+use crate::http::error_map::resolve_product_user_error_response;
+use crate::http::router::{
+    GuidedRouteControls, router_shell_with_static_assets, with_guided_route_controls,
+};
+use crate::http::routes::{
+    LanguageProfileRouteState, OnboardingScreenRouteState, register_language_profile_routes,
+    register_onboarding_screen_routes,
+};
+use crate::http::static_assets::{StaticAssetError, StaticAssetService};
+use crate::http::{
+    DecodeLimits, GuidedRateLimitState, ReadinessHandle, ReadinessState, TrustedProxyState,
+    health_routes_with_guided_mvp,
+};
+
+/// Private listener used when `LEWO_HTTP_BIND_ADDR` is unset.
+pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
+const BIND_ADDR_KEY: &str = "LEWO_HTTP_BIND_ADDR";
+const HMAC_SECRET_MIN_BYTES: usize = 32;
+const HMAC_SECRET_MAX_BYTES: usize = 64;
+
+/// Fail-closed guided composition errors. Messages never include secrets.
+#[derive(Debug, Error)]
+pub enum GuidedApplicationError {
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error(transparent)]
+    Pools(#[from] PoolBuildError),
+    #[error(transparent)]
+    StaticAssets(#[from] StaticAssetError),
+    #[error("guided bind address is invalid")]
+    InvalidBindAddress,
+    #[error("required key material is unreadable")]
+    KeyMaterialUnreadable,
+    #[error("required key material is invalid")]
+    KeyMaterialInvalid,
+    #[error("identity runtime configuration is invalid")]
+    IdentityInvalid,
+    #[error("identity runtime dependency is unavailable")]
+    IdentityUnavailable,
+    #[error("profile runtime configuration is invalid")]
+    ProfileInvalid,
+    #[error("onboarding runtime configuration is invalid")]
+    OnboardingInvalid,
+    #[error("firebase verifier configuration is invalid")]
+    FirebaseInvalid,
+    #[error("failed to bind the guided HTTP listener")]
+    Bind,
+    #[error("guided HTTP server failed")]
+    Serve,
+}
+
+/// Assembled guided HTTP process.
+pub struct GuidedApplication {
+    router: Router,
+    readiness: ReadinessHandle,
+    pools: SchemaScopedPoolSet,
+    identity: IdentityRuntime,
+    bind: SocketAddr,
+}
+
+impl fmt::Debug for GuidedApplication {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GuidedApplication")
+            .field("bind", &self.bind)
+            .field("pools", &self.pools)
+            .field("identity", &"IdentityRuntime(REDACTED)")
+            .finish_non_exhaustive()
+    }
+}
+
+impl GuidedApplication {
+    /// Load settings, construct pools and module facades, and assemble the router.
+    ///
+    /// Does not bind a socket, migrate, import the catalogue, or contact Firebase
+    /// certificate endpoints. Tombstone key coverage is validated by [`Self::prepare`].
+    pub fn from_source(source: &dyn SettingsSource) -> Result<Self, GuidedApplicationError> {
+        let settings = RuntimeSettings::load(source)?;
+        let bind = bind_addr(source)?;
+        let deleted_identity_secret =
+            load_hmac_secret(&settings.key_material.deleted_identity_hmac_path)?;
+        let operation_digest_secret =
+            load_hmac_secret(&settings.key_material.operation_digest_hmac_path)?;
+        let pools = SchemaScopedPoolSet::from_settings(&settings)?;
+        let clock: Arc<dyn ServerClock + Send + Sync> = Arc::new(WallClock);
+        let identity = IdentityRuntime::new(
+            pools.identity_access.pool().clone(),
+            deleted_identity_secret,
+            Arc::clone(&clock),
+            settings.retention.deleted_identity_non_rebinding,
+        )
+        .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
+        let profile = ProfileRuntime::new(
+            pools.language_profile.pool().clone(),
+            operation_digest_secret,
+            Arc::clone(&clock),
+        )
+        .map_err(|error| match error {
+            ProfileRuntimeError::InvalidConfiguration => GuidedApplicationError::ProfileInvalid,
+        })?;
+        let onboarding = OnboardingRuntime::new(pools.onboarding.pool().clone()).map_err(
+            |error| match error {
+                OnboardingRuntimeError::InvalidConfiguration => {
+                    GuidedApplicationError::OnboardingInvalid
+                }
+            },
+        )?;
+        let catalogue = CatalogueRuntime::new(pools.language_profile.pool().clone());
+        let correlation_ids: Arc<dyn CorrelationIdProvider> = Arc::new(UuidCorrelationProvider);
+        let firebase_settings = FirebaseVerifierSettings::new(
+            settings.firebase_trust.project_id.clone(),
+            settings.firebase_trust.issuer_url.as_str().to_owned(),
+            settings.firebase_trust.certificates_url.as_str().to_owned(),
+        )
+        .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+        let verifier: Arc<dyn ExternalTokenVerifier> =
+            build_firebase_verifier(firebase_settings, Arc::clone(&clock))
+                .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+        let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
+        let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
+        let readiness = ReadinessHandle::new(ReadinessState::Ready);
+        let router = assemble_guided_router(
+            &settings,
+            &identity,
+            &profile,
+            &onboarding,
+            catalogue,
+            auth,
+            Arc::clone(&correlation_ids),
+            assets,
+            readiness.clone(),
+        );
+        Ok(Self {
+            router,
+            readiness,
+            pools,
+            identity,
+            bind,
+        })
+    }
+
+    /// Fail-closed deleted-identity key coverage required before serving identity routes.
+    pub async fn prepare(&self) -> Result<(), GuidedApplicationError> {
+        self.identity
+            .validate_tombstone_coverage()
+            .await
+            .map_err(|error| match error {
+                IdentityRuntimeError::InvalidConfiguration => {
+                    GuidedApplicationError::IdentityInvalid
+                }
+                IdentityRuntimeError::Unavailable => GuidedApplicationError::IdentityUnavailable,
+            })
+    }
+
+    /// Bound HTTP listener used by this process.
+    #[must_use]
+    pub const fn bind_addr(&self) -> SocketAddr {
+        self.bind
+    }
+
+    /// Shared readiness handle (tests and graceful shutdown).
+    #[must_use]
+    pub fn readiness(&self) -> ReadinessHandle {
+        self.readiness.clone()
+    }
+
+    /// Router assembled for this process (tests).
+    pub fn router(&self) -> Router {
+        self.router.clone()
+    }
+
+    /// Serve until SIGINT/SIGTERM, mark `/ready` not-ready, drain, and close pools.
+    pub async fn serve(self) -> Result<(), GuidedApplicationError> {
+        let listener = TcpListener::bind(self.bind)
+            .await
+            .map_err(|_| GuidedApplicationError::Bind)?;
+        let readiness = self.readiness.clone();
+        let result = axum::serve(
+            listener,
+            self.router
+                .into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal(readiness))
+        .await;
+        self.pools.identity_access.pool().close().await;
+        self.pools.language_profile.pool().close().await;
+        self.pools.onboarding.pool().close().await;
+        result.map_err(|_| GuidedApplicationError::Serve)
+    }
+}
+
+/// Load process environment settings and run the guided HTTP process.
+pub async fn run() -> Result<(), GuidedApplicationError> {
+    run_from_source(&EnvSettingsSource).await
+}
+
+/// Load settings from `source` and run the guided HTTP process.
+pub async fn run_from_source(source: &dyn SettingsSource) -> Result<(), GuidedApplicationError> {
+    let application = GuidedApplication::from_source(source)?;
+    application.prepare().await?;
+    application.serve().await
+}
+
+#[allow(clippy::too_many_arguments)]
+fn assemble_guided_router(
+    settings: &RuntimeSettings,
+    identity: &IdentityRuntime,
+    profile: &ProfileRuntime,
+    onboarding: &OnboardingRuntime,
+    catalogue: CatalogueRuntime,
+    auth: ExternalAuthState,
+    correlation_ids: Arc<dyn CorrelationIdProvider>,
+    assets: StaticAssetService,
+    readiness: ReadinessHandle,
+) -> Router {
+    let resolve_product_user = identity.resolve_product_user();
+    let read_catalogue = ReadCatalogue::new(catalogue.repository());
+    let resolve_onboarding_screen = ResolveOnboardingScreen::new(
+        onboarding.feature_configuration(),
+        onboarding.create_or_resume_screen_resolution(),
+        onboarding.finalize_screen_resolution(),
+        onboarding.record_compatibility_failure(),
+        profile.read_language_profile(),
+        read_catalogue,
+        profile.authorize_profile_operation(),
+    );
+    let profile_routes = register_language_profile_routes(
+        Router::new(),
+        LanguageProfileRouteState::new(
+            resolve_product_user.clone(),
+            profile.read_language_profile(),
+            profile.mutate_language_profile(),
+            Arc::clone(&correlation_ids),
+        ),
+    );
+    let api = register_onboarding_screen_routes(
+        profile_routes,
+        OnboardingScreenRouteState::new(
+            resolve_product_user.clone(),
+            resolve_onboarding_screen,
+            Arc::clone(&correlation_ids),
+        ),
+    );
+    let identity_state = IdentityResolutionState {
+        resolve_product_user,
+        correlation_ids: Arc::clone(&correlation_ids),
+    };
+    let controls = GuidedRouteControls {
+        trusted_proxy: TrustedProxyState::from_settings(&settings.trusted_proxy),
+        rate_limits: GuidedRateLimitState::from_settings(&settings.rate_limits),
+        decode_limits: DecodeLimits::approved(),
+    };
+    // Request order on protected routes: bearer auth → identity/consent resolution
+    // (inserts ProductUserId) → trusted proxy → GCRA → JSON decode limits.
+    let protected = with_guided_route_controls(api, controls)
+        .layer(middleware::from_fn_with_state(
+            identity_state,
+            resolve_authenticated_identity,
+        ))
+        .layer(middleware::from_fn_with_state(auth, require_external_auth));
+
+    let health = health_routes_with_guided_mvp(
+        readiness,
+        catalogue,
+        onboarding.feature_configuration(),
+        settings.catalogue.activation_required,
+    );
+    router_shell_with_static_assets(assets)
+        .merge(health)
+        .merge(protected)
+        .layer(middleware::from_fn_with_state(
+            correlation_ids,
+            attach_correlation,
+        ))
+}
+
+#[derive(Clone)]
+struct IdentityResolutionState {
+    resolve_product_user: ResolveProductUser,
+    correlation_ids: Arc<dyn CorrelationIdProvider>,
+}
+
+async fn resolve_authenticated_identity(
+    State(state): State<IdentityResolutionState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let correlation_id = request
+        .extensions()
+        .get::<RequestCorrelationId>()
+        .cloned()
+        .unwrap_or_else(|| state.correlation_ids.next_correlation_id());
+    let Some(principal) = request
+        .extensions()
+        .get::<VerifiedExternalPrincipal>()
+        .cloned()
+    else {
+        return api_error_response(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+            "error.authentication_required",
+            &correlation_id,
+        );
+    };
+    match state
+        .resolve_product_user
+        .resolve(
+            principal.external_identity(),
+            identity_audit_correlation(&correlation_id),
+        )
+        .await
+    {
+        Ok(resolved) => {
+            request
+                .extensions_mut()
+                .insert(resolved.product_user().id());
+            next.run(request).await
+        }
+        Err(error) => resolve_product_user_error_response(error, &correlation_id),
+    }
+}
+
+async fn attach_correlation(
+    State(provider): State<Arc<dyn CorrelationIdProvider>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    if request.extensions().get::<RequestCorrelationId>().is_none() {
+        request
+            .extensions_mut()
+            .insert(provider.next_correlation_id());
+    }
+    next.run(request).await
+}
+
+fn identity_audit_correlation(
+    correlation_id: &RequestCorrelationId,
+) -> Option<IdentityAuditCorrelationId> {
+    parse_uuid_bytes(correlation_id.as_str()).map(IdentityAuditCorrelationId)
+}
+
+fn parse_uuid_bytes(value: &str) -> Option<[u8; 16]> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36
+        || bytes[8] != b'-'
+        || bytes[13] != b'-'
+        || bytes[18] != b'-'
+        || bytes[23] != b'-'
+    {
+        return None;
+    }
+    let mut decoded = [0_u8; 16];
+    let mut high = None;
+    let mut output = 0_usize;
+    for (index, byte) in bytes.iter().copied().enumerate() {
+        if matches!(index, 8 | 13 | 18 | 23) {
+            continue;
+        }
+        let nibble = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => return None,
+        };
+        if let Some(first) = high.take() {
+            decoded[output] = (first << 4) | nibble;
+            output += 1;
+        } else {
+            high = Some(nibble);
+        }
+    }
+    if output != decoded.len() || high.is_some() {
+        return None;
+    }
+    Some(decoded)
+}
+
+fn bind_addr(source: &dyn SettingsSource) -> Result<SocketAddr, GuidedApplicationError> {
+    match source.get(BIND_ADDR_KEY) {
+        Some(raw) if !raw.trim().is_empty() => raw
+            .trim()
+            .parse()
+            .map_err(|_| GuidedApplicationError::InvalidBindAddress),
+        _ => DEFAULT_BIND_ADDR
+            .parse()
+            .map_err(|_| GuidedApplicationError::InvalidBindAddress),
+    }
+}
+
+fn load_hmac_secret(path: &Path) -> Result<Vec<u8>, GuidedApplicationError> {
+    let bytes = std::fs::read(path).map_err(|_| GuidedApplicationError::KeyMaterialUnreadable)?;
+    if !(HMAC_SECRET_MIN_BYTES..=HMAC_SECRET_MAX_BYTES).contains(&bytes.len()) {
+        return Err(GuidedApplicationError::KeyMaterialInvalid);
+    }
+    Ok(bytes)
+}
+
+async fn shutdown_signal(readiness: ReadinessHandle) {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut signal) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            signal.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+    readiness
+        .set(ReadinessState::not_ready_shutting_down())
+        .await;
+}
+
+struct WallClock;
+
+impl ServerClock for WallClock {
+    fn now(&self) -> ServerInstant {
+        let micros = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
+            .unwrap_or(0);
+        ServerInstant::from_unix_micros(micros)
+    }
+}
+
+#[derive(Debug)]
+struct UuidCorrelationProvider;
+
+impl CorrelationIdProvider for UuidCorrelationProvider {
+    fn next_correlation_id(&self) -> RequestCorrelationId {
+        RequestCorrelationId::new(generate_uuid_v4_text())
+            .expect("generated correlation is a valid UUID")
+    }
+}
+
+fn generate_uuid_v4_text() -> String {
+    let mut bytes = [0_u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0],
+        bytes[1],
+        bytes[2],
+        bytes[3],
+        bytes[4],
+        bytes[5],
+        bytes[6],
+        bytes[7],
+        bytes[8],
+        bytes[9],
+        bytes[10],
+        bytes[11],
+        bytes[12],
+        bytes[13],
+        bytes[14],
+        bytes[15]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::settings::{MapSettingsSource, injected_map_settings_for_unit_tests};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir() -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("lewo-guided-t141-{nanos}"));
+        fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn write_hmac(dir: &Path, name: &str) -> std::path::PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, [0x5a_u8; 32]).expect("hmac");
+        path
+    }
+
+    fn guided_settings_source() -> (MapSettingsSource, std::path::PathBuf) {
+        let dir = unique_temp_dir();
+        let deleted = write_hmac(&dir, "deleted-identity.hmac");
+        let operation = write_hmac(&dir, "operation-digest.hmac");
+        let assets = dir.join("dist");
+        fs::create_dir_all(&assets).expect("assets");
+        let source = injected_map_settings_for_unit_tests()
+            .with(
+                "LEWO_KEY_DELETED_IDENTITY_HMAC_PATH",
+                deleted.to_string_lossy().into_owned(),
+            )
+            .with(
+                "LEWO_KEY_OPERATION_DIGEST_HMAC_PATH",
+                operation.to_string_lossy().into_owned(),
+            )
+            .with(
+                "LEWO_STATIC_ASSETS_ROOT",
+                assets.to_string_lossy().into_owned(),
+            )
+            .with(BIND_ADDR_KEY, "127.0.0.1:0");
+        (source, dir)
+    }
+
+    #[test]
+    fn bind_addr_defaults_to_private_listener() {
+        let source = MapSettingsSource::new();
+        let addr = bind_addr(&source).expect("default bind");
+        assert_eq!(addr.to_string(), DEFAULT_BIND_ADDR);
+    }
+
+    #[test]
+    fn bind_addr_rejects_invalid_value() {
+        let source = MapSettingsSource::new().with(BIND_ADDR_KEY, "not-a-socket");
+        assert!(matches!(
+            bind_addr(&source),
+            Err(GuidedApplicationError::InvalidBindAddress)
+        ));
+    }
+
+    #[test]
+    fn hmac_loader_rejects_wrong_size_without_echoing_bytes() {
+        let dir = unique_temp_dir();
+        let path = dir.join("short.hmac");
+        fs::write(&path, b"too-short").expect("write");
+        let error = load_hmac_secret(&path).expect_err("size");
+        let display = error.to_string();
+        assert!(matches!(error, GuidedApplicationError::KeyMaterialInvalid));
+        assert!(!display.contains("too-short"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn correlation_provider_emits_uuid_v4() {
+        let id = UuidCorrelationProvider.next_correlation_id();
+        assert_eq!(id.as_str().len(), 36);
+        assert_eq!(&id.as_str()[14..15], "4");
+    }
+
+    #[tokio::test]
+    async fn from_source_assembles_guided_routes_without_workers_or_events() {
+        let (source, dir) = guided_settings_source();
+        let application = GuidedApplication::from_source(&source).expect("assemble");
+        assert_eq!(application.bind_addr().to_string(), "127.0.0.1:0");
+        assert!(application.readiness().get().await.is_ready());
+        let _router = application.router();
+        let source_text = include_str!("guided_application.rs");
+        let workers_import = concat!("crate", "::", "workers", "::");
+        let observability_import = concat!("crate", "::", "observability", "::");
+        let events_module = concat!("onboarding", "_", "events");
+        let experiment_module = concat!("experiment", "_", "configuration");
+        assert!(
+            !source_text.contains(workers_import),
+            "guided composition must not start workers"
+        );
+        assert!(
+            !source_text.contains(observability_import),
+            "guided composition must not initialize full observability"
+        );
+        assert!(
+            !source_text.contains(events_module),
+            "guided composition must not register event ingestion"
+        );
+        assert!(
+            !source_text.contains(experiment_module),
+            "guided composition must not wire experiment delivery"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn error_display_does_not_embed_hmac_bytes() {
+        let display = GuidedApplicationError::KeyMaterialInvalid.to_string();
+        assert!(!display.contains("5a"));
+        assert!(!display.contains("hmac"));
+    }
+}
