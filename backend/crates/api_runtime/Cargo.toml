@@ -14,6 +14,10 @@ axum = { version = "=0.8.9", default-features = false, features = [
     "json",
     "original-uri",
 ] }
+governor = { version = "=0.10.4", default-features = false, features = [
+    "std",
+    "quanta",
+] }
 http = "1.3.1"
 http-body-util = "0.1.4"
 identity_access = { path = "../identity_access" }

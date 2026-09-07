@@ -12,5 +12,5 @@ pub use settings::{
     DEFAULT_AUTH_READS_PER_MINUTE, DEFAULT_EVENT_ENVELOPE_MAX_BYTES, DEFAULT_JWT_MAX_BYTES,
     DEFAULT_MAX_TARGET_LANGUAGES, DEFAULT_PREAUTH_REQUESTS_PER_MINUTE,
     DEFAULT_PROFILE_MUTATION_MAX_BYTES, DEFAULT_SCREEN_DOCUMENT_MAX_BYTES, EnvSettingsSource,
-    MapSettingsSource, RuntimeSettings, SettingsError, SettingsSource,
+    MapSettingsSource, RateLimitSettings, RuntimeSettings, SettingsError, SettingsSource,
 };

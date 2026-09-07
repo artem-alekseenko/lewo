@@ -5,6 +5,7 @@ pub mod decode_limits;
 pub mod error_envelope;
 pub mod error_map;
 pub mod health;
+pub mod rate_limit;
 pub mod router;
 pub mod routes;
 pub mod static_assets;
@@ -30,7 +31,14 @@ pub use health::{
     REASON_DEPENDENCIES_NOT_CONFIGURED, REASON_LANGUAGE_CATALOGUE_UNAVAILABLE, ReadinessHandle,
     ReadinessState, health_routes, health_routes_with_catalogue,
 };
-pub use router::{router_shell, router_shell_with_static_assets, with_route, with_routes};
+pub use rate_limit::{
+    AUTHENTICATED_MAX_KEYS, AuthenticatedQuota, GuidedRateLimitState, IDLE_EVICTION,
+    PRE_AUTH_MAX_KEYS, RateLimitClock, enforce_guided_rate_limits,
+};
+pub use router::{
+    GuidedRouteControls, router_shell, router_shell_with_static_assets, with_guided_route_controls,
+    with_route, with_routes,
+};
 pub use static_assets::{StaticAssetError, StaticAssetService};
 pub use trusted_proxy::{
     AbuseScope, AbuseScopeError, ForwardedParseError, TrustedProxyState, attach_abuse_scope,
