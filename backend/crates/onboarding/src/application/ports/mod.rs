@@ -3,9 +3,9 @@
 //! Feature-configuration persistence is the dependency-direction boundary for
 //! enablement (FR-EXP-001, ADR-0001, ADR-0005). The append-only onboarding audit
 //! writer is the dependency-direction boundary for screen/experiment safety
-//! facts (FR-SEC-004, ADR-0001). Concrete screen negotiation, experiment
-//! assignment, event ingestion, and exposure ports remain deferred until their
-//! feature tasks.
+//! facts (FR-SEC-004, ADR-0001). Screen capability negotiation lives in
+//! `negotiate_screen_document`. Experiment assignment, event ingestion, and
+//! exposure ports remain deferred until their feature tasks.
 
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;

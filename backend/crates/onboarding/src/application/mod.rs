@@ -7,10 +7,18 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod audit_policy;
+pub mod negotiate_screen_document;
 pub mod ports;
 
 pub use audit_policy::{
     OnboardingAssignedVariant, OnboardingAuditPolicy, OnboardingCompatibilityFailure,
     OnboardingDataActionOutcome, OnboardingEventResultKind, OnboardingExperimentStopReason,
     OnboardingGuidedFallbackReason, OnboardingTimingRejection,
+};
+pub use negotiate_screen_document::{
+    ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,
+    ComponentTuple, ExtensionCapabilityInput, GUIDED_BASELINE_REQUIRED_SECTIONS,
+    NegotiateScreenDocumentError, NegotiatedRequiredSection, NegotiatedScreenDocument,
+    OfferedOptionalSection, RequiredSectionKind, SERVER_DOCUMENT_SCHEMA_VERSIONS,
+    SelectedComponentPath, negotiate_screen_document,
 };
