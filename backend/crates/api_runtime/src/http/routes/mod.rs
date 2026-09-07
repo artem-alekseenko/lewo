@@ -1,14 +1,15 @@
 //! HTTP route adapters registered for `api_runtime` composition (ADR-0001).
 //!
 //! Language-profile handlers live in [`language_profile`]; this module exposes them
-//! on the routes facade and merges them onto a base router. Screen and event route
-//! modules are registered by later tasks.
+//! on the routes facade and merges them onto a base router. Screen route handlers
+//! live in [`onboarding_screens`]; facade registration of those routes is T135.
 
 use axum::Router;
 
 use crate::http::router::with_routes;
 
 pub mod language_profile;
+pub mod onboarding_screens;
 
 pub use language_profile::{LanguageProfileRouteState, language_profile_routes};
 

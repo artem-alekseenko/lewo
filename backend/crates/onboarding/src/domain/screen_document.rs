@@ -73,6 +73,29 @@ impl ScreenComponentType {
             Self::ValidationSummary => "validation_summary",
         }
     }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "role_explanation" => Some(Self::RoleExplanation),
+            "language_role_selector" => Some(Self::LanguageRoleSelector),
+            "compact_language_profile_selector" => Some(Self::CompactLanguageProfileSelector),
+            "guided_language_profile_selection_fallback" => {
+                Some(Self::GuidedLanguageProfileSelectionFallback)
+            }
+            "language_profile_confirmation" => Some(Self::LanguageProfileConfirmation),
+            "language_profile_submission" => Some(Self::LanguageProfileSubmission),
+            "text_notice_fallback" => Some(Self::TextNoticeFallback),
+            "native_language_selector_fallback" => Some(Self::NativeLanguageSelectorFallback),
+            "learning_language_selector_fallback" => Some(Self::LearningLanguageSelectorFallback),
+            "target_language_selector_fallback" => Some(Self::TargetLanguageSelectorFallback),
+            "profile_summary_fallback" => Some(Self::ProfileSummaryFallback),
+            "submission_fallback" => Some(Self::SubmissionFallback),
+            "progress_indicator" => Some(Self::ProgressIndicator),
+            "validation_summary" => Some(Self::ValidationSummary),
+            _ => None,
+        }
+    }
 }
 
 /// Closed v1 semantic variants (FR-SCR-004).
@@ -90,6 +113,16 @@ impl ScreenVariant {
             Self::Default => "default",
             Self::Guided => "guided",
             Self::Compact => "compact",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "default" => Some(Self::Default),
+            "guided" => Some(Self::Guided),
+            "compact" => Some(Self::Compact),
+            _ => None,
         }
     }
 }
@@ -115,6 +148,18 @@ impl ScreenActionType {
             Self::ExitOnboarding => "exit_onboarding",
         }
     }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "advance" => Some(Self::Advance),
+            "go_back" => Some(Self::GoBack),
+            "confirm_role" => Some(Self::ConfirmRole),
+            "submit_language_profile" => Some(Self::SubmitLanguageProfile),
+            "exit_onboarding" => Some(Self::ExitOnboarding),
+            _ => None,
+        }
+    }
 }
 
 /// Visual emphasis for a declarative action. Not a navigation program.
@@ -125,12 +170,34 @@ pub enum ActionEmphasis {
     Quiet,
 }
 
+impl ActionEmphasis {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Quiet => "quiet",
+        }
+    }
+}
+
 /// Bounded language-role discriminator used by role selectors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageRole {
     Native,
     Learning,
     Target,
+}
+
+impl LanguageRole {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Learning => "learning",
+            Self::Target => "target",
+        }
+    }
 }
 
 /// Text direction for presentation locale.
@@ -160,6 +227,21 @@ pub enum GuidedWithoutAssignmentReason {
     ExistingProfile,
     ExcludedByPolicy,
     ExperimentInactive,
+}
+
+impl GuidedWithoutAssignmentReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotEligible => "not_eligible",
+            Self::EligibilityUnknown => "eligibility_unknown",
+            Self::EligibilityUnavailable => "eligibility_unavailable",
+            Self::ClientIncompatible => "client_incompatible",
+            Self::ExistingProfile => "existing_profile",
+            Self::ExcludedByPolicy => "excluded_by_policy",
+            Self::ExperimentInactive => "experiment_inactive",
+        }
+    }
 }
 
 /// Applicable experiment delivery for an issued document (FR-SCR-001).
@@ -556,6 +638,26 @@ impl RoleExplanationComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn body(&self) -> &LocalizedCopy {
+        &self.body
+    }
+
+    #[must_use]
+    pub fn advance_action(&self) -> &ScreenAction {
+        &self.advance_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -591,6 +693,26 @@ impl TextNoticeFallbackComponent {
             body,
             advance_action,
         })
+    }
+
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn body(&self) -> &LocalizedCopy {
+        &self.body
+    }
+
+    #[must_use]
+    pub fn advance_action(&self) -> &ScreenAction {
+        &self.advance_action
     }
 
     fn assert_allowlisted(
@@ -634,8 +756,28 @@ impl LanguageRoleSelectorComponent {
     }
 
     #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
     pub const fn role(&self) -> LanguageRole {
         self.role
+    }
+
+    #[must_use]
+    pub fn prompt(&self) -> &LocalizedCopy {
+        &self.prompt
+    }
+
+    #[must_use]
+    pub fn catalog_snapshot_id(&self) -> &CatalogSnapshotId {
+        &self.catalog_snapshot_id
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
     }
 
     fn assert_allowlisted(
@@ -675,6 +817,26 @@ impl NativeLanguageSelectorFallbackComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn prompt(&self) -> &LocalizedCopy {
+        &self.prompt
+    }
+
+    #[must_use]
+    pub fn catalog_snapshot_id(&self) -> &CatalogSnapshotId {
+        &self.catalog_snapshot_id
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -710,6 +872,26 @@ impl LearningLanguageSelectorFallbackComponent {
             catalog_snapshot_id,
             confirm_action,
         })
+    }
+
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn prompt(&self) -> &LocalizedCopy {
+        &self.prompt
+    }
+
+    #[must_use]
+    pub fn catalog_snapshot_id(&self) -> &CatalogSnapshotId {
+        &self.catalog_snapshot_id
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
     }
 
     fn assert_allowlisted(
@@ -749,6 +931,26 @@ impl TargetLanguageSelectorFallbackComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn prompt(&self) -> &LocalizedCopy {
+        &self.prompt
+    }
+
+    #[must_use]
+    pub fn catalog_snapshot_id(&self) -> &CatalogSnapshotId {
+        &self.catalog_snapshot_id
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -786,6 +988,26 @@ impl CompactLanguageProfileSelectorComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn catalog_snapshot_id(&self) -> &CatalogSnapshotId {
+        &self.catalog_snapshot_id
+    }
+
+    #[must_use]
+    pub fn advance_action(&self) -> &ScreenAction {
+        &self.advance_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -820,6 +1042,26 @@ impl GuidedLanguageProfileSelectionFallbackComponent {
             learning_language_selector,
             target_languages_selector,
         }
+    }
+
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn native_language_selector(&self) -> &NativeLanguageSelectorFallbackComponent {
+        &self.native_language_selector
+    }
+
+    #[must_use]
+    pub fn learning_language_selector(&self) -> &LearningLanguageSelectorFallbackComponent {
+        &self.learning_language_selector
+    }
+
+    #[must_use]
+    pub fn target_languages_selector(&self) -> &TargetLanguageSelectorFallbackComponent {
+        &self.target_languages_selector
     }
 
     fn assert_allowlisted(
@@ -866,6 +1108,26 @@ impl LanguageProfileConfirmationComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
+    }
+
+    #[must_use]
+    pub fn back_action(&self) -> &ScreenAction {
+        &self.back_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -902,6 +1164,26 @@ impl ProfileSummaryFallbackComponent {
             confirm_action,
             back_action,
         })
+    }
+
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn confirm_action(&self) -> &ScreenAction {
+        &self.confirm_action
+    }
+
+    #[must_use]
+    pub fn back_action(&self) -> &ScreenAction {
+        &self.back_action
     }
 
     fn assert_allowlisted(
@@ -945,6 +1227,31 @@ impl LanguageProfileSubmissionComponent {
         })
     }
 
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn heading(&self) -> &LocalizedCopy {
+        &self.heading
+    }
+
+    #[must_use]
+    pub fn body(&self) -> &LocalizedCopy {
+        &self.body
+    }
+
+    #[must_use]
+    pub fn submit_action(&self) -> &ScreenAction {
+        &self.submit_action
+    }
+
+    #[must_use]
+    pub fn exit_action(&self) -> &ScreenAction {
+        &self.exit_action
+    }
+
     fn assert_allowlisted(
         &self,
         allowlists: &ScreenAllowlists,
@@ -984,6 +1291,26 @@ impl SubmissionFallbackComponent {
             submit_action,
             exit_action,
         })
+    }
+
+    #[must_use]
+    pub fn component_id(&self) -> &SemanticId {
+        &self.component_id
+    }
+
+    #[must_use]
+    pub fn body(&self) -> &LocalizedCopy {
+        &self.body
+    }
+
+    #[must_use]
+    pub fn submit_action(&self) -> &ScreenAction {
+        &self.submit_action
+    }
+
+    #[must_use]
+    pub fn exit_action(&self) -> &ScreenAction {
+        &self.exit_action
     }
 
     fn assert_allowlisted(

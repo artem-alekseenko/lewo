@@ -49,6 +49,27 @@ pub enum ClientPlatform {
     Ios,
 }
 
+impl ClientPlatform {
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "web" => Some(Self::Web),
+            "android" => Some(Self::Android),
+            "ios" => Some(Self::Ios),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::Android => "android",
+            Self::Ios => "ios",
+        }
+    }
+}
+
 /// Closed required-section kinds from TypeSpec `RequiredScreenSection`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RequiredSectionKind {

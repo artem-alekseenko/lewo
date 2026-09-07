@@ -18,11 +18,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use language_profile::application::{
-    AuthorizeProfileOperation, AuthorizeProfileOperationCommand, AuthorizeProfileOperationError,
-    OnboardingSessionId as ProfileOnboardingSessionId, ProfileCorrelationId, ProfileOperationId,
-    ReadCatalogue, ReadCatalogueError, ReadLanguageProfile, ReadLanguageProfileError,
-    ScreenDocumentId as ProfileScreenDocumentId,
+    ActiveLanguageProfile, AuthorizeProfileOperation, AuthorizeProfileOperationCommand,
+    AuthorizeProfileOperationError, OnboardingSessionId as ProfileOnboardingSessionId,
+    ProfileCorrelationId, ProfileOperationId, ReadCatalogue, ReadCatalogueError,
+    ReadLanguageProfile, ReadLanguageProfileError, ScreenDocumentId as ProfileScreenDocumentId,
 };
+use language_profile::domain::catalogue::ValidatedCatalogue;
 use onboarding::application::ports::{
     FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
 };
@@ -118,10 +119,52 @@ impl fmt::Debug for ResolveOnboardingScreenCommand {
     }
 }
 
+/// Issued guided document plus the catalogue/profile projections required for TypeSpec wire.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IssuedOnboardingScreen {
+    document: Box<ScreenDocument>,
+    catalogue: ValidatedCatalogue,
+    current_profile: Option<ActiveLanguageProfile>,
+}
+
+impl IssuedOnboardingScreen {
+    #[must_use]
+    pub fn document(&self) -> &ScreenDocument {
+        self.document.as_ref()
+    }
+
+    #[must_use]
+    pub fn catalogue(&self) -> &ValidatedCatalogue {
+        &self.catalogue
+    }
+
+    #[must_use]
+    pub fn current_profile(&self) -> Option<&ActiveLanguageProfile> {
+        self.current_profile.as_ref()
+    }
+}
+
+impl fmt::Debug for IssuedOnboardingScreen {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("IssuedOnboardingScreen")
+            .field("document", &self.document)
+            .field("catalogue", &"ValidatedCatalogue(REDACTED)")
+            .field(
+                "current_profile",
+                &self
+                    .current_profile
+                    .as_ref()
+                    .map(|_| "ActiveLanguageProfile(REDACTED)"),
+            )
+            .finish()
+    }
+}
+
 /// Guided-baseline resolution outcome. Binding is present only on [`Self::Issued`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolveOnboardingScreenOutcome {
-    Issued(Box<ScreenDocument>),
+    Issued(Box<IssuedOnboardingScreen>),
     CompatibilityUnavailable(CompatibilityUnavailable),
 }
 
@@ -129,7 +172,15 @@ impl ResolveOnboardingScreenOutcome {
     #[must_use]
     pub fn issued_document(&self) -> Option<&ScreenDocument> {
         match self {
-            Self::Issued(document) => Some(document.as_ref()),
+            Self::Issued(issued) => Some(issued.document()),
+            Self::CompatibilityUnavailable(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn issued(&self) -> Option<&IssuedOnboardingScreen> {
+        match self {
+            Self::Issued(issued) => Some(issued.as_ref()),
             Self::CompatibilityUnavailable(_) => None,
         }
     }
@@ -322,12 +373,13 @@ impl ResolveOnboardingScreen {
             .await
             .map_err(map_authorize_error)?;
         let account_binding_id = authorized.account_binding_id();
-        let current_profile_binding = match current_profile {
-            Some(profile) if profile.account_binding_id() == account_binding_id => {
-                Some(CurrentProfileBinding::new(account_binding_id))
-            }
+        let (current_profile_binding, wire_profile) = match current_profile {
+            Some(profile) if profile.account_binding_id() == account_binding_id => (
+                Some(CurrentProfileBinding::new(account_binding_id)),
+                Some(profile),
+            ),
             Some(_) => return Err(ResolveOnboardingScreenError::AccountAccessUnavailable),
-            None => None,
+            None => (None, None),
         };
         let delivery_reason = if current_profile_binding.is_some() {
             GuidedWithoutAssignmentReason::ExistingProfile
@@ -414,7 +466,13 @@ impl ResolveOnboardingScreen {
         {
             return Err(ResolveOnboardingScreenError::Conflict);
         }
-        Ok(ResolveOnboardingScreenOutcome::Issued(Box::new(document)))
+        Ok(ResolveOnboardingScreenOutcome::Issued(Box::new(
+            IssuedOnboardingScreen {
+                document: Box::new(document),
+                catalogue,
+                current_profile: wire_profile,
+            },
+        )))
     }
 }
 
