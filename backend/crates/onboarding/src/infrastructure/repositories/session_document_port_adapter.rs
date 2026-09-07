@@ -1,8 +1,10 @@
 //! Application-port adapter for screen-document resolution persistence.
 //!
 //! Connects [`SqlxSessionDocumentRepository`] to
-//! [`ScreenResolutionRepository`] without exposing SQLx types through the
+//! [`ScreenResolutionRepository`] and
+//! [`FinalizeScreenResolutionRepository`] without exposing SQLx types through the
 //! application boundary (ADR-0001). Draft creation never writes a binding.
+//! Issued finalization writes the caller-supplied binding in the same UPDATE.
 
 use async_trait::async_trait;
 
@@ -11,10 +13,13 @@ use crate::application::create_or_resume_screen_resolution::{
     ScreenDocumentId, ScreenOperationId, ScreenResolutionRepository,
     ScreenResolutionRepositoryError, ScreenResolutionState, StoredScreenResolution,
 };
+use crate::application::finalize_screen_resolution::{
+    FinalizeScreenResolutionRepository, IssuedScreenResolutionFinalization,
+};
 
 use super::session_document_repository::{
-    ResolutionState, SessionDocumentRepositoryError, SqlxSessionDocumentRepository,
-    StoredResolution,
+    IssuedFinalization, ResolutionState, SessionDocumentRepositoryError,
+    SqlxSessionDocumentRepository, StoredResolution,
 };
 
 #[async_trait]
@@ -47,6 +52,31 @@ impl ScreenResolutionRepository for SqlxSessionDocumentRepository {
     }
 }
 
+#[async_trait]
+impl FinalizeScreenResolutionRepository for SqlxSessionDocumentRepository {
+    async fn finalize_issued(
+        &self,
+        issued: &IssuedScreenResolutionFinalization,
+    ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
+        let sqlx_issued = IssuedFinalization::new(
+            issued.document_id().as_bytes(),
+            issued.account_binding_id(),
+            issued.schema_version(),
+            issued.document_version(),
+            issued.catalogue_version(),
+            issued.presentation_locale(),
+            issued.direction(),
+            issued.required_component_manifest(),
+            *issued.document_digest(),
+        )
+        .map_err(map_repository_error)?;
+        let stored = SqlxSessionDocumentRepository::finalize_issued(self, sqlx_issued)
+            .await
+            .map_err(map_repository_error)?;
+        to_stored_screen_resolution(stored)
+    }
+}
+
 fn to_stored_screen_resolution(
     stored: StoredResolution,
 ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
@@ -61,6 +91,7 @@ fn to_stored_screen_resolution(
         *stored.capabilities_digest(),
         capability_rule_version,
         map_state(stored.resolution_state()),
+        stored.account_binding_id(),
     ))
 }
 

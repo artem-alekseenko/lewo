@@ -7,13 +7,13 @@
 //! `draft`, `issued`, or `compatibility_unavailable` state. A changed payload keeps
 //! the stored row and returns `operation_identifier_reused`. This use case does not
 //! assemble a `ScreenDocument`, authorize a profile mutation, or transition `draft`
-//! to a terminal state.
+//! to `issued`. Issued finalization is owned by `finalize_screen_resolution`.
 
 use std::fmt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use shared_kernel::ProductUserId;
+use shared_kernel::{AccountBindingId, ProductUserId};
 use thiserror::Error;
 
 /// Bounded capability-rule version accepted as idempotency evidence.
@@ -112,7 +112,7 @@ pub enum ScreenResolutionOutcome {
 /// Owner-authenticated create-or-resume command.
 ///
 /// `AccountBindingId` is deliberately absent: drafts never store a binding, and
-/// issued finalization remains a later use case.
+/// issued finalization is owned by `finalize_screen_resolution`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CreateOrResumeScreenResolutionCommand {
     product_user_id: ProductUserId,
@@ -220,6 +220,9 @@ impl fmt::Debug for NewDraftScreenResolution {
 }
 
 /// Owner-scoped stored attempt restored through the application port.
+///
+/// Binding is present only for `issued` rows written by `finalize_screen_resolution`.
+/// Drafts and compatibility failures remain `None`; this type never invents a binding.
 #[derive(Clone, PartialEq, Eq)]
 pub struct StoredScreenResolution {
     document_id: ScreenDocumentId,
@@ -230,6 +233,7 @@ pub struct StoredScreenResolution {
     capabilities_digest: [u8; 32],
     capability_rule_version: CapabilityRuleVersion,
     resolution_state: ScreenResolutionState,
+    account_binding_id: Option<AccountBindingId>,
 }
 
 impl StoredScreenResolution {
@@ -244,6 +248,7 @@ impl StoredScreenResolution {
         capabilities_digest: [u8; 32],
         capability_rule_version: CapabilityRuleVersion,
         resolution_state: ScreenResolutionState,
+        account_binding_id: Option<AccountBindingId>,
     ) -> Self {
         Self {
             document_id,
@@ -254,6 +259,7 @@ impl StoredScreenResolution {
             capabilities_digest,
             capability_rule_version,
             resolution_state,
+            account_binding_id,
         }
     }
 
@@ -296,6 +302,12 @@ impl StoredScreenResolution {
     pub const fn resolution_state(&self) -> ScreenResolutionState {
         self.resolution_state
     }
+
+    /// Stored binding for an `issued` row. `None` for draft and compatibility failure.
+    #[must_use]
+    pub const fn account_binding_id(&self) -> Option<AccountBindingId> {
+        self.account_binding_id
+    }
 }
 
 impl fmt::Debug for StoredScreenResolution {
@@ -310,6 +322,7 @@ impl fmt::Debug for StoredScreenResolution {
             .field("capabilities_digest", &"REDACTED")
             .field("capability_rule_version", &self.capability_rule_version)
             .field("resolution_state", &self.resolution_state)
+            .field("account_binding_id", &"REDACTED")
             .finish()
     }
 }
@@ -505,6 +518,7 @@ fn created_if_owner_matches(
         || stored.capabilities_digest != command.capabilities_digest
         || stored.capability_rule_version != command.capability_rule_version
         || stored.resolution_state != ScreenResolutionState::Draft
+        || stored.account_binding_id.is_some()
     {
         return Err(CreateOrResumeScreenResolutionError::Unavailable);
     }
@@ -608,6 +622,7 @@ mod tests {
                 draft.capabilities_digest,
                 draft.capability_rule_version.clone(),
                 ScreenResolutionState::Draft,
+                None,
             );
             rows.insert(draft.operation_id.as_bytes(), stored.clone());
             Ok(stored)
@@ -677,6 +692,7 @@ mod tests {
             digest(digest_seed),
             CapabilityRuleVersion::try_new(rule).expect("rule"),
             state,
+            None,
         );
         repo.rows
             .lock()
@@ -704,6 +720,7 @@ mod tests {
             .cloned()
             .expect("stored");
         assert_eq!(stored.resolution_state(), ScreenResolutionState::Draft);
+        assert_eq!(stored.account_binding_id(), None);
         let rendered = format!("{result:?}");
         assert!(
             !rendered.contains("AccountBindingId"),

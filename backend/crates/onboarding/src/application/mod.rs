@@ -8,6 +8,7 @@
 
 pub mod audit_policy;
 pub mod create_or_resume_screen_resolution;
+pub mod finalize_screen_resolution;
 pub mod negotiate_screen_document;
 pub mod ports;
 
@@ -22,6 +23,10 @@ pub use create_or_resume_screen_resolution::{
     ScreenCorrelationId, ScreenDocumentId, ScreenOperationId, ScreenResolution,
     ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
     ScreenResolutionState, StoredScreenResolution,
+};
+pub use finalize_screen_resolution::{
+    FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,
+    FinalizeScreenResolutionRepository, IssuedScreenResolution, IssuedScreenResolutionFinalization,
 };
 pub use negotiate_screen_document::{
     ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,
