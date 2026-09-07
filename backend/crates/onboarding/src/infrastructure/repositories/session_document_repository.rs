@@ -9,7 +9,7 @@ use std::fmt;
 
 use shared_kernel::{AccountBindingId, ProductUserId};
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 use thiserror::Error;
 
 const MAXIMUM_CAPABILITY_RULE_VERSION_BYTES: usize = 128;
@@ -35,7 +35,7 @@ pub(crate) enum SessionDocumentRepositoryError {
 /// PostgreSQL adapter for onboarding sessions and document-attempt rows.
 #[derive(Clone)]
 pub(crate) struct SqlxSessionDocumentRepository {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 /// Identifiers for one newly created open session. Binding is never stored here.
@@ -493,25 +493,44 @@ impl SqlxSessionDocumentRepository {
         &self,
         failure: CompatibilityFailure,
     ) -> Result<StoredResolution, SessionDocumentRepositoryError> {
-        let result = sqlx::query(
+        let mut connection = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|_| SessionDocumentRepositoryError::Unavailable)?;
+        Self::record_compatibility_unavailable_in_connection(connection.as_mut(), failure).await
+    }
+
+    /// Apply the `draft` → `compatibility_unavailable` UPDATE on a caller-owned connection.
+    pub(crate) async fn record_compatibility_unavailable_in_connection(
+        connection: &mut PgConnection,
+        failure: CompatibilityFailure,
+    ) -> Result<StoredResolution, SessionDocumentRepositoryError> {
+        let row = sqlx::query(
             "UPDATE onboarding.screen_document_resolutions
                 SET resolution_state = 'compatibility_unavailable',
                     failure_reason = $2,
                     account_binding_id = NULL
               WHERE document_id = $1::uuid
                 AND resolution_state = 'draft'
-                AND account_binding_id IS NULL",
+                AND account_binding_id IS NULL
+             RETURNING document_id::pg_catalog.text AS document_id,
+                       onboarding_session_id::pg_catalog.text AS onboarding_session_id,
+                       product_user_id::pg_catalog.text AS product_user_id,
+                       operation_id::pg_catalog.text AS operation_id,
+                       correlation_id::pg_catalog.text AS correlation_id,
+                       account_binding_id::pg_catalog.text AS account_binding_id,
+                       resolution_state,
+                       capabilities_digest,
+                       capability_rule_version",
         )
         .bind(uuid_text(&failure.document_id))
         .bind(&failure.failure_reason)
-        .execute(&self.pool)
+        .fetch_optional(connection)
         .await;
-        match result {
-            Ok(done) if done.rows_affected() == 1 => self
-                .load_by_document_id(failure.document_id)
-                .await?
-                .ok_or(SessionDocumentRepositoryError::CorruptStoredState),
-            Ok(_) => Err(SessionDocumentRepositoryError::Conflict),
+        match row {
+            Ok(Some(row)) => parse_resolution(&row),
+            Ok(None) => Err(SessionDocumentRepositoryError::Conflict),
             Err(error) => Err(classify_write(error)),
         }
     }

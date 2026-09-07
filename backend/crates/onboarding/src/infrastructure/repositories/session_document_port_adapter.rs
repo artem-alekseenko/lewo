@@ -1,10 +1,13 @@
 //! Application-port adapter for screen-document resolution persistence.
 //!
 //! Connects [`SqlxSessionDocumentRepository`] to
-//! [`ScreenResolutionRepository`] and
-//! [`FinalizeScreenResolutionRepository`] without exposing SQLx types through the
+//! [`ScreenResolutionRepository`],
+//! [`FinalizeScreenResolutionRepository`], and
+//! [`RecordCompatibilityFailureRepository`] without exposing SQLx types through the
 //! application boundary (ADR-0001). Draft creation never writes a binding.
 //! Issued finalization writes the caller-supplied binding in the same UPDATE.
+//! Compatibility failure never receives a binding and persists its audit fact in
+//! the same owning PostgreSQL transaction as the state transition.
 
 use async_trait::async_trait;
 
@@ -16,9 +19,16 @@ use crate::application::create_or_resume_screen_resolution::{
 use crate::application::finalize_screen_resolution::{
     FinalizeScreenResolutionRepository, IssuedScreenResolutionFinalization,
 };
+use crate::application::ports::onboarding_audit::{
+    AppendOnboardingAuditRecord, OnboardingAuditError,
+};
+use crate::application::record_compatibility_failure::{
+    CompatibilityUnavailableFinalization, RecordCompatibilityFailureRepository,
+};
 
+use super::onboarding_audit_repository::append_audit_in_connection;
 use super::session_document_repository::{
-    IssuedFinalization, ResolutionState, SessionDocumentRepositoryError,
+    CompatibilityFailure, IssuedFinalization, ResolutionState, SessionDocumentRepositoryError,
     SqlxSessionDocumentRepository, StoredResolution,
 };
 
@@ -77,6 +87,42 @@ impl FinalizeScreenResolutionRepository for SqlxSessionDocumentRepository {
     }
 }
 
+#[async_trait]
+impl RecordCompatibilityFailureRepository for SqlxSessionDocumentRepository {
+    async fn record_compatibility_unavailable(
+        &self,
+        failure: &CompatibilityUnavailableFinalization,
+        audit: AppendOnboardingAuditRecord,
+    ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
+        let sqlx_failure =
+            CompatibilityFailure::new(failure.document_id().as_bytes(), failure.failure_reason())
+                .map_err(map_repository_error)?;
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| ScreenResolutionRepositoryError::Unavailable)?;
+        let stored =
+            match SqlxSessionDocumentRepository::record_compatibility_unavailable_in_connection(
+                &mut transaction,
+                sqlx_failure,
+            )
+            .await
+            {
+                Ok(stored) => stored,
+                Err(error) => return Err(map_repository_error(error)),
+            };
+        if let Err(error) = append_audit_in_connection(&mut transaction, audit).await {
+            return Err(map_audit_error(error));
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|_| ScreenResolutionRepositoryError::Unavailable)?;
+        to_stored_screen_resolution(stored)
+    }
+}
+
 fn to_stored_screen_resolution(
     stored: StoredResolution,
 ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
@@ -117,5 +163,12 @@ const fn map_repository_error(
         SessionDocumentRepositoryError::InvalidStateBinding => {
             ScreenResolutionRepositoryError::InvalidInput
         }
+    }
+}
+
+const fn map_audit_error(error: OnboardingAuditError) -> ScreenResolutionRepositoryError {
+    match error {
+        OnboardingAuditError::InvalidRecord => ScreenResolutionRepositoryError::InvalidInput,
+        OnboardingAuditError::Unavailable => ScreenResolutionRepositoryError::Unavailable,
     }
 }

@@ -11,6 +11,7 @@ pub mod create_or_resume_screen_resolution;
 pub mod finalize_screen_resolution;
 pub mod negotiate_screen_document;
 pub mod ports;
+pub mod record_compatibility_failure;
 
 pub use audit_policy::{
     OnboardingAssignedVariant, OnboardingAuditPolicy, OnboardingCompatibilityFailure,
@@ -34,4 +35,9 @@ pub use negotiate_screen_document::{
     NegotiateScreenDocumentError, NegotiatedRequiredSection, NegotiatedScreenDocument,
     OfferedOptionalSection, RequiredSectionKind, SERVER_DOCUMENT_SCHEMA_VERSIONS,
     SelectedComponentPath, negotiate_screen_document,
+};
+pub use record_compatibility_failure::{
+    CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,
+    RecordCompatibilityFailure, RecordCompatibilityFailureCommand, RecordCompatibilityFailureError,
+    RecordCompatibilityFailureRepository,
 };

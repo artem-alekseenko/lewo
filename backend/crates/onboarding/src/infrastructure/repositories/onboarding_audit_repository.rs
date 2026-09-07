@@ -1,11 +1,12 @@
 //! Append-only SQLx implementation of the onboarding audit port.
 //!
-//! Production module registration remains T151. The connection-scoped helper lets a later
-//! onboarding application transaction persist its audit fact with the originating write.
-//! PostgreSQL supplies both the UUIDv4 identity and authoritative observation time;
-//! neither is accepted from an external caller. The adapter stores only allowlisted
-//! non-language details and has no `AccountBindingId`, bearer token, raw subject, or
-//! selected-language field.
+//! `append_audit_in_connection` is used by the screen compatibility-failure transaction
+//! so the resolution transition and unsafe-screen-fallback audit commit together.
+//! The pool-backed [`OnboardingAudit`] adapter remains for later composition; experiment
+//! repository registration remains T151. PostgreSQL supplies both the UUIDv4 identity and
+//! authoritative observation time; neither is accepted from an external caller. The
+//! adapter stores only allowlisted non-language details and has no `AccountBindingId`,
+//! bearer token, raw subject, or selected-language field.
 
 use std::collections::BTreeSet;
 
@@ -23,10 +24,18 @@ const MAX_ENCODED_DETAILS_BYTES: usize = 8_000;
 
 /// PostgreSQL append-only adapter for module-owned onboarding audit facts.
 #[derive(Clone)]
+#[allow(
+    dead_code,
+    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
+)]
 pub(crate) struct SqlxOnboardingAuditRepository {
     pool: PgPool,
 }
 
+#[allow(
+    dead_code,
+    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
+)]
 impl SqlxOnboardingAuditRepository {
     #[must_use]
     pub(crate) fn new(pool: PgPool) -> Self {
@@ -35,6 +44,10 @@ impl SqlxOnboardingAuditRepository {
 }
 
 #[async_trait]
+#[allow(
+    dead_code,
+    reason = "pool-backed OnboardingAudit wiring remains later composition; T132 uses append_audit_in_connection"
+)]
 impl OnboardingAudit for SqlxOnboardingAuditRepository {
     async fn append(
         &self,

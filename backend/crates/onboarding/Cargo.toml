@@ -10,6 +10,7 @@ publish.workspace = true
 # Accepted in artifacts/rollout/sqlx-pg18-gate.md (T016 / T024).
 sqlx = { workspace = true }
 async-trait = { workspace = true }
+serde_json = { workspace = true }
 shared_kernel = { path = "../shared_kernel" }
 thiserror = { workspace = true }
 

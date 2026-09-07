@@ -1974,6 +1974,7 @@ name = "onboarding"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "serde_json",
  "shared_kernel",
  "sqlx",
  "thiserror",
