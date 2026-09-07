@@ -1,19 +1,22 @@
-//! Language-profile HTTP adapter (T108).
+//! Language-profile HTTP adapter (T108, T136).
 //!
 //! Exposes TypeSpec `GET /api/v1/language-profile` and
 //! `POST /api/v1/language-profile/mutations`. Profile work goes only through
 //! [`ReadLanguageProfile`] and [`MutateLanguageProfile`]. Ownership is derived from
 //! the authenticated principal via [`ResolveProductUser`] (FR-AUTH-010). Mutation
-//! body-size limits are applied later.
+//! bodies are capped at 64 KiB before JSON deserialization (FR-SEC-002).
 
 use std::fmt;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::rejection::JsonRejection;
+use axum::body::Bytes;
+use axum::extract::DefaultBodyLimit;
+use axum::extract::rejection::{BytesRejection, FailedToBufferBody};
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
+use axum::http::header::{self, HeaderMap};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use identity_access::application::ResolveProductUser;
@@ -31,12 +34,16 @@ use language_profile::domain::language_set::MAX_TARGET_LANGUAGES;
 use serde::{Deserialize, Serialize};
 use shared_kernel::{ProductUserId, ServerInstant};
 
+use crate::config::settings::DEFAULT_PROFILE_MUTATION_MAX_BYTES;
 use crate::http::error_envelope::{
     CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
+
+/// FR-SEC-002: profile mutation bodies MUST be at most 64 KiB.
+const PROFILE_MUTATION_MAX_BYTES: usize = DEFAULT_PROFILE_MUTATION_MAX_BYTES as usize;
 
 /// Wired profile routes plus owner resolution for one process.
 #[derive(Clone)]
@@ -82,7 +89,7 @@ pub fn language_profile_routes(state: LanguageProfileRouteState) -> Router {
         .route("/api/v1/language-profile", get(get_language_profile))
         .route(
             "/api/v1/language-profile/mutations",
-            post(mutate_language_profile),
+            post(mutate_language_profile).layer(DefaultBodyLimit::max(PROFILE_MUTATION_MAX_BYTES)),
         )
         .with_state(state)
 }
@@ -106,19 +113,21 @@ async fn mutate_language_profile(
     State(state): State<LanguageProfileRouteState>,
     principal: Option<Extension<VerifiedExternalPrincipal>>,
     correlation: Option<Extension<RequestCorrelationId>>,
-    body: Result<Json<serde_json::Value>, JsonRejection>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let correlation_id = request_correlation_id(correlation, &state);
+    let bytes = match mutation_request_bytes(body) {
+        Ok(bytes) => bytes,
+        Err(error) => return error.into_response_for(&correlation_id),
+    };
     let Some(Extension(principal)) = principal else {
         return authentication_required(&correlation_id);
     };
-    let Json(value) = match body {
-        Ok(value) => value,
-        Err(_) => {
-            return MutationRequestError::SchemaRejected.into_response_for(&correlation_id);
-        }
-    };
-    let body = match parse_mutation_request_body(value) {
+    if !has_json_content_type(&headers) {
+        return MutationRequestError::SchemaRejected.into_response_for(&correlation_id);
+    }
+    let body = match decode_mutation_request_bytes(&bytes) {
         Ok(body) => body,
         Err(error) => return error.into_response_for(&correlation_id),
     };
@@ -422,17 +431,12 @@ struct ProfileMutationRequestBody {
     target_language_option_ids: Vec<String>,
 }
 
-fn parse_mutation_request_body(
-    value: serde_json::Value,
-) -> Result<ProfileMutationRequestBody, MutationRequestError> {
-    serde_json::from_value(value).map_err(|_| MutationRequestError::SchemaRejected)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MutationRequestError {
     ResourceNotFound,
     UnsupportedLanguage,
     SchemaRejected,
+    InputLimitExceeded,
 }
 
 impl MutationRequestError {
@@ -444,6 +448,16 @@ impl MutationRequestError {
                 "error.resource_not_found",
                 correlation_id,
             ),
+            Self::InputLimitExceeded => contextual_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "input_limit_exceeded",
+                correlation_id,
+                ApiErrorContextBody {
+                    max_allowed: Some(DEFAULT_PROFILE_MUTATION_MAX_BYTES),
+                    retryable: Some(false),
+                    ..ApiErrorContextBody::default()
+                },
+            ),
             Self::UnsupportedLanguage | Self::SchemaRejected => simple_error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unsupported_language",
@@ -451,6 +465,55 @@ impl MutationRequestError {
             ),
         }
     }
+}
+
+fn mutation_request_bytes(
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Bytes, MutationRequestError> {
+    match body {
+        Ok(bytes) => bounded_mutation_bytes(bytes),
+        Err(rejection) => {
+            if matches!(
+                rejection,
+                BytesRejection::FailedToBufferBody(FailedToBufferBody::LengthLimitError(_))
+            ) {
+                Err(MutationRequestError::InputLimitExceeded)
+            } else {
+                Err(MutationRequestError::SchemaRejected)
+            }
+        }
+    }
+}
+
+fn bounded_mutation_bytes(bytes: Bytes) -> Result<Bytes, MutationRequestError> {
+    if bytes.len() > PROFILE_MUTATION_MAX_BYTES {
+        Err(MutationRequestError::InputLimitExceeded)
+    } else {
+        Ok(bytes)
+    }
+}
+
+fn has_json_content_type(headers: &HeaderMap) -> bool {
+    let Some(Ok(value)) = headers
+        .get(header::CONTENT_TYPE)
+        .map(|value| value.to_str())
+    else {
+        return false;
+    };
+    let essence = value.split(';').next().unwrap_or("").trim().as_bytes();
+    essence.eq_ignore_ascii_case(b"application/json")
+        || (essence.len() >= 17
+            && essence[..12].eq_ignore_ascii_case(b"application/")
+            && essence[essence.len() - 5..].eq_ignore_ascii_case(b"+json"))
+}
+
+fn decode_mutation_request_bytes(
+    bytes: &[u8],
+) -> Result<ProfileMutationRequestBody, MutationRequestError> {
+    if bytes.len() > PROFILE_MUTATION_MAX_BYTES {
+        return Err(MutationRequestError::InputLimitExceeded);
+    }
+    serde_json::from_slice(bytes).map_err(|_| MutationRequestError::SchemaRejected)
 }
 
 fn mutate_command(
@@ -945,6 +1008,13 @@ mod tests {
         })
     }
 
+    fn parse_mutation_request_body(
+        value: serde_json::Value,
+    ) -> Result<ProfileMutationRequestBody, MutationRequestError> {
+        let bytes = serde_json::to_vec(&value).expect("serialize fixture");
+        decode_mutation_request_bytes(&bytes)
+    }
+
     fn valid_mutation_body() -> ProfileMutationRequestBody {
         parse_mutation_request_body(valid_mutation_json()).expect("valid mutation body")
     }
@@ -1081,6 +1151,80 @@ mod tests {
             parse_mutation_request_body(json),
             Err(MutationRequestError::SchemaRejected)
         ));
+    }
+
+    fn padded_json_object(len: usize) -> Vec<u8> {
+        let mut bytes = vec![b' '; len];
+        bytes[0] = b'{';
+        bytes[len - 1] = b'}';
+        bytes
+    }
+
+    #[test]
+    fn mutation_bytes_over_64_kib_are_rejected_before_json_parse() {
+        let oversized = padded_json_object(PROFILE_MUTATION_MAX_BYTES + 1);
+        assert!(matches!(
+            decode_mutation_request_bytes(&oversized),
+            Err(MutationRequestError::InputLimitExceeded)
+        ));
+        assert!(matches!(
+            bounded_mutation_bytes(Bytes::from(oversized)),
+            Err(MutationRequestError::InputLimitExceeded)
+        ));
+    }
+
+    #[test]
+    fn mutation_bytes_at_64_kib_are_deserialized() {
+        let at_limit = padded_json_object(PROFILE_MUTATION_MAX_BYTES);
+        assert!(matches!(
+            decode_mutation_request_bytes(&at_limit),
+            Err(MutationRequestError::SchemaRejected)
+        ));
+        assert!(bounded_mutation_bytes(Bytes::from(at_limit)).is_ok());
+    }
+
+    #[test]
+    fn decode_accepts_valid_mutation_bytes_under_the_limit() {
+        let bytes = serde_json::to_vec(&valid_mutation_json()).expect("serialize");
+        assert!(bytes.len() < PROFILE_MUTATION_MAX_BYTES);
+        let body = decode_mutation_request_bytes(&bytes).expect("decode");
+        assert_eq!(body.native_language_option_id, NATIVE_ID);
+    }
+
+    #[tokio::test]
+    async fn oversized_mutation_body_is_typespec_413_before_schema_errors() {
+        let error =
+            decode_mutation_request_bytes(&padded_json_object(PROFILE_MUTATION_MAX_BYTES + 1))
+                .expect_err("rejected");
+        let (status, body) = body_json(error.into_response_for(&correlation())).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body["code"], "input_limit_exceeded");
+        assert_eq!(body["messageId"], "error.input_limit_exceeded");
+        assert_eq!(body["correlationId"], CORRELATION);
+        assert_eq!(body["context"]["maxAllowed"], 64 * 1024);
+        assert_eq!(body["context"]["retryable"], false);
+        assert!(body["context"].get("field").is_none());
+    }
+
+    #[test]
+    fn json_content_type_accepts_application_json_and_suffix() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+        assert!(has_json_content_type(&headers));
+        headers.insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/vnd.api+json"),
+        );
+        assert!(has_json_content_type(&headers));
+        headers.insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("text/plain"),
+        );
+        assert!(!has_json_content_type(&headers));
+        assert!(!has_json_content_type(&HeaderMap::new()));
     }
 
     #[tokio::test]
