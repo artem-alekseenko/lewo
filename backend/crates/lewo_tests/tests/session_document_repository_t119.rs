@@ -139,9 +139,14 @@ async fn session_document_repository_inserts_draft_without_binding() -> Result<(
         .await?
         .expect("draft row");
     assert_eq!(stored.document_id(), &document_id);
+    assert_eq!(stored.onboarding_session_id(), &session_id);
+    assert_eq!(stored.operation_id(), &uuid_bytes(0x51));
+    assert_eq!(stored.correlation_id(), &correlation);
     assert_eq!(stored.resolution_state(), ResolutionState::Draft);
     assert_eq!(stored.account_binding_id(), None);
     assert_eq!(stored.product_user_id(), owner);
+    assert_eq!(stored.capabilities_digest(), &digest(0x11));
+    assert_eq!(stored.capability_rule_version(), "v1");
 
     let null_bindings: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
@@ -172,6 +177,41 @@ async fn session_document_repository_inserts_draft_without_binding() -> Result<(
     .fetch_one(&pool)
     .await?;
     assert_eq!(null_bindings, 1);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_document_repository_create_draft_attempt_generates_ids_without_binding()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("onboarding_repo_create_draft")
+        .await?;
+    migrate(&db).await?;
+    let pool = db.connect_pool().await?;
+    let repository = SqlxSessionDocumentRepository::new(pool);
+    let owner = ProductUserId::from_bytes(uuid_bytes(0x61));
+    let operation_id = uuid_bytes(0x71);
+    let stored = repository
+        .create_draft_attempt(owner, operation_id, digest(0x33), "v1")
+        .await?;
+
+    assert_eq!(stored.product_user_id(), owner);
+    assert_eq!(stored.operation_id(), &operation_id);
+    assert_eq!(stored.resolution_state(), ResolutionState::Draft);
+    assert_eq!(stored.account_binding_id(), None);
+    assert_eq!(stored.capabilities_digest(), &digest(0x33));
+    assert_eq!(stored.capability_rule_version(), "v1");
+    assert_ne!(stored.document_id(), stored.onboarding_session_id());
+    assert_ne!(stored.document_id(), stored.correlation_id());
+    assert_ne!(stored.onboarding_session_id(), stored.correlation_id());
+
+    let retry = repository
+        .create_draft_attempt(owner, operation_id, digest(0x33), "v1")
+        .await;
+    assert_eq!(retry, Err(SessionDocumentRepositoryError::Conflict));
 
     db.cleanup().await?;
     Ok(())

@@ -236,7 +236,7 @@ pub(crate) enum ResolutionState {
     CompatibilityUnavailable,
 }
 
-/// Owner-scoped resolution row. Binding is redacted in `Debug`.
+/// Owner-scoped resolution row. Binding and digest are redacted in `Debug`.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct StoredResolution {
     document_id: [u8; 16],
@@ -246,6 +246,8 @@ pub(crate) struct StoredResolution {
     correlation_id: [u8; 16],
     account_binding_id: Option<AccountBindingId>,
     resolution_state: ResolutionState,
+    capabilities_digest: [u8; 32],
+    capability_rule_version: String,
 }
 
 impl StoredResolution {
@@ -255,8 +257,23 @@ impl StoredResolution {
     }
 
     #[must_use]
+    pub(crate) const fn onboarding_session_id(&self) -> &[u8; 16] {
+        &self.onboarding_session_id
+    }
+
+    #[must_use]
     pub(crate) const fn product_user_id(&self) -> ProductUserId {
         self.product_user_id
+    }
+
+    #[must_use]
+    pub(crate) const fn operation_id(&self) -> &[u8; 16] {
+        &self.operation_id
+    }
+
+    #[must_use]
+    pub(crate) const fn correlation_id(&self) -> &[u8; 16] {
+        &self.correlation_id
     }
 
     #[must_use]
@@ -267,6 +284,16 @@ impl StoredResolution {
     #[must_use]
     pub(crate) const fn resolution_state(&self) -> ResolutionState {
         self.resolution_state
+    }
+
+    #[must_use]
+    pub(crate) const fn capabilities_digest(&self) -> &[u8; 32] {
+        &self.capabilities_digest
+    }
+
+    #[must_use]
+    pub(crate) fn capability_rule_version(&self) -> &str {
+        &self.capability_rule_version
     }
 }
 
@@ -280,6 +307,8 @@ impl fmt::Debug for StoredResolution {
             .field("correlation_id", &"REDACTED")
             .field("account_binding_id", &"REDACTED")
             .field("resolution_state", &self.resolution_state)
+            .field("capabilities_digest", &"REDACTED")
+            .field("capability_rule_version", &self.capability_rule_version)
             .finish()
     }
 }
@@ -312,6 +341,74 @@ impl SqlxSessionDocumentRepository {
             Ok(_) => Ok(()),
             Err(error) => Err(classify_write(error)),
         }
+    }
+
+    /// Persist an open session and draft resolution with server-generated identifiers.
+    ///
+    /// `account_binding_id` is always null. Session, document, and correlation UUIDs come
+    /// from PostgreSQL `gen_random_uuid()` rather than the caller.
+    pub(crate) async fn create_draft_attempt(
+        &self,
+        product_user_id: ProductUserId,
+        operation_id: [u8; 16],
+        capabilities_digest: [u8; 32],
+        capability_rule_version: impl Into<String>,
+    ) -> Result<StoredResolution, SessionDocumentRepositoryError> {
+        let capability_rule_version = capability_rule_version.into();
+        if capability_rule_version.is_empty()
+            || capability_rule_version.len() > MAXIMUM_CAPABILITY_RULE_VERSION_BYTES
+        {
+            return Err(SessionDocumentRepositoryError::InvalidStateBinding);
+        }
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SessionDocumentRepositoryError::Unavailable)?;
+        let row = sqlx::query(
+            "WITH created_session AS (
+                INSERT INTO onboarding.onboarding_sessions(
+                    onboarding_session_id, product_user_id, correlation_id, status,
+                    created_at, expires_at)
+                VALUES (
+                    pg_catalog.gen_random_uuid(), $1::uuid, pg_catalog.gen_random_uuid(),
+                    'open', pg_catalog.clock_timestamp(),
+                    pg_catalog.clock_timestamp() + INTERVAL '1 day')
+                RETURNING onboarding_session_id, product_user_id, correlation_id
+             )
+             INSERT INTO onboarding.screen_document_resolutions(
+                document_id, onboarding_session_id, product_user_id, operation_id,
+                correlation_id, capabilities_digest, capability_rule_version,
+                resolution_state, account_binding_id, created_at)
+             SELECT pg_catalog.gen_random_uuid(),
+                    onboarding_session_id, product_user_id, $2::uuid, correlation_id,
+                    $3, $4, 'draft', NULL, pg_catalog.clock_timestamp()
+               FROM created_session
+             RETURNING document_id::pg_catalog.text AS document_id,
+                       onboarding_session_id::pg_catalog.text AS onboarding_session_id,
+                       product_user_id::pg_catalog.text AS product_user_id,
+                       operation_id::pg_catalog.text AS operation_id,
+                       correlation_id::pg_catalog.text AS correlation_id,
+                       account_binding_id::pg_catalog.text AS account_binding_id,
+                       resolution_state,
+                       capabilities_digest,
+                       capability_rule_version",
+        )
+        .bind(uuid_text(product_user_id.as_bytes()))
+        .bind(uuid_text(&operation_id))
+        .bind(capabilities_digest.as_slice())
+        .bind(&capability_rule_version)
+        .fetch_one(&mut *transaction)
+        .await;
+        let stored = match row {
+            Ok(row) => parse_resolution(&row)?,
+            Err(error) => return Err(classify_write(error)),
+        };
+        transaction
+            .commit()
+            .await
+            .map_err(|_| SessionDocumentRepositoryError::Unavailable)?;
+        Ok(stored)
     }
 
     /// Persist a draft resolution with `account_binding_id` left null.
@@ -430,7 +527,9 @@ impl SqlxSessionDocumentRepository {
                     operation_id::pg_catalog.text AS operation_id,
                     correlation_id::pg_catalog.text AS correlation_id,
                     account_binding_id::pg_catalog.text AS account_binding_id,
-                    resolution_state
+                    resolution_state,
+                    capabilities_digest,
+                    capability_rule_version
                FROM onboarding.screen_document_resolutions
               WHERE document_id = $1::uuid",
         )
@@ -455,7 +554,9 @@ impl SqlxSessionDocumentRepository {
                     operation_id::pg_catalog.text AS operation_id,
                     correlation_id::pg_catalog.text AS correlation_id,
                     account_binding_id::pg_catalog.text AS account_binding_id,
-                    resolution_state
+                    resolution_state,
+                    capabilities_digest,
+                    capability_rule_version
                FROM onboarding.screen_document_resolutions
               WHERE operation_id = $1::uuid",
         )
@@ -495,6 +596,20 @@ fn parse_resolution(row: &PgRow) -> Result<StoredResolution, SessionDocumentRepo
         "compatibility_unavailable" => ResolutionState::CompatibilityUnavailable,
         _ => return Err(SessionDocumentRepositoryError::CorruptStoredState),
     };
+    let digest_bytes: Vec<u8> = row
+        .try_get("capabilities_digest")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let capabilities_digest: [u8; 32] = digest_bytes
+        .try_into()
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    let capability_rule_version: String = row
+        .try_get("capability_rule_version")
+        .map_err(|_| SessionDocumentRepositoryError::CorruptStoredState)?;
+    if capability_rule_version.is_empty()
+        || capability_rule_version.len() > MAXIMUM_CAPABILITY_RULE_VERSION_BYTES
+    {
+        return Err(SessionDocumentRepositoryError::CorruptStoredState);
+    }
     match (resolution_state, account_binding_id) {
         (ResolutionState::Issued, Some(_))
         | (ResolutionState::Draft, None)
@@ -506,6 +621,8 @@ fn parse_resolution(row: &PgRow) -> Result<StoredResolution, SessionDocumentRepo
             correlation_id,
             account_binding_id,
             resolution_state,
+            capabilities_digest,
+            capability_rule_version,
         }),
         _ => Err(SessionDocumentRepositoryError::CorruptStoredState),
     }

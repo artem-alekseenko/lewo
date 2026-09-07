@@ -7,6 +7,7 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod audit_policy;
+pub mod create_or_resume_screen_resolution;
 pub mod negotiate_screen_document;
 pub mod ports;
 
@@ -14,6 +15,13 @@ pub use audit_policy::{
     OnboardingAssignedVariant, OnboardingAuditPolicy, OnboardingCompatibilityFailure,
     OnboardingDataActionOutcome, OnboardingEventResultKind, OnboardingExperimentStopReason,
     OnboardingGuidedFallbackReason, OnboardingTimingRejection,
+};
+pub use create_or_resume_screen_resolution::{
+    CapabilityRuleVersion, CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
+    CreateOrResumeScreenResolutionError, NewDraftScreenResolution, OnboardingSessionId,
+    ScreenCorrelationId, ScreenDocumentId, ScreenOperationId, ScreenResolution,
+    ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
+    ScreenResolutionState, StoredScreenResolution,
 };
 pub use negotiate_screen_document::{
     ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,
