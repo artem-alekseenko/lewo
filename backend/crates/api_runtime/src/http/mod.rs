@@ -8,6 +8,7 @@ pub mod health;
 pub mod router;
 pub mod routes;
 pub mod static_assets;
+pub mod trusted_proxy;
 
 pub use auth_middleware::{
     ExternalAuthState, MAX_AUTHORIZATION_FIELD_BYTES, authorization_exceeds_jwt_limit,
@@ -31,3 +32,7 @@ pub use health::{
 };
 pub use router::{router_shell, router_shell_with_static_assets, with_route, with_routes};
 pub use static_assets::{StaticAssetError, StaticAssetService};
+pub use trusted_proxy::{
+    AbuseScope, AbuseScopeError, ForwardedParseError, TrustedProxyState, attach_abuse_scope,
+    resolve_abuse_scope, socket_peer_is_trusted,
+};

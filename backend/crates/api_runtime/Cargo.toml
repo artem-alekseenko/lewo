@@ -21,6 +21,8 @@ language_profile = { path = "../language_profile" }
 onboarding = { path = "../onboarding" }
 shared_kernel = { path = "../shared_kernel" }
 sha2 = { workspace = true }
+hmac = { workspace = true }
+rand = { workspace = true }
 mime_guess = "2.0.5"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
