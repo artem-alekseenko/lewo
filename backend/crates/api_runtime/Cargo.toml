@@ -15,6 +15,7 @@ axum = { version = "=0.8.9", default-features = false, features = [
     "original-uri",
 ] }
 http = "1.3.1"
+http-body-util = "0.1.4"
 identity_access = { path = "../identity_access" }
 language_profile = { path = "../language_profile" }
 onboarding = { path = "../onboarding" }
@@ -52,7 +53,6 @@ path = "src/bin/import_catalogue.rs"
 
 [dev-dependencies]
 async-trait = { workspace = true }
-http-body-util = "0.1.4"
 tokio = { version = "1.51.4", features = [
     "rt-multi-thread",
     "macros",

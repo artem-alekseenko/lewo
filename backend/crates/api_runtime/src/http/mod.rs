@@ -1,6 +1,7 @@
 //! HTTP adapter composition namespace.
 
 pub mod auth_middleware;
+pub mod decode_limits;
 pub mod error_envelope;
 pub mod error_map;
 pub mod health;
@@ -11,6 +12,13 @@ pub mod static_assets;
 pub use auth_middleware::{
     ExternalAuthState, MAX_AUTHORIZATION_FIELD_BYTES, authorization_exceeds_jwt_limit,
     reject_oversized_bearer, require_external_auth,
+};
+pub use decode_limits::{
+    DEFAULT_JSON_NESTING_DEPTH, DecodeLimitKind, DecodeLimits, InspectJsonError,
+    MAX_JSON_DECODE_BODY_BYTES, MAX_TYPESPEC_COLLECTION_ITEMS, MAX_TYPESPEC_STRING_CHARS,
+    collection_exceeds_bound, input_limit_exceeded_response, inspect_json_bytes,
+    json_content_type_is_json, reject_decode_limit_exceeded, reject_decode_limit_exceeded_with,
+    string_exceeds_bound,
 };
 pub use error_envelope::{CorrelationIdProvider, RequestCorrelationId, RequestCorrelationIdError};
 pub use error_map::{
