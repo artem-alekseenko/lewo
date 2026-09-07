@@ -9,7 +9,8 @@ pub mod routes;
 pub mod static_assets;
 
 pub use auth_middleware::{
-    ExternalAuthState, MAX_AUTHORIZATION_FIELD_BYTES, require_external_auth,
+    ExternalAuthState, MAX_AUTHORIZATION_FIELD_BYTES, authorization_exceeds_jwt_limit,
+    reject_oversized_bearer, require_external_auth,
 };
 pub use error_envelope::{CorrelationIdProvider, RequestCorrelationId, RequestCorrelationIdError};
 pub use error_map::{

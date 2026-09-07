@@ -1,9 +1,11 @@
-//! HTTP route adapters registered for `api_runtime` composition (ADR-0001).
+//! Language-profile GET/POST and guided ScreenDocument resolve adapters registered
+//! for `api_runtime` composition (ADR-0001).
 //!
 //! Language-profile handlers live in [`language_profile`]; this module exposes them
 //! on the routes facade and merges them onto a base router. Screen route handlers
 //! live in [`onboarding_screens`]; this module exposes them on the same facade
-//! and merges them onto a base router. Authentication, rate limits, body limits,
+//! and merges them onto a base router. Route modules enforce JWT size and
+//! ScreenDocument/mutation byte bounds. Authentication verification, rate limits,
 //! and process composition remain outside this registration.
 
 use axum::Router;
@@ -18,14 +20,16 @@ pub use onboarding_screens::{OnboardingScreenRouteState, onboarding_screen_route
 
 /// Merge language-profile GET/POST routes onto a base router.
 ///
-/// Does not attach authentication, rate limits, body limits, or process composition.
+/// Does not attach authentication verification, rate limits, or process composition.
+/// JWT size and mutation body limits are installed by [`language_profile_routes`].
 pub fn register_language_profile_routes(base: Router, state: LanguageProfileRouteState) -> Router {
     with_routes(base, language_profile_routes(state))
 }
 
 /// Merge guided ScreenDocument resolve routes onto a base router.
 ///
-/// Does not attach authentication, rate limits, body limits, or process composition.
+/// Does not attach authentication verification, rate limits, or process composition.
+/// JWT size and ScreenDocument response limits are installed by [`onboarding_screen_routes`].
 pub fn register_onboarding_screen_routes(
     base: Router,
     state: OnboardingScreenRouteState,

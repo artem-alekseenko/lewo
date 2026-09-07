@@ -1,11 +1,13 @@
-//! Guided ScreenDocument HTTP adapter (T134).
+//! Guided ScreenDocument HTTP adapter (T134, T137).
 //!
 //! Exposes TypeSpec `POST /api/v1/onboarding/screen-documents:resolve` by calling
 //! [`ResolveOnboardingScreen`]. Compatibility failures return HTTP 406 with the
 //! server-issued document, session, and correlation identifiers and no mutation
 //! authorization. Conflict unions are HTTP 409 `account_access_unavailable` |
 //! `operation_identifier_reused`. Route registration on the process facade is T135.
-//! Response size limits and rate limits are applied later.
+//! Serialized ScreenDocument responses are capped at 256 KiB (FR-SEC-002). Guided
+//! routes reject JWT/bearer Authorization fields over 16 KiB before handlers run.
+//! Rate limits are applied later.
 
 use std::fmt;
 use std::sync::Arc;
@@ -15,6 +17,8 @@ use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
+use axum::http::header::{self, HeaderValue};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use identity_access::application::ResolveProductUser;
@@ -46,12 +50,17 @@ use crate::composition::resolve_onboarding_screen::{
     IssuedOnboardingScreen, ResolveOnboardingScreen, ResolveOnboardingScreenCommand,
     ResolveOnboardingScreenError, ResolveOnboardingScreenOutcome,
 };
+use crate::config::settings::DEFAULT_SCREEN_DOCUMENT_MAX_BYTES;
+use crate::http::auth_middleware::reject_oversized_bearer;
 use crate::http::error_envelope::{
     CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
+
+/// FR-SEC-002: ScreenDocument values MUST be at most 256 KiB.
+const SCREEN_DOCUMENT_MAX_BYTES: usize = DEFAULT_SCREEN_DOCUMENT_MAX_BYTES as usize;
 
 /// Wired guided screen-resolve route plus owner resolution for one process.
 #[derive(Clone)]
@@ -95,6 +104,7 @@ pub fn onboarding_screen_routes(state: OnboardingScreenRouteState) -> Router {
             post(resolve_onboarding_screen_document),
         )
         .with_state(state)
+        .layer(middleware::from_fn(reject_oversized_bearer))
 }
 
 async fn resolve_onboarding_screen_document(
@@ -153,10 +163,9 @@ async fn dispatch_resolve(
     let command =
         ResolveOnboardingScreenCommand::new(owner, request.operation_id, request.capabilities);
     match workflow.resolve(command).await {
-        Ok(ResolveOnboardingScreenOutcome::Issued(issued)) => match screen_document_body(&issued) {
-            Ok(body) => (StatusCode::OK, Json(body)).into_response(),
-            Err(()) => infrastructure_unavailable(correlation_id),
-        },
+        Ok(ResolveOnboardingScreenOutcome::Issued(issued)) => {
+            screen_document_response(&issued, correlation_id)
+        }
         Ok(ResolveOnboardingScreenOutcome::CompatibilityUnavailable(unavailable)) => {
             compatibility_unavailable_response(unavailable)
         }
@@ -197,6 +206,60 @@ fn infrastructure_unavailable(correlation_id: &RequestCorrelationId) -> Response
     )
 }
 
+fn screen_document_response(
+    issued: &IssuedOnboardingScreen,
+    correlation_id: &RequestCorrelationId,
+) -> Response {
+    match serialize_issued_screen_document(issued) {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            )],
+            bytes,
+        )
+            .into_response(),
+        Err(ScreenDocumentLimitError::Oversized) => screen_document_limit_exceeded(correlation_id),
+        Err(ScreenDocumentLimitError::Unavailable) => infrastructure_unavailable(correlation_id),
+    }
+}
+
+fn serialize_issued_screen_document(
+    issued: &IssuedOnboardingScreen,
+) -> Result<Vec<u8>, ScreenDocumentLimitError> {
+    let body = screen_document_body(issued).map_err(|()| ScreenDocumentLimitError::Unavailable)?;
+    let bytes = serde_json::to_vec(&body).map_err(|_| ScreenDocumentLimitError::Unavailable)?;
+    bounded_screen_document_bytes(bytes)
+}
+
+fn bounded_screen_document_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, ScreenDocumentLimitError> {
+    if bytes.len() > SCREEN_DOCUMENT_MAX_BYTES {
+        Err(ScreenDocumentLimitError::Oversized)
+    } else {
+        Ok(bytes)
+    }
+}
+
+fn screen_document_limit_exceeded(correlation_id: &RequestCorrelationId) -> Response {
+    contextual_error(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "input_limit_exceeded",
+        correlation_id,
+        ApiErrorContextBody {
+            max_allowed: Some(DEFAULT_SCREEN_DOCUMENT_MAX_BYTES),
+            retryable: Some(false),
+            ..ApiErrorContextBody::default()
+        },
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScreenDocumentLimitError {
+    Oversized,
+    Unavailable,
+}
+
 fn map_resolve_error(
     error: ResolveOnboardingScreenError,
     correlation_id: &RequestCorrelationId,
@@ -214,6 +277,7 @@ fn map_resolve_error(
             correlation_id,
             ApiErrorContextBody {
                 operation_id: Some(operation_id.to_owned()),
+                ..ApiErrorContextBody::default()
             },
         ),
         ResolveOnboardingScreenError::ResourceNotFound
@@ -275,6 +339,7 @@ fn error_message_id(code: &'static str) -> &'static str {
     match code {
         "operation_identifier_reused" => "error.operation_identifier_reused",
         "resource_not_found" => "error.resource_not_found",
+        "input_limit_exceeded" => "error.input_limit_exceeded",
         _ => "error.identity_unavailable",
     }
 }
@@ -1192,7 +1257,11 @@ struct ApiErrorBody<'a> {
 #[serde(rename_all = "camelCase")]
 struct ApiErrorContextBody {
     #[serde(skip_serializing_if = "Option::is_none")]
+    max_allowed: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     operation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retryable: Option<bool>,
 }
 
 fn parse_uuid_bytes(value: &str) -> Option<[u8; 16]> {
@@ -1959,6 +2028,7 @@ mod tests {
         let serialized = body.to_string();
         assert!(!serialized.contains("productUserId"));
         assert!(!serialized.contains("11111111"));
+        assert!(serde_json::to_vec(&body).expect("serialize").len() <= SCREEN_DOCUMENT_MAX_BYTES);
         assert_eq!(*harness.operations.calls.lock().expect("authorize"), 1);
     }
 
@@ -2054,5 +2124,35 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(status, shared_status);
         assert_eq!(body, shared_body);
+    }
+
+    #[test]
+    fn architecture_screen_document_bytes_at_256_kib_are_issued() {
+        assert!(bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES]).is_ok());
+    }
+
+    #[test]
+    fn architecture_screen_document_bytes_over_256_kib_are_rejected() {
+        assert!(matches!(
+            bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES + 1]),
+            Err(ScreenDocumentLimitError::Oversized)
+        ));
+    }
+
+    #[tokio::test]
+    async fn architecture_oversized_screen_document_is_typespec_413_without_document_body() {
+        let error = bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES + 1])
+            .expect_err("rejected");
+        assert_eq!(error, ScreenDocumentLimitError::Oversized);
+        let (status, body) = body_json(screen_document_limit_exceeded(&correlation())).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body["code"], "input_limit_exceeded");
+        assert_eq!(body["messageId"], "error.input_limit_exceeded");
+        assert_eq!(body["correlationId"], CORRELATION);
+        assert_eq!(body["context"]["maxAllowed"], 256 * 1024);
+        assert_eq!(body["context"]["retryable"], false);
+        assert!(body.get("accountBindingId").is_none());
+        assert!(body.get("requiredSections").is_none());
+        assert!(!body.to_string().contains("accountBindingId"));
     }
 }

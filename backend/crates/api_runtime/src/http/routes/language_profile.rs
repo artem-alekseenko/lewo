@@ -1,10 +1,11 @@
-//! Language-profile HTTP adapter (T108, T136).
+//! Language-profile HTTP adapter (T108, T136, T137).
 //!
 //! Exposes TypeSpec `GET /api/v1/language-profile` and
 //! `POST /api/v1/language-profile/mutations`. Profile work goes only through
 //! [`ReadLanguageProfile`] and [`MutateLanguageProfile`]. Ownership is derived from
 //! the authenticated principal via [`ResolveProductUser`] (FR-AUTH-010). Mutation
-//! bodies are capped at 64 KiB before JSON deserialization (FR-SEC-002).
+//! bodies are capped at 64 KiB before JSON deserialization (FR-SEC-002). Guided
+//! routes reject JWT/bearer Authorization fields over 16 KiB before handlers run.
 
 use std::fmt;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use axum::extract::rejection::{BytesRejection, FailedToBufferBody};
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::http::header::{self, HeaderMap};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use identity_access::application::ResolveProductUser;
@@ -35,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::{ProductUserId, ServerInstant};
 
 use crate::config::settings::DEFAULT_PROFILE_MUTATION_MAX_BYTES;
+use crate::http::auth_middleware::reject_oversized_bearer;
 use crate::http::error_envelope::{
     CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
@@ -92,6 +95,7 @@ pub fn language_profile_routes(state: LanguageProfileRouteState) -> Router {
             post(mutate_language_profile).layer(DefaultBodyLimit::max(PROFILE_MUTATION_MAX_BYTES)),
         )
         .with_state(state)
+        .layer(middleware::from_fn(reject_oversized_bearer))
 }
 
 async fn get_language_profile(

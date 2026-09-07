@@ -1,6 +1,7 @@
 //! Provider-neutral bearer authentication middleware.
 //!
-//! This module is intentionally not installed on the router shell in Phase 9.
+//! Full verification (`require_external_auth`) is installed by later composition.
+//! Guided routes install [`reject_oversized_bearer`] for the FR-SEC-002 16 KiB JWT bound.
 
 use std::fmt;
 use std::sync::Arc;
@@ -22,6 +23,10 @@ use super::error_envelope::{CorrelationIdProvider, RequestCorrelationId, api_err
 /// FR-SEC-002 applies the 16 KiB ceiling to JWT bytes. This framing bound prevents an
 /// unbounded intermediate allocation while still accepting a token exactly at its ceiling.
 pub const MAX_AUTHORIZATION_FIELD_BYTES: usize = MAX_SECRET_BEARER_TOKEN_BYTES + b"Bearer ".len();
+
+/// Correlation used only when an oversized Authorization header is rejected before
+/// correlation middleware has attached a request ID.
+const OVERSIZED_BEARER_FALLBACK_CORRELATION: &str = "00000000-0000-4000-8000-000000000000";
 
 /// Provider-neutral authentication state plus the bounded correlation fallback seam.
 #[derive(Clone)]
@@ -50,6 +55,61 @@ impl fmt::Debug for ExternalAuthState {
             .field("correlation_ids", &self.correlation_ids)
             .finish()
     }
+}
+
+/// True when any `Authorization` field or Bearer credential exceeds FR-SEC-002 (16 KiB).
+///
+/// Missing Authorization is not oversized; later auth middleware still fail-closes.
+#[must_use]
+pub fn authorization_exceeds_jwt_limit(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(AUTHORIZATION)
+        .iter()
+        .any(|value| authorization_field_exceeds_jwt_limit(value.as_bytes()))
+}
+
+fn authorization_field_exceeds_jwt_limit(field: &[u8]) -> bool {
+    if field.len() > MAX_AUTHORIZATION_FIELD_BYTES {
+        return true;
+    }
+    bearer_credential_bytes(field)
+        .is_some_and(|credential| credential.len() > MAX_SECRET_BEARER_TOKEN_BYTES)
+}
+
+fn bearer_credential_bytes(field: &[u8]) -> Option<&[u8]> {
+    if field.len() <= b"Bearer ".len()
+        || !field
+            .get(..6)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"Bearer"))
+        || field.get(6) != Some(&b' ')
+    {
+        return None;
+    }
+    Some(&field[7..])
+}
+
+/// Reject Authorization headers whose JWT/bearer bytes exceed 16 KiB before handlers run.
+///
+/// Missing or undersized credentials pass through so later verification can fail closed.
+pub async fn reject_oversized_bearer(request: Request, next: Next) -> Response {
+    if !authorization_exceeds_jwt_limit(request.headers()) {
+        return next.run(request).await;
+    }
+    authentication_error(
+        AuthenticationPublicError::Invalid,
+        oversized_bearer_correlation(&request),
+    )
+}
+
+fn oversized_bearer_correlation(request: &Request) -> RequestCorrelationId {
+    request
+        .extensions()
+        .get::<RequestCorrelationId>()
+        .cloned()
+        .unwrap_or_else(|| {
+            RequestCorrelationId::new(OVERSIZED_BEARER_FALLBACK_CORRELATION.to_owned())
+                .expect("fallback correlation is a valid UUID")
+        })
 }
 
 /// Require exactly one bounded bearer credential and attach its verified principal.
@@ -112,25 +172,18 @@ fn parse_authorization(
     }
 
     let field = value.as_bytes();
-    if field.len() > MAX_AUTHORIZATION_FIELD_BYTES
+    if authorization_field_exceeds_jwt_limit(field)
         || field
             .iter()
             .any(|byte| byte.is_ascii_control() && *byte != b'\t')
     {
         return Err(HeaderAuthenticationError::Invalid);
     }
-    if field.len() <= b"Bearer ".len()
-        || !field
-            .get(..6)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"Bearer"))
-        || field.get(6) != Some(&b' ')
-    {
+    let Some(credential) = bearer_credential_bytes(field) else {
         return Err(HeaderAuthenticationError::Invalid);
-    }
+    };
 
-    let credential = &field[7..];
     if credential.is_empty()
-        || credential.len() > MAX_SECRET_BEARER_TOKEN_BYTES
         || credential.contains(&b',')
         || credential
             .iter()
@@ -197,4 +250,99 @@ fn authentication_error(
             .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::middleware;
+    use axum::routing::get;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    fn bearer_value(credential_bytes: usize) -> HeaderValue {
+        HeaderValue::from_str(&format!("Bearer {}", "a".repeat(credential_bytes)))
+            .expect("printable bearer")
+    }
+
+    #[test]
+    fn architecture_missing_authorization_is_not_oversized() {
+        assert!(!authorization_exceeds_jwt_limit(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn architecture_exact_16_kib_jwt_is_not_oversized() {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, bearer_value(MAX_SECRET_BEARER_TOKEN_BYTES));
+        assert!(!authorization_exceeds_jwt_limit(&headers));
+        assert_eq!(
+            headers.get(AUTHORIZATION).expect("header").as_bytes().len(),
+            MAX_AUTHORIZATION_FIELD_BYTES
+        );
+    }
+
+    #[test]
+    fn architecture_jwt_over_16_kib_is_oversized() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            AUTHORIZATION,
+            bearer_value(MAX_SECRET_BEARER_TOKEN_BYTES + 1),
+        );
+        assert!(authorization_exceeds_jwt_limit(&headers));
+    }
+
+    async fn send(app: Router, authorization: Option<HeaderValue>) -> (StatusCode, String) {
+        let mut builder = Request::builder().uri("/");
+        if let Some(value) = authorization {
+            builder = builder.header(AUTHORIZATION, value);
+        }
+        let response = app
+            .oneshot(builder.body(Body::empty()).expect("request"))
+            .await
+            .expect("oneshot");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8(bytes.to_vec()).expect("utf8"))
+    }
+
+    fn size_limited_router() -> Router {
+        Router::new()
+            .route("/", get(|| async { StatusCode::NO_CONTENT }))
+            .layer(middleware::from_fn(reject_oversized_bearer))
+    }
+
+    #[tokio::test]
+    async fn architecture_oversized_bearer_is_rejected_before_the_handler() {
+        let (status, body) = send(
+            size_limited_router(),
+            Some(bearer_value(MAX_SECRET_BEARER_TOKEN_BYTES + 1)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body.contains("\"code\":\"invalid_token\""));
+        assert!(body.contains(OVERSIZED_BEARER_FALLBACK_CORRELATION));
+    }
+
+    #[tokio::test]
+    async fn architecture_missing_and_exact_limit_bearers_reach_the_handler() {
+        let (status, body) = send(size_limited_router(), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(body.is_empty());
+
+        let (status, body) = send(
+            size_limited_router(),
+            Some(bearer_value(MAX_SECRET_BEARER_TOKEN_BYTES)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(body.is_empty());
+    }
 }
