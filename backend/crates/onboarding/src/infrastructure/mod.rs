@@ -1,4 +1,10 @@
 //! Infrastructure adapters for `onboarding`.
 //!
-//! Future home for persistence and external-service adapters.
-//! Must not define domain rules; those belong in `domain`.
+//! Persistence adapters live under `repositories`. Must not define domain rules;
+//! those belong in `domain`.
+
+#[expect(
+    dead_code,
+    reason = "registered before the onboarding application services consume these adapters"
+)]
+pub(crate) mod repositories;
