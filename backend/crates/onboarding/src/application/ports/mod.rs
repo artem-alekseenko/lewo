@@ -15,7 +15,9 @@
 //! digest replay, product facts, and counted-exposure pairing (FR-EXP-009..011).
 //! Profile-event delivery persistence is the dependency-direction boundary for
 //! the idempotent `FirstLanguageSetAcceptedV1` completion projection (FR-EXP-017,
-//! DM-012).
+//! DM-012). Experiment-report persistence is the dependency-direction boundary
+//! for reading immutable analysis snapshots (data-model Ownership
+//! `ReadExperimentReport`).
 
 pub mod assignment_repository;
 pub mod completion_projection;
@@ -23,6 +25,7 @@ pub mod event_ingestion;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
+pub mod read_experiment_report;
 pub mod timing_anchor;
 
 pub use assignment_repository::{
@@ -59,6 +62,10 @@ pub use onboarding_audit::{
     OnboardingAuditAssignmentId, OnboardingAuditCorrelationId, OnboardingAuditDetail,
     OnboardingAuditDetailValue, OnboardingAuditDocumentId, OnboardingAuditError,
     OnboardingAuditLabel, OnboardingAuditVersion,
+};
+pub use read_experiment_report::{
+    AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
+    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport,
 };
 pub use timing_anchor::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,

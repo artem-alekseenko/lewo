@@ -53,6 +53,17 @@ impl ExperimentDecision {
             Self::SafetyStopped => "safety_stopped",
         }
     }
+
+    /// Accept only the closed persisted decisions; any other value is unknown.
+    #[must_use]
+    pub fn try_from_stored(value: &str) -> Option<Self> {
+        match value {
+            "compact_winner" => Some(Self::CompactWinner),
+            "inconclusive" => Some(Self::Inconclusive),
+            "safety_stopped" => Some(Self::SafetyStopped),
+            _ => None,
+        }
+    }
 }
 
 /// Bounded decision reason stored with the snapshot.
@@ -88,6 +99,26 @@ impl ExperimentDecisionReason {
             Self::FallbackGuardrail => "fallback_guardrail",
             Self::ValidationGuardrail => "validation_guardrail",
             Self::AbandonmentGuardrail => "abandonment_guardrail",
+        }
+    }
+
+    /// Accept only the closed persisted reasons; any other value is unknown.
+    #[must_use]
+    pub fn try_from_stored(value: &str) -> Option<Self> {
+        match value {
+            "compact_winner" => Some(Self::CompactWinner),
+            "protection_regression" => Some(Self::ProtectionRegression),
+            "pending_outbox_backlog" => Some(Self::PendingOutboxBacklog),
+            "incomplete_windows" => Some(Self::IncompleteWindows),
+            "no_counted_exposure" => Some(Self::NoCountedExposure),
+            "insufficient_sample" => Some(Self::InsufficientSample),
+            "uplift_below_threshold" => Some(Self::UpliftBelowThreshold),
+            "interval_crosses_zero" => Some(Self::IntervalCrossesZero),
+            "sync_guardrail" => Some(Self::SyncGuardrail),
+            "fallback_guardrail" => Some(Self::FallbackGuardrail),
+            "validation_guardrail" => Some(Self::ValidationGuardrail),
+            "abandonment_guardrail" => Some(Self::AbandonmentGuardrail),
+            _ => None,
         }
     }
 }
@@ -252,6 +283,32 @@ pub struct ExperimentGuardrailCounts {
 }
 
 impl ExperimentGuardrailCounts {
+    /// Reconstruct the allowlisted guardrail counts persisted with a snapshot.
+    #[must_use]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "fixed data-model allowlist of guardrail count fields"
+    )]
+    pub const fn new(
+        sync: u64,
+        fallback: u64,
+        validation: u64,
+        abandonment: u64,
+        diagnostic: u64,
+        unassociated: u64,
+        protection: u64,
+    ) -> Self {
+        Self {
+            sync,
+            fallback,
+            validation,
+            abandonment,
+            diagnostic,
+            unassociated,
+            protection,
+        }
+    }
+
     #[must_use]
     pub const fn sync(self) -> u64 {
         self.sync

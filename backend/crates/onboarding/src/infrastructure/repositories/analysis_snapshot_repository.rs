@@ -722,6 +722,16 @@ impl SqlxAnalysisSnapshotRepository {
             .map_err(|_| AnalysisSnapshotRepositoryError::Unavailable)?;
         load_by_cutoff(connection.as_mut(), analysis_cutoff).await
     }
+
+    /// Distinct inherent entry for the T176 read adapter (avoids colliding with the
+    /// application-port trait method of the same name).
+    pub(crate) async fn load_persisted_snapshot(
+        &self,
+        analysis_cutoff: ServerInstant,
+    ) -> Result<Option<ExperimentAnalysisSnapshot>, AnalysisSnapshotRepositoryError> {
+        self.load_language_profile_onboarding_snapshot(analysis_cutoff)
+            .await
+    }
 }
 
 async fn insert_analysis_snapshot(

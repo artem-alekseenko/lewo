@@ -1,5 +1,6 @@
 //! SQLx repositories owned by `onboarding`.
 
+mod analysis_snapshot_read_adapter;
 pub(crate) mod analysis_snapshot_repository;
 pub(crate) mod assignment_repository;
 mod completion_projection_adapter;

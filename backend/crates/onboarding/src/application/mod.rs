@@ -17,6 +17,7 @@ pub mod finalize_screen_resolution;
 pub mod ingest_onboarding_event;
 pub mod negotiate_screen_document;
 pub mod ports;
+pub mod read_experiment_report;
 pub mod record_compatibility_failure;
 
 pub use assign_experiment::{
@@ -83,6 +84,11 @@ pub use ports::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
     RejectingTimingAnchorIssuer, TimingAnchorDiagnostic, TimingAnchorIssuer, TimingAnchorVerifier,
     TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand, VerifyTimingAnchorError,
+};
+pub use read_experiment_report::{
+    AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
+    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, ReadExperimentReport,
+    ReadExperimentReportError,
 };
 pub use record_compatibility_failure::{
     CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,
