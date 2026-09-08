@@ -1,7 +1,8 @@
-//! Bounded worker composition namespace (T045).
+//! Bounded worker composition namespace (T045, T179).
 //!
 //! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
-//! Worker loops live in sibling modules and are registered by later tasks.
+//! The profile-outbox worker loop lives in [`outbox_worker`] and is registered here
+//! as a descriptor only. Process lifecycle and additional workers remain later tasks.
 
 pub mod outbox_worker;
 pub use outbox_worker::{
@@ -12,6 +13,9 @@ pub use outbox_worker::{
 use std::fmt;
 
 use thiserror::Error;
+
+/// Stable descriptor identifier for the profile-outbox worker.
+pub const OUTBOX_WORKER_ID: &str = "outbox";
 
 /// Stable worker identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -99,5 +103,49 @@ impl WorkerRegistry {
     #[must_use]
     pub const fn starts_no_tasks(&self) -> bool {
         true
+    }
+}
+
+/// Register the profile-outbox worker descriptor.
+///
+/// Records ordered identity only. Does not spawn the worker loop, queues, or
+/// process lifecycle (ADR-0001 composition layer; T045/ADR-0006).
+pub fn register_outbox_worker(registry: &mut WorkerRegistry) -> Result<(), WorkerRegistryError> {
+    registry.register(OUTBOX_WORKER_ID)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError, register_outbox_worker};
+
+    #[test]
+    fn register_outbox_worker_is_on_the_workers_facade() {
+        let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> = register_outbox_worker;
+    }
+
+    #[test]
+    fn outbox_worker_is_registered_without_starting_tasks() {
+        let mut registry = WorkerRegistry::new();
+        assert!(registry.is_empty());
+        assert!(registry.starts_no_tasks());
+
+        register_outbox_worker(&mut registry).expect("register outbox worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![OUTBOX_WORKER_ID]
+        );
+        assert_eq!(registry.len(), 1);
+        assert!(registry.starts_no_tasks());
+
+        let err = register_outbox_worker(&mut registry).expect_err("duplicate");
+        assert!(matches!(
+            err,
+            WorkerRegistryError::DuplicateIdentifier(name) if name == OUTBOX_WORKER_ID
+        ));
     }
 }
