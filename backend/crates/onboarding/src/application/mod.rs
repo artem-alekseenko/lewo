@@ -6,6 +6,7 @@
 //! Must not depend on SQLx, PostgreSQL clients, Axum, Firebase SDK types,
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
+pub mod assign_experiment;
 pub mod audit_policy;
 pub mod create_or_resume_screen_resolution;
 pub mod finalize_screen_resolution;
@@ -13,6 +14,10 @@ pub mod negotiate_screen_document;
 pub mod ports;
 pub mod record_compatibility_failure;
 
+pub use assign_experiment::{
+    ADULT_ELIGIBILITY_POLICY_VERSION, AdultExperimentEligibility, AssignExperiment,
+    AssignExperimentCommand, AssignExperimentError, AssignExperimentOutcome,
+};
 pub use audit_policy::{
     OnboardingAssignedVariant, OnboardingAuditPolicy, OnboardingCompatibilityFailure,
     OnboardingDataActionOutcome, OnboardingEventResultKind, OnboardingExperimentStopReason,
