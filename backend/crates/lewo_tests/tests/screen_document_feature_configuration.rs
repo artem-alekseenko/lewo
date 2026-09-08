@@ -146,6 +146,14 @@ async fn assert_feature_seed_applied(pool: &PgPool) -> Result<()> {
 
 async fn insert_active_experiment(pool: &PgPool) -> Result<()> {
     sqlx::query(
+        "DELETE FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
+    )
+    .execute(pool)
+    .await
+    .context("clear reviewed experiment-configuration seed")?;
+    sqlx::query(
         "INSERT INTO onboarding.experiment_configurations(
             experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
             assignment_rule_version, outcome_window, review_window, started_at, updated_at)

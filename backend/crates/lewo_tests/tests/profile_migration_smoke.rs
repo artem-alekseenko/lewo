@@ -53,7 +53,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
-    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 4001, 4002, 4003, 4004,
+    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 4001, 4002, 4003, 4004,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -61,6 +61,10 @@ const REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR: &str = "guided";
 const REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION: &str = "v1";
 const ONBOARDING_FEATURE_SEED_DRIFT: &str =
     "onboarding feature seed rejected: language-profile-onboarding-enabled configuration drift";
+const REVIEWED_ONBOARDING_EXPERIMENT_ID: &str = "language-profile-onboarding-layout";
+const REVIEWED_ONBOARDING_EXPERIMENT_ASSIGNMENT_RULE_VERSION: &str = "layout-v1";
+const ONBOARDING_EXPERIMENT_SEED_DRIFT: &str =
+    "onboarding experiment seed rejected: language-profile-onboarding-layout configuration drift";
 
 const LANGUAGE_PROFILE_BINDING_PRECONDITION: &str =
     "account binding migration requires empty language_profiles";
@@ -270,6 +274,29 @@ async fn admin_exec(pool: &PgPool, sql: &str) -> Result<()> {
 
 async fn admin_exec_err(pool: &PgPool, sql: &str) -> bool {
     admin_exec(pool, sql).await.is_err()
+}
+
+/// Replace the reviewed version-1 seed (draft) with an active fixture used by
+/// assignment/document/event suites. Those suites need an active row, not the
+/// initial non-active seed.
+async fn replace_seeded_experiment_v1_active(pool: &PgPool) -> Result<()> {
+    admin_exec(
+        pool,
+        "DELETE FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
+    )
+    .await?;
+    admin_exec(
+        pool,
+        "INSERT INTO onboarding.experiment_configurations(
+            experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
+            assignment_rule_version, outcome_window, review_window, started_at, updated_at)
+         VALUES ('language-profile-onboarding-layout', 1, 'active', 5000, 5000, 'v1',
+                 interval '24 hours', interval '90 days', now(), now())",
+    )
+    .await?;
+    Ok(())
 }
 
 async fn scalar_i64(pool: &PgPool, sql: &str) -> Result<i64> {
@@ -539,8 +566,8 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     .await?;
     assert_eq!(
         seed_counts.as_slice(),
-        &[0, 0, 0, 0, 1, 0],
-        "only the reviewed onboarding feature seed may be present after migrate"
+        &[0, 0, 0, 0, 1, 1],
+        "only the reviewed onboarding feature and experiment seeds may be present after migrate"
     );
     let feature_seed: (String, bool, String, String) = sqlx::query_as(
         "SELECT feature_key, enabled, default_behavior, configuration_version
@@ -555,6 +582,35 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
             true,
             REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR.to_owned(),
             REVIEWED_ONBOARDING_FEATURE_CONFIGURATION_VERSION.to_owned(),
+        )
+    );
+    let experiment_seed: (String, i32, String, i32, i32, String, bool, bool, bool) =
+        sqlx::query_as(
+            "SELECT experiment_id,
+                    experiment_version,
+                    status,
+                    guided_weight_bps,
+                    compact_weight_bps,
+                    assignment_rule_version,
+                    outcome_window = INTERVAL '24 hours',
+                    review_window = INTERVAL '90 days',
+                    started_at IS NULL AND stopped_at IS NULL AND stop_reason IS NULL
+               FROM onboarding.experiment_configurations",
+        )
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(
+        experiment_seed,
+        (
+            REVIEWED_ONBOARDING_EXPERIMENT_ID.to_owned(),
+            1,
+            "draft".to_owned(),
+            5000,
+            5000,
+            REVIEWED_ONBOARDING_EXPERIMENT_ASSIGNMENT_RULE_VERSION.to_owned(),
+            true,
+            true,
+            true,
         )
     );
 
@@ -740,6 +796,147 @@ async fn profile_postgres_feature_seed_rejects_incompatible_configuration_unchan
     .fetch_one(&pool)
     .await?;
     assert!(!seed_recorded, "failed feature seed must not record 3004");
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_experiment_seed_preserves_matching_reviewed_configuration() -> Result<()>
+{
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_experiment_seed_preserve")
+        .await?;
+    migrate_without(&db, &[3005]).await?;
+    let pool = db.connect_pool().await?;
+    admin_exec(
+        &pool,
+        "INSERT INTO onboarding.experiment_configurations(
+            experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
+            assignment_rule_version, outcome_window, review_window, updated_at)
+         VALUES (
+            'language-profile-onboarding-layout',
+            1,
+            'draft',
+            5000,
+            5000,
+            'layout-v1',
+            INTERVAL '24 hours',
+            INTERVAL '90 days',
+            TIMESTAMPTZ '2000-01-01 00:00:00+00')",
+    )
+    .await?;
+
+    let report = migrate(&db).await?;
+    assert_eq!(report.newly_applied, 1);
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT updated_at = TIMESTAMPTZ '2000-01-01 00:00:00+00'
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        preserved,
+        "matching reviewed experiment configuration must keep its original updated_at"
+    );
+    let seeded: (String, i32, i32, String) = sqlx::query_as(
+        "SELECT status, guided_weight_bps, compact_weight_bps, assignment_rule_version
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        seeded,
+        (
+            "draft".to_owned(),
+            5000,
+            5000,
+            REVIEWED_ONBOARDING_EXPERIMENT_ASSIGNMENT_RULE_VERSION.to_owned(),
+        )
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_experiment_seed_rejects_incompatible_configuration_unchanged()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("mig_experiment_seed_drift")
+        .await?;
+    migrate_without(&db, &[3005]).await?;
+    let pool = db.connect_pool().await?;
+    admin_exec(
+        &pool,
+        "INSERT INTO onboarding.experiment_configurations(
+            experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
+            assignment_rule_version, outcome_window, review_window, started_at, updated_at)
+         VALUES (
+            'language-profile-onboarding-layout',
+            1,
+            'active',
+            6000,
+            4000,
+            'operator-v2',
+            INTERVAL '24 hours',
+            INTERVAL '90 days',
+            TIMESTAMPTZ '2001-02-03 04:05:06+00',
+            TIMESTAMPTZ '2001-02-03 04:05:06+00')",
+    )
+    .await?;
+
+    let migrator = reviewed_migrator().context("reviewed_migrator")?;
+    let error = migrator
+        .run(&pool)
+        .await
+        .expect_err("incompatible experiment configuration must fail closed");
+    let diagnostic = error.to_string();
+    assert!(
+        diagnostic.contains(ONBOARDING_EXPERIMENT_SEED_DRIFT),
+        "missing bounded drift diagnostic: {diagnostic}"
+    );
+    assert!(diagnostic.len() <= 512, "diagnostic must remain bounded");
+    assert!(no_secrets(&diagnostic));
+
+    let unchanged: (String, i32, i32, String, bool) = sqlx::query_as(
+        "SELECT status,
+                guided_weight_bps,
+                compact_weight_bps,
+                assignment_rule_version,
+                updated_at = TIMESTAMPTZ '2001-02-03 04:05:06+00'
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        unchanged,
+        (
+            "active".to_owned(),
+            6000,
+            4000,
+            "operator-v2".to_owned(),
+            true
+        ),
+        "drifted experiment configuration must not be overwritten"
+    );
+    let seed_recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version = 3005)",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        !seed_recorded,
+        "failed experiment seed must not record 3005"
+    );
 
     db.cleanup().await?;
     Ok(())
@@ -2054,15 +2251,7 @@ async fn profile_postgres_onboarding_session_document_assignment_bindings() -> R
     )
     .await?;
 
-    admin_exec(
-        &pool,
-        "INSERT INTO onboarding.experiment_configurations(
-            experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
-            assignment_rule_version, outcome_window, review_window, started_at, updated_at)
-         VALUES ('language-profile-onboarding-layout', 1, 'active', 5000, 5000, 'v1',
-                 interval '24 hours', interval '90 days', now(), now())",
-    )
-    .await?;
+    replace_seeded_experiment_v1_active(&pool).await?;
 
     admin_exec(
         &pool,
@@ -2223,17 +2412,7 @@ async fn profile_postgres_event_assignment_matches_resolved_document() -> Result
     let document_assigned = tid(GROUP, 11);
     let document_unassigned = tid(GROUP, 12);
 
-    admin_exec(
-        &pool,
-        &format!(
-            "INSERT INTO onboarding.experiment_configurations(
-                experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
-                assignment_rule_version, outcome_window, review_window, started_at, updated_at)
-             VALUES ('{EXPERIMENT_ID}', 1, 'active', 5000, 5000, 'v1',
-                     interval '24 hours', interval '90 days', now(), now())"
-        ),
-    )
-    .await?;
+    replace_seeded_experiment_v1_active(&pool).await?;
     admin_exec(
         &pool,
         &format!(
@@ -2440,17 +2619,7 @@ async fn profile_postgres_counted_event_exposure_consistency() -> Result<()> {
     let event_bad_binding = tid(GROUP, 12);
     let exposure_ok = tid(GROUP, 13);
 
-    admin_exec(
-        &pool,
-        &format!(
-            "INSERT INTO onboarding.experiment_configurations(
-                experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
-                assignment_rule_version, outcome_window, review_window, started_at, updated_at)
-             VALUES ('{EXPERIMENT_ID}', 1, 'active', 5000, 5000, 'v1',
-                     interval '24 hours', interval '90 days', now(), now())"
-        ),
-    )
-    .await?;
+    replace_seeded_experiment_v1_active(&pool).await?;
 
     admin_exec(
         &pool,
@@ -2650,17 +2819,7 @@ async fn seed_counted_fixture(pool: &PgPool, group: u32) -> Result<CountedFixtur
     let assignment = tid(group, 6);
     let timing_anchor = tid(group, 7);
 
-    admin_exec(
-        pool,
-        &format!(
-            "INSERT INTO onboarding.experiment_configurations(
-                experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
-                assignment_rule_version, outcome_window, review_window, started_at, updated_at)
-             VALUES ('{EXPERIMENT_ID}', 1, 'active', 5000, 5000, 'v1',
-                     interval '24 hours', interval '90 days', now(), now())"
-        ),
-    )
-    .await?;
+    replace_seeded_experiment_v1_active(pool).await?;
 
     seed_open_session(pool, &session, &user, &correlation).await?;
 
@@ -4003,15 +4162,29 @@ async fn profile_postgres_feature_and_experiment_configuration_constraints() -> 
         .await
     );
 
-    admin_exec(
-        &pool,
-        "INSERT INTO onboarding.experiment_configurations(
-            experiment_id, experiment_version, status, guided_weight_bps, compact_weight_bps,
-            assignment_rule_version, outcome_window, review_window, started_at, updated_at)
-         VALUES ('language-profile-onboarding-layout', 1, 'active', 5000, 5000, 'v1',
-                 interval '24 hours', interval '90 days', now(), now())",
+    // 3005 already seeded version 1 as draft; activating it is fixture setup for
+    // the one-active uniqueness check below.
+    let seeded_experiment: (String, i32, String, i32, i32, String) = sqlx::query_as(
+        "SELECT experiment_id, experiment_version, status, guided_weight_bps,
+                compact_weight_bps, assignment_rule_version
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = 'language-profile-onboarding-layout'
+            AND experiment_version = 1",
     )
+    .fetch_one(&pool)
     .await?;
+    assert_eq!(
+        seeded_experiment,
+        (
+            REVIEWED_ONBOARDING_EXPERIMENT_ID.to_owned(),
+            1,
+            "draft".to_owned(),
+            5000,
+            5000,
+            REVIEWED_ONBOARDING_EXPERIMENT_ASSIGNMENT_RULE_VERSION.to_owned(),
+        )
+    );
+    replace_seeded_experiment_v1_active(&pool).await?;
 
     // Only one active experiment configuration at a time.
     assert!(
