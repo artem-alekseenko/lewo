@@ -3,7 +3,9 @@
 pub(crate) mod assignment_repository;
 pub(crate) mod event_repository;
 pub(crate) mod experiment_config_repository;
+pub(crate) mod exposure_repository;
 pub(crate) mod feature_configuration_repository;
 pub(crate) mod onboarding_audit_repository;
+pub(crate) mod product_fact_repository;
 mod session_document_port_adapter;
 pub(crate) mod session_document_repository;
