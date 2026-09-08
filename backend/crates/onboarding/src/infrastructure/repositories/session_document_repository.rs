@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use shared_kernel::{AccountBindingId, ProductUserId};
+use shared_kernel::{AccountBindingId, ProductUserId, ServerInstant};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row};
 use thiserror::Error;
@@ -18,6 +18,11 @@ const MAXIMUM_SCHEMA_VERSION_BYTES: usize = 32;
 const MAXIMUM_LOCALE_BYTES: usize = 35;
 const MINIMUM_LOCALE_BYTES: usize = 2;
 const MAXIMUM_MANIFEST_BYTES: usize = 8192;
+#[allow(
+    dead_code,
+    reason = "used by assigned-document finalization; T119 path-includes this file without that path"
+)]
+const MAXIMUM_TIMING_ANCHOR_KEY_ID_BYTES: usize = 64;
 
 /// Bounded repository failures. No variant contains owner or binding identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -141,6 +146,12 @@ pub(crate) struct IssuedFinalization {
     direction: String,
     required_component_manifest: String,
     document_digest: [u8; 32],
+    assignment_id: Option<[u8; 16]>,
+    experiment_version: Option<i32>,
+    variant: Option<String>,
+    timing_anchor_id: Option<[u8; 16]>,
+    timing_anchor_key_id: Option<String>,
+    timing_anchor_at: Option<ServerInstant>,
 }
 
 impl IssuedFinalization {
@@ -189,7 +200,48 @@ impl IssuedFinalization {
             direction,
             required_component_manifest,
             document_digest,
+            assignment_id: None,
+            experiment_version: None,
+            variant: None,
+            timing_anchor_id: None,
+            timing_anchor_key_id: None,
+            timing_anchor_at: None,
         })
+    }
+
+    #[allow(
+        dead_code,
+        reason = "used by the production finalize adapter; T119 path-includes this file without assignment"
+    )]
+    pub(crate) fn with_assignment_binding(
+        mut self,
+        assignment_id: [u8; 16],
+        experiment_version: i32,
+        variant: impl Into<String>,
+        timing_anchor_id: [u8; 16],
+        timing_anchor_key_id: impl Into<String>,
+        timing_anchor_at: ServerInstant,
+    ) -> Result<Self, SessionDocumentRepositoryError> {
+        let variant = variant.into();
+        let timing_anchor_key_id = timing_anchor_key_id.into();
+        if experiment_version <= 0 {
+            return Err(SessionDocumentRepositoryError::InvalidStateBinding);
+        }
+        if variant != "guided" && variant != "compact" {
+            return Err(SessionDocumentRepositoryError::InvalidStateBinding);
+        }
+        if timing_anchor_key_id.is_empty()
+            || timing_anchor_key_id.len() > MAXIMUM_TIMING_ANCHOR_KEY_ID_BYTES
+        {
+            return Err(SessionDocumentRepositoryError::InvalidStateBinding);
+        }
+        self.assignment_id = Some(assignment_id);
+        self.experiment_version = Some(experiment_version);
+        self.variant = Some(variant);
+        self.timing_anchor_id = Some(timing_anchor_id);
+        self.timing_anchor_key_id = Some(timing_anchor_key_id);
+        self.timing_anchor_at = Some(timing_anchor_at);
+        Ok(self)
     }
 }
 
@@ -531,7 +583,14 @@ impl SqlxSessionDocumentRepository {
                     required_component_manifest = $8::jsonb,
                     document_digest = $9,
                     issued_at = clock_timestamp(),
-                    expires_at = clock_timestamp() + INTERVAL '24 hours'
+                    expires_at = clock_timestamp() + INTERVAL '24 hours',
+                    assignment_id = $10::uuid,
+                    experiment_version = $11,
+                    variant = $12,
+                    timing_anchor_id = $13::uuid,
+                    timing_anchor_key_id = $14,
+                    timing_anchor_at = CASE WHEN $15::bigint IS NULL THEN NULL
+                         ELSE TIMESTAMPTZ 'epoch' + $15 * INTERVAL '1 microsecond' END
               WHERE document_id = $1::uuid
                 AND resolution_state = 'draft'
                 AND account_binding_id IS NULL",
@@ -545,6 +604,16 @@ impl SqlxSessionDocumentRepository {
         .bind(&issued.direction)
         .bind(&issued.required_component_manifest)
         .bind(issued.document_digest.as_slice())
+        .bind(issued.assignment_id.as_ref().map(uuid_text))
+        .bind(issued.experiment_version)
+        .bind(issued.variant.as_deref())
+        .bind(issued.timing_anchor_id.as_ref().map(uuid_text))
+        .bind(issued.timing_anchor_key_id.as_deref())
+        .bind(
+            issued
+                .timing_anchor_at
+                .map(|instant| instant.as_unix_micros()),
+        )
         .execute(&self.pool)
         .await;
         match result {

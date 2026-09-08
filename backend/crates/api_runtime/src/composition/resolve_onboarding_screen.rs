@@ -40,11 +40,12 @@ use onboarding::application::{
     AssignExperimentOutcome, ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput,
     ClientPlatform, CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
     CreateOrResumeScreenResolutionError, FinalizeScreenResolution, FinalizeScreenResolutionCommand,
-    FinalizeScreenResolutionError, GUIDED_BASELINE_REQUIRED_SECTIONS, NegotiateScreenDocumentError,
-    NegotiatedRequiredSection, NegotiatedScreenDocument, OfferedOptionalSection,
-    OnboardingAuditPolicy, OnboardingGuidedFallbackReason, RecordCompatibilityFailure,
-    RecordCompatibilityFailureCommand, RecordCompatibilityFailureError, RequiredSectionKind,
-    ScreenOperationId, ScreenResolution, ScreenResolutionState, negotiate_screen_document,
+    FinalizeScreenResolutionError, GUIDED_BASELINE_REQUIRED_SECTIONS,
+    IssuedDocumentAssignmentBinding, NegotiateScreenDocumentError, NegotiatedRequiredSection,
+    NegotiatedScreenDocument, OfferedOptionalSection, OnboardingAuditPolicy,
+    OnboardingGuidedFallbackReason, RecordCompatibilityFailure, RecordCompatibilityFailureCommand,
+    RecordCompatibilityFailureError, RequiredSectionKind, ScreenOperationId, ScreenResolution,
+    ScreenResolutionState, negotiate_screen_document,
 };
 use onboarding::domain::screen_document::{
     ActionEmphasis, AssignedExperimentVariant, AssignmentId, CatalogSnapshotId, CatalogSnapshotRef,
@@ -585,6 +586,7 @@ impl ResolveOnboardingScreen {
         let correlation_id =
             DomainCorrelationId::from_bytes(resolution.correlation_id().as_bytes());
 
+        let mut assignment_binding = None;
         let (experiment_delivery, timing_anchor) = match delivery {
             PreparedDelivery::Guided { reason } => {
                 (ExperimentDelivery::GuidedWithoutAssignment { reason }, None)
@@ -608,6 +610,17 @@ impl ResolveOnboardingScreen {
                         allowlists.version(),
                     ))
                     .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
+                assignment_binding = Some(
+                    IssuedDocumentAssignmentBinding::new(
+                        assignment.assignment_id.as_bytes(),
+                        assignment.experiment_version.as_i32(),
+                        assignment.variant.as_str(),
+                        issued_anchor.anchor_id(),
+                        issued_anchor.key_id(),
+                        issued_anchor.anchored_at(),
+                    )
+                    .map_err(map_finalize_error)?,
+                );
                 (
                     ExperimentDelivery::Assigned {
                         assignment_id: AssignmentId::from_bytes(
@@ -645,24 +658,26 @@ impl ResolveOnboardingScreen {
         .map_err(map_assembly_error)?;
         let document_digest = issued_document_digest(&document);
 
+        let mut finalize_command = FinalizeScreenResolutionCommand::new(
+            product_user_id,
+            resolution.operation_id(),
+            resolution.document_id(),
+            account_binding_id,
+            plan.schema_version().as_str(),
+            GUIDED_BASELINE_DOCUMENT_VERSION,
+            catalogue.catalogue_version().as_i64(),
+            locale.as_str(),
+            direction.as_str(),
+            manifest.clone(),
+            document_digest,
+        )
+        .map_err(map_finalize_error)?;
+        if let Some(binding) = assignment_binding {
+            finalize_command = finalize_command.with_assignment_binding(binding);
+        }
         let issued = self
             .finalize
-            .finalize(
-                FinalizeScreenResolutionCommand::new(
-                    product_user_id,
-                    resolution.operation_id(),
-                    resolution.document_id(),
-                    account_binding_id,
-                    plan.schema_version().as_str(),
-                    GUIDED_BASELINE_DOCUMENT_VERSION,
-                    catalogue.catalogue_version().as_i64(),
-                    locale.as_str(),
-                    direction.as_str(),
-                    manifest.clone(),
-                    document_digest,
-                )
-                .map_err(map_finalize_error)?,
-            )
+            .finalize(finalize_command)
             .await
             .map_err(map_finalize_error)?;
         if issued.account_binding_id() != account_binding_id {
@@ -1890,6 +1905,7 @@ mod tests {
                 uuid_bytes(0x91),
                 command.document_issued_at(),
                 command.document_expires_at(),
+                "test-timing-anchor-key-id",
             ))
         }
     }

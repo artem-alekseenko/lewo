@@ -69,7 +69,7 @@ impl FinalizeScreenResolutionRepository for SqlxSessionDocumentRepository {
         &self,
         issued: &IssuedScreenResolutionFinalization,
     ) -> Result<StoredScreenResolution, ScreenResolutionRepositoryError> {
-        let sqlx_issued = IssuedFinalization::new(
+        let mut sqlx_issued = IssuedFinalization::new(
             issued.document_id().as_bytes(),
             issued.account_binding_id(),
             issued.schema_version(),
@@ -81,6 +81,18 @@ impl FinalizeScreenResolutionRepository for SqlxSessionDocumentRepository {
             *issued.document_digest(),
         )
         .map_err(map_repository_error)?;
+        if let Some(binding) = issued.assignment_binding() {
+            sqlx_issued = sqlx_issued
+                .with_assignment_binding(
+                    binding.assignment_id(),
+                    binding.experiment_version(),
+                    binding.variant(),
+                    binding.timing_anchor_id(),
+                    binding.timing_anchor_key_id(),
+                    binding.timing_anchor_at(),
+                )
+                .map_err(map_repository_error)?;
+        }
         let stored = SqlxSessionDocumentRepository::finalize_issued(self, sqlx_issued)
             .await
             .map_err(map_repository_error)?;

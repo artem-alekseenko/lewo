@@ -38,7 +38,8 @@ pub use create_or_resume_screen_resolution::{
 };
 pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,
-    FinalizeScreenResolutionRepository, IssuedScreenResolution, IssuedScreenResolutionFinalization,
+    FinalizeScreenResolutionRepository, IssuedDocumentAssignmentBinding, IssuedScreenResolution,
+    IssuedScreenResolutionFinalization,
 };
 pub use ingest_onboarding_event::{
     ClassifiedOnboardingEventPersist, CountedExposureTimingMode, IngestOnboardingEvent,

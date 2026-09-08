@@ -940,6 +940,7 @@ impl TimingAnchorIssuer for TimingAnchor {
             issued.anchor_id().as_bytes(),
             issued.anchored_at(),
             issued.expires_at(),
+            issued.key_id().as_str(),
         ))
     }
 }

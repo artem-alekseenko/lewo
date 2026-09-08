@@ -155,6 +155,7 @@ pub struct IssuedScreenTimingAnchor {
     anchor_id: [u8; 16],
     anchored_at: ServerInstant,
     expires_at: ServerInstant,
+    key_id: Box<str>,
 }
 
 impl IssuedScreenTimingAnchor {
@@ -164,12 +165,14 @@ impl IssuedScreenTimingAnchor {
         anchor_id: [u8; 16],
         anchored_at: ServerInstant,
         expires_at: ServerInstant,
+        key_id: impl Into<Box<str>>,
     ) -> Self {
         Self {
             token: token.into(),
             anchor_id,
             anchored_at,
             expires_at,
+            key_id: key_id.into(),
         }
     }
 
@@ -192,6 +195,11 @@ impl IssuedScreenTimingAnchor {
     pub const fn expires_at(&self) -> ServerInstant {
         self.expires_at
     }
+
+    #[must_use]
+    pub fn key_id(&self) -> &str {
+        &self.key_id
+    }
 }
 
 impl fmt::Debug for IssuedScreenTimingAnchor {
@@ -202,6 +210,7 @@ impl fmt::Debug for IssuedScreenTimingAnchor {
             .field("anchor_id", &"REDACTED")
             .field("anchored_at", &self.anchored_at)
             .field("expires_at", &self.expires_at)
+            .field("key_id", &"REDACTED")
             .finish()
     }
 }

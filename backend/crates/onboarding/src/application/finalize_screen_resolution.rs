@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use shared_kernel::{AccountBindingId, ProductUserId};
+use shared_kernel::{AccountBindingId, ProductUserId, ServerInstant};
 use thiserror::Error;
 
 use super::create_or_resume_screen_resolution::{
@@ -25,6 +25,100 @@ const MAXIMUM_SCHEMA_VERSION_BYTES: usize = 32;
 const MAXIMUM_LOCALE_BYTES: usize = 35;
 const MINIMUM_LOCALE_BYTES: usize = 2;
 const MAXIMUM_MANIFEST_BYTES: usize = 8192;
+const MAXIMUM_TIMING_ANCHOR_KEY_ID_BYTES: usize = 64;
+
+/// Assignment plus timing-anchor columns written atomically with `draft` → `issued`.
+///
+/// Unassigned (guided) documents omit this bundle. Assigned documents must persist
+/// it in the same UPDATE: terminal issued rows freeze these columns, and counted
+/// event ingestions require the document assignment FK to match.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IssuedDocumentAssignmentBinding {
+    assignment_id: [u8; 16],
+    experiment_version: i32,
+    variant: Box<str>,
+    timing_anchor_id: [u8; 16],
+    timing_anchor_key_id: Box<str>,
+    timing_anchor_at: ServerInstant,
+}
+
+impl IssuedDocumentAssignmentBinding {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        assignment_id: [u8; 16],
+        experiment_version: i32,
+        variant: impl Into<String>,
+        timing_anchor_id: [u8; 16],
+        timing_anchor_key_id: impl Into<String>,
+        timing_anchor_at: ServerInstant,
+    ) -> Result<Self, FinalizeScreenResolutionError> {
+        let variant = variant.into();
+        let timing_anchor_key_id = timing_anchor_key_id.into();
+        if experiment_version <= 0 {
+            return Err(FinalizeScreenResolutionError::InvalidIssuedEvidence);
+        }
+        if variant != "guided" && variant != "compact" {
+            return Err(FinalizeScreenResolutionError::InvalidIssuedEvidence);
+        }
+        if timing_anchor_key_id.is_empty()
+            || timing_anchor_key_id.len() > MAXIMUM_TIMING_ANCHOR_KEY_ID_BYTES
+        {
+            return Err(FinalizeScreenResolutionError::InvalidIssuedEvidence);
+        }
+        Ok(Self {
+            assignment_id,
+            experiment_version,
+            variant: variant.into_boxed_str(),
+            timing_anchor_id,
+            timing_anchor_key_id: timing_anchor_key_id.into_boxed_str(),
+            timing_anchor_at,
+        })
+    }
+
+    #[must_use]
+    pub const fn assignment_id(&self) -> [u8; 16] {
+        self.assignment_id
+    }
+
+    #[must_use]
+    pub const fn experiment_version(&self) -> i32 {
+        self.experiment_version
+    }
+
+    #[must_use]
+    pub fn variant(&self) -> &str {
+        &self.variant
+    }
+
+    #[must_use]
+    pub const fn timing_anchor_id(&self) -> [u8; 16] {
+        self.timing_anchor_id
+    }
+
+    #[must_use]
+    pub fn timing_anchor_key_id(&self) -> &str {
+        &self.timing_anchor_key_id
+    }
+
+    #[must_use]
+    pub const fn timing_anchor_at(&self) -> ServerInstant {
+        self.timing_anchor_at
+    }
+}
+
+impl fmt::Debug for IssuedDocumentAssignmentBinding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("IssuedDocumentAssignmentBinding")
+            .field("assignment_id", &"REDACTED")
+            .field("experiment_version", &self.experiment_version)
+            .field("variant", &self.variant)
+            .field("timing_anchor_id", &"REDACTED")
+            .field("timing_anchor_key_id", &"REDACTED")
+            .field("timing_anchor_at", &self.timing_anchor_at)
+            .finish()
+    }
+}
 
 /// Issued-document metadata written atomically with the binding.
 #[derive(Clone, PartialEq, Eq)]
@@ -38,6 +132,7 @@ pub struct IssuedScreenResolutionFinalization {
     direction: Box<str>,
     required_component_manifest: Box<str>,
     document_digest: [u8; 32],
+    assignment_binding: Option<IssuedDocumentAssignmentBinding>,
 }
 
 impl IssuedScreenResolutionFinalization {
@@ -86,7 +181,14 @@ impl IssuedScreenResolutionFinalization {
             direction: direction.into_boxed_str(),
             required_component_manifest: required_component_manifest.into_boxed_str(),
             document_digest,
+            assignment_binding: None,
         })
+    }
+
+    /// Persist assignment and timing-anchor columns with the `draft` → `issued` UPDATE.
+    pub fn with_assignment_binding(mut self, binding: IssuedDocumentAssignmentBinding) -> Self {
+        self.assignment_binding = Some(binding);
+        self
     }
 
     #[must_use]
@@ -133,6 +235,11 @@ impl IssuedScreenResolutionFinalization {
     pub const fn document_digest(&self) -> &[u8; 32] {
         &self.document_digest
     }
+
+    #[must_use]
+    pub const fn assignment_binding(&self) -> Option<&IssuedDocumentAssignmentBinding> {
+        self.assignment_binding.as_ref()
+    }
 }
 
 impl fmt::Debug for IssuedScreenResolutionFinalization {
@@ -145,6 +252,7 @@ impl fmt::Debug for IssuedScreenResolutionFinalization {
             .field("document_version", &self.document_version)
             .field("catalogue_version", &self.catalogue_version)
             .field("direction", &self.direction)
+            .field("assignment_binding", &self.assignment_binding)
             .finish()
     }
 }
@@ -212,6 +320,13 @@ impl FinalizeScreenResolutionCommand {
     #[must_use]
     pub fn issued(&self) -> &IssuedScreenResolutionFinalization {
         &self.issued
+    }
+
+    /// Attach assignment and timing-anchor columns for assigned ScreenDocument issue.
+    #[must_use]
+    pub fn with_assignment_binding(mut self, binding: IssuedDocumentAssignmentBinding) -> Self {
+        self.issued = self.issued.with_assignment_binding(binding);
+        self
     }
 }
 
