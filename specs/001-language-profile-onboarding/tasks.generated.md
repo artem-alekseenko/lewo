@@ -384,7 +384,7 @@ rollout approval. Those remain later tasks.
 
 **Purpose**: US3 event API with purpose-separated event digests and counted vs diagnostic_only exposure.
 
-- [ ] T157 [US3] Implement event digest in `backend/crates/onboarding/src/infrastructure/crypto/event_digest.rs` with canonical event serialization, HMAC-SHA-256, key ID/version persistence, exact retry versus changed-payload detection, and verification through the complete event-deduplication period (refs: FR-EXP-010/011, ADR-0002) (depends: T037, T041)
+- [x] T157 [US3] Implement event digest in `backend/crates/onboarding/src/infrastructure/crypto/event_digest.rs` with canonical event serialization, HMAC-SHA-256, key ID/version persistence, exact retry versus changed-payload detection, and verification through the complete event-deduplication period (refs: FR-EXP-010/011, ADR-0002) (depends: T037, T041)
 - [ ] T158 [US3] Implement SQLx event ingestion and replay repository in `backend/crates/onboarding/src/infrastructure/repositories/event_repository.rs` using the event digest (refs: FR-EXP-010/011, ADR-0002) (depends: T049, T042, T157)
 - [ ] T159 [P] [US3] Implement SQLx product-fact and counted-exposure repositories in `backend/crates/onboarding/src/infrastructure/repositories/{product_fact_repository,exposure_repository}.rs` (refs: FR-EXP-008, DM-010) (depends: T049, T042)
 - [ ] T160 [US3] Register event/exposure repositories and event digest in `backend/crates/onboarding/src/infrastructure/{repositories/mod.rs,mod.rs}` (refs: ADR-0001) (depends: T151, T158, T159, T157, T153)
