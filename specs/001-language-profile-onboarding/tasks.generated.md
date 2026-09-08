@@ -395,7 +395,7 @@ rollout approval. Those remain later tasks.
 - [x] T165 [P] [US3] Implement `backend/crates/lewo_tests/tests/onboarding_event_idempotency.rs` with `onboarding_event_idempotency_*` test functions (refs: FR-EXP-011, AC-US3-004/007, quickstart §8) (depends: T026, T163)
 - [x] T166 [P] [US3] Implement `backend/crates/lewo_tests/tests/exposure_timing.rs` with `exposure_timing_*` test functions for the online/offline/skew/forged/out-of-range matrix (refs: AC-US3-006, quickstart §8, RISK-016) (depends: T026, T163)
 - [x] T167 [P] [US3] Implement `backend/crates/lewo_tests/tests/contract_synchronization_failure_codes.rs` with `contract_*` test functions asserting `account_access_unavailable` is a valid `SynchronizationFailureCode` (refs: contracts/v1/events.tsp, FM-AUTH-008) (depends: T026, T033, T163)
-- [ ] T168 [P] [US3] Implement `backend/crates/lewo_tests/tests/onboarding_event_digest_crypto.rs` with `onboarding_event_idempotency_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, and changed-payload detection for the event key family only (refs: FR-EXP-010/011) (depends: T026, T157, T158)
+- [x] T168 [P] [US3] Implement `backend/crates/lewo_tests/tests/onboarding_event_digest_crypto.rs` with `onboarding_event_idempotency_*` test functions for rotation, expired-key, wrong-purpose, wrong-key-ID, and changed-payload detection for the event key family only (refs: FR-EXP-010/011) (depends: T026, T157, T158)
 
 **Checkpoint**: Exposure timing and event idempotency suites with exact quickstart prefixes pass.
 
