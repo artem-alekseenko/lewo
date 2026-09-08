@@ -548,10 +548,7 @@ pub struct TimingAnchorBindings {
 impl TimingAnchorBindings {
     #[must_use]
     #[allow(clippy::too_many_arguments)]
-    #[expect(
-        dead_code,
-        reason = "constructor reserved for verify callers outside this adapter"
-    )]
+    #[allow(dead_code)] // T156 verify callers construct expected bindings outside this module.
     pub fn new(
         document_id: ScreenDocumentId,
         account_binding_id: AccountBindingId,
