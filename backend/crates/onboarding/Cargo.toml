@@ -7,9 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Accepted in artifacts/rollout/sqlx-pg18-gate.md (T016 / T024).
+# Accepted in artifacts/rollout/sqlx-pg18-gate.md and jsonwebtoken-gate.md (T016 / T024).
 sqlx = { workspace = true }
 async-trait = { workspace = true }
+base64 = { workspace = true }
+jsonwebtoken = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 shared_kernel = { path = "../shared_kernel" }
 sha2 = { workspace = true }
