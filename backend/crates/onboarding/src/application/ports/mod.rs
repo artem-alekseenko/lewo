@@ -9,13 +9,21 @@
 //! Resolution-state create/resume lives in `create_or_resume_screen_resolution`.
 //! Issued finalization lives in `finalize_screen_resolution`.
 //! Compatibility-failure recording lives in `record_compatibility_failure`.
-//! Experiment assignment, event ingestion, and exposure ports remain deferred
-//! until their feature tasks.
+//! Sticky assignment persistence is the dependency-direction boundary for
+//! version-1 layout-experiment stickiness (FR-EXP-004, DM-010). Event ingestion
+//! and exposure ports remain deferred until their feature tasks.
 
+pub mod assignment_repository;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
 
+pub use assignment_repository::{
+    EligibilityPolicyVersion, ExperimentAssignment, ExperimentAssignmentBucket,
+    ExperimentAssignmentId, ExperimentAssignmentRepository, ExperimentAssignmentRepositoryError,
+    ExperimentAssignmentVariant, MAXIMUM_ASSIGNMENT_BUCKET, PersistExperimentAssignment,
+    PersistExperimentAssignmentOutcome,
+};
 pub use experiment_configuration_repository::{
     AssignmentRuleVersion, COMPACT_WEIGHT_BPS, ExperimentConfiguration,
     ExperimentConfigurationRepository, ExperimentConfigurationRepositoryError, ExperimentLifecycle,
