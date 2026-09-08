@@ -1,6 +1,7 @@
 //! SQLx repositories owned by `onboarding`.
 
 pub(crate) mod assignment_repository;
+pub(crate) mod event_repository;
 pub(crate) mod experiment_config_repository;
 pub(crate) mod feature_configuration_repository;
 pub(crate) mod onboarding_audit_repository;
