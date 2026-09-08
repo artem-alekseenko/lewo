@@ -41,6 +41,10 @@ pub use negotiate_screen_document::{
     OfferedOptionalSection, RequiredSectionKind, SERVER_DOCUMENT_SCHEMA_VERSIONS,
     SelectedComponentPath, negotiate_screen_document,
 };
+pub use ports::{
+    IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
+    RejectingTimingAnchorIssuer, TimingAnchorIssuer,
+};
 pub use record_compatibility_failure::{
     CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,
     RecordCompatibilityFailure, RecordCompatibilityFailureCommand, RecordCompatibilityFailureError,

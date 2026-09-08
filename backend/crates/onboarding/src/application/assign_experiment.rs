@@ -8,8 +8,11 @@
 //! is never recomputed. Assignment is not exposure (RISK-007).
 //!
 //! Adult eligibility is accepted as a typed command input from identity resolution
-//! (T087). This module does not import `identity_access`. Feature enablement and
-//! experiment activation remain caller concerns (FR-EXP-001, T154).
+//! (T087). This module does not import `identity_access`. Feature enablement remains
+//! a caller concern (FR-EXP-001). New assignment persistence and sticky reuse share
+//! one repository operation that refuses unless the experiment is Active in that
+//! same transaction, so a stop after the assignment-service snapshot cannot create
+//! or deliver experimental assignment (T154, FR-EXP-015).
 
 use std::fmt;
 use std::sync::Arc;
@@ -200,31 +203,28 @@ impl AssignExperiment {
             return self.record_guided_fallback(command, reason).await;
         }
 
-        match self
-            .assignments
-            .load_language_profile_onboarding_assignment(command.product_user_id)
-            .await
-            .map_err(map_assignment_repository_error)?
-        {
-            Some(assignment) => {
-                self.record_assignment_audit(command, &assignment).await?;
-                Ok(AssignExperimentOutcome::Assigned(assignment))
-            }
-            None => self.create_sticky_assignment(command).await,
-        }
-    }
-
-    async fn create_sticky_assignment(
-        &self,
-        command: AssignExperimentCommand,
-    ) -> Result<AssignExperimentOutcome, AssignExperimentError> {
         let configuration = self
             .experiment_configuration
             .load_language_profile_onboarding_experiment()
             .await
             .map_err(map_configuration_repository_error)?
             .ok_or(AssignExperimentError::Unavailable)?;
-        let candidate = persist_command(&command, &configuration)?;
+        if !configuration.lifecycle.is_active() {
+            return self
+                .record_guided_fallback(command, OnboardingGuidedFallbackReason::ExperimentInactive)
+                .await;
+        }
+
+        self.persist_sticky_assignment(command, &configuration)
+            .await
+    }
+
+    async fn persist_sticky_assignment(
+        &self,
+        command: AssignExperimentCommand,
+        configuration: &ExperimentConfiguration,
+    ) -> Result<AssignExperimentOutcome, AssignExperimentError> {
+        let candidate = persist_command(&command, configuration)?;
         let outcome = self
             .assignments
             .persist_language_profile_onboarding_assignment(candidate)
@@ -233,6 +233,14 @@ impl AssignExperiment {
         let assignment = match outcome {
             PersistExperimentAssignmentOutcome::Inserted(assignment)
             | PersistExperimentAssignmentOutcome::AlreadyPresent(assignment) => assignment,
+            PersistExperimentAssignmentOutcome::ExperimentInactive => {
+                return self
+                    .record_guided_fallback(
+                        command,
+                        OnboardingGuidedFallbackReason::ExperimentInactive,
+                    )
+                    .await;
+            }
         };
         self.record_assignment_audit(command, &assignment).await?;
         Ok(AssignExperimentOutcome::Assigned(assignment))
@@ -368,7 +376,7 @@ fn map_audit_error(error: OnboardingAuditError) -> AssignExperimentError {
 mod tests {
     use std::collections::HashMap;
     use std::future::Future;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Waker};
 
     use async_trait::async_trait;
@@ -378,7 +386,7 @@ mod tests {
     use crate::application::ports::assignment_repository::ExperimentAssignmentId;
     use crate::application::ports::experiment_configuration_repository::{
         AssignmentRuleVersion, ExperimentLifecycle, ExperimentOutcomeWindow,
-        ExperimentReviewWindow, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
+        ExperimentReviewWindow, ExperimentStopReason, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
         LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, OUTCOME_WINDOW, REVIEW_WINDOW,
         TOTAL_WEIGHT_BPS,
     };
@@ -393,6 +401,8 @@ mod tests {
         load_error: Mutex<Option<ExperimentAssignmentRepositoryError>>,
         persist_error: Mutex<Option<ExperimentAssignmentRepositoryError>>,
         next_id: Mutex<u8>,
+        persist_configuration: Mutex<Option<Arc<MemoryExperimentConfig>>>,
+        before_persist: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     }
 
     impl MemoryAssignments {
@@ -404,7 +414,20 @@ mod tests {
                 load_error: Mutex::new(None),
                 persist_error: Mutex::new(None),
                 next_id: Mutex::new(0x30),
+                persist_configuration: Mutex::new(None),
+                before_persist: Mutex::new(None),
             })
+        }
+
+        fn gate_persist_on(&self, configuration: Arc<MemoryExperimentConfig>) {
+            *self
+                .persist_configuration
+                .lock()
+                .expect("persist configuration") = Some(configuration);
+        }
+
+        fn before_persist(&self, hook: impl Fn() + Send + Sync + 'static) {
+            *self.before_persist.lock().expect("before persist") = Some(Arc::new(hook));
         }
     }
 
@@ -432,8 +455,27 @@ mod tests {
         ) -> Result<PersistExperimentAssignmentOutcome, ExperimentAssignmentRepositoryError>
         {
             *self.persist_calls.lock().expect("persist calls") += 1;
+            if let Some(hook) = self.before_persist.lock().expect("before persist").clone() {
+                hook();
+            }
             if let Some(error) = *self.persist_error.lock().expect("persist error") {
                 return Err(error);
+            }
+            if let Some(configuration) = self
+                .persist_configuration
+                .lock()
+                .expect("persist configuration")
+                .clone()
+            {
+                let active = configuration
+                    .configuration
+                    .lock()
+                    .expect("configuration")
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.lifecycle.is_active());
+                if !active {
+                    return Ok(PersistExperimentAssignmentOutcome::ExperimentInactive);
+                }
             }
             let mut rows = self.rows.lock().expect("rows");
             if let Some(existing) = rows.get(command.product_user_id.as_bytes()).cloned() {
@@ -471,6 +513,10 @@ mod tests {
                 error: Mutex::new(None),
                 load_calls: Mutex::new(0),
             })
+        }
+
+        fn replace(&self, configuration: ExperimentConfiguration) {
+            *self.configuration.lock().expect("configuration") = Some(configuration);
         }
 
         fn missing() -> Arc<Self> {
@@ -552,18 +598,38 @@ mod tests {
     }
 
     fn reviewed_configuration() -> ExperimentConfiguration {
+        configuration_with(ExperimentLifecycle::Active {
+            started_at: ServerInstant::from_unix_micros(1),
+        })
+    }
+
+    fn configuration_with(lifecycle: ExperimentLifecycle) -> ExperimentConfiguration {
         ExperimentConfiguration::new(
             LanguageProfileOnboardingExperimentId,
             LanguageProfileOnboardingExperimentVersion,
-            ExperimentLifecycle::Active {
-                started_at: ServerInstant::from_unix_micros(1),
-            },
+            lifecycle,
             ExperimentVariantWeights::REVIEWED_FIFTY_FIFTY,
             rule_version(),
             ExperimentOutcomeWindow::try_from_stored(OUTCOME_WINDOW).unwrap(),
             ExperimentReviewWindow::try_from_stored(REVIEW_WINDOW).unwrap(),
             ServerInstant::from_unix_micros(2),
         )
+    }
+
+    fn stopped_lifecycle() -> ExperimentLifecycle {
+        ExperimentLifecycle::Stopped {
+            started_at: ServerInstant::from_unix_micros(1),
+            stopped_at: ServerInstant::from_unix_micros(2),
+            stop_reason: ExperimentStopReason::try_from_stored("protection_regression")
+                .expect("stop"),
+        }
+    }
+
+    fn ended_lifecycle() -> ExperimentLifecycle {
+        ExperimentLifecycle::Ended {
+            started_at: ServerInstant::from_unix_micros(1),
+            stopped_at: ServerInstant::from_unix_micros(2),
+        }
     }
 
     fn command(adult: AdultExperimentEligibility) -> AssignExperimentCommand {
@@ -585,6 +651,7 @@ mod tests {
         configuration: Arc<MemoryExperimentConfig>,
         audit: Arc<RecordingAudit>,
     ) -> AssignExperiment {
+        assignments.gate_persist_on(configuration.clone());
         AssignExperiment::new(
             assignments,
             configuration,
@@ -690,8 +757,8 @@ mod tests {
         );
         assert_eq!(reused_assignment.variant, first_assignment.variant);
         assert_eq!(reused_assignment.bucket, first_assignment.bucket);
-        assert_eq!(*assignments.persist_calls.lock().expect("persist"), 1);
-        assert_eq!(*assignments.load_calls.lock().expect("load"), 2);
+        assert_eq!(*assignments.persist_calls.lock().expect("persist"), 2);
+        assert_eq!(*assignments.load_calls.lock().expect("load"), 0);
         assert_eq!(reuse_audit.records.lock().expect("audit").len(), 1);
         assert_eq!(
             reuse_audit.records.lock().expect("audit")[0]
@@ -872,6 +939,81 @@ mod tests {
     }
 
     #[test]
+    fn inactive_lifecycle_does_not_create_assignment() {
+        let cases = [
+            ExperimentLifecycle::Draft,
+            stopped_lifecycle(),
+            ended_lifecycle(),
+        ];
+        for lifecycle in cases {
+            let assignments = MemoryAssignments::new();
+            let configuration = MemoryExperimentConfig::with(configuration_with(lifecycle));
+            let audit = RecordingAudit::new();
+            let result = ready(
+                service(assignments.clone(), configuration.clone(), audit.clone())
+                    .assign(command(AdultExperimentEligibility::Confirmed)),
+            )
+            .expect("guided without assignment");
+
+            assert_eq!(
+                result,
+                AssignExperimentOutcome::GuidedWithoutAssignment {
+                    reason: OnboardingGuidedFallbackReason::ExperimentInactive,
+                }
+            );
+            assert_eq!(*assignments.persist_calls.lock().expect("persist"), 0);
+            assert_eq!(assignments.rows.lock().expect("rows").len(), 0);
+            assert_eq!(*configuration.load_calls.lock().expect("config"), 1);
+            let records = audit.records.lock().expect("audit");
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].outcome.as_str(), "guided_without_assignment");
+            assert_eq!(records[0].reason.as_str(), "experiment_inactive");
+            assert_eq!(records[0].assignment_id, None);
+        }
+    }
+
+    #[test]
+    fn stopped_lifecycle_does_not_deliver_existing_assignment() {
+        let assignments = MemoryAssignments::new();
+        ready(
+            service(
+                assignments.clone(),
+                MemoryExperimentConfig::with(reviewed_configuration()),
+                RecordingAudit::new(),
+            )
+            .assign(command(AdultExperimentEligibility::Confirmed)),
+        )
+        .expect("seed sticky row");
+        assert_eq!(*assignments.persist_calls.lock().expect("persist"), 1);
+
+        let fallback_audit = RecordingAudit::new();
+        let result = ready(
+            service(
+                assignments.clone(),
+                MemoryExperimentConfig::with(configuration_with(stopped_lifecycle())),
+                fallback_audit.clone(),
+            )
+            .assign(command(AdultExperimentEligibility::Confirmed)),
+        )
+        .expect("guided after stop");
+
+        assert_eq!(
+            result,
+            AssignExperimentOutcome::GuidedWithoutAssignment {
+                reason: OnboardingGuidedFallbackReason::ExperimentInactive,
+            }
+        );
+        assert_eq!(*assignments.persist_calls.lock().expect("persist"), 1);
+        assert_eq!(assignments.rows.lock().expect("rows").len(), 1);
+        assert_eq!(
+            fallback_audit.records.lock().expect("audit")[0]
+                .outcome
+                .as_str(),
+            "guided_without_assignment"
+        );
+    }
+
+    #[test]
     fn missing_experiment_configuration_fails_closed_without_assignment() {
         let assignments = MemoryAssignments::new();
         let audit = RecordingAudit::new();
@@ -892,7 +1034,7 @@ mod tests {
     #[test]
     fn repository_unavailable_fails_closed_without_audit() {
         let assignments = MemoryAssignments::new();
-        *assignments.load_error.lock().expect("load error") =
+        *assignments.persist_error.lock().expect("persist error") =
             Some(ExperimentAssignmentRepositoryError::Unavailable);
         let audit = RecordingAudit::new();
         let error = ready(
@@ -926,6 +1068,39 @@ mod tests {
         assert_eq!(*assignments.persist_calls.lock().expect("persist"), 1);
         assert_eq!(assignments.rows.lock().expect("rows").len(), 1);
         assert!(audit.records.lock().expect("audit").is_empty());
+    }
+
+    #[test]
+    fn stop_after_assignment_lifecycle_read_before_persist_does_not_create_assignment() {
+        let assignments = MemoryAssignments::new();
+        let configuration = MemoryExperimentConfig::with(reviewed_configuration());
+        let audit = RecordingAudit::new();
+        assignments.before_persist({
+            let configuration = configuration.clone();
+            move || {
+                configuration.replace(configuration_with(stopped_lifecycle()));
+            }
+        });
+        let result = ready(
+            service(assignments.clone(), configuration.clone(), audit.clone())
+                .assign(command(AdultExperimentEligibility::Confirmed)),
+        )
+        .expect("guided after stop");
+
+        assert_eq!(
+            result,
+            AssignExperimentOutcome::GuidedWithoutAssignment {
+                reason: OnboardingGuidedFallbackReason::ExperimentInactive,
+            }
+        );
+        assert_eq!(*configuration.load_calls.lock().expect("config"), 1);
+        assert_eq!(*assignments.persist_calls.lock().expect("persist"), 1);
+        assert_eq!(assignments.rows.lock().expect("rows").len(), 0);
+        let records = audit.records.lock().expect("audit");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].outcome.as_str(), "guided_without_assignment");
+        assert_eq!(records[0].reason.as_str(), "experiment_inactive");
+        assert_eq!(records[0].assignment_id, None);
     }
 
     #[test]

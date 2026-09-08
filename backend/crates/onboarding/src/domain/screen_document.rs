@@ -244,12 +244,45 @@ impl GuidedWithoutAssignmentReason {
     }
 }
 
+/// Closed assigned layout variant carried on an issued document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignedExperimentVariant {
+    Guided,
+    Compact,
+}
+
+impl AssignedExperimentVariant {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Guided => "guided",
+            Self::Compact => "compact",
+        }
+    }
+}
+
+/// Reviewed layout-experiment identity encoded into assigned documents.
+const ASSIGNED_LAYOUT_EXPERIMENT_ID: &str = "language-profile-onboarding-layout";
+const ASSIGNED_LAYOUT_EXPERIMENT_VERSION: i32 = 1;
+
 /// Applicable experiment delivery for an issued document (FR-SCR-001).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExperimentDelivery {
     GuidedWithoutAssignment {
         reason: GuidedWithoutAssignmentReason,
     },
+    Assigned {
+        assignment_id: AssignmentId,
+        variant: AssignedExperimentVariant,
+        assigned_at: ServerInstant,
+    },
+}
+
+impl ExperimentDelivery {
+    #[must_use]
+    pub const fn is_assigned(self) -> bool {
+        matches!(self, Self::Assigned { .. })
+    }
 }
 
 /// Fail-closed assembly failures. No variant carries binding or owner identifiers.
@@ -335,6 +368,7 @@ uuid_id!(ScreenDocumentId);
 uuid_id!(OnboardingSessionId);
 uuid_id!(OperationId);
 uuid_id!(CorrelationId);
+uuid_id!(AssignmentId);
 
 /// Bounded semantic identifier (TypeSpec `SemanticId`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1885,6 +1919,18 @@ fn append_experiment_delivery(out: &mut Vec<u8>, delivery: ExperimentDelivery) {
         ExperimentDelivery::GuidedWithoutAssignment { reason } => {
             append_str(out, "guided_without_assignment");
             append_str(out, guided_without_assignment_reason_token(reason));
+        }
+        ExperimentDelivery::Assigned {
+            assignment_id,
+            variant,
+            assigned_at,
+        } => {
+            append_str(out, "assigned");
+            append_str(out, ASSIGNED_LAYOUT_EXPERIMENT_ID);
+            append_i64(out, i64::from(ASSIGNED_LAYOUT_EXPERIMENT_VERSION));
+            out.extend_from_slice(&assignment_id.as_bytes());
+            append_str(out, variant.as_str());
+            append_i64(out, assigned_at.as_unix_micros());
         }
     }
 }

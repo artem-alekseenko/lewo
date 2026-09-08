@@ -39,6 +39,7 @@ use language_profile::domain::catalogue::{
 use language_profile::interface::catalogue_runtime::CatalogueRuntime;
 use language_profile::interface::profile_runtime::ProfileRuntime;
 use lewo_tests::identity_phase11::production_policy_provisioner;
+use onboarding::application::RejectingTimingAnchorIssuer;
 use onboarding::domain::screen_document::{
     ActionEmphasis, CatalogSnapshotId, CatalogSnapshotRef, CurrentProfileBinding,
     ExperimentDelivery, GuidedWithoutAssignmentReason, LocalizedCopy, RequiredScreenSection,
@@ -228,9 +229,13 @@ impl GuidedScreenHarness {
         let catalogue = CatalogueRuntime::new(profile_pool.clone());
         let resolve_onboarding_screen = ResolveOnboardingScreen::new(
             onboarding.feature_configuration(),
+            onboarding.experiment_configuration(),
             onboarding.create_or_resume_screen_resolution(),
             onboarding.finalize_screen_resolution(),
             onboarding.record_compatibility_failure(),
+            onboarding.assign_experiment(),
+            std::sync::Arc::new(RejectingTimingAnchorIssuer),
+            onboarding.audit_policy(),
             profile.read_language_profile(),
             ReadCatalogue::new(catalogue.repository()),
             profile.authorize_profile_operation(),

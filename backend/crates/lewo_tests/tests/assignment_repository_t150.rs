@@ -31,7 +31,9 @@ mod application {
 #[path = "../../onboarding/src/infrastructure/repositories/assignment_repository.rs"]
 mod assignment_repository;
 
-use assignment_repository::SqlxExperimentAssignmentRepository;
+use assignment_repository::{
+    INSERT_LANGUAGE_PROFILE_ONBOARDING_ASSIGNMENT_WHILE_ACTIVE, SqlxExperimentAssignmentRepository,
+};
 
 async fn migrate(db: &IsolatedDatabase) -> Result<()> {
     run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
@@ -96,11 +98,61 @@ fn persist_command(
     )
 }
 
+async fn activate_layout_experiment(pool: &PgPool) -> Result<()> {
+    sqlx::query(
+        "UPDATE onboarding.experiment_configurations
+            SET status = 'active',
+                started_at = now(),
+                updated_at = now()
+          WHERE experiment_id = $1
+            AND experiment_version = $2",
+    )
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .execute(pool)
+    .await
+    .context("activate layout experiment")?;
+    Ok(())
+}
+
+async fn stop_layout_experiment(pool: &PgPool) -> Result<()> {
+    sqlx::query(
+        "UPDATE onboarding.experiment_configurations
+            SET status = 'stopped',
+                started_at = COALESCE(started_at, now()),
+                stopped_at = now(),
+                stop_reason = 'protection_regression',
+                updated_at = now()
+          WHERE experiment_id = $1
+            AND experiment_version = $2",
+    )
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .execute(pool)
+    .await
+    .context("stop layout experiment")?;
+    Ok(())
+}
+
 fn adapter_source() -> Result<String> {
     Ok(std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../onboarding/src/infrastructure/repositories/assignment_repository.rs"),
     )?)
+}
+
+fn active_lock_migration_source() -> Result<String> {
+    Ok(std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/onboarding/3006_experiment_assignment_active_lock.sql"),
+    )?)
+}
+
+fn is_lock_timeout(error: &sqlx::Error) -> bool {
+    matches!(
+        error,
+        sqlx::Error::Database(database) if database.code().as_deref() == Some("55P03")
+    )
 }
 
 fn assert_redacted_error(error: ExperimentAssignmentRepositoryError) {
@@ -116,6 +168,14 @@ fn assignment_repository_source_stays_sticky_and_separate_from_feature_and_hashi
     assert!(
         source.contains("onboarding.experiment_assignments"),
         "assignment adapter must query the owning assignment table"
+    );
+    assert!(
+        source.contains("onboarding.experiment_configurations"),
+        "assignment adapter must observe experiment lifecycle in the persist transaction"
+    );
+    assert!(
+        source.contains("status = 'active'"),
+        "assignment adapter must insert only while the experiment is active"
     );
     assert!(
         source.contains("on conflict (product_user_id, experiment_id, experiment_version)"),
@@ -175,6 +235,7 @@ async fn assignment_repository_inserts_and_loads_sticky_version_one_assignment()
         .await?;
     migrate(&db).await?;
     let pool = db.connect_pool().await?;
+    activate_layout_experiment(&pool).await?;
     let repository = SqlxExperimentAssignmentRepository::new(pool.clone());
     let owner = synthetic_owner(2);
 
@@ -186,7 +247,7 @@ async fn assignment_repository_inserts_and_loads_sticky_version_one_assignment()
         ))
         .await?;
     assert!(outcome.inserted());
-    let stored = outcome.assignment();
+    let stored = outcome.assignment().expect("inserted assignment").clone();
     assert_eq!(
         stored.experiment_id.as_str(),
         LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID
@@ -238,6 +299,7 @@ async fn assignment_repository_conflict_returns_existing_row_without_overwrite()
         .await?;
     migrate(&db).await?;
     let pool = db.connect_pool().await?;
+    activate_layout_experiment(&pool).await?;
     let repository = SqlxExperimentAssignmentRepository::new(pool.clone());
     let owner = synthetic_owner(4);
 
@@ -248,8 +310,9 @@ async fn assignment_repository_conflict_returns_existing_row_without_overwrite()
             10,
         ))
         .await?;
-    let original_id = first.assignment().assignment_id;
-    let original_assigned_at = first.assignment().assigned_at;
+    let original = first.assignment().expect("first assignment");
+    let original_id = original.assignment_id;
+    let original_assigned_at = original.assigned_at;
 
     let second = repository
         .persist_language_profile_onboarding_assignment(persist_command(
@@ -268,6 +331,9 @@ async fn assignment_repository_conflict_returns_existing_row_without_overwrite()
         }
         PersistExperimentAssignmentOutcome::Inserted(_) => {
             panic!("sticky persist must not insert a second version-1 row")
+        }
+        PersistExperimentAssignmentOutcome::ExperimentInactive => {
+            panic!("active experiment must allow sticky reuse")
         }
     }
 
@@ -375,6 +441,8 @@ async fn assignment_repository_persists_through_onboarding_runtime_role() -> Res
         "lewo_onboarding must not UPDATE sticky assignments"
     );
 
+    let admin = db.connect_pool().await?;
+    activate_layout_experiment(&admin).await?;
     let repository = SqlxExperimentAssignmentRepository::new(runtime_pool.clone());
     let owner = synthetic_owner(6);
     let outcome = repository
@@ -441,6 +509,7 @@ async fn assignment_repository_does_not_read_feature_enablement() -> Result<()> 
         .bind(LANGUAGE_PROFILE_ONBOARDING_FEATURE_KEY)
         .execute(&pool)
         .await?;
+    activate_layout_experiment(&pool).await?;
     let repository = SqlxExperimentAssignmentRepository::new(pool);
     let owner = synthetic_owner(8);
     let outcome = repository
@@ -456,6 +525,246 @@ async fn assignment_repository_does_not_read_feature_enablement() -> Result<()> 
         .await?
         .expect("assignment independent of feature row");
     assert_eq!(loaded.variant, ExperimentAssignmentVariant::Guided);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn assignment_repository_refuses_persist_when_experiment_is_draft() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("onboarding_assignment_draft")
+        .await?;
+    migrate(&db).await?;
+    let pool = db.connect_pool().await?;
+    let repository = SqlxExperimentAssignmentRepository::new(pool.clone());
+    let owner = synthetic_owner(9);
+
+    let outcome = repository
+        .persist_language_profile_onboarding_assignment(persist_command(
+            owner,
+            ExperimentAssignmentVariant::Compact,
+            1,
+        ))
+        .await?;
+    assert_eq!(
+        outcome,
+        PersistExperimentAssignmentOutcome::ExperimentInactive
+    );
+    assert!(outcome.assignment().is_none());
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM onboarding.experiment_assignments
+          WHERE product_user_id = $1::uuid",
+    )
+    .bind(uuid_text(owner.as_bytes()))
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(count, 0);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn assignment_repository_refuses_persist_and_reuse_when_experiment_is_stopped() -> Result<()>
+{
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("onboarding_assignment_stopped")
+        .await?;
+    migrate(&db).await?;
+    let pool = db.connect_pool().await?;
+    activate_layout_experiment(&pool).await?;
+    let repository = SqlxExperimentAssignmentRepository::new(pool.clone());
+    let owner = synthetic_owner(10);
+
+    let inserted = repository
+        .persist_language_profile_onboarding_assignment(persist_command(
+            owner,
+            ExperimentAssignmentVariant::Guided,
+            2,
+        ))
+        .await?;
+    assert!(inserted.inserted());
+    stop_layout_experiment(&pool).await?;
+
+    let refused = repository
+        .persist_language_profile_onboarding_assignment(persist_command(
+            owner,
+            ExperimentAssignmentVariant::Compact,
+            3,
+        ))
+        .await?;
+    assert_eq!(
+        refused,
+        PersistExperimentAssignmentOutcome::ExperimentInactive
+    );
+    let loaded = repository
+        .load_language_profile_onboarding_assignment(owner)
+        .await?
+        .expect("sticky row remains dormant");
+    assert_eq!(loaded.variant, ExperimentAssignmentVariant::Guided);
+    assert_eq!(loaded.bucket.as_i32(), 2);
+
+    let other = synthetic_owner(11);
+    let new_row = repository
+        .persist_language_profile_onboarding_assignment(persist_command(
+            other,
+            ExperimentAssignmentVariant::Compact,
+            4,
+        ))
+        .await?;
+    assert_eq!(
+        new_row,
+        PersistExperimentAssignmentOutcome::ExperimentInactive
+    );
+    let missing = repository
+        .load_language_profile_onboarding_assignment(other)
+        .await?;
+    assert_eq!(missing, None);
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[test]
+fn assignment_repository_active_lock_migration_serializes_with_share_lock() -> Result<()> {
+    let source = active_lock_migration_source()?.to_ascii_lowercase();
+    assert!(
+        source.contains("security definer"),
+        "active-lock trigger must run as table owner so the runtime role needs no configuration write privilege"
+    );
+    assert!(
+        source.contains("for share"),
+        "active-lock trigger must take a share row lock on experiment configuration"
+    );
+    assert!(
+        source.contains("before insert"),
+        "active-lock trigger must run before assignment insert commits"
+    );
+    assert!(
+        source.contains("onboarding.experiment_configurations"),
+        "active-lock trigger must lock the configuration row"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn assignment_repository_concurrent_stop_cannot_commit_before_assignment_from_observed_active()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("onboarding_assignment_stop_race")
+        .await?;
+    migrate(&db).await?;
+    let admin = db.connect_pool().await?;
+    activate_layout_experiment(&admin).await?;
+    let runtime_pool = onboarding_runtime_role_pool(&db).await?;
+    let owner = synthetic_owner(12);
+    let command = persist_command(owner, ExperimentAssignmentVariant::Compact, 77);
+
+    let mut assignment_tx = runtime_pool.begin().await?;
+    let inserted = sqlx::query(INSERT_LANGUAGE_PROFILE_ONBOARDING_ASSIGNMENT_WHILE_ACTIVE)
+        .bind(uuid_text(owner.as_bytes()))
+        .bind(command.experiment_id.as_str())
+        .bind(command.experiment_version.as_i32())
+        .bind(command.variant.as_str())
+        .bind(command.bucket.as_i32())
+        .bind(command.assignment_rule_version.as_str())
+        .bind(command.eligibility_policy_version.as_str())
+        .fetch_optional(&mut *assignment_tx)
+        .await
+        .context("insert assignment from observed Active configuration")?;
+    assert!(
+        inserted.is_some(),
+        "persist SQL must insert while the experiment is still Active"
+    );
+
+    let mut stop_conn = admin.acquire().await?;
+    sqlx::query("SET lock_timeout = '250ms'")
+        .execute(&mut *stop_conn)
+        .await
+        .context("set lock_timeout for concurrent stop")?;
+    let blocked_stop = sqlx::query(
+        "UPDATE onboarding.experiment_configurations
+            SET status = 'stopped',
+                started_at = COALESCE(started_at, now()),
+                stopped_at = now(),
+                stop_reason = 'protection_regression',
+                updated_at = now()
+          WHERE experiment_id = $1
+            AND experiment_version = $2",
+    )
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .execute(&mut *stop_conn)
+    .await;
+    let blocked_error = blocked_stop.expect_err(
+        "concurrent stop must not commit while assignment holds the Active configuration lock",
+    );
+    assert!(
+        is_lock_timeout(&blocked_error),
+        "concurrent stop must wait on the assignment share lock, got {blocked_error:?}"
+    );
+    sqlx::query("SET lock_timeout = '0'")
+        .execute(&mut *stop_conn)
+        .await
+        .context("reset lock_timeout")?;
+    drop(stop_conn);
+
+    assignment_tx
+        .commit()
+        .await
+        .context("commit assignment created from observed Active")?;
+
+    stop_layout_experiment(&admin).await?;
+
+    let status: String = sqlx::query_scalar(
+        "SELECT status
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = $1
+            AND experiment_version = $2",
+    )
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(status, "stopped");
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM onboarding.experiment_assignments
+          WHERE product_user_id = $1::uuid
+            AND experiment_id = $2
+            AND experiment_version = $3",
+    )
+    .bind(uuid_text(owner.as_bytes()))
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(
+        count, 1,
+        "assignment created from observed Active must commit before the waiting stop"
+    );
+    let ordering: bool = sqlx::query_scalar(
+        "SELECT a.assigned_at <= c.stopped_at
+           FROM onboarding.experiment_assignments a
+           JOIN onboarding.experiment_configurations c
+             ON c.experiment_id = a.experiment_id
+            AND c.experiment_version = a.experiment_version
+          WHERE a.product_user_id = $1::uuid
+            AND a.experiment_id = $2
+            AND a.experiment_version = $3",
+    )
+    .bind(uuid_text(owner.as_bytes()))
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .fetch_one(&admin)
+    .await?;
+    assert!(
+        ordering,
+        "assignment created from observed Active must not commit after stop"
+    );
 
     db.cleanup().await?;
     Ok(())

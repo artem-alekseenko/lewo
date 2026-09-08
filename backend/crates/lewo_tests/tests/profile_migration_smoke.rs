@@ -53,7 +53,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
-    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 4001, 4002, 4003, 4004,
+    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 4001, 4002, 4003, 4004,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";

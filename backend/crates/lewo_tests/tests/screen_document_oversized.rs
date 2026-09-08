@@ -37,6 +37,7 @@ use language_profile::domain::catalogue::{
 use language_profile::interface::catalogue_runtime::CatalogueRuntime;
 use language_profile::interface::profile_runtime::ProfileRuntime;
 use lewo_tests::identity_phase11::production_policy_provisioner;
+use onboarding::application::RejectingTimingAnchorIssuer;
 use onboarding::interface::onboarding_runtime::OnboardingRuntime;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -239,9 +240,13 @@ impl GuidedScreenHarness {
         };
         let resolve_onboarding_screen = ResolveOnboardingScreen::new(
             onboarding.feature_configuration(),
+            onboarding.experiment_configuration(),
             onboarding.create_or_resume_screen_resolution(),
             onboarding.finalize_screen_resolution(),
             onboarding.record_compatibility_failure(),
+            onboarding.assign_experiment(),
+            std::sync::Arc::new(RejectingTimingAnchorIssuer),
+            onboarding.audit_policy(),
             profile.read_language_profile(),
             read_catalogue,
             profile.authorize_profile_operation(),

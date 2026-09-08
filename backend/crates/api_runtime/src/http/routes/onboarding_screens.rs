@@ -23,28 +23,33 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use identity_access::application::ResolveProductUser;
 use identity_access::application::ports::{
-    IdentityAuditCorrelationId, IdentityResolutionApplicationError, VerifiedExternalPrincipal,
+    AdultEligibilityDecision, IdentityAuditCorrelationId, IdentityResolutionApplicationError,
+    VerifiedExternalPrincipal,
 };
 use language_profile::application::{
     ActiveLanguageProfile, CurrentSupportStatus, SelectedLanguageOption,
 };
 use language_profile::domain::catalogue::{RoleSupport, ValidatedCatalogue};
 use language_profile::domain::language_set::MAX_TARGET_LANGUAGES;
+use onboarding::application::ports::{
+    LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION,
+};
 use onboarding::application::{
-    ClientCapabilitiesInput, ClientPlatform, ExtensionCapabilityInput, ScreenOperationId,
+    AdultExperimentEligibility, ClientCapabilitiesInput, ClientPlatform, ExtensionCapabilityInput,
+    ScreenOperationId,
 };
 use onboarding::domain::screen_document::{
-    CompactLanguageProfileSelectorComponent, CompatibilityUnavailable, ExperimentDelivery,
-    GuidedLanguageProfileSelectionFallbackComponent, LanguageProfileConfirmationComponent,
-    LanguageProfileSubmissionComponent, LanguageRoleSelectorComponent,
-    LearningLanguageSelectorFallbackComponent, LocalizedCopy,
+    AssignedExperimentVariant, CompactLanguageProfileSelectorComponent, CompatibilityUnavailable,
+    ExperimentDelivery, GuidedLanguageProfileSelectionFallbackComponent,
+    LanguageProfileConfirmationComponent, LanguageProfileSubmissionComponent,
+    LanguageRoleSelectorComponent, LearningLanguageSelectorFallbackComponent, LocalizedCopy,
     NativeLanguageSelectorFallbackComponent, ProfileSummaryFallbackComponent,
     RequiredScreenSection, RoleExplanationComponent, ScreenAction, ScreenActionType,
     ScreenComponentType, ScreenDocument, ScreenVariant, SubmissionFallbackComponent,
     TargetLanguageSelectorFallbackComponent, TextNoticeFallbackComponent,
 };
 use serde::{Deserialize, Serialize};
-use shared_kernel::{ProductUserId, ServerInstant};
+use shared_kernel::ServerInstant;
 
 use crate::composition::resolve_onboarding_screen::{
     IssuedOnboardingScreen, ResolveOnboardingScreen, ResolveOnboardingScreenCommand,
@@ -131,7 +136,8 @@ async fn resolve_onboarding_screen_document(
     };
     dispatch_resolve(
         &state.resolve_onboarding_screen,
-        owner,
+        owner.product_user().id(),
+        map_adult_eligibility(owner.adult_eligibility()),
         parsed,
         &correlation_id,
     )
@@ -142,7 +148,7 @@ async fn resolve_owner(
     state: &OnboardingScreenRouteState,
     principal: &VerifiedExternalPrincipal,
     correlation_id: &RequestCorrelationId,
-) -> Result<ProductUserId, IdentityResolutionApplicationError> {
+) -> Result<identity_access::application::ResolvedProductUser, IdentityResolutionApplicationError> {
     state
         .resolve_product_user
         .resolve(
@@ -150,18 +156,22 @@ async fn resolve_owner(
             identity_audit_correlation(correlation_id),
         )
         .await
-        .map(|resolved| resolved.product_user().id())
 }
 
 async fn dispatch_resolve(
     workflow: &ResolveOnboardingScreen,
-    owner: ProductUserId,
+    product_user_id: shared_kernel::ProductUserId,
+    adult_eligibility: AdultExperimentEligibility,
     request: ParsedResolveRequest,
     correlation_id: &RequestCorrelationId,
 ) -> Response {
     let operation_id_text = request.operation_id_text.clone();
-    let command =
-        ResolveOnboardingScreenCommand::new(owner, request.operation_id, request.capabilities);
+    let command = ResolveOnboardingScreenCommand::new(
+        product_user_id,
+        adult_eligibility,
+        request.operation_id,
+        request.capabilities,
+    );
     match workflow.resolve(command).await {
         Ok(ResolveOnboardingScreenOutcome::Issued(issued)) => {
             screen_document_response(&issued, correlation_id)
@@ -508,7 +518,8 @@ fn screen_document_body(issued: &IssuedOnboardingScreen) -> Result<ScreenDocumen
         },
         catalog: catalog_snapshot(issued.catalogue(), document)?,
         current_profile,
-        experiment_delivery: experiment_delivery_body(document.experiment_delivery()),
+        experiment_delivery: experiment_delivery_body(document.experiment_delivery())?,
+        timing_anchor: timing_anchor_body(issued.timing_anchor())?,
         required_sections: document
             .required_sections()
             .iter()
@@ -632,14 +643,55 @@ fn selected_option_view(option: &SelectedLanguageOption) -> SelectedLanguageOpti
     }
 }
 
-fn experiment_delivery_body(delivery: ExperimentDelivery) -> ExperimentDeliveryBody {
+fn experiment_delivery_body(delivery: ExperimentDelivery) -> Result<ExperimentDeliveryBody, ()> {
     match delivery {
         ExperimentDelivery::GuidedWithoutAssignment { reason } => {
-            ExperimentDeliveryBody::GuidedWithoutAssignment {
+            Ok(ExperimentDeliveryBody::GuidedWithoutAssignment {
                 variant: "guided",
                 reason: reason.as_str(),
-            }
+            })
         }
+        ExperimentDelivery::Assigned {
+            assignment_id,
+            variant,
+            assigned_at,
+        } => Ok(ExperimentDeliveryBody::Assigned {
+            experiment_key: LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
+            experiment_version: LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION,
+            assignment_id: format_uuid_bytes(&assignment_id.as_bytes()),
+            variant: assigned_variant_token(variant),
+            assigned_at: format_rfc3339_utc(assigned_at)?,
+        }),
+    }
+}
+
+fn assigned_variant_token(variant: AssignedExperimentVariant) -> &'static str {
+    match variant {
+        AssignedExperimentVariant::Guided => "guided",
+        AssignedExperimentVariant::Compact => "compact",
+    }
+}
+
+fn timing_anchor_body(
+    anchor: Option<&onboarding::application::IssuedScreenTimingAnchor>,
+) -> Result<Option<TimingAnchorBody>, ()> {
+    let Some(anchor) = anchor else {
+        return Ok(None);
+    };
+    Ok(Some(TimingAnchorBody {
+        anchor_id: format_uuid_bytes(&anchor.anchor_id()),
+        anchored_at: format_rfc3339_utc(anchor.anchored_at())?,
+        expires_at: format_rfc3339_utc(anchor.expires_at())?,
+        token: anchor.token().to_owned(),
+    }))
+}
+
+fn map_adult_eligibility(decision: AdultEligibilityDecision) -> AdultExperimentEligibility {
+    match decision {
+        AdultEligibilityDecision::Confirmed => AdultExperimentEligibility::Confirmed,
+        AdultEligibilityDecision::Ineligible => AdultExperimentEligibility::Ineligible,
+        AdultEligibilityDecision::Unknown => AdultExperimentEligibility::Unknown,
+        AdultEligibilityDecision::Unavailable => AdultExperimentEligibility::Unavailable,
     }
 }
 
@@ -938,6 +990,8 @@ struct ScreenDocumentBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     current_profile: Option<LanguageProfileViewBody>,
     experiment_delivery: ExperimentDeliveryBody,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timing_anchor: Option<TimingAnchorBody>,
     required_sections: Vec<RequiredSectionBody>,
 }
 
@@ -1022,6 +1076,23 @@ enum ExperimentDeliveryBody {
         variant: &'static str,
         reason: &'static str,
     },
+    #[serde(rename = "assigned", rename_all = "camelCase")]
+    Assigned {
+        experiment_key: &'static str,
+        experiment_version: i32,
+        assignment_id: String,
+        variant: &'static str,
+        assigned_at: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TimingAnchorBody {
+    anchor_id: String,
+    anchored_at: String,
+    expires_at: String,
+    token: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -1407,17 +1478,22 @@ mod tests {
         AppendOnboardingAuditRecord, OnboardingAudit, OnboardingAuditAppended, OnboardingAuditError,
     };
     use onboarding::application::ports::{
-        FeatureConfiguration, FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
+        ExperimentAssignment, ExperimentAssignmentRepository, ExperimentAssignmentRepositoryError,
+        ExperimentConfiguration, ExperimentConfigurationRepository,
+        ExperimentConfigurationRepositoryError, FeatureConfiguration,
+        FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
         FeatureConfigurationVersion, FeatureDefaultBehavior, LanguageProfileOnboardingFeatureKey,
+        PersistExperimentAssignment, PersistExperimentAssignmentOutcome,
     };
     use onboarding::application::record_compatibility_failure::{
         CompatibilityUnavailableFinalization, RecordCompatibilityFailure,
         RecordCompatibilityFailureRepository,
     };
+    use onboarding::application::{AssignExperiment, RejectingTimingAnchorIssuer};
     use onboarding::domain::screen_document::{
         CONTRACT_MAJOR, ScreenDocumentId as DomainScreenDocumentId,
     };
-    use shared_kernel::AccountBindingId;
+    use shared_kernel::{AccountBindingId, ProductUserId};
 
     const CORRELATION: &str = "00000000-0000-4000-8000-000000000001";
     const OPERATION: &str = "00000000-0000-4000-8000-000000000003";
@@ -1679,6 +1755,38 @@ mod tests {
         }
     }
 
+    struct FakeExperiments;
+
+    #[async_trait]
+    impl ExperimentConfigurationRepository for FakeExperiments {
+        async fn load_language_profile_onboarding_experiment(
+            &self,
+        ) -> Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>
+        {
+            Ok(None)
+        }
+    }
+
+    struct EmptyAssignments;
+
+    #[async_trait]
+    impl ExperimentAssignmentRepository for EmptyAssignments {
+        async fn load_language_profile_onboarding_assignment(
+            &self,
+            _product_user_id: ProductUserId,
+        ) -> Result<Option<ExperimentAssignment>, ExperimentAssignmentRepositoryError> {
+            Ok(None)
+        }
+
+        async fn persist_language_profile_onboarding_assignment(
+            &self,
+            _command: PersistExperimentAssignment,
+        ) -> Result<PersistExperimentAssignmentOutcome, ExperimentAssignmentRepositoryError>
+        {
+            Err(ExperimentAssignmentRepositoryError::Unavailable)
+        }
+    }
+
     struct FakeProfiles {
         result:
             Mutex<Result<Option<StoredActiveLanguageProfile>, LanguageProfileReadRepositoryError>>,
@@ -1881,15 +1989,22 @@ mod tests {
             binding: authorize_binding,
             calls: Mutex::new(0),
         });
+        let experiments = Arc::new(FakeExperiments);
+        let audit_policy =
+            OnboardingAuditPolicy::new(onboarding_audit, "onboarding-audit-v1").expect("policy");
         let workflow = ResolveOnboardingScreen::new(
             features,
+            experiments.clone(),
             CreateOrResumeScreenResolution::new(resolutions.clone()),
             FinalizeScreenResolution::new(resolutions.clone()),
-            RecordCompatibilityFailure::new(
-                resolutions,
-                OnboardingAuditPolicy::new(onboarding_audit, "onboarding-audit-v1")
-                    .expect("policy"),
+            RecordCompatibilityFailure::new(resolutions, audit_policy.clone()),
+            AssignExperiment::new(
+                Arc::new(EmptyAssignments),
+                experiments,
+                audit_policy.clone(),
             ),
+            Arc::new(RejectingTimingAnchorIssuer),
+            audit_policy,
             ReadLanguageProfile::new(profiles, catalogues.clone()),
             ReadCatalogue::new(catalogues),
             AuthorizeProfileOperation::new(
@@ -1997,9 +2112,17 @@ mod tests {
         let account_binding = binding(0x61);
         let harness = harness(Ok(Some(enabled_feature())), None, account_binding);
         let request = parse_resolve_request(valid_resolve_json()).expect("request");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), request, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["contractMajor"], CONTRACT_MAJOR);
         assert_eq!(
@@ -2041,9 +2164,17 @@ mod tests {
             account_binding,
         );
         let request = parse_resolve_request(valid_resolve_json()).expect("request");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), request, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             body["currentProfile"]["accountBindingId"],
@@ -2062,9 +2193,17 @@ mod tests {
         let mut json = valid_resolve_json();
         json["capabilities"]["documentSchemaVersions"] = serde_json::json!(["2"]);
         let request = parse_resolve_request(json).expect("request");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), request, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, StatusCode::NOT_ACCEPTABLE);
         assert_eq!(body["code"], "screen_compatibility_unavailable");
         assert_eq!(
@@ -2084,13 +2223,28 @@ mod tests {
     async fn changed_capabilities_are_409_operation_identifier_reused() {
         let harness = harness(Ok(Some(enabled_feature())), None, binding(0x61));
         let first = parse_resolve_request(valid_resolve_json()).expect("first");
-        dispatch_resolve(&harness.workflow, owner(), first, &correlation()).await;
+        dispatch_resolve(
+            &harness.workflow,
+            owner(),
+            AdultExperimentEligibility::Unknown,
+            first,
+            &correlation(),
+        )
+        .await;
         let mut json = valid_resolve_json();
         json["capabilities"]["documentSchemaVersions"] = serde_json::json!(["2"]);
         let second = parse_resolve_request(json).expect("second");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), second, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                second,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["code"], "operation_identifier_reused");
         assert_eq!(body["context"]["operationId"], OPERATION);
@@ -2100,9 +2254,17 @@ mod tests {
     async fn feature_disabled_is_non_enumerating_not_found() {
         let harness = harness(Ok(Some(disabled_feature())), None, binding(0x61));
         let request = parse_resolve_request(valid_resolve_json()).expect("request");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), request, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["code"], "resource_not_found");
         assert_eq!(*harness.operations.calls.lock().expect("authorize"), 0);
@@ -2116,9 +2278,17 @@ mod tests {
             binding(0x61),
         );
         let request = parse_resolve_request(valid_resolve_json()).expect("request");
-        let (status, body) =
-            body_json(dispatch_resolve(&harness.workflow, owner(), request, &correlation()).await)
-                .await;
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
         let (shared_status, shared_body) =
             body_json(account_access_unavailable_error_response(&correlation())).await;
         assert_eq!(status, StatusCode::CONFLICT);

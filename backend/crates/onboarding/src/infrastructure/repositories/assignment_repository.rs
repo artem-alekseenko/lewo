@@ -1,13 +1,19 @@
 //! SQLx adapter for sticky layout-experiment assignments.
 //!
-//! Reads and inserts only `onboarding.experiment_assignments` for
+//! Reads and inserts `onboarding.experiment_assignments` for
 //! `language-profile-onboarding-layout` version `1`. Feature configuration is a
 //! separate persistence concept (FR-EXP-001, ADR-0002) and is never joined,
 //! loaded, or interpreted here. Bucket hashing and adult-eligibility
 //! decisions remain the T152 application service. Missing assignment is
 //! `Ok(None)`. Insert is sticky: a unique `(product_user_id, experiment_id,
-//! experiment_version)` conflict returns the stored row unchanged (DM-010) and
-//! never issues UPDATE.
+//! experiment_version)` conflict returns the stored row unchanged (DM-010).
+//! Persist inserts only from an Active version-1 experiment configuration in
+//! the same statement, and sticky reuse in that transaction is refused unless
+//! the row is still Active (T154, FR-EXP-015). Insert takes a share row lock on
+//! that configuration through the table-owner persist trigger so a concurrent
+//! stop cannot commit after this transaction has inserted from an observed
+//! Active row and before persist commits. The adapter never overwrites a
+//! stored assignment.
 //!
 //! Production module registration remains T151.
 
@@ -24,6 +30,33 @@ use crate::application::ports::assignment_repository::{
     LanguageProfileOnboardingExperimentId, LanguageProfileOnboardingExperimentVersion,
     PersistExperimentAssignment, PersistExperimentAssignmentOutcome,
 };
+
+/// Insert one sticky row only when the matching configuration is Active.
+///
+/// The BEFORE INSERT trigger takes a share lock on that configuration row for
+/// the rest of the persist transaction (T154, FR-EXP-015).
+pub(crate) const INSERT_LANGUAGE_PROFILE_ONBOARDING_ASSIGNMENT_WHILE_ACTIVE: &str =
+    "INSERT INTO onboarding.experiment_assignments(
+                assignment_id, product_user_id, experiment_id, experiment_version,
+                variant, bucket, assignment_rule_version, eligibility_policy_version,
+                assigned_at)
+             SELECT pg_catalog.gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7,
+                    pg_catalog.clock_timestamp()
+               FROM onboarding.experiment_configurations
+              WHERE experiment_id = $2
+                AND experiment_version = $3
+                AND status = 'active'
+              LIMIT 1
+             ON CONFLICT (product_user_id, experiment_id, experiment_version) DO NOTHING
+             RETURNING assignment_id::pg_catalog.text AS assignment_id,
+                       product_user_id::pg_catalog.text AS product_user_id,
+                       experiment_id,
+                       experiment_version,
+                       variant,
+                       bucket,
+                       assignment_rule_version,
+                       eligibility_policy_version,
+                       (EXTRACT(EPOCH FROM assigned_at) * 1000000)::bigint AS assigned_at_micros";
 
 /// PostgreSQL implementation of [`ExperimentAssignmentRepository`].
 ///
@@ -87,13 +120,21 @@ impl ExperimentAssignmentRepository for SqlxExperimentAssignmentRepository {
             .await
             .map_err(|_| ExperimentAssignmentRepositoryError::Unavailable)?;
 
-        let inserted = insert_assignment(&mut transaction, &command).await?;
+        let inserted = insert_assignment_while_active(&mut transaction, &command).await?;
         if let Some(assignment) = inserted {
             transaction
                 .commit()
                 .await
                 .map_err(|_| ExperimentAssignmentRepositoryError::Unavailable)?;
             return Ok(PersistExperimentAssignmentOutcome::Inserted(assignment));
+        }
+
+        if !experiment_is_active(&mut transaction).await? {
+            transaction
+                .rollback()
+                .await
+                .map_err(|_| ExperimentAssignmentRepositoryError::Unavailable)?;
+            return Ok(PersistExperimentAssignmentOutcome::ExperimentInactive);
         }
 
         let existing = load_assignment_on(&mut transaction, command.product_user_id).await?;
@@ -110,38 +151,48 @@ impl ExperimentAssignmentRepository for SqlxExperimentAssignmentRepository {
     }
 }
 
-async fn insert_assignment(
+async fn experiment_is_active(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<bool, ExperimentAssignmentRepositoryError> {
+    let rows = sqlx::query(
+        "SELECT status
+           FROM onboarding.experiment_configurations
+          WHERE experiment_id = $1
+            AND experiment_version = $2
+          LIMIT 2",
+    )
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
+    .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(|_| ExperimentAssignmentRepositoryError::Unavailable)?;
+
+    match rows.as_slice() {
+        [] => Ok(false),
+        [row] => {
+            let status: String = row
+                .try_get("status")
+                .map_err(|_| ExperimentAssignmentRepositoryError::CorruptStoredState)?;
+            Ok(status == "active")
+        }
+        _ => Err(ExperimentAssignmentRepositoryError::CorruptStoredState),
+    }
+}
+
+async fn insert_assignment_while_active(
     transaction: &mut Transaction<'_, Postgres>,
     command: &PersistExperimentAssignment,
 ) -> Result<Option<ExperimentAssignment>, ExperimentAssignmentRepositoryError> {
-    let result = sqlx::query(
-        "INSERT INTO onboarding.experiment_assignments(
-                assignment_id, product_user_id, experiment_id, experiment_version,
-                variant, bucket, assignment_rule_version, eligibility_policy_version,
-                assigned_at)
-             VALUES (
-                pg_catalog.gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7,
-                pg_catalog.clock_timestamp())
-             ON CONFLICT (product_user_id, experiment_id, experiment_version) DO NOTHING
-             RETURNING assignment_id::pg_catalog.text AS assignment_id,
-                       product_user_id::pg_catalog.text AS product_user_id,
-                       experiment_id,
-                       experiment_version,
-                       variant,
-                       bucket,
-                       assignment_rule_version,
-                       eligibility_policy_version,
-                       (EXTRACT(EPOCH FROM assigned_at) * 1000000)::bigint AS assigned_at_micros",
-    )
-    .bind(uuid_text(command.product_user_id.as_bytes()))
-    .bind(command.experiment_id.as_str())
-    .bind(command.experiment_version.as_i32())
-    .bind(command.variant.as_str())
-    .bind(command.bucket.as_i32())
-    .bind(command.assignment_rule_version.as_str())
-    .bind(command.eligibility_policy_version.as_str())
-    .fetch_optional(&mut **transaction)
-    .await;
+    let result = sqlx::query(INSERT_LANGUAGE_PROFILE_ONBOARDING_ASSIGNMENT_WHILE_ACTIVE)
+        .bind(uuid_text(command.product_user_id.as_bytes()))
+        .bind(command.experiment_id.as_str())
+        .bind(command.experiment_version.as_i32())
+        .bind(command.variant.as_str())
+        .bind(command.bucket.as_i32())
+        .bind(command.assignment_rule_version.as_str())
+        .bind(command.eligibility_policy_version.as_str())
+        .fetch_optional(&mut **transaction)
+        .await;
 
     match result {
         Ok(Some(row)) => Ok(Some(parse_assignment(&row)?)),

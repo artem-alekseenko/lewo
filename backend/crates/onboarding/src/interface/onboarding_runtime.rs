@@ -10,15 +10,20 @@ use std::sync::Arc;
 use sqlx::PgPool;
 use thiserror::Error;
 
+use crate::application::AssignExperiment;
 use crate::application::CreateOrResumeScreenResolution;
 use crate::application::FinalizeScreenResolution;
 use crate::application::OnboardingAuditPolicy;
 use crate::application::RecordCompatibilityFailure;
 use crate::application::create_or_resume_screen_resolution::ScreenResolutionRepository;
 use crate::application::finalize_screen_resolution::FinalizeScreenResolutionRepository;
+use crate::application::ports::ExperimentAssignmentRepository;
+use crate::application::ports::ExperimentConfigurationRepository;
 use crate::application::ports::FeatureConfigurationRepository;
 use crate::application::ports::OnboardingAudit;
 use crate::application::record_compatibility_failure::RecordCompatibilityFailureRepository;
+use crate::infrastructure::repositories::assignment_repository::SqlxExperimentAssignmentRepository;
+use crate::infrastructure::repositories::experiment_config_repository::SqlxExperimentConfigurationRepository;
 use crate::infrastructure::repositories::feature_configuration_repository::SqlxFeatureConfigurationRepository;
 use crate::infrastructure::repositories::onboarding_audit_repository::SqlxOnboardingAuditRepository;
 use crate::infrastructure::repositories::session_document_repository::SqlxSessionDocumentRepository;
@@ -36,9 +41,12 @@ pub enum OnboardingRuntimeError {
 #[derive(Clone)]
 pub struct OnboardingRuntime {
     feature_configuration: Arc<dyn FeatureConfigurationRepository>,
+    experiment_configuration: Arc<dyn ExperimentConfigurationRepository>,
     create_or_resume: CreateOrResumeScreenResolution,
     finalize: FinalizeScreenResolution,
     record_compatibility_failure: RecordCompatibilityFailure,
+    assign_experiment: AssignExperiment,
+    audit_policy: OnboardingAuditPolicy,
 }
 
 impl OnboardingRuntime {
@@ -46,6 +54,10 @@ impl OnboardingRuntime {
     pub fn new(pool: PgPool) -> Result<Self, OnboardingRuntimeError> {
         let feature_configuration: Arc<dyn FeatureConfigurationRepository> =
             Arc::new(SqlxFeatureConfigurationRepository::new(pool.clone()));
+        let experiment_configuration: Arc<dyn ExperimentConfigurationRepository> =
+            Arc::new(SqlxExperimentConfigurationRepository::new(pool.clone()));
+        let assignments: Arc<dyn ExperimentAssignmentRepository> =
+            Arc::new(SqlxExperimentAssignmentRepository::new(pool.clone()));
         let sessions = Arc::new(SqlxSessionDocumentRepository::new(pool.clone()));
         let audit: Arc<dyn OnboardingAudit> = Arc::new(SqlxOnboardingAuditRepository::new(pool));
         let audit_policy = OnboardingAuditPolicy::new(audit, ONBOARDING_AUDIT_RULE_VERSION)
@@ -55,12 +67,19 @@ impl OnboardingRuntime {
         let compatibility_repo: Arc<dyn RecordCompatibilityFailureRepository> = sessions as _;
         Ok(Self {
             feature_configuration,
+            experiment_configuration: Arc::clone(&experiment_configuration),
             create_or_resume: CreateOrResumeScreenResolution::new(resolutions),
             finalize: FinalizeScreenResolution::new(finalize_repo),
             record_compatibility_failure: RecordCompatibilityFailure::new(
                 compatibility_repo,
-                audit_policy,
+                audit_policy.clone(),
             ),
+            assign_experiment: AssignExperiment::new(
+                assignments,
+                experiment_configuration,
+                audit_policy.clone(),
+            ),
+            audit_policy,
         })
     }
 
@@ -68,6 +87,12 @@ impl OnboardingRuntime {
     #[must_use]
     pub fn feature_configuration(&self) -> Arc<dyn FeatureConfigurationRepository> {
         Arc::clone(&self.feature_configuration)
+    }
+
+    /// Reviewed `language-profile-onboarding-layout` experiment-configuration port.
+    #[must_use]
+    pub fn experiment_configuration(&self) -> Arc<dyn ExperimentConfigurationRepository> {
+        Arc::clone(&self.experiment_configuration)
     }
 
     /// Create-or-resume screen-resolution use case.
@@ -86,5 +111,17 @@ impl OnboardingRuntime {
     #[must_use]
     pub fn record_compatibility_failure(&self) -> RecordCompatibilityFailure {
         self.record_compatibility_failure.clone()
+    }
+
+    /// Sticky layout-experiment assignment use case.
+    #[must_use]
+    pub fn assign_experiment(&self) -> AssignExperiment {
+        self.assign_experiment.clone()
+    }
+
+    /// Shared onboarding audit policy for composition fail-safe guided delivery.
+    #[must_use]
+    pub fn audit_policy(&self) -> OnboardingAuditPolicy {
+        self.audit_policy.clone()
     }
 }

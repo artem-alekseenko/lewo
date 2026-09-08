@@ -27,8 +27,8 @@ use super::ports::identity_resolution_unit_of_work::{
 };
 use super::ports::mapping_repository::{MappingCreateOutcome, MappingRuleVersion};
 use crate::domain::eligibility::{
-    EligibilityDecisionKind, EligibilityOutcome, ExperimentEligibility, ProductAccessDecision,
-    evaluate_access_and_consent, evaluate_experiment_eligibility,
+    AdultEligibilityDecision, EligibilityDecisionKind, EligibilityOutcome, ExperimentEligibility,
+    ProductAccessDecision, evaluate_access_and_consent, evaluate_experiment_eligibility,
 };
 use crate::domain::product_user::ProductUser;
 
@@ -36,7 +36,7 @@ use crate::domain::product_user::ProductUser;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedProductUser {
     product_user: ProductUser,
-    experiment_eligibility: ExperimentEligibility,
+    adult_eligibility: AdultEligibilityDecision,
 }
 
 impl ResolvedProductUser {
@@ -46,8 +46,13 @@ impl ResolvedProductUser {
     }
 
     #[must_use]
-    pub const fn experiment_eligibility(&self) -> ExperimentEligibility {
-        self.experiment_eligibility
+    pub const fn adult_eligibility(&self) -> AdultEligibilityDecision {
+        self.adult_eligibility
+    }
+
+    #[must_use]
+    pub fn experiment_eligibility(&self) -> ExperimentEligibility {
+        evaluate_experiment_eligibility(self.adult_eligibility)
     }
 }
 
@@ -107,7 +112,7 @@ impl ResolveProductUser {
             &self.audit_policy,
             &self.authorize_active_user,
         ) {
-            PolicyGateResult::Allowed(experiment_eligibility) => experiment_eligibility,
+            PolicyGateResult::Allowed(adult_eligibility) => adult_eligibility,
             PolicyGateResult::Denied { error, audit } => {
                 return commit_denial(transaction, audit, error).await;
             }
@@ -184,7 +189,7 @@ impl ResolveProductUser {
 }
 
 enum PolicyGateResult {
-    Allowed(ExperimentEligibility),
+    Allowed(AdultEligibilityDecision),
     Denied {
         error: ResolveProductUserError,
         audit: super::ports::identity_audit::AppendIdentityAuditRecord,
@@ -232,10 +237,8 @@ fn evaluate_policy_gate(
         Err(error) => return PolicyGateResult::HardError(map_lifecycle_error(error)),
     }
 
-    let experiment_eligibility = evaluate_experiment_eligibility(snapshot.adult_eligibility);
-
     match evaluate_access_and_consent(snapshot.product_access, snapshot.required_consent) {
-        EligibilityOutcome::Eligible => PolicyGateResult::Allowed(experiment_eligibility),
+        EligibilityOutcome::Eligible => PolicyGateResult::Allowed(snapshot.adult_eligibility),
         EligibilityOutcome::ProductAccessDenied => {
             match audit_policy.build_access_denied_record(correlation_id) {
                 Ok(audit) => PolicyGateResult::Denied {
@@ -309,12 +312,12 @@ async fn commit_denial(
 async fn commit_success(
     transaction: Box<dyn IdentityResolutionTransaction>,
     product_user_id: shared_kernel::ProductUserId,
-    experiment_eligibility: ExperimentEligibility,
+    adult_eligibility: AdultEligibilityDecision,
 ) -> Result<ResolvedProductUser, ResolveProductUserError> {
     transaction.commit().await?;
     Ok(ResolvedProductUser {
         product_user: ProductUser::new(product_user_id),
-        experiment_eligibility,
+        adult_eligibility,
     })
 }
 

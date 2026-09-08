@@ -17,6 +17,7 @@ pub mod assignment_repository;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
+pub mod timing_anchor;
 
 pub use assignment_repository::{
     EligibilityPolicyVersion, ExperimentAssignment, ExperimentAssignmentBucket,
@@ -42,4 +43,8 @@ pub use onboarding_audit::{
     OnboardingAuditAssignmentId, OnboardingAuditCorrelationId, OnboardingAuditDetail,
     OnboardingAuditDetailValue, OnboardingAuditDocumentId, OnboardingAuditError,
     OnboardingAuditLabel, OnboardingAuditVersion,
+};
+pub use timing_anchor::{
+    IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
+    RejectingTimingAnchorIssuer, TimingAnchorIssuer,
 };

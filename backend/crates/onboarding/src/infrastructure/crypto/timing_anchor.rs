@@ -24,6 +24,16 @@
 //! `online_received` and uses `receivedAt`. Otherwise `offline_anchored` only when the
 //! candidate is no later than receipt + 2s and no more than seven days before receipt.
 
+// T154 consumes HS256 issuance through `TimingAnchorIssuer`. Verify, classify,
+// rotation, and binding accessors remain until event-ingestion consumers land.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "issuance is live; verify/classify/rotation wait for event ingestion"
+    )
+)]
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -40,9 +50,10 @@ use shared_kernel::{AccountBindingId, ServerClock, ServerInstant};
 use thiserror::Error;
 
 use crate::application::ports::{
-    ExperimentAssignmentId, ExperimentAssignmentVariant, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
+    ExperimentAssignmentId, ExperimentAssignmentVariant, IssueTimingAnchorCommand,
+    IssueTimingAnchorError, IssuedScreenTimingAnchor, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
     LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, LanguageProfileOnboardingExperimentId,
-    LanguageProfileOnboardingExperimentVersion,
+    LanguageProfileOnboardingExperimentVersion, TimingAnchorIssuer,
 };
 use crate::domain::screen_document::{
     CorrelationId, OnboardingSessionId, SchemaVersion, ScreenDocumentId,
@@ -245,6 +256,10 @@ impl ActiveTimingAnchorKey {
     }
 
     #[must_use]
+    #[expect(
+        dead_code,
+        reason = "sign window accessor reserved for key-ring and event-ingestion consumers"
+    )]
     pub const fn sign_from(&self) -> ServerInstant {
         self.sign_from
     }
@@ -370,6 +385,10 @@ impl TimingAnchorKeyRing {
     }
 
     #[must_use]
+    #[expect(
+        dead_code,
+        reason = "active-key accessor reserved for key-ring and event-ingestion consumers"
+    )]
     pub fn active(&self) -> &ActiveTimingAnchorKey {
         &self.active
     }
@@ -529,6 +548,10 @@ pub struct TimingAnchorBindings {
 impl TimingAnchorBindings {
     #[must_use]
     #[allow(clippy::too_many_arguments)]
+    #[expect(
+        dead_code,
+        reason = "constructor reserved for verify callers outside this adapter"
+    )]
     pub fn new(
         document_id: ScreenDocumentId,
         account_binding_id: AccountBindingId,
@@ -630,6 +653,10 @@ pub struct VerifiedTimingAnchor {
     bindings: TimingAnchorBindings,
 }
 
+#[expect(
+    dead_code,
+    reason = "verified-anchor accessors reserved for event-ingestion consumers"
+)]
 impl VerifiedTimingAnchor {
     #[must_use]
     pub const fn anchor_id(&self) -> TimingAnchorId {
@@ -694,6 +721,10 @@ pub enum TimingDiagnosticReason {
 
 impl TimingDiagnosticReason {
     #[must_use]
+    #[expect(
+        dead_code,
+        reason = "diagnostic reason text reserved for event-ingestion consumers"
+    )]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ExpiredEvidence => "expired_evidence",
@@ -881,6 +912,36 @@ impl fmt::Debug for TimingAnchor {
             .field("key_ring", &self.key_ring)
             .field("clock", &"ServerClock")
             .finish()
+    }
+}
+
+impl TimingAnchorIssuer for TimingAnchor {
+    fn issue(
+        &self,
+        command: &IssueTimingAnchorCommand,
+    ) -> Result<IssuedScreenTimingAnchor, IssueTimingAnchorError> {
+        let request = TimingAnchorIssueRequest::new(
+            command.document_id(),
+            command.account_binding_id(),
+            command.session_id(),
+            command.correlation_id(),
+            command.assignment_id(),
+            command.variant(),
+            command.experiment_id(),
+            command.experiment_version(),
+            command.document_issued_at(),
+            command.document_expires_at(),
+            command.schema_version().clone(),
+            command.allowlist_version(),
+        );
+        let issued =
+            TimingAnchor::issue(self, &request).map_err(|_| IssueTimingAnchorError::Unavailable)?;
+        Ok(IssuedScreenTimingAnchor::new(
+            issued.token().to_owned(),
+            issued.anchor_id().as_bytes(),
+            issued.anchored_at(),
+            issued.expires_at(),
+        ))
     }
 }
 

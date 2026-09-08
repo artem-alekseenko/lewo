@@ -5,6 +5,8 @@
 //! (FR-EXP-004, DM-010). The port does not hash buckets, evaluate adult
 //! eligibility, or interpret feature enablement. SHA-256 assignment and
 //! guided-without-assignment policy remain the T152 application service.
+//! Persist and sticky reuse are refused unless the version-1 experiment row
+//! is Active in the same transactional operation (T154, FR-EXP-015).
 //!
 //! The port contains application/domain types only. SQLx, pools, transactions,
 //! SQL text, credentials, and schema-qualified table names remain adapter
@@ -238,17 +240,23 @@ impl core::fmt::Debug for ExperimentAssignment {
 }
 
 /// Result of an insert that never overwrites a stored version-1 assignment.
+///
+/// [`Self::ExperimentInactive`] means the version-1 experiment was not Active in
+/// the same transactional persist operation. No new row is created and no stored
+/// row is returned for delivery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersistExperimentAssignmentOutcome {
     Inserted(ExperimentAssignment),
     AlreadyPresent(ExperimentAssignment),
+    ExperimentInactive,
 }
 
 impl PersistExperimentAssignmentOutcome {
     #[must_use]
-    pub const fn assignment(&self) -> &ExperimentAssignment {
+    pub const fn assignment(&self) -> Option<&ExperimentAssignment> {
         match self {
-            Self::Inserted(assignment) | Self::AlreadyPresent(assignment) => assignment,
+            Self::Inserted(assignment) | Self::AlreadyPresent(assignment) => Some(assignment),
+            Self::ExperimentInactive => None,
         }
     }
 
@@ -279,9 +287,15 @@ pub enum ExperimentAssignmentRepositoryError {
 /// 1. key rows by `ProductUserId` plus reviewed experiment ID and version `1`;
 /// 2. return `Ok(None)` when no version-1 assignment exists;
 /// 3. insert at most one row per user/version and never UPDATE a stored row;
-/// 4. on unique conflict, return the already-stored assignment unchanged;
-/// 5. never compute SHA-256 buckets or adult-eligibility outcomes; and
-/// 6. never join, load, or interpret feature-flag configuration.
+/// 4. on unique conflict, return the already-stored assignment unchanged
+///    only when the experiment is Active in that same transaction;
+/// 5. refuse insert and sticky delivery when the experiment is missing or
+///    not Active, returning [`PersistExperimentAssignmentOutcome::ExperimentInactive`];
+/// 6. serialize persist with concurrent configuration lifecycle transitions so a
+///    stop cannot commit after insert from an observed Active row and before
+///    persist commits;
+/// 7. never compute SHA-256 buckets or adult-eligibility outcomes; and
+/// 8. never join, load, or interpret feature-flag configuration.
 #[async_trait]
 pub trait ExperimentAssignmentRepository: Send + Sync {
     /// Load the sticky version-1 assignment for one product user, if any.
@@ -290,7 +304,14 @@ pub trait ExperimentAssignmentRepository: Send + Sync {
         product_user_id: ProductUserId,
     ) -> Result<Option<ExperimentAssignment>, ExperimentAssignmentRepositoryError>;
 
-    /// Insert a version-1 assignment, or return the existing sticky row.
+    /// Insert a version-1 assignment, reuse the sticky row, or refuse when not Active.
+    ///
+    /// Implementations MUST observe experiment lifecycle in the same transaction as
+    /// insert or reuse, and MUST serialize that transaction with concurrent lifecycle
+    /// transitions. A stop or protection transition that commits before this
+    /// operation MUST yield [`PersistExperimentAssignmentOutcome::ExperimentInactive`].
+    /// A concurrent stop MUST NOT commit after this operation has inserted from an
+    /// observed Active configuration and before the persist transaction commits.
     async fn persist_language_profile_onboarding_assignment(
         &self,
         command: PersistExperimentAssignment,
@@ -383,12 +404,15 @@ mod tests {
         );
         let inserted = PersistExperimentAssignmentOutcome::Inserted(assignment.clone());
         let reused = PersistExperimentAssignmentOutcome::AlreadyPresent(assignment);
+        let inactive = PersistExperimentAssignmentOutcome::ExperimentInactive;
         assert!(inserted.inserted());
         assert!(!reused.inserted());
+        assert!(!inactive.inserted());
         assert_eq!(
-            inserted.assignment().variant,
+            inserted.assignment().expect("inserted").variant,
             ExperimentAssignmentVariant::Guided
         );
+        assert!(inactive.assignment().is_none());
         let debug = format!("{inserted:?}");
         assert!(debug.contains("REDACTED"));
         assert!(!debug.to_ascii_lowercase().contains("11111111"));

@@ -1,13 +1,17 @@
-//! Guided baseline ScreenDocument composition (T133).
+//! ScreenDocument composition with independent feature and experiment evaluation (T154).
 //!
 //! Wires public application services from `identity_access` (owner identity is the
 //! `ProductUserId` returned by [`identity_access::application::ResolveProductUser`]),
 //! `language_profile` ([`ReadLanguageProfile`], [`ReadCatalogue`],
 //! [`AuthorizeProfileOperation`]), and
-//! `onboarding` (create/resume, negotiate, finalize, compatibility failure, and
-//! feature-configuration). Feature enablement is evaluated independently of experiment
-//! activation: this baseline never assigns a variant, never issues a timing anchor, and
-//! never records exposure.
+//! `onboarding` (create/resume, negotiate, finalize, compatibility failure,
+//! feature-configuration, experiment-configuration, sticky assignment, and timing-anchor
+//! issuance). Feature enablement is evaluated independently of experiment activation
+//! (FR-EXP-001). Assigned delivery obtains or reuses a sticky assignment and issues a
+//! timing anchor only for that assigned document. Stopped or protection state forces
+//! guided delivery without new assignments (FR-EXP-015), including when activation
+//! changes between composition evaluation and assignment persist. Exact retry of an
+//! issued document is preserved. Assignment is not exposure (FR-EXP-006).
 //!
 //! `AccountBindingId` enters an issued document only from the public
 //! [`AuthorizeProfileOperation`] result. Compatibility failures never receive a binding.
@@ -25,25 +29,30 @@ use language_profile::application::{
 };
 use language_profile::domain::catalogue::ValidatedCatalogue;
 use onboarding::application::ports::{
-    FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
+    ExperimentAssignment, ExperimentAssignmentVariant, ExperimentConfigurationRepository,
+    ExperimentConfigurationRepositoryError, ExperimentLifecycle, FeatureConfigurationRepository,
+    FeatureConfigurationRepositoryError, IssueTimingAnchorCommand, IssuedScreenTimingAnchor,
+    OnboardingAuditCorrelationId, OnboardingAuditDocumentId, OnboardingAuditError,
+    TimingAnchorIssuer,
 };
 use onboarding::application::{
-    ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,
-    CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
+    AdultExperimentEligibility, AssignExperiment, AssignExperimentCommand, AssignExperimentError,
+    AssignExperimentOutcome, ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput,
+    ClientPlatform, CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
     CreateOrResumeScreenResolutionError, FinalizeScreenResolution, FinalizeScreenResolutionCommand,
     FinalizeScreenResolutionError, GUIDED_BASELINE_REQUIRED_SECTIONS, NegotiateScreenDocumentError,
     NegotiatedRequiredSection, NegotiatedScreenDocument, OfferedOptionalSection,
-    RecordCompatibilityFailure, RecordCompatibilityFailureCommand, RecordCompatibilityFailureError,
-    RequiredSectionKind, ScreenOperationId, ScreenResolution, ScreenResolutionState,
-    negotiate_screen_document,
+    OnboardingAuditPolicy, OnboardingGuidedFallbackReason, RecordCompatibilityFailure,
+    RecordCompatibilityFailureCommand, RecordCompatibilityFailureError, RequiredSectionKind,
+    ScreenOperationId, ScreenResolution, ScreenResolutionState, negotiate_screen_document,
 };
 use onboarding::domain::screen_document::{
-    ActionEmphasis, CatalogSnapshotId, CatalogSnapshotRef, CompactLanguageProfileSelectorComponent,
-    CompatibilityUnavailable, CorrelationId as DomainCorrelationId, CurrentProfileBinding,
-    ExperimentDelivery, GuidedLanguageProfileSelectionFallbackComponent,
-    GuidedWithoutAssignmentReason, LanguageProfileConfirmationComponent,
-    LanguageProfileSubmissionComponent, LanguageRole, LanguageRoleSelectorComponent,
-    LearningLanguageSelectorFallbackComponent, LocalizedCopy,
+    ActionEmphasis, AssignedExperimentVariant, AssignmentId, CatalogSnapshotId, CatalogSnapshotRef,
+    CompactLanguageProfileSelectorComponent, CompatibilityUnavailable,
+    CorrelationId as DomainCorrelationId, CurrentProfileBinding, ExperimentDelivery,
+    GuidedLanguageProfileSelectionFallbackComponent, GuidedWithoutAssignmentReason,
+    LanguageProfileConfirmationComponent, LanguageProfileSubmissionComponent, LanguageRole,
+    LanguageRoleSelectorComponent, LearningLanguageSelectorFallbackComponent, LocalizedCopy,
     NativeLanguageSelectorFallbackComponent, OnboardingSessionId as DomainOnboardingSessionId,
     OperationId as DomainOperationId, ProfileSummaryFallbackComponent, RequiredScreenSection,
     RoleExplanationComponent, SchemaVersion, ScreenAction, ScreenActionType, ScreenAllowlists,
@@ -74,6 +83,7 @@ const ISSUED_DOCUMENT_DIGEST_DOMAIN: &[u8] = b"lewo-issued-screen-document-diges
 #[derive(Clone, PartialEq, Eq)]
 pub struct ResolveOnboardingScreenCommand {
     product_user_id: ProductUserId,
+    adult_eligibility: AdultExperimentEligibility,
     operation_id: ScreenOperationId,
     capabilities: ClientCapabilitiesInput,
 }
@@ -83,11 +93,13 @@ impl ResolveOnboardingScreenCommand {
     #[must_use]
     pub const fn new(
         product_user_id: ProductUserId,
+        adult_eligibility: AdultExperimentEligibility,
         operation_id: ScreenOperationId,
         capabilities: ClientCapabilitiesInput,
     ) -> Self {
         Self {
             product_user_id,
+            adult_eligibility,
             operation_id,
             capabilities,
         }
@@ -96,6 +108,11 @@ impl ResolveOnboardingScreenCommand {
     #[must_use]
     pub const fn product_user_id(&self) -> ProductUserId {
         self.product_user_id
+    }
+
+    #[must_use]
+    pub const fn adult_eligibility(&self) -> AdultExperimentEligibility {
+        self.adult_eligibility
     }
 
     #[must_use]
@@ -114,17 +131,19 @@ impl fmt::Debug for ResolveOnboardingScreenCommand {
         formatter
             .debug_struct("ResolveOnboardingScreenCommand")
             .field("identifiers", &"REDACTED")
+            .field("adult_eligibility", &self.adult_eligibility)
             .field("capabilities", &self.capabilities)
             .finish()
     }
 }
 
-/// Issued guided document plus the catalogue/profile projections required for TypeSpec wire.
+/// Issued document plus the catalogue/profile projections required for TypeSpec wire.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IssuedOnboardingScreen {
     document: Box<ScreenDocument>,
     catalogue: ValidatedCatalogue,
     current_profile: Option<ActiveLanguageProfile>,
+    timing_anchor: Option<IssuedScreenTimingAnchor>,
 }
 
 impl IssuedOnboardingScreen {
@@ -142,12 +161,17 @@ impl IssuedOnboardingScreen {
     pub fn current_profile(&self) -> Option<&ActiveLanguageProfile> {
         self.current_profile.as_ref()
     }
+
+    #[must_use]
+    pub fn timing_anchor(&self) -> Option<&IssuedScreenTimingAnchor> {
+        self.timing_anchor.as_ref()
+    }
 }
 
 impl fmt::Debug for IssuedOnboardingScreen {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("IssuedOnboardingScreen")
+        let mut debug = formatter.debug_struct("IssuedOnboardingScreen");
+        debug
             .field("document", &self.document)
             .field("catalogue", &"ValidatedCatalogue(REDACTED)")
             .field(
@@ -156,8 +180,11 @@ impl fmt::Debug for IssuedOnboardingScreen {
                     .current_profile
                     .as_ref()
                     .map(|_| "ActiveLanguageProfile(REDACTED)"),
-            )
-            .finish()
+            );
+        if self.timing_anchor.is_some() {
+            debug.field("anchor", &"IssuedScreenTimingAnchor");
+        }
+        debug.finish()
     }
 }
 
@@ -225,13 +252,17 @@ pub enum ResolveOnboardingScreenError {
     AccountAccessUnavailable,
 }
 
-/// Guided baseline composition workflow. Depends only on public application services.
+/// ScreenDocument composition workflow. Depends only on public application services.
 #[derive(Clone)]
 pub struct ResolveOnboardingScreen {
     feature_configuration: Arc<dyn FeatureConfigurationRepository>,
+    experiment_configuration: Arc<dyn ExperimentConfigurationRepository>,
     create_or_resume: CreateOrResumeScreenResolution,
     finalize: FinalizeScreenResolution,
     record_compatibility_failure: RecordCompatibilityFailure,
+    assign_experiment: AssignExperiment,
+    timing_anchors: Arc<dyn TimingAnchorIssuer>,
+    audit_policy: OnboardingAuditPolicy,
     read_language_profile: ReadLanguageProfile,
     read_catalogue: ReadCatalogue,
     authorize_profile_operation: AuthorizeProfileOperation,
@@ -240,28 +271,37 @@ pub struct ResolveOnboardingScreen {
 impl ResolveOnboardingScreen {
     /// Wire public application services. Callers must not pass infrastructure adapters.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         feature_configuration: Arc<dyn FeatureConfigurationRepository>,
+        experiment_configuration: Arc<dyn ExperimentConfigurationRepository>,
         create_or_resume: CreateOrResumeScreenResolution,
         finalize: FinalizeScreenResolution,
         record_compatibility_failure: RecordCompatibilityFailure,
+        assign_experiment: AssignExperiment,
+        timing_anchors: Arc<dyn TimingAnchorIssuer>,
+        audit_policy: OnboardingAuditPolicy,
         read_language_profile: ReadLanguageProfile,
         read_catalogue: ReadCatalogue,
         authorize_profile_operation: AuthorizeProfileOperation,
     ) -> Self {
         Self {
             feature_configuration,
+            experiment_configuration,
             create_or_resume,
             finalize,
             record_compatibility_failure,
+            assign_experiment,
+            timing_anchors,
+            audit_policy,
             read_language_profile,
             read_catalogue,
             authorize_profile_operation,
         }
     }
 
-    /// Resolve a guided ScreenDocument without assignment, timing, or exposure.
-    #[must_use = "guided baseline resolution success or failure must be handled"]
+    /// Resolve a ScreenDocument with independent feature and experiment evaluation.
+    #[must_use = "screen resolution success or failure must be handled"]
     pub async fn resolve(
         &self,
         command: ResolveOnboardingScreenCommand,
@@ -283,9 +323,15 @@ impl ResolveOnboardingScreen {
             .await
             .map_err(map_create_error)?;
 
+        let current_profile = self.read_current_profile(command.product_user_id).await?;
+        let delivery = self
+            .evaluate_experiment_delivery(&command, &resolution, current_profile.is_some())
+            .await?;
+        let required_sections = required_sections_for(delivery.assigned_variant());
+
         match negotiate_screen_document(
             &capabilities,
-            GUIDED_BASELINE_REQUIRED_SECTIONS,
+            required_sections,
             GUIDED_BASELINE_OPTIONAL_SECTIONS,
         ) {
             Ok(plan) => {
@@ -293,8 +339,14 @@ impl ResolveOnboardingScreen {
                 {
                     return Err(ResolveOnboardingScreenError::Conflict);
                 }
-                self.issue_guided_document(command.product_user_id, &resolution, &plan)
-                    .await
+                self.issue_document(
+                    command.product_user_id,
+                    &resolution,
+                    &plan,
+                    delivery,
+                    current_profile,
+                )
+                .await
             }
             Err(error) => {
                 self.record_incompatible(command.product_user_id, &resolution, error)
@@ -342,22 +394,152 @@ impl ResolveOnboardingScreen {
         ))
     }
 
-    async fn issue_guided_document(
+    async fn read_current_profile(
+        &self,
+        product_user_id: ProductUserId,
+    ) -> Result<Option<ActiveLanguageProfile>, ResolveOnboardingScreenError> {
+        match self.read_language_profile.read(product_user_id).await {
+            Ok(profile) => Ok(Some(profile)),
+            Err(ReadLanguageProfileError::ResourceNotFound) => Ok(None),
+            Err(error) => Err(map_profile_error(error)),
+        }
+    }
+
+    async fn evaluate_experiment_delivery(
+        &self,
+        command: &ResolveOnboardingScreenCommand,
+        resolution: &ScreenResolution,
+        has_existing_profile: bool,
+    ) -> Result<PreparedDelivery, ResolveOnboardingScreenError> {
+        if has_existing_profile {
+            return Ok(PreparedDelivery::Guided {
+                reason: GuidedWithoutAssignmentReason::ExistingProfile,
+            });
+        }
+        let configuration = match self
+            .experiment_configuration
+            .load_language_profile_onboarding_experiment()
+            .await
+        {
+            Ok(Some(configuration)) => configuration,
+            Ok(None) => {
+                return self
+                    .guided_without_assignment(
+                        command,
+                        resolution,
+                        OnboardingGuidedFallbackReason::ExperimentInactive,
+                        GuidedWithoutAssignmentReason::ExperimentInactive,
+                    )
+                    .await;
+            }
+            Err(ExperimentConfigurationRepositoryError::CorruptStoredState) => {
+                return self
+                    .guided_without_assignment(
+                        command,
+                        resolution,
+                        OnboardingGuidedFallbackReason::ExcludedByPolicy,
+                        GuidedWithoutAssignmentReason::ExcludedByPolicy,
+                    )
+                    .await;
+            }
+            Err(ExperimentConfigurationRepositoryError::Unavailable) => {
+                return self
+                    .guided_without_assignment(
+                        command,
+                        resolution,
+                        OnboardingGuidedFallbackReason::ExperimentInactive,
+                        GuidedWithoutAssignmentReason::ExperimentInactive,
+                    )
+                    .await;
+            }
+        };
+        match configuration.lifecycle {
+            ExperimentLifecycle::Active { .. } => {
+                self.assign_active_experiment(command, resolution).await
+            }
+            ExperimentLifecycle::Draft
+            | ExperimentLifecycle::Stopped { .. }
+            | ExperimentLifecycle::Ended { .. } => {
+                self.guided_without_assignment(
+                    command,
+                    resolution,
+                    OnboardingGuidedFallbackReason::ExperimentInactive,
+                    GuidedWithoutAssignmentReason::ExperimentInactive,
+                )
+                .await
+            }
+        }
+    }
+
+    async fn assign_active_experiment(
+        &self,
+        command: &ResolveOnboardingScreenCommand,
+        resolution: &ScreenResolution,
+    ) -> Result<PreparedDelivery, ResolveOnboardingScreenError> {
+        let outcome = self
+            .assign_experiment
+            .assign(AssignExperimentCommand::new(
+                command.product_user_id,
+                command.adult_eligibility,
+                Some(OnboardingAuditDocumentId::from_bytes(
+                    resolution.document_id().as_bytes(),
+                )),
+                Some(OnboardingAuditCorrelationId::from_bytes(
+                    resolution.correlation_id().as_bytes(),
+                )),
+            ))
+            .await
+            .map_err(map_assign_error)?;
+        match outcome {
+            AssignExperimentOutcome::Assigned(assignment) => {
+                Ok(PreparedDelivery::Assigned(assignment))
+            }
+            AssignExperimentOutcome::GuidedWithoutAssignment { reason } => {
+                Ok(PreparedDelivery::Guided {
+                    reason: map_guided_reason(reason),
+                })
+            }
+        }
+    }
+
+    async fn guided_without_assignment(
+        &self,
+        command: &ResolveOnboardingScreenCommand,
+        resolution: &ScreenResolution,
+        audit_reason: OnboardingGuidedFallbackReason,
+        delivery_reason: GuidedWithoutAssignmentReason,
+    ) -> Result<PreparedDelivery, ResolveOnboardingScreenError> {
+        self.audit_policy
+            .record_guided_fallback(
+                command.product_user_id,
+                Some(OnboardingAuditDocumentId::from_bytes(
+                    resolution.document_id().as_bytes(),
+                )),
+                Some(OnboardingAuditCorrelationId::from_bytes(
+                    resolution.correlation_id().as_bytes(),
+                )),
+                audit_reason,
+            )
+            .await
+            .map_err(map_audit_error)?;
+        Ok(PreparedDelivery::Guided {
+            reason: delivery_reason,
+        })
+    }
+
+    async fn issue_document(
         &self,
         product_user_id: ProductUserId,
         resolution: &ScreenResolution,
         plan: &NegotiatedScreenDocument,
+        delivery: PreparedDelivery,
+        current_profile: Option<ActiveLanguageProfile>,
     ) -> Result<ResolveOnboardingScreenOutcome, ResolveOnboardingScreenError> {
         let catalogue = self
             .read_catalogue
             .read()
             .await
             .map_err(map_catalogue_error)?;
-        let current_profile = match self.read_language_profile.read(product_user_id).await {
-            Ok(profile) => Some(profile),
-            Err(ReadLanguageProfileError::ResourceNotFound) => None,
-            Err(error) => return Err(map_profile_error(error)),
-        };
 
         let authorized = self
             .authorize_profile_operation
@@ -381,11 +563,6 @@ impl ResolveOnboardingScreen {
             Some(_) => return Err(ResolveOnboardingScreenError::AccountAccessUnavailable),
             None => (None, None),
         };
-        let delivery_reason = if current_profile_binding.is_some() {
-            GuidedWithoutAssignmentReason::ExistingProfile
-        } else {
-            GuidedWithoutAssignmentReason::ExperimentInactive
-        };
 
         let snapshot_id = CatalogSnapshotId::new(catalogue.digest().to_hex())
             .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
@@ -400,20 +577,58 @@ impl ResolveOnboardingScreen {
         let locale = plan.selected_locale().clone();
         let direction = presentation_direction(catalogue.options(), locale.as_str());
         let manifest = required_component_manifest(plan.required_sections());
+        let schema_version = SchemaVersion::new(plan.schema_version().as_str())
+            .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
+        let document_id = DomainScreenDocumentId::from_bytes(resolution.document_id().as_bytes());
+        let session_id =
+            DomainOnboardingSessionId::from_bytes(resolution.onboarding_session_id().as_bytes());
+        let correlation_id =
+            DomainCorrelationId::from_bytes(resolution.correlation_id().as_bytes());
+
+        let (experiment_delivery, timing_anchor) = match delivery {
+            PreparedDelivery::Guided { reason } => {
+                (ExperimentDelivery::GuidedWithoutAssignment { reason }, None)
+            }
+            PreparedDelivery::Assigned(assignment) => {
+                let variant = map_assigned_variant(assignment.variant);
+                let issued_anchor = self
+                    .timing_anchors
+                    .issue(&IssueTimingAnchorCommand::new(
+                        document_id,
+                        account_binding_id,
+                        session_id,
+                        correlation_id,
+                        assignment.assignment_id,
+                        assignment.variant,
+                        assignment.experiment_id,
+                        assignment.experiment_version,
+                        issued_at,
+                        expires_at,
+                        schema_version.clone(),
+                        allowlists.version(),
+                    ))
+                    .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
+                (
+                    ExperimentDelivery::Assigned {
+                        assignment_id: AssignmentId::from_bytes(
+                            assignment.assignment_id.as_bytes(),
+                        ),
+                        variant,
+                        assigned_at: assignment.assigned_at,
+                    },
+                    Some(issued_anchor),
+                )
+            }
+        };
 
         let document = ScreenDocument::assemble(ScreenDocumentAssembly {
             document_version: u32::try_from(GUIDED_BASELINE_DOCUMENT_VERSION)
                 .map_err(|_| ResolveOnboardingScreenError::Unavailable)?,
-            schema_version: SchemaVersion::new(plan.schema_version().as_str())
-                .map_err(|_| ResolveOnboardingScreenError::Unavailable)?,
-            screen_document_id: DomainScreenDocumentId::from_bytes(
-                resolution.document_id().as_bytes(),
-            ),
+            schema_version,
+            screen_document_id: document_id,
             operation_id: DomainOperationId::from_bytes(resolution.operation_id().as_bytes()),
-            onboarding_session_id: DomainOnboardingSessionId::from_bytes(
-                resolution.onboarding_session_id().as_bytes(),
-            ),
-            correlation_id: DomainCorrelationId::from_bytes(resolution.correlation_id().as_bytes()),
+            onboarding_session_id: session_id,
+            correlation_id,
             account_binding_id,
             issued_at,
             expires_at,
@@ -424,9 +639,7 @@ impl ResolveOnboardingScreen {
             allowlists,
             catalog,
             current_profile: current_profile_binding,
-            experiment_delivery: ExperimentDelivery::GuidedWithoutAssignment {
-                reason: delivery_reason,
-            },
+            experiment_delivery,
             required_sections,
         })
         .map_err(map_assembly_error)?;
@@ -471,8 +684,25 @@ impl ResolveOnboardingScreen {
                 document: Box::new(document),
                 catalogue,
                 current_profile: wire_profile,
+                timing_anchor,
             },
         )))
+    }
+}
+
+enum PreparedDelivery {
+    Guided {
+        reason: GuidedWithoutAssignmentReason,
+    },
+    Assigned(ExperimentAssignment),
+}
+
+impl PreparedDelivery {
+    fn assigned_variant(&self) -> Option<ExperimentAssignmentVariant> {
+        match self {
+            Self::Assigned(assignment) => Some(assignment.variant),
+            Self::Guided { .. } => None,
+        }
     }
 }
 
@@ -480,6 +710,64 @@ const GUIDED_BASELINE_OPTIONAL_SECTIONS: &[OfferedOptionalSection] = &[
     OfferedOptionalSection::ProgressIndicator,
     OfferedOptionalSection::ValidationSummary,
 ];
+
+const COMPACT_EXPERIMENT_REQUIRED_SECTIONS: &[RequiredSectionKind] = &[
+    RequiredSectionKind::CompactLanguageProfileSelection,
+    RequiredSectionKind::LanguageProfileConfirmation,
+    RequiredSectionKind::LanguageProfileSubmission,
+];
+
+fn required_sections_for(
+    assigned_variant: Option<ExperimentAssignmentVariant>,
+) -> &'static [RequiredSectionKind] {
+    match assigned_variant {
+        Some(ExperimentAssignmentVariant::Compact) => COMPACT_EXPERIMENT_REQUIRED_SECTIONS,
+        None | Some(ExperimentAssignmentVariant::Guided) => GUIDED_BASELINE_REQUIRED_SECTIONS,
+    }
+}
+
+fn map_assigned_variant(variant: ExperimentAssignmentVariant) -> AssignedExperimentVariant {
+    match variant {
+        ExperimentAssignmentVariant::Guided => AssignedExperimentVariant::Guided,
+        ExperimentAssignmentVariant::Compact => AssignedExperimentVariant::Compact,
+    }
+}
+
+fn map_guided_reason(reason: OnboardingGuidedFallbackReason) -> GuidedWithoutAssignmentReason {
+    match reason {
+        OnboardingGuidedFallbackReason::NotEligible => GuidedWithoutAssignmentReason::NotEligible,
+        OnboardingGuidedFallbackReason::EligibilityUnknown => {
+            GuidedWithoutAssignmentReason::EligibilityUnknown
+        }
+        OnboardingGuidedFallbackReason::EligibilityUnavailable => {
+            GuidedWithoutAssignmentReason::EligibilityUnavailable
+        }
+        OnboardingGuidedFallbackReason::ClientIncompatible => {
+            GuidedWithoutAssignmentReason::ClientIncompatible
+        }
+        OnboardingGuidedFallbackReason::ExistingProfile => {
+            GuidedWithoutAssignmentReason::ExistingProfile
+        }
+        OnboardingGuidedFallbackReason::ExcludedByPolicy => {
+            GuidedWithoutAssignmentReason::ExcludedByPolicy
+        }
+        OnboardingGuidedFallbackReason::ExperimentInactive => {
+            GuidedWithoutAssignmentReason::ExperimentInactive
+        }
+    }
+}
+
+fn map_assign_error(_error: AssignExperimentError) -> ResolveOnboardingScreenError {
+    ResolveOnboardingScreenError::Unavailable
+}
+
+fn map_audit_error(error: OnboardingAuditError) -> ResolveOnboardingScreenError {
+    match error {
+        OnboardingAuditError::InvalidRecord | OnboardingAuditError::Unavailable => {
+            ResolveOnboardingScreenError::Unavailable
+        }
+    }
+}
 
 fn map_feature_error(error: FeatureConfigurationRepositoryError) -> ResolveOnboardingScreenError {
     match error {
@@ -1047,7 +1335,7 @@ fn issued_document_digest(document: &ScreenDocument) -> [u8; 32] {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
     use language_profile::application::ports::catalogue_repository::{
@@ -1077,12 +1365,25 @@ mod tests {
     use onboarding::application::finalize_screen_resolution::{
         FinalizeScreenResolutionRepository, IssuedScreenResolutionFinalization,
     };
+    use onboarding::application::ports::assignment_repository::{
+        EligibilityPolicyVersion, ExperimentAssignment, ExperimentAssignmentBucket,
+        ExperimentAssignmentId, ExperimentAssignmentRepository,
+        ExperimentAssignmentRepositoryError, PersistExperimentAssignment,
+        PersistExperimentAssignmentOutcome,
+    };
+    use onboarding::application::ports::experiment_configuration_repository::{
+        AssignmentRuleVersion, ExperimentConfiguration, ExperimentOutcomeWindow,
+        ExperimentReviewWindow, ExperimentStopReason, ExperimentVariantWeights,
+        LanguageProfileOnboardingExperimentId, LanguageProfileOnboardingExperimentVersion,
+        OUTCOME_WINDOW, REVIEW_WINDOW,
+    };
     use onboarding::application::ports::onboarding_audit::{
         AppendOnboardingAuditRecord, OnboardingAudit, OnboardingAuditAppended, OnboardingAuditError,
     };
     use onboarding::application::ports::{
         FeatureConfiguration, FeatureConfigurationVersion, FeatureDefaultBehavior,
-        LanguageProfileOnboardingFeatureKey,
+        IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
+        LanguageProfileOnboardingFeatureKey, TimingAnchorIssuer,
     };
     use onboarding::application::record_compatibility_failure::{
         CompatibilityUnavailableFinalization, RecordCompatibilityFailureRepository,
@@ -1425,14 +1726,186 @@ mod tests {
         }
     }
 
+    struct FakeExperiments {
+        result:
+            Mutex<Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>>,
+        next_result: Mutex<
+            Option<Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>>,
+        >,
+        calls: Mutex<u32>,
+    }
+
+    impl FakeExperiments {
+        fn new(
+            result: Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                result: Mutex::new(result),
+                next_result: Mutex::new(None),
+                calls: Mutex::new(0),
+            })
+        }
+
+        fn transition_after_next_load(
+            &self,
+            next: Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>,
+        ) {
+            *self.next_result.lock().expect("next experiment") = Some(next);
+        }
+
+        fn snapshot(
+            &self,
+        ) -> Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>
+        {
+            self.result.lock().expect("experiment result").clone()
+        }
+
+        fn replace(
+            &self,
+            next: Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>,
+        ) {
+            *self.result.lock().expect("experiment result") = next;
+        }
+    }
+
+    #[async_trait]
+    impl ExperimentConfigurationRepository for FakeExperiments {
+        async fn load_language_profile_onboarding_experiment(
+            &self,
+        ) -> Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>
+        {
+            *self.calls.lock().expect("experiment calls") += 1;
+            let mut current = self.result.lock().expect("experiment result");
+            let outgoing = current.clone();
+            if let Some(next) = self.next_result.lock().expect("next experiment").take() {
+                *current = next;
+            }
+            outgoing
+        }
+    }
+
+    struct MemoryAssignments {
+        rows: Mutex<HashMap<[u8; 16], ExperimentAssignment>>,
+        persist_calls: Mutex<u32>,
+        next_id: Mutex<u8>,
+        experiments: Arc<FakeExperiments>,
+        before_persist: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    }
+
+    impl MemoryAssignments {
+        fn new(experiments: Arc<FakeExperiments>) -> Arc<Self> {
+            Arc::new(Self {
+                rows: Mutex::new(HashMap::new()),
+                persist_calls: Mutex::new(0),
+                next_id: Mutex::new(0x30),
+                experiments,
+                before_persist: Mutex::new(None),
+            })
+        }
+
+        fn insert(&self, assignment: ExperimentAssignment) {
+            self.rows
+                .lock()
+                .expect("rows")
+                .insert(*assignment.product_user_id.as_bytes(), assignment);
+        }
+
+        fn before_persist(&self, hook: impl Fn() + Send + Sync + 'static) {
+            *self.before_persist.lock().expect("before persist") = Some(Arc::new(hook));
+        }
+    }
+
+    #[async_trait]
+    impl ExperimentAssignmentRepository for MemoryAssignments {
+        async fn load_language_profile_onboarding_assignment(
+            &self,
+            product_user_id: ProductUserId,
+        ) -> Result<Option<ExperimentAssignment>, ExperimentAssignmentRepositoryError> {
+            Ok(self
+                .rows
+                .lock()
+                .expect("rows")
+                .get(product_user_id.as_bytes())
+                .cloned())
+        }
+
+        async fn persist_language_profile_onboarding_assignment(
+            &self,
+            command: PersistExperimentAssignment,
+        ) -> Result<PersistExperimentAssignmentOutcome, ExperimentAssignmentRepositoryError>
+        {
+            *self.persist_calls.lock().expect("persist calls") += 1;
+            if let Some(hook) = self.before_persist.lock().expect("before persist").clone() {
+                hook();
+            }
+            let active = matches!(
+                self.experiments.snapshot(),
+                Ok(Some(configuration)) if configuration.lifecycle.is_active()
+            );
+            if !active {
+                return Ok(PersistExperimentAssignmentOutcome::ExperimentInactive);
+            }
+            let mut rows = self.rows.lock().expect("rows");
+            if let Some(existing) = rows.get(command.product_user_id.as_bytes()).cloned() {
+                return Ok(PersistExperimentAssignmentOutcome::AlreadyPresent(existing));
+            }
+            let mut next_id = self.next_id.lock().expect("next id");
+            let assignment = ExperimentAssignment::new(
+                ExperimentAssignmentId::from_bytes(uuid_bytes(*next_id)),
+                command.product_user_id,
+                command.experiment_id,
+                command.experiment_version,
+                command.variant,
+                command.bucket,
+                command.assignment_rule_version.clone(),
+                command.eligibility_policy_version.clone(),
+                ServerInstant::from_unix_micros(NOW_MICROS),
+            );
+            *next_id = next_id.saturating_add(1);
+            rows.insert(*command.product_user_id.as_bytes(), assignment.clone());
+            Ok(PersistExperimentAssignmentOutcome::Inserted(assignment))
+        }
+    }
+
+    struct RecordingTimingAnchors {
+        issue_calls: Mutex<u32>,
+    }
+
+    impl RecordingTimingAnchors {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                issue_calls: Mutex::new(0),
+            })
+        }
+    }
+
+    impl TimingAnchorIssuer for RecordingTimingAnchors {
+        fn issue(
+            &self,
+            command: &IssueTimingAnchorCommand,
+        ) -> Result<IssuedScreenTimingAnchor, IssueTimingAnchorError> {
+            *self.issue_calls.lock().expect("issue calls") += 1;
+            Ok(IssuedScreenTimingAnchor::new(
+                "test.timing.anchor",
+                uuid_bytes(0x91),
+                command.document_issued_at(),
+                command.document_expires_at(),
+            ))
+        }
+    }
+
     struct Harness {
         workflow: ResolveOnboardingScreen,
         resolutions: Arc<MemoryResolutions>,
         features: Arc<FakeFeatures>,
+        experiments: Arc<FakeExperiments>,
+        assignments: Arc<MemoryAssignments>,
+        timing: Arc<RecordingTimingAnchors>,
         heads: Arc<FakeHeads>,
         operations: Arc<FakeOperations>,
         profiles: Arc<FakeProfiles>,
         catalogues: Arc<FakeCatalogues>,
+        audit: Arc<RecordingOnboardingAudit>,
     }
 
     fn uuid_bytes(seed: u8) -> [u8; 16] {
@@ -1607,10 +2080,22 @@ mod tests {
         profile: Option<StoredActiveLanguageProfile>,
         authorize_binding: AccountBindingId,
     ) -> Harness {
+        harness_with_experiment(feature, Ok(None), profile, authorize_binding)
+    }
+
+    fn harness_with_experiment(
+        feature: Result<Option<FeatureConfiguration>, FeatureConfigurationRepositoryError>,
+        experiment: Result<Option<ExperimentConfiguration>, ExperimentConfigurationRepositoryError>,
+        profile: Option<StoredActiveLanguageProfile>,
+        authorize_binding: AccountBindingId,
+    ) -> Harness {
         let resolutions = MemoryResolutions::new();
         let onboarding_audit = RecordingOnboardingAudit::new();
         *resolutions.shared_audit.lock().expect("shared audit") = Some(onboarding_audit.clone());
         let features = FakeFeatures::new(feature);
+        let experiments = FakeExperiments::new(experiment);
+        let assignments = MemoryAssignments::new(experiments.clone());
+        let timing = RecordingTimingAnchors::new();
         let catalogues = Arc::new(FakeCatalogues {
             active: Mutex::new(Ok(Some(catalogue()))),
         });
@@ -1626,15 +2111,22 @@ mod tests {
             binding: authorize_binding,
             calls: Mutex::new(0),
         });
+        let audit_policy =
+            OnboardingAuditPolicy::new(onboarding_audit.clone(), "onboarding-audit-v1")
+                .expect("policy");
         let workflow = ResolveOnboardingScreen::new(
             features.clone(),
+            experiments.clone(),
             CreateOrResumeScreenResolution::new(resolutions.clone()),
             FinalizeScreenResolution::new(resolutions.clone()),
-            RecordCompatibilityFailure::new(
-                resolutions.clone(),
-                OnboardingAuditPolicy::new(onboarding_audit, "onboarding-audit-v1")
-                    .expect("policy"),
+            RecordCompatibilityFailure::new(resolutions.clone(), audit_policy.clone()),
+            AssignExperiment::new(
+                assignments.clone(),
+                experiments.clone(),
+                audit_policy.clone(),
             ),
+            timing.clone(),
+            audit_policy,
             ReadLanguageProfile::new(profiles.clone(), catalogues.clone()),
             ReadCatalogue::new(catalogues.clone()),
             AuthorizeProfileOperation::new(
@@ -1648,15 +2140,69 @@ mod tests {
             workflow,
             resolutions,
             features,
+            experiments,
+            assignments,
+            timing,
             heads,
             operations,
             profiles,
             catalogues,
+            audit: onboarding_audit,
         }
     }
 
     fn command(capabilities: ClientCapabilitiesInput) -> ResolveOnboardingScreenCommand {
-        ResolveOnboardingScreenCommand::new(owner(), operation(), capabilities)
+        command_with_eligibility(AdultExperimentEligibility::Unknown, capabilities)
+    }
+
+    fn command_with_eligibility(
+        adult_eligibility: AdultExperimentEligibility,
+        capabilities: ClientCapabilitiesInput,
+    ) -> ResolveOnboardingScreenCommand {
+        ResolveOnboardingScreenCommand::new(owner(), adult_eligibility, operation(), capabilities)
+    }
+
+    fn rule_version() -> AssignmentRuleVersion {
+        AssignmentRuleVersion::try_from_stored("layout-v1").expect("rule")
+    }
+
+    fn experiment_configuration(lifecycle: ExperimentLifecycle) -> ExperimentConfiguration {
+        ExperimentConfiguration::new(
+            LanguageProfileOnboardingExperimentId,
+            LanguageProfileOnboardingExperimentVersion,
+            lifecycle,
+            ExperimentVariantWeights::REVIEWED_FIFTY_FIFTY,
+            rule_version(),
+            ExperimentOutcomeWindow::try_from_stored(OUTCOME_WINDOW).unwrap(),
+            ExperimentReviewWindow::try_from_stored(REVIEW_WINDOW).unwrap(),
+            ServerInstant::from_unix_micros(NOW_MICROS),
+        )
+    }
+
+    fn stored_assignment(variant: ExperimentAssignmentVariant) -> ExperimentAssignment {
+        ExperimentAssignment::new(
+            ExperimentAssignmentId::from_bytes(uuid_bytes(0x81)),
+            owner(),
+            LanguageProfileOnboardingExperimentId,
+            LanguageProfileOnboardingExperimentVersion,
+            variant,
+            ExperimentAssignmentBucket::try_from_stored(0).expect("bucket"),
+            rule_version(),
+            EligibilityPolicyVersion::try_from_stored("adult-confirmed-v1").expect("eligibility"),
+            ServerInstant::from_unix_micros(NOW_MICROS),
+        )
+    }
+
+    fn compact_capabilities() -> ClientCapabilitiesInput {
+        let mut input = compatible_capabilities();
+        input
+            .supported_components
+            .push(ScreenComponentType::CompactLanguageProfileSelector);
+        input
+            .supported_components
+            .push(ScreenComponentType::GuidedLanguageProfileSelectionFallback);
+        input.supported_variants.push(ScreenVariant::Compact);
+        input
     }
 
     #[tokio::test]
@@ -1669,6 +2215,7 @@ mod tests {
             .expect_err("disabled");
         assert_eq!(error, ResolveOnboardingScreenError::FeatureDisabled);
         assert_eq!(*harness.features.calls.lock().expect("feature calls"), 1);
+        assert_eq!(*harness.experiments.calls.lock().expect("experiment"), 0);
         assert_eq!(*harness.resolutions.create_calls.lock().expect("create"), 0);
         assert_eq!(*harness.operations.calls.lock().expect("authorize"), 0);
     }
@@ -1735,6 +2282,11 @@ mod tests {
             1
         );
         assert_eq!(*harness.resolutions.record_calls.lock().expect("record"), 0);
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            0
+        );
         let stored = harness
             .resolutions
             .rows
@@ -2043,5 +2595,310 @@ mod tests {
         let rendered = format!("{command:?}");
         assert!(!rendered.contains("AccountBindingId"));
         assert!(!rendered.to_ascii_lowercase().contains("binding"));
+    }
+
+    #[tokio::test]
+    async fn missing_experiment_configuration_fail_safes_to_guided_with_audit() {
+        let harness = harness(Ok(Some(enabled_feature())), None, binding(0x61));
+        let outcome = harness
+            .workflow
+            .resolve(command(compatible_capabilities()))
+            .await
+            .expect("guided");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExperimentInactive,
+            }
+        );
+        assert!(outcome.issued().expect("issued").timing_anchor().is_none());
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
+        assert!(!harness.audit.records.lock().expect("audit").is_empty());
+    }
+
+    #[tokio::test]
+    async fn malformed_experiment_configuration_fail_safes_to_guided_with_audit() {
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Err(ExperimentConfigurationRepositoryError::CorruptStoredState),
+            None,
+            binding(0x61),
+        );
+        let outcome = harness
+            .workflow
+            .resolve(command(compatible_capabilities()))
+            .await
+            .expect("guided");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExcludedByPolicy,
+            }
+        );
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            0
+        );
+        assert!(!harness.audit.records.lock().expect("audit").is_empty());
+    }
+
+    #[tokio::test]
+    async fn active_to_stopped_between_evaluation_and_assignment_creation_forces_guided() {
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Active {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                },
+            ))),
+            None,
+            binding(0x61),
+        );
+        harness
+            .experiments
+            .transition_after_next_load(Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Stopped {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 2),
+                    stopped_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                    stop_reason: ExperimentStopReason::try_from_stored("protection_regression")
+                        .expect("stop"),
+                },
+            ))));
+        let outcome = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compatible_capabilities(),
+            ))
+            .await
+            .expect("guided after stop");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExperimentInactive,
+            }
+        );
+        assert_eq!(*harness.experiments.calls.lock().expect("experiment"), 2);
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            0
+        );
+        assert!(harness.assignments.rows.lock().expect("rows").is_empty());
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
+        assert!(outcome.issued().expect("issued").timing_anchor().is_none());
+    }
+
+    #[tokio::test]
+    async fn active_to_stopped_between_assignment_lifecycle_read_and_persist_forces_guided() {
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Active {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                },
+            ))),
+            None,
+            binding(0x61),
+        );
+        harness.assignments.before_persist({
+            let experiments = harness.experiments.clone();
+            move || {
+                experiments.replace(Ok(Some(experiment_configuration(
+                    ExperimentLifecycle::Stopped {
+                        started_at: ServerInstant::from_unix_micros(NOW_MICROS - 2),
+                        stopped_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                        stop_reason: ExperimentStopReason::try_from_stored("protection_regression")
+                            .expect("stop"),
+                    },
+                ))));
+            }
+        });
+        let outcome = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compatible_capabilities(),
+            ))
+            .await
+            .expect("guided after stop");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExperimentInactive,
+            }
+        );
+        assert_eq!(*harness.experiments.calls.lock().expect("experiment"), 2);
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            1
+        );
+        assert!(harness.assignments.rows.lock().expect("rows").is_empty());
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
+        assert!(outcome.issued().expect("issued").timing_anchor().is_none());
+    }
+
+    #[tokio::test]
+    async fn stopped_experiment_forces_guided_without_new_assignment() {
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Stopped {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 2),
+                    stopped_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                    stop_reason: ExperimentStopReason::try_from_stored("protection_regression")
+                        .expect("stop"),
+                },
+            ))),
+            None,
+            binding(0x61),
+        );
+        harness
+            .assignments
+            .insert(stored_assignment(ExperimentAssignmentVariant::Compact));
+        let outcome = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compact_capabilities(),
+            ))
+            .await
+            .expect("guided");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExperimentInactive,
+            }
+        );
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            0
+        );
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
+    }
+
+    #[tokio::test]
+    async fn active_experiment_issues_assigned_variant_and_timing_anchor() {
+        let account_binding = binding(0x61);
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Active {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                },
+            ))),
+            None,
+            account_binding,
+        );
+        harness
+            .assignments
+            .insert(stored_assignment(ExperimentAssignmentVariant::Compact));
+        let outcome = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compact_capabilities(),
+            ))
+            .await
+            .expect("assigned");
+        let issued = outcome.issued().expect("issued");
+        let document = issued.document();
+        assert_eq!(
+            document.experiment_delivery(),
+            ExperimentDelivery::Assigned {
+                assignment_id: AssignmentId::from_bytes(uuid_bytes(0x81)),
+                variant: AssignedExperimentVariant::Compact,
+                assigned_at: ServerInstant::from_unix_micros(NOW_MICROS),
+            }
+        );
+        let anchor = issued.timing_anchor().expect("anchor");
+        assert_eq!(anchor.token(), "test.timing.anchor");
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 1);
+        assert_eq!(
+            document.required_sections().len(),
+            COMPACT_EXPERIMENT_REQUIRED_SECTIONS.len()
+        );
+        assert_eq!(
+            *harness.assignments.persist_calls.lock().expect("persist"),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn assigned_exact_retry_preserves_logical_document() {
+        let account_binding = binding(0x61);
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Active {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                },
+            ))),
+            None,
+            account_binding,
+        );
+        harness
+            .assignments
+            .insert(stored_assignment(ExperimentAssignmentVariant::Guided));
+        let first = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compatible_capabilities(),
+            ))
+            .await
+            .expect("first");
+        let second = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compatible_capabilities(),
+            ))
+            .await
+            .expect("retry");
+        assert_eq!(
+            first.issued_document().expect("first"),
+            second.issued_document().expect("second")
+        );
+        assert_eq!(*harness.resolutions.create_calls.lock().expect("create"), 1);
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 2);
+    }
+
+    #[tokio::test]
+    async fn existing_profile_skips_assignment_when_experiment_is_active() {
+        let account_binding = binding(0x61);
+        let harness = harness_with_experiment(
+            Ok(Some(enabled_feature())),
+            Ok(Some(experiment_configuration(
+                ExperimentLifecycle::Active {
+                    started_at: ServerInstant::from_unix_micros(NOW_MICROS - 1),
+                },
+            ))),
+            Some(stored_profile(account_binding)),
+            account_binding,
+        );
+        let outcome = harness
+            .workflow
+            .resolve(command_with_eligibility(
+                AdultExperimentEligibility::Confirmed,
+                compatible_capabilities(),
+            ))
+            .await
+            .expect("guided");
+        assert_eq!(
+            outcome
+                .issued_document()
+                .expect("document")
+                .experiment_delivery(),
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::ExistingProfile,
+            }
+        );
+        assert_eq!(*harness.experiments.calls.lock().expect("experiment"), 0);
+        assert_eq!(*harness.timing.issue_calls.lock().expect("timing"), 0);
     }
 }

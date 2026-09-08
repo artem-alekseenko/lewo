@@ -32,7 +32,9 @@ use identity_access::interface::identity_runtime::{IdentityRuntime, IdentityRunt
 use language_profile::application::ReadCatalogue;
 use language_profile::interface::catalogue_runtime::CatalogueRuntime;
 use language_profile::interface::profile_runtime::{ProfileRuntime, ProfileRuntimeError};
+use onboarding::application::ports::TimingAnchorIssuer;
 use onboarding::interface::onboarding_runtime::{OnboardingRuntime, OnboardingRuntimeError};
+use onboarding::interface::timing_anchor::timing_anchor_issuer_from_secret;
 use rand::RngCore;
 use rand::rngs::OsRng;
 use shared_kernel::{ServerClock, ServerInstant};
@@ -131,6 +133,8 @@ impl GuidedApplication {
             load_hmac_secret(&settings.key_material.deleted_identity_hmac_path)?;
         let operation_digest_secret =
             load_hmac_secret(&settings.key_material.operation_digest_hmac_path)?;
+        let timing_anchor_secret =
+            load_hmac_secret(&settings.key_material.timing_anchor_hmac_path)?;
         let pools = SchemaScopedPoolSet::from_settings(&settings)?;
         let clock: Arc<dyn ServerClock + Send + Sync> = Arc::new(WallClock);
         let identity = IdentityRuntime::new(
@@ -155,6 +159,9 @@ impl GuidedApplication {
                 }
             },
         )?;
+        let timing_anchors =
+            timing_anchor_issuer_from_secret(timing_anchor_secret, Arc::clone(&clock))
+                .map_err(|_| GuidedApplicationError::OnboardingInvalid)?;
         let catalogue = CatalogueRuntime::new(pools.language_profile.pool().clone());
         let correlation_ids: Arc<dyn CorrelationIdProvider> = Arc::new(UuidCorrelationProvider);
         let firebase_settings = FirebaseVerifierSettings::new(
@@ -174,6 +181,7 @@ impl GuidedApplication {
             &identity,
             &profile,
             &onboarding,
+            timing_anchors,
             catalogue,
             auth,
             Arc::clone(&correlation_ids),
@@ -257,6 +265,7 @@ fn assemble_guided_router(
     identity: &IdentityRuntime,
     profile: &ProfileRuntime,
     onboarding: &OnboardingRuntime,
+    timing_anchors: Arc<dyn TimingAnchorIssuer>,
     catalogue: CatalogueRuntime,
     auth: ExternalAuthState,
     correlation_ids: Arc<dyn CorrelationIdProvider>,
@@ -267,9 +276,13 @@ fn assemble_guided_router(
     let read_catalogue = ReadCatalogue::new(catalogue.repository());
     let resolve_onboarding_screen = ResolveOnboardingScreen::new(
         onboarding.feature_configuration(),
+        onboarding.experiment_configuration(),
         onboarding.create_or_resume_screen_resolution(),
         onboarding.finalize_screen_resolution(),
         onboarding.record_compatibility_failure(),
+        onboarding.assign_experiment(),
+        timing_anchors,
+        onboarding.audit_policy(),
         profile.read_language_profile(),
         read_catalogue,
         profile.authorize_profile_operation(),
