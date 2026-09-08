@@ -7,5 +7,6 @@ pub(crate) mod mutate_language_profile_adapter;
 pub(crate) mod operation_repository;
 pub(crate) mod outbox_repository;
 pub(crate) mod profile_audit_repository;
+pub(crate) mod profile_outbox_adapter;
 pub(crate) mod profile_repository;
 pub(crate) mod read_language_profile_adapter;

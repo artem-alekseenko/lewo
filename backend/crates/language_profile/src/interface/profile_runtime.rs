@@ -1,5 +1,5 @@
 //! Module-owned construction boundary for profile authorization, mutation, read,
-//! and compaction.
+//! compaction, and the public outbox protocol.
 //!
 //! Cross-crate composition and PostgreSQL acceptance tests can supply a prepared
 //! `language_profile` capability pool without importing this module's private
@@ -17,6 +17,9 @@ use crate::application::compact_operations::{
     CompactOperations, DEFAULT_FULL_OPERATION_RETENTION_MICROS,
 };
 use crate::application::mutate_language_profile::MutateLanguageProfile;
+use crate::application::profile_outbox::{
+    DEFAULT_CLAIM_LEASE_MICROS, DEFAULT_MAX_DELIVERY_ATTEMPTS, ProfileOutbox,
+};
 use crate::application::read_language_profile::ReadLanguageProfile;
 use crate::infrastructure::crypto::operation_digest::{
     ActiveOperationDigestKey, DigestKeyMaterial, DigestKeyPurpose,
@@ -25,6 +28,7 @@ use crate::infrastructure::crypto::operation_digest::{
 use crate::infrastructure::repositories::mutate_language_profile_adapter::SqlxProfileMutationSessionFactory;
 use crate::infrastructure::repositories::operation_repository::SqlxOperationRepository;
 use crate::infrastructure::repositories::profile_audit_repository::SqlxProfileAuditRepository;
+use crate::infrastructure::repositories::profile_outbox_adapter::SqlxProfileOutboxStore;
 use crate::infrastructure::repositories::profile_repository::SqlxProfileRepository;
 use crate::infrastructure::repositories::read_language_profile_adapter::SqlxLanguageProfileReadRepository;
 use crate::interface::catalogue_runtime::catalogue_repository;
@@ -39,13 +43,14 @@ pub enum ProfileRuntimeError {
     InvalidConfiguration,
 }
 
-/// Profile authorization/mutation/read/compaction facade with private adapter construction.
+/// Profile authorization/mutation/read/compaction/outbox facade with private adapter construction.
 #[derive(Clone)]
 pub struct ProfileRuntime {
     authorize: AuthorizeProfileOperation,
     mutate: MutateLanguageProfile,
     read: ReadLanguageProfile,
     compact: CompactOperations,
+    outbox: ProfileOutbox,
 }
 
 impl ProfileRuntime {
@@ -89,14 +94,21 @@ impl ProfileRuntime {
             audit_policy,
         );
         let read = ReadLanguageProfile::new(
-            Arc::new(SqlxLanguageProfileReadRepository::new(pool)),
+            Arc::new(SqlxLanguageProfileReadRepository::new(pool.clone())),
             catalogues,
         );
+        let outbox = ProfileOutbox::new(
+            Arc::new(SqlxProfileOutboxStore::new(pool)),
+            DEFAULT_MAX_DELIVERY_ATTEMPTS,
+            DEFAULT_CLAIM_LEASE_MICROS,
+        )
+        .map_err(|_| ProfileRuntimeError::InvalidConfiguration)?;
         Ok(Self {
             authorize,
             mutate,
             read,
             compact,
+            outbox,
         })
     }
 
@@ -122,6 +134,12 @@ impl ProfileRuntime {
     #[must_use]
     pub fn compact_operations(&self) -> CompactOperations {
         self.compact.clone()
+    }
+
+    /// Public profile-outbox claim/ack/release/retry/watermark use case.
+    #[must_use]
+    pub fn profile_outbox(&self) -> ProfileOutbox {
+        self.outbox.clone()
     }
 }
 

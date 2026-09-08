@@ -2,8 +2,8 @@
 //!
 //! Appends run only on a caller-owned connection so the first accepted `LanguageSet`,
 //! its profile audit fact, and `FirstLanguageSetAcceptedV1` can commit atomically. Claim,
-//! delivery, acknowledgement, retry, and backlog behavior belongs to the later public
-//! outbox application protocol and is intentionally not implemented here.
+//! acknowledgement, release, bounded retry, and watermark SQL live in the public outbox
+//! protocol adapter so this append helper stays usable from the mutation transaction.
 
 use std::fmt;
 
@@ -12,8 +12,8 @@ use shared_kernel::ProductUserId;
 use sqlx::PgConnection;
 use thiserror::Error;
 
-const EVENT_TYPE: &str = "FirstLanguageSetAcceptedV1";
-const EVENT_VERSION: i32 = 1;
+pub(crate) const EVENT_TYPE: &str = "FirstLanguageSetAcceptedV1";
+pub(crate) const EVENT_VERSION: i32 = 1;
 const FIRST_LANGUAGE_SET_VERSION: u32 = 1;
 // Leave room for PostgreSQL jsonb's representation overhead under the 8 KiB column check.
 const MAX_PAYLOAD_BYTES: usize = 8_000;
@@ -157,7 +157,7 @@ fn event_payload(event: &NewFirstLanguageSetAccepted) -> Result<Value, OutboxRep
     Ok(value)
 }
 
-fn uuid_text(bytes: &[u8; 16]) -> String {
+pub(crate) fn uuid_text(bytes: &[u8; 16]) -> String {
     format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-\
          {:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
@@ -180,7 +180,7 @@ fn uuid_text(bytes: &[u8; 16]) -> String {
     )
 }
 
-fn parse_uuid_text(value: &str) -> Option<[u8; 16]> {
+pub(crate) fn parse_uuid_text(value: &str) -> Option<[u8; 16]> {
     if value.len() != 36
         || value.as_bytes().get(8) != Some(&b'-')
         || value.as_bytes().get(13) != Some(&b'-')

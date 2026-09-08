@@ -12,6 +12,7 @@ pub mod compact_operations;
 pub mod import_catalogue;
 pub mod mutate_language_profile;
 pub mod ports;
+pub mod profile_outbox;
 pub mod read_catalogue;
 pub mod read_language_profile;
 
@@ -35,6 +36,12 @@ pub use compact_operations::{
 pub use mutate_language_profile::{
     MutateLanguageProfile, MutateLanguageProfileCommand, MutateLanguageProfileError,
     MutateLanguageProfileResult,
+};
+pub use profile_outbox::{
+    ClaimedFirstLanguageSetAcceptedV1, DEFAULT_CLAIM_LEASE_MICROS, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    FIRST_LANGUAGE_SET_ACCEPTED_V1, FirstLanguageSetAcceptedV1Envelope, OutboxAcknowledgement,
+    OutboxFailure, OutboxRelease, ProfileOutbox, ProfileOutboxClaim, ProfileOutboxError,
+    ProfileOutboxErrorCode, ProfileOutboxEventId, ProfileOutboxWatermark,
 };
 pub use read_catalogue::{ReadCatalogue, ReadCatalogueError};
 pub use read_language_profile::{
