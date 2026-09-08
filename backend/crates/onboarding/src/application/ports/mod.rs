@@ -1,18 +1,29 @@
 //! Application ports for `onboarding`.
 //!
 //! Feature-configuration persistence is the dependency-direction boundary for
-//! enablement (FR-EXP-001, ADR-0001, ADR-0005). The append-only onboarding audit
-//! writer is the dependency-direction boundary for screen/experiment safety
-//! facts (FR-SEC-004, ADR-0001). Screen capability negotiation lives in
-//! `negotiate_screen_document`. Resolution-state create/resume lives in
-//! `create_or_resume_screen_resolution`. Issued finalization lives in
-//! `finalize_screen_resolution`. Compatibility-failure recording lives in
-//! `record_compatibility_failure`. Experiment assignment, event ingestion,
-//! and exposure ports remain deferred until their feature tasks.
+//! enablement (FR-EXP-001, ADR-0001, ADR-0005). Experiment-configuration persistence
+//! is a separate boundary for layout experiment version 1 (FR-EXP-002,
+//! ADR-0005). The append-only onboarding audit writer is the
+//! dependency-direction boundary for screen/experiment safety facts (FR-SEC-004,
+//! ADR-0001). Screen capability negotiation lives in `negotiate_screen_document`.
+//! Resolution-state create/resume lives in `create_or_resume_screen_resolution`.
+//! Issued finalization lives in `finalize_screen_resolution`.
+//! Compatibility-failure recording lives in `record_compatibility_failure`.
+//! Experiment assignment, event ingestion, and exposure ports remain deferred
+//! until their feature tasks.
 
+pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
 
+pub use experiment_configuration_repository::{
+    AssignmentRuleVersion, COMPACT_WEIGHT_BPS, ExperimentConfiguration,
+    ExperimentConfigurationRepository, ExperimentConfigurationRepositoryError, ExperimentLifecycle,
+    ExperimentOutcomeWindow, ExperimentReviewWindow, ExperimentStopReason,
+    ExperimentVariantWeights, GUIDED_WEIGHT_BPS, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
+    LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, LanguageProfileOnboardingExperimentId,
+    LanguageProfileOnboardingExperimentVersion, OUTCOME_WINDOW, REVIEW_WINDOW, TOTAL_WEIGHT_BPS,
+};
 pub use feature_configuration_repository::{
     FeatureConfiguration, FeatureConfigurationRepository, FeatureConfigurationRepositoryError,
     FeatureConfigurationVersion, FeatureDefaultBehavior, LANGUAGE_PROFILE_ONBOARDING_FEATURE_KEY,
