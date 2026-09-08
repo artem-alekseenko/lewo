@@ -2,17 +2,22 @@
 //!
 //! The session owns one PostgreSQL transaction so the operation row is locked before the
 //! profile head. Digest verification uses the stored operation binding; no mutation input
-//! type in this module carries `AccountBindingId`.
+//! type in this module carries `AccountBindingId`. A first accepted LanguageSet appends
+//! `FirstLanguageSetAcceptedV1` on the same connection before commit.
+//!
+//! The open transaction is owned by [`sqlx::Transaction<'static, Postgres>`], whose
+//! `Drop` implementation queues `ROLLBACK` when the transaction is still open. That covers
+//! persist failures, cancellation, and every unfinished drop path without leaving a pooled
+//! connection inside an aborted transaction.
 
 use async_trait::async_trait;
 use serde_json::json;
 use shared_kernel::{AccountBindingId, ProductUserId, ServerInstant};
-use sqlx::pool::PoolConnection;
-use sqlx::{PgPool, Postgres};
+use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::application::mutate_language_profile::{
-    ClassifiedMutation, FirstUseCommit, FirstUsePersistence, LoadedMutationProfile,
-    LockedProfileHead, MutateLanguageProfileCommand, PersistedMutationKind,
+    ClassifiedMutation, FirstLanguageSetAcceptedAppend, FirstUseCommit, FirstUsePersistence,
+    LoadedMutationProfile, LockedProfileHead, MutateLanguageProfileCommand, PersistedMutationKind,
     PersistedProfileMutation, ProfileMutationPersistenceError, ProfileMutationSession,
     ProfileMutationSessionFactory, ReplayedMutation,
 };
@@ -24,6 +29,9 @@ use crate::infrastructure::repositories::operation_repository::{
     FreshOperationSubmission, OperationAuthorizationRequest, OperationRepositoryError,
     OperationSubmissionDecision, OperationSubmissionRequest, SqlxOperationRepository,
     TerminalOperationResult, TerminalOperationResultKind,
+};
+use crate::infrastructure::repositories::outbox_repository::{
+    NewFirstLanguageSetAccepted, OutboxRepositoryError, SqlxOutboxRepository,
 };
 use crate::infrastructure::repositories::profile_audit_repository::append_audit_in_connection;
 use crate::infrastructure::repositories::profile_repository::{
@@ -70,19 +78,16 @@ impl ProfileMutationSessionFactory for SqlxProfileMutationSessionFactory {
         &self,
         product_user_id: ProductUserId,
     ) -> Result<Box<dyn ProfileMutationSession>, ProfileMutationPersistenceError> {
-        let mut connection = self
+        // Owned RAII transaction: Drop queues ROLLBACK while open.
+        let transaction = self
             .pool
-            .acquire()
-            .await
-            .map_err(|_| ProfileMutationPersistenceError::Unavailable)?;
-        sqlx::query("BEGIN")
-            .execute(connection.as_mut())
+            .begin()
             .await
             .map_err(|_| ProfileMutationPersistenceError::Unavailable)?;
         Ok(Box::new(SqlxProfileMutationSession {
             operations: self.operations.clone(),
             profiles: self.profiles.clone(),
-            connection,
+            transaction,
             product_user_id,
             fresh: None,
             locked_head: None,
@@ -93,7 +98,7 @@ impl ProfileMutationSessionFactory for SqlxProfileMutationSessionFactory {
 struct SqlxProfileMutationSession {
     operations: SqlxOperationRepository,
     profiles: SqlxProfileRepository,
-    connection: PoolConnection<Postgres>,
+    transaction: Transaction<'static, Postgres>,
     product_user_id: ProductUserId,
     fresh: Option<FreshOperationSubmission>,
     locked_head: Option<ProfileHead>,
@@ -120,7 +125,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
         );
         let decision = self
             .operations
-            .classify_submission(&mut self.connection, self.product_user_id, &request)
+            .classify_submission(&mut self.transaction, self.product_user_id, &request)
             .await
             .map_err(map_operation_error)?;
         match decision {
@@ -149,7 +154,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
     async fn lock_head(&mut self) -> Result<LockedProfileHead, ProfileMutationPersistenceError> {
         let head = self
             .profiles
-            .lock_head_for_update(&mut self.connection, self.product_user_id)
+            .lock_head_for_update(&mut self.transaction, self.product_user_id)
             .await
             .map_err(map_profile_error)?;
         let locked = LockedProfileHead::new(
@@ -164,7 +169,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
     async fn load_head(&mut self) -> Result<LockedProfileHead, ProfileMutationPersistenceError> {
         let head = self
             .profiles
-            .load_head_on_connection(&mut self.connection, self.product_user_id)
+            .load_head_on_connection(&mut self.transaction, self.product_user_id)
             .await
             .map_err(map_profile_error)?
             .ok_or(ProfileMutationPersistenceError::CorruptStoredState)?;
@@ -183,7 +188,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
             Some(head) => head,
             None => self
                 .profiles
-                .load_head_on_connection(&mut self.connection, self.product_user_id)
+                .load_head_on_connection(&mut self.transaction, self.product_user_id)
                 .await
                 .map_err(map_profile_error)?
                 .ok_or(ProfileMutationPersistenceError::CorruptStoredState)?,
@@ -191,7 +196,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
         let stored = self
             .profiles
             .load_immutable_language_set(
-                &mut self.connection,
+                &mut self.transaction,
                 self.product_user_id,
                 language_set_id.as_bytes(),
             )
@@ -220,15 +225,17 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
             FirstUsePersistence::Accepted {
                 language_set,
                 audit,
+                first_language_set_accepted,
             } => {
                 persist_accepted(
                     &self.operations,
                     &self.profiles,
-                    &mut self.connection,
+                    &mut self.transaction,
                     self.product_user_id,
                     fresh,
                     &language_set,
                     audit,
+                    first_language_set_accepted,
                 )
                 .await
             }
@@ -239,7 +246,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
             } => {
                 persist_unchanged_result(
                     &self.operations,
-                    &mut self.connection,
+                    &mut self.transaction,
                     fresh,
                     head,
                     language_set_id,
@@ -251,7 +258,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
             FirstUsePersistence::Rejected { rejection, audit } => {
                 persist_terminal_if_canonical(
                     &self.operations,
-                    &mut self.connection,
+                    &mut self.transaction,
                     fresh,
                     TerminalOperationResult::validation_failed(
                         rejection.as_str(),
@@ -270,7 +277,7 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
             } => {
                 persist_terminal_if_canonical(
                     &self.operations,
-                    &mut self.connection,
+                    &mut self.transaction,
                     fresh,
                     TerminalOperationResult::conflict(
                         "language_set_version_conflict",
@@ -288,17 +295,21 @@ impl ProfileMutationSession for SqlxProfileMutationSession {
         }
     }
 
-    async fn commit(mut self: Box<Self>) -> Result<(), ProfileMutationPersistenceError> {
-        sqlx::query("COMMIT")
-            .execute(self.connection.as_mut())
+    async fn commit(self: Box<Self>) -> Result<(), ProfileMutationPersistenceError> {
+        let session = *self;
+        session
+            .transaction
+            .commit()
             .await
             .map_err(|_| ProfileMutationPersistenceError::Unavailable)?;
         Ok(())
     }
 
-    async fn abort(mut self: Box<Self>) -> Result<(), ProfileMutationPersistenceError> {
-        sqlx::query("ROLLBACK")
-            .execute(self.connection.as_mut())
+    async fn abort(self: Box<Self>) -> Result<(), ProfileMutationPersistenceError> {
+        let session = *self;
+        session
+            .transaction
+            .rollback()
             .await
             .map_err(|_| ProfileMutationPersistenceError::Unavailable)?;
         Ok(())
@@ -324,6 +335,10 @@ async fn persist_terminal_if_canonical(
     Ok(())
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "accepted persistence needs owner, locked operation, set, audit, and optional outbox"
+)]
 async fn persist_accepted(
     operations: &SqlxOperationRepository,
     profiles: &SqlxProfileRepository,
@@ -332,6 +347,7 @@ async fn persist_accepted(
     fresh: &FreshOperationSubmission,
     language_set: &LanguageSet,
     audit: AppendProfileAuditRecord,
+    first_language_set_accepted: Option<FirstLanguageSetAcceptedAppend>,
 ) -> Result<FirstUseCommit, ProfileMutationPersistenceError> {
     let language_set_id = generate_uuid_v4_bytes();
     let outcome = profiles
@@ -356,6 +372,14 @@ async fn persist_accepted(
             append_audit_in_connection(connection, audit)
                 .await
                 .map_err(|_| ProfileMutationPersistenceError::Unavailable)?;
+            append_first_language_set_accepted(
+                connection,
+                product_user_id,
+                language_set_id,
+                language_set.version(),
+                first_language_set_accepted,
+            )
+            .await?;
             let completed_at = stored
                 .completed_at()
                 .ok_or(ProfileMutationPersistenceError::CorruptStoredState)?;
@@ -387,6 +411,39 @@ async fn persist_accepted(
             )
             .await
         }
+    }
+}
+
+async fn append_first_language_set_accepted(
+    connection: &mut sqlx::PgConnection,
+    product_user_id: ProductUserId,
+    language_set_id: [u8; 16],
+    version: LanguageSetVersion,
+    first_language_set_accepted: Option<FirstLanguageSetAcceptedAppend>,
+) -> Result<(), ProfileMutationPersistenceError> {
+    match (
+        version == LanguageSetVersion::FIRST,
+        first_language_set_accepted,
+    ) {
+        (true, Some(append)) => {
+            SqlxOutboxRepository::new()
+                .append_first_language_set_accepted(
+                    connection,
+                    NewFirstLanguageSetAccepted::new(
+                        language_set_id,
+                        product_user_id,
+                        append.operation_id(),
+                        append.onboarding_session_id(),
+                        append.document_id(),
+                        append.correlation_id(),
+                    ),
+                )
+                .await
+                .map_err(map_outbox_error)?;
+            Ok(())
+        }
+        (false, None) => Ok(()),
+        (true, None) | (false, Some(_)) => Err(ProfileMutationPersistenceError::CorruptStoredState),
     }
 }
 
@@ -539,6 +596,16 @@ fn map_profile_error(error: ProfileRepositoryError) -> ProfileMutationPersistenc
         }
         ProfileRepositoryError::VersionConflict | ProfileRepositoryError::Conflict => {
             ProfileMutationPersistenceError::Conflict
+        }
+    }
+}
+
+fn map_outbox_error(error: OutboxRepositoryError) -> ProfileMutationPersistenceError {
+    match error {
+        OutboxRepositoryError::Unavailable => ProfileMutationPersistenceError::Unavailable,
+        OutboxRepositoryError::InvalidInput => ProfileMutationPersistenceError::InvalidInput,
+        OutboxRepositoryError::CorruptStoredState => {
+            ProfileMutationPersistenceError::CorruptStoredState
         }
     }
 }

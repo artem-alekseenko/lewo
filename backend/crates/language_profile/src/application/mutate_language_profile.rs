@@ -8,6 +8,10 @@
 //! the stored operation binding and compares it with the current profile-head binding
 //! before returning a stored result. Selection-shape validation runs only after owner,
 //! expiry, and replay/reuse classification.
+//!
+//! The first accepted `LanguageSet` (version 1) requests a same-transaction
+//! `FirstLanguageSetAcceptedV1` outbox append (ADR-0001, ADR-0002, RISK-017). Later
+//! versions, unchanged saves, rejections, and exact replays do not emit that event.
 
 use std::fmt;
 use std::sync::Arc;
@@ -265,11 +269,67 @@ pub enum ReplayedMutation {
     },
 }
 
+/// Identifiers for a same-transaction `FirstLanguageSetAcceptedV1` append.
+///
+/// Persistence assigns the immutable `language_set_id` after insert. This value carries
+/// only already-known operation identifiers. Selected language values and
+/// `AccountBindingId` cannot be supplied.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FirstLanguageSetAcceptedAppend {
+    operation_id: [u8; 16],
+    onboarding_session_id: [u8; 16],
+    document_id: [u8; 16],
+    correlation_id: [u8; 16],
+}
+
+impl FirstLanguageSetAcceptedAppend {
+    #[must_use]
+    fn from_command(command: &MutateLanguageProfileCommand) -> Self {
+        Self {
+            operation_id: command.operation_id().as_bytes(),
+            onboarding_session_id: command.onboarding_session_id().as_bytes(),
+            document_id: command.document_id().as_bytes(),
+            correlation_id: command.correlation_id().as_bytes(),
+        }
+    }
+
+    #[must_use]
+    pub const fn operation_id(self) -> [u8; 16] {
+        self.operation_id
+    }
+
+    #[must_use]
+    pub const fn onboarding_session_id(self) -> [u8; 16] {
+        self.onboarding_session_id
+    }
+
+    #[must_use]
+    pub const fn document_id(self) -> [u8; 16] {
+        self.document_id
+    }
+
+    #[must_use]
+    pub const fn correlation_id(self) -> [u8; 16] {
+        self.correlation_id
+    }
+}
+
+impl fmt::Debug for FirstLanguageSetAcceptedAppend {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FirstLanguageSetAcceptedAppend")
+            .field("identifiers", &"REDACTED")
+            .field("event_type", &"FirstLanguageSetAcceptedV1")
+            .finish()
+    }
+}
+
 /// First-use terminal persistence after the operation and head are locked.
 pub enum FirstUsePersistence {
     Accepted {
         language_set: LanguageSet,
         audit: AppendProfileAuditRecord,
+        first_language_set_accepted: Option<FirstLanguageSetAcceptedAppend>,
     },
     Unchanged {
         current_set: LanguageSet,
@@ -694,10 +754,13 @@ impl MutateLanguageProfile {
             }
         };
 
-        let commit = session
-            .persist_first_use(persistence)
-            .await
-            .map_err(map_persistence_error)?;
+        let commit = match session.persist_first_use(persistence).await {
+            Ok(commit) => commit,
+            Err(error) => {
+                session.abort().await.map_err(map_persistence_error)?;
+                return Err(map_persistence_error(error));
+            }
+        };
         session.commit().await.map_err(map_persistence_error)?;
         match commit {
             FirstUseCommit::Success(snapshot) => self.project_success(snapshot).await,
@@ -808,6 +871,8 @@ impl MutateLanguageProfile {
                 Ok(FirstUsePersistence::Accepted {
                     language_set,
                     audit,
+                    first_language_set_accepted: (version == LanguageSetVersion::FIRST)
+                        .then(|| FirstLanguageSetAcceptedAppend::from_command(command)),
                 })
             }
             Err(error) => {
@@ -1189,6 +1254,7 @@ mod tests {
     struct FakeSession {
         calls: Arc<Mutex<Vec<&'static str>>>,
         audits: Arc<Mutex<Vec<AppendProfileAuditRecord>>>,
+        outbox: Arc<Mutex<Vec<FirstLanguageSetAcceptedAppend>>>,
         classify: ClassifiedMutation,
         head: Result<LockedProfileHead, ProfileMutationPersistenceError>,
         loaded: Result<LoadedMutationProfile, ProfileMutationPersistenceError>,
@@ -1247,9 +1313,17 @@ mod tests {
                         current_version: Some(current_version).filter(|value| *value > 0),
                     })
                 }
-                FirstUsePersistence::Accepted { .. } | FirstUsePersistence::Unchanged { .. } => {
+                FirstUsePersistence::Accepted {
+                    first_language_set_accepted,
+                    ..
+                } => {
+                    if let Some(append) = first_language_set_accepted {
+                        self.outbox.lock().expect("outbox lock").push(append);
+                        self.calls.lock().expect("calls lock").push("outbox");
+                    }
                     self.persist.clone()
                 }
+                FirstUsePersistence::Unchanged { .. } => self.persist.clone(),
             }
         }
 
@@ -1403,6 +1477,7 @@ mod tests {
         service: MutateLanguageProfile,
         calls: Arc<Mutex<Vec<&'static str>>>,
         audits: Arc<Mutex<Vec<AppendProfileAuditRecord>>>,
+        outbox: Arc<Mutex<Vec<FirstLanguageSetAcceptedAppend>>>,
     }
 
     fn harness(
@@ -1414,9 +1489,11 @@ mod tests {
     ) -> Harness {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let audits = Arc::new(Mutex::new(Vec::new()));
+        let outbox = Arc::new(Mutex::new(Vec::new()));
         let session = FakeSession {
             calls: Arc::clone(&calls),
             audits: Arc::clone(&audits),
+            outbox: Arc::clone(&outbox),
             classify,
             head,
             loaded,
@@ -1439,6 +1516,7 @@ mod tests {
             service: MutateLanguageProfile::new(factory, catalogues, policy),
             calls,
             audits,
+            outbox,
         }
     }
 
@@ -1487,9 +1565,50 @@ mod tests {
         }
         assert_eq!(
             harness.calls.lock().expect("calls lock").as_slice(),
-            ["operation", "head", "persist", "commit"]
+            ["operation", "head", "persist", "outbox", "commit"]
         );
+        let outbox = harness.outbox.lock().expect("outbox lock");
+        assert_eq!(outbox.len(), 1);
+        let expected = command(None, TARGET_ID);
+        assert_eq!(outbox[0].operation_id(), expected.operation_id().as_bytes());
+        assert_eq!(
+            outbox[0].onboarding_session_id(),
+            expected.onboarding_session_id().as_bytes()
+        );
+        assert_eq!(outbox[0].document_id(), expected.document_id().as_bytes());
+        assert_eq!(
+            outbox[0].correlation_id(),
+            expected.correlation_id().as_bytes()
+        );
+        let outbox_debug = format!("{:?}", outbox[0]);
+        assert!(outbox_debug.contains("FirstLanguageSetAcceptedV1"));
+        assert!(outbox_debug.contains("REDACTED"));
+        assert!(!outbox_debug.contains("21212121"));
         assert!(!format!("{:?}", command(None, TARGET_ID)).contains("11111111"));
+    }
+
+    #[test]
+    fn persist_first_use_failure_aborts_without_commit() {
+        let account_binding_id = binding(0x61);
+        let harness = harness(
+            ClassifiedMutation::Fresh {
+                operation_binding: account_binding_id,
+            },
+            Ok(LockedProfileHead::new(account_binding_id, None, 0)),
+            Err(ProfileMutationPersistenceError::CorruptStoredState),
+            Err(ProfileMutationPersistenceError::Unavailable),
+            Ok(ProfileAuditAppended),
+        );
+
+        assert_eq!(
+            ready(harness.service.mutate(command(None, TARGET_ID))),
+            Err(MutateLanguageProfileError::Unavailable)
+        );
+        assert_eq!(
+            harness.calls.lock().expect("calls lock").as_slice(),
+            ["operation", "head", "persist", "outbox", "abort"]
+        );
+        assert_eq!(harness.outbox.lock().expect("outbox lock").len(), 1);
     }
 
     #[test]
@@ -1524,6 +1643,7 @@ mod tests {
             ["operation", "load_head", "load_set", "commit"]
         );
         assert!(harness.audits.lock().expect("audits lock").is_empty());
+        assert!(harness.outbox.lock().expect("outbox lock").is_empty());
     }
 
     #[test]
@@ -1621,6 +1741,7 @@ mod tests {
             result,
             MutateLanguageProfileResult::Unchanged { .. }
         ));
+        assert!(unchanged.outbox.lock().expect("outbox lock").is_empty());
 
         let conflict = harness(
             ClassifiedMutation::Fresh {
@@ -1647,6 +1768,47 @@ mod tests {
             conflict.calls.lock().expect("calls lock").as_slice(),
             ["operation", "head", "load_set", "persist", "commit"]
         );
+    }
+
+    #[test]
+    fn later_accepted_version_does_not_emit_first_language_set_accepted() {
+        let account_binding_id = binding(0x81);
+        let language_set_id = LanguageSetId::from_bytes(uuid_bytes(0xbb));
+        let harness = harness(
+            ClassifiedMutation::Fresh {
+                operation_binding: account_binding_id,
+            },
+            Ok(LockedProfileHead::new(
+                account_binding_id,
+                Some(language_set_id),
+                1,
+            )),
+            Ok(loaded_profile(account_binding_id)),
+            Ok(FirstUseCommit::Success(success_snapshot(
+                PersistedMutationKind::Accepted {
+                    created_first_language_set: false,
+                },
+                account_binding_id,
+                TARGET_ID_B,
+                2,
+            ))),
+            Ok(ProfileAuditAppended),
+        );
+
+        let result =
+            ready(harness.service.mutate(command(Some(1), TARGET_ID_B))).expect("later save");
+        assert!(matches!(
+            result,
+            MutateLanguageProfileResult::Accepted {
+                created_first_language_set: false,
+                ..
+            }
+        ));
+        assert_eq!(
+            harness.calls.lock().expect("calls lock").as_slice(),
+            ["operation", "head", "load_set", "persist", "commit"]
+        );
+        assert!(harness.outbox.lock().expect("outbox lock").is_empty());
     }
 
     #[test]

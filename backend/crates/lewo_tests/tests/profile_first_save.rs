@@ -715,6 +715,64 @@ async fn authorize_and_save(
         "{}: operation rows must copy one AccountBindingId",
         case.fixture_id
     );
+
+    let language_set_id: String = sqlx::query_scalar(
+        "SELECT language_set_id::pg_catalog.text
+           FROM language_profile.language_sets
+          WHERE product_user_id = $1::uuid",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_one(&harness.profile)
+    .await?;
+    let outbox: Vec<(String, i32, Value, String)> = sqlx::query_as(
+        "SELECT event_type, event_version, payload, aggregate_id::pg_catalog.text
+           FROM language_profile.profile_outbox
+          WHERE product_user_id = $1::uuid
+          ORDER BY occurred_at",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_all(&harness.profile)
+    .await?;
+    ensure!(
+        outbox.len() == 1,
+        "{}: first accepted LanguageSet must emit exactly one FirstLanguageSetAcceptedV1 after exact retry, got {}",
+        case.fixture_id,
+        outbox.len()
+    );
+    ensure!(outbox[0].0 == "FirstLanguageSetAcceptedV1");
+    ensure!(outbox[0].1 == 1);
+    ensure!(
+        outbox[0].3 == language_set_id,
+        "{}: outbox aggregate_id must be the accepted language_set_id",
+        case.fixture_id
+    );
+    let payload = outbox[0].2.as_object().context("outbox payload object")?;
+    ensure!(payload.len() == 6);
+    ensure!(
+        payload.get("language_set_id").and_then(Value::as_str) == Some(language_set_id.as_str())
+    );
+    ensure!(
+        payload.get("operation_id").and_then(Value::as_str)
+            == Some(uuid_text(&operation_id.as_bytes()).as_str())
+    );
+    ensure!(
+        payload.get("onboarding_session_id").and_then(Value::as_str)
+            == Some(uuid_text(&session_id.as_bytes()).as_str())
+    );
+    ensure!(
+        payload.get("document_id").and_then(Value::as_str)
+            == Some(uuid_text(&document_id.as_bytes()).as_str())
+    );
+    ensure!(
+        payload.get("correlation_id").and_then(Value::as_str)
+            == Some(uuid_text(&correlation_id.as_bytes()).as_str())
+    );
+    ensure!(payload.get("language_set_version") == Some(&Value::from(1)));
+    ensure!(!payload.contains_key("product_user_id"));
+    ensure!(!payload.contains_key("account_binding_id"));
+    ensure!(!payload.contains_key("native_option_id"));
+    ensure!(!payload.contains_key("learning_option_id"));
+    ensure!(!payload.contains_key("target_option_ids"));
     Ok(binding)
 }
 
@@ -766,5 +824,229 @@ async fn profile_postgres_unavailable_adult_state_still_creates_first_language_s
         .await?;
     let owner = harness.resolve_owner(&identity).await?;
     authorize_and_save(&harness, &identity, owner, case, 0x11).await?;
+    harness.cleanup().await
+}
+
+async fn install_outbox_append_failure_trigger(admin: &PgPool) -> Result<()> {
+    sqlx::raw_sql(
+        "CREATE FUNCTION language_profile.fail_first_language_set_outbox_append()
+         RETURNS trigger
+         LANGUAGE plpgsql
+         AS $$
+         BEGIN
+             RAISE EXCEPTION 'bounded first-language-set outbox append failure';
+         END
+         $$;
+         CREATE TRIGGER fail_first_language_set_outbox_append_trg
+         BEFORE INSERT ON language_profile.profile_outbox
+         FOR EACH ROW
+         EXECUTE PROCEDURE language_profile.fail_first_language_set_outbox_append();",
+    )
+    .execute(admin)
+    .await?;
+    Ok(())
+}
+
+async fn remove_outbox_append_failure_trigger(admin: &PgPool) -> Result<()> {
+    sqlx::raw_sql(
+        "DROP TRIGGER IF EXISTS fail_first_language_set_outbox_append_trg
+            ON language_profile.profile_outbox;
+         DROP FUNCTION IF EXISTS language_profile.fail_first_language_set_outbox_append();",
+    )
+    .execute(admin)
+    .await?;
+    Ok(())
+}
+
+async fn owner_mutation_row_counts(
+    pool: &PgPool,
+    owner: ProductUserId,
+) -> Result<(i64, i64, i64, i64)> {
+    let language_sets: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.language_sets
+          WHERE product_user_id = $1::uuid",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_one(pool)
+    .await?;
+    let terminal_operations: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.profile_operations
+          WHERE product_user_id = $1::uuid
+            AND state = 'terminal'",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_one(pool)
+    .await?;
+    let mutation_audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.profile_audit_records
+          WHERE product_user_id = $1::uuid
+            AND category = 'profile_change'",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_one(pool)
+    .await?;
+    let outbox: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.profile_outbox
+          WHERE product_user_id = $1::uuid",
+    )
+    .bind(owner_uuid_text(owner))
+    .fetch_one(pool)
+    .await?;
+    Ok((language_sets, terminal_operations, mutation_audits, outbox))
+}
+
+#[tokio::test]
+async fn profile_postgres_outbox_append_failure_rolls_back_first_language_set() -> Result<()> {
+    let family = Family::load()?;
+    let accepts = family.accept_cases()?;
+    let case = accepts
+        .iter()
+        .find(|case| case.fixture_id == "valid-one-target")
+        .context("valid-one-target accept fixture")?;
+    let ExpectedOutcome::Accept {
+        native_option_id,
+        learning_option_id,
+        target_option_ids,
+        ..
+    } = &case.expected
+    else {
+        bail!("{} is not an accept fixture", case.fixture_id);
+    };
+    let harness = FirstSaveHarness::start("profile_first_save_outbox_rollback").await?;
+    let identity = harness
+        .provision(
+            "first-save-outbox-rollback",
+            AdultEligibilityDecision::Unknown,
+        )
+        .await?;
+    let owner = harness.resolve_owner(&identity).await?;
+    let operation_id = ProfileOperationId::from_bytes(uuid_v4(0x51, 0x01));
+    let document_id = ScreenDocumentId::from_bytes(uuid_v4(0x51, 0x02));
+    let session_id = OnboardingSessionId::from_bytes(uuid_v4(0x51, 0x03));
+    let correlation_id = ProfileCorrelationId::from_bytes(uuid_v4(0x51, 0x04));
+    harness
+        .runtime
+        .authorize_profile_operation()
+        .authorize(AuthorizeProfileOperationCommand::new(
+            owner,
+            operation_id,
+            session_id,
+            document_id,
+            correlation_id,
+        ))
+        .await
+        .context("authorize operation before forced outbox failure")?;
+
+    let admin = harness.database.connect_pool().await?;
+    install_outbox_append_failure_trigger(&admin).await?;
+    let mutation = json!({
+        "operationId": uuid_text(&operation_id.as_bytes()),
+        "screenDocumentId": uuid_text(&document_id.as_bytes()),
+        "onboardingSessionId": uuid_text(&session_id.as_bytes()),
+        "correlationId": uuid_text(&correlation_id.as_bytes()),
+        "nativeLanguageOptionId": case.attempt.native_option_id,
+        "learningLanguageOptionId": case.attempt.learning_option_id,
+        "targetLanguageOptionIds": case.attempt.target_option_ids,
+    });
+    let failed_save = authenticated_request(
+        "POST",
+        "/api/v1/language-profile/mutations",
+        Body::from(mutation.to_string()),
+        &identity,
+    )?;
+    let (status, body) = json_response(harness.router.clone(), failed_save).await?;
+    remove_outbox_append_failure_trigger(&admin).await?;
+    admin.close().await;
+    ensure!(
+        status == StatusCode::SERVICE_UNAVAILABLE,
+        "forced outbox append failure must be identity_unavailable, got {status}: {body}"
+    );
+    ensure!(body["code"] == "identity_unavailable");
+    assert_public_json_hides_owner(&body, owner)?;
+
+    let (language_sets, terminal_operations, mutation_audits, outbox) =
+        owner_mutation_row_counts(&harness.profile, owner).await?;
+    ensure!(
+        language_sets == 0,
+        "outbox append failure must not commit a LanguageSet, got {language_sets}"
+    );
+    ensure!(
+        terminal_operations == 0,
+        "outbox append failure must not commit a terminal operation result, got {terminal_operations}"
+    );
+    ensure!(
+        mutation_audits == 0,
+        "outbox append failure must not commit a profile-change audit, got {mutation_audits}"
+    );
+    ensure!(
+        outbox == 0,
+        "outbox append failure must not commit an outbox row, got {outbox}"
+    );
+
+    sqlx::query("SELECT 1")
+        .execute(&harness.profile)
+        .await
+        .context("pooled profile connection must be usable after outbox append rollback")?;
+
+    let retry_save = authenticated_request(
+        "POST",
+        "/api/v1/language-profile/mutations",
+        Body::from(mutation.to_string()),
+        &identity,
+    )?;
+    let (status, retry_body) = json_response(harness.router.clone(), retry_save).await?;
+    ensure!(
+        status == StatusCode::OK,
+        "mutation after outbox-append rollback HTTP {status}: {retry_body}"
+    );
+    ensure!(
+        retry_body.get("kind").and_then(Value::as_str) == Some("accepted"),
+        "expected accepted mutation after rollback, body={retry_body}"
+    );
+    ensure!(
+        retry_body
+            .get("createdFirstLanguageSet")
+            .and_then(Value::as_bool)
+            == Some(true)
+    );
+    ensure!(retry_body["profile"]["version"] == 1);
+    ensure!(retry_body["profile"]["nativeLanguage"]["optionId"] == *native_option_id);
+    ensure!(retry_body["profile"]["learningLanguage"]["optionId"] == *learning_option_id);
+    let response_targets: Vec<String> = retry_body["profile"]["targetLanguages"]
+        .as_array()
+        .context("targetLanguages array")?
+        .iter()
+        .map(|value| {
+            value["optionId"]
+                .as_str()
+                .map(str::to_owned)
+                .context("target optionId")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(response_targets == *target_option_ids);
+    assert_public_json_hides_owner(&retry_body, owner)?;
+
+    let (language_sets, terminal_operations, mutation_audits, outbox) =
+        owner_mutation_row_counts(&harness.profile, owner).await?;
+    ensure!(
+        language_sets == 1,
+        "retry must persist one LanguageSet, got {language_sets}"
+    );
+    ensure!(
+        terminal_operations == 1,
+        "retry must persist one terminal operation result, got {terminal_operations}"
+    );
+    ensure!(
+        mutation_audits == 1,
+        "retry must persist one profile-change audit, got {mutation_audits}"
+    );
+    ensure!(
+        outbox == 1,
+        "retry must persist one FirstLanguageSetAcceptedV1 row, got {outbox}"
+    );
     harness.cleanup().await
 }

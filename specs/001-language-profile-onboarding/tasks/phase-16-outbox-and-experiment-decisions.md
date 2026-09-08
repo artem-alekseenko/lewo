@@ -2,7 +2,7 @@
 
 **Purpose**: Cross-module profile-outbox claim/deliver/ack through application ports; analysis worker; no private-table access from api_runtime.
 
-- [ ] T169 [US3] Emit `FirstLanguageSetAcceptedV1` in the same transaction as first accepted LanguageSet via `backend/crates/language_profile/src/application/mutate_language_profile.rs` outbox append (refs: ADR-0001, ADR-0002, RISK-017) (depends: T106, T100)
+- [x] T169 [US3] Emit `FirstLanguageSetAcceptedV1` in the same transaction as first accepted LanguageSet via `backend/crates/language_profile/src/application/mutate_language_profile.rs` outbox append (refs: ADR-0001, ADR-0002, RISK-017) (depends: T106, T100)
 - [ ] T170 [US3] Implement public language_profile outbox application surface in `backend/crates/language_profile/src/application/profile_outbox.rs` with bounded operations to claim available `FirstLanguageSetAcceptedV1` events, return a versioned event envelope, acknowledge successful delivery, release or record bounded failure for retry, and expose eligible backlog/watermark information—SQL and `FOR UPDATE SKIP LOCKED` remain in language_profile infrastructure (refs: ADR-0001, ADR-0002, RISK-017) (depends: T169, T100)
 - [ ] T171 [P] [US3] Implement SQLx completion-projection and analysis-snapshot repositories in `backend/crates/onboarding/src/infrastructure/repositories/{completion_repository,analysis_snapshot_repository}.rs` (refs: data-model experiment_analysis_snapshots, DM-012) (depends: T049, T042)
 - [ ] T172 [US3] Register completion/analysis repositories in `backend/crates/onboarding/src/infrastructure/repositories/mod.rs` (refs: ADR-0001) (depends: T160, T171)
