@@ -337,11 +337,16 @@ impl fmt::Debug for VerifyTimingAnchorCommand {
     }
 }
 
-/// Cryptographic verification outcome. Timing-window classification remains T162.
+/// Cryptographic verification outcome. Timing-window classification uses these facts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimingAnchorVerifyOutcome {
-    /// Signature, purpose, key, and bindings matched. `anchor_id` is the bound identity.
-    Verified { anchor_id: [u8; 16] },
+    /// Signature, purpose, key, and bindings matched. Timing fields feed classification.
+    Verified {
+        anchor_id: [u8; 16],
+        anchored_at: ServerInstant,
+        document_expires_at: ServerInstant,
+        evidence_deadline: ServerInstant,
+    },
     /// Client evidence failed closed as diagnostic-only (FR-EXP-010).
     Diagnostic { reason: TimingAnchorDiagnostic },
 }

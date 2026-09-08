@@ -254,6 +254,7 @@ fn persist_command(
         ScreenDocumentId::from_bytes(fixture.document),
         variant,
         canonical_exposure_at,
+        canonical_exposure_at,
         ExposureTimingMode::OnlineReceived,
         "timing-anchor-v1",
     )

@@ -24,8 +24,10 @@
 //! `online_received` and uses `receivedAt`. Otherwise `offline_anchored` only when the
 //! candidate is no later than receipt + 2s and no more than seven days before receipt.
 
-// T154 consumes HS256 issuance through `TimingAnchorIssuer`. T161 verifies
-// exposure events through `TimingAnchorVerifier`. Offline classification remains T162.
+// T154 consumes HS256 issuance through `TimingAnchorIssuer`. T161/T162 verify
+// exposure events through `TimingAnchorVerifier`; application classification owns
+// counted online/offline vs diagnostic-only. This adapter still classifies in
+// unit tests that compile the file via `#[path]`.
 #![cfg_attr(
     not(test),
     expect(
@@ -652,10 +654,6 @@ pub struct VerifiedTimingAnchor {
     bindings: TimingAnchorBindings,
 }
 
-#[expect(
-    dead_code,
-    reason = "verified-anchor accessors reserved for event-ingestion consumers"
-)]
 impl VerifiedTimingAnchor {
     #[must_use]
     pub const fn anchor_id(&self) -> TimingAnchorId {
@@ -678,11 +676,13 @@ impl VerifiedTimingAnchor {
     }
 
     #[must_use]
+    #[expect(dead_code, reason = "key identity reserved for ingestion diagnostics")]
     pub fn key_id(&self) -> &TimingAnchorKeyId {
         &self.key_id
     }
 
     #[must_use]
+    #[expect(dead_code, reason = "bindings reserved for ingestion diagnostics")]
     pub fn bindings(&self) -> &TimingAnchorBindings {
         &self.bindings
     }
@@ -963,6 +963,9 @@ impl TimingAnchorVerifier for TimingAnchor {
         match TimingAnchor::verify(self, command.token(), &expected) {
             Ok(verified) => Ok(TimingAnchorVerifyOutcome::Verified {
                 anchor_id: verified.anchor_id().as_bytes(),
+                anchored_at: verified.anchored_at(),
+                document_expires_at: verified.document_expires_at(),
+                evidence_deadline: verified.evidence_deadline(),
             }),
             Err(TimingAnchorError::BindingMismatch) => Ok(TimingAnchorVerifyOutcome::Diagnostic {
                 reason: TimingAnchorDiagnostic::AnchorBindingMismatch,

@@ -1,0 +1,13 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "RenderTimingEvidence.json",
+    "oneOf": [
+        {
+            "$ref": "AnchoredElapsedTimingEvidence.json"
+        },
+        {
+            "$ref": "ClockDiscontinuityTimingEvidence.json"
+        }
+    ],
+    "description": "Client render timing: bounded elapsed evidence or clock discontinuity."
+}

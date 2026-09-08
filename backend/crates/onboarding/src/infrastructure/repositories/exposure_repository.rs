@@ -222,7 +222,8 @@ impl fmt::Debug for CountedExposure {
     }
 }
 
-/// First-use counted-exposure command. Server generates identity and receipt time.
+/// First-use counted-exposure command. Server generates identity; receipt time is
+/// the same instant used for exposure classification.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct PersistCountedExposure {
     product_user_id: ProductUserId,
@@ -232,6 +233,7 @@ pub(crate) struct PersistCountedExposure {
     document_id: ScreenDocumentId,
     variant: ExperimentAssignmentVariant,
     canonical_exposure_at: ServerInstant,
+    received_at: ServerInstant,
     timing_mode: ExposureTimingMode,
     timing_rule_version: TimingRuleVersion,
 }
@@ -246,6 +248,7 @@ impl PersistCountedExposure {
         document_id: ScreenDocumentId,
         variant: ExperimentAssignmentVariant,
         canonical_exposure_at: ServerInstant,
+        received_at: ServerInstant,
         timing_mode: ExposureTimingMode,
         timing_rule_version: &str,
     ) -> Result<Self, CountedExposureRepositoryError> {
@@ -257,6 +260,7 @@ impl PersistCountedExposure {
             document_id,
             variant,
             canonical_exposure_at,
+            received_at,
             timing_mode,
             timing_rule_version: TimingRuleVersion::try_from_input(timing_rule_version)?,
         })
@@ -273,6 +277,7 @@ impl fmt::Debug for PersistCountedExposure {
             .field("document_id", &self.document_id)
             .field("variant", &self.variant)
             .field("canonical_exposure_at", &self.canonical_exposure_at)
+            .field("received_at", &self.received_at)
             .field("timing_mode", &self.timing_mode)
             .field("timing_rule_version", &self.timing_rule_version)
             .finish()
@@ -330,6 +335,19 @@ impl SqlxCountedExposureRepository {
             .map_err(|_| CountedExposureRepositoryError::Unavailable)?;
         load_sticky(connection.as_mut(), product_user_id).await
     }
+
+    /// Load the counted exposure that was committed with a specific event ID.
+    ///
+    /// Exact event retries reconstruct timing mode from this row (FR-EXP-011,
+    /// FM-EXP-002). The event-ingestion table does not store `timing_mode`.
+    #[allow(clippy::unused_self)]
+    pub(crate) async fn load_by_event_id_on(
+        &self,
+        connection: &mut PgConnection,
+        event_id: [u8; 16],
+    ) -> Result<Option<CountedExposure>, CountedExposureRepositoryError> {
+        load_by_event_id(connection, event_id).await
+    }
 }
 
 async fn insert_counted_exposure(
@@ -345,8 +363,8 @@ async fn insert_counted_exposure(
                 pg_catalog.gen_random_uuid(), $1::uuid, $2, $3,
                 $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8,
                 TIMESTAMPTZ 'epoch' + $9 * INTERVAL '1 microsecond',
-                clock_timestamp(),
-                $10, $11)
+                TIMESTAMPTZ 'epoch' + $10 * INTERVAL '1 microsecond',
+                $11, $12)
              ON CONFLICT (product_user_id, experiment_id, experiment_version) DO NOTHING
              RETURNING counted_exposure_id::pg_catalog.text AS counted_exposure_id,
                        product_user_id::pg_catalog.text AS product_user_id,
@@ -372,6 +390,7 @@ async fn insert_counted_exposure(
     .bind(uuid_text(&command.document_id.as_bytes()))
     .bind(command.variant.as_str())
     .bind(command.canonical_exposure_at.as_unix_micros())
+    .bind(command.received_at.as_unix_micros())
     .bind(command.timing_mode.as_str())
     .bind(command.timing_rule_version.as_str())
     .fetch_optional(&mut *connection)
@@ -412,6 +431,40 @@ async fn load_sticky(
     .bind(uuid_text(product_user_id.as_bytes()))
     .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID)
     .bind(LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|_| CountedExposureRepositoryError::Unavailable)?;
+    match rows.as_slice() {
+        [] => Ok(None),
+        [row] => Ok(Some(parse_counted_exposure(row)?)),
+        _ => Err(CountedExposureRepositoryError::CorruptStoredState),
+    }
+}
+
+async fn load_by_event_id(
+    connection: &mut PgConnection,
+    event_id: [u8; 16],
+) -> Result<Option<CountedExposure>, CountedExposureRepositoryError> {
+    let rows = sqlx::query(
+        "SELECT counted_exposure_id::pg_catalog.text AS counted_exposure_id,
+                product_user_id::pg_catalog.text AS product_user_id,
+                experiment_id,
+                experiment_version,
+                assignment_id::pg_catalog.text AS assignment_id,
+                event_id::pg_catalog.text AS event_id,
+                onboarding_session_id::pg_catalog.text AS onboarding_session_id,
+                document_id::pg_catalog.text AS document_id,
+                variant,
+                (EXTRACT(EPOCH FROM canonical_exposure_at) * 1000000)::bigint
+                    AS canonical_exposure_at_micros,
+                (EXTRACT(EPOCH FROM received_at) * 1000000)::bigint AS received_at_micros,
+                timing_mode,
+                timing_rule_version
+           FROM onboarding.counted_exposures
+          WHERE event_id = $1::uuid
+          LIMIT 2",
+    )
+    .bind(uuid_text(&event_id))
     .fetch_all(&mut *connection)
     .await
     .map_err(|_| CountedExposureRepositoryError::Unavailable)?;

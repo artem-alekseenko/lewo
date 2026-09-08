@@ -304,7 +304,12 @@ async fn event_repository_inserts_recorded_started_event_with_digest() -> Result
     let payload = started_payload(session, document, correlation, operation, now, "1.0.0");
 
     let outcome = repository
-        .ingest(PersistOnboardingEvent::recorded(event_id, owner, payload)?)
+        .ingest(PersistOnboardingEvent::recorded(
+            event_id,
+            owner,
+            payload,
+            ServerInstant::from_unix_micros(now),
+        )?)
         .await?;
     assert!(matches!(outcome, IngestOnboardingEventOutcome::Inserted(_)));
     let stored = outcome.stored_event();
@@ -313,6 +318,7 @@ async fn event_repository_inserts_recorded_started_event_with_digest() -> Result
     assert_eq!(stored.ingestion_result(), EventIngestionResult::Recorded);
     assert_eq!(stored.diagnostic_reason(), None);
     assert_eq!(stored.canonical_exposure_at(), None);
+    assert_eq!(stored.received_at(), ServerInstant::from_unix_micros(now));
     assert_eq!(stored.digest().digest_bytes().len(), 32);
 
     let loaded = repository
@@ -342,7 +348,12 @@ async fn event_repository_exact_retry_replays_original_result() -> Result<()> {
     seed_session_and_draft(&pool, session, owner, correlation, document, operation).await?;
     let repository = SqlxEventRepository::new(pool.clone(), event_digest(now));
     let payload = started_payload(session, document, correlation, operation, now, "1.0.0");
-    let command = PersistOnboardingEvent::recorded(event_id, owner, payload)?;
+    let command = PersistOnboardingEvent::recorded(
+        event_id,
+        owner,
+        payload,
+        ServerInstant::from_unix_micros(now),
+    )?;
     let first = repository.ingest(command.clone()).await?;
     assert!(matches!(first, IngestOnboardingEventOutcome::Inserted(_)));
     let first_received = first.stored_event().received_at();
@@ -387,14 +398,24 @@ async fn event_repository_changed_payload_preserves_first_row() -> Result<()> {
     let repository = SqlxEventRepository::new(pool.clone(), event_digest(now));
     let original = started_payload(session, document, correlation, operation, now, "1.0.0");
     let first = repository
-        .ingest(PersistOnboardingEvent::recorded(event_id, owner, original)?)
+        .ingest(PersistOnboardingEvent::recorded(
+            event_id,
+            owner,
+            original,
+            ServerInstant::from_unix_micros(now),
+        )?)
         .await?;
     let first_hmac = first.stored_event().digest().digest_bytes().to_vec();
     let first_received = first.stored_event().received_at();
 
     let changed = started_payload(session, document, correlation, operation, now, "1.0.1");
     let reused = repository
-        .ingest(PersistOnboardingEvent::recorded(event_id, owner, changed)?)
+        .ingest(PersistOnboardingEvent::recorded(
+            event_id,
+            owner,
+            changed,
+            ServerInstant::from_unix_micros(now),
+        )?)
         .await?;
     assert!(matches!(
         reused,
@@ -445,12 +466,18 @@ async fn event_repository_hides_other_owner_event() -> Result<()> {
             event_id,
             owner,
             payload.clone(),
+            ServerInstant::from_unix_micros(now),
         )?)
         .await?;
 
     assert_eq!(
         repository
-            .ingest(PersistOnboardingEvent::recorded(event_id, other, payload)?)
+            .ingest(PersistOnboardingEvent::recorded(
+                event_id,
+                other,
+                payload,
+                ServerInstant::from_unix_micros(now),
+            )?)
             .await,
         Err(EventRepositoryError::NotFound)
     );
@@ -510,6 +537,7 @@ async fn event_repository_persists_diagnostic_only_and_runtime_role() -> Result<
             payload,
             "anchor_invalid".to_owned(),
             None,
+            ServerInstant::from_unix_micros(now),
         )?)
         .await?;
     assert!(matches!(outcome, IngestOnboardingEventOutcome::Inserted(_)));

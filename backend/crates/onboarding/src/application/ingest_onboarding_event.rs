@@ -1,20 +1,23 @@
 //! Typed onboarding event ingestion (FR-EXP-009..011).
 //!
 //! Classifies first-use `experiment_variant_rendered` evidence through the timing-anchor
-//! verifier, persists all seven TypeSpec variants through
-//! [`OnboardingEventIngestionRepository`], and records event-identifier-reuse audits.
-//! Event-digest HMAC verification remains an adapter concern. Offline elapsed-window
-//! classification remains T162. Assignment is not exposure (FR-EXP-008, RISK-007).
+//! verifier and application exposure classification, persists all seven TypeSpec
+//! variants through [`OnboardingEventIngestionRepository`], and records
+//! event-identifier-reuse audits. Event-digest HMAC verification remains an adapter
+//! concern. Assignment is not exposure (FR-EXP-008, RISK-007).
 
 use std::fmt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use shared_kernel::{AccountBindingId, ProductUserId, ServerClock, ServerInstant};
+use shared_kernel::{AccountBindingId, ProductUserId, ServerInstant};
 use thiserror::Error;
 
 use super::audit_policy::{
     OnboardingAuditPolicy, OnboardingEventResultKind, OnboardingTimingRejection,
+};
+use super::classify_exposure::{
+    ClassifiedExposure, ExposureTimingEvidence, classify_exposure_from_verification,
 };
 use super::negotiate_screen_document::ClientPlatform;
 use super::ports::assignment_repository::{
@@ -29,8 +32,7 @@ use super::ports::onboarding_audit::{
     OnboardingAuditError,
 };
 use super::ports::timing_anchor::{
-    TimingAnchorDiagnostic, TimingAnchorVerifier, TimingAnchorVerifyOutcome,
-    VerifyTimingAnchorCommand, VerifyTimingAnchorError,
+    TimingAnchorVerifier, VerifyTimingAnchorCommand, VerifyTimingAnchorError,
 };
 use crate::domain::screen_document::{
     CorrelationId, OnboardingSessionId, OperationId, SchemaVersion, ScreenDocumentId, SemanticId,
@@ -433,6 +435,22 @@ impl fmt::Debug for IngestedEventEnvelope {
     }
 }
 
+/// TypeSpec-aligned render timing: bounded elapsed or clock discontinuity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IngestedTimingEvidence {
+    Elapsed { milliseconds: u32 },
+    ClockDiscontinuity,
+}
+
+impl IngestedTimingEvidence {
+    fn as_classification(self) -> ExposureTimingEvidence {
+        match self {
+            Self::Elapsed { milliseconds } => ExposureTimingEvidence::Elapsed { milliseconds },
+            Self::ClockDiscontinuity => ExposureTimingEvidence::ClockDiscontinuity,
+        }
+    }
+}
+
 /// Closed type-specific body for the seven v1 event variants.
 #[derive(Clone, PartialEq, Eq)]
 pub enum IngestedOnboardingEventBody {
@@ -443,7 +461,7 @@ pub enum IngestedOnboardingEventBody {
     ExperimentVariantRendered {
         operation_id: OperationId,
         experiment: IngestedExperimentContext,
-        elapsed_milliseconds: u32,
+        timing: IngestedTimingEvidence,
         anchor_id: [u8; 16],
         timing_token: Box<str>,
         issued_document: IssuedDocumentTimingContext,
@@ -532,14 +550,14 @@ impl fmt::Debug for IngestedOnboardingEventBody {
                 .finish(),
             Self::ExperimentVariantRendered {
                 experiment,
-                elapsed_milliseconds,
+                timing,
                 issued_document,
                 ..
             } => formatter
                 .debug_struct("ExperimentVariantRendered")
                 .field("operation_id", &"REDACTED")
                 .field("experiment", experiment)
-                .field("elapsed_milliseconds", elapsed_milliseconds)
+                .field("timing", timing)
                 .field("anchor_id", &"REDACTED")
                 .field("timing_token", &"REDACTED")
                 .field("issued_document", issued_document)
@@ -726,6 +744,7 @@ impl CountedExposureTimingMode {
 pub struct ClassifiedOnboardingEventPersist {
     command: IngestOnboardingEventCommand,
     result: PersistedOnboardingEventResult,
+    received_at: ServerInstant,
 }
 
 impl ClassifiedOnboardingEventPersist {
@@ -733,8 +752,13 @@ impl ClassifiedOnboardingEventPersist {
     pub fn new(
         command: IngestOnboardingEventCommand,
         result: PersistedOnboardingEventResult,
+        received_at: ServerInstant,
     ) -> Self {
-        Self { command, result }
+        Self {
+            command,
+            result,
+            received_at,
+        }
     }
 
     #[must_use]
@@ -746,6 +770,11 @@ impl ClassifiedOnboardingEventPersist {
     pub const fn result(&self) -> PersistedOnboardingEventResult {
         self.result
     }
+
+    #[must_use]
+    pub const fn received_at(&self) -> ServerInstant {
+        self.received_at
+    }
 }
 
 impl fmt::Debug for ClassifiedOnboardingEventPersist {
@@ -754,6 +783,7 @@ impl fmt::Debug for ClassifiedOnboardingEventPersist {
             .debug_struct("ClassifiedOnboardingEventPersist")
             .field("command", &self.command)
             .field("result", &self.result)
+            .field("received_at", &self.received_at)
             .finish()
     }
 }
@@ -875,6 +905,11 @@ pub enum OnboardingEventIngestionRepositoryError {
 /// Persistence boundary for typed events, digest replay, and counted-exposure pairing.
 #[async_trait]
 pub trait OnboardingEventIngestionRepository: Send + Sync {
+    /// Authoritative server receipt instant for the next first insertion (ADR-0005).
+    async fn receipt_instant(
+        &self,
+    ) -> Result<ServerInstant, OnboardingEventIngestionRepositoryError>;
+
     /// Whether this owner already has a counted first-use exposure (FR-EXP-008).
     async fn has_counted_exposure(
         &self,
@@ -895,7 +930,6 @@ pub struct IngestOnboardingEvent {
     assignments: Arc<dyn ExperimentAssignmentRepository>,
     verifier: Arc<dyn TimingAnchorVerifier>,
     audit_policy: OnboardingAuditPolicy,
-    clock: Arc<dyn ServerClock + Send + Sync>,
 }
 
 impl IngestOnboardingEvent {
@@ -905,14 +939,12 @@ impl IngestOnboardingEvent {
         assignments: Arc<dyn ExperimentAssignmentRepository>,
         verifier: Arc<dyn TimingAnchorVerifier>,
         audit_policy: OnboardingAuditPolicy,
-        clock: Arc<dyn ServerClock + Send + Sync>,
     ) -> Self {
         Self {
             events,
             assignments,
             verifier,
             audit_policy,
-            clock,
         }
     }
 
@@ -922,7 +954,12 @@ impl IngestOnboardingEvent {
         &self,
         command: IngestOnboardingEventCommand,
     ) -> Result<IngestOnboardingEventOutcome, IngestOnboardingEventError> {
-        let result = self.classify_first_use(&command).await?;
+        let received_at = self
+            .events
+            .receipt_instant()
+            .await
+            .map_err(map_exposure_lookup_error)?;
+        let result = self.classify_first_use(&command, received_at).await?;
         let document_id =
             OnboardingAuditDocumentId::from_bytes(command.envelope().document_id().as_bytes());
         let correlation_id = OnboardingAuditCorrelationId::from_bytes(
@@ -930,7 +967,7 @@ impl IngestOnboardingEvent {
         );
         let product_user_id = command.product_user_id();
         let event_id = command.event_id();
-        let classified = ClassifiedOnboardingEventPersist::new(command, result);
+        let classified = ClassifiedOnboardingEventPersist::new(command, result, received_at);
         match self.events.ingest(classified).await {
             Ok(
                 IngestOnboardingEventPersistOutcome::Inserted(stored)
@@ -970,9 +1007,11 @@ impl IngestOnboardingEvent {
     async fn classify_first_use(
         &self,
         command: &IngestOnboardingEventCommand,
+        received_at: ServerInstant,
     ) -> Result<PersistedOnboardingEventResult, IngestOnboardingEventError> {
         let IngestedOnboardingEventBody::ExperimentVariantRendered {
             experiment,
+            timing,
             anchor_id,
             timing_token,
             issued_document,
@@ -1021,28 +1060,18 @@ impl IngestOnboardingEvent {
             command.envelope().schema_version().clone(),
             issued_document.allowlist_version(),
         );
-        match self
+        let outcome = self
             .verifier
             .verify(&verify_command)
-            .map_err(map_verify_error)?
-        {
-            TimingAnchorVerifyOutcome::Verified {
-                anchor_id: verified_anchor_id,
-            } if verified_anchor_id == *anchor_id => Ok(PersistedOnboardingEventResult::Counted {
-                canonical_exposure_at: self.clock.now(),
-                timing_mode: CountedExposureTimingMode::OnlineReceived,
-            }),
-            TimingAnchorVerifyOutcome::Verified { .. } => {
-                Ok(PersistedOnboardingEventResult::DiagnosticOnly {
-                    reason: OnboardingTimingRejection::AnchorBindingMismatch,
-                })
-            }
-            TimingAnchorVerifyOutcome::Diagnostic { reason } => {
-                Ok(PersistedOnboardingEventResult::DiagnosticOnly {
-                    reason: map_timing_diagnostic(reason),
-                })
-            }
-        }
+            .map_err(map_verify_error)?;
+        Ok(map_classified_exposure(
+            classify_exposure_from_verification(
+                outcome,
+                *anchor_id,
+                timing.as_classification(),
+                received_at,
+            ),
+        ))
     }
 }
 
@@ -1094,12 +1123,17 @@ fn map_stored_outcome(stored: &PersistedOnboardingEvent) -> IngestOnboardingEven
     }
 }
 
-fn map_timing_diagnostic(reason: TimingAnchorDiagnostic) -> OnboardingTimingRejection {
-    match reason {
-        TimingAnchorDiagnostic::AnchorInvalid => OnboardingTimingRejection::AnchorInvalid,
-        TimingAnchorDiagnostic::AnchorExpired => OnboardingTimingRejection::AnchorExpired,
-        TimingAnchorDiagnostic::AnchorBindingMismatch => {
-            OnboardingTimingRejection::AnchorBindingMismatch
+fn map_classified_exposure(classified: ClassifiedExposure) -> PersistedOnboardingEventResult {
+    match classified {
+        ClassifiedExposure::Counted {
+            canonical_exposure_at,
+            timing_mode,
+        } => PersistedOnboardingEventResult::Counted {
+            canonical_exposure_at,
+            timing_mode,
+        },
+        ClassifiedExposure::DiagnosticOnly { reason } => {
+            PersistedOnboardingEventResult::DiagnosticOnly { reason }
         }
     }
 }
@@ -1149,6 +1183,8 @@ mod tests {
     use shared_kernel::ServerInstant;
 
     use super::*;
+    use crate::application::ports::TimingAnchorDiagnostic;
+    use crate::application::ports::TimingAnchorVerifyOutcome;
     use crate::application::ports::assignment_repository::{
         EligibilityPolicyVersion, ExperimentAssignment, ExperimentAssignmentBucket,
         PersistExperimentAssignment, PersistExperimentAssignmentOutcome,
@@ -1162,6 +1198,8 @@ mod tests {
     };
 
     const NOW_MICROS: i64 = 1_700_000_000_000_000;
+    const RECEIPT_MICROS: i64 = NOW_MICROS + 500_000;
+    const DAY_MICROS: i64 = 86_400_000_000;
     const SECRET_TOKEN: &str = "header.payload.secret-signature";
 
     struct MemoryEvents {
@@ -1189,6 +1227,12 @@ mod tests {
 
     #[async_trait]
     impl OnboardingEventIngestionRepository for MemoryEvents {
+        async fn receipt_instant(
+            &self,
+        ) -> Result<ServerInstant, OnboardingEventIngestionRepositoryError> {
+            Ok(ServerInstant::from_unix_micros(RECEIPT_MICROS))
+        }
+
         async fn has_counted_exposure(
             &self,
             product_user_id: ProductUserId,
@@ -1223,7 +1267,7 @@ mod tests {
                 command.command().event_id(),
                 owner,
                 command.result(),
-                ServerInstant::from_unix_micros(NOW_MICROS),
+                command.received_at(),
                 command.command().body().experiment().map(|context| {
                     OnboardingAuditAssignmentId::from_bytes(context.assignment_id().as_bytes())
                 }),
@@ -1346,14 +1390,6 @@ mod tests {
         }
     }
 
-    struct FixedClock;
-
-    impl ServerClock for FixedClock {
-        fn now(&self) -> ServerInstant {
-            ServerInstant::from_unix_micros(NOW_MICROS)
-        }
-    }
-
     fn uuid_bytes(seed: u8) -> [u8; 16] {
         let mut bytes = [seed; 16];
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -1472,13 +1508,60 @@ mod tests {
     }
 
     fn rendered_body(anchor_id: [u8; 16]) -> IngestedOnboardingEventBody {
+        rendered_body_with_elapsed(anchor_id, 120)
+    }
+
+    fn rendered_body_with_elapsed(
+        anchor_id: [u8; 16],
+        elapsed_milliseconds: u32,
+    ) -> IngestedOnboardingEventBody {
+        rendered_body_with_timing(
+            anchor_id,
+            IngestedTimingEvidence::Elapsed {
+                milliseconds: elapsed_milliseconds,
+            },
+        )
+    }
+
+    fn rendered_body_clock_discontinuity(anchor_id: [u8; 16]) -> IngestedOnboardingEventBody {
+        rendered_body_with_timing(anchor_id, IngestedTimingEvidence::ClockDiscontinuity)
+    }
+
+    fn rendered_body_with_timing(
+        anchor_id: [u8; 16],
+        timing: IngestedTimingEvidence,
+    ) -> IngestedOnboardingEventBody {
         IngestedOnboardingEventBody::ExperimentVariantRendered {
             operation_id: operation(),
             experiment: experiment(ExperimentAssignmentVariant::Compact),
-            elapsed_milliseconds: 120,
+            timing,
             anchor_id,
             timing_token: SECRET_TOKEN.into(),
             issued_document: issued_document(),
+        }
+    }
+
+    fn verified_outcome(anchor: [u8; 16]) -> TimingAnchorVerifyOutcome {
+        TimingAnchorVerifyOutcome::Verified {
+            anchor_id: anchor,
+            anchored_at: ServerInstant::from_unix_micros(NOW_MICROS),
+            document_expires_at: ServerInstant::from_unix_micros(NOW_MICROS + 1_000_000),
+            evidence_deadline: ServerInstant::from_unix_micros(
+                NOW_MICROS + 1_000_000 + 7 * DAY_MICROS,
+            ),
+        }
+    }
+
+    fn delayed_offline_verified_outcome(anchor: [u8; 16]) -> TimingAnchorVerifyOutcome {
+        TimingAnchorVerifyOutcome::Verified {
+            anchor_id: anchor,
+            anchored_at: ServerInstant::from_unix_micros(NOW_MICROS - DAY_MICROS),
+            document_expires_at: ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + DAY_MICROS,
+            ),
+            evidence_deadline: ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + DAY_MICROS + 7 * DAY_MICROS,
+            ),
         }
     }
 
@@ -1517,7 +1600,6 @@ mod tests {
             assignments,
             verifier,
             OnboardingAuditPolicy::new(audit, "onboarding-audit-v1").expect("policy"),
-            Arc::new(FixedClock),
         )
     }
 
@@ -1611,7 +1693,7 @@ mod tests {
             error,
             IngestOnboardingEventError::EventIdentifierReused {
                 event_id: event_id(0x21),
-                received_at: ServerInstant::from_unix_micros(NOW_MICROS),
+                received_at: ServerInstant::from_unix_micros(RECEIPT_MICROS),
                 first_result: OnboardingEventResultKind::Recorded,
             }
         );
@@ -1652,8 +1734,7 @@ mod tests {
         let assignments = MemoryAssignments::new();
         assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
         let anchor = uuid_bytes(0x71);
-        let verifier =
-            MemoryVerifier::with(TimingAnchorVerifyOutcome::Verified { anchor_id: anchor });
+        let verifier = MemoryVerifier::with(verified_outcome(anchor));
         let outcome = ingest(
             events.clone(),
             assignments,
@@ -1667,8 +1748,172 @@ mod tests {
         assert_eq!(
             events.stored(event_id(0x21)).result(),
             PersistedOnboardingEventResult::Counted {
-                canonical_exposure_at: ServerInstant::from_unix_micros(NOW_MICROS),
+                canonical_exposure_at: ServerInstant::from_unix_micros(RECEIPT_MICROS),
                 timing_mode: CountedExposureTimingMode::OnlineReceived,
+            }
+        );
+        assert_eq!(
+            events.stored(event_id(0x21)).received_at(),
+            ServerInstant::from_unix_micros(RECEIPT_MICROS)
+        );
+    }
+
+    #[test]
+    fn ingest_online_counted_canonical_matches_persisted_receipt() {
+        let events = MemoryEvents::new();
+        let assignments = MemoryAssignments::new();
+        assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
+        let anchor = uuid_bytes(0x71);
+        let verifier = MemoryVerifier::with(verified_outcome(anchor));
+        ingest(
+            events.clone(),
+            assignments,
+            verifier,
+            RecordingAudit::new(),
+            command(owner(), envelope(0x21), rendered_body(anchor)),
+        )
+        .expect("counted");
+        let stored = events.stored(event_id(0x21));
+        let PersistedOnboardingEventResult::Counted {
+            canonical_exposure_at,
+            timing_mode,
+        } = stored.result()
+        else {
+            panic!("expected counted online exposure");
+        };
+        assert_eq!(timing_mode, CountedExposureTimingMode::OnlineReceived);
+        assert_eq!(canonical_exposure_at, stored.received_at());
+        assert_ne!(
+            stored.received_at(),
+            ServerInstant::from_unix_micros(NOW_MICROS)
+        );
+    }
+
+    #[test]
+    fn ingest_verified_delayed_render_is_offline_anchored() {
+        let events = MemoryEvents::new();
+        let assignments = MemoryAssignments::new();
+        assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
+        let anchor = uuid_bytes(0x71);
+        let elapsed_ms = 60_000_u32;
+        let verifier = MemoryVerifier::with(delayed_offline_verified_outcome(anchor));
+        let outcome = ingest(
+            events.clone(),
+            assignments,
+            verifier,
+            RecordingAudit::new(),
+            command(
+                owner(),
+                envelope(0x21),
+                rendered_body_with_elapsed(anchor, elapsed_ms),
+            ),
+        )
+        .expect("counted");
+        assert_eq!(outcome, IngestOnboardingEventOutcome::Counted);
+        assert_eq!(
+            events.stored(event_id(0x21)).result(),
+            PersistedOnboardingEventResult::Counted {
+                canonical_exposure_at: ServerInstant::from_unix_micros(
+                    NOW_MICROS - DAY_MICROS + i64::from(elapsed_ms) * 1_000
+                ),
+                timing_mode: CountedExposureTimingMode::OfflineAnchored,
+            }
+        );
+    }
+
+    #[test]
+    fn ingest_exact_retry_preserves_offline_anchored_result() {
+        let events = MemoryEvents::new();
+        let assignments = MemoryAssignments::new();
+        assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
+        let anchor = uuid_bytes(0x71);
+        let elapsed_ms = 60_000_u32;
+        let verifier = MemoryVerifier::with(delayed_offline_verified_outcome(anchor));
+        let first_command = command(
+            owner(),
+            envelope(0x21),
+            rendered_body_with_elapsed(anchor, elapsed_ms),
+        );
+        let first = ingest(
+            events.clone(),
+            assignments.clone(),
+            verifier.clone(),
+            RecordingAudit::new(),
+            first_command.clone(),
+        )
+        .expect("first");
+        let retry = ingest(
+            events.clone(),
+            assignments,
+            verifier,
+            RecordingAudit::new(),
+            first_command,
+        )
+        .expect("retry");
+        let expected = PersistedOnboardingEventResult::Counted {
+            canonical_exposure_at: ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + i64::from(elapsed_ms) * 1_000,
+            ),
+            timing_mode: CountedExposureTimingMode::OfflineAnchored,
+        };
+        assert_eq!(first, IngestOnboardingEventOutcome::Counted);
+        assert_eq!(retry, IngestOnboardingEventOutcome::Counted);
+        assert_eq!(events.stored(event_id(0x21)).result(), expected);
+    }
+
+    #[test]
+    fn ingest_future_elapsed_is_diagnostic_only() {
+        let events = MemoryEvents::new();
+        let assignments = MemoryAssignments::new();
+        assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
+        let anchor = uuid_bytes(0x71);
+        let verifier = MemoryVerifier::with(verified_outcome(anchor));
+        let outcome = ingest(
+            events.clone(),
+            assignments,
+            verifier,
+            RecordingAudit::new(),
+            command(
+                owner(),
+                envelope(0x21),
+                rendered_body_with_elapsed(anchor, 5_000),
+            ),
+        )
+        .expect("diagnostic");
+        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_eq!(
+            events.stored(event_id(0x21)).result(),
+            PersistedOnboardingEventResult::DiagnosticOnly {
+                reason: OnboardingTimingRejection::DerivedTimeInFuture,
+            }
+        );
+    }
+
+    #[test]
+    fn ingest_clock_discontinuity_is_diagnostic_only() {
+        let events = MemoryEvents::new();
+        let assignments = MemoryAssignments::new();
+        assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
+        let anchor = uuid_bytes(0x71);
+        let verifier = MemoryVerifier::with(verified_outcome(anchor));
+        let outcome = ingest(
+            events.clone(),
+            assignments,
+            verifier.clone(),
+            RecordingAudit::new(),
+            command(
+                owner(),
+                envelope(0x21),
+                rendered_body_clock_discontinuity(anchor),
+            ),
+        )
+        .expect("diagnostic");
+        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_eq!(verifier.calls(), 1);
+        assert_eq!(
+            events.stored(event_id(0x21)).result(),
+            PersistedOnboardingEventResult::DiagnosticOnly {
+                reason: OnboardingTimingRejection::ClockDiscontinuity,
             }
         );
     }
@@ -1750,8 +1995,7 @@ mod tests {
         let assignments = MemoryAssignments::new();
         assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
         let anchor = uuid_bytes(0x71);
-        let verifier =
-            MemoryVerifier::with(TimingAnchorVerifyOutcome::Verified { anchor_id: anchor });
+        let verifier = MemoryVerifier::with(verified_outcome(anchor));
         let first = ingest(
             events.clone(),
             assignments.clone(),
@@ -1782,9 +2026,7 @@ mod tests {
         let events = MemoryEvents::new();
         let assignments = MemoryAssignments::new();
         assignments.insert(sticky_assignment(ExperimentAssignmentVariant::Compact));
-        let verifier = MemoryVerifier::with(TimingAnchorVerifyOutcome::Verified {
-            anchor_id: uuid_bytes(0x72),
-        });
+        let verifier = MemoryVerifier::with(verified_outcome(uuid_bytes(0x72)));
         let outcome = ingest(
             events.clone(),
             assignments,

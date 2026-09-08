@@ -25,9 +25,9 @@ use crate::application::ports::{
     LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION,
 };
 use crate::infrastructure::crypto::event_digest::{
-    CanonicalEventBody, CanonicalEventPayload, EVENT_DIGEST_ENCODING_VERSION,
-    EVENT_DIGEST_HASH_RULE_VERSION, EventDigest, EventDigestError, EventRetryDetection, EventType,
-    StoredEventDigest,
+    CanonicalEventBody, CanonicalEventPayload, CanonicalTimingEvidence,
+    EVENT_DIGEST_ENCODING_VERSION, EVENT_DIGEST_HASH_RULE_VERSION, EventDigest, EventDigestError,
+    EventRetryDetection, EventType, StoredEventDigest,
 };
 
 const MAXIMUM_DIAGNOSTIC_REASON_CHARS: usize = 64;
@@ -192,9 +192,11 @@ pub(crate) struct PersistOnboardingEvent {
     diagnostic_reason: Option<Box<str>>,
     canonical_exposure_at: Option<ServerInstant>,
     timing_evidence_digest: Option<[u8; 32]>,
+    received_at: ServerInstant,
 }
 
 impl PersistOnboardingEvent {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         event_id: OnboardingEventId,
         product_user_id: ProductUserId,
@@ -203,6 +205,7 @@ impl PersistOnboardingEvent {
         diagnostic_reason: Option<String>,
         canonical_exposure_at: Option<ServerInstant>,
         timing_evidence_digest: Option<[u8; 32]>,
+        received_at: ServerInstant,
     ) -> Result<Self, EventRepositoryError> {
         let diagnostic_reason = diagnostic_reason
             .map(|reason| validate_diagnostic_reason(&reason))
@@ -236,6 +239,7 @@ impl PersistOnboardingEvent {
             diagnostic_reason,
             canonical_exposure_at,
             timing_evidence_digest,
+            received_at,
         })
     }
 
@@ -243,6 +247,7 @@ impl PersistOnboardingEvent {
         event_id: OnboardingEventId,
         product_user_id: ProductUserId,
         payload: CanonicalEventPayload,
+        received_at: ServerInstant,
     ) -> Result<Self, EventRepositoryError> {
         Self::new(
             event_id,
@@ -252,6 +257,7 @@ impl PersistOnboardingEvent {
             None,
             None,
             None,
+            received_at,
         )
     }
 
@@ -261,6 +267,7 @@ impl PersistOnboardingEvent {
         payload: CanonicalEventPayload,
         diagnostic_reason: String,
         timing_evidence_digest: Option<[u8; 32]>,
+        received_at: ServerInstant,
     ) -> Result<Self, EventRepositoryError> {
         Self::new(
             event_id,
@@ -270,6 +277,7 @@ impl PersistOnboardingEvent {
             Some(diagnostic_reason),
             None,
             timing_evidence_digest,
+            received_at,
         )
     }
 
@@ -279,6 +287,7 @@ impl PersistOnboardingEvent {
         payload: CanonicalEventPayload,
         canonical_exposure_at: ServerInstant,
         timing_evidence_digest: [u8; 32],
+        received_at: ServerInstant,
     ) -> Result<Self, EventRepositoryError> {
         Self::new(
             event_id,
@@ -288,6 +297,7 @@ impl PersistOnboardingEvent {
             None,
             Some(canonical_exposure_at),
             Some(timing_evidence_digest),
+            received_at,
         )
     }
 }
@@ -301,6 +311,7 @@ impl fmt::Debug for PersistOnboardingEvent {
             .field("ingestion_result", &self.ingestion_result)
             .field("diagnostic_reason", &self.diagnostic_reason)
             .field("canonical_exposure_at", &self.canonical_exposure_at)
+            .field("received_at", &self.received_at)
             .field(
                 "timing_evidence_digest",
                 &self.timing_evidence_digest.map(|_| "REDACTED"),
@@ -335,7 +346,7 @@ impl SqlxEventRepository {
             return classify_retry(&self.digest, existing, &command);
         }
 
-        let received_at = database_now(connection).await?;
+        let received_at = command.received_at;
         let required_until =
             EventDigest::deduplication_until(received_at).map_err(map_digest_create)?;
         let stored_digest = self
@@ -393,6 +404,16 @@ impl SqlxEventRepository {
             Some(_) | None => Ok(None),
         }
     }
+
+    /// Authoritative PostgreSQL receipt instant for first insertion classification.
+    pub(crate) async fn receipt_instant(&self) -> Result<ServerInstant, EventRepositoryError> {
+        let mut connection = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|_| EventRepositoryError::Unavailable)?;
+        database_now(connection.as_mut()).await
+    }
 }
 
 async fn insert_event(
@@ -414,9 +435,13 @@ async fn insert_event(
     };
     let elapsed_milliseconds = match command.payload.body() {
         CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds,
+            timing: CanonicalTimingEvidence::Elapsed { milliseconds },
             ..
-        } => Some(i64::from(*elapsed_milliseconds)),
+        } => Some(i64::from(*milliseconds)),
+        CanonicalEventBody::ExperimentVariantRendered {
+            timing: CanonicalTimingEvidence::ClockDiscontinuity,
+            ..
+        } => None,
         _ => None,
     };
     let inserted = sqlx::query(
@@ -603,10 +628,14 @@ async fn database_now(
 fn payload_projection(body: &CanonicalEventBody) -> Result<Option<String>, EventRepositoryError> {
     let value = match body {
         CanonicalEventBody::OnboardingStarted => return Ok(None),
-        CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds,
-            ..
-        } => json_object(&[("elapsed_milliseconds", Value::from(*elapsed_milliseconds))])?,
+        CanonicalEventBody::ExperimentVariantRendered { timing, .. } => match timing {
+            CanonicalTimingEvidence::Elapsed { milliseconds } => {
+                json_object(&[("elapsed_milliseconds", Value::from(*milliseconds))])?
+            }
+            CanonicalTimingEvidence::ClockDiscontinuity => {
+                json_object(&[("clock_discontinuity", Value::Bool(true))])?
+            }
+        },
         CanonicalEventBody::ValidationError {
             prevented_action,
             issue_codes,

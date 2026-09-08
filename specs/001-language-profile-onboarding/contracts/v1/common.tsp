@@ -157,6 +157,26 @@ model AnchoredElapsedTimingEvidence {
   clientOccurredAt?: utcDateTime;
 }
 
+/**
+ * Lost monotonic baseline (reload, restart, or unacceptable sleep).
+ * Never carries elapsed milliseconds and never falls back to wall time.
+ */
+model ClockDiscontinuityTimingEvidence {
+  anchorId: TimingAnchorId;
+  token: OpaqueTimingToken;
+  kind: "clock_discontinuity";
+
+  /** Diagnostic wall-clock value only; never a canonical experiment timestamp. */
+  clientOccurredAt?: utcDateTime;
+}
+
+/** Client render timing: bounded elapsed evidence or clock discontinuity. */
+@TypeSpec.JsonSchema.oneOf
+union RenderTimingEvidence {
+  elapsed: AnchoredElapsedTimingEvidence,
+  clockDiscontinuity: ClockDiscontinuityTimingEvidence,
+}
+
 /** Stable language catalogue embedded in a ScreenDocument for bounded offline use. */
 model LanguageOption {
   optionId: LanguageOptionId;

@@ -1,0 +1,31 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ClockDiscontinuityTimingEvidence.json",
+    "type": "object",
+    "properties": {
+        "anchorId": {
+            "$ref": "TimingAnchorId.json"
+        },
+        "token": {
+            "$ref": "OpaqueTimingToken.json"
+        },
+        "kind": {
+            "type": "string",
+            "const": "clock_discontinuity"
+        },
+        "clientOccurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Diagnostic wall-clock value only; never a canonical experiment timestamp."
+        }
+    },
+    "required": [
+        "anchorId",
+        "token",
+        "kind"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Lost monotonic baseline (reload, restart, or unacceptable sleep).\nNever carries elapsed milliseconds and never falls back to wall time."
+}

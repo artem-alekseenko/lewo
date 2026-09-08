@@ -17,7 +17,7 @@
             "const": true
         },
         "timing": {
-            "$ref": "AnchoredElapsedTimingEvidence.json"
+            "$ref": "RenderTimingEvidence.json"
         }
     },
     "required": [

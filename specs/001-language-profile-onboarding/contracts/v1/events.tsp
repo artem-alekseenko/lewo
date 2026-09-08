@@ -36,7 +36,7 @@ model ExposureRenderEvidence {
   visible: true;
   inAccessibilityTree: true;
   operable: true;
-  timing: AnchoredElapsedTimingEvidence;
+  timing: RenderTimingEvidence;
 }
 
 model ExperimentVariantRenderedEvent {

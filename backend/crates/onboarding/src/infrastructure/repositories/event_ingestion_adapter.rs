@@ -7,7 +7,7 @@
 
 use async_trait::async_trait;
 use sha2::{Digest as _, Sha256};
-use shared_kernel::ProductUserId;
+use shared_kernel::{ProductUserId, ServerInstant};
 use sqlx::PgPool;
 
 use crate::application::audit_policy::OnboardingTimingRejection;
@@ -15,15 +15,15 @@ use crate::application::ingest_onboarding_event::{
     ClassifiedOnboardingEventPersist, CountedExposureTimingMode, IngestOnboardingEventCommand,
     IngestOnboardingEventPersistOutcome, IngestedOnboardingEventBody, IngestedOnboardingEventId,
     IngestedOnboardingExitReason, IngestedSafeFallbackReason, IngestedSynchronizationFailureCode,
-    IngestedValidationIssueCode, IngestedValidationPreventedAction,
+    IngestedTimingEvidence, IngestedValidationIssueCode, IngestedValidationPreventedAction,
     OnboardingEventIngestionRepository, OnboardingEventIngestionRepositoryError,
     PersistedOnboardingEvent, PersistedOnboardingEventResult,
 };
 use crate::application::ports::onboarding_audit::OnboardingAuditAssignmentId;
 use crate::infrastructure::crypto::event_digest::{
     CanonicalEventBody, CanonicalEventEnvelope, CanonicalEventPayload, CanonicalExperimentContext,
-    LanguageSetId, OnboardingExitReason, SafeFallbackReason, SynchronizationFailureCode,
-    ValidationIssueCode, ValidationPreventedAction,
+    CanonicalTimingEvidence, LanguageSetId, OnboardingExitReason, SafeFallbackReason,
+    SynchronizationFailureCode, ValidationIssueCode, ValidationPreventedAction,
 };
 use crate::infrastructure::crypto::timing_anchor::TimingAnchorId;
 use crate::infrastructure::repositories::event_repository::{
@@ -68,6 +68,12 @@ impl SqlxOnboardingEventIngestion {
 
 #[async_trait]
 impl OnboardingEventIngestionRepository for SqlxOnboardingEventIngestion {
+    async fn receipt_instant(
+        &self,
+    ) -> Result<ServerInstant, OnboardingEventIngestionRepositoryError> {
+        self.events.receipt_instant().await.map_err(map_event_error)
+    }
+
     async fn has_counted_exposure(
         &self,
         product_user_id: ProductUserId,
@@ -97,7 +103,13 @@ impl OnboardingEventIngestionRepository for SqlxOnboardingEventIngestion {
         if let IngestOnboardingEventOutcome::Inserted(_) = &outcome {
             persist_side_effects(&self.facts, &self.exposures, &mut transaction, &command).await?;
         }
-        let mapped = map_event_outcome(outcome, command.command())?;
+        let mapped = map_event_outcome(
+            &self.exposures,
+            &mut transaction,
+            outcome,
+            command.command(),
+        )
+        .await?;
         transaction
             .commit()
             .await
@@ -139,6 +151,7 @@ async fn persist_side_effects(
                 command.command().envelope().document_id(),
                 experiment.variant(),
                 canonical_exposure_at,
+                command.received_at(),
                 map_timing_mode(timing_mode),
                 TIMING_RULE_VERSION,
             )
@@ -160,9 +173,11 @@ fn to_persist_event(
     let event_id = OnboardingEventId::from_bytes(classified.command().event_id().as_bytes());
     let owner = classified.command().product_user_id();
     let timing_digest = timing_evidence_digest(classified.command());
+    let received_at = classified.received_at();
     match classified.result() {
         PersistedOnboardingEventResult::Recorded => {
-            PersistOnboardingEvent::recorded(event_id, owner, payload).map_err(map_event_error)
+            PersistOnboardingEvent::recorded(event_id, owner, payload, received_at)
+                .map_err(map_event_error)
         }
         PersistedOnboardingEventResult::Counted {
             canonical_exposure_at,
@@ -170,8 +185,15 @@ fn to_persist_event(
         } => {
             let digest =
                 timing_digest.ok_or(OnboardingEventIngestionRepositoryError::InvalidInput)?;
-            PersistOnboardingEvent::counted(event_id, owner, payload, canonical_exposure_at, digest)
-                .map_err(map_event_error)
+            PersistOnboardingEvent::counted(
+                event_id,
+                owner,
+                payload,
+                canonical_exposure_at,
+                digest,
+                received_at,
+            )
+            .map_err(map_event_error)
         }
         PersistedOnboardingEventResult::DiagnosticOnly { reason } => {
             PersistOnboardingEvent::diagnostic_only(
@@ -180,6 +202,7 @@ fn to_persist_event(
                 payload,
                 reason.as_str().to_owned(),
                 timing_digest,
+                received_at,
             )
             .map_err(map_event_error)
         }
@@ -233,11 +256,9 @@ fn to_canonical_body(
             CanonicalEventBody::OnboardingStarted
         }
         IngestedOnboardingEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds,
-            anchor_id,
-            ..
+            timing, anchor_id, ..
         } => CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds: *elapsed_milliseconds,
+            timing: map_timing_evidence(*timing),
             anchor_id: TimingAnchorId::from_bytes(*anchor_id),
         },
         IngestedOnboardingEventBody::ValidationError {
@@ -342,37 +363,58 @@ fn product_fact_command(
     }))
 }
 
-fn map_event_outcome(
+async fn map_event_outcome(
+    exposures: &SqlxCountedExposureRepository,
+    connection: &mut sqlx::PgConnection,
     outcome: IngestOnboardingEventOutcome,
     command: &IngestOnboardingEventCommand,
 ) -> Result<IngestOnboardingEventPersistOutcome, OnboardingEventIngestionRepositoryError> {
     Ok(match outcome {
         IngestOnboardingEventOutcome::Inserted(stored) => {
-            IngestOnboardingEventPersistOutcome::Inserted(map_stored_event(&stored, command)?)
+            IngestOnboardingEventPersistOutcome::Inserted(
+                map_stored_event(exposures, connection, &stored, command).await?,
+            )
         }
         IngestOnboardingEventOutcome::ExactRetry(stored) => {
-            IngestOnboardingEventPersistOutcome::ExactRetry(map_stored_event(&stored, command)?)
+            IngestOnboardingEventPersistOutcome::ExactRetry(
+                map_stored_event(exposures, connection, &stored, command).await?,
+            )
         }
         IngestOnboardingEventOutcome::IdentifierReused { stored } => {
             IngestOnboardingEventPersistOutcome::IdentifierReused {
-                stored: map_stored_event(&stored, command)?,
+                stored: map_stored_event(exposures, connection, &stored, command).await?,
             }
         }
     })
 }
 
-fn map_stored_event(
+async fn map_stored_event(
+    exposures: &SqlxCountedExposureRepository,
+    connection: &mut sqlx::PgConnection,
     stored: &StoredOnboardingEvent,
     command: &IngestOnboardingEventCommand,
 ) -> Result<PersistedOnboardingEvent, OnboardingEventIngestionRepositoryError> {
     let result = match stored.ingestion_result() {
         EventIngestionResult::Recorded => PersistedOnboardingEventResult::Recorded,
-        EventIngestionResult::Counted => PersistedOnboardingEventResult::Counted {
-            canonical_exposure_at: stored
+        EventIngestionResult::Counted => {
+            let canonical_exposure_at = stored
                 .canonical_exposure_at()
-                .ok_or(OnboardingEventIngestionRepositoryError::CorruptStoredState)?,
-            timing_mode: CountedExposureTimingMode::OnlineReceived,
-        },
+                .ok_or(OnboardingEventIngestionRepositoryError::CorruptStoredState)?;
+            let exposure = exposures
+                .load_by_event_id_on(connection, stored.event_id().as_bytes())
+                .await
+                .map_err(map_exposure_error)?
+                .ok_or(OnboardingEventIngestionRepositoryError::CorruptStoredState)?;
+            if exposure.product_user_id() != stored.product_user_id()
+                || exposure.canonical_exposure_at() != canonical_exposure_at
+            {
+                return Err(OnboardingEventIngestionRepositoryError::CorruptStoredState);
+            }
+            PersistedOnboardingEventResult::Counted {
+                canonical_exposure_at,
+                timing_mode: map_stored_timing_mode(exposure.timing_mode()),
+            }
+        }
         EventIngestionResult::DiagnosticOnly => PersistedOnboardingEventResult::DiagnosticOnly {
             reason: parse_diagnostic_reason(stored.diagnostic_reason())?,
         },
@@ -407,10 +449,26 @@ fn parse_diagnostic_reason(
     }
 }
 
+fn map_timing_evidence(timing: IngestedTimingEvidence) -> CanonicalTimingEvidence {
+    match timing {
+        IngestedTimingEvidence::Elapsed { milliseconds } => {
+            CanonicalTimingEvidence::Elapsed { milliseconds }
+        }
+        IngestedTimingEvidence::ClockDiscontinuity => CanonicalTimingEvidence::ClockDiscontinuity,
+    }
+}
+
 fn map_timing_mode(mode: CountedExposureTimingMode) -> ExposureTimingMode {
     match mode {
         CountedExposureTimingMode::OnlineReceived => ExposureTimingMode::OnlineReceived,
         CountedExposureTimingMode::OfflineAnchored => ExposureTimingMode::OfflineAnchored,
+    }
+}
+
+fn map_stored_timing_mode(mode: ExposureTimingMode) -> CountedExposureTimingMode {
+    match mode {
+        ExposureTimingMode::OnlineReceived => CountedExposureTimingMode::OnlineReceived,
+        ExposureTimingMode::OfflineAnchored => CountedExposureTimingMode::OfflineAnchored,
     }
 }
 

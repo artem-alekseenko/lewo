@@ -609,6 +609,30 @@ components:
       unevaluatedProperties:
         not: {}
       description: Capabilities used by the server to select one compatible semantic document.
+    ClockDiscontinuityTimingEvidence:
+      type: object
+      required:
+        - anchorId
+        - token
+        - kind
+      properties:
+        anchorId:
+          $ref: '#/components/schemas/TimingAnchorId'
+        token:
+          $ref: '#/components/schemas/OpaqueTimingToken'
+        kind:
+          type: string
+          enum:
+            - clock_discontinuity
+        clientOccurredAt:
+          type: string
+          format: date-time
+          description: Diagnostic wall-clock value only; never a canonical experiment timestamp.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Lost monotonic baseline (reload, restart, or unacceptable sleep).
+        Never carries elapsed milliseconds and never falls back to wall time.
     CompactLanguageProfileSelectionSection:
       type: object
       required:
@@ -984,7 +1008,7 @@ components:
           enum:
             - true
         timing:
-          $ref: '#/components/schemas/AnchoredElapsedTimingEvidence'
+          $ref: '#/components/schemas/RenderTimingEvidence'
       unevaluatedProperties:
         not: {}
     ExtensionCapability:
@@ -2465,6 +2489,11 @@ components:
           $ref: '#/components/schemas/ApiErrorContext'
       unevaluatedProperties:
         not: {}
+    RenderTimingEvidence:
+      anyOf:
+        - $ref: '#/components/schemas/AnchoredElapsedTimingEvidence'
+        - $ref: '#/components/schemas/ClockDiscontinuityTimingEvidence'
+      description: 'Client render timing: bounded elapsed evidence or clock discontinuity.'
     RequiredScreenSection:
       anyOf:
         - $ref: '#/components/schemas/RoleExplanationSection'

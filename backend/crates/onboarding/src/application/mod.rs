@@ -8,6 +8,7 @@
 
 pub mod assign_experiment;
 pub mod audit_policy;
+pub mod classify_exposure;
 pub mod create_or_resume_screen_resolution;
 pub mod finalize_screen_resolution;
 pub mod ingest_onboarding_event;
@@ -23,6 +24,10 @@ pub use audit_policy::{
     OnboardingAssignedVariant, OnboardingAuditPolicy, OnboardingCompatibilityFailure,
     OnboardingDataActionOutcome, OnboardingEventResultKind, OnboardingExperimentStopReason,
     OnboardingGuidedFallbackReason, OnboardingTimingRejection,
+};
+pub use classify_exposure::{
+    ClassifiedExposure, ExposureTimingEvidence, VerifiedExposureAnchor, classify_exposure,
+    classify_exposure_from_verification,
 };
 pub use create_or_resume_screen_resolution::{
     CapabilityRuleVersion, CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
@@ -41,9 +46,10 @@ pub use ingest_onboarding_event::{
     IngestOnboardingEventPersistOutcome, IngestedEventEnvelope, IngestedExperimentContext,
     IngestedLanguageSetId, IngestedOnboardingEventBody, IngestedOnboardingEventId,
     IngestedOnboardingExitReason, IngestedSafeFallbackReason, IngestedSynchronizationFailureCode,
-    IngestedValidationIssueCode, IngestedValidationPreventedAction, IssuedDocumentTimingContext,
-    OnboardingEventIngestionRepository, OnboardingEventIngestionRepositoryError,
-    PersistedOnboardingEvent, PersistedOnboardingEventResult,
+    IngestedTimingEvidence, IngestedValidationIssueCode, IngestedValidationPreventedAction,
+    IssuedDocumentTimingContext, OnboardingEventIngestionRepository,
+    OnboardingEventIngestionRepositoryError, PersistedOnboardingEvent,
+    PersistedOnboardingEventResult,
 };
 pub use negotiate_screen_document::{
     ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,

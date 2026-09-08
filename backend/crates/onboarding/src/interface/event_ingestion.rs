@@ -54,7 +54,6 @@ pub fn ingest_onboarding_event_from_secret(
         assignments,
         verifier,
         audit_policy,
-        clock,
     ))
 }
 

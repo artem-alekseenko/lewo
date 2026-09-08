@@ -764,7 +764,7 @@ impl SynchronizationFailureCode {
 pub enum CanonicalEventBody {
     OnboardingStarted,
     ExperimentVariantRendered {
-        elapsed_milliseconds: u32,
+        timing: CanonicalTimingEvidence,
         anchor_id: TimingAnchorId,
     },
     ValidationError {
@@ -789,6 +789,13 @@ pub enum CanonicalEventBody {
     },
 }
 
+/// TypeSpec-aligned render timing: bounded elapsed or clock discontinuity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanonicalTimingEvidence {
+    Elapsed { milliseconds: u32 },
+    ClockDiscontinuity,
+}
+
 impl CanonicalEventBody {
     #[must_use]
     pub const fn event_type(&self) -> EventType {
@@ -808,12 +815,9 @@ impl fmt::Debug for CanonicalEventBody {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OnboardingStarted => f.debug_struct("OnboardingStarted").finish(),
-            Self::ExperimentVariantRendered {
-                elapsed_milliseconds,
-                ..
-            } => f
+            Self::ExperimentVariantRendered { timing, .. } => f
                 .debug_struct("ExperimentVariantRendered")
-                .field("elapsed_milliseconds", elapsed_milliseconds)
+                .field("timing", timing)
                 .field("anchor_id", &"REDACTED")
                 .finish(),
             Self::ValidationError {
@@ -1365,11 +1369,16 @@ fn encode_body(encoded: &mut Vec<u8>, body: &CanonicalEventBody) -> Result<(), E
         CanonicalEventBody::OnboardingStarted => {
             write_len_prefixed(encoded, b"first_interactive_content_operable")?;
         }
-        CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds,
-            anchor_id,
-        } => {
-            encoded.extend_from_slice(&elapsed_milliseconds.to_be_bytes());
+        CanonicalEventBody::ExperimentVariantRendered { timing, anchor_id } => {
+            match timing {
+                CanonicalTimingEvidence::Elapsed { milliseconds } => {
+                    encoded.push(0x00);
+                    encoded.extend_from_slice(&milliseconds.to_be_bytes());
+                }
+                CanonicalTimingEvidence::ClockDiscontinuity => {
+                    encoded.push(0x01);
+                }
+            }
             encoded.extend_from_slice(&anchor_id.as_bytes());
         }
         CanonicalEventBody::ValidationError {
@@ -1752,11 +1761,11 @@ mod tests {
         let digest = service(active_key(0x17), Vec::new(), clock);
         let anchor = TimingAnchorId::from_bytes(uuid_bytes(0x61));
         let left_body = CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds: 10,
+            timing: CanonicalTimingEvidence::Elapsed { milliseconds: 10 },
             anchor_id: anchor,
         };
         let right_body = CanonicalEventBody::ExperimentVariantRendered {
-            elapsed_milliseconds: 11,
+            timing: CanonicalTimingEvidence::Elapsed { milliseconds: 11 },
             anchor_id: anchor,
         };
         let left = CanonicalEventPayload::new(
@@ -1776,6 +1785,38 @@ mod tests {
         let stored = digest.create(&left, deadline()).unwrap();
         assert_eq!(
             digest.detect_retry(&stored, &right, deadline()),
+            Ok(EventRetryDetection::ChangedPayload)
+        );
+    }
+
+    #[test]
+    fn event_digest_clock_discontinuity_is_distinct_from_elapsed() {
+        let clock = Arc::new(ControllableClock::new(NOW_MICROS));
+        let digest = service(active_key(0x19), Vec::new(), clock);
+        let anchor = TimingAnchorId::from_bytes(uuid_bytes(0x61));
+        let elapsed = CanonicalEventPayload::new(
+            envelope(),
+            Some(operation()),
+            Some(experiment()),
+            CanonicalEventBody::ExperimentVariantRendered {
+                timing: CanonicalTimingEvidence::Elapsed { milliseconds: 0 },
+                anchor_id: anchor,
+            },
+        )
+        .unwrap();
+        let discontinuity = CanonicalEventPayload::new(
+            envelope(),
+            Some(operation()),
+            Some(experiment()),
+            CanonicalEventBody::ExperimentVariantRendered {
+                timing: CanonicalTimingEvidence::ClockDiscontinuity,
+                anchor_id: anchor,
+            },
+        )
+        .unwrap();
+        let stored = digest.create(&elapsed, deadline()).unwrap();
+        assert_eq!(
+            digest.detect_retry(&stored, &discontinuity, deadline()),
             Ok(EventRetryDetection::ChangedPayload)
         );
     }
@@ -2033,7 +2074,7 @@ mod tests {
                 None,
                 Some(experiment()),
                 CanonicalEventBody::ExperimentVariantRendered {
-                    elapsed_milliseconds: 1,
+                    timing: CanonicalTimingEvidence::Elapsed { milliseconds: 1 },
                     anchor_id: TimingAnchorId::from_bytes(uuid_bytes(0x61)),
                 },
             ),
@@ -2045,7 +2086,7 @@ mod tests {
                 Some(operation()),
                 None,
                 CanonicalEventBody::ExperimentVariantRendered {
-                    elapsed_milliseconds: 1,
+                    timing: CanonicalTimingEvidence::Elapsed { milliseconds: 1 },
                     anchor_id: TimingAnchorId::from_bytes(uuid_bytes(0x61)),
                 },
             ),
