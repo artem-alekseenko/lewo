@@ -24,13 +24,13 @@
 //! `online_received` and uses `receivedAt`. Otherwise `offline_anchored` only when the
 //! candidate is no later than receipt + 2s and no more than seven days before receipt.
 
-// T154 consumes HS256 issuance through `TimingAnchorIssuer`. Verify, classify,
-// rotation, and binding accessors remain until event-ingestion consumers land.
+// T154 consumes HS256 issuance through `TimingAnchorIssuer`. T161 verifies
+// exposure events through `TimingAnchorVerifier`. Offline classification remains T162.
 #![cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "issuance is live; verify/classify/rotation wait for event ingestion"
+        reason = "issuance and verify are live; classify waits for exposure classification"
     )
 )]
 
@@ -53,7 +53,9 @@ use crate::application::ports::{
     ExperimentAssignmentId, ExperimentAssignmentVariant, IssueTimingAnchorCommand,
     IssueTimingAnchorError, IssuedScreenTimingAnchor, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
     LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, LanguageProfileOnboardingExperimentId,
-    LanguageProfileOnboardingExperimentVersion, TimingAnchorIssuer,
+    LanguageProfileOnboardingExperimentVersion, TimingAnchorDiagnostic, TimingAnchorIssuer,
+    TimingAnchorVerifier, TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand,
+    VerifyTimingAnchorError,
 };
 use crate::domain::screen_document::{
     CorrelationId, OnboardingSessionId, SchemaVersion, ScreenDocumentId,
@@ -939,6 +941,53 @@ impl TimingAnchorIssuer for TimingAnchor {
             issued.anchored_at(),
             issued.expires_at(),
         ))
+    }
+}
+
+impl TimingAnchorVerifier for TimingAnchor {
+    fn verify(
+        &self,
+        command: &VerifyTimingAnchorCommand,
+    ) -> Result<TimingAnchorVerifyOutcome, VerifyTimingAnchorError> {
+        let expected = TimingAnchorBindings::new(
+            command.document_id(),
+            command.account_binding_id(),
+            command.session_id(),
+            command.correlation_id(),
+            command.assignment_id(),
+            command.variant(),
+            command.document_expires_at(),
+            command.schema_version().clone(),
+            command.allowlist_version(),
+        );
+        match TimingAnchor::verify(self, command.token(), &expected) {
+            Ok(verified) => Ok(TimingAnchorVerifyOutcome::Verified {
+                anchor_id: verified.anchor_id().as_bytes(),
+            }),
+            Err(TimingAnchorError::BindingMismatch) => Ok(TimingAnchorVerifyOutcome::Diagnostic {
+                reason: TimingAnchorDiagnostic::AnchorBindingMismatch,
+            }),
+            Err(TimingAnchorError::ExpiredKey) => Ok(TimingAnchorVerifyOutcome::Diagnostic {
+                reason: TimingAnchorDiagnostic::AnchorExpired,
+            }),
+            Err(TimingAnchorError::InvalidConfiguration)
+            | Err(TimingAnchorError::InsufficientVerificationCoverage) => {
+                Err(VerifyTimingAnchorError::Unavailable)
+            }
+            Err(
+                TimingAnchorError::MalformedToken
+                | TimingAnchorError::MalformedKeyId
+                | TimingAnchorError::UnsupportedVersion
+                | TimingAnchorError::UnknownKey
+                | TimingAnchorError::WrongPurpose
+                | TimingAnchorError::WrongAlgorithm
+                | TimingAnchorError::WrongType
+                | TimingAnchorError::WrongIssuer
+                | TimingAnchorError::WrongAudience,
+            ) => Ok(TimingAnchorVerifyOutcome::Diagnostic {
+                reason: TimingAnchorDiagnostic::AnchorInvalid,
+            }),
+        }
     }
 }
 

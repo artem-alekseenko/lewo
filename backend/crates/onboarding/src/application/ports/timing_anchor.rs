@@ -222,6 +222,165 @@ pub trait TimingAnchorIssuer: Send + Sync {
     ) -> Result<IssuedScreenTimingAnchor, IssueTimingAnchorError>;
 }
 
+/// Expected bindings for exposure-event verification. Composition supplies the
+/// issued document's server-known values; client event fields are never authority
+/// for `AccountBindingId` (ADR-0007).
+#[derive(Clone, PartialEq, Eq)]
+pub struct VerifyTimingAnchorCommand {
+    token: Box<str>,
+    document_id: ScreenDocumentId,
+    account_binding_id: AccountBindingId,
+    session_id: OnboardingSessionId,
+    correlation_id: CorrelationId,
+    assignment_id: ExperimentAssignmentId,
+    variant: ExperimentAssignmentVariant,
+    document_expires_at: ServerInstant,
+    schema_version: SchemaVersion,
+    allowlist_version: u32,
+}
+
+impl VerifyTimingAnchorCommand {
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        token: impl Into<Box<str>>,
+        document_id: ScreenDocumentId,
+        account_binding_id: AccountBindingId,
+        session_id: OnboardingSessionId,
+        correlation_id: CorrelationId,
+        assignment_id: ExperimentAssignmentId,
+        variant: ExperimentAssignmentVariant,
+        document_expires_at: ServerInstant,
+        schema_version: SchemaVersion,
+        allowlist_version: u32,
+    ) -> Self {
+        Self {
+            token: token.into(),
+            document_id,
+            account_binding_id,
+            session_id,
+            correlation_id,
+            assignment_id,
+            variant,
+            document_expires_at,
+            schema_version,
+            allowlist_version,
+        }
+    }
+
+    #[must_use]
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    #[must_use]
+    pub const fn document_id(&self) -> ScreenDocumentId {
+        self.document_id
+    }
+
+    #[must_use]
+    pub const fn account_binding_id(&self) -> AccountBindingId {
+        self.account_binding_id
+    }
+
+    #[must_use]
+    pub const fn session_id(&self) -> OnboardingSessionId {
+        self.session_id
+    }
+
+    #[must_use]
+    pub const fn correlation_id(&self) -> CorrelationId {
+        self.correlation_id
+    }
+
+    #[must_use]
+    pub const fn assignment_id(&self) -> ExperimentAssignmentId {
+        self.assignment_id
+    }
+
+    #[must_use]
+    pub const fn variant(&self) -> ExperimentAssignmentVariant {
+        self.variant
+    }
+
+    #[must_use]
+    pub const fn document_expires_at(&self) -> ServerInstant {
+        self.document_expires_at
+    }
+
+    #[must_use]
+    pub fn schema_version(&self) -> &SchemaVersion {
+        &self.schema_version
+    }
+
+    #[must_use]
+    pub const fn allowlist_version(&self) -> u32 {
+        self.allowlist_version
+    }
+}
+
+impl fmt::Debug for VerifyTimingAnchorCommand {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("VerifyTimingAnchorCommand")
+            .field("token", &"REDACTED")
+            .field("document_id", &self.document_id)
+            .field("account_binding_id", &"REDACTED")
+            .field("session_id", &self.session_id)
+            .field("correlation_id", &self.correlation_id)
+            .field("assignment_id", &self.assignment_id)
+            .field("variant", &self.variant)
+            .field("document_expires_at", &self.document_expires_at)
+            .field("schema_version", &self.schema_version)
+            .field("allowlist_version", &self.allowlist_version)
+            .finish()
+    }
+}
+
+/// Cryptographic verification outcome. Timing-window classification remains T162.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimingAnchorVerifyOutcome {
+    /// Signature, purpose, key, and bindings matched. `anchor_id` is the bound identity.
+    Verified { anchor_id: [u8; 16] },
+    /// Client evidence failed closed as diagnostic-only (FR-EXP-010).
+    Diagnostic { reason: TimingAnchorDiagnostic },
+}
+
+/// Bounded verification failures mapped to TypeSpec `DiagnosticOnlyReason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimingAnchorDiagnostic {
+    AnchorInvalid,
+    AnchorExpired,
+    AnchorBindingMismatch,
+}
+
+impl TimingAnchorDiagnostic {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AnchorInvalid => "anchor_invalid",
+            Self::AnchorExpired => "anchor_expired",
+            Self::AnchorBindingMismatch => "anchor_binding_mismatch",
+        }
+    }
+}
+
+/// Fail-closed verifier unavailability. Token bytes are never exposed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum VerifyTimingAnchorError {
+    #[error("timing-anchor verification is unavailable")]
+    Unavailable,
+}
+
+/// Verifies compact HS256 timing anchors for exposure ingestion.
+pub trait TimingAnchorVerifier: Send + Sync {
+    /// Verify algorithm, type, issuer, audience, purpose, key, and bindings.
+    fn verify(
+        &self,
+        command: &VerifyTimingAnchorCommand,
+    ) -> Result<TimingAnchorVerifyOutcome, VerifyTimingAnchorError>;
+}
+
 /// Issuer that never produces an anchor. Guided-only tests use this so composition
 /// never imports infrastructure crypto.
 #[derive(Debug, Default, Clone, Copy)]

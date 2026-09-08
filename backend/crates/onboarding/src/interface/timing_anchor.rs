@@ -5,7 +5,7 @@ use std::sync::Arc;
 use shared_kernel::{ServerClock, ServerInstant};
 
 use super::onboarding_runtime::OnboardingRuntimeError;
-use crate::application::ports::TimingAnchorIssuer;
+use crate::application::ports::{TimingAnchorIssuer, TimingAnchorVerifier};
 use crate::infrastructure::crypto::timing_anchor::{
     ActiveTimingAnchorKey, TIMING_ANCHOR_ENCODING_VERSION, TimingAnchor, TimingAnchorKeyMaterial,
     TimingAnchorKeyPurpose, TimingAnchorKeyRing,
@@ -21,6 +21,21 @@ pub fn timing_anchor_issuer_from_secret(
     secret: Vec<u8>,
     clock: Arc<dyn ServerClock + Send + Sync>,
 ) -> Result<Arc<dyn TimingAnchorIssuer>, OnboardingRuntimeError> {
+    Ok(Arc::new(timing_anchor_from_secret(secret, clock)?))
+}
+
+/// Construct a production timing-anchor verifier from HMAC secret bytes and a server clock.
+pub fn timing_anchor_verifier_from_secret(
+    secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<Arc<dyn TimingAnchorVerifier>, OnboardingRuntimeError> {
+    Ok(Arc::new(timing_anchor_from_secret(secret, clock)?))
+}
+
+fn timing_anchor_from_secret(
+    secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<TimingAnchor, OnboardingRuntimeError> {
     let now_micros = clock.now().as_unix_micros();
     let sign_from = ServerInstant::from_unix_micros(
         now_micros
@@ -48,5 +63,5 @@ pub fn timing_anchor_issuer_from_secret(
         .map_err(|_| OnboardingRuntimeError::InvalidConfiguration)?;
     let ring = TimingAnchorKeyRing::new(active, Vec::new())
         .map_err(|_| OnboardingRuntimeError::InvalidConfiguration)?;
-    Ok(Arc::new(TimingAnchor::new(ring, clock)))
+    Ok(TimingAnchor::new(ring, clock))
 }

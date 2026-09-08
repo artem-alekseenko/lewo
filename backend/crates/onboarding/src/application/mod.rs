@@ -10,6 +10,7 @@ pub mod assign_experiment;
 pub mod audit_policy;
 pub mod create_or_resume_screen_resolution;
 pub mod finalize_screen_resolution;
+pub mod ingest_onboarding_event;
 pub mod negotiate_screen_document;
 pub mod ports;
 pub mod record_compatibility_failure;
@@ -34,6 +35,16 @@ pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,
     FinalizeScreenResolutionRepository, IssuedScreenResolution, IssuedScreenResolutionFinalization,
 };
+pub use ingest_onboarding_event::{
+    ClassifiedOnboardingEventPersist, CountedExposureTimingMode, IngestOnboardingEvent,
+    IngestOnboardingEventCommand, IngestOnboardingEventError, IngestOnboardingEventOutcome,
+    IngestOnboardingEventPersistOutcome, IngestedEventEnvelope, IngestedExperimentContext,
+    IngestedLanguageSetId, IngestedOnboardingEventBody, IngestedOnboardingEventId,
+    IngestedOnboardingExitReason, IngestedSafeFallbackReason, IngestedSynchronizationFailureCode,
+    IngestedValidationIssueCode, IngestedValidationPreventedAction, IssuedDocumentTimingContext,
+    OnboardingEventIngestionRepository, OnboardingEventIngestionRepositoryError,
+    PersistedOnboardingEvent, PersistedOnboardingEventResult,
+};
 pub use negotiate_screen_document::{
     ClientCapabilities, ClientCapabilitiesError, ClientCapabilitiesInput, ClientPlatform,
     ComponentTuple, ExtensionCapabilityInput, GUIDED_BASELINE_REQUIRED_SECTIONS,
@@ -43,7 +54,8 @@ pub use negotiate_screen_document::{
 };
 pub use ports::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
-    RejectingTimingAnchorIssuer, TimingAnchorIssuer,
+    RejectingTimingAnchorIssuer, TimingAnchorDiagnostic, TimingAnchorIssuer, TimingAnchorVerifier,
+    TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand, VerifyTimingAnchorError,
 };
 pub use record_compatibility_failure::{
     CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,

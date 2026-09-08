@@ -272,6 +272,24 @@ impl PersistOnboardingEvent {
             timing_evidence_digest,
         )
     }
+
+    pub(crate) fn counted(
+        event_id: OnboardingEventId,
+        product_user_id: ProductUserId,
+        payload: CanonicalEventPayload,
+        canonical_exposure_at: ServerInstant,
+        timing_evidence_digest: [u8; 32],
+    ) -> Result<Self, EventRepositoryError> {
+        Self::new(
+            event_id,
+            product_user_id,
+            payload,
+            EventIngestionResult::Counted,
+            None,
+            Some(canonical_exposure_at),
+            Some(timing_evidence_digest),
+        )
+    }
 }
 
 impl fmt::Debug for PersistOnboardingEvent {

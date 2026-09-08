@@ -11,9 +11,11 @@
 //! Compatibility-failure recording lives in `record_compatibility_failure`.
 //! Sticky assignment persistence is the dependency-direction boundary for
 //! version-1 layout-experiment stickiness (FR-EXP-004, DM-010). Event ingestion
-//! and exposure ports remain deferred until their feature tasks.
+//! persistence is the dependency-direction boundary for typed client events,
+//! digest replay, product facts, and counted-exposure pairing (FR-EXP-009..011).
 
 pub mod assignment_repository;
+pub mod event_ingestion;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
@@ -24,6 +26,12 @@ pub use assignment_repository::{
     ExperimentAssignmentId, ExperimentAssignmentRepository, ExperimentAssignmentRepositoryError,
     ExperimentAssignmentVariant, MAXIMUM_ASSIGNMENT_BUCKET, PersistExperimentAssignment,
     PersistExperimentAssignmentOutcome,
+};
+pub use event_ingestion::{
+    ClassifiedOnboardingEventPersist, CountedExposureTimingMode,
+    IngestOnboardingEventPersistOutcome, OnboardingEventIngestionRepository,
+    OnboardingEventIngestionRepositoryError, PersistedOnboardingEvent,
+    PersistedOnboardingEventResult,
 };
 pub use experiment_configuration_repository::{
     AssignmentRuleVersion, COMPACT_WEIGHT_BPS, ExperimentConfiguration,
@@ -46,5 +54,6 @@ pub use onboarding_audit::{
 };
 pub use timing_anchor::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
-    RejectingTimingAnchorIssuer, TimingAnchorIssuer,
+    RejectingTimingAnchorIssuer, TimingAnchorDiagnostic, TimingAnchorIssuer, TimingAnchorVerifier,
+    TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand, VerifyTimingAnchorError,
 };

@@ -35,7 +35,9 @@ mod application {
             IssueTimingAnchorError, IssuedScreenTimingAnchor,
             LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
             LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, LanguageProfileOnboardingExperimentId,
-            LanguageProfileOnboardingExperimentVersion, TimingAnchorIssuer,
+            LanguageProfileOnboardingExperimentVersion, TimingAnchorDiagnostic, TimingAnchorIssuer,
+            TimingAnchorVerifier, TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand,
+            VerifyTimingAnchorError,
         };
     }
 }

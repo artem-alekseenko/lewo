@@ -8,6 +8,6 @@ pub(crate) mod repositories;
 
 #[expect(
     unused_imports,
-    reason = "registered before event-ingestion application services consume the event digest"
+    reason = "event digest is consumed by event_repository and ingest adapter construction"
 )]
 pub(crate) use crypto::event_digest;
