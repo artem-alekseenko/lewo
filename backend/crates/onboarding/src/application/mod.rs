@@ -10,6 +10,7 @@ pub mod assign_experiment;
 pub mod audit_policy;
 pub mod classify_exposure;
 pub mod create_or_resume_screen_resolution;
+pub mod decide_experiment;
 pub mod deliver_profile_event;
 pub mod derive_experiment_outcomes;
 pub mod finalize_screen_resolution;
@@ -37,6 +38,12 @@ pub use create_or_resume_screen_resolution::{
     ScreenCorrelationId, ScreenDocumentId, ScreenOperationId, ScreenResolution,
     ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
     ScreenResolutionState, StoredIssuedDocument, StoredScreenResolution,
+};
+pub use decide_experiment::{
+    DecideExperimentError, ExperimentAnalysisInput, ExperimentAnalysisSnapshot, ExperimentDecision,
+    ExperimentDecisionReason, ExperimentGuardrailCounts, ExperimentOutboxWatermark,
+    INTERVAL_ALGORITHM_VERSION, MINIMUM_EXPOSURES_PER_VARIANT, VariantPrimaryCounts,
+    decide_experiment,
 };
 pub use deliver_profile_event::{
     CompletionProjectionRepository, CompletionProjectionRepositoryError, DeliverProfileEvent,
