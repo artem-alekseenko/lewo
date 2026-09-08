@@ -12,17 +12,20 @@ use thiserror::Error;
 
 use crate::application::AssignExperiment;
 use crate::application::CreateOrResumeScreenResolution;
+use crate::application::DeliverProfileEvent;
 use crate::application::FinalizeScreenResolution;
 use crate::application::OnboardingAuditPolicy;
 use crate::application::RecordCompatibilityFailure;
 use crate::application::create_or_resume_screen_resolution::ScreenResolutionRepository;
 use crate::application::finalize_screen_resolution::FinalizeScreenResolutionRepository;
+use crate::application::ports::CompletionProjectionRepository;
 use crate::application::ports::ExperimentAssignmentRepository;
 use crate::application::ports::ExperimentConfigurationRepository;
 use crate::application::ports::FeatureConfigurationRepository;
 use crate::application::ports::OnboardingAudit;
 use crate::application::record_compatibility_failure::RecordCompatibilityFailureRepository;
 use crate::infrastructure::repositories::assignment_repository::SqlxExperimentAssignmentRepository;
+use crate::infrastructure::repositories::completion_repository::SqlxCompletionProjectionRepository;
 use crate::infrastructure::repositories::experiment_config_repository::SqlxExperimentConfigurationRepository;
 use crate::infrastructure::repositories::feature_configuration_repository::SqlxFeatureConfigurationRepository;
 use crate::infrastructure::repositories::onboarding_audit_repository::SqlxOnboardingAuditRepository;
@@ -46,6 +49,7 @@ pub struct OnboardingRuntime {
     finalize: FinalizeScreenResolution,
     record_compatibility_failure: RecordCompatibilityFailure,
     assign_experiment: AssignExperiment,
+    deliver_profile_event: DeliverProfileEvent,
     audit_policy: OnboardingAuditPolicy,
 }
 
@@ -59,6 +63,8 @@ impl OnboardingRuntime {
         let assignments: Arc<dyn ExperimentAssignmentRepository> =
             Arc::new(SqlxExperimentAssignmentRepository::new(pool.clone()));
         let sessions = Arc::new(SqlxSessionDocumentRepository::new(pool.clone()));
+        let completions: Arc<dyn CompletionProjectionRepository> =
+            Arc::new(SqlxCompletionProjectionRepository::new(pool.clone()));
         let audit: Arc<dyn OnboardingAudit> = Arc::new(SqlxOnboardingAuditRepository::new(pool));
         let audit_policy = OnboardingAuditPolicy::new(audit, ONBOARDING_AUDIT_RULE_VERSION)
             .map_err(|_| OnboardingRuntimeError::InvalidConfiguration)?;
@@ -79,6 +85,7 @@ impl OnboardingRuntime {
                 experiment_configuration,
                 audit_policy.clone(),
             ),
+            deliver_profile_event: DeliverProfileEvent::new(completions),
             audit_policy,
         })
     }
@@ -117,6 +124,12 @@ impl OnboardingRuntime {
     #[must_use]
     pub fn assign_experiment(&self) -> AssignExperiment {
         self.assign_experiment.clone()
+    }
+
+    /// Idempotent `FirstLanguageSetAcceptedV1` completion-projection delivery.
+    #[must_use]
+    pub fn deliver_profile_event(&self) -> DeliverProfileEvent {
+        self.deliver_profile_event.clone()
     }
 
     /// Shared onboarding audit policy for composition fail-safe guided delivery.

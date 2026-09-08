@@ -2,6 +2,7 @@
 
 pub(crate) mod analysis_snapshot_repository;
 pub(crate) mod assignment_repository;
+mod completion_projection_adapter;
 pub(crate) mod completion_repository;
 pub(crate) mod event_ingestion_adapter;
 pub(crate) mod event_repository;

@@ -13,8 +13,12 @@
 //! version-1 layout-experiment stickiness (FR-EXP-004, DM-010). Event ingestion
 //! persistence is the dependency-direction boundary for typed client events,
 //! digest replay, product facts, and counted-exposure pairing (FR-EXP-009..011).
+//! Profile-event delivery persistence is the dependency-direction boundary for
+//! the idempotent `FirstLanguageSetAcceptedV1` completion projection (FR-EXP-017,
+//! DM-012).
 
 pub mod assignment_repository;
+pub mod completion_projection;
 pub mod event_ingestion;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
@@ -26,6 +30,10 @@ pub use assignment_repository::{
     ExperimentAssignmentId, ExperimentAssignmentRepository, ExperimentAssignmentRepositoryError,
     ExperimentAssignmentVariant, MAXIMUM_ASSIGNMENT_BUCKET, PersistExperimentAssignment,
     PersistExperimentAssignmentOutcome,
+};
+pub use completion_projection::{
+    CompletionProjectionRepository, CompletionProjectionRepositoryError,
+    FirstLanguageSetAcceptedV1, PersistCompletionProjectionOutcome,
 };
 pub use event_ingestion::{
     ClassifiedOnboardingEventPersist, CountedExposureTimingMode,

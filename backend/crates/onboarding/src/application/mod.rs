@@ -10,6 +10,7 @@ pub mod assign_experiment;
 pub mod audit_policy;
 pub mod classify_exposure;
 pub mod create_or_resume_screen_resolution;
+pub mod deliver_profile_event;
 pub mod finalize_screen_resolution;
 pub mod ingest_onboarding_event;
 pub mod negotiate_screen_document;
@@ -35,6 +36,12 @@ pub use create_or_resume_screen_resolution::{
     ScreenCorrelationId, ScreenDocumentId, ScreenOperationId, ScreenResolution,
     ScreenResolutionOutcome, ScreenResolutionRepository, ScreenResolutionRepositoryError,
     ScreenResolutionState, StoredIssuedDocument, StoredScreenResolution,
+};
+pub use deliver_profile_event::{
+    CompletionProjectionRepository, CompletionProjectionRepositoryError, DeliverProfileEvent,
+    DeliverProfileEventError, DeliverProfileEventOutcome, FIRST_LANGUAGE_SET_ACCEPTED_V1,
+    FirstLanguageSetAcceptedV1, LanguageSetId, PersistCompletionProjectionOutcome,
+    ProfileCompletionSourceEventId,
 };
 pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,
