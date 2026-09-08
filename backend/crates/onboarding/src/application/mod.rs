@@ -11,6 +11,7 @@ pub mod audit_policy;
 pub mod classify_exposure;
 pub mod create_or_resume_screen_resolution;
 pub mod deliver_profile_event;
+pub mod derive_experiment_outcomes;
 pub mod finalize_screen_resolution;
 pub mod ingest_onboarding_event;
 pub mod negotiate_screen_document;
@@ -42,6 +43,11 @@ pub use deliver_profile_event::{
     DeliverProfileEventError, DeliverProfileEventOutcome, FIRST_LANGUAGE_SET_ACCEPTED_V1,
     FirstLanguageSetAcceptedV1, LanguageSetId, PersistCompletionProjectionOutcome,
     ProfileCompletionSourceEventId,
+};
+pub use derive_experiment_outcomes::{
+    CompletionProjectionFacts, CountedExposureFacts, CountedExposureOutcomeKind,
+    DeriveExperimentOutcomesError, DerivedCountedExposureOutcome, DerivedExperimentOutcomes,
+    ExitFact, OUTCOME_RULE_VERSION, derive_counted_exposure_outcome, derive_experiment_outcomes,
 };
 pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,
