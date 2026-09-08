@@ -6,14 +6,16 @@
 //! loaded, or interpreted here. Missing configuration is `Ok(None)`; this adapter
 //! does not invent an active experiment or substitute feature enablement.
 //!
-//! Production module registration remains T151.
+//! Protection-regression stop (T177) calls the table-owner SECURITY DEFINER
+//! function so the runtime role never receives table UPDATE. Production module
+//! registration remains T151; transactional stop+audit wiring is the T177 adapter.
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use crate::application::ports::experiment_configuration_repository::{
     AssignmentRuleVersion, ExperimentConfiguration, ExperimentConfigurationRepository,
@@ -32,10 +34,40 @@ pub(crate) struct SqlxExperimentConfigurationRepository {
     pool: PgPool,
 }
 
+/// Closed persist result of the protection-regression stop function (T177).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PersistProtectionRegressionStopOutcome {
+    Stopped,
+    AlreadyInactive,
+}
+
 impl SqlxExperimentConfigurationRepository {
     #[must_use]
     pub(crate) fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    #[must_use]
+    #[allow(dead_code)] // Used by the T177 stop+audit adapter; T148 path-includes this file alone.
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+}
+
+/// Run the closed stop function on a caller-owned connection/transaction.
+pub(crate) async fn persist_protection_regression_stop_on(
+    connection: &mut PgConnection,
+) -> Result<PersistProtectionRegressionStopOutcome, ExperimentConfigurationRepositoryError> {
+    let result: String = sqlx::query_scalar(
+        "SELECT onboarding.stop_language_profile_onboarding_experiment_delivery()",
+    )
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(|_| ExperimentConfigurationRepositoryError::Unavailable)?;
+    match result.as_str() {
+        "stopped" => Ok(PersistProtectionRegressionStopOutcome::Stopped),
+        "already_inactive" => Ok(PersistProtectionRegressionStopOutcome::AlreadyInactive),
+        _ => Err(ExperimentConfigurationRepositoryError::CorruptStoredState),
     }
 }
 

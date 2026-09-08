@@ -19,6 +19,7 @@ pub mod negotiate_screen_document;
 pub mod ports;
 pub mod read_experiment_report;
 pub mod record_compatibility_failure;
+pub mod stop_experiment_delivery;
 
 pub use assign_experiment::{
     ADULT_ELIGIBILITY_POLICY_VERSION, AdultExperimentEligibility, AssignExperiment,
@@ -94,4 +95,8 @@ pub use record_compatibility_failure::{
     CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,
     RecordCompatibilityFailure, RecordCompatibilityFailureCommand, RecordCompatibilityFailureError,
     RecordCompatibilityFailureRepository,
+};
+pub use stop_experiment_delivery::{
+    StopExperimentDelivery, StopExperimentDeliveryCommand, StopExperimentDeliveryError,
+    StopExperimentDeliveryOutcome, StopExperimentDeliveryRepository,
 };

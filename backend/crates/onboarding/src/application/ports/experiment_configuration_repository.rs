@@ -21,6 +21,10 @@ const MAXIMUM_ASSIGNMENT_RULE_VERSION_CHARS: usize = 128;
 /// Bounded stop-reason length accepted by the persistence contract.
 const MAXIMUM_STOP_REASON_CHARS: usize = 64;
 
+/// Persisted stop reason when a confirmed protection regression ends delivery
+/// (FR-EXP-014, FM-EXP-003).
+pub const PROTECTION_REGRESSION_STOP_REASON: &str = "protection_regression";
+
 /// Exact experiment ID for this slice. No other ID is in scope.
 pub const LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID: &str = "language-profile-onboarding-layout";
 

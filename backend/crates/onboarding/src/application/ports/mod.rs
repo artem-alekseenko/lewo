@@ -50,7 +50,8 @@ pub use experiment_configuration_repository::{
     ExperimentOutcomeWindow, ExperimentReviewWindow, ExperimentStopReason,
     ExperimentVariantWeights, GUIDED_WEIGHT_BPS, LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
     LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION, LanguageProfileOnboardingExperimentId,
-    LanguageProfileOnboardingExperimentVersion, OUTCOME_WINDOW, REVIEW_WINDOW, TOTAL_WEIGHT_BPS,
+    LanguageProfileOnboardingExperimentVersion, OUTCOME_WINDOW, PROTECTION_REGRESSION_STOP_REASON,
+    REVIEW_WINDOW, TOTAL_WEIGHT_BPS,
 };
 pub use feature_configuration_repository::{
     FeatureConfiguration, FeatureConfigurationRepository, FeatureConfigurationRepositoryError,

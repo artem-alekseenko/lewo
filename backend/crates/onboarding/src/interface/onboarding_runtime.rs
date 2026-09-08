@@ -16,6 +16,8 @@ use crate::application::DeliverProfileEvent;
 use crate::application::FinalizeScreenResolution;
 use crate::application::OnboardingAuditPolicy;
 use crate::application::RecordCompatibilityFailure;
+use crate::application::StopExperimentDelivery;
+use crate::application::StopExperimentDeliveryRepository;
 use crate::application::create_or_resume_screen_resolution::ScreenResolutionRepository;
 use crate::application::finalize_screen_resolution::FinalizeScreenResolutionRepository;
 use crate::application::ports::CompletionProjectionRepository;
@@ -50,6 +52,7 @@ pub struct OnboardingRuntime {
     record_compatibility_failure: RecordCompatibilityFailure,
     assign_experiment: AssignExperiment,
     deliver_profile_event: DeliverProfileEvent,
+    stop_experiment_delivery: StopExperimentDelivery,
     audit_policy: OnboardingAuditPolicy,
 }
 
@@ -58,8 +61,11 @@ impl OnboardingRuntime {
     pub fn new(pool: PgPool) -> Result<Self, OnboardingRuntimeError> {
         let feature_configuration: Arc<dyn FeatureConfigurationRepository> =
             Arc::new(SqlxFeatureConfigurationRepository::new(pool.clone()));
+        let experiment_sqlx = Arc::new(SqlxExperimentConfigurationRepository::new(pool.clone()));
         let experiment_configuration: Arc<dyn ExperimentConfigurationRepository> =
-            Arc::new(SqlxExperimentConfigurationRepository::new(pool.clone()));
+            Arc::clone(&experiment_sqlx) as _;
+        let stop_experiment_repository: Arc<dyn StopExperimentDeliveryRepository> =
+            Arc::clone(&experiment_sqlx) as _;
         let assignments: Arc<dyn ExperimentAssignmentRepository> =
             Arc::new(SqlxExperimentAssignmentRepository::new(pool.clone()));
         let sessions = Arc::new(SqlxSessionDocumentRepository::new(pool.clone()));
@@ -86,6 +92,10 @@ impl OnboardingRuntime {
                 audit_policy.clone(),
             ),
             deliver_profile_event: DeliverProfileEvent::new(completions),
+            stop_experiment_delivery: StopExperimentDelivery::new(
+                stop_experiment_repository,
+                audit_policy.clone(),
+            ),
             audit_policy,
         })
     }
@@ -130,6 +140,12 @@ impl OnboardingRuntime {
     #[must_use]
     pub fn deliver_profile_event(&self) -> DeliverProfileEvent {
         self.deliver_profile_event.clone()
+    }
+
+    /// Protection-regression stop of new experimental delivery (FR-EXP-014/015).
+    #[must_use]
+    pub fn stop_experiment_delivery(&self) -> StopExperimentDelivery {
+        self.stop_experiment_delivery.clone()
     }
 
     /// Shared onboarding audit policy for composition fail-safe guided delivery.

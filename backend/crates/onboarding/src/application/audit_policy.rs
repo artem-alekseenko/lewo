@@ -158,6 +158,9 @@ impl OnboardingEventResultKind {
 }
 
 /// Closed protection-regression classes that stop new experimental delivery (FR-EXP-014).
+///
+/// [`Self::ProtectionRegression`] is the analysis-engine aggregate when a confirmed
+/// count is present without a more specific class (T175/T177).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnboardingExperimentStopReason {
     PrivacyRegression,
@@ -166,6 +169,7 @@ pub enum OnboardingExperimentStopReason {
     ChildSafetyRegression,
     PaymentRegression,
     AccessibilityRegression,
+    ProtectionRegression,
 }
 
 impl OnboardingExperimentStopReason {
@@ -178,6 +182,7 @@ impl OnboardingExperimentStopReason {
             Self::ChildSafetyRegression => "child_safety",
             Self::PaymentRegression => "payment",
             Self::AccessibilityRegression => "accessibility",
+            Self::ProtectionRegression => "protection_regression",
         }
     }
 }
