@@ -159,6 +159,21 @@ function assertNoUnrelatedOrchestrationCommands(instruction: string): void {
 }
 
 describe("TA022 A — canonical contract parity", () => {
+  it("instructs draft_ready reports not to require deferred partial work", () => {
+    const protocol = buildExecutorOutcomeProtocolDescription(
+      ".lewo-executor-outcome-v2-0-0.json",
+      "t149",
+    );
+    assert.match(
+      protocol,
+      /partial, unsatisfied, or blocked requirementMapping entry MUST NEVER have\n\s+required:true in draft_ready/,
+    );
+    assert.match(
+      protocol,
+      /deferred,\n\s+neighboring, or future-task work is context-only: record it as\n\s+required:false/,
+    );
+  });
+
   it("populated prompt-conforming outcome is accepted by decodeAgentOutcome", () => {
     const example = buildCanonicalDraftReadyOutcomeExample("t097");
     const decoded = decodeAgentOutcome(example);
@@ -194,6 +209,11 @@ describe("TA022 A — canonical contract parity", () => {
     assert.match(instruction, /requirement_ref/);
     assert.match(instruction, /"satisfaction": "satisfied"/);
     assert.match(instruction, /INVALID: "requirementMapping": \["prose description"\]/);
+    assert.match(
+      instruction,
+      /partial, unsatisfied, or blocked requirementMapping entry MUST NEVER have/,
+    );
+    assert.match(instruction, /required:true in draft_ready/);
     assert.match(instruction, /INVALID: "deviations": \["prose"\]/);
     assert.match(instruction, /Complete non-empty draft_ready example/);
     assert.ok(
