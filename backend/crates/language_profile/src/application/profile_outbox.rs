@@ -65,7 +65,12 @@ pub struct ProfileOutboxClaim {
 }
 
 impl ProfileOutboxClaim {
-    pub(crate) fn from_stored(
+    /// Build a claim receipt from adapter-owned lease material.
+    ///
+    /// Production workers receive receipts only from [`ProfileOutbox::claim_available`].
+    /// In-memory adapters and composition tests may construct receipts here. The lease
+    /// string is not an HTTP or metric field.
+    pub fn from_stored(
         event_id: ProfileOutboxEventId,
         lease_until: String,
     ) -> Result<Self, ProfileOutboxStoreError> {
@@ -248,7 +253,11 @@ pub struct ClaimedFirstLanguageSetAcceptedV1 {
 }
 
 impl ClaimedFirstLanguageSetAcceptedV1 {
-    pub(crate) fn from_claimed(
+    /// Pair a versioned envelope with the opaque receipt for that claim.
+    ///
+    /// Production workers receive this value only from [`ProfileOutbox::claim_available`].
+    /// In-memory [`ProfileOutboxStore`] adapters may construct it for composition tests.
+    pub fn from_claimed(
         envelope: FirstLanguageSetAcceptedV1Envelope,
         claim: ProfileOutboxClaim,
     ) -> Result<Self, ProfileOutboxStoreError> {

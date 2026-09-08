@@ -1,6 +1,13 @@
 //! Bounded worker composition namespace (T045).
 //!
-//! Descriptor registry only: no Tokio tasks, retry loops, queues, or lifecycle runners.
+//! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
+//! Worker loops live in sibling modules and are registered by later tasks.
+
+pub mod outbox_worker;
+pub use outbox_worker::{
+    NoopOutboxWorkerSignals, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals,
+    OutboxWorkerStop, OutboxWorkerTick,
+};
 
 use std::fmt;
 
