@@ -1,11 +1,13 @@
 //! Source-policy helpers for `architecture_*` integration suites.
 //!
 //! Shared test-only source-policy engine used by
-//! `lewo_tests/tests/architecture_module_boundaries.rs` and
-//! `lewo_tests/tests/architecture_schema_sql_boundaries.rs`.
+//! `lewo_tests/tests/architecture_module_boundaries.rs`,
+//! `lewo_tests/tests/architecture_schema_sql_boundaries.rs`, and
+//! `lewo_tests/tests/architecture_composition_boundaries.rs`.
 //! Production crates must not depend on this module; it is not a production architecture
 //! framework. Phase 5 enforces source dependency and SQL/schema-reference policies only;
-//! it is not a complete Cargo dependency-graph verifier.
+//! it is not a complete Cargo dependency-graph verifier. The T146 SQLx row-type rule is
+//! part of the same composition scanner, not a second policy engine.
 
 use std::collections::HashMap;
 use std::fs;
@@ -1667,7 +1669,12 @@ pub fn evaluate_schema_ownership_source(
     violations
 }
 
-/// Reject composition imports of another module's private infrastructure namespace.
+/// Reject composition imports of another module's private infrastructure namespace
+/// or SQLx row types (`FromRow`, `PgRow`).
+///
+/// Generic SQLx pool/migrator APIs and `sqlx::Row` ledger access remain allowed so
+/// composition can wire schema-scoped pools and apply reviewed migrations without
+/// mapping another module's private table rows.
 pub fn evaluate_composition_source(path: &str, source: &str) -> Vec<ArchitectureViolation> {
     let code = blank_comments_and_literals(source);
     let mut violations = Vec::new();
@@ -1679,6 +1686,18 @@ pub fn evaluate_composition_source(path: &str, source: &str) -> Vec<Architecture
                 path: path.into(),
                 line: line_of(&code, access.offset),
                 token: access.token,
+                owning_module: None,
+            },
+        );
+    }
+    for (idx, token) in find_matches(&code, &["FromRow", "PgRow"]) {
+        push_unique(
+            &mut violations,
+            ArchitectureViolation {
+                rule: "composition_forbids_sqlx_row_type".into(),
+                path: path.into(),
+                line: line_of(&code, idx),
+                token,
                 owning_module: None,
             },
         );
@@ -1732,7 +1751,7 @@ pub fn scan_schema_ownership_file(
     Ok(evaluate_schema_ownership_source(&rel, &source, &owning))
 }
 
-/// Read a composition file and evaluate infrastructure import policy.
+/// Read a composition file and evaluate infrastructure-import and SQLx row-type policy.
 pub fn scan_composition_file(repo_root: &Path, path: &Path) -> Result<Vec<ArchitectureViolation>> {
     let rel = repo_relative(repo_root, path)?;
     let source = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
