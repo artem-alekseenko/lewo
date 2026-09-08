@@ -677,12 +677,59 @@ impl fmt::Debug for IngestOnboardingEventCommand {
     }
 }
 
-/// Public ingestion kind returned to composition after persist or exact retry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Public ingestion result returned to composition after persist or exact retry.
+///
+/// TypeSpec `OnboardingEventIngestionResult` fields (`eventId`, `receivedAt`,
+/// `canonicalExposureAt`, and diagnostic `reason`) are preserved so HTTP adapters
+/// can emit the v1 body without inventing receipt time.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum IngestOnboardingEventOutcome {
-    Recorded,
-    Counted,
-    DiagnosticOnly,
+    Recorded {
+        event_id: IngestedOnboardingEventId,
+        received_at: ServerInstant,
+    },
+    Counted {
+        event_id: IngestedOnboardingEventId,
+        received_at: ServerInstant,
+        canonical_exposure_at: ServerInstant,
+    },
+    DiagnosticOnly {
+        event_id: IngestedOnboardingEventId,
+        received_at: ServerInstant,
+        reason: OnboardingTimingRejection,
+    },
+}
+
+impl fmt::Debug for IngestOnboardingEventOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Recorded { received_at, .. } => formatter
+                .debug_struct("Recorded")
+                .field("event_id", &"REDACTED")
+                .field("received_at", received_at)
+                .finish(),
+            Self::Counted {
+                received_at,
+                canonical_exposure_at,
+                ..
+            } => formatter
+                .debug_struct("Counted")
+                .field("event_id", &"REDACTED")
+                .field("received_at", received_at)
+                .field("canonical_exposure_at", canonical_exposure_at)
+                .finish(),
+            Self::DiagnosticOnly {
+                received_at,
+                reason,
+                ..
+            } => formatter
+                .debug_struct("DiagnosticOnly")
+                .field("event_id", &"REDACTED")
+                .field("received_at", received_at)
+                .field("reason", reason)
+                .finish(),
+        }
+    }
 }
 
 /// Fail-closed ingestion errors. Storage, tokens, and owner details are never exposed.
@@ -1115,10 +1162,24 @@ fn validate_body(body: &IngestedOnboardingEventBody) -> Result<(), IngestOnboard
 
 fn map_stored_outcome(stored: &PersistedOnboardingEvent) -> IngestOnboardingEventOutcome {
     match stored.result() {
-        PersistedOnboardingEventResult::Recorded => IngestOnboardingEventOutcome::Recorded,
-        PersistedOnboardingEventResult::Counted { .. } => IngestOnboardingEventOutcome::Counted,
-        PersistedOnboardingEventResult::DiagnosticOnly { .. } => {
-            IngestOnboardingEventOutcome::DiagnosticOnly
+        PersistedOnboardingEventResult::Recorded => IngestOnboardingEventOutcome::Recorded {
+            event_id: stored.event_id(),
+            received_at: stored.received_at(),
+        },
+        PersistedOnboardingEventResult::Counted {
+            canonical_exposure_at,
+            ..
+        } => IngestOnboardingEventOutcome::Counted {
+            event_id: stored.event_id(),
+            received_at: stored.received_at(),
+            canonical_exposure_at,
+        },
+        PersistedOnboardingEventResult::DiagnosticOnly { reason } => {
+            IngestOnboardingEventOutcome::DiagnosticOnly {
+                event_id: stored.event_id(),
+                received_at: stored.received_at(),
+                reason,
+            }
         }
     }
 }
@@ -1613,6 +1674,42 @@ mod tests {
         ready(service(events, assignments, verifier, audit).ingest(command))
     }
 
+    fn receipt() -> ServerInstant {
+        ServerInstant::from_unix_micros(RECEIPT_MICROS)
+    }
+
+    fn assert_recorded(outcome: IngestOnboardingEventOutcome, seed: u8) {
+        assert_eq!(
+            outcome,
+            IngestOnboardingEventOutcome::Recorded {
+                event_id: event_id(seed),
+                received_at: receipt(),
+            }
+        );
+    }
+
+    fn assert_counted(outcome: IngestOnboardingEventOutcome, canonical_exposure_at: ServerInstant) {
+        assert_eq!(
+            outcome,
+            IngestOnboardingEventOutcome::Counted {
+                event_id: event_id(0x21),
+                received_at: receipt(),
+                canonical_exposure_at,
+            }
+        );
+    }
+
+    fn assert_diagnostic(outcome: IngestOnboardingEventOutcome, reason: OnboardingTimingRejection) {
+        assert_eq!(
+            outcome,
+            IngestOnboardingEventOutcome::DiagnosticOnly {
+                event_id: event_id(0x21),
+                received_at: receipt(),
+                reason,
+            }
+        );
+    }
+
     #[test]
     fn ingest_records_all_non_exposure_variants() {
         let bodies = [
@@ -1635,7 +1732,7 @@ mod tests {
                 command(owner(), envelope(0x21 + index as u8), body),
             )
             .expect("recorded");
-            assert_eq!(outcome, IngestOnboardingEventOutcome::Recorded);
+            assert_recorded(outcome, 0x21 + index as u8);
             assert_eq!(verifier.calls(), 0);
             assert!(audit.records.lock().expect("audit").is_empty());
             assert_eq!(
@@ -1662,8 +1759,8 @@ mod tests {
         .expect("first");
         let retry =
             ingest(events, assignments, verifier, audit.clone(), first_command).expect("retry");
-        assert_eq!(first, IngestOnboardingEventOutcome::Recorded);
-        assert_eq!(retry, IngestOnboardingEventOutcome::Recorded);
+        assert_recorded(first, 0x21);
+        assert_recorded(retry, 0x21);
         assert!(audit.records.lock().expect("audit").is_empty());
     }
 
@@ -1743,7 +1840,7 @@ mod tests {
             command(owner(), envelope(0x21), rendered_body(anchor)),
         )
         .expect("counted");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::Counted);
+        assert_counted(outcome, receipt());
         assert_eq!(verifier.calls(), 1);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
@@ -1809,7 +1906,12 @@ mod tests {
             ),
         )
         .expect("counted");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::Counted);
+        assert_counted(
+            outcome,
+            ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + i64::from(elapsed_ms) * 1_000,
+            ),
+        );
         assert_eq!(
             events.stored(event_id(0x21)).result(),
             PersistedOnboardingEventResult::Counted {
@@ -1856,8 +1958,18 @@ mod tests {
             ),
             timing_mode: CountedExposureTimingMode::OfflineAnchored,
         };
-        assert_eq!(first, IngestOnboardingEventOutcome::Counted);
-        assert_eq!(retry, IngestOnboardingEventOutcome::Counted);
+        assert_counted(
+            first,
+            ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + i64::from(elapsed_ms) * 1_000,
+            ),
+        );
+        assert_counted(
+            retry,
+            ServerInstant::from_unix_micros(
+                NOW_MICROS - DAY_MICROS + i64::from(elapsed_ms) * 1_000,
+            ),
+        );
         assert_eq!(events.stored(event_id(0x21)).result(), expected);
     }
 
@@ -1880,7 +1992,7 @@ mod tests {
             ),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::DerivedTimeInFuture);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
             PersistedOnboardingEventResult::DiagnosticOnly {
@@ -1908,7 +2020,7 @@ mod tests {
             ),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::ClockDiscontinuity);
         assert_eq!(verifier.calls(), 1);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
@@ -1934,7 +2046,7 @@ mod tests {
             command(owner(), envelope(0x21), rendered_body(uuid_bytes(0x71))),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::AnchorInvalid);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
             PersistedOnboardingEventResult::DiagnosticOnly {
@@ -1955,7 +2067,7 @@ mod tests {
             command(owner(), envelope(0x21), rendered_body(uuid_bytes(0x71))),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::AssignmentNotFound);
         assert_eq!(verifier.calls(), 0);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
@@ -1979,7 +2091,7 @@ mod tests {
             command(owner(), envelope(0x21), rendered_body(uuid_bytes(0x71))),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::VariantMismatch);
         assert_eq!(verifier.calls(), 0);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
@@ -2012,8 +2124,8 @@ mod tests {
             command(owner(), envelope(0x22), rendered_body(anchor)),
         )
         .expect("later recorded");
-        assert_eq!(first, IngestOnboardingEventOutcome::Counted);
-        assert_eq!(later, IngestOnboardingEventOutcome::Recorded);
+        assert_counted(first, receipt());
+        assert_recorded(later, 0x22);
         assert_eq!(verifier.calls(), 1);
         assert_eq!(
             events.stored(event_id(0x22)).result(),
@@ -2035,7 +2147,7 @@ mod tests {
             command(owner(), envelope(0x21), rendered_body(uuid_bytes(0x71))),
         )
         .expect("diagnostic");
-        assert_eq!(outcome, IngestOnboardingEventOutcome::DiagnosticOnly);
+        assert_diagnostic(outcome, OnboardingTimingRejection::AnchorBindingMismatch);
         assert_eq!(
             events.stored(event_id(0x21)).result(),
             PersistedOnboardingEventResult::DiagnosticOnly {
@@ -2064,6 +2176,17 @@ mod tests {
         assert!(error_debug.contains("REDACTED"));
         assert!(!error_debug.to_ascii_lowercase().contains("11111111"));
         assert!(!error_debug.contains(SECRET_TOKEN));
+
+        let outcome_debug = format!(
+            "{:?}",
+            IngestOnboardingEventOutcome::Counted {
+                event_id: event_id(0x21),
+                received_at: receipt(),
+                canonical_exposure_at: receipt(),
+            }
+        );
+        assert!(outcome_debug.contains("REDACTED"));
+        assert!(!outcome_debug.to_ascii_lowercase().contains("11111111"));
     }
 
     #[test]
