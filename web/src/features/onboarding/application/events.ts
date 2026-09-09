@@ -13,10 +13,10 @@
  * before fetch. ADR-0007: the body never carries AccountBindingId or
  * ProductUserId.
  *
- * Exposure-gate evidence collection remains T213. Controller composition
- * remains T217. This module does not import Vue, a router, or a global
- * state library. `occurredAt` is caller-supplied (best available occurrence
- * time); this client does not substitute wall-clock or receipt time.
+ * Exposure-gate evidence collection is T213 (`exposure_gate.ts`). Controller
+ * composition remains T217. This module does not import Vue, a router, or a
+ * global state library. `occurredAt` is caller-supplied (best available
+ * occurrence time); this client does not substitute wall-clock or receipt time.
  */
 
 import type { AuthenticatedApiClient } from "@/shared/contracts/api_client";
