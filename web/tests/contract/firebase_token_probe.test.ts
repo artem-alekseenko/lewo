@@ -1,17 +1,25 @@
 /**
- * Firebase web SDK ID-token acquisition probe (T022).
+ * Firebase web SDK ID-token acquisition probe (T022), retained and bound to the
+ * T187 production adapter.
  *
  * Proves:
  * - the selected Firebase API supports current-user token acquisition and refresh;
- * - the proposed provider-neutral boundary does not call setPersistence;
- * - the boundary does not directly invoke Web Storage or IndexedDB APIs.
+ * - FirebaseAuthTokenProvider does not call setPersistence;
+ * - the adapter does not directly invoke Web Storage or IndexedDB APIs.
  *
  * Firebase SDK default authentication persistence is outside this gate.
+ * Live Firebase credential exchange is not required; deterministic fake User objects
+ * cover token acquisition, refresh, and error mapping.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteApp, initializeApp, type FirebaseApp } from "firebase/app";
-import type { Auth, User } from "firebase/auth";
+import type { User } from "firebase/auth";
+import { AuthTokenProviderError } from "@/app/auth/auth_token_provider";
+import {
+  FirebaseAuthTokenProvider,
+  mapFirebaseAuthError,
+} from "@/app/auth/firebase_auth_token_provider";
 
 const CANDIDATE_FIREBASE = "12.16.0";
 const PROBE_TOKEN = "probe-id-token";
@@ -32,39 +40,6 @@ vi.mock("firebase/auth", async (importOriginal) => {
 
 import { getAuth, setPersistence } from "firebase/auth";
 
-type TokenProviderErrorCode =
-  | "auth/network-request-failed"
-  | "auth/user-token-expired"
-  | "auth/no-current-user"
-  | "auth/unknown";
-
-function mapProviderError(error: unknown): TokenProviderErrorCode {
-  const code =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof (error as { code: unknown }).code === "string"
-      ? (error as { code: string }).code
-      : undefined;
-
-  if (code === "auth/network-request-failed") return "auth/network-request-failed";
-  if (code === "auth/user-token-expired") return "auth/user-token-expired";
-  if (code === "auth/no-current-user") return "auth/no-current-user";
-  return "auth/unknown";
-}
-
-/** Minimal provider-neutral surface the future adapter will use. */
-async function acquireIdToken(
-  auth: Pick<Auth, "currentUser">,
-  options: { forceRefresh?: boolean } = {},
-): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw { code: "auth/no-current-user", message: "No authenticated session" };
-  }
-  return user.getIdToken(options.forceRefresh === true);
-}
-
 function fakeUser(overrides: {
   getIdToken?: User["getIdToken"];
 } = {}): User {
@@ -74,8 +49,8 @@ function fakeUser(overrides: {
   } as unknown as User;
 }
 
-function authWithUser(user: User | null): Pick<Auth, "currentUser"> {
-  return { currentUser: user };
+function providerFor(user: User | null): FirebaseAuthTokenProvider {
+  return new FirebaseAuthTokenProvider({ currentUser: user });
 }
 
 describe(`firebase_token_probe (firebase@${CANDIDATE_FIREBASE})`, () => {
@@ -108,14 +83,21 @@ describe(`firebase_token_probe (firebase@${CANDIDATE_FIREBASE})`, () => {
     );
     const auth = getAuth(app);
     expect(auth.currentUser).toBeNull();
-    await expect(acquireIdToken(auth)).rejects.toMatchObject({
-      code: "auth/no-current-user",
+
+    const provider = new FirebaseAuthTokenProvider(auth);
+    await expect(provider.getValidIdToken()).rejects.toMatchObject({
+      name: "AuthTokenProviderError",
+      code: "authentication_required",
+      message: "error.authentication_required",
     });
+    await expect(provider.refresh()).rejects.toBeInstanceOf(
+      AuthTokenProviderError,
+    );
   });
 
   it("acquires an ID token from the current authenticated user", async () => {
     const user = fakeUser();
-    await expect(acquireIdToken(authWithUser(user))).resolves.toBe(PROBE_TOKEN);
+    await expect(providerFor(user).getValidIdToken()).resolves.toBe(PROBE_TOKEN);
     expect(user.getIdToken).toHaveBeenCalledWith(false);
   });
 
@@ -126,30 +108,63 @@ describe(`firebase_token_probe (firebase@${CANDIDATE_FIREBASE})`, () => {
       ),
     });
 
-    await expect(
-      acquireIdToken(authWithUser(user), { forceRefresh: true }),
-    ).resolves.toBe(PROBE_TOKEN_REFRESHED);
+    await expect(providerFor(user).refresh()).resolves.toBe(
+      PROBE_TOKEN_REFRESHED,
+    );
     expect(user.getIdToken).toHaveBeenCalledWith(true);
   });
 
   it("maps token-acquisition failures to provider-neutral error codes", async () => {
-    const user = fakeUser({
+    const networkUser = fakeUser({
       getIdToken: vi.fn(async () => {
         throw { code: "auth/network-request-failed", message: "offline" };
       }),
     });
+    await expect(
+      providerFor(networkUser).getValidIdToken(),
+    ).rejects.toMatchObject({
+      name: "AuthTokenProviderError",
+      code: "authentication_unavailable",
+      message: "error.authentication_unavailable",
+    });
 
-    try {
-      await acquireIdToken(authWithUser(user));
-      expect.fail("expected token acquisition to fail");
-    } catch (error) {
-      expect(mapProviderError(error)).toBe("auth/network-request-failed");
-    }
+    const expiredUser = fakeUser({
+      getIdToken: vi.fn(async () => {
+        throw { code: "auth/user-token-expired" };
+      }),
+    });
+    await expect(providerFor(expiredUser).refresh()).rejects.toMatchObject({
+      code: "token_expired",
+      message: "error.token_expired",
+    });
 
-    expect(mapProviderError({ code: "auth/user-token-expired" })).toBe(
-      "auth/user-token-expired",
+    const invalidUser = fakeUser({
+      getIdToken: vi.fn(async () => {
+        throw { code: "auth/invalid-user-token" };
+      }),
+    });
+    await expect(
+      providerFor(invalidUser).getValidIdToken(),
+    ).rejects.toMatchObject({
+      code: "invalid_token",
+      message: "error.invalid_token",
+    });
+
+    const emptyTokenUser = fakeUser({
+      getIdToken: vi.fn(async () => ""),
+    });
+    await expect(
+      providerFor(emptyTokenUser).getValidIdToken(),
+    ).rejects.toMatchObject({
+      code: "invalid_token",
+    });
+
+    expect(mapFirebaseAuthError(new Error("boom")).code).toBe(
+      "authentication_unavailable",
     );
-    expect(mapProviderError(new Error("boom"))).toBe("auth/unknown");
+    expect(mapFirebaseAuthError({ code: "auth/no-current-user" }).code).toBe(
+      "authentication_required",
+    );
   });
 
   it("provider-neutral boundary does not call persistence or storage APIs", async () => {
@@ -177,12 +192,10 @@ describe(`firebase_token_probe (firebase@${CANDIDATE_FIREBASE})`, () => {
     });
 
     // Deterministic fake Auth only — no Firebase Auth initialization in this test.
-    const auth = authWithUser(user);
+    const provider = providerFor(user);
 
-    await expect(acquireIdToken(auth)).resolves.toBe(PROBE_TOKEN);
-    await expect(acquireIdToken(auth, { forceRefresh: true })).resolves.toBe(
-      PROBE_TOKEN_REFRESHED,
-    );
+    await expect(provider.getValidIdToken()).resolves.toBe(PROBE_TOKEN);
+    await expect(provider.refresh()).resolves.toBe(PROBE_TOKEN_REFRESHED);
 
     expect(setPersistenceMock).not.toHaveBeenCalled();
     expect(localStorageSetItem).not.toHaveBeenCalled();
