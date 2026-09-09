@@ -1,6 +1,7 @@
 import type { ErrorObject, ValidateFunction } from "ajv";
 import type {
   AccountAccessUnavailable,
+  ClientCapabilities,
   ContractIssue,
   ContractParseResult,
   ExtensionSection,
@@ -64,6 +65,15 @@ export function parseOnboardingEvent(
   value: unknown,
 ): ContractParseResult<OnboardingEvent> {
   return validateAgainst<OnboardingEvent>(contractSchemaIds.onboardingEvent, value);
+}
+
+export function parseClientCapabilities(
+  value: unknown,
+): ContractParseResult<ClientCapabilities> {
+  return validateAgainst<ClientCapabilities>(
+    contractSchemaIds.clientCapabilities,
+    value,
+  );
 }
 
 export function parseScreenDocument(

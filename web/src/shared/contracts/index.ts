@@ -5,6 +5,7 @@ export { createContractAjv, registerGeneratedSchemas, collectSchemaRegistrations
 export {
   parseAccountAccessUnavailable,
   parseApiError,
+  parseClientCapabilities,
   parseLanguageProfileView,
   parseOnboardingEvent,
   parseOptionalExtensionSection,
@@ -14,6 +15,7 @@ export {
 export { classifyExtensionSection } from "./extensions";
 export type {
   AccountAccessUnavailable,
+  ClientCapabilities,
   ContractIssue,
   ContractParseResult,
   ExtensionCapabilitySupport,
