@@ -1,19 +1,23 @@
 /**
- * Catalogue-backed language selector views (T197) and guided-fallback composition
- * parse (T198).
+ * Catalogue-backed language selector views (T197), guided-fallback composition
+ * parse (T198), and compact primary selector parse/in-place validation (T199).
  *
  * Primary guided selection is `language_role_selector` / `guided`. Independently
  * supportable required fallbacks include `learning_language_selector_fallback` /
  * `default` (and native/target `default` fallbacks) so FR-SCR-007..009 can render
  * without the guided selector. Compact required-section fallback composes those
  * three baseline selectors as `guided_language_profile_selection_fallback` /
- * `guided`. Form persistence is T205; action dispatch is T204.
+ * `guided`. Compact primary (`compact_language_profile_selector` / `compact`)
+ * selects all roles on one screen (FR-EXP-003). Normalized domain validation
+ * remains T206; form persistence is T205; action dispatch is T204.
  */
 
 import {
+  readAdvanceAction,
   readConfirmRoleAction,
   readLocalizedCopy,
   visibleCopyText,
+  type AdvanceActionView,
   type ConfirmRoleActionView,
   type LocalizedCopyView,
 } from "./semantic_copy";
@@ -78,6 +82,50 @@ export type ConfirmRolePayload = {
   readonly action: ConfirmRoleActionView;
   readonly role: LanguageRole;
   readonly selectedOptionIds: readonly string[];
+};
+
+export type CompactLanguageProfileSelectorView = {
+  readonly componentType: "compact_language_profile_selector";
+  readonly variant: "compact";
+  readonly componentId: string;
+  readonly heading: LocalizedCopyView;
+  readonly nativeLanguagePrompt: LocalizedCopyView;
+  readonly learningLanguagePrompt: LocalizedCopyView;
+  readonly targetLanguagesPrompt: LocalizedCopyView;
+  readonly catalogSnapshotId: string;
+  readonly maxTargetLanguages: typeof MAX_TARGET_LANGUAGES;
+  readonly advanceAction: AdvanceActionView;
+  readonly nativeOptions: readonly LanguageOptionView[];
+  readonly learningOptions: readonly LanguageOptionView[];
+  readonly targetOptions: readonly LanguageOptionView[];
+};
+
+export type CompactAdvancePayload = {
+  readonly action: AdvanceActionView;
+  readonly nativeOptionId: string;
+  readonly learningOptionId: string;
+  readonly targetOptionIds: readonly string[];
+};
+
+export type CompactValidationIssueCode =
+  | "native_language_required"
+  | "learning_language_required"
+  | "native_language_is_target"
+  | "target_language_required"
+  | "target_language_limit_exceeded"
+  | "duplicate_target_language"
+  | "unsupported_language";
+
+export type CompactValidationField =
+  | "nativeLanguage"
+  | "learningLanguage"
+  | "targetLanguages";
+
+export type CompactValidationIssue = {
+  readonly code: CompactValidationIssueCode;
+  readonly field: CompactValidationField;
+  readonly messageId: string;
+  readonly fallbackText: string;
 };
 
 export type OptionLabelView = {
@@ -454,6 +502,156 @@ export function readGuidedLanguageProfileSelectionFallback(
     learningLanguageSelector,
     targetLanguagesSelector,
   };
+}
+
+export function readCompactLanguageProfileSelector(
+  component: unknown,
+  catalog: unknown,
+): CompactLanguageProfileSelectorView | undefined {
+  const record = readSelectorRecord(component);
+  if (record === undefined) {
+    return undefined;
+  }
+  const componentId = record.componentId;
+  const heading = readLocalizedCopy(record.heading);
+  const nativeLanguagePrompt = readLocalizedCopy(record.nativeLanguagePrompt);
+  const learningLanguagePrompt = readLocalizedCopy(record.learningLanguagePrompt);
+  const targetLanguagesPrompt = readLocalizedCopy(record.targetLanguagesPrompt);
+  const catalogSnapshotId = record.catalogSnapshotId;
+  const advanceAction = readAdvanceAction(record.advanceAction);
+  if (
+    record.componentType !== "compact_language_profile_selector" ||
+    record.variant !== "compact" ||
+    typeof componentId !== "string" ||
+    componentId.length === 0 ||
+    heading === undefined ||
+    nativeLanguagePrompt === undefined ||
+    learningLanguagePrompt === undefined ||
+    targetLanguagesPrompt === undefined ||
+    !isBoundedId(catalogSnapshotId, 128) ||
+    record.maxTargetLanguages !== MAX_TARGET_LANGUAGES ||
+    advanceAction === undefined
+  ) {
+    return undefined;
+  }
+  const matched = catalogMatchingSnapshot(catalog, catalogSnapshotId);
+  if (matched === undefined) {
+    return undefined;
+  }
+  return {
+    componentType: "compact_language_profile_selector",
+    variant: "compact",
+    componentId,
+    heading,
+    nativeLanguagePrompt,
+    learningLanguagePrompt,
+    targetLanguagesPrompt,
+    catalogSnapshotId,
+    maxTargetLanguages: MAX_TARGET_LANGUAGES,
+    advanceAction,
+    nativeOptions: optionsForNewSelection(matched, "native"),
+    learningOptions: optionsForNewSelection(matched, "learning"),
+    targetOptions: optionsForNewSelection(matched, "target"),
+  };
+}
+
+const COMPACT_ISSUE_COPY: {
+  readonly [Code in CompactValidationIssueCode]: {
+    readonly field: CompactValidationField;
+    readonly fallbackText: string;
+  };
+} = {
+  native_language_required: {
+    field: "nativeLanguage",
+    fallbackText: "Choose a native language.",
+  },
+  learning_language_required: {
+    field: "learningLanguage",
+    fallbackText: "Choose a learning language.",
+  },
+  native_language_is_target: {
+    field: "targetLanguages",
+    fallbackText: "The native language cannot also be a target language.",
+  },
+  target_language_required: {
+    field: "targetLanguages",
+    fallbackText: "Choose at least one target language.",
+  },
+  target_language_limit_exceeded: {
+    field: "targetLanguages",
+    fallbackText: "Choose at most five target languages.",
+  },
+  duplicate_target_language: {
+    field: "targetLanguages",
+    fallbackText: "Target languages must be unique.",
+  },
+  unsupported_language: {
+    field: "nativeLanguage",
+    fallbackText: "Choose a supported language option.",
+  },
+};
+
+function compactIssue(
+  code: CompactValidationIssueCode,
+  field: CompactValidationField,
+): CompactValidationIssue {
+  const copy = COMPACT_ISSUE_COPY[code];
+  return {
+    code,
+    field,
+    messageId: `validation.${code}`,
+    fallbackText: copy.fallbackText,
+  };
+}
+
+export function compactProfileValidationIssues(input: {
+  readonly nativeOptionId: string | undefined;
+  readonly learningOptionId: string | undefined;
+  readonly targetOptionIds: readonly string[];
+  readonly nativeOptionIds: ReadonlySet<string>;
+  readonly learningOptionIds: ReadonlySet<string>;
+  readonly targetOptionIdsAllowed: ReadonlySet<string>;
+  readonly maxTargetLanguages: number;
+}): CompactValidationIssue[] {
+  const issues: CompactValidationIssue[] = [];
+  const nativeOptionId = input.nativeOptionId;
+  const learningOptionId = input.learningOptionId;
+  const uniqueTargets = new Set(input.targetOptionIds);
+
+  if (nativeOptionId === undefined) {
+    issues.push(compactIssue("native_language_required", "nativeLanguage"));
+  } else if (!input.nativeOptionIds.has(nativeOptionId)) {
+    issues.push(compactIssue("unsupported_language", "nativeLanguage"));
+  }
+
+  if (learningOptionId === undefined) {
+    issues.push(compactIssue("learning_language_required", "learningLanguage"));
+  } else if (!input.learningOptionIds.has(learningOptionId)) {
+    issues.push(compactIssue("unsupported_language", "learningLanguage"));
+  }
+
+  if (input.targetOptionIds.length === 0) {
+    issues.push(compactIssue("target_language_required", "targetLanguages"));
+  } else {
+    if (uniqueTargets.size !== input.targetOptionIds.length) {
+      issues.push(compactIssue("duplicate_target_language", "targetLanguages"));
+    }
+    if (input.targetOptionIds.length > input.maxTargetLanguages) {
+      issues.push(compactIssue("target_language_limit_exceeded", "targetLanguages"));
+    }
+    if (input.targetOptionIds.some((id) => !input.targetOptionIdsAllowed.has(id))) {
+      issues.push(compactIssue("unsupported_language", "targetLanguages"));
+    }
+    if (
+      nativeOptionId !== undefined &&
+      input.nativeOptionIds.has(nativeOptionId) &&
+      uniqueTargets.has(nativeOptionId)
+    ) {
+      issues.push(compactIssue("native_language_is_target", "targetLanguages"));
+    }
+  }
+
+  return issues;
 }
 
 export function toggleSelectedOption(

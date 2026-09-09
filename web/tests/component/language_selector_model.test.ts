@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  compactProfileValidationIssues,
   MAX_TARGET_LANGUAGES,
   optionLabel,
   optionsForNewSelection,
+  readCompactLanguageProfileSelector,
   readLanguageCatalog,
   readLanguageRoleSelector,
   readLearningLanguageSelectorFallback,
@@ -278,5 +280,149 @@ describe("language selector model", () => {
     expect(
       selectedIdsInCatalogOrder(catalog!.languages, ["a", "b"]),
     ).toEqual(["b", "a"]);
+  });
+});
+
+function compactDocument(): Record<string, unknown> {
+  const parsed = parseScreenDocument(
+    JSON.parse(
+      readFileSync(
+        join(
+          FIXTURES_ROOT,
+          "screen-document/compact-with-guided-fallback.json",
+        ),
+        "utf8",
+      ),
+    ),
+  );
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error("expected compact-with-guided-fallback fixture to parse");
+  }
+  return parsed.value as Record<string, unknown>;
+}
+
+describe("compact language profile selector model", () => {
+  it("parses the compact primary and rejects mismatched type, variant, or snapshot", () => {
+    const document = compactDocument();
+    const compact = section(document, "compact_language_profile_selection");
+    const view = readCompactLanguageProfileSelector(
+      compact.primary,
+      document.catalog,
+    );
+    expect(view).toMatchObject({
+      componentType: "compact_language_profile_selector",
+      variant: "compact",
+      componentId: "compact_profile_primary",
+      maxTargetLanguages: MAX_TARGET_LANGUAGES,
+    });
+    expect(view?.nativeOptions.map((item) => item.optionId)).toEqual([
+      "en",
+      "es",
+      "ar",
+      "de",
+    ]);
+    expect(view?.advanceAction.actionType).toBe("advance");
+
+    expect(
+      readCompactLanguageProfileSelector(compact.fallback, document.catalog),
+    ).toBeUndefined();
+    expect(
+      readCompactLanguageProfileSelector(
+        { ...(compact.primary as object), variant: "guided" },
+        document.catalog,
+      ),
+    ).toBeUndefined();
+    expect(
+      readCompactLanguageProfileSelector(compact.primary, {
+        ...(document.catalog as Record<string, unknown>),
+        snapshotId: "00000000-0000-4000-8000-000000000099",
+      }),
+    ).toBeUndefined();
+    expect(
+      readCompactLanguageProfileSelector(
+        { ...(compact.primary as object), maxTargetLanguages: 6 },
+        document.catalog,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns in-place validation codes for missing roles and native-as-target", () => {
+    const allowed = new Set(["en", "es", "de"]);
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: undefined,
+        learningOptionId: undefined,
+        targetOptionIds: [],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: MAX_TARGET_LANGUAGES,
+      }).map((issue) => issue.code),
+    ).toEqual([
+      "native_language_required",
+      "learning_language_required",
+      "target_language_required",
+    ]);
+
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: "en",
+        learningOptionId: "de",
+        targetOptionIds: ["en", "es"],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: MAX_TARGET_LANGUAGES,
+      }).map((issue) => issue.code),
+    ).toEqual(["native_language_is_target"]);
+
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: "en",
+        learningOptionId: "de",
+        targetOptionIds: ["es", "de"],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: MAX_TARGET_LANGUAGES,
+      }),
+    ).toEqual([]);
+
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: "en",
+        learningOptionId: "en",
+        targetOptionIds: ["de"],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: MAX_TARGET_LANGUAGES,
+      }),
+    ).toEqual([]);
+
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: "en",
+        learningOptionId: "en",
+        targetOptionIds: ["de", "de"],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: MAX_TARGET_LANGUAGES,
+      }).map((issue) => issue.code),
+    ).toEqual(["duplicate_target_language"]);
+
+    expect(
+      compactProfileValidationIssues({
+        nativeOptionId: "en",
+        learningOptionId: "de",
+        targetOptionIds: ["es", "ar", "de", "xx"],
+        nativeOptionIds: allowed,
+        learningOptionIds: allowed,
+        targetOptionIdsAllowed: allowed,
+        maxTargetLanguages: 3,
+      }).map((issue) => issue.code),
+    ).toEqual(["target_language_limit_exceeded", "unsupported_language"]);
   });
 });
