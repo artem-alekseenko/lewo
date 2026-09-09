@@ -23,8 +23,11 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use identity_access::application::ResolveProductUser;
 use identity_access::application::ports::{
-    ExternalTokenVerifier, IdentityAuditCorrelationId, VerifiedExternalPrincipal,
+    AdultEligibilityDecision, ExternalIdentity, ExternalTokenVerifier, IdentityAuditCorrelationId,
+    PolicyLifecycle, ProductAccessDecision, ProvisionPolicyPrincipalCommand,
+    ProvisionPolicyPrincipalError, RequiredConsentDecision, VerifiedExternalPrincipal,
 };
+use identity_access::interface::exact_bearer_test_verifier::ExactBearerTestVerifier;
 use identity_access::interface::firebase_verifier::{
     FirebaseVerifierSettings, build_firebase_verifier,
 };
@@ -67,8 +70,17 @@ use crate::http::{
 /// Private listener used when `LEWO_HTTP_BIND_ADDR` is unset.
 pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 const BIND_ADDR_KEY: &str = "LEWO_HTTP_BIND_ADDR";
+const AUTH_COMPOSITION_KEY: &str = "LEWO_GUIDED_AUTH_COMPOSITION";
+const TEST_BEARER_KEY: &str = "LEWO_GUIDED_TEST_BEARER";
+const TEST_ISSUER_KEY: &str = "LEWO_GUIDED_TEST_ISSUER";
+const TEST_SUBJECT_KEY: &str = "LEWO_GUIDED_TEST_SUBJECT";
+const TEST_AUTH_COMPOSITION: &str = "test";
 const HMAC_SECRET_MIN_BYTES: usize = 32;
 const HMAC_SECRET_MAX_BYTES: usize = 64;
+const SYNTHETIC_POLICY_SOURCE_VERSION: &str = "synthetic-source-v1";
+const SYNTHETIC_POLICY_VERSION: &str = "synthetic-policy-e2e-v1";
+const SYNTHETIC_POLICY_DECIDED_SKEW_MICROS: i64 = 1_000_000;
+const SYNTHETIC_POLICY_VALIDITY_MICROS: i64 = 365 * 24 * 60 * 60 * 1_000_000;
 
 /// Fail-closed guided composition errors. Messages never include secrets.
 #[derive(Debug, Error)]
@@ -95,6 +107,8 @@ pub enum GuidedApplicationError {
     OnboardingInvalid,
     #[error("firebase verifier configuration is invalid")]
     FirebaseInvalid,
+    #[error("guided test auth composition is invalid")]
+    TestAuthInvalid,
     #[error("failed to bind the guided HTTP listener")]
     Bind,
     #[error("guided HTTP server failed")]
@@ -108,6 +122,7 @@ pub struct GuidedApplication {
     pools: SchemaScopedPoolSet,
     identity: IdentityRuntime,
     bind: SocketAddr,
+    synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
 }
 
 impl fmt::Debug for GuidedApplication {
@@ -164,15 +179,44 @@ impl GuidedApplication {
                 .map_err(|_| GuidedApplicationError::OnboardingInvalid)?;
         let catalogue = CatalogueRuntime::new(pools.language_profile.pool().clone());
         let correlation_ids: Arc<dyn CorrelationIdProvider> = Arc::new(UuidCorrelationProvider);
-        let firebase_settings = FirebaseVerifierSettings::new(
-            settings.firebase_trust.project_id.clone(),
-            settings.firebase_trust.issuer_url.as_str().to_owned(),
-            settings.firebase_trust.certificates_url.as_str().to_owned(),
-        )
-        .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
-        let verifier: Arc<dyn ExternalTokenVerifier> =
-            build_firebase_verifier(firebase_settings, Arc::clone(&clock))
+        let auth_composition = guided_auth_composition(source)?;
+        if matches!(auth_composition, GuidedAuthComposition::Test { .. })
+            && !bind.ip().is_loopback()
+        {
+            return Err(GuidedApplicationError::TestAuthInvalid);
+        }
+        let (verifier, synthetic_policy_command): (
+            Arc<dyn ExternalTokenVerifier>,
+            Option<ProvisionPolicyPrincipalCommand>,
+        ) = match auth_composition {
+            GuidedAuthComposition::Production => {
+                let firebase_settings = FirebaseVerifierSettings::new(
+                    settings.firebase_trust.project_id.clone(),
+                    settings.firebase_trust.issuer_url.as_str().to_owned(),
+                    settings.firebase_trust.certificates_url.as_str().to_owned(),
+                )
                 .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+                (
+                    build_firebase_verifier(firebase_settings, Arc::clone(&clock))
+                        .map_err(|_| GuidedApplicationError::FirebaseInvalid)?,
+                    None,
+                )
+            }
+            GuidedAuthComposition::Test {
+                bearer,
+                issuer,
+                subject,
+            } => {
+                let test_verifier =
+                    ExactBearerTestVerifier::new(bearer, issuer, subject, Arc::clone(&clock))
+                        .map_err(|_| GuidedApplicationError::TestAuthInvalid)?;
+                let command = synthetic_allowed_satisfied_command(
+                    test_verifier.external_identity().clone(),
+                    clock.now(),
+                );
+                (Arc::new(test_verifier), Some(command))
+            }
+        };
         let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
         let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
         let readiness = ReadinessHandle::new(ReadinessState::Ready);
@@ -194,10 +238,14 @@ impl GuidedApplication {
             pools,
             identity,
             bind,
+            synthetic_policy_command,
         })
     }
 
     /// Fail-closed deleted-identity key coverage required before serving identity routes.
+    ///
+    /// Explicit guided test composition also provisions the synthetic allowed+satisfied
+    /// policy principal through [`IdentityRuntime::provision_policy_principal`].
     pub async fn prepare(&self) -> Result<(), GuidedApplicationError> {
         self.identity
             .validate_tombstone_coverage()
@@ -207,7 +255,14 @@ impl GuidedApplication {
                     GuidedApplicationError::IdentityInvalid
                 }
                 IdentityRuntimeError::Unavailable => GuidedApplicationError::IdentityUnavailable,
-            })
+            })?;
+        if let Some(command) = self.synthetic_policy_command.clone() {
+            self.identity
+                .provision_policy_principal(command)
+                .await
+                .map_err(map_synthetic_policy_provision_error)?;
+        }
+        Ok(())
     }
 
     /// Bound HTTP listener used by this process.
@@ -225,6 +280,11 @@ impl GuidedApplication {
     /// Router assembled for this process (tests).
     pub fn router(&self) -> Router {
         self.router.clone()
+    }
+
+    #[cfg(test)]
+    fn schedules_synthetic_policy_provision(&self) -> bool {
+        self.synthetic_policy_command.is_some()
     }
 
     /// Serve until SIGINT/SIGTERM, mark `/ready` not-ready, drain, and close pools.
@@ -450,6 +510,88 @@ fn bind_addr(source: &dyn SettingsSource) -> Result<SocketAddr, GuidedApplicatio
     }
 }
 
+#[derive(Debug)]
+enum GuidedAuthComposition {
+    Production,
+    Test {
+        bearer: String,
+        issuer: String,
+        subject: String,
+    },
+}
+
+fn guided_auth_composition(
+    source: &dyn SettingsSource,
+) -> Result<GuidedAuthComposition, GuidedApplicationError> {
+    match source
+        .get(AUTH_COMPOSITION_KEY)
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => Ok(GuidedAuthComposition::Production),
+        Some(TEST_AUTH_COMPOSITION) => Ok(GuidedAuthComposition::Test {
+            bearer: required_test_auth_value(source, TEST_BEARER_KEY)?,
+            issuer: required_test_auth_value(source, TEST_ISSUER_KEY)?,
+            subject: required_test_auth_value(source, TEST_SUBJECT_KEY)?,
+        }),
+        Some(_) => Err(GuidedApplicationError::TestAuthInvalid),
+    }
+}
+
+fn required_test_auth_value(
+    source: &dyn SettingsSource,
+    key: &str,
+) -> Result<String, GuidedApplicationError> {
+    source
+        .get(key)
+        .map(|raw| raw.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .ok_or(GuidedApplicationError::TestAuthInvalid)
+}
+
+fn synthetic_allowed_satisfied_command(
+    external_identity: ExternalIdentity,
+    now: ServerInstant,
+) -> ProvisionPolicyPrincipalCommand {
+    ProvisionPolicyPrincipalCommand {
+        external_identity,
+        source_version: SYNTHETIC_POLICY_SOURCE_VERSION.to_owned(),
+        lifecycle: PolicyLifecycle::Active,
+        product_access: ProductAccessDecision::Allowed,
+        required_consent: RequiredConsentDecision::Satisfied,
+        adult_eligibility: AdultEligibilityDecision::Unknown,
+        adult_evidence: None,
+        policy_version: SYNTHETIC_POLICY_VERSION.to_owned(),
+        decided_at: ServerInstant::from_unix_micros(
+            now.as_unix_micros()
+                .saturating_sub(SYNTHETIC_POLICY_DECIDED_SKEW_MICROS),
+        ),
+        valid_until: ServerInstant::from_unix_micros(
+            now.as_unix_micros()
+                .saturating_add(SYNTHETIC_POLICY_VALIDITY_MICROS),
+        ),
+    }
+}
+
+fn map_synthetic_policy_provision_error(
+    error: ProvisionPolicyPrincipalError,
+) -> GuidedApplicationError {
+    match error {
+        ProvisionPolicyPrincipalError::RepositoryUnavailable
+        | ProvisionPolicyPrincipalError::PersistenceConflict
+        | ProvisionPolicyPrincipalError::StoredStateInvalid => {
+            GuidedApplicationError::IdentityUnavailable
+        }
+        ProvisionPolicyPrincipalError::MissingData
+        | ProvisionPolicyPrincipalError::StaleEvidence
+        | ProvisionPolicyPrincipalError::AmbiguousEvidence
+        | ProvisionPolicyPrincipalError::ConflictingEvidence => {
+            GuidedApplicationError::TestAuthInvalid
+        }
+    }
+}
+
 fn load_hmac_secret(path: &Path) -> Result<Vec<u8>, GuidedApplicationError> {
     let bytes = std::fs::read(path).map_err(|_| GuidedApplicationError::KeyMaterialUnreadable)?;
     if !(HMAC_SECRET_MIN_BYTES..=HMAC_SECRET_MAX_BYTES).contains(&bytes.len()) {
@@ -542,7 +684,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("time")
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("lewo-guided-t141-{nanos}"));
+        let dir =
+            std::env::temp_dir().join(format!("lewo-guided-t141-{nanos}-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("temp dir");
         dir
     }
@@ -557,6 +700,7 @@ mod tests {
         let dir = unique_temp_dir();
         let deleted = write_hmac(&dir, "deleted-identity.hmac");
         let operation = write_hmac(&dir, "operation-digest.hmac");
+        let timing = write_hmac(&dir, "timing-anchor.hmac");
         let assets = dir.join("dist");
         fs::create_dir_all(&assets).expect("assets");
         let source = injected_map_settings_for_unit_tests()
@@ -567,6 +711,10 @@ mod tests {
             .with(
                 "LEWO_KEY_OPERATION_DIGEST_HMAC_PATH",
                 operation.to_string_lossy().into_owned(),
+            )
+            .with(
+                "LEWO_KEY_TIMING_ANCHOR_HMAC_PATH",
+                timing.to_string_lossy().into_owned(),
             )
             .with(
                 "LEWO_STATIC_ASSETS_ROOT",
@@ -618,11 +766,12 @@ mod tests {
         assert_eq!(application.bind_addr().to_string(), "127.0.0.1:0");
         assert!(application.readiness().get().await.is_ready());
         let _router = application.router();
+        assert!(!application.schedules_synthetic_policy_provision());
         let source_text = include_str!("guided_application.rs");
         let workers_import = concat!("crate", "::", "workers", "::");
         let observability_import = concat!("crate", "::", "observability", "::");
         let events_module = concat!("onboarding", "_", "events");
-        let experiment_module = concat!("experiment", "_", "configuration");
+        let experiment_worker = concat!("experiment", "_", "analysis", "_", "worker");
         assert!(
             !source_text.contains(workers_import),
             "guided composition must not start workers"
@@ -636,9 +785,86 @@ mod tests {
             "guided composition must not register event ingestion"
         );
         assert!(
-            !source_text.contains(experiment_module),
+            !source_text.contains(experiment_worker),
             "guided composition must not wire experiment delivery"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_guided_source_keeps_production_firebase_verifier() {
+        let source_text = include_str!("guided_application.rs");
+        assert!(source_text.contains("build_firebase_verifier"));
+        assert!(source_text.contains("ExactBearerTestVerifier"));
+        assert!(source_text.contains("LEWO_GUIDED_AUTH_COMPOSITION"));
+        assert!(source_text.contains("provision_policy_principal"));
+        assert!(source_text.contains("ProvisionPolicyPrincipalCommand"));
+    }
+
+    #[test]
+    fn guided_auth_composition_is_production_by_default() {
+        let source = MapSettingsSource::new();
+        assert!(matches!(
+            guided_auth_composition(&source),
+            Ok(GuidedAuthComposition::Production)
+        ));
+    }
+
+    #[test]
+    fn guided_auth_composition_requires_explicit_test_inputs() {
+        let missing_bearer = MapSettingsSource::new()
+            .with(AUTH_COMPOSITION_KEY, TEST_AUTH_COMPOSITION)
+            .with(
+                TEST_ISSUER_KEY,
+                "https://securetoken.google.com/demo-project",
+            )
+            .with(TEST_SUBJECT_KEY, "e2e-onboarding-online");
+        assert!(matches!(
+            guided_auth_composition(&missing_bearer),
+            Err(GuidedApplicationError::TestAuthInvalid)
+        ));
+
+        let unknown = MapSettingsSource::new().with(AUTH_COMPOSITION_KEY, "emulator");
+        assert!(matches!(
+            guided_auth_composition(&unknown),
+            Err(GuidedApplicationError::TestAuthInvalid)
+        ));
+
+        let explicit = MapSettingsSource::new()
+            .with(AUTH_COMPOSITION_KEY, TEST_AUTH_COMPOSITION)
+            .with(TEST_BEARER_KEY, "fake-id-token")
+            .with(
+                TEST_ISSUER_KEY,
+                "https://securetoken.google.com/demo-project",
+            )
+            .with(TEST_SUBJECT_KEY, "e2e-onboarding-online");
+        match guided_auth_composition(&explicit) {
+            Ok(GuidedAuthComposition::Test {
+                bearer,
+                issuer,
+                subject,
+            }) => {
+                assert_eq!(bearer, "fake-id-token");
+                assert_eq!(issuer, "https://securetoken.google.com/demo-project");
+                assert_eq!(subject, "e2e-onboarding-online");
+            }
+            other => panic!("expected explicit test composition, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_test_composition_schedules_policy_port_provision() {
+        let (source, dir) = guided_settings_source();
+        let source = source
+            .with(AUTH_COMPOSITION_KEY, TEST_AUTH_COMPOSITION)
+            .with(TEST_BEARER_KEY, "fake-id-token")
+            .with(
+                TEST_ISSUER_KEY,
+                "https://securetoken.google.com/demo-project",
+            )
+            .with(TEST_SUBJECT_KEY, "e2e-onboarding-online");
+        let application = GuidedApplication::from_source(&source).expect("assemble");
+        assert!(application.schedules_synthetic_policy_provision());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -647,5 +873,10 @@ mod tests {
         let display = GuidedApplicationError::KeyMaterialInvalid.to_string();
         assert!(!display.contains("5a"));
         assert!(!display.contains("hmac"));
+        assert!(
+            !GuidedApplicationError::TestAuthInvalid
+                .to_string()
+                .contains("fake-id-token")
+        );
     }
 }

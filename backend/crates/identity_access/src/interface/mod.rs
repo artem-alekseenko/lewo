@@ -2,5 +2,6 @@
 //!
 //! Construction and inbound-adapter boundaries. Domain rules remain in `domain`.
 
+pub mod exact_bearer_test_verifier;
 pub mod firebase_verifier;
 pub mod identity_runtime;

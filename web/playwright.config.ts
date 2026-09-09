@@ -8,7 +8,8 @@ import {
  *
  * `use.baseURL` matches Vite `server`/`preview` (`vite-playwright-origin.ts`).
  * Browser projects (Chromium/Firefox/WebKit) remain T241.
- * Online onboarding specs against `guided_server` remain T222.
+ * Online onboarding specs against `guided_server` (T222) start
+ * `cargo run -p api_runtime --bin guided_server` from the spec harness.
  */
 export default defineConfig({
   testDir: "./tests/e2e",

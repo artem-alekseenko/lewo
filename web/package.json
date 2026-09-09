@@ -15,6 +15,7 @@
     "test:unit": "vitest run",
     "test:contract": "vitest run tests/contract",
     "test:e2e": "playwright test",
+    "test:e2e:onboarding-online": "playwright test tests/e2e/onboarding-online.spec.ts",
     "test:a11y": "vitest run --dir tests/accessibility"
   },
   "dependencies": {

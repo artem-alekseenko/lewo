@@ -2,7 +2,8 @@
 //!
 //! Cross-crate composition can supply a prepared `identity_access` capability pool
 //! without importing this module's private infrastructure namespace. Consent and
-//! product-access gating stay inside [`ResolveProductUser`].
+//! product-access gating stay inside [`ResolveProductUser`]. Policy principals are
+//! written only through [`IdentityRuntime::provision_policy_principal`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,12 +12,16 @@ use shared_kernel::ServerClock;
 use sqlx::PgPool;
 use thiserror::Error;
 
+use crate::application::PolicyPrincipalProvisioner;
 use crate::application::audit_policy::IdentityAuditPolicy;
 use crate::application::authorize_active_user::AuthorizeActiveUser;
 use crate::application::mapping_conflict_alert::MappingConflictAlert;
 use crate::application::ports::IdentityAudit;
 use crate::application::ports::MappingRuleVersion;
 use crate::application::ports::TombstoneRepository;
+use crate::application::ports::{
+    ProvisionPolicyPrincipalCommand, ProvisionPolicyPrincipalError, ProvisionPolicyPrincipalResult,
+};
 use crate::application::resolve_product_user::ResolveProductUser;
 use crate::infrastructure::crypto::deleted_identity_digest::{
     ActiveDeletedIdentityKey, DELETED_IDENTITY_DIGEST_ENCODING_VERSION, DeletedIdentityDigest,
@@ -24,11 +29,14 @@ use crate::infrastructure::crypto::deleted_identity_digest::{
 };
 use crate::infrastructure::repositories::SqlxIdentityAuditRepository;
 use crate::infrastructure::repositories::SqlxIdentityResolutionUnitOfWork;
+use crate::infrastructure::repositories::SqlxPolicyProvisioningTransaction;
 use crate::infrastructure::repositories::SqlxTombstoneRepository;
 
 const IDENTITY_AUDIT_ACTOR_KIND: &str = "guided_runtime";
 const IDENTITY_AUDIT_RULE_VERSION: &str = "identity-audit-v1";
 const IDENTITY_MAPPING_RULE_VERSION: &str = "identity-mapping-v1";
+const POLICY_PROVISIONING_ACTOR_KIND: &str = "policy_principal_provisioner";
+const POLICY_PROVISIONING_RULE_VERSION: &str = "identity-audit-v1";
 
 /// Bounded construction failure. Adapter, digest, and credential details are omitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -44,6 +52,7 @@ pub enum IdentityRuntimeError {
 pub struct IdentityRuntime {
     resolve: ResolveProductUser,
     tombstone: SqlxTombstoneRepository,
+    provisioner: PolicyPrincipalProvisioner,
 }
 
 impl IdentityRuntime {
@@ -67,11 +76,20 @@ impl IdentityRuntime {
             tombstone.digest(),
             tombstone.coverage_validated_handle(),
         ));
-        let audit: Arc<dyn IdentityAudit> = Arc::new(SqlxIdentityAuditRepository::new(pool, clock));
+        let audit: Arc<dyn IdentityAudit> = Arc::new(SqlxIdentityAuditRepository::new(
+            pool.clone(),
+            Arc::clone(&clock),
+        ));
         let audit_policy = IdentityAuditPolicy::new(
-            audit,
+            Arc::clone(&audit),
             IDENTITY_AUDIT_ACTOR_KIND,
             IDENTITY_AUDIT_RULE_VERSION,
+        )
+        .map_err(|_| IdentityRuntimeError::InvalidConfiguration)?;
+        let provisioning_audit_policy = IdentityAuditPolicy::new(
+            audit,
+            POLICY_PROVISIONING_ACTOR_KIND,
+            POLICY_PROVISIONING_RULE_VERSION,
         )
         .map_err(|_| IdentityRuntimeError::InvalidConfiguration)?;
         let mapping_rule_version =
@@ -84,7 +102,19 @@ impl IdentityRuntime {
             MappingConflictAlert::new(audit_policy),
             mapping_rule_version,
         );
-        Ok(Self { resolve, tombstone })
+        let provisioner = PolicyPrincipalProvisioner::new(
+            Arc::new(SqlxPolicyProvisioningTransaction::new(
+                pool,
+                Arc::clone(&clock),
+            )),
+            clock,
+            provisioning_audit_policy,
+        );
+        Ok(Self {
+            resolve,
+            tombstone,
+            provisioner,
+        })
     }
 
     /// Fail-closed deleted-identity key coverage check required before resolution.
@@ -99,6 +129,18 @@ impl IdentityRuntime {
     #[must_use]
     pub fn resolve_product_user(&self) -> ResolveProductUser {
         self.resolve.clone()
+    }
+
+    /// Provider-neutral policy-principal provisioning port.
+    ///
+    /// Writes only through [`PolicyPrincipalProvisioner`]. Production guided HTTP
+    /// must not invent access or consent; callers are the external Policy Principal
+    /// Provisioning Boundary or an explicit non-production synthetic fixture.
+    pub async fn provision_policy_principal(
+        &self,
+        command: ProvisionPolicyPrincipalCommand,
+    ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
+        self.provisioner.provision(command).await
     }
 }
 

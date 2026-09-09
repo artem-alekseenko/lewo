@@ -48,6 +48,11 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     expect(main).toMatch(/createApp\(App\)/);
     expect(main).toMatch(/\.mount\(/);
     expect(main).toMatch(/from "\.\/App\.vue"/);
+    expect(main).toContain("createAppDependencies");
+    expect(main).toContain("__LEWO_EXPLICIT_AUTH_COMPOSITION__");
+    expect(main).not.toMatch(/import\.meta\.env/);
+    expect(main).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
+    expect(main).not.toMatch(/[?&]kind=/);
 
     const importsAndInvokes = importAndInvokeLines(sources);
     expect(importsAndInvokes).not.toMatch(/vue-router|pinia|vuex|redux/i);
