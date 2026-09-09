@@ -258,9 +258,9 @@ describe("oversized ScreenDocument contract (T223, FR-SEC-002, FM-SCR-003)", () 
         "data-fallback-continued",
       ),
     ).toBe("true");
-    expect(wrapper.get("[data-fallback-screen='limited_local']").exists()).toBe(
-      true,
-    );
+    expect(
+      wrapper.find("[data-fallback-screen='limited_local']").exists(),
+    ).toBe(true);
     expect(mutationRequested(fetchImpl)).toBe(false);
     expect(resolveDocument).not.toHaveBeenCalled();
     wrapper.unmount();
