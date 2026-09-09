@@ -1,7 +1,8 @@
 /**
  * Client-owned LocalizedCopy / allowlisted action views for semantic screen
- * components (T196 notices, T197 selectors). Message catalogues (T236) and
- * action dispatch (T204) are later tasks; visible text is NFC fallbackText only.
+ * components (T196 notices, T197 selectors, T200 confirmation/submission).
+ * Message catalogues (T236) and action dispatch (T204) are later tasks; visible
+ * text is NFC fallbackText only.
  */
 
 export type LocalizedCopyView = {
@@ -11,6 +12,13 @@ export type LocalizedCopyView = {
 
 export type ActionEmphasis = "primary" | "secondary" | "quiet";
 
+export type AllowlistedActionType =
+  | "advance"
+  | "go_back"
+  | "confirm_role"
+  | "submit_language_profile"
+  | "exit_onboarding";
+
 export type AdvanceActionView = {
   readonly actionId: string;
   readonly actionType: "advance";
@@ -18,9 +26,30 @@ export type AdvanceActionView = {
   readonly emphasis: ActionEmphasis;
 };
 
+export type GoBackActionView = {
+  readonly actionId: string;
+  readonly actionType: "go_back";
+  readonly label: LocalizedCopyView;
+  readonly emphasis: ActionEmphasis;
+};
+
 export type ConfirmRoleActionView = {
   readonly actionId: string;
   readonly actionType: "confirm_role";
+  readonly label: LocalizedCopyView;
+  readonly emphasis: ActionEmphasis;
+};
+
+export type SubmitLanguageProfileActionView = {
+  readonly actionId: string;
+  readonly actionType: "submit_language_profile";
+  readonly label: LocalizedCopyView;
+  readonly emphasis: ActionEmphasis;
+};
+
+export type ExitOnboardingActionView = {
+  readonly actionId: string;
+  readonly actionType: "exit_onboarding";
   readonly label: LocalizedCopyView;
   readonly emphasis: ActionEmphasis;
 };
@@ -61,7 +90,7 @@ export function visibleCopyText(copy: LocalizedCopyView): string {
   return copy.fallbackText.normalize("NFC");
 }
 
-function readTypedAction<ActionType extends "advance" | "confirm_role">(
+function readTypedAction<ActionType extends AllowlistedActionType>(
   value: unknown,
   actionType: ActionType,
 ):
@@ -91,10 +120,26 @@ export function readAdvanceAction(value: unknown): AdvanceActionView | undefined
   return readTypedAction(value, "advance");
 }
 
+export function readGoBackAction(value: unknown): GoBackActionView | undefined {
+  return readTypedAction(value, "go_back");
+}
+
 export function readConfirmRoleAction(
   value: unknown,
 ): ConfirmRoleActionView | undefined {
   return readTypedAction(value, "confirm_role");
+}
+
+export function readSubmitLanguageProfileAction(
+  value: unknown,
+): SubmitLanguageProfileActionView | undefined {
+  return readTypedAction(value, "submit_language_profile");
+}
+
+export function readExitOnboardingAction(
+  value: unknown,
+): ExitOnboardingActionView | undefined {
+  return readTypedAction(value, "exit_onboarding");
 }
 
 export function actionButtonClass(
@@ -117,4 +162,25 @@ export function confirmButtonClass(
   emphasis: ActionEmphasis,
 ): string {
   return actionButtonClass(block, "confirm", emphasis);
+}
+
+export function backButtonClass(
+  block: string,
+  emphasis: ActionEmphasis,
+): string {
+  return actionButtonClass(block, "back", emphasis);
+}
+
+export function submitButtonClass(
+  block: string,
+  emphasis: ActionEmphasis,
+): string {
+  return actionButtonClass(block, "submit", emphasis);
+}
+
+export function exitButtonClass(
+  block: string,
+  emphasis: ActionEmphasis,
+): string {
+  return actionButtonClass(block, "exit", emphasis);
 }

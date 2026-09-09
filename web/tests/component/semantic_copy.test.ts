@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceButtonClass,
+  backButtonClass,
   confirmButtonClass,
+  exitButtonClass,
   readAdvanceAction,
   readConfirmRoleAction,
+  readExitOnboardingAction,
+  readGoBackAction,
   readLocalizedCopy,
+  readSubmitLanguageProfileAction,
+  submitButtonClass,
   visibleCopyText,
 } from "@/features/onboarding/interface/components/semantic_copy";
 
@@ -75,6 +81,67 @@ describe("semantic copy helpers", () => {
       confirmButtonClass("learning-language-selector-fallback", "primary"),
     ).toBe(
       "learning-language-selector-fallback__confirm learning-language-selector-fallback__confirm--primary",
+    );
+  });
+
+  it("reads go_back, submit_language_profile, and exit_onboarding and rejects mismatched types", () => {
+    const label = { messageId: "action.back", fallbackText: "Back" };
+    expect(
+      readGoBackAction({
+        actionId: "back_profile",
+        actionType: "go_back",
+        label,
+        emphasis: "secondary",
+      }),
+    ).toMatchObject({ actionType: "go_back", actionId: "back_profile" });
+    expect(
+      readGoBackAction({
+        actionId: "back_profile",
+        actionType: "advance",
+        label,
+        emphasis: "secondary",
+      }),
+    ).toBeUndefined();
+    expect(
+      readSubmitLanguageProfileAction({
+        actionId: "submit_profile",
+        actionType: "submit_language_profile",
+        label: { messageId: "action.submit", fallbackText: "Submit" },
+        emphasis: "primary",
+      }),
+    ).toMatchObject({ actionType: "submit_language_profile" });
+    expect(
+      readSubmitLanguageProfileAction({
+        actionId: "submit_profile",
+        actionType: "advance",
+        label: { messageId: "action.submit", fallbackText: "Submit" },
+        emphasis: "primary",
+      }),
+    ).toBeUndefined();
+    expect(
+      readExitOnboardingAction({
+        actionId: "exit_onboarding",
+        actionType: "exit_onboarding",
+        label: { messageId: "action.exit", fallbackText: "Exit" },
+        emphasis: "quiet",
+      }),
+    ).toMatchObject({ actionType: "exit_onboarding" });
+    expect(
+      readExitOnboardingAction({
+        actionId: "exit_onboarding",
+        actionType: "submit_language_profile",
+        label: { messageId: "action.exit", fallbackText: "Exit" },
+        emphasis: "quiet",
+      }),
+    ).toBeUndefined();
+    expect(backButtonClass("language-profile-confirmation", "secondary")).toBe(
+      "language-profile-confirmation__back language-profile-confirmation__back--secondary",
+    );
+    expect(submitButtonClass("language-profile-submission", "primary")).toBe(
+      "language-profile-submission__submit language-profile-submission__submit--primary",
+    );
+    expect(exitButtonClass("submission-fallback", "quiet")).toBe(
+      "submission-fallback__exit submission-fallback__exit--quiet",
     );
   });
 });
