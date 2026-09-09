@@ -52,6 +52,7 @@ import type {
   RenderedSection,
   ScreenComponentType,
 } from "./renderer/registry";
+import "./styles/onboarding.css";
 
 const CATALOG_COMPONENT_TYPES = new Set<ScreenComponentType>([
   "language_role_selector",
