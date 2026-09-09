@@ -25,6 +25,8 @@ export type ClientCapabilities = Record<string, unknown>;
 export type ScreenDocument = Record<string, unknown>;
 /** Canonical product language profile projection (AJV-validated at the contract boundary). */
 export type LanguageProfileView = Record<string, unknown>;
+/** TypeSpec `ProfileMutationRequest` (AJV-validated at the contract boundary). */
+export type ProfileMutationRequest = Record<string, unknown>;
 export type ProfileMutationResult = Record<string, unknown>;
 
 /** Text-only forward-compatible ScreenDocument extension section. */

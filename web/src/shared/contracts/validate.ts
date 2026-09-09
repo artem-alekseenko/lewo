@@ -7,6 +7,7 @@ import type {
   ExtensionSection,
   LanguageProfileView,
   OnboardingEvent,
+  ProfileMutationRequest,
   ProfileMutationResult,
   ScreenDocument,
 } from "./types";
@@ -87,6 +88,15 @@ export function parseLanguageProfileView(
 ): ContractParseResult<LanguageProfileView> {
   return validateAgainst<LanguageProfileView>(
     contractSchemaIds.languageProfileView,
+    value,
+  );
+}
+
+export function parseProfileMutationRequest(
+  value: unknown,
+): ContractParseResult<ProfileMutationRequest> {
+  return validateAgainst<ProfileMutationRequest>(
+    contractSchemaIds.profileMutationRequest,
     value,
   );
 }

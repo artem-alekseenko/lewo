@@ -8,6 +8,7 @@ import {
   parseApiError,
   parseLanguageProfileView,
   parseOnboardingEvent,
+  parseProfileMutationRequest,
   parseProfileMutationResult,
   parseScreenDocument,
 } from "@/shared/contracts/validate";
@@ -57,6 +58,9 @@ function validateByRootSchema(
     case contractSchemaIds.languageProfileView:
     case "v1/language-profile-view.schema.json":
       return parseLanguageProfileView(value);
+    case contractSchemaIds.profileMutationRequest:
+    case "v1/profile-mutation-request.schema.json":
+      return parseProfileMutationRequest(value);
     case contractSchemaIds.profileMutationResult:
     case "v1/profile-mutation-result.schema.json":
       return parseProfileMutationResult(value);

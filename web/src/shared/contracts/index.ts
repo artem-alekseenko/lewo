@@ -9,6 +9,7 @@ export {
   parseLanguageProfileView,
   parseOnboardingEvent,
   parseOptionalExtensionSection,
+  parseProfileMutationRequest,
   parseProfileMutationResult,
   parseScreenDocument,
 } from "./validate";
@@ -23,6 +24,7 @@ export type {
   ExtensionSection,
   LanguageProfileView,
   OnboardingEvent,
+  ProfileMutationRequest,
   ProfileMutationResult,
   ScreenDocument,
 } from "./types";
