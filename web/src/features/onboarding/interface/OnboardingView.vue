@@ -1,0 +1,481 @@
+<script lang="ts" setup>
+/**
+ * Top-level guided-baseline onboarding view (T215).
+ *
+ * Composes T208 resolve, T202 renderer registry, T205 form state, T204 actions,
+ * and T211 submit through the T214 controller (FR-SCR-001..009, plan UI).
+ * Does not import a router, global state library, event emitters, or the
+ * exposure gate (T216 boots this view; T217 adds experiment exposure).
+ */
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  shallowRef,
+  watch,
+  type Component,
+} from "vue";
+import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
+import type {
+  OnboardingController,
+  OnboardingControllerPhase,
+  OnboardingControllerSnapshot,
+} from "../application/onboarding_controller";
+import type { LanguageProfileValidationIssue } from "../domain/language_profile_validation";
+import ValidationSummary from "./components/validation_summary.vue";
+import {
+  optionLabel,
+  readLanguageCatalog,
+  type CompactAdvancePayload,
+  type ConfirmRolePayload,
+} from "./components/language_selector_model";
+import type {
+  AdvanceActionView,
+  ExitOnboardingActionView,
+  GoBackActionView,
+  SubmitLanguageProfileActionView,
+} from "./components/semantic_copy";
+import { createGuidedOnboardingController } from "./compose_guided_onboarding";
+import type {
+  RenderedSection,
+  ScreenComponentType,
+} from "./renderer/registry";
+
+const CATALOG_COMPONENT_TYPES = new Set<ScreenComponentType>([
+  "language_role_selector",
+  "native_language_selector_fallback",
+  "learning_language_selector_fallback",
+  "target_language_selector_fallback",
+  "guided_language_profile_selection_fallback",
+  "compact_language_profile_selector",
+]);
+
+const CONFIRMATION_COMPONENT_TYPES = new Set<ScreenComponentType>([
+  "language_profile_confirmation",
+]);
+
+const DOCUMENT_PHASES = new Set<OnboardingControllerPhase>([
+  "rendering",
+  "editing",
+  "submitting",
+]);
+
+const PHASE_COPY: {
+  readonly [Phase in OnboardingControllerPhase]: {
+    readonly messageId: string;
+    readonly fallbackText: string;
+  };
+} = {
+  resolving: {
+    messageId: "onboarding.status.resolving",
+    fallbackText: "Loading onboarding.",
+  },
+  rendering: {
+    messageId: "onboarding.status.rendering",
+    fallbackText: "Preparing onboarding.",
+  },
+  editing: {
+    messageId: "onboarding.status.editing",
+    fallbackText: "Complete your language profile.",
+  },
+  submitting: {
+    messageId: "onboarding.status.submitting",
+    fallbackText: "Saving language profile.",
+  },
+  completed: {
+    messageId: "onboarding.status.completed",
+    fallbackText: "Language profile saved.",
+  },
+  compatibility_fallback: {
+    messageId: "onboarding.status.compatibility_fallback",
+    fallbackText: "This screen cannot be shown safely.",
+  },
+  authentication_paused: {
+    messageId: "onboarding.status.authentication_paused",
+    fallbackText: "Sign-in is required to continue.",
+  },
+  reconnect_required: {
+    messageId: "onboarding.status.reconnect_required",
+    fallbackText: "Connection lost. Try again.",
+  },
+  terminal_failure: {
+    messageId: "onboarding.status.terminal_failure",
+    fallbackText: "Onboarding could not continue.",
+  },
+};
+
+const props = defineProps<{
+  controller?: OnboardingController;
+  authTokenProvider?: AuthTokenProvider;
+  fetch?: typeof fetch;
+  origin?: string;
+}>();
+
+const controller =
+  props.controller ??
+  createGuidedOnboardingController({
+    ...(props.authTokenProvider === undefined
+      ? {}
+      : { authTokenProvider: props.authTokenProvider }),
+    ...(props.fetch === undefined ? {} : { fetch: props.fetch }),
+    ...(props.origin === undefined ? {} : { origin: props.origin }),
+  }).controller;
+
+const snapshot = shallowRef<OnboardingControllerSnapshot>(
+  controller.getSnapshot(),
+);
+
+const stop = controller.subscribe(() => {
+  snapshot.value = controller.getSnapshot();
+});
+
+onMounted(() => {
+  void controller.start();
+});
+
+onUnmounted(stop);
+
+watch(
+  () => snapshot.value.phase,
+  async (phase) => {
+    if (phase !== "rendering") {
+      return;
+    }
+    await nextTick();
+    controller.acknowledgeRendered();
+  },
+  { immediate: true },
+);
+
+const catalog = computed(() =>
+  readLanguageCatalog(snapshot.value.document?.catalog),
+);
+
+const visibleRequired = computed((): RenderedSection | undefined => {
+  const plan = snapshot.value.renderPlan;
+  if (plan === undefined || plan.kind !== "render") {
+    return undefined;
+  }
+  return plan.required[snapshot.value.visibleRequiredSectionIndex];
+});
+
+const visibleOptional = computed((): readonly RenderedSection[] => {
+  const plan = snapshot.value.renderPlan;
+  if (plan === undefined || plan.kind !== "render") {
+    return [];
+  }
+  return plan.optional.filter(
+    (section): section is RenderedSection => section.kind === "render",
+  );
+});
+
+const showsDocument = computed(() => DOCUMENT_PHASES.has(snapshot.value.phase));
+
+const documentDirection = computed(() => {
+  const direction = snapshot.value.document?.direction;
+  return direction === "rtl" ? "rtl" : "ltr";
+});
+
+const phaseCopy = computed(() => PHASE_COPY[snapshot.value.phase]);
+
+const localValidationIssues = computed(
+  (): readonly LanguageProfileValidationIssue[] => {
+    const result = snapshot.value.submitResult;
+    if (
+      result === undefined ||
+      result.ok ||
+      result.kind !== "local_validation"
+    ) {
+      return [];
+    }
+    return result.issues;
+  },
+);
+
+const localValidationComponent = computed(() => {
+  const issues = localValidationIssues.value;
+  if (issues.length === 0) {
+    return undefined;
+  }
+  return {
+    componentType: "validation_summary",
+    variant: "default",
+    componentId: "onboarding-local-validation",
+    heading: {
+      messageId: "onboarding.validation.heading",
+      fallbackText: "Fix the following.",
+    },
+    issues: issues.map((issue) => ({
+      code: issue.code,
+      field: issue.field,
+      messageId: issue.messageId,
+      ...(issue.arguments === undefined ? {} : { arguments: issue.arguments }),
+    })),
+  };
+});
+
+const nativeLanguageDisplay = computed(() =>
+  displayForOptionId(snapshot.value.form.nativeLanguageOptionId),
+);
+
+const learningLanguageDisplay = computed(() =>
+  displayForOptionId(snapshot.value.form.learningLanguageOptionId),
+);
+
+const targetLanguagesDisplay = computed(() =>
+  snapshot.value.form.targetLanguageOptionIds.map((optionId) =>
+    displayForOptionId(optionId),
+  ),
+);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Guided selectors confirm a role but do not carry an advance control.
+ * After a successful confirm_role, native navigation reuses a document-issued
+ * allowlisted advance action (FR-SCR-003/004).
+ */
+function documentActionOfType(
+  value: unknown,
+  actionType: string,
+): Record<string, unknown> | undefined {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = documentActionOfType(item, actionType);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  if (
+    value.actionType === actionType &&
+    typeof value.actionId === "string" &&
+    value.actionId.length > 0
+  ) {
+    return value;
+  }
+  for (const nested of Object.values(value)) {
+    const found = documentActionOfType(nested, actionType);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+function displayForOptionId(optionId: string | undefined): string {
+  if (optionId === undefined) {
+    return "";
+  }
+  const option = catalog.value?.languages.find(
+    (item) => item.optionId === optionId,
+  );
+  return option === undefined ? optionId : optionLabel(option).name;
+}
+
+function vueRenderer(value: unknown): Component | undefined {
+  if (typeof value === "function") {
+    return value as Component;
+  }
+  if (typeof value === "object" && value !== null) {
+    return value as Component;
+  }
+  return undefined;
+}
+
+function sectionBindings(section: RenderedSection): Record<string, unknown> {
+  const bindings: Record<string, unknown> = {
+    component: section.component,
+  };
+  if (CATALOG_COMPONENT_TYPES.has(section.componentType)) {
+    bindings.catalog = snapshot.value.document?.catalog;
+  }
+  if (CONFIRMATION_COMPONENT_TYPES.has(section.componentType)) {
+    bindings.nativeLanguageDisplay = nativeLanguageDisplay.value;
+    bindings.learningLanguageDisplay = learningLanguageDisplay.value;
+    bindings.targetLanguagesDisplay = targetLanguagesDisplay.value;
+  }
+  return bindings;
+}
+
+async function dispatchCandidate(candidate: unknown): Promise<void> {
+  await controller.dispatchAction(candidate);
+}
+
+async function onAdvance(
+  payload: AdvanceActionView | CompactAdvancePayload,
+): Promise<void> {
+  await dispatchCandidate(payload);
+}
+
+async function onGoBack(action: GoBackActionView): Promise<void> {
+  await dispatchCandidate(action);
+}
+
+async function onConfirmRole(payload: ConfirmRolePayload): Promise<void> {
+  const result = await controller.dispatchAction(payload);
+  if (result.kind !== "dispatched") {
+    return;
+  }
+  const advance = documentActionOfType(snapshot.value.document, "advance");
+  if (advance !== undefined) {
+    await controller.dispatchAction(advance);
+  }
+}
+
+async function onSubmitLanguageProfile(
+  action: SubmitLanguageProfileActionView,
+): Promise<void> {
+  await dispatchCandidate(action);
+}
+
+async function onExitOnboarding(
+  action: ExitOnboardingActionView,
+): Promise<void> {
+  await dispatchCandidate(action);
+}
+
+function onResumeAfterAuthentication(): void {
+  void controller.resumeAfterAuthentication();
+}
+
+function onRetryReconnect(): void {
+  void controller.retryReconnect();
+}
+</script>
+
+<template>
+  <div
+    class="onboarding-view"
+    :dir="documentDirection"
+    :data-phase="snapshot.phase"
+    :aria-busy="snapshot.phase === 'resolving' || snapshot.phase === 'submitting'"
+  >
+    <p
+      class="onboarding-view__status"
+      role="status"
+      aria-live="polite"
+      :data-message-id="phaseCopy.messageId"
+      :data-fallback-reason="snapshot.failure?.reason"
+    >
+      {{ phaseCopy.fallbackText }}
+    </p>
+
+    <div
+      v-if="showsDocument && visibleRequired"
+      class="onboarding-view__document"
+    >
+      <div
+        v-for="section in visibleOptional"
+        :key="`optional-${section.sectionId}`"
+        class="onboarding-view__optional"
+        :data-section-id="section.sectionId"
+        :data-section-source="section.source"
+      >
+        <component
+          :is="vueRenderer(section.renderer)"
+          v-bind="sectionBindings(section)"
+        />
+      </div>
+      <ValidationSummary
+        v-if="localValidationComponent"
+        :component="localValidationComponent"
+      />
+      <div
+        class="onboarding-view__required"
+        :data-section-id="visibleRequired.sectionId"
+        :data-section-source="visibleRequired.source"
+        :data-component-type="visibleRequired.componentType"
+      >
+        <component
+          :is="vueRenderer(visibleRequired.renderer)"
+          v-bind="sectionBindings(visibleRequired)"
+          @advance="onAdvance"
+          @go-back="onGoBack"
+          @confirm-role="onConfirmRole"
+          @submit-language-profile="onSubmitLanguageProfile"
+          @exit-onboarding="onExitOnboarding"
+        />
+      </div>
+    </div>
+
+    <div
+      v-if="snapshot.phase === 'authentication_paused'"
+      class="onboarding-view__recovery"
+    >
+      <button
+        type="button"
+        class="onboarding-view__resume"
+        data-action="resume-after-authentication"
+        @click="onResumeAfterAuthentication"
+      >
+        Continue after sign-in
+      </button>
+    </div>
+    <div
+      v-if="snapshot.phase === 'reconnect_required'"
+      class="onboarding-view__recovery"
+    >
+      <button
+        type="button"
+        class="onboarding-view__retry"
+        data-action="retry-reconnect"
+        @click="onRetryReconnect"
+      >
+        Try again
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.onboarding-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  box-sizing: border-box;
+  max-inline-size: 40rem;
+  color: oklch(0.25 0.03 260);
+}
+
+.onboarding-view__status {
+  margin-block: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.onboarding-view__document,
+.onboarding-view__optional,
+.onboarding-view__required,
+.onboarding-view__recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.onboarding-view__resume,
+.onboarding-view__retry {
+  align-self: start;
+  padding-block: 0.5rem;
+  padding-inline: 1rem;
+  border: 0.125rem solid transparent;
+  border-radius: 0.375rem;
+  color: oklch(0.99 0.01 260);
+  background-color: oklch(0.38 0.1 260);
+  font: inherit;
+  cursor: pointer;
+}
+
+.onboarding-view__resume:focus-visible,
+.onboarding-view__retry:focus-visible {
+  outline: 0.125rem solid oklch(0.45 0.12 260);
+  outline-offset: 0.125rem;
+}
+</style>
