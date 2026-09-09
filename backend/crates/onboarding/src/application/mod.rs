@@ -82,14 +82,16 @@ pub use negotiate_screen_document::{
     SelectedComponentPath, negotiate_screen_document,
 };
 pub use ports::{
-    IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
-    RejectingTimingAnchorIssuer, TimingAnchorDiagnostic, TimingAnchorIssuer, TimingAnchorVerifier,
-    TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand, VerifyTimingAnchorError,
+    ExperimentAnalysisFacts, ExperimentAnalysisFactsOutcome, ExperimentAnalysisFactsRepository,
+    ExperimentAnalysisFactsRepositoryError, IssueTimingAnchorCommand, IssueTimingAnchorError,
+    IssuedScreenTimingAnchor, RejectingTimingAnchorIssuer, TimingAnchorDiagnostic,
+    TimingAnchorIssuer, TimingAnchorVerifier, TimingAnchorVerifyOutcome, VerifyTimingAnchorCommand,
+    VerifyTimingAnchorError,
 };
 pub use read_experiment_report::{
     AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
-    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, ReadExperimentReport,
-    ReadExperimentReportError,
+    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, PersistExperimentAnalysisOutcome,
+    ReadExperimentReport, ReadExperimentReportError,
 };
 pub use record_compatibility_failure::{
     CompatibilityUnavailableFinalization, CompatibilityUnavailableResolution,

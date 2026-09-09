@@ -2,9 +2,17 @@
 //!
 //! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
 //! The profile-outbox worker loop lives in [`outbox_worker`] and is registered here
-//! as a descriptor only. Process lifecycle and additional workers remain later tasks.
+//! as a descriptor only. The experiment-analysis loop lives in
+//! [`experiment_analysis_worker`]; registry registration remains a later task.
+//! Process lifecycle and additional workers remain later tasks.
 
+pub mod experiment_analysis_worker;
 pub mod outbox_worker;
+pub use experiment_analysis_worker::{
+    ExperimentAnalysisWorker, ExperimentAnalysisWorkerSignal, ExperimentAnalysisWorkerSignals,
+    ExperimentAnalysisWorkerStop, ExperimentAnalysisWorkerTick,
+    NoopExperimentAnalysisWorkerSignals, analysis_cutoff_at,
+};
 pub use outbox_worker::{
     NoopOutboxWorkerSignals, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals,
     OutboxWorkerStop, OutboxWorkerTick,

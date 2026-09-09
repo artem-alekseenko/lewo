@@ -12,7 +12,7 @@ use thiserror::Error;
 
 pub use super::ports::read_experiment_report::{
     AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
-    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport,
+    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, PersistExperimentAnalysisOutcome,
 };
 
 /// Fail-closed, bounded outcomes for the experiment-report read use case.
@@ -79,8 +79,8 @@ mod tests {
 
     use super::*;
     use crate::application::decide_experiment::{
-        ExperimentDecision, ExperimentDecisionReason, ExperimentGuardrailCounts,
-        ExperimentOutboxWatermark, INTERVAL_ALGORITHM_VERSION,
+        ExperimentAnalysisSnapshot, ExperimentDecision, ExperimentDecisionReason,
+        ExperimentGuardrailCounts, ExperimentOutboxWatermark, INTERVAL_ALGORITHM_VERSION,
     };
     use crate::application::derive_experiment_outcomes::OUTCOME_RULE_VERSION;
     use crate::application::ports::experiment_configuration_repository::{
@@ -145,6 +145,14 @@ mod tests {
             _analysis_cutoff: ServerInstant,
         ) -> Result<Option<ExperimentReport>, ExperimentAnalysisSnapshotRepositoryError> {
             self.load.lock().expect("load").clone()
+        }
+
+        async fn persist_language_profile_onboarding_snapshot(
+            &self,
+            _snapshot: &ExperimentAnalysisSnapshot,
+        ) -> Result<PersistExperimentAnalysisOutcome, ExperimentAnalysisSnapshotRepositoryError>
+        {
+            Err(ExperimentAnalysisSnapshotRepositoryError::Unavailable)
         }
     }
 

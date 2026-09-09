@@ -3,8 +3,9 @@
 //! Returns one immutable `onboarding.experiment_analysis_snapshots` row for the
 //! reviewed layout experiment at a server cutoff (data-model Ownership
 //! `ReadExperimentReport`). The port reconstructs persisted decision inputs,
-//! algorithm version, interval, guardrails, and result. It does not recompute
-//! Newcombe–Wilson decisions (T175) or stop experimental delivery (T177).
+//! algorithm version, interval, guardrails, and result, and inserts one
+//! immutable row per cutoff. It does not recompute Newcombe–Wilson decisions
+//! (T175) or stop experimental delivery (T177).
 //!
 //! The port contains application/domain types only. SQLx, pools, transactions,
 //! SQL text, credentials, and schema-qualified table names remain adapter
@@ -22,8 +23,8 @@ use super::experiment_configuration_repository::{
     LanguageProfileOnboardingExperimentId, LanguageProfileOnboardingExperimentVersion,
 };
 use crate::application::decide_experiment::{
-    ExperimentDecision, ExperimentDecisionReason, ExperimentGuardrailCounts,
-    ExperimentOutboxWatermark, INTERVAL_ALGORITHM_VERSION,
+    ExperimentAnalysisSnapshot, ExperimentDecision, ExperimentDecisionReason,
+    ExperimentGuardrailCounts, ExperimentOutboxWatermark, INTERVAL_ALGORITHM_VERSION,
 };
 use crate::application::derive_experiment_outcomes::OUTCOME_RULE_VERSION;
 
@@ -269,6 +270,15 @@ impl fmt::Debug for ExperimentReport {
     }
 }
 
+/// First insert versus unique-cutoff replay for one immutable analysis snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersistExperimentAnalysisOutcome {
+    /// The cutoff had no snapshot; the engine result was stored.
+    Inserted,
+    /// The cutoff already had an immutable snapshot; that first row is retained.
+    AlreadyPresent,
+}
+
 /// Bounded persistence failures. Adapter or credential details are never exposed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ExperimentAnalysisSnapshotRepositoryError {
@@ -292,7 +302,8 @@ pub enum ExperimentAnalysisSnapshotRepositoryError {
 /// 5. return `Err(Unavailable)` when storage cannot complete the read.
 ///
 /// Missing snapshots are not invented. Retrying the same cutoff must return the
-/// first immutable row.
+/// first immutable row. Persist must insert at most one row per cutoff and never
+/// UPDATE a stored snapshot.
 #[async_trait]
 pub trait ExperimentAnalysisSnapshotRepository: Send + Sync {
     /// Load the immutable snapshot for the reviewed layout experiment at `cutoff`.
@@ -300,4 +311,10 @@ pub trait ExperimentAnalysisSnapshotRepository: Send + Sync {
         &self,
         analysis_cutoff: ServerInstant,
     ) -> Result<Option<ExperimentReport>, ExperimentAnalysisSnapshotRepositoryError>;
+
+    /// Persist one immutable engine snapshot, or replay the first row for the cutoff.
+    async fn persist_language_profile_onboarding_snapshot(
+        &self,
+        snapshot: &ExperimentAnalysisSnapshot,
+    ) -> Result<PersistExperimentAnalysisOutcome, ExperimentAnalysisSnapshotRepositoryError>;
 }

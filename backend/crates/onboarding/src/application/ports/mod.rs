@@ -16,12 +16,14 @@
 //! Profile-event delivery persistence is the dependency-direction boundary for
 //! the idempotent `FirstLanguageSetAcceptedV1` completion projection (FR-EXP-017,
 //! DM-012). Experiment-report persistence is the dependency-direction boundary
-//! for reading immutable analysis snapshots (data-model Ownership
-//! `ReadExperimentReport`).
+//! for reading and inserting immutable analysis snapshots (data-model Ownership
+//! `ReadExperimentReport`). Mature analysis facts are the dependency-direction
+//! boundary for the experiment-analysis worker (FR-EXP-013..015, CL-003).
 
 pub mod assignment_repository;
 pub mod completion_projection;
 pub mod event_ingestion;
+pub mod experiment_analysis_facts;
 pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
@@ -43,6 +45,10 @@ pub use event_ingestion::{
     IngestOnboardingEventPersistOutcome, OnboardingEventIngestionRepository,
     OnboardingEventIngestionRepositoryError, PersistedOnboardingEvent,
     PersistedOnboardingEventResult,
+};
+pub use experiment_analysis_facts::{
+    ExperimentAnalysisFacts, ExperimentAnalysisFactsOutcome, ExperimentAnalysisFactsRepository,
+    ExperimentAnalysisFactsRepositoryError,
 };
 pub use experiment_configuration_repository::{
     AssignmentRuleVersion, COMPACT_WEIGHT_BPS, ExperimentConfiguration,
@@ -66,7 +72,7 @@ pub use onboarding_audit::{
 };
 pub use read_experiment_report::{
     AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
-    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport,
+    ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, PersistExperimentAnalysisOutcome,
 };
 pub use timing_anchor::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,
