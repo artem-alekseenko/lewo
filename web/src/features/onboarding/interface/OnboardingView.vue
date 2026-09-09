@@ -1,17 +1,27 @@
 <script lang="ts" setup>
 /**
- * Top-level guided-baseline onboarding view (T215).
+ * Top-level onboarding view (T215, T217).
  *
  * Composes T208 resolve, T202 renderer registry, T205 form state, T204 actions,
  * and T211 submit through the T214 controller (FR-SCR-001..009, plan UI).
- * Does not import a router, global state library, event emitters, or the
- * exposure gate (T216 boots this view; T217 adds experiment exposure).
+ * After the guided baseline path, T217 supplies required-control DOM evidence
+ * so the controller can compose T212 event emitters and the T213 exposure gate
+ * for experiment-capable documents (FR-EXP-007/009/010, RISK-007).
+ * Compatibility fallback renders an explicit local fallback and continues into
+ * that limited local screen only after the Continue control is activated.
+ * `safe_fallback_rendered` is acknowledged only after that continuation and
+ * mounted, visible, accessibility-tree, and operable evidence exist
+ * (FR-EXP-009 `local_fallback_operable`). Repeated Continue activation is
+ * ignored while acknowledgement is in flight so at most one fallback event
+ * is posted.
+ * Does not import a router or global state library (T216 boots this view).
  */
 import {
   computed,
   nextTick,
   onMounted,
   onUnmounted,
+  ref,
   shallowRef,
   watch,
   type Component,
@@ -22,6 +32,7 @@ import type {
   OnboardingControllerPhase,
   OnboardingControllerSnapshot,
 } from "../application/onboarding_controller";
+import type { RequiredControlRef } from "../application/exposure_gate";
 import type { LanguageProfileValidationIssue } from "../domain/language_profile_validation";
 import ValidationSummary from "./components/validation_summary.vue";
 import {
@@ -126,6 +137,11 @@ const snapshot = shallowRef<OnboardingControllerSnapshot>(
   controller.getSnapshot(),
 );
 
+const requiredSectionHost = ref<HTMLElement | null>(null);
+const safeFallbackHost = ref<HTMLElement | null>(null);
+const fallbackAcknowledgePending = ref(false);
+const fallbackContinueDisabled = ref(false);
+
 const stop = controller.subscribe(() => {
   snapshot.value = controller.getSnapshot();
 });
@@ -136,16 +152,47 @@ onMounted(() => {
 
 onUnmounted(stop);
 
+function requiredInteractiveControls(
+  host: HTMLElement | null,
+): RequiredControlRef[] {
+  if (host === null) {
+    return [];
+  }
+  const controls: RequiredControlRef[] = [];
+  for (const node of host.querySelectorAll("[data-action-type]")) {
+    if (node instanceof HTMLElement) {
+      controls.push(node);
+    }
+  }
+  return controls;
+}
+
 watch(
   () => snapshot.value.phase,
   async (phase) => {
+    if (phase !== "compatibility_fallback") {
+      fallbackAcknowledgePending.value = false;
+      fallbackContinueDisabled.value = false;
+    }
     if (phase !== "rendering") {
       return;
     }
-    await nextTick();
-    controller.acknowledgeRendered();
+    let host: HTMLElement | null = null;
+    let controls: RequiredControlRef[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await nextTick();
+      host = requiredSectionHost.value;
+      controls = requiredInteractiveControls(host);
+      if (host !== null && controls.length > 0) {
+        break;
+      }
+    }
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: controls,
+    });
   },
-  { immediate: true },
+  { flush: "post", immediate: true },
 );
 
 const catalog = computed(() =>
@@ -349,6 +396,28 @@ function onResumeAfterAuthentication(): void {
 function onRetryReconnect(): void {
   void controller.retryReconnect();
 }
+
+async function onContinueSafeFallback(): Promise<void> {
+  if (fallbackAcknowledgePending.value || fallbackContinueDisabled.value) {
+    return;
+  }
+  fallbackAcknowledgePending.value = true;
+  try {
+    await controller.continueSafeLocalFallback();
+    await nextTick();
+    const host = safeFallbackHost.value;
+    const controls = requiredInteractiveControls(host);
+    const acknowledged = controller.acknowledgeRendered({
+      host,
+      requiredControls: controls,
+    });
+    fallbackContinueDisabled.value = true;
+    await acknowledged;
+  } finally {
+    fallbackAcknowledgePending.value = false;
+    fallbackContinueDisabled.value = false;
+  }
+}
 </script>
 
 <template>
@@ -389,6 +458,7 @@ function onRetryReconnect(): void {
         :component="localValidationComponent"
       />
       <div
+        ref="requiredSectionHost"
         class="onboarding-view__required"
         :data-section-id="visibleRequired.sectionId"
         :data-section-source="visibleRequired.source"
@@ -404,6 +474,44 @@ function onRetryReconnect(): void {
           @exit-onboarding="onExitOnboarding"
         />
       </div>
+    </div>
+
+    <div
+      v-if="snapshot.phase === 'compatibility_fallback'"
+      ref="safeFallbackHost"
+      class="onboarding-view__safe-fallback"
+      :class="{
+        'onboarding-view__safe-fallback--continued': snapshot.safeFallbackContinued,
+      }"
+      data-fallback-kind="safe_local_fallback"
+      :data-fallback-continued="snapshot.safeFallbackContinued ? 'true' : undefined"
+    >
+      <p class="onboarding-view__safe-fallback-body">
+        {{
+          snapshot.safeFallbackContinued
+            ? "Limited local onboarding is active."
+            : "Onboarding will continue with a limited local screen."
+        }}
+      </p>
+      <p
+        v-if="snapshot.safeFallbackContinued"
+        class="onboarding-view__limited-local"
+        data-fallback-screen="limited_local"
+      >
+        This local fallback is the active onboarding screen.
+      </p>
+      <button
+        type="button"
+        class="onboarding-view__safe-fallback-control"
+        data-action="continue-safe-local-fallback"
+        data-action-type="safe_local_fallback"
+        :disabled="fallbackContinueDisabled"
+        :aria-busy="fallbackAcknowledgePending ? 'true' : undefined"
+        :aria-pressed="snapshot.safeFallbackContinued ? 'true' : 'false'"
+        @click="onContinueSafeFallback"
+      >
+        Continue
+      </button>
     </div>
 
     <div
@@ -454,14 +562,28 @@ function onRetryReconnect(): void {
 .onboarding-view__document,
 .onboarding-view__optional,
 .onboarding-view__required,
-.onboarding-view__recovery {
+.onboarding-view__recovery,
+.onboarding-view__safe-fallback {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
 }
 
+.onboarding-view__safe-fallback-body {
+  margin-block: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.onboarding-view__limited-local {
+  margin-block: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
 .onboarding-view__resume,
-.onboarding-view__retry {
+.onboarding-view__retry,
+.onboarding-view__safe-fallback-control {
   align-self: start;
   padding-block: 0.5rem;
   padding-inline: 1rem;
@@ -474,8 +596,15 @@ function onRetryReconnect(): void {
 }
 
 .onboarding-view__resume:focus-visible,
-.onboarding-view__retry:focus-visible {
+.onboarding-view__retry:focus-visible,
+.onboarding-view__safe-fallback-control:focus-visible {
   outline: 0.125rem solid oklch(0.45 0.12 260);
   outline-offset: 0.125rem;
+}
+
+.onboarding-view__safe-fallback-control:disabled {
+  cursor: not-allowed;
+  color: oklch(0.99 0.01 260);
+  background-color: oklch(0.45 0.04 260);
 }
 </style>

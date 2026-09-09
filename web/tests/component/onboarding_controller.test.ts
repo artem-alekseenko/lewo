@@ -25,12 +25,14 @@ import {
   type OnboardingController,
   type OnboardingControllerPhase,
 } from "@/features/onboarding/application/onboarding_controller";
+import { createOnboardingEventClient } from "@/features/onboarding/application/events";
 import {
   SCREEN_COMPONENT_TYPES,
   createRendererRegistry,
   type ScreenActionType,
   type ScreenComponentType,
 } from "@/features/onboarding/interface/renderer/registry";
+import { createCompactRendererRegistry } from "@/features/onboarding/interface/renderer";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const DOCUMENT_OPERATION_ID = "00000000-0000-4000-8000-000000000003";
@@ -191,6 +193,10 @@ function createController(input: {
   readonly auth?: FakeAuthTokenProvider;
   readonly registry?: ReturnType<typeof createRendererRegistry>;
   readonly entropy?: OperationIdEntropy;
+  readonly withEvents?: boolean;
+  readonly createEventId?: () => string;
+  readonly monotonicNow?: () => number;
+  readonly occurredAt?: () => string;
 }): {
   readonly controller: OnboardingController;
   readonly operationIds: ReturnType<typeof createOperationIdLifecycle>;
@@ -211,6 +217,20 @@ function createController(input: {
     operationIds,
     form,
     registry,
+    ...(input.withEvents === true
+      ? {
+          events: createOnboardingEventClient(api),
+          eventApi: api,
+          applicationVersion: "0.1.0",
+          ...(input.createEventId === undefined
+            ? {}
+            : { createEventId: input.createEventId }),
+          ...(input.monotonicNow === undefined
+            ? {}
+            : { monotonicNow: input.monotonicNow }),
+          ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt }),
+        }
+      : {}),
   });
   return { controller, operationIds, auth };
 }
@@ -741,7 +761,7 @@ describe("onboarding controller", () => {
     expect(resolveCount).toBe(1);
   });
 
-  it("does not import Vue, a router, events, exposure, assignment, or timing in the application module", () => {
+  it("does not import Vue, a router, or a global store in the application module", () => {
     const source = readFileSync(
       "src/features/onboarding/application/onboarding_controller.ts",
       "utf8",
@@ -749,13 +769,15 @@ describe("onboarding controller", () => {
     expect(source).not.toMatch(/vue-router|pinia|vuex|redux/i);
     expect(source).not.toMatch(/\bfrom\s+["']vue["']/);
     expect(source).not.toMatch(/\bfrom\s+["']ajv["']/);
-    expect(source).not.toMatch(/from\s+["']\.\/events["']/);
-    expect(source).not.toMatch(/from\s+["']\.\/exposure_gate["']/);
-    expect(source).not.toMatch(/emitExperimentVariantRendered|evaluateExposureGate/);
+    expect(source).toMatch(/from\s+["']\.\/events["']/);
+    expect(source).toMatch(/from\s+["']\.\/exposure_gate["']/);
     expect(source).toMatch(/FR-SCR-001\.\.009/);
     expect(source).toMatch(/FR-OFF-006/);
     expect(source).toMatch(/AC-US1-003/);
     expect(source).toMatch(/MUST NOT require experiment assignment/);
+    expect(source).toMatch(/FR-EXP-007/);
+    expect(source).toMatch(/RISK-007/);
+    expect(source).toMatch(/continueSafeLocalFallback/);
   });
 
   it("maps AuthTokenProviderError during submit to authentication_paused", async () => {
@@ -788,3 +810,612 @@ describe("onboarding controller", () => {
     expect(error.code).toBe("token_expired");
   });
 });
+
+function assignedFirstSaveDocument(): Record<string, unknown> {
+  const document = readFixture(
+    "screen-document/guided-assigned-with-timing-anchor.json",
+  ) as Record<string, unknown>;
+  const clone = JSON.parse(JSON.stringify(document)) as Record<string, unknown>;
+  delete clone.currentProfile;
+  return clone;
+}
+
+function compactAssignedDocument(): Record<string, unknown> {
+  return cloneRecord(
+    readFixture("screen-document/compact-with-guided-fallback.json"),
+  );
+}
+
+function eventBodies(
+  fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>,
+): Record<string, unknown>[] {
+  const bodies: Record<string, unknown>[] = [];
+  for (let index = 0; index < fetchImpl.mock.calls.length; index += 1) {
+    if (requestUrlAt(fetchImpl, index).pathname !== ONBOARDING_EVENTS_PATH) {
+      continue;
+    }
+    bodies.push(
+      JSON.parse(String(fetchInitAt(fetchImpl, index).body)) as Record<
+        string,
+        unknown
+      >,
+    );
+  }
+  return bodies;
+}
+
+function mountOperableHost(): { host: HTMLElement; control: HTMLElement } {
+  const host = document.createElement("section");
+  const control = document.createElement("button");
+  control.type = "button";
+  control.setAttribute("data-action-type", "advance");
+  control.textContent = "Continue";
+  host.append(control);
+  document.body.append(host);
+  return { host, control };
+}
+
+function sequenceEventIds(): () => string {
+  const ids = [
+    "00000000-0000-4000-8000-000000000020",
+    "00000000-0000-4000-8000-000000000021",
+    "00000000-0000-4000-8000-000000000022",
+    "00000000-0000-4000-8000-000000000023",
+    "00000000-0000-4000-8000-000000000024",
+    "00000000-0000-4000-8000-000000000025",
+    "00000000-0000-4000-8000-000000000026",
+  ];
+  let index = 0;
+  return () => {
+    const next = ids[index];
+    index += 1;
+    if (next === undefined) {
+      throw new Error("event ids exhausted");
+    }
+    return next;
+  };
+}
+
+function experimentFetch(
+  document: Record<string, unknown>,
+  mutation: unknown = readFixture("mutations/accepted.json"),
+): ReturnType<typeof vi.fn<typeof fetch>> {
+  return vi.fn<typeof fetch>(async (input, init) => {
+    const url = input instanceof URL ? input : new URL(String(input));
+    if (url.pathname === SCREEN_RESOLVE_PATH) {
+      return jsonResponse(documentForResolve(document, init));
+    }
+    if (url.pathname === ONBOARDING_EVENTS_PATH) {
+      const posted = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (posted.eventType === "experiment_variant_rendered") {
+        return jsonResponse(readFixture("ingestion/counted.json"));
+      }
+      return jsonResponse(readFixture("ingestion/recorded.json"));
+    }
+    return jsonResponse(mutation);
+  });
+}
+
+describe("onboarding controller experiment composition (T217)", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  it("does not treat assignment or document receipt as exposure (RISK-007, FR-EXP-006)", async () => {
+    const document = assignedFirstSaveDocument();
+    expect(document.experimentDelivery).toMatchObject({ kind: "assigned" });
+    expect(document).toHaveProperty("timingAnchor");
+    const fetchImpl = experimentFetch(document);
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+    const started = controller.start();
+    await waitForPhase(controller, "rendering");
+    await started;
+    expect(eventBodies(fetchImpl)).toEqual([]);
+
+    await controller.acknowledgeRendered();
+    expect(controller.getSnapshot().phase).toBe("editing");
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("emits onboarding_started then experiment_variant_rendered only after FR-EXP-007 evidence", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+      monotonicNow: sequenceNow([100, 1600]),
+      occurredAt: () => "2026-07-20T12:05:00Z",
+    });
+
+    const started = controller.start();
+    await waitForPhase(controller, "rendering");
+    await started;
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+
+    const posted = eventBodies(fetchImpl);
+    expect(posted.map((event) => event.eventType)).toEqual([
+      "onboarding_started",
+      "experiment_variant_rendered",
+    ]);
+    expect(posted[0]).toMatchObject({
+      meaning: "first_interactive_content_operable",
+      platform: "web",
+      applicationVersion: "0.1.0",
+      onboardingSessionId: document.onboardingSessionId,
+      screenDocumentId: document.screenDocumentId,
+      experiment: {
+        experimentKey: "onboarding_layout",
+        experimentVersion: "2026-q3",
+        assignmentId: "00000000-0000-4000-8000-000000000013",
+        variant: "guided",
+      },
+    });
+    expect(posted[1]).toMatchObject({
+      eventType: "experiment_variant_rendered",
+      experiment: posted[0]?.experiment,
+      renderEvidence: {
+        visible: true,
+        inAccessibilityTree: true,
+        operable: true,
+        timing: {
+          anchorId: "00000000-0000-4000-8000-000000000012",
+          token: "opaque-timing-token-v1-fixture",
+          elapsedMilliseconds: 1500,
+        },
+      },
+    });
+    expect(posted[1]).not.toHaveProperty("productUserId");
+    expect(posted[1]).not.toHaveProperty("accountBindingId");
+  });
+
+  it("rejects hidden required controls without posting exposure (FR-EXP-007)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    control.hidden = true;
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+    await reachEditingWithEvidence(controller, { host, requiredControls: control });
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("emits validation_error, onboarding_completed, and skips events for guided baseline even when wired", async () => {
+    const guided = firstSaveDocument();
+    const guidedFetch = experimentFetch(guided);
+    const guidedController = createController({
+      fetchImpl: guidedFetch,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    }).controller;
+    await reachEditing(guidedController);
+    guidedController.form().applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await guidedController.dispatchAction(
+      screenAction("submit_language_profile", "submit_profile"),
+    );
+    expect(guidedController.getSnapshot().phase).toBe("completed");
+    expect(eventBodies(guidedFetch)).toEqual([]);
+
+    const assigned = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(assigned);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+      monotonicNow: sequenceNow([0, 10]),
+      occurredAt: () => "2026-07-20T12:05:00Z",
+    });
+    await reachEditingWithEvidence(controller, {
+      host,
+      requiredControls: control,
+    });
+    await controller.dispatchAction(
+      screenAction("submit_language_profile", "submit_profile"),
+    );
+    expect(controller.getSnapshot().phase).toBe("editing");
+    expect(eventBodies(fetchImpl).map((event) => event.eventType)).toEqual([
+      "onboarding_started",
+      "experiment_variant_rendered",
+      "validation_error",
+    ]);
+    expect(
+      eventBodies(fetchImpl).find((event) => event.eventType === "validation_error"),
+    ).toMatchObject({
+      preventedAction: "save",
+    });
+
+    controller.form().applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await controller.dispatchAction(
+      screenAction("submit_language_profile", "submit_profile"),
+    );
+    expect(controller.getSnapshot().phase).toBe("completed");
+    expect(eventBodies(fetchImpl).map((event) => event.eventType)).toEqual([
+      "onboarding_started",
+      "experiment_variant_rendered",
+      "validation_error",
+      "onboarding_completed",
+    ]);
+    expect(
+      eventBodies(fetchImpl).find((event) => event.eventType === "onboarding_completed"),
+    ).toMatchObject({
+      meaning: "accepted_first_language_set",
+      languageSetId: "00000000-0000-4000-8000-000000000011",
+      languageSetVersion: 1,
+    });
+  });
+
+  it("emits onboarding_exited after start and not as abandonment", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+      monotonicNow: sequenceNow([0, 5]),
+      occurredAt: () => "2026-07-20T12:05:00Z",
+    });
+    await reachEditingWithEvidence(controller, {
+      host,
+      requiredControls: control,
+    });
+    await controller.dispatchAction(
+      screenAction("exit_onboarding", "exit_onboarding"),
+    );
+    expect(controller.getSnapshot().phase).toBe("editing");
+    expect(eventBodies(fetchImpl).map((event) => event.eventType)).toEqual([
+      "onboarding_started",
+      "experiment_variant_rendered",
+      "onboarding_exited",
+    ]);
+    expect(
+      eventBodies(fetchImpl).find((event) => event.eventType === "onboarding_exited"),
+    ).toMatchObject({ reason: "user_selected_exit" });
+    expect(
+      eventBodies(fetchImpl).some(
+        (event) => event.eventType === "experiment_abandoned",
+      ),
+    ).toBe(false);
+  });
+
+  it("declares compact capability, renders compact primary, and gates compact exposure (FR-EXP-002/003/007)", async () => {
+    const document = compactAssignedDocument();
+    expect(document.experimentDelivery).toMatchObject({
+      kind: "assigned",
+      variant: "compact",
+    });
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      registry: createCompactRendererRegistry(),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+      monotonicNow: sequenceNow([100, 1600]),
+      occurredAt: () => "2026-07-20T12:05:00Z",
+    });
+
+    const started = controller.start();
+    await waitForPhase(controller, "rendering");
+    await started;
+
+    const resolveBody = JSON.parse(String(fetchInitAt(fetchImpl, 0).body)) as Record<
+      string,
+      unknown
+    >;
+    const capabilities = resolveBody.capabilities as Record<string, unknown>;
+    expect(capabilities.supportedComponents).toEqual(
+      expect.arrayContaining(["compact_language_profile_selector"]),
+    );
+    expect(capabilities.supportedVariants).toEqual(
+      expect.arrayContaining(["compact", "guided"]),
+    );
+
+    const plan = controller.getSnapshot().renderPlan;
+    expect(plan?.kind).toBe("render");
+    if (plan !== undefined && plan.kind === "render") {
+      expect(plan.required[0]).toMatchObject({
+        source: "primary",
+        componentType: "compact_language_profile_selector",
+        variant: "compact",
+      });
+    }
+
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+    expect(controller.getSnapshot().phase).toBe("editing");
+
+    const posted = eventBodies(fetchImpl);
+    expect(posted.map((event) => event.eventType)).toEqual([
+      "onboarding_started",
+      "experiment_variant_rendered",
+    ]);
+    expect(posted[1]).toMatchObject({
+      experiment: {
+        experimentKey: "onboarding_layout",
+        experimentVersion: "2026-q3",
+        assignmentId: "00000000-0000-4000-8000-000000000013",
+        variant: "compact",
+      },
+      renderEvidence: {
+        visible: true,
+        inAccessibilityTree: true,
+        operable: true,
+        timing: {
+          anchorId: "00000000-0000-4000-8000-000000000012",
+          token: "opaque-timing-token-v1-fixture",
+          elapsedMilliseconds: 1500,
+        },
+      },
+    });
+    expect(posted[1]).not.toHaveProperty("productUserId");
+    expect(posted[1]).not.toHaveProperty("accountBindingId");
+  });
+
+  it("does not emit safe_fallback_rendered on compatibility transitions without fallback evidence (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+
+    await controller.start();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    expect(controller.getSnapshot().renderPlan).toMatchObject({
+      kind: "safe_local_fallback",
+    });
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(false);
+    expect(eventBodies(fetchImpl)).toEqual([]);
+
+    await controller.acknowledgeRendered();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("does not emit safe_fallback_rendered for resolve compatibility failures lacking a rendered fallback (FR-EXP-009)", async () => {
+    const errorBody = readFixture("errors/screen-compatibility-unavailable.json");
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === ONBOARDING_EVENTS_PATH) {
+        return jsonResponse(readFixture("ingestion/recorded.json"));
+      }
+      return jsonResponse(errorBody, 406);
+    });
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+    await controller.start();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    expect(eventBodies(fetchImpl)).toEqual([]);
+    await controller.continueSafeLocalFallback();
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("does not emit safe_fallback_rendered from operable evidence before Continue (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+
+    await controller.start();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(false);
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("rejects hidden fallback controls without posting safe_fallback_rendered (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    control.hidden = true;
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+
+    await controller.start();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    await controller.continueSafeLocalFallback();
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(true);
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("does not emit safe_fallback_rendered from Continue alone without operable evidence (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+
+    await controller.start();
+    await controller.continueSafeLocalFallback();
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(true);
+    expect(eventBodies(fetchImpl)).toEqual([]);
+    await controller.acknowledgeRendered();
+    expect(eventBodies(fetchImpl)).toEqual([]);
+  });
+
+  it("leaves Continue as a no-op outside compatibility_fallback", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { controller } = createController({
+      fetchImpl,
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+    await reachEditing(controller);
+    expect(controller.getSnapshot().phase).toBe("editing");
+    await controller.continueSafeLocalFallback();
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(false);
+    expect(controller.getSnapshot().phase).toBe("editing");
+  });
+
+  it("emits safe_fallback_rendered only after Continue then operable local fallback evidence (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const fetchImpl = experimentFetch(document);
+    const { host, control } = mountOperableHost();
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+      occurredAt: () => "2026-07-20T12:05:00Z",
+    });
+
+    await controller.start();
+    expect(controller.getSnapshot().phase).toBe("compatibility_fallback");
+    expect(eventBodies(fetchImpl)).toEqual([]);
+
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+    expect(eventBodies(fetchImpl)).toEqual([]);
+
+    await controller.continueSafeLocalFallback();
+    expect(controller.getSnapshot().safeFallbackContinued).toBe(true);
+    expect(eventBodies(fetchImpl)).toEqual([]);
+
+    await controller.acknowledgeRendered({
+      host,
+      requiredControls: control,
+    });
+
+    const posted = eventBodies(fetchImpl);
+    expect(posted.map((event) => event.eventType)).toEqual([
+      "safe_fallback_rendered",
+    ]);
+    expect(posted[0]).toMatchObject({
+      eventType: "safe_fallback_rendered",
+      meaning: "local_fallback_operable",
+      reason: "unsupported_required_component",
+      platform: "web",
+      applicationVersion: "0.1.0",
+      occurredAt: "2026-07-20T12:05:00Z",
+      onboardingSessionId: document.onboardingSessionId,
+      screenDocumentId: document.screenDocumentId,
+      experiment: {
+        experimentKey: "onboarding_layout",
+        experimentVersion: "2026-q3",
+        assignmentId: "00000000-0000-4000-8000-000000000013",
+        variant: "guided",
+      },
+    });
+    expect(posted[0]).not.toHaveProperty("productUserId");
+    expect(posted[0]).not.toHaveProperty("accountBindingId");
+  });
+
+  it("emits at most one safe_fallback_rendered when acknowledgements race (FR-EXP-009)", async () => {
+    const document = assignedFirstSaveDocument();
+    const { host, control } = mountOperableHost();
+    let releaseEvent: ((value: Response) => void) | undefined;
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(document, init));
+      }
+      if (url.pathname === ONBOARDING_EVENTS_PATH) {
+        return await new Promise<Response>((resolve) => {
+          releaseEvent = resolve;
+        });
+      }
+      return jsonResponse(readFixture("mutations/accepted.json"));
+    });
+    const { controller } = createController({
+      fetchImpl,
+      registry: registerAll(["progress_indicator"]),
+      withEvents: true,
+      createEventId: sequenceEventIds(),
+    });
+
+    await controller.start();
+    await controller.continueSafeLocalFallback();
+    const evidence = { host, requiredControls: control };
+    const first = controller.acknowledgeRendered(evidence);
+    const second = controller.acknowledgeRendered(evidence);
+    await vi.waitFor(() => {
+      expect(releaseEvent).toBeDefined();
+    });
+    expect(eventBodies(fetchImpl)).toHaveLength(1);
+    releaseEvent?.(jsonResponse(readFixture("ingestion/recorded.json")));
+    await Promise.all([first, second]);
+
+    const posted = eventBodies(fetchImpl);
+    expect(posted.map((event) => event.eventType)).toEqual([
+      "safe_fallback_rendered",
+    ]);
+    expect(new Set(posted.map((event) => event.eventId)).size).toBe(1);
+  });
+});
+
+function sequenceNow(values: readonly number[]): () => number {
+  let index = 0;
+  return () => {
+    const value = values[Math.min(index, values.length - 1)];
+    index += 1;
+    return value ?? 0;
+  };
+}
+
+async function reachEditingWithEvidence(
+  controller: OnboardingController,
+  evidence: { host: HTMLElement; requiredControls: HTMLElement },
+): Promise<void> {
+  const started = controller.start();
+  await waitForPhase(controller, "rendering");
+  await controller.acknowledgeRendered(evidence);
+  await waitForPhase(controller, "editing");
+  await started;
+}

@@ -1,5 +1,5 @@
 /**
- * Onboarding application controller / state machine (T214).
+ * Onboarding application controller / state machine (T214, T217).
  *
  * Observable phases: resolving, rendering, editing, submitting, completed,
  * compatibility_fallback, authentication_paused, reconnect_required, and
@@ -7,7 +7,17 @@
  *
  * Guided baseline (FR-SCR-001..009, AC-US1-003) composes T208 resolve, T204
  * semantic dispatch, and T211 submit. It MUST NOT require experiment assignment,
- * timing anchors, event emitters, or the exposure gate (those remain T217).
+ * timing anchors, event emitters, or the exposure gate. T217 composes T212
+ * event emitters and the T213 exposure gate only for experiment-capable
+ * assigned documents (FR-EXP-007/009/010, RISK-007). Assignment, document
+ * receipt, cache storage, and compatibility transitions never count as
+ * exposure or as `safe_fallback_rendered` (FR-EXP-006/009). The fallback
+ * event is emitted only after `continueSafeLocalFallback` produces the
+ * limited local continuation and the view supplies mounted, visible,
+ * accessibility-tree, and operable evidence for that local fallback.
+ * Concurrent acknowledgements reserve an in-flight/terminal fallback
+ * emission before the event POST so at most one `safe_fallback_rendered`
+ * is sent (FR-EXP-009/011).
  * FR-OFF-006: expired/missing identity tokens pause in `authentication_paused`.
  * Network transport failure enters `reconnect_required`. T228 later wires the
  * T226 reconnect orchestrator into those phases; this module only retries the
@@ -18,15 +28,17 @@
  * `operation_identifier_reused` likewise starts a new logical mutation with a
  * new OperationId. Local validation remains editing-only recovery.
  *
- * This module does not import Vue, a router, a global state library, events.ts,
- * or exposure_gate.ts.
+ * This module does not import Vue, a router, or a global state library.
  */
 
 import {
   isAuthTokenProviderError,
   type AuthTokenProviderErrorCode,
 } from "@/app/auth/auth_token_provider";
-import { AuthenticatedApiClientError } from "@/shared/contracts/api_client";
+import {
+  AuthenticatedApiClientError,
+  type AuthenticatedApiClient,
+} from "@/shared/contracts/api_client";
 import type { ScreenDocument } from "@/shared/contracts/types";
 import {
   dispatchSemanticAction,
@@ -35,13 +47,28 @@ import {
   type SemanticActionHandlers,
 } from "./action_dispatch";
 import {
+  SAFE_FALLBACK_REASONS,
+  SYNCHRONIZATION_FAILURE_CODES,
+  type ExperimentEventContext,
+  type OnboardingEventClient,
+  type SafeFallbackReason,
+  type SynchronizationFailureCode,
+} from "./events";
+import {
+  emitGatedExperimentVariantRendered,
+  evaluateExposureGate,
+  type RequiredControlRef,
+} from "./exposure_gate";
+import {
+  isOperationId,
   isOperationIdLifecycleError,
   type OperationIdLifecycle,
 } from "./operation_id";
-import type {
-  ResolveScreenFailureReason,
-  ResolveScreenResult,
-  ScreenResolveClient,
+import {
+  DEFAULT_WEB_APPLICATION_VERSION,
+  type ResolveScreenFailureReason,
+  type ResolveScreenResult,
+  type ScreenResolveClient,
 } from "./resolve_screen";
 import type {
   SubmitProfileMutation,
@@ -118,17 +145,24 @@ export type OnboardingControllerSnapshot = {
   readonly diagnosticRequired: boolean;
   readonly interruptedCommand: OnboardingInterruptedCommand | undefined;
   readonly failure: OnboardingControllerFailure | undefined;
+  readonly safeFallbackContinued: boolean;
 };
 
 export type OnboardingControllerListener = () => void;
+
+export type OnboardingExposureSubject = {
+  readonly host: Element | null | undefined;
+  readonly requiredControls: RequiredControlRef | readonly RequiredControlRef[];
+};
 
 export type OnboardingController = {
   getSnapshot(): OnboardingControllerSnapshot;
   subscribe(listener: OnboardingControllerListener): () => void;
   form(): LanguageProfileForm;
   start(): Promise<void>;
-  acknowledgeRendered(): void;
+  acknowledgeRendered(evidence?: OnboardingExposureSubject): Promise<void>;
   dispatchAction(candidate: unknown): Promise<SemanticActionDispatchResult>;
+  continueSafeLocalFallback(): Promise<void>;
   resumeAfterAuthentication(): Promise<void>;
   retryReconnect(): Promise<void>;
 };
@@ -139,6 +173,16 @@ export type OnboardingControllerOptions = {
   readonly operationIds: OperationIdLifecycle;
   readonly form: LanguageProfileForm;
   readonly registry: Pick<RendererRegistry, "resolveDocument" | "isRegistered">;
+  /**
+   * Optional T212/T213 composition. Guided baseline omits this so assignment,
+   * events, and exposure are never required (AC-US1-003).
+   */
+  readonly events?: OnboardingEventClient;
+  readonly eventApi?: AuthenticatedApiClient;
+  readonly applicationVersion?: string;
+  readonly createEventId?: () => string;
+  readonly monotonicNow?: () => number;
+  readonly occurredAt?: () => string;
 };
 
 type MutableControllerState = {
@@ -152,6 +196,7 @@ type MutableControllerState = {
   diagnosticRequired: boolean;
   interruptedCommand: OnboardingInterruptedCommand | undefined;
   failure: OnboardingControllerFailure | undefined;
+  safeFallbackContinued: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -220,6 +265,7 @@ function cloneSnapshot(
     diagnosticRequired: state.diagnosticRequired,
     interruptedCommand: state.interruptedCommand,
     failure: state.failure,
+    safeFallbackContinued: state.safeFallbackContinued,
   };
 }
 
@@ -229,9 +275,151 @@ function allowlistsOf(
   return document === undefined ? undefined : readScreenAllowlists(document);
 }
 
+function readAssignedExperiment(
+  document: ScreenDocument | undefined,
+): ExperimentEventContext | undefined {
+  if (document === undefined || !isRecord(document.experimentDelivery)) {
+    return undefined;
+  }
+  const delivery = document.experimentDelivery;
+  if (delivery.kind !== "assigned") {
+    return undefined;
+  }
+  const experimentKey = readString(delivery.experimentKey);
+  const experimentVersion = readString(delivery.experimentVersion);
+  const assignmentId = readString(delivery.assignmentId);
+  const variant = delivery.variant;
+  if (
+    experimentKey === undefined ||
+    experimentVersion === undefined ||
+    assignmentId === undefined ||
+    (variant !== "guided" && variant !== "compact")
+  ) {
+    return undefined;
+  }
+  return { experimentKey, experimentVersion, assignmentId, variant };
+}
+
+function readTimingAnchor(
+  document: ScreenDocument | undefined,
+): { readonly anchorId: string; readonly token: string } | undefined {
+  if (document === undefined || !isRecord(document.timingAnchor)) {
+    return undefined;
+  }
+  const anchorId = readString(document.timingAnchor.anchorId);
+  const token = readString(document.timingAnchor.token);
+  if (anchorId === undefined || token === undefined) {
+    return undefined;
+  }
+  return { anchorId, token };
+}
+
+function readEventEnvelope(
+  document: ScreenDocument | undefined,
+):
+  | {
+      readonly onboardingSessionId: string;
+      readonly screenDocumentId: string;
+      readonly correlationId: string;
+      readonly operationId: string;
+    }
+  | undefined {
+  if (document === undefined) {
+    return undefined;
+  }
+  const onboardingSessionId = readString(document.onboardingSessionId);
+  const screenDocumentId = readString(document.screenDocumentId);
+  const correlationId = readString(document.correlationId);
+  const operationId = readString(document.operationId);
+  if (
+    onboardingSessionId === undefined ||
+    screenDocumentId === undefined ||
+    correlationId === undefined ||
+    operationId === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    onboardingSessionId,
+    screenDocumentId,
+    correlationId,
+    operationId,
+  };
+}
+
+function assignedPrimaryRendered(
+  plan: DocumentRenderPlan | undefined,
+  experiment: ExperimentEventContext,
+): boolean {
+  if (plan === undefined || plan.kind !== "render") {
+    return false;
+  }
+  const first = plan.required[0];
+  return (
+    first !== undefined &&
+    first.source === "primary" &&
+    first.variant === experiment.variant
+  );
+}
+
+function isSafeFallbackReason(value: string): value is SafeFallbackReason {
+  return (SAFE_FALLBACK_REASONS as readonly string[]).includes(value);
+}
+
+function safeFallbackReasonFrom(
+  reason: string,
+): SafeFallbackReason | undefined {
+  if (isSafeFallbackReason(reason)) {
+    return reason;
+  }
+  if (
+    reason === "screen_compatibility_unavailable" ||
+    reason === "oversized_document" ||
+    reason === "invalid_document" ||
+    reason === "safe_local_fallback"
+  ) {
+    return "document_incompatible";
+  }
+  return undefined;
+}
+
+function isSynchronizationFailureCode(
+  value: string,
+): value is SynchronizationFailureCode {
+  return (SYNCHRONIZATION_FAILURE_CODES as readonly string[]).includes(value);
+}
+
+function retryableSynchronizationCode(code: SynchronizationFailureCode): boolean {
+  return (
+    AUTH_PAUSE_CODES.includes(code) ||
+    code === "rate_limit_exceeded" ||
+    code === "eligibility_unavailable"
+  );
+}
+
+function isoOccurredAt(): string {
+  return new Date().toISOString();
+}
+
+function monotonicElapsed(
+  baseline: number | undefined,
+  now: number | undefined,
+): number | undefined {
+  if (baseline === undefined || now === undefined) {
+    return undefined;
+  }
+  const elapsed = now - baseline;
+  if (!Number.isFinite(elapsed) || elapsed < 0) {
+    return undefined;
+  }
+  return Math.min(Math.trunc(elapsed), 0xffffffff);
+}
+
 /**
  * Create the guided-baseline onboarding state machine.
  * Call `start()` after `subscribe` so resolving is observable.
+ * T217 event/exposure composition is inert unless `events` is provided and the
+ * resolved document is assigned.
  */
 export function createOnboardingController(
   options: OnboardingControllerOptions,
@@ -248,10 +436,19 @@ export function createOnboardingController(
     diagnosticRequired: false,
     interruptedCommand: undefined,
     failure: undefined,
+    safeFallbackContinued: false,
   };
   let startRequested = false;
   let generation = 0;
   let submitInFlight: Promise<void> | undefined;
+  let monotonicBaseline: number | undefined;
+  let startedEmitted = false;
+  let exposureEmitted = false;
+  let exitedEmitted = false;
+  let completedEmitted = false;
+  let fallbackEmitted = false;
+  let fallbackEmissionInFlight = false;
+  let submitAttemptNumber = 0;
 
   function notify(): void {
     for (const listener of listeners) {
@@ -314,6 +511,9 @@ export function createOnboardingController(
     ) {
       state.failure = undefined;
     }
+    if (phase !== "compatibility_fallback") {
+      state.safeFallbackContinued = false;
+    }
     notify();
   }
 
@@ -368,6 +568,387 @@ export function createOnboardingController(
     });
   }
 
+  function resetExperimentSession(): void {
+    startedEmitted = false;
+    exposureEmitted = false;
+    exitedEmitted = false;
+    completedEmitted = false;
+    fallbackEmitted = false;
+    fallbackEmissionInFlight = false;
+    submitAttemptNumber = 0;
+    monotonicBaseline = undefined;
+  }
+
+  function captureMonotonicBaseline(): void {
+    try {
+      monotonicBaseline =
+        options.monotonicNow !== undefined
+          ? options.monotonicNow()
+          : performance.now();
+    } catch {
+      monotonicBaseline = undefined;
+    }
+  }
+
+  function mintEventId(): string | undefined {
+    try {
+      const created =
+        options.createEventId !== undefined
+          ? options.createEventId()
+          : globalThis.crypto.randomUUID();
+      return isOperationId(created) ? created : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function occurrenceTime(): string {
+    try {
+      return options.occurredAt !== undefined
+        ? options.occurredAt()
+        : isoOccurredAt();
+    } catch {
+      return isoOccurredAt();
+    }
+  }
+
+  function eventBase():
+    | {
+        readonly eventId: string;
+        readonly occurredAt: string;
+        readonly onboardingSessionId: string;
+        readonly applicationVersion: string;
+        readonly screenDocumentId: string;
+        readonly correlationId: string;
+        readonly operationId: string;
+        readonly experiment?: ExperimentEventContext;
+      }
+    | undefined {
+    if (options.events === undefined) {
+      return undefined;
+    }
+    const experiment = readAssignedExperiment(state.document);
+    if (experiment === undefined) {
+      return undefined;
+    }
+    const envelope = readEventEnvelope(state.document);
+    const eventId = mintEventId();
+    if (envelope === undefined || eventId === undefined) {
+      return undefined;
+    }
+    return {
+      eventId,
+      occurredAt: occurrenceTime(),
+      onboardingSessionId: envelope.onboardingSessionId,
+      applicationVersion:
+        options.applicationVersion ?? DEFAULT_WEB_APPLICATION_VERSION,
+      screenDocumentId: envelope.screenDocumentId,
+      correlationId: envelope.correlationId,
+      operationId: envelope.operationId,
+      experiment,
+    };
+  }
+
+  async function ignoreInstrumentation(run: () => Promise<unknown>): Promise<void> {
+    try {
+      await run();
+    } catch {
+      // Telemetry must not pause or fail the guided product path.
+    }
+  }
+
+  async function emitStartedIfNeeded(): Promise<void> {
+    const events = options.events;
+    const base = eventBase();
+    if (events === undefined || base === undefined || startedEmitted) {
+      return;
+    }
+    await ignoreInstrumentation(async () => {
+      const result = await events.emitOnboardingStarted({
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment: base.experiment,
+      });
+      if (result.ok) {
+        startedEmitted = true;
+      }
+    });
+  }
+
+  async function emitExposureIfNeeded(
+    evidence: OnboardingExposureSubject | undefined,
+  ): Promise<void> {
+    const events = options.events;
+    const api = options.eventApi;
+    const base = eventBase();
+    const experiment = base?.experiment;
+    const anchor = readTimingAnchor(state.document);
+    if (
+      events === undefined ||
+      api === undefined ||
+      base === undefined ||
+      experiment === undefined ||
+      evidence === undefined ||
+      exposureEmitted ||
+      !assignedPrimaryRendered(state.renderPlan, experiment)
+    ) {
+      return;
+    }
+    let now: number | undefined;
+    try {
+      now =
+        options.monotonicNow !== undefined
+          ? options.monotonicNow()
+          : performance.now();
+    } catch {
+      now = undefined;
+    }
+    const elapsed = monotonicElapsed(monotonicBaseline, now);
+    const timing =
+      anchor === undefined
+        ? undefined
+        : elapsed === undefined
+          ? {
+              anchorId: anchor.anchorId,
+              token: anchor.token,
+              kind: "clock_discontinuity" as const,
+            }
+          : {
+              anchorId: anchor.anchorId,
+              token: anchor.token,
+              elapsedMilliseconds: elapsed,
+            };
+    if (timing === undefined) {
+      return;
+    }
+    await ignoreInstrumentation(async () => {
+      const result = await emitGatedExperimentVariantRendered(api, {
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment,
+        host: evidence.host,
+        requiredControls: evidence.requiredControls,
+        timing,
+      });
+      if (result.ok) {
+        exposureEmitted = true;
+      }
+    });
+  }
+
+  async function emitValidationIfNeeded(
+    result: SubmitProfileMutationResult,
+  ): Promise<void> {
+    const events = options.events;
+    const base = eventBase();
+    if (
+      events === undefined ||
+      base === undefined ||
+      result.ok ||
+      result.kind !== "local_validation" ||
+      result.issues.length === 0
+    ) {
+      return;
+    }
+    await ignoreInstrumentation(async () => {
+      await events.emitValidationError({
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment: base.experiment,
+        preventedAction: "save",
+        issues: result.issues.slice(0, 16).map((issue) => ({
+          code: issue.code,
+          field: issue.field,
+          messageId: issue.messageId,
+        })),
+      });
+    });
+  }
+
+  async function emitCompletedIfNeeded(
+    result: SubmitProfileMutationResult,
+  ): Promise<void> {
+    const events = options.events;
+    const base = eventBase();
+    if (
+      events === undefined ||
+      base === undefined ||
+      completedEmitted ||
+      !result.ok ||
+      result.kind !== "accepted"
+    ) {
+      return;
+    }
+    const profile = result.result.profile;
+    if (
+      result.result.createdFirstLanguageSet !== true ||
+      !isRecord(profile)
+    ) {
+      return;
+    }
+    const languageSetId = profile.languageSetId;
+    const languageSetVersion = profile.version;
+    if (typeof languageSetId !== "string" || typeof languageSetVersion !== "number") {
+      return;
+    }
+    await ignoreInstrumentation(async () => {
+      const emitted = await events.emitOnboardingCompleted({
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment: base.experiment,
+        languageSetId,
+        languageSetVersion,
+      });
+      if (emitted.ok) {
+        completedEmitted = true;
+      }
+    });
+  }
+
+  async function emitExitedIfNeeded(): Promise<void> {
+    const events = options.events;
+    const base = eventBase();
+    if (
+      events === undefined ||
+      base === undefined ||
+      !startedEmitted ||
+      exitedEmitted ||
+      completedEmitted
+    ) {
+      return;
+    }
+    await ignoreInstrumentation(async () => {
+      const emitted = await events.emitOnboardingExited({
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment: base.experiment,
+        reason: "user_selected_exit",
+      });
+      if (emitted.ok) {
+        exitedEmitted = true;
+      }
+    });
+  }
+
+  async function emitFallbackIfNeeded(
+    reason: string,
+    evidence: OnboardingExposureSubject,
+  ): Promise<void> {
+    const events = options.events;
+    const mapped = safeFallbackReasonFrom(reason);
+    if (
+      events === undefined ||
+      mapped === undefined ||
+      fallbackEmitted ||
+      fallbackEmissionInFlight ||
+      !evaluateExposureGate(evidence).ok
+    ) {
+      return;
+    }
+    const base = eventBase();
+    if (base === undefined) {
+      return;
+    }
+    fallbackEmissionInFlight = true;
+    const failedSectionId =
+      state.renderPlan !== undefined &&
+      state.renderPlan.kind === "safe_local_fallback"
+        ? state.renderPlan.failedSectionId
+        : undefined;
+    try {
+      await ignoreInstrumentation(async () => {
+        const emitted = await events.emitSafeFallbackRendered({
+          eventId: base.eventId,
+          occurredAt: base.occurredAt,
+          onboardingSessionId: base.onboardingSessionId,
+          applicationVersion: base.applicationVersion,
+          screenDocumentId: base.screenDocumentId,
+          correlationId: base.correlationId,
+          operationId: base.operationId,
+          experiment: base.experiment,
+          reason: mapped,
+          ...(failedSectionId === undefined ? {} : { failedSectionId }),
+        });
+        if (emitted.ok) {
+          fallbackEmitted = true;
+        }
+      });
+    } finally {
+      fallbackEmissionInFlight = false;
+    }
+  }
+
+  async function emitSynchronizationIfNeeded(
+    result: SubmitProfileMutationResult,
+  ): Promise<void> {
+    const events = options.events;
+    const base = eventBase();
+    if (events === undefined || base === undefined || result.ok) {
+      return;
+    }
+    if (
+      result.kind === "local_validation" ||
+      result.kind === "language_set_version_conflict" ||
+      result.kind === "operation_identifier_reused" ||
+      result.kind === "screen_resolve_failed"
+    ) {
+      return;
+    }
+    const code =
+      "code" in result && typeof result.code === "string"
+        ? result.code
+        : result.kind;
+    if (!isSynchronizationFailureCode(code)) {
+      return;
+    }
+    const retryable =
+      "context" in result &&
+      isRecord(result.context) &&
+      result.context.retryable === true
+        ? true
+        : retryableSynchronizationCode(code);
+    await ignoreInstrumentation(async () => {
+      await events.emitSynchronizationFailed({
+        eventId: base.eventId,
+        occurredAt: base.occurredAt,
+        onboardingSessionId: base.onboardingSessionId,
+        applicationVersion: base.applicationVersion,
+        screenDocumentId: base.screenDocumentId,
+        correlationId: base.correlationId,
+        operationId: base.operationId,
+        experiment: base.experiment,
+        resultCode: code,
+        retryable,
+        attemptNumber: Math.max(submitAttemptNumber, 1),
+      });
+    });
+  }
+
   function applyThrown(
     error: unknown,
     command: OnboardingInterruptedCommand,
@@ -403,11 +984,15 @@ export function createOnboardingController(
     document: ScreenDocument,
     resolved: ResolveScreenResult,
   ): void {
+    resetExperimentSession();
     hydrateCurrentProfile(document);
     const renderPlan = options.registry.resolveDocument(document);
     state.document = document;
     state.renderPlan = renderPlan;
     state.resolved = resolved;
+    if (readAssignedExperiment(document) !== undefined) {
+      captureMonotonicBaseline();
+    }
     if (renderPlan.kind === "safe_local_fallback") {
       enter("compatibility_fallback", {
         document,
@@ -496,6 +1081,7 @@ export function createOnboardingController(
     state.submitResult = result;
     if (result.ok) {
       enter("completed", { submitResult: result, diagnosticRequired: false });
+      await emitCompletedIfNeeded(result);
       return;
     }
     if (result.kind === "screen_resolve_failed") {
@@ -517,10 +1103,12 @@ export function createOnboardingController(
         reason: result.code,
         messageId: result.messageId,
       });
+      await emitSynchronizationIfNeeded(result);
       return;
     }
     if (LOCAL_EDITING_SUBMIT_KINDS.includes(result.kind)) {
       enter("editing", { submitResult: result });
+      await emitValidationIfNeeded(result);
       return;
     }
     if (FRESH_RESOLVE_SUBMIT_KINDS.includes(result.kind)) {
@@ -535,6 +1123,7 @@ export function createOnboardingController(
         ? { messageId: result.messageId }
         : {}),
     });
+    await emitSynchronizationIfNeeded(result);
   }
 
   async function runSubmit(): Promise<void> {
@@ -543,6 +1132,7 @@ export function createOnboardingController(
       return;
     }
     const token = ++generation;
+    submitAttemptNumber += 1;
     enter("submitting", { interruptedCommand: undefined, failure: undefined });
     try {
       const result = await options.submit.submit({
@@ -631,7 +1221,8 @@ export function createOnboardingController(
       beginSubmit();
     },
     exit_onboarding() {
-      // T217 emits onboarding_exited. Guided baseline keeps the editing phase.
+      // Guided baseline keeps the editing phase. T217 emits onboarding_exited
+      // for experiment-capable documents after start and before completion.
     },
   };
 
@@ -653,11 +1244,35 @@ export function createOnboardingController(
       startRequested = true;
       await runResolve();
     },
-    acknowledgeRendered() {
+    async acknowledgeRendered(evidence) {
+      if (state.phase === "compatibility_fallback") {
+        if (
+          !state.safeFallbackContinued ||
+          evidence === undefined ||
+          !evaluateExposureGate(evidence).ok
+        ) {
+          return;
+        }
+        const reason =
+          state.renderPlan !== undefined &&
+          state.renderPlan.kind === "safe_local_fallback"
+            ? state.renderPlan.reason
+            : (state.failure?.reason ?? "document_incompatible");
+        await emitFallbackIfNeeded(reason, evidence);
+        return;
+      }
       if (state.phase !== "rendering") {
         return;
       }
       enter("editing");
+      if (evidence === undefined) {
+        return;
+      }
+      if (!evaluateExposureGate(evidence).ok) {
+        return;
+      }
+      await emitStartedIfNeeded();
+      await emitExposureIfNeeded(evidence);
     },
     async dispatchAction(candidate) {
       if (state.phase !== "editing") {
@@ -693,12 +1308,28 @@ export function createOnboardingController(
       notify();
       if (
         result.kind === "dispatched" &&
+        result.actionType === "exit_onboarding"
+      ) {
+        await emitExitedIfNeeded();
+      }
+      if (
+        result.kind === "dispatched" &&
         result.actionType === "submit_language_profile" &&
         submitInFlight !== undefined
       ) {
         await submitInFlight;
       }
       return result;
+    },
+    async continueSafeLocalFallback() {
+      if (state.phase !== "compatibility_fallback") {
+        return;
+      }
+      if (state.safeFallbackContinued) {
+        return;
+      }
+      state.safeFallbackContinued = true;
+      notify();
     },
     resumeAfterAuthentication() {
       return retryInterrupted();
