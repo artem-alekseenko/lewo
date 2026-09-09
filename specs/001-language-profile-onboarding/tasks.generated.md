@@ -456,7 +456,7 @@ rollout approval. Those remain later tasks.
 - [x] T199 [US3] Implement compact selector component in `web/src/features/onboarding/interface/components/compact_language_profile_selector.vue` (refs: FR-EXP-003) (depends: T195, T197)
 - [x] T200 [P] [US3] Implement confirmation and submission components in `web/src/features/onboarding/interface/components/{language_profile_confirmation,language_profile_submission,profile_summary_fallback,submission_fallback}.vue` (refs: FR-SCR-003, contracts screen-document) (depends: T195)
 - [x] T201 [P] [US3] Implement progress and validation-summary components in `web/src/features/onboarding/interface/components/{progress_indicator,validation_summary}.vue` (refs: FR-SCR-003, contracts optional sections) (depends: T195)
-- [ ] T202 [US3] Register guided-baseline onboarding components in the renderer registry index without introducing a router or global state library (refs: FR-SCR-004, plan UI) (depends: T196, T197, T198, T200, T201)
+- [x] T202 [US3] Register guided-baseline onboarding components in the renderer registry index without introducing a router or global state library (refs: FR-SCR-004, plan UI) (depends: T196, T197, T198, T200, T201)
 - [ ] T203 [US3] Register the compact selector component in the renderer registry index (refs: FR-EXP-003, FR-SCR-004) (depends: T202, T199)
 - [ ] T204 [US3] Implement semantic action dispatch in `web/src/features/onboarding/application/action_dispatch.ts` limited to allowlisted actions (refs: FR-SCR-004/005) (depends: T195)
 - [ ] T205 [P] [US1] Implement language-profile form domain state in `web/src/features/onboarding/domain/language_profile_form.ts` (refs: FR-LS-001, FR-SCR-003) (depends: T034)
