@@ -18,7 +18,7 @@
 - [x] T203 [US3] Register the compact selector component in the renderer registry index (refs: FR-EXP-003, FR-SCR-004) (depends: T202, T199)
 - [x] T204 [US3] Implement semantic action dispatch in `web/src/features/onboarding/application/action_dispatch.ts` limited to allowlisted actions (refs: FR-SCR-004/005) (depends: T195)
 - [x] T205 [P] [US1] Implement language-profile form domain state in `web/src/features/onboarding/domain/language_profile_form.ts` (refs: FR-LS-001, FR-SCR-003) (depends: T034)
-- [ ] T206 [US1] Implement normalized local validation in `web/src/features/onboarding/domain/language_profile_validation.ts` (refs: FR-LS-007..010, FM-LS-001..003) (depends: T205)
+- [x] T206 [US1] Implement normalized local validation in `web/src/features/onboarding/domain/language_profile_validation.ts` (refs: FR-LS-007..010, FM-LS-001..003) (depends: T205)
 - [ ] T207 [US1] Implement OperationId lifecycle helper in `web/src/features/onboarding/application/operation_id.ts` creating the ID before document resolve (refs: FR-OFF-002, ADR-0005) (depends: T189)
 - [ ] T208 [US3] Implement screen resolve client in `web/src/features/onboarding/application/resolve_screen.ts` using capabilities reporting and the authenticated API client (refs: FR-SCR-006, contracts ClientCapabilities) (depends: T189, T134, T195)
 - [ ] T209 [US1] Implement profile API client in `web/src/features/onboarding/infrastructure/profile_api.ts` depending on `api_client.ts` (refs: contracts profile ops, FR-AUTH-010) (depends: T189, T108)
