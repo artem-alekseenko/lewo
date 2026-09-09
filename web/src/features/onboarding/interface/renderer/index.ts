@@ -1,11 +1,14 @@
 /**
- * Guided-baseline renderer registry index (T202).
+ * Renderer registry index (T202, T203).
  *
  * FR-SCR-004: only closed-union ScreenComponentType values are registered.
+ * FR-EXP-003: compact selector is the experiment primary that selects all roles
+ * on one screen; it is registered separately from guided-baseline types.
  * Plan UI / ADR-0006: Vue Composition API only — no router or global state
- * library. Compact experiment primary registration remains T203.
+ * library.
  */
 import type { Component } from "vue";
+import CompactLanguageProfileSelector from "../components/compact_language_profile_selector.vue";
 import GuidedLanguageProfileSelectionFallback from "../components/guided_language_profile_selection_fallback.vue";
 import LanguageProfileConfirmation from "../components/language_profile_confirmation.vue";
 import LanguageProfileSubmission from "../components/language_profile_submission.vue";
@@ -29,7 +32,7 @@ export * from "./registry";
 
 /**
  * Guided-baseline component types from T196, T197, T198, T200, and T201.
- * Excludes `compact_language_profile_selector` (T203).
+ * Excludes `compact_language_profile_selector`, which T203 registers separately.
  */
 export const GUIDED_BASELINE_COMPONENT_TYPES = [
   "role_explanation",
@@ -80,5 +83,28 @@ export function registerGuidedBaselineComponents(
 export function createGuidedRendererRegistry(): RendererRegistry {
   const registry = createRendererRegistry();
   registerGuidedBaselineComponents(registry);
+  return registry;
+}
+
+export const COMPACT_SELECTOR_COMPONENT_TYPE =
+  "compact_language_profile_selector" as const satisfies ScreenComponentType;
+
+export function registerCompactSelectorComponent(
+  registry: RendererRegistry,
+): void {
+  registry.register(
+    COMPACT_SELECTOR_COMPONENT_TYPE,
+    CompactLanguageProfileSelector,
+  );
+}
+
+/**
+ * Compact-capable index (T203): guided-baseline renderers plus the compact
+ * experiment primary so compact documents can still use declared guided
+ * fallbacks (FR-EXP-003, FR-SCR-004/009).
+ */
+export function createCompactRendererRegistry(): RendererRegistry {
+  const registry = createGuidedRendererRegistry();
+  registerCompactSelectorComponent(registry);
   return registry;
 }
