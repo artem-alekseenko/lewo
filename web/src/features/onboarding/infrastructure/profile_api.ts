@@ -12,9 +12,9 @@
  *
  * FR-SEC-002: mutation request bodies MUST be at most 64 KiB before fetch.
  *
- * Application-level accepted/unchanged/error mapping remains T210. Submit
- * orchestration remains T211. This module does not import Vue, a router, or a
- * global state library.
+ * Application-level accepted/unchanged/error mapping is T210
+ * (`application/mutation_result_map.ts`). Submit orchestration remains T211.
+ * This module does not import Vue, a router, or a global state library.
  */
 
 import type { AuthenticatedApiClient } from "@/shared/contracts/api_client";

@@ -11,9 +11,9 @@ regenerate and verify.
 | Item | Value |
 | --- | --- |
 | Completed phases | 1–17 |
-| Completed tasks | 209 / 332 |
+| Completed tasks | 210 / 332 |
 | Active phase | 18 |
-| Next incomplete task | T210 |
+| Next incomplete task | T211 |
 
 ## Required agent context
 

@@ -233,7 +233,7 @@ describe("mutateLanguageProfile", () => {
     );
   });
 
-  it("returns an unchanged ProfileMutationResult without application mapping (T210 deferred)", async () => {
+  it("returns an unchanged ProfileMutationResult without application mapping", async () => {
     const unchanged = readFixture("mutations/unchanged.json");
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(unchanged));
     const api = createClient(fetchImpl);
