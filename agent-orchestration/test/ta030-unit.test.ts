@@ -32,6 +32,8 @@ import {
   LEGACY_ORCHESTRATION_POLICY_VERSION,
   ORCHESTRATION_POLICY_V1,
   ORCHESTRATION_POLICY_V1_1,
+  ORCHESTRATION_POLICY_V1_2,
+  ORCHESTRATION_POLICY_V1_3,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   isCurrentOrchestrationPolicyVersion,
@@ -208,6 +210,29 @@ function validPolicy(overrides?: {
 }
 
 describe("TA030 PASS-1 extra complete pass counts", () => {
+  it("policy 1.3.0 adds two attempts to every task execution/review bound", () => {
+    assert.equal(ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts, 7);
+    assert.equal(ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts, 5);
+    assert.equal(ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts, 5);
+    assert.equal(
+      ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts,
+      ORCHESTRATION_POLICY_V1_2.maxCorrectionAttempts + 2,
+    );
+    assert.equal(
+      ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts,
+      ORCHESTRATION_POLICY_V1_2.maxExecutorRenderAttempts + 2,
+    );
+    assert.equal(
+      ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts,
+      ORCHESTRATION_POLICY_V1_2.maxReviewRenderAttempts + 2,
+    );
+    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_3), 8);
+    assert.equal(resolveOrchestrationPolicy("1.3.0"), ORCHESTRATION_POLICY_V1_3);
+    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.3.0");
+    assert.equal(isCurrentOrchestrationPolicyVersion("1.3.0"), true);
+    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.3.0"), true);
+  });
+
   it("PASS-1. old 1.0.0 = 4 complete passes; new 1.1.0 = 5", () => {
     assert.equal(ORCHESTRATION_POLICY_V1.maxCorrectionAttempts, 3);
     assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1), 4);
