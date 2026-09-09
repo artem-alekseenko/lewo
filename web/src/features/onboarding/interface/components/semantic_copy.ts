@@ -1,7 +1,7 @@
 /**
- * Client-owned LocalizedCopy / advance-action views for semantic notice
- * components (T196). Message catalogues (T236) and action dispatch (T204)
- * are later tasks; visible text is NFC fallbackText only.
+ * Client-owned LocalizedCopy / allowlisted action views for semantic screen
+ * components (T196 notices, T197 selectors). Message catalogues (T236) and
+ * action dispatch (T204) are later tasks; visible text is NFC fallbackText only.
  */
 
 export type LocalizedCopyView = {
@@ -14,6 +14,13 @@ export type ActionEmphasis = "primary" | "secondary" | "quiet";
 export type AdvanceActionView = {
   readonly actionId: string;
   readonly actionType: "advance";
+  readonly label: LocalizedCopyView;
+  readonly emphasis: ActionEmphasis;
+};
+
+export type ConfirmRoleActionView = {
+  readonly actionId: string;
+  readonly actionType: "confirm_role";
   readonly label: LocalizedCopyView;
   readonly emphasis: ActionEmphasis;
 };
@@ -54,26 +61,60 @@ export function visibleCopyText(copy: LocalizedCopyView): string {
   return copy.fallbackText.normalize("NFC");
 }
 
-export function readAdvanceAction(value: unknown): AdvanceActionView | undefined {
+function readTypedAction<ActionType extends "advance" | "confirm_role">(
+  value: unknown,
+  actionType: ActionType,
+):
+  | {
+      readonly actionId: string;
+      readonly actionType: ActionType;
+      readonly label: LocalizedCopyView;
+      readonly emphasis: ActionEmphasis;
+    }
+  | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   const actionId = value.actionId;
-  const actionType = value.actionType;
   const label = readLocalizedCopy(value.label);
   const emphasis = value.emphasis;
   if (typeof actionId !== "string" || actionId.length === 0) {
     return undefined;
   }
-  if (actionType !== "advance" || label === undefined || !isActionEmphasis(emphasis)) {
+  if (value.actionType !== actionType || label === undefined || !isActionEmphasis(emphasis)) {
     return undefined;
   }
   return { actionId, actionType, label, emphasis };
+}
+
+export function readAdvanceAction(value: unknown): AdvanceActionView | undefined {
+  return readTypedAction(value, "advance");
+}
+
+export function readConfirmRoleAction(
+  value: unknown,
+): ConfirmRoleActionView | undefined {
+  return readTypedAction(value, "confirm_role");
+}
+
+export function actionButtonClass(
+  block: string,
+  element: string,
+  emphasis: ActionEmphasis,
+): string {
+  return `${block}__${element} ${block}__${element}--${emphasis}`;
 }
 
 export function advanceButtonClass(
   block: string,
   emphasis: ActionEmphasis,
 ): string {
-  return `${block}__advance ${block}__advance--${emphasis}`;
+  return actionButtonClass(block, "advance", emphasis);
+}
+
+export function confirmButtonClass(
+  block: string,
+  emphasis: ActionEmphasis,
+): string {
+  return actionButtonClass(block, "confirm", emphasis);
 }
