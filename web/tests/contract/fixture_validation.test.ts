@@ -8,6 +8,7 @@ import {
   parseApiError,
   parseLanguageProfileView,
   parseOnboardingEvent,
+  parseOnboardingEventIngestionResult,
   parseProfileMutationRequest,
   parseProfileMutationResult,
   parseScreenDocument,
@@ -52,6 +53,9 @@ function validateByRootSchema(
     case contractSchemaIds.onboardingEvent:
     case "v1/onboarding-event.schema.json":
       return parseOnboardingEvent(value);
+    case contractSchemaIds.onboardingEventIngestionResult:
+    case "v1/onboarding-event-ingestion-result.schema.json":
+      return parseOnboardingEventIngestionResult(value);
     case contractSchemaIds.screenDocument:
     case "v1/screen-document.schema.json":
       return parseScreenDocument(value);

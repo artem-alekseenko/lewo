@@ -7,6 +7,7 @@ import type {
   ExtensionSection,
   LanguageProfileView,
   OnboardingEvent,
+  OnboardingEventIngestionResult,
   ProfileMutationRequest,
   ProfileMutationResult,
   ScreenDocument,
@@ -66,6 +67,15 @@ export function parseOnboardingEvent(
   value: unknown,
 ): ContractParseResult<OnboardingEvent> {
   return validateAgainst<OnboardingEvent>(contractSchemaIds.onboardingEvent, value);
+}
+
+export function parseOnboardingEventIngestionResult(
+  value: unknown,
+): ContractParseResult<OnboardingEventIngestionResult> {
+  return validateAgainst<OnboardingEventIngestionResult>(
+    contractSchemaIds.onboardingEventIngestionResult,
+    value,
+  );
 }
 
 export function parseClientCapabilities(

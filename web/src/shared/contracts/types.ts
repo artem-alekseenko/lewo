@@ -20,6 +20,8 @@ export type AccountAccessUnavailable = {
 };
 
 export type OnboardingEvent = Record<string, unknown>;
+/** TypeSpec `OnboardingEventIngestionResult` (AJV-validated at the contract boundary). */
+export type OnboardingEventIngestionResult = Record<string, unknown>;
 /** Versioned client support declaration (AJV-validated at the contract boundary). */
 export type ClientCapabilities = Record<string, unknown>;
 export type ScreenDocument = Record<string, unknown>;
