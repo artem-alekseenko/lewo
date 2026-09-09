@@ -1,10 +1,13 @@
 /**
- * Catalogue-backed language selector views (T197).
+ * Catalogue-backed language selector views (T197) and guided-fallback composition
+ * parse (T198).
  *
  * Primary guided selection is `language_role_selector` / `guided`. Independently
  * supportable required fallbacks include `learning_language_selector_fallback` /
  * `default` (and native/target `default` fallbacks) so FR-SCR-007..009 can render
- * without the guided selector. Form persistence is T205; action dispatch is T204.
+ * without the guided selector. Compact required-section fallback composes those
+ * three baseline selectors as `guided_language_profile_selection_fallback` /
+ * `guided`. Form persistence is T205; action dispatch is T204.
  */
 
 import {
@@ -60,6 +63,15 @@ export type LanguageSelectorView = {
   readonly maxSelections: number;
   readonly confirmAction: ConfirmRoleActionView;
   readonly options: readonly LanguageOptionView[];
+};
+
+export type GuidedLanguageProfileSelectionFallbackView = {
+  readonly componentType: "guided_language_profile_selection_fallback";
+  readonly variant: "guided";
+  readonly componentId: string;
+  readonly nativeLanguageSelector: unknown;
+  readonly learningLanguageSelector: unknown;
+  readonly targetLanguagesSelector: unknown;
 };
 
 export type ConfirmRolePayload = {
@@ -402,6 +414,46 @@ export function readTargetLanguageSelectorFallback(
     },
     catalog,
   );
+}
+
+export function readGuidedLanguageProfileSelectionFallback(
+  component: unknown,
+  catalog: unknown,
+): GuidedLanguageProfileSelectionFallbackView | undefined {
+  const record = readSelectorRecord(component);
+  if (record === undefined) {
+    return undefined;
+  }
+  const componentId = record.componentId;
+  const nativeLanguageSelector = record.nativeLanguageSelector;
+  const learningLanguageSelector = record.learningLanguageSelector;
+  const targetLanguagesSelector = record.targetLanguagesSelector;
+  if (
+    record.componentType !== "guided_language_profile_selection_fallback" ||
+    record.variant !== "guided" ||
+    typeof componentId !== "string" ||
+    componentId.length === 0
+  ) {
+    return undefined;
+  }
+  if (
+    readNativeLanguageSelectorFallback(nativeLanguageSelector, catalog) ===
+      undefined ||
+    readLearningLanguageSelectorFallback(learningLanguageSelector, catalog) ===
+      undefined ||
+    readTargetLanguageSelectorFallback(targetLanguagesSelector, catalog) ===
+      undefined
+  ) {
+    return undefined;
+  }
+  return {
+    componentType: "guided_language_profile_selection_fallback",
+    variant: "guided",
+    componentId,
+    nativeLanguageSelector,
+    learningLanguageSelector,
+    targetLanguagesSelector,
+  };
 }
 
 export function toggleSelectedOption(
