@@ -1,6 +1,7 @@
 //! Phase 6 runtime building-block suite (`runtime_*`).
 //!
-//! Supplemental regression for T041–T046 library APIs. Uses injected settings from
+//! Supplemental regression for T041–T046 library APIs and T179/T181 worker
+//! descriptor registration. Uses injected settings from
 //! `test_support::runtime_settings`. Outside the 23 authoritative quickstart prefixes.
 
 use std::fs;
@@ -23,7 +24,10 @@ use api_runtime::http::router::{
     router_shell, router_shell_with_static_assets, with_route, with_routes,
 };
 use api_runtime::http::static_assets::{StaticAssetError, StaticAssetService};
-use api_runtime::workers::{WorkerRegistry, WorkerRegistryError};
+use api_runtime::workers::{
+    EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError,
+    register_experiment_analysis_worker, register_outbox_worker,
+};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -476,22 +480,20 @@ async fn runtime_static_assets_serve_get_head_spa_and_cache_policies() -> Result
 fn runtime_worker_registry_orders_and_rejects_duplicates_without_starting_tasks() {
     let mut registry = WorkerRegistry::new();
     assert!(registry.starts_no_tasks());
-    registry.register("outbox").expect("register outbox");
-    registry
-        .register("experiment-analysis")
-        .expect("register analysis");
+    register_outbox_worker(&mut registry).expect("register outbox");
+    register_experiment_analysis_worker(&mut registry).expect("register analysis");
     assert_eq!(
         registry
             .descriptors()
             .iter()
             .map(|d| d.id.as_str())
             .collect::<Vec<_>>(),
-        vec!["outbox", "experiment-analysis"]
+        vec![OUTBOX_WORKER_ID, EXPERIMENT_ANALYSIS_WORKER_ID]
     );
-    let err = registry.register("outbox").expect_err("duplicate");
+    let err = register_outbox_worker(&mut registry).expect_err("duplicate");
     assert!(matches!(
         err,
-        WorkerRegistryError::DuplicateIdentifier(name) if name == "outbox"
+        WorkerRegistryError::DuplicateIdentifier(name) if name == OUTBOX_WORKER_ID
     ));
     assert!(registry.starts_no_tasks());
 }

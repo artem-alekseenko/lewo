@@ -1,10 +1,10 @@
-//! Bounded worker composition namespace (T045, T179).
+//! Bounded worker composition namespace (T045, T179, T181).
 //!
 //! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
 //! The profile-outbox worker loop lives in [`outbox_worker`] and is registered here
 //! as a descriptor only. The experiment-analysis loop lives in
-//! [`experiment_analysis_worker`]; registry registration remains a later task.
-//! Process lifecycle and additional workers remain later tasks.
+//! [`experiment_analysis_worker`] and is registered after the outbox worker as a
+//! descriptor only. Process lifecycle and additional workers remain later tasks.
 
 pub mod experiment_analysis_worker;
 pub mod outbox_worker;
@@ -24,6 +24,9 @@ use thiserror::Error;
 
 /// Stable descriptor identifier for the profile-outbox worker.
 pub const OUTBOX_WORKER_ID: &str = "outbox";
+
+/// Stable descriptor identifier for the experiment-analysis worker.
+pub const EXPERIMENT_ANALYSIS_WORKER_ID: &str = "experiment-analysis";
 
 /// Stable worker identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -122,13 +125,41 @@ pub fn register_outbox_worker(registry: &mut WorkerRegistry) -> Result<(), Worke
     registry.register(OUTBOX_WORKER_ID)
 }
 
+/// Register the experiment-analysis worker descriptor after the outbox worker.
+///
+/// If the outbox worker is not yet registered, it is registered first so
+/// descriptor order remains `[outbox, experiment-analysis, ...]`. Records
+/// ordered identity only. Does not spawn the worker loop, queues, or process
+/// lifecycle (ADR-0001 composition layer; T045/ADR-0006).
+pub fn register_experiment_analysis_worker(
+    registry: &mut WorkerRegistry,
+) -> Result<(), WorkerRegistryError> {
+    if !registry
+        .descriptors()
+        .iter()
+        .any(|descriptor| descriptor.id.as_str() == OUTBOX_WORKER_ID)
+    {
+        register_outbox_worker(registry)?;
+    }
+    registry.register(EXPERIMENT_ANALYSIS_WORKER_ID)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError, register_outbox_worker};
+    use super::{
+        EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError,
+        register_experiment_analysis_worker, register_outbox_worker,
+    };
 
     #[test]
     fn register_outbox_worker_is_on_the_workers_facade() {
         let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> = register_outbox_worker;
+    }
+
+    #[test]
+    fn register_experiment_analysis_worker_is_on_the_workers_facade() {
+        let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> =
+            register_experiment_analysis_worker;
     }
 
     #[test]
@@ -155,5 +186,51 @@ mod tests {
             err,
             WorkerRegistryError::DuplicateIdentifier(name) if name == OUTBOX_WORKER_ID
         ));
+    }
+
+    #[test]
+    fn experiment_analysis_worker_is_registered_after_outbox_without_starting_tasks() {
+        let mut registry = WorkerRegistry::new();
+        assert!(registry.is_empty());
+        assert!(registry.starts_no_tasks());
+
+        register_outbox_worker(&mut registry).expect("register outbox worker");
+        register_experiment_analysis_worker(&mut registry)
+            .expect("register experiment-analysis worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![OUTBOX_WORKER_ID, EXPERIMENT_ANALYSIS_WORKER_ID]
+        );
+        assert_eq!(registry.len(), 2);
+        assert!(registry.starts_no_tasks());
+
+        let err = register_experiment_analysis_worker(&mut registry).expect_err("duplicate");
+        assert!(matches!(
+            err,
+            WorkerRegistryError::DuplicateIdentifier(name) if name == EXPERIMENT_ANALYSIS_WORKER_ID
+        ));
+    }
+
+    #[test]
+    fn experiment_analysis_registration_inserts_outbox_first_when_missing() {
+        let mut registry = WorkerRegistry::new();
+
+        register_experiment_analysis_worker(&mut registry)
+            .expect("register experiment-analysis worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![OUTBOX_WORKER_ID, EXPERIMENT_ANALYSIS_WORKER_ID]
+        );
+        assert!(registry.starts_no_tasks());
     }
 }
