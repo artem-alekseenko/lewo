@@ -33,6 +33,15 @@ export interface ExecutorAttemptClaimRecord {
 export type ExecutorAttemptJournalRecord = ExecutorAttemptClaimRecord;
 
 /**
+ * The previous worker died after recording its spawn claim but before it
+ * durably produced an outcome.  It is not a storage-integrity failure: the
+ * campaign may safely create a fresh RunTask execution scope.
+ */
+export class ExecutorAttemptInterruptedError extends Error {
+  override readonly name = "ExecutorAttemptInterruptedError";
+}
+
+/**
  * Durable fail-closed spawn claim so Temporal Worker processes cannot silently
  * launch uncontrolled duplicate coding-agent processes for one executor key.
  *
@@ -117,8 +126,7 @@ export class FilesystemExecutorAttemptJournal {
         "executor attempt claim exists with different canonical input",
       );
     }
-    failBoundary(
-      "orchestration_invariant_failed",
+    throw new ExecutorAttemptInterruptedError(
       "executor physical attempt already claimed; refusing duplicate agent spawn",
     );
   }

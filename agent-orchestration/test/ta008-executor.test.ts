@@ -16,6 +16,7 @@ import { decodeExecutionStageResult } from "../src/decode/stages.js";
 import { loadExecutorRuntimeConfig } from "../src/executor/config.js";
 import { createExecutorActivities } from "../src/executor/activities.js";
 import { EMPTY_DRAFT_REPORT_CONTENT } from "../src/executor/draft-report-content.js";
+import { ExecutorAttemptInterruptedError } from "../src/executor/attempt-journal.js";
 import { buildExecutorInstruction } from "../src/executor/instruction.js";
 import {
   assertReservedOutcomeAbsent,
@@ -833,8 +834,7 @@ describe("TA008 timeout / cancellation / idempotency", () => {
     await assert.rejects(
       () => executor.runExecutor(baseInput(prepared)),
       (err: unknown) =>
-        err instanceof OrchestrationBoundaryError &&
-        err.code === "orchestration_invariant_failed" &&
+        err instanceof ExecutorAttemptInterruptedError &&
         /already claimed|duplicate agent spawn/.test(err.message),
     );
     assert.equal(spawns, 1);

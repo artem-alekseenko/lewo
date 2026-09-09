@@ -34,7 +34,9 @@ export type WorkflowFailureCode =
   | "orchestration_invariant_failed"
   | "correlation_id_reused"
   | "agent_policy_unavailable"
-  | "agent_policy_version_mismatch";
+  | "agent_policy_version_mismatch"
+  /** A prior executor process died after its anti-duplicate spawn claim. */
+  | "executor_attempt_interrupted";
 
 export type StartRejectionCode =
   | "unknown_orchestration_policy_version"

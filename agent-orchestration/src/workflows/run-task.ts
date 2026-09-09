@@ -957,6 +957,7 @@ function extractBoundaryFailureCode(
     "correlation_id_reused",
     "agent_policy_unavailable",
     "agent_policy_version_mismatch",
+    "executor_attempt_interrupted",
   ];
   if (!allowed.includes(cause.type)) {
     return null;

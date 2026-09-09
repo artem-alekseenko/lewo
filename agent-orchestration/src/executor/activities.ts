@@ -1,4 +1,4 @@
-import { CancelledFailure, Context } from "@temporalio/activity";
+import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activity";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import { DecodeError } from "../decode/errors.js";
 import { decodeRunCorrectionInput } from "../decode/correction-activity.js";
@@ -7,6 +7,7 @@ import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.
 import { failBoundary } from "../storage/errors.js";
 import { requireTrustedActivityScope } from "../workspace/activity-context.js";
 import { isExecutorProcessTimeoutError } from "./process.js";
+import { ExecutorAttemptInterruptedError } from "./attempt-journal.js";
 import type { ExecutorService } from "./service.js";
 
 function decodeActivityInputOrFail<T>(fn: () => T): T {
@@ -56,6 +57,12 @@ export function createExecutorActivities(service: ExecutorService): {
         if (isExecutorProcessTimeoutError(error)) {
           throw error;
         }
+        if (error instanceof ExecutorAttemptInterruptedError) {
+          throw ApplicationFailure.nonRetryable(
+            error.message,
+            "executor_attempt_interrupted",
+          );
+        }
         rethrowKnownBoundaryAsNonRetryable(error);
       }
     },
@@ -83,6 +90,12 @@ export function createExecutorActivities(service: ExecutorService): {
         }
         if (isExecutorProcessTimeoutError(error)) {
           throw error;
+        }
+        if (error instanceof ExecutorAttemptInterruptedError) {
+          throw ApplicationFailure.nonRetryable(
+            error.message,
+            "executor_attempt_interrupted",
+          );
         }
         rethrowKnownBoundaryAsNonRetryable(error);
       }
