@@ -1,8 +1,9 @@
-// Minimal Vite entry. Import the shared contract boundary so production builds
-// include and typecheck browser-compatible schema loading (no Node APIs).
-import { contractSchemaIds } from "./shared/contracts";
+import { createApp } from "vue";
+import App from "./App.vue";
 
-const root = document.querySelector("#app");
-if (root) {
-  root.textContent = `lewo (${contractSchemaIds.screenDocument})`;
+const mountRoot = document.getElementById("app");
+if (mountRoot === null) {
+  throw new Error("Missing Vue mount root #app");
 }
+
+createApp(App).mount(mountRoot);
