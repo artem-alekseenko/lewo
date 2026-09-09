@@ -4,6 +4,7 @@ import type {
   ContractIssue,
   ContractParseResult,
   ExtensionSection,
+  LanguageProfileView,
   OnboardingEvent,
   ProfileMutationResult,
   ScreenDocument,
@@ -69,6 +70,15 @@ export function parseScreenDocument(
   value: unknown,
 ): ContractParseResult<ScreenDocument> {
   return validateAgainst<ScreenDocument>(contractSchemaIds.screenDocument, value);
+}
+
+export function parseLanguageProfileView(
+  value: unknown,
+): ContractParseResult<LanguageProfileView> {
+  return validateAgainst<LanguageProfileView>(
+    contractSchemaIds.languageProfileView,
+    value,
+  );
 }
 
 export function parseProfileMutationResult(

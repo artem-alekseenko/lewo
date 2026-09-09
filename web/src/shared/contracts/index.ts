@@ -5,6 +5,7 @@ export { createContractAjv, registerGeneratedSchemas, collectSchemaRegistrations
 export {
   parseAccountAccessUnavailable,
   parseApiError,
+  parseLanguageProfileView,
   parseOnboardingEvent,
   parseOptionalExtensionSection,
   parseProfileMutationResult,
@@ -18,6 +19,7 @@ export type {
   ExtensionCapabilitySupport,
   ExtensionClassification,
   ExtensionSection,
+  LanguageProfileView,
   OnboardingEvent,
   ProfileMutationResult,
   ScreenDocument,

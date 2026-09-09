@@ -6,6 +6,7 @@ import { createContractAjv } from "@/shared/contracts/loadSchemas";
 import {
   parseAccountAccessUnavailable,
   parseApiError,
+  parseLanguageProfileView,
   parseOnboardingEvent,
   parseProfileMutationResult,
   parseScreenDocument,
@@ -53,6 +54,9 @@ function validateByRootSchema(
     case contractSchemaIds.screenDocument:
     case "v1/screen-document.schema.json":
       return parseScreenDocument(value);
+    case contractSchemaIds.languageProfileView:
+    case "v1/language-profile-view.schema.json":
+      return parseLanguageProfileView(value);
     case contractSchemaIds.profileMutationResult:
     case "v1/profile-mutation-result.schema.json":
       return parseProfileMutationResult(value);

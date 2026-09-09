@@ -21,6 +21,8 @@ export type AccountAccessUnavailable = {
 
 export type OnboardingEvent = Record<string, unknown>;
 export type ScreenDocument = Record<string, unknown>;
+/** Canonical product language profile projection (AJV-validated at the contract boundary). */
+export type LanguageProfileView = Record<string, unknown>;
 export type ProfileMutationResult = Record<string, unknown>;
 
 /** Text-only forward-compatible ScreenDocument extension section. */
