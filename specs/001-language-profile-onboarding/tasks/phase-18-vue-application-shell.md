@@ -5,7 +5,7 @@
 - [x] T190 [US3] Create Vue application shell files `web/index.html`, `web/src/main.ts`, and `web/src/App.vue` (refs: plan Delivery, ADR-0006) (depends: T011)
 - [x] T191 [US1] Implement runtime environment validation in `web/src/app/env.ts` failing fast on missing required public configuration (refs: FR-AUTH-011, ADR-0006) (depends: T190)
 - [x] T192 [US1] Implement Firebase app/auth initialization without sign-in UI in `web/src/app/firebase_init.ts` (refs: FR-AUTH-011, scope controls) (depends: T191, T023)
-- [ ] T193 [US1] Implement dependency injection selecting the production Firebase token provider or deterministic test adapter in `web/src/app/di.ts` (refs: FR-AUTH-011, quickstart §3–§4) (depends: T187, T188, T192)
+- [x] T193 [US1] Implement dependency injection selecting the production Firebase token provider or deterministic test adapter in `web/src/app/di.ts` (refs: FR-AUTH-011, quickstart §3–§4) (depends: T187, T188, T192)
 - [ ] T194 [US3] Configure Vite dev/preview settings used by Playwright in `web/vite.config.ts` and `web/playwright.config.ts` base URL wiring (refs: plan Technical Context, quickstart §4) (depends: T011, T190)
 - [ ] T195 [US3] Implement renderer registry and unknown/forbidden component handling in `web/src/features/onboarding/interface/renderer/registry.ts` (refs: FR-SCR-004/005, FM-SCR-001..003) (depends: T134, T034)
 - [ ] T196 [P] [US3] Implement role-explanation and text-notice fallback components in `web/src/features/onboarding/interface/components/{role_explanation,text_notice_fallback}.vue` (refs: FR-SCR-003, contracts screen-document) (depends: T195)
