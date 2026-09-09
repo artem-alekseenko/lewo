@@ -477,7 +477,7 @@ rollout approval. Those remain later tasks.
 - [x] T220 [P] [US3] Implement `web/tests/component/screen_fallbacks.test.ts` proving unsupported required sections use declared fallbacks and forbidden actions never execute (refs: AC-US3-001, FM-SCR-002/003) (depends: T195, T197)
 - [x] T221 [P] [US3] Implement `web/tests/component/onboarding_root_flow.test.ts` covering controller states for loading/error/reconnect/fixed-safe-fallback against the composed root view (refs: AC-US1-003, FR-SCR-009) (depends: T215, T214)
 - [x] T222 [US1] Implement Playwright online onboarding e2e `web/tests/e2e/onboarding-online.spec.ts` creating LanguageSet v1 through the composed Vue application against the guided backend started with exact command `cargo run -p api_runtime --bin guided_server`, using the fake auth token provider (refs: AC-US1-003, quickstart §4) (depends: T216, T211, T208, T188, T111, T194, T142, T122)
-- [ ] T223 [P] [US3] Implement `web/tests/contract/oversized_screen_document.test.ts` proving the client invokes fixed safe local fallback when an invalid oversized ScreenDocument is encountered (refs: FR-SEC-002, FM-SCR-003) (depends: T195, T034)
+- [x] T223 [P] [US3] Implement `web/tests/contract/oversized_screen_document.test.ts` proving the client invokes fixed safe local fallback when an invalid oversized ScreenDocument is encountered (refs: FR-SEC-002, FM-SCR-003) (depends: T195, T034)
 - [ ] T224 [US3] Verify `npm run build` succeeds for the guided Vue application (without service-worker registration) and record the build command in `web/package.json` (refs: plan Delivery) (depends: T216, T011)
 
 **Checkpoint**: Online guided first-save e2e against the composed App passes.
