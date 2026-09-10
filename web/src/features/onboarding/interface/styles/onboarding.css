@@ -1,7 +1,9 @@
 /**
- * Onboarding presentation (T218). Logical CSS properties only so LTR/RTL
- * share one layout (FR-A11Y-008/009). Guided, compact, and safe-fallback
- * blocks use existing BEM names; this is not a new styling architecture.
+ * Onboarding presentation (T218, T238). Logical CSS properties only so LTR/RTL
+ * share one layout (FR-A11Y-008/009). `rtl.ts` declares host `lang`/`dir`;
+ * these rules isolate bidi and follow inline-start rather than physical
+ * left/right. Guided, compact, and safe-fallback blocks use existing BEM
+ * names; this is not a new styling architecture.
  */
 
 .onboarding-view {
@@ -35,6 +37,7 @@
   max-inline-size: var(--onboarding-measure);
   min-inline-size: 0;
   color: var(--onboarding-color-text);
+  text-align: start;
   overflow-wrap: break-word;
 }
 

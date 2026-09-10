@@ -1,8 +1,8 @@
 /**
  * Document presentation locale for ScreenDocument catalogs (T236).
  *
- * RTL reading/focus coordination remains T238; this module only supplies the
- * catalog locale resolved from ScreenDocument.locale.
+ * Catalog locale resolved from ScreenDocument.locale. Host `lang`/`dir` and
+ * logical RTL reading/focus live in `rtl.ts` (T238).
  */
 import {
   computed,

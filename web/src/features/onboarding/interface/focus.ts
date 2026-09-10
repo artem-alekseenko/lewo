@@ -3,7 +3,7 @@
  *
  * Vue owns keyboard order, visible focus targeting, and error association
  * (research §7 / ADR-0003). ScreenDocument does not select focus behavior.
- * RTL reading/focus coordination remains T238.
+ * RTL keeps this DOM/tab sequence; `rtl.ts` declares `dir` so layout mirrors.
  */
 import {
   nextTick,

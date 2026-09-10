@@ -42,6 +42,7 @@ import {
   type ConfirmRolePayload,
 } from "./components/language_selector_model";
 import { providePresentationLocale } from "./presentation_locale";
+import { useDocumentPresentation } from "./rtl";
 import {
   errorIdForIssue,
   errorSummaryFocusKey,
@@ -231,10 +232,9 @@ const visibleOptional = computed((): readonly RenderedSection[] => {
 
 const showsDocument = computed(() => DOCUMENT_PHASES.has(snapshot.value.phase));
 
-const documentDirection = computed(() => {
-  const direction = snapshot.value.document?.direction;
-  return direction === "rtl" ? "rtl" : "ltr";
-});
+const documentPresentation = useDocumentPresentation(
+  () => snapshot.value.document,
+);
 
 const documentLocale = providePresentationLocale(() => snapshot.value.document);
 
@@ -491,7 +491,8 @@ async function onContinueSafeFallback(): Promise<void> {
   <div
     ref="viewRoot"
     class="onboarding-view"
-    :dir="documentDirection"
+    :lang="documentPresentation.lang"
+    :dir="documentPresentation.dir"
     :data-phase="snapshot.phase"
     :aria-busy="snapshot.phase === 'resolving' || snapshot.phase === 'submitting'"
   >
