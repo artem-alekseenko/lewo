@@ -7,13 +7,12 @@
  * form persistence remains T205; normalized domain validation remains T206.
  */
 import { computed, nextTick, ref, watch } from "vue";
+import { formatTargetCount } from "@/shared/i18n";
 import {
   advanceButtonClass,
-  visibleCopyText,
 } from "./semantic_copy";
 import {
   compactProfileValidationIssues,
-  optionLabel,
   readCompactLanguageProfileSelector,
   selectedIdsInCatalogOrder,
   toggleSelectedOption,
@@ -22,17 +21,23 @@ import {
   type CompactValidationIssue,
   type LanguageOptionView,
 } from "./language_selector_model";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 const BLOCK = "compact-language-profile-selector";
 
 const props = defineProps<{
   component: unknown;
   catalog: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
   advance: [payload: CompactAdvancePayload];
 }>();
+
+const { locale, visibleCopy, optionLabelFor, issueText } = useLocalizedCopy(
+  () => props.locale,
+);
 
 const view = computed(() =>
   readCompactLanguageProfileSelector(props.component, props.catalog),
@@ -114,19 +119,22 @@ const errorSummaryId = computed(() =>
 );
 
 const headingText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.heading),
+  view.value === undefined ? "" : visibleCopy(view.value.heading),
 );
 const nativePromptText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.nativeLanguagePrompt),
+  view.value === undefined ? "" : visibleCopy(view.value.nativeLanguagePrompt),
 );
 const learningPromptText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.learningLanguagePrompt),
+  view.value === undefined ? "" : visibleCopy(view.value.learningLanguagePrompt),
 );
 const targetPromptText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.targetLanguagesPrompt),
+  view.value === undefined ? "" : visibleCopy(view.value.targetLanguagesPrompt),
+);
+const targetCountText = computed(() =>
+  formatTargetCount(orderedTargets.value.length, locale.value),
 );
 const advanceLabel = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.advanceAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.advanceAction.label),
 );
 const advanceClass = computed(() =>
   view.value === undefined
@@ -150,7 +158,7 @@ function describedBy(field: CompactValidationField): string | undefined {
 }
 
 function optionLabelView(option: LanguageOptionView) {
-  return optionLabel(option);
+  return optionLabelFor(option);
 }
 
 function selectNative(optionId: string): void {
@@ -259,7 +267,7 @@ async function onAdvance(): Promise<void> {
         :data-issue-field="issue.field"
         :data-message-id="issue.messageId"
       >
-        {{ issue.fallbackText }}
+        {{ issueText(issue) }}
       </p>
     </div>
     <div class="compact-language-profile-selector__native">
@@ -311,7 +319,7 @@ async function onAdvance(): Promise<void> {
           v-for="issue in issuesFor('nativeLanguage')"
           :key="issue.code"
           :data-issue-code="issue.code"
-        >{{ issue.fallbackText }}</span>
+        >{{ issueText(issue) }}</span>
       </p>
     </div>
     <div class="compact-language-profile-selector__learning">
@@ -363,7 +371,7 @@ async function onAdvance(): Promise<void> {
           v-for="issue in issuesFor('learningLanguage')"
           :key="issue.code"
           :data-issue-code="issue.code"
-        >{{ issue.fallbackText }}</span>
+        >{{ issueText(issue) }}</span>
       </p>
     </div>
     <div class="compact-language-profile-selector__targets">
@@ -374,6 +382,12 @@ async function onAdvance(): Promise<void> {
       >
         {{ targetPromptText }}
       </h3>
+      <p
+        class="compact-language-profile-selector__target-count"
+        data-message-id="onboarding.target.count"
+      >
+        {{ targetCountText }}
+      </p>
       <div
         class="compact-language-profile-selector__options"
         role="group"
@@ -416,7 +430,7 @@ async function onAdvance(): Promise<void> {
           v-for="issue in issuesFor('targetLanguages')"
           :key="issue.code"
           :data-issue-code="issue.code"
-        >{{ issue.fallbackText }}</span>
+        >{{ issueText(issue) }}</span>
       </p>
     </div>
     <button
@@ -492,6 +506,12 @@ async function onAdvance(): Promise<void> {
   font-size: 1.125rem;
   line-height: 1.3;
   font-weight: 600;
+}
+
+.compact-language-profile-selector__target-count {
+  margin-block: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
 }
 
 .compact-language-profile-selector__options {

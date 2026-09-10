@@ -72,7 +72,7 @@ describe("submission_fallback component", () => {
     const component: Record<string, unknown> = {
       ...base,
       body: {
-        messageId: "onboarding.submit.body",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<script>window.pwned=1</script>",
       },
     };

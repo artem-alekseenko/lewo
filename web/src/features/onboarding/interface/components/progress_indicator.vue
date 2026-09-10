@@ -3,13 +3,14 @@
  * Known optional progress indicator (T201, FR-SCR-003, KnownOptionalScreenSection).
  *
  * Client owns layout, accessible name/value, and reduced-motion fill. Step
- * counts stay on the ScreenDocument payload (locale plural/number catalogs are
- * T236). Does not register a renderer (T202).
+ * counts use T236 presentation-locale plural/number catalogs. Does not
+ * register a renderer (T202).
  */
 import { computed } from "vue";
+import { formatProgressLabel } from "@/shared/i18n";
+import { usePresentationLocale } from "../presentation_locale";
 import {
   readLocalizedCopy,
-  visibleCopyText,
   type LocalizedCopyView,
 } from "./semantic_copy";
 
@@ -24,7 +25,10 @@ export type ProgressIndicatorView = {
 
 const props = defineProps<{
   component: unknown;
+  locale?: string;
 }>();
+
+const locale = usePresentationLocale(() => props.locale);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -74,9 +78,17 @@ const labelId = computed(() =>
   view.value === undefined ? undefined : `${view.value.componentId}-label`,
 );
 
-const labelText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.accessibleLabel),
-);
+const labelText = computed(() => {
+  if (view.value === undefined) {
+    return "";
+  }
+  return formatProgressLabel({
+    copy: view.value.accessibleLabel,
+    current: view.value.currentStep,
+    total: view.value.totalSteps,
+    locale: locale.value,
+  });
+});
 
 const fillSize = computed(() => {
   if (view.value === undefined) {

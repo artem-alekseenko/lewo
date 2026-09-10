@@ -1,13 +1,20 @@
 /**
  * Client-owned LocalizedCopy / allowlisted action views for semantic screen
  * components (T196 notices, T197 selectors, T200 confirmation/submission).
- * Message catalogues (T236) and action dispatch (T204) are later tasks; visible
- * text is NFC fallbackText only.
+ * Visible text is resolved from T236 catalogs by message ID, with NFC
+ * fallbackText when a catalog entry or placeholder is missing.
  */
+
+import {
+  formatMessage,
+  readMessageArguments,
+  type MessageArgument,
+} from "@/shared/i18n";
 
 export type LocalizedCopyView = {
   readonly messageId: string;
   readonly fallbackText: string;
+  readonly arguments?: readonly MessageArgument[];
 };
 
 export type ActionEmphasis = "primary" | "secondary" | "quiet";
@@ -83,11 +90,22 @@ export function readLocalizedCopy(value: unknown): LocalizedCopyView | undefined
   if (typeof fallbackText !== "string") {
     return undefined;
   }
-  return { messageId, fallbackText };
+  const argumentsList = readMessageArguments(value.arguments);
+  if (argumentsList === undefined || argumentsList.length === 0) {
+    return { messageId, fallbackText };
+  }
+  return { messageId, fallbackText, arguments: argumentsList };
 }
 
-export function visibleCopyText(copy: LocalizedCopyView): string {
-  return copy.fallbackText.normalize("NFC");
+export function visibleCopyText(
+  copy: LocalizedCopyView,
+  locale?: string,
+): string {
+  return formatMessage(copy.messageId, {
+    locale,
+    arguments: copy.arguments,
+    fallbackText: copy.fallbackText,
+  });
 }
 
 function readTypedAction<ActionType extends AllowlistedActionType>(

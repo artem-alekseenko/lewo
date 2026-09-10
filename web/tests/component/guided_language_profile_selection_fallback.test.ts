@@ -195,7 +195,7 @@ describe("guided_language_profile_selection_fallback component", () => {
       nativeLanguageSelector: {
         ...native,
         prompt: {
-          messageId: "onboarding.native.prompt",
+          messageId: "copy.untranslated.markup",
           fallbackText: "<img src=x onerror=alert(1)>",
         },
       },

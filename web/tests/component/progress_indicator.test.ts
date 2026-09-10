@@ -50,7 +50,7 @@ describe("progress_indicator component", () => {
     const component: Record<string, unknown> = {
       ...progressFixture(),
       accessibleLabel: {
-        messageId: "progress.label",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<img src=x onerror=alert(1)>",
       },
     };

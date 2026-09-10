@@ -2,16 +2,20 @@
 /**
  * Known optional validation summary (T201, FR-SCR-003, KnownOptionalScreenSection).
  *
- * Client owns layout, error-summary semantics, and NFC fallback text for closed
- * ProfileValidationIssue codes. Message catalogues/plural formatting remain
- * T236; form-domain validation remains T206; renderer registration remains T202.
+ * Client owns layout, error-summary semantics, and T236 catalog formatting for
+ * closed ProfileValidationIssue codes. Form-domain validation remains T206;
+ * renderer registration remains T202.
  */
 import { computed } from "vue";
 import {
+  readMessageArguments,
+  type MessageArgument,
+} from "@/shared/i18n";
+import {
   readLocalizedCopy,
-  visibleCopyText,
   type LocalizedCopyView,
 } from "./semantic_copy";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 export type ProfileValidationIssueCode =
   | "native_language_required"
@@ -28,6 +32,7 @@ export type ValidationIssueView = {
   readonly field: string;
   readonly messageId: string;
   readonly fallbackText: string;
+  readonly arguments?: readonly MessageArgument[];
 };
 
 export type ValidationSummaryView = {
@@ -65,7 +70,10 @@ const ISSUE_FALLBACK_TEXT: {
 
 const props = defineProps<{
   component: unknown;
+  locale?: string;
 }>();
+
+const { visibleCopy, issueText } = useLocalizedCopy(() => props.locale);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -76,31 +84,6 @@ function isIssueCode(value: unknown): value is ProfileValidationIssueCode {
     typeof value === "string" &&
     (ISSUE_CODES as readonly string[]).includes(value)
   );
-}
-
-function readMessageArgument(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const name = value.name;
-  if (typeof name !== "string" || name.length < 1 || name.length > 40) {
-    return false;
-  }
-  if (value.kind === "text") {
-    return typeof value.value === "string" && value.value.length <= 256;
-  }
-  if (value.kind === "integer") {
-    return typeof value.value === "number" && Number.isInteger(value.value);
-  }
-  if (value.kind === "number") {
-    return (
-      typeof value.value === "number" &&
-      Number.isFinite(value.value) &&
-      value.value >= -1_000_000_000 &&
-      value.value <= 1_000_000_000
-    );
-  }
-  return false;
 }
 
 function readIssue(value: unknown): ValidationIssueView | undefined {
@@ -121,19 +104,16 @@ function readIssue(value: unknown): ValidationIssueView | undefined {
   ) {
     return undefined;
   }
-  if (value.arguments !== undefined) {
-    if (!Array.isArray(value.arguments) || value.arguments.length > 16) {
-      return undefined;
-    }
-    if (!value.arguments.every(readMessageArgument)) {
-      return undefined;
-    }
+  const argumentsList = readMessageArguments(value.arguments);
+  if (argumentsList === undefined) {
+    return undefined;
   }
   return {
     code,
     field,
     messageId,
-    fallbackText: ISSUE_FALLBACK_TEXT[code].normalize("NFC"),
+    fallbackText: ISSUE_FALLBACK_TEXT[code],
+    ...(argumentsList.length === 0 ? {} : { arguments: argumentsList }),
   };
 }
 
@@ -190,7 +170,7 @@ const headingId = computed(() =>
 );
 
 const headingText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.heading),
+  view.value === undefined ? "" : visibleCopy(view.value.heading),
 );
 
 const hasIssues = computed(
@@ -229,7 +209,7 @@ const hasIssues = computed(
         :data-issue-field="issue.field"
         :data-message-id="issue.messageId"
       >
-        {{ issue.fallbackText }}
+        {{ issueText(issue) }}
       </li>
     </ul>
   </section>

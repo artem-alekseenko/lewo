@@ -83,7 +83,7 @@ describe("language_profile_submission component", () => {
     const component: Record<string, unknown> = {
       ...base,
       body: {
-        messageId: "onboarding.submit.body",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<img src=x onerror=alert(1)>",
       },
     };

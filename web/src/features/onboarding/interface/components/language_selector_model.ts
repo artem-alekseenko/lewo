@@ -13,10 +13,13 @@
  */
 
 import {
+  formatLanguageOptionLabel,
+  type MessageArgument,
+} from "@/shared/i18n";
+import {
   readAdvanceAction,
   readConfirmRoleAction,
   readLocalizedCopy,
-  visibleCopyText,
   type AdvanceActionView,
   type ConfirmRoleActionView,
   type LocalizedCopyView,
@@ -126,6 +129,7 @@ export type CompactValidationIssue = {
   readonly field: CompactValidationField;
   readonly messageId: string;
   readonly fallbackText: string;
+  readonly arguments?: readonly MessageArgument[];
 };
 
 export type OptionLabelView = {
@@ -257,16 +261,15 @@ export function optionsForNewSelection(
   );
 }
 
-export function optionLabel(option: LanguageOptionView): OptionLabelView {
-  const name = visibleCopyText(option.displayName);
-  if (option.nativeName === undefined) {
-    return { name };
-  }
-  const autonym = option.nativeName.normalize("NFC");
-  if (autonym.length === 0 || autonym === name) {
-    return { name };
-  }
-  return { name, autonym };
+export function optionLabel(
+  option: LanguageOptionView,
+  locale?: string,
+): OptionLabelView {
+  return formatLanguageOptionLabel({
+    displayName: option.displayName,
+    nativeName: option.nativeName,
+    locale,
+  });
 }
 
 function catalogMatchingSnapshot(
@@ -579,7 +582,7 @@ const COMPACT_ISSUE_COPY: {
   },
   target_language_limit_exceeded: {
     field: "targetLanguages",
-    fallbackText: "Choose at most five target languages.",
+    fallbackText: "Choose at most {n} target languages.",
   },
   duplicate_target_language: {
     field: "targetLanguages",
@@ -594,6 +597,7 @@ const COMPACT_ISSUE_COPY: {
 function compactIssue(
   code: CompactValidationIssueCode,
   field: CompactValidationField,
+  argumentsList?: readonly MessageArgument[],
 ): CompactValidationIssue {
   const copy = COMPACT_ISSUE_COPY[code];
   return {
@@ -601,6 +605,9 @@ function compactIssue(
     field,
     messageId: `validation.${code}`,
     fallbackText: copy.fallbackText,
+    ...(argumentsList === undefined || argumentsList.length === 0
+      ? {}
+      : { arguments: argumentsList }),
   };
 }
 
@@ -637,7 +644,11 @@ export function compactProfileValidationIssues(input: {
       issues.push(compactIssue("duplicate_target_language", "targetLanguages"));
     }
     if (input.targetOptionIds.length > input.maxTargetLanguages) {
-      issues.push(compactIssue("target_language_limit_exceeded", "targetLanguages"));
+      issues.push(
+        compactIssue("target_language_limit_exceeded", "targetLanguages", [
+          { kind: "integer", name: "n", value: input.maxTargetLanguages },
+        ]),
+      );
     }
     if (input.targetOptionIds.some((id) => !input.targetOptionIdsAllowed.has(id))) {
       issues.push(compactIssue("unsupported_language", "targetLanguages"));

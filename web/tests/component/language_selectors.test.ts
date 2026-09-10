@@ -89,10 +89,10 @@ describe("language_role_selector component", () => {
     const target = section(document, "target_languages_selection");
     const component = {
       ...(target.primary as Record<string, unknown>),
-      prompt: {
-        messageId: "onboarding.target.prompt",
-        fallbackText: "<img src=x onerror=alert(1)>",
-      },
+        prompt: {
+          messageId: "copy.untranslated.markup",
+          fallbackText: "<img src=x onerror=alert(1)>",
+        },
     };
     const wrapper = mount(LanguageRoleSelector, {
       props: { component, catalog: document.catalog },
@@ -164,7 +164,7 @@ describe("native_language_selector_fallback component", () => {
     expect(wrapper.get("section").attributes("data-variant")).toBe("default");
     expect(wrapper.get("section").attributes("data-role")).toBe("native");
     expect(wrapper.get(".native-language-selector-fallback__prompt").text()).toBe(
-      "Choose your native language.",
+      "Choose native language.",
     );
 
     await wrapper.get('[data-option-id="es"] input').setValue(true);
@@ -191,7 +191,7 @@ describe("learning_language_selector_fallback component", () => {
     expect(wrapper.get("section").attributes("data-role")).toBe("learning");
     expect(
       wrapper.get(".learning-language-selector-fallback__prompt").text(),
-    ).toBe("Choose the language you are learning.");
+    ).toBe("Choose learning language.");
     expect(wrapper.find(".language-role-selector").exists()).toBe(false);
 
     await wrapper.get('[data-option-id="de"] input').setValue(true);

@@ -35,6 +35,10 @@ import {
   parseClientCapabilities,
   parseScreenDocument,
 } from "@/shared/contracts/validate";
+import {
+  DEFAULT_PRESENTATION_LOCALE,
+  PRESENTATION_LOCALES,
+} from "@/shared/i18n";
 
 /** TypeSpec `resolveOnboardingScreenDocument` path (ADR-0003 `/api/v1`). */
 export const SCREEN_RESOLVE_PATH = "/api/v1/onboarding/screen-documents:resolve";
@@ -55,8 +59,8 @@ export const WEB_DOCUMENT_SCHEMA_VERSIONS = ["1"] as const;
  */
 export const DEFAULT_WEB_APPLICATION_VERSION = "0.1.0";
 
-/** Default requested / supported locale until T236 catalogs expand the set. */
-export const DEFAULT_PRESENTATION_LOCALE = "en";
+/** Default requested locale; supported locales come from T236 catalogs. */
+export { DEFAULT_PRESENTATION_LOCALE };
 
 export const RESOLVE_SCREEN_FAILURE_REASONS = [
   "invalid_operation_id",
@@ -150,7 +154,7 @@ export function reportClientCapabilities(
   const requestedPresentationLocale =
     options.requestedPresentationLocale ?? DEFAULT_PRESENTATION_LOCALE;
   const supportedLocales = copyUnique(
-    options.supportedLocales ?? [DEFAULT_PRESENTATION_LOCALE],
+    options.supportedLocales ?? PRESENTATION_LOCALES,
   );
   const capabilities: ReportedClientCapabilities = {
     contractMajor: WEB_CONTRACT_MAJOR,

@@ -10,6 +10,7 @@ const BLOCK = "native-language-selector-fallback";
 const props = defineProps<{
   component: unknown;
   catalog: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
@@ -21,6 +22,7 @@ const selector = useLanguageSelector(
   () => props.catalog,
   readNativeLanguageSelectorFallback,
   BLOCK,
+  () => props.locale,
 );
 
 function onConfirm(): void {

@@ -10,6 +10,7 @@ const BLOCK = "learning-language-selector-fallback";
 const props = defineProps<{
   component: unknown;
   catalog: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
@@ -21,6 +22,7 @@ const selector = useLanguageSelector(
   () => props.catalog,
   readLearningLanguageSelectorFallback,
   BLOCK,
+  () => props.locale,
 );
 
 function onConfirm(): void {

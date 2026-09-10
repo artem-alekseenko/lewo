@@ -69,7 +69,7 @@ describe("text_notice_fallback component", () => {
     const component: Record<string, unknown> = {
       ...base,
       body: {
-        messageId: "onboarding.roles.body",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<script>window.pwned=1</script>",
       },
     };

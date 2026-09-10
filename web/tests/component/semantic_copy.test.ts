@@ -15,7 +15,7 @@ import {
 } from "@/features/onboarding/interface/components/semantic_copy";
 
 describe("semantic copy helpers", () => {
-  it("reads bounded LocalizedCopy and NFC-normalizes visible fallback text", () => {
+  it("reads bounded LocalizedCopy and resolves catalog text, keeping fallback NFC for missing keys", () => {
     const copy = readLocalizedCopy({
       messageId: "onboarding.roles.heading",
       fallbackText: "Language roles e\u0301",
@@ -24,7 +24,15 @@ describe("semantic copy helpers", () => {
       messageId: "onboarding.roles.heading",
       fallbackText: "Language roles e\u0301",
     });
-    expect(visibleCopyText(copy!)).toBe("Language roles \u00e9");
+    expect(visibleCopyText(copy!)).toBe("Language roles");
+    expect(visibleCopyText(copy!, "ar")).toBe("أدوار اللغة");
+    expect(visibleCopyText(copy!, "he")).toBe("תפקידי שפה");
+
+    const missing = readLocalizedCopy({
+      messageId: "copy.untranslated.markup",
+      fallbackText: "Language roles e\u0301",
+    });
+    expect(visibleCopyText(missing!)).toBe("Language roles \u00e9");
   });
 
   it("rejects incomplete copy and non-advance actions fail-closed", () => {

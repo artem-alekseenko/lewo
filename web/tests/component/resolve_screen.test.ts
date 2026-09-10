@@ -29,6 +29,7 @@ import {
   reportClientCapabilities,
   resolveScreenDocument,
 } from "@/features/onboarding/application/resolve_screen";
+import { PRESENTATION_LOCALES } from "@/shared/i18n";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const SAMPLE_OPERATION_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -99,7 +100,7 @@ describe("reportClientCapabilities", () => {
       "guided",
       "compact",
     ]);
-    expect(capabilities.supportedLocales).toEqual([DEFAULT_PRESENTATION_LOCALE]);
+    expect(capabilities.supportedLocales).toEqual([...PRESENTATION_LOCALES]);
     expect(capabilities.supportedExtensions).toBeUndefined();
 
     const parsed = parseClientCapabilities(capabilities);

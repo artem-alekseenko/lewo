@@ -27,6 +27,7 @@ import {
   type Component,
 } from "vue";
 import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
+import { formatLocalizedCopy } from "@/shared/i18n";
 import type {
   OnboardingController,
   OnboardingControllerPhase,
@@ -41,6 +42,7 @@ import {
   type CompactAdvancePayload,
   type ConfirmRolePayload,
 } from "./components/language_selector_model";
+import { providePresentationLocale } from "./presentation_locale";
 import type {
   AdvanceActionView,
   ExitOnboardingActionView,
@@ -225,7 +227,15 @@ const documentDirection = computed(() => {
   return direction === "rtl" ? "rtl" : "ltr";
 });
 
-const phaseCopy = computed(() => PHASE_COPY[snapshot.value.phase]);
+const documentLocale = providePresentationLocale(() => snapshot.value.document);
+
+const phaseCopy = computed(() => {
+  const copy = PHASE_COPY[snapshot.value.phase];
+  return {
+    ...copy,
+    text: formatLocalizedCopy(copy, documentLocale.value),
+  };
+});
 
 const localValidationIssues = computed(
   (): readonly LanguageProfileValidationIssue[] => {
@@ -325,7 +335,9 @@ function displayForOptionId(optionId: string | undefined): string {
   const option = catalog.value?.languages.find(
     (item) => item.optionId === optionId,
   );
-  return option === undefined ? optionId : optionLabel(option).name;
+  return option === undefined
+    ? optionId
+    : optionLabel(option, documentLocale.value).name;
 }
 
 function vueRenderer(value: unknown): Component | undefined {
@@ -341,6 +353,7 @@ function vueRenderer(value: unknown): Component | undefined {
 function sectionBindings(section: RenderedSection): Record<string, unknown> {
   const bindings: Record<string, unknown> = {
     component: section.component,
+    locale: documentLocale.value,
   };
   if (CATALOG_COMPONENT_TYPES.has(section.componentType)) {
     bindings.catalog = snapshot.value.document?.catalog;
@@ -435,7 +448,7 @@ async function onContinueSafeFallback(): Promise<void> {
       :data-message-id="phaseCopy.messageId"
       :data-fallback-reason="snapshot.failure?.reason"
     >
-      {{ phaseCopy.fallbackText }}
+      {{ phaseCopy.text }}
     </p>
 
     <div
@@ -457,6 +470,7 @@ async function onContinueSafeFallback(): Promise<void> {
       <ValidationSummary
         v-if="localValidationComponent"
         :component="localValidationComponent"
+        :locale="documentLocale"
       />
       <div
         ref="requiredSectionHost"

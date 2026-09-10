@@ -18,6 +18,7 @@ import {
 const props = defineProps<{
   component: unknown;
   catalog: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +47,7 @@ function onConfirmRole(payload: ConfirmRolePayload): void {
       <NativeLanguageSelectorFallback
         :component="view.nativeLanguageSelector"
         :catalog="catalog"
+        :locale="locale"
         @confirm-role="onConfirmRole"
       />
     </div>
@@ -53,6 +55,7 @@ function onConfirmRole(payload: ConfirmRolePayload): void {
       <LearningLanguageSelectorFallback
         :component="view.learningLanguageSelector"
         :catalog="catalog"
+        :locale="locale"
         @confirm-role="onConfirmRole"
       />
     </div>
@@ -60,6 +63,7 @@ function onConfirmRole(payload: ConfirmRolePayload): void {
       <TargetLanguageSelectorFallback
         :component="view.targetLanguagesSelector"
         :catalog="catalog"
+        :locale="locale"
         @confirm-role="onConfirmRole"
       />
     </div>

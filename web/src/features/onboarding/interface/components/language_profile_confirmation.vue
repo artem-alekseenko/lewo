@@ -7,17 +7,18 @@
  * a renderer (T202) or dispatch actions (T204).
  */
 import { computed } from "vue";
+import { formatTargetCount } from "@/shared/i18n";
 import {
   backButtonClass,
   confirmButtonClass,
   readAdvanceAction,
   readGoBackAction,
   readLocalizedCopy,
-  visibleCopyText,
   type AdvanceActionView,
   type GoBackActionView,
   type LocalizedCopyView,
 } from "./semantic_copy";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 export type LanguageProfileConfirmationView = {
   readonly componentType: "language_profile_confirmation";
@@ -36,12 +37,15 @@ const props = defineProps<{
   nativeLanguageDisplay?: string;
   learningLanguageDisplay?: string;
   targetLanguagesDisplay?: readonly string[];
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
   advance: [action: AdvanceActionView];
   goBack: [action: GoBackActionView];
 }>();
+
+const { locale, visibleCopy } = useLocalizedCopy(() => props.locale);
 
 const view = computed((): LanguageProfileConfirmationView | undefined => {
   const value = props.component;
@@ -88,25 +92,19 @@ const headingId = computed(() =>
 );
 
 const headingText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.heading),
+  view.value === undefined ? "" : visibleCopy(view.value.heading),
 );
 
 const nativeLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.nativeLanguageLabel),
+  view.value === undefined ? "" : visibleCopy(view.value.nativeLanguageLabel),
 );
 
 const learningLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.learningLanguageLabel),
+  view.value === undefined ? "" : visibleCopy(view.value.learningLanguageLabel),
 );
 
 const targetsLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.targetLanguagesLabel),
+  view.value === undefined ? "" : visibleCopy(view.value.targetLanguagesLabel),
 );
 
 const nativeDisplay = computed(() =>
@@ -123,14 +121,16 @@ const targetDisplays = computed(() =>
   ),
 );
 
+const targetCountText = computed(() =>
+  formatTargetCount(targetDisplays.value.length, locale.value),
+);
+
 const confirmLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.confirmAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.confirmAction.label),
 );
 
 const backLabel = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.backAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.backAction.label),
 );
 
 const confirmClass = computed(() =>
@@ -227,6 +227,12 @@ function onGoBack(): void {
           {{ targetsLabel }}
         </dt>
         <dd class="language-profile-confirmation__value">
+          <p
+            class="language-profile-confirmation__target-count"
+            data-message-id="onboarding.target.count"
+          >
+            {{ targetCountText }}
+          </p>
           <ul
             v-if="targetDisplays.length > 0"
             class="language-profile-confirmation__targets"
@@ -327,6 +333,12 @@ function onGoBack(): void {
 
 .language-profile-confirmation__target {
   margin-block: 0;
+}
+
+.language-profile-confirmation__target-count {
+  margin-block: 0;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 .language-profile-confirmation__actions {

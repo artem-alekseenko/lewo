@@ -12,11 +12,11 @@ import {
   readLocalizedCopy,
   readSubmitLanguageProfileAction,
   submitButtonClass,
-  visibleCopyText,
   type ExitOnboardingActionView,
   type LocalizedCopyView,
   type SubmitLanguageProfileActionView,
 } from "./semantic_copy";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 export type SubmissionFallbackView = {
   readonly componentType: "submission_fallback";
@@ -29,12 +29,15 @@ export type SubmissionFallbackView = {
 
 const props = defineProps<{
   component: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
   submitLanguageProfile: [action: SubmitLanguageProfileActionView];
   exitOnboarding: [action: ExitOnboardingActionView];
 }>();
+
+const { visibleCopy } = useLocalizedCopy(() => props.locale);
 
 const view = computed((): SubmissionFallbackView | undefined => {
   const value = props.component;
@@ -72,17 +75,15 @@ const bodyId = computed(() =>
 );
 
 const bodyText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.body),
+  view.value === undefined ? "" : visibleCopy(view.value.body),
 );
 
 const submitLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.submitAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.submitAction.label),
 );
 
 const exitLabel = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.exitAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.exitAction.label),
 );
 
 const submitClass = computed(() =>

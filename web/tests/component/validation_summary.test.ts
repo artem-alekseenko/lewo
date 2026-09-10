@@ -62,7 +62,7 @@ describe("validation_summary component", () => {
       "writing_system_required",
     );
     expect(items[1]?.attributes("data-issue-field")).toBe("learningLanguage");
-    expect(items[1]?.text()).toBe("Choose a writing system.");
+    expect(items[1]?.text()).toBe("Choose a writing system for learning.");
   });
 
   it("does not interpret markup in heading copy and still lists issues as text", () => {
@@ -70,7 +70,7 @@ describe("validation_summary component", () => {
       props: {
         component: validationSummary({
           heading: {
-            messageId: "onboarding.validation.heading",
+            messageId: "copy.untranslated.markup",
             fallbackText: "<script>window.pwned=1</script>",
           },
         }),

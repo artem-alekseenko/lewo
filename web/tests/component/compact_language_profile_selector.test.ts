@@ -188,7 +188,7 @@ describe("compact_language_profile_selector component", () => {
     const withMarkup = {
       ...component,
       heading: {
-        messageId: "onboarding.compact.heading",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<img src=x onerror=alert(1)>",
       },
     };

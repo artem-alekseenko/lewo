@@ -1,4 +1,5 @@
-import { computed, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch, type MaybeRefOrGetter } from "vue";
+import { usePresentationLocale } from "../presentation_locale";
 import { confirmButtonClass, visibleCopyText } from "./semantic_copy";
 import {
   optionLabel,
@@ -31,7 +32,9 @@ export function useLanguageSelector(
   readCatalog: () => unknown,
   parse: (component: unknown, catalog: unknown) => LanguageSelectorView | undefined,
   block: string,
+  readLocale: MaybeRefOrGetter<string | undefined> = () => undefined,
 ): LanguageSelectorBindings {
+  const locale = usePresentationLocale(readLocale);
   const view = computed(() => parse(readComponent(), readCatalog()));
   const selectedOptionIds = ref<string[]>([]);
 
@@ -76,7 +79,9 @@ export function useLanguageSelector(
 
   function visibleOptionLabel(optionId: string): OptionLabelView | undefined {
     const option = view.value?.options.find((item) => item.optionId === optionId);
-    return option === undefined ? undefined : optionLabel(option);
+    return option === undefined
+      ? undefined
+      : optionLabel(option, locale.value);
   }
 
   function toggle(optionId: string): void {
@@ -118,12 +123,14 @@ export function useLanguageSelector(
       view.value === undefined ? undefined : `${view.value.componentId}-prompt`,
     ),
     promptText: computed(() =>
-      view.value === undefined ? "" : visibleCopyText(view.value.prompt),
+      view.value === undefined
+        ? ""
+        : visibleCopyText(view.value.prompt, locale.value),
     ),
     confirmLabel: computed(() =>
       view.value === undefined
         ? ""
-        : visibleCopyText(view.value.confirmAction.label),
+        : visibleCopyText(view.value.confirmAction.label, locale.value),
     ),
     confirmClass: computed(() =>
       view.value === undefined

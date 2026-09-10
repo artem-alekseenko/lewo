@@ -12,11 +12,11 @@ import {
   readAdvanceAction,
   readGoBackAction,
   readLocalizedCopy,
-  visibleCopyText,
   type AdvanceActionView,
   type GoBackActionView,
   type LocalizedCopyView,
 } from "./semantic_copy";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 export type ProfileSummaryFallbackView = {
   readonly componentType: "profile_summary_fallback";
@@ -29,12 +29,15 @@ export type ProfileSummaryFallbackView = {
 
 const props = defineProps<{
   component: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
   advance: [action: AdvanceActionView];
   goBack: [action: GoBackActionView];
 }>();
+
+const { visibleCopy } = useLocalizedCopy(() => props.locale);
 
 const view = computed((): ProfileSummaryFallbackView | undefined => {
   const value = props.component;
@@ -72,17 +75,15 @@ const headingId = computed(() =>
 );
 
 const headingText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.heading),
+  view.value === undefined ? "" : visibleCopy(view.value.heading),
 );
 
 const confirmLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.confirmAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.confirmAction.label),
 );
 
 const backLabel = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.backAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.backAction.label),
 );
 
 const confirmClass = computed(() =>

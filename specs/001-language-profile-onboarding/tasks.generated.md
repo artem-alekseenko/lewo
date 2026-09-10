@@ -508,7 +508,7 @@ rollout approval. Those remain later tasks.
 
 **Purpose**: US5 automated a11y/locale plus browser/AT procedure templates only; execution waits for the RC image.
 
-- [ ] T236 [P] [US5] Implement i18n catalogs in `web/src/shared/i18n/` consuming ScreenDocument message IDs with plural/number formatting (refs: FR-A11Y-006/007/010, ADR-0003) (depends: T195)
+- [x] T236 [P] [US5] Implement i18n catalogs in `web/src/shared/i18n/` consuming ScreenDocument message IDs with plural/number formatting (refs: FR-A11Y-006/007/010, ADR-0003) (depends: T195)
 - [ ] T237 [US5] Implement focus management in `web/src/features/onboarding/interface/focus.ts` (refs: FR-A11Y-002..005) (depends: T195)
 - [ ] T238 [US5] Implement RTL logical reading/focus behavior in `web/src/features/onboarding/interface/rtl.ts` coordinated with `onboarding.css` (refs: FR-A11Y-008/009) (depends: T218, T236)
 - [ ] T239 [P] [US5] Implement `web/tests/accessibility/onboarding_a11y.test.ts` for guided/compact/fallback WCAG 2.2 AA automated checks (refs: FR-A11Y-001, AC-US5-001/002, RISK-015) (depends: T237, T196, T198, T199, T203)

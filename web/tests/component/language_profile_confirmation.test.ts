@@ -106,7 +106,7 @@ describe("language_profile_confirmation component", () => {
     const component: Record<string, unknown> = {
       ...base,
       heading: {
-        messageId: "onboarding.confirm.heading",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<img src=x onerror=alert(1)>",
       },
     };

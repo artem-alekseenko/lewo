@@ -10,6 +10,7 @@ const BLOCK = "language-role-selector";
 const props = defineProps<{
   component: unknown;
   catalog: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
@@ -21,6 +22,7 @@ const selector = useLanguageSelector(
   () => props.catalog,
   readLanguageRoleSelector,
   BLOCK,
+  () => props.locale,
 );
 
 function onConfirm(): void {

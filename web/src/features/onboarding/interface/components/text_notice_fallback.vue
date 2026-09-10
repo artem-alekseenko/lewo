@@ -4,10 +4,10 @@ import {
   advanceButtonClass,
   readAdvanceAction,
   readLocalizedCopy,
-  visibleCopyText,
   type AdvanceActionView,
   type LocalizedCopyView,
 } from "./semantic_copy";
+import { useLocalizedCopy } from "./use_localized_copy";
 
 export type TextNoticeFallbackView = {
   readonly componentType: "text_notice_fallback";
@@ -20,11 +20,14 @@ export type TextNoticeFallbackView = {
 
 const props = defineProps<{
   component: unknown;
+  locale?: string;
 }>();
 
 const emit = defineEmits<{
   advance: [action: AdvanceActionView];
 }>();
+
+const { visibleCopy } = useLocalizedCopy(() => props.locale);
 
 const view = computed((): TextNoticeFallbackView | undefined => {
   const value = props.component;
@@ -62,17 +65,15 @@ const headingId = computed(() =>
 );
 
 const headingText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.heading),
+  view.value === undefined ? "" : visibleCopy(view.value.heading),
 );
 
 const bodyText = computed(() =>
-  view.value === undefined ? "" : visibleCopyText(view.value.body),
+  view.value === undefined ? "" : visibleCopy(view.value.body),
 );
 
 const advanceLabel = computed(() =>
-  view.value === undefined
-    ? ""
-    : visibleCopyText(view.value.advanceAction.label),
+  view.value === undefined ? "" : visibleCopy(view.value.advanceAction.label),
 );
 
 const advanceClass = computed(() =>

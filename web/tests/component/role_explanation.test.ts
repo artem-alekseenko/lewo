@@ -70,7 +70,7 @@ describe("role_explanation component", () => {
     const component: Record<string, unknown> = {
       ...base,
       heading: {
-        messageId: "onboarding.roles.heading",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<img src=x onerror=alert(1)>",
       },
     };

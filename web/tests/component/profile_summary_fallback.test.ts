@@ -74,7 +74,7 @@ describe("profile_summary_fallback component", () => {
     const component: Record<string, unknown> = {
       ...base,
       heading: {
-        messageId: "onboarding.confirm.heading",
+        messageId: "copy.untranslated.markup",
         fallbackText: "<script>window.pwned=1</script>",
       },
     };
