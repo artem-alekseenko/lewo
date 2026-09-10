@@ -496,7 +496,7 @@ rollout approval. Those remain later tasks.
 - [x] T230 [US4] Implement service-worker registration module `web/src/app/register_service_worker.ts` (refs: ADR-0005) (depends: T229)
 - [x] T231 [US4] Update `web/src/main.ts` to register the service worker via `register_service_worker.ts` only after that module exists (refs: ADR-0005) (depends: T230, T216)
 - [x] T232 [US4] Verify `npm run build` succeeds after service-worker registration is wired into `web/src/main.ts` (refs: plan Delivery, ADR-0005) (depends: T231, T224)
-- [ ] T233 [P] [US4] Implement `web/tests/offline/service_worker_cache.test.ts` proving only hashed shell assets are cached and authenticated APIs/tokens are never cached (refs: ADR-0005, FR-OFF-001) (depends: T229, T231)
+- [x] T233 [P] [US4] Implement `web/tests/offline/service_worker_cache.test.ts` proving only hashed shell assets are cached and authenticated APIs/tokens are never cached (refs: ADR-0005, FR-OFF-001) (depends: T229, T231)
 - [ ] T234 [P] [US4] Implement offline e2e `web/tests/e2e/offline.spec.ts` for queue/retry/expiry/token-pause/account-switch against the composed Vue application with `offline_sync_*`-aligned client behavior evidence for exact `(AccountBindingId, OnboardingSessionId)` partition isolation (refs: AC-US4-001..004, quickstart §7, RISK-010/011, ADR-0007) (depends: T228, T227, T188, T216, T231)
 - [ ] T235 [P] [US4] Implement `web/tests/offline/reconnect_ordering.test.ts` for exposure-outage non-blocking mutation (refs: AC-US4-005, RISK-017) (depends: T226)
 
