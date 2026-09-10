@@ -41,6 +41,8 @@ export type GuidedServerHandle = {
   readonly liveUrl: string;
   readonly readyUrl: string;
   loadPersistedLanguageSetVersionOne(): Promise<PersistedLanguageSetVersionOne>;
+  countPersistedLanguageSets(): Promise<number>;
+  expireAuthorizedOperation(operationId: string): Promise<void>;
   stop(): Promise<void>;
 };
 
@@ -275,7 +277,73 @@ async function dockerPsql(containerId: string, sql: string): Promise<string> {
     ],
     { timeoutMs: 15_000 },
   );
-  return stdout.trim();
+  // psql -t still emits command-tag footers such as "UPDATE 1" for DML.
+  return stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) => line.length > 0 && !/^(UPDATE|INSERT|DELETE|SELECT)\s+\d+$/i.test(line),
+    )
+    .join("\n");
+}
+
+const OPERATION_ID_TEXT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requireOperationIdText(operationId: string): string {
+  if (!OPERATION_ID_TEXT.test(operationId)) {
+    throw new Error("operation id was not a UUID");
+  }
+  return operationId;
+}
+
+async function countPersistedLanguageSetsFromContainer(
+  containerId: string,
+): Promise<number> {
+  const row = await dockerPsql(
+    containerId,
+    "SELECT count(*)::text FROM language_profile.language_sets",
+  );
+  const count = Number.parseInt(row, 10);
+  if (!Number.isInteger(count) || count < 0) {
+    throw new Error("language_sets count was unavailable");
+  }
+  return count;
+}
+
+async function expireAuthorizedOperationInContainer(
+  containerId: string,
+  operationId: string,
+): Promise<void> {
+  const id = requireOperationIdText(operationId);
+  const existing = await dockerPsql(
+    containerId,
+    `SELECT operation_id::text
+       FROM language_profile.profile_operations
+      WHERE operation_id = '${id}'::uuid`,
+  );
+  if (existing.toLowerCase() !== id.toLowerCase()) {
+    const storedCount = await dockerPsql(
+      containerId,
+      "SELECT count(*)::text FROM language_profile.profile_operations",
+    );
+    throw new Error(
+      `authorized operation was not stored for expiry (operations=${storedCount})`,
+    );
+  }
+  // Move the stored server-issued expires_at behind wall-clock now. classify_submission
+  // reads PostgreSQL clock_timestamp() from already-prepared statements, so replacing
+  // language_profile.clock_timestamp() is not sufficient by itself.
+  const updated = await dockerPsql(
+    containerId,
+    `UPDATE language_profile.profile_operations
+        SET expires_at = authorized_at + INTERVAL '1 microsecond'
+      WHERE operation_id = '${id}'::uuid
+      RETURNING operation_id::text`,
+  );
+  if (updated.toLowerCase() !== id.toLowerCase()) {
+    throw new Error(`expiry update stdout=${JSON.stringify(updated)}`);
+  }
 }
 
 async function loadPersistedLanguageSetVersionOneFromContainer(
@@ -495,6 +563,12 @@ export async function startGuidedServer(): Promise<GuidedServerHandle> {
       readyUrl: readyUrl(),
       loadPersistedLanguageSetVersionOne() {
         return loadPersistedLanguageSetVersionOneFromContainer(containerId);
+      },
+      countPersistedLanguageSets() {
+        return countPersistedLanguageSetsFromContainer(containerId);
+      },
+      expireAuthorizedOperation(operationId: string) {
+        return expireAuthorizedOperationInContainer(containerId, operationId);
       },
       async stop() {
         await stopProcess(child);

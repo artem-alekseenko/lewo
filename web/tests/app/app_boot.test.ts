@@ -49,6 +49,9 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     expect(main).toMatch(/from "\.\/App\.vue"/);
     expect(main).toContain("createAppDependencies");
     expect(main).toContain("__LEWO_EXPLICIT_AUTH_COMPOSITION__");
+    expect(main).toContain("__LEWO_TEST_AUTH_TOKEN_PROVIDER__");
+    expect(main).toMatch(/composition\?\.kind === "test"/);
+    expect(main).toContain("FakeAuthTokenProvider");
     expect(main).not.toMatch(/import\.meta\.env/);
     expect(main).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
     expect(main).not.toMatch(/[?&]kind=/);
