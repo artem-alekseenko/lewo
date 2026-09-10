@@ -101,6 +101,26 @@ describe("i18n catalogs", () => {
     });
     expect(arabicInEnglish).toEqual({ name: "Arabic", autonym: "العربية" });
 
+    const catalogueKey = formatLanguageOptionLabel({
+      displayName: {
+        messageId: "language.ar",
+        fallbackText: "العربية",
+      },
+      nativeName: "العربية",
+      locale: "en",
+    });
+    expect(catalogueKey).toEqual({ name: "Arabic", autonym: "العربية" });
+    expect(
+      formatLanguageOptionLabel({
+        displayName: {
+          messageId: "language.he",
+          fallbackText: "עברית",
+        },
+        nativeName: "עברית",
+        locale: "ar",
+      }),
+    ).toEqual({ name: "العبرية", autonym: "עברית" });
+
     const arabicInArabic = formatLanguageOptionLabel({
       displayName: {
         messageId: "language.ar.name",

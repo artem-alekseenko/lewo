@@ -29,7 +29,7 @@ import {
   reportClientCapabilities,
   resolveScreenDocument,
 } from "@/features/onboarding/application/resolve_screen";
-import { PRESENTATION_LOCALES } from "@/shared/i18n";
+import { PRESENTATION_LOCALES, resolvePresentationLocale } from "@/shared/i18n";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const SAMPLE_OPERATION_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -80,6 +80,10 @@ function createClient(fetchImpl: typeof fetch): AuthenticatedApiClient {
 }
 
 describe("reportClientCapabilities", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("reports platform, version, schemas, components, variants, actions, and locale (FR-SCR-006)", () => {
     const capabilities = reportClientCapabilities();
 
@@ -88,7 +92,7 @@ describe("reportClientCapabilities", () => {
     expect(capabilities.platform).toBe("web");
     expect(capabilities.applicationVersion).toBe(DEFAULT_WEB_APPLICATION_VERSION);
     expect(capabilities.requestedPresentationLocale).toBe(
-      DEFAULT_PRESENTATION_LOCALE,
+      resolvePresentationLocale(navigator.language),
     );
     expect(capabilities.documentSchemaVersions).toEqual([
       ...WEB_DOCUMENT_SCHEMA_VERSIONS,
@@ -105,6 +109,18 @@ describe("reportClientCapabilities", () => {
 
     const parsed = parseClientCapabilities(capabilities);
     expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+  });
+
+  it("maps navigator.language onto a catalog locale (T240)", () => {
+    const language = vi.spyOn(window.navigator, "language", "get");
+    language.mockReturnValue("ar-SA");
+    expect(reportClientCapabilities().requestedPresentationLocale).toBe("ar");
+    language.mockReturnValue("he-IL");
+    expect(reportClientCapabilities().requestedPresentationLocale).toBe("he");
+    language.mockReturnValue("en-US");
+    expect(reportClientCapabilities().requestedPresentationLocale).toBe(
+      DEFAULT_PRESENTATION_LOCALE,
+    );
   });
 
   it("accepts the contract baseline-v1 capabilities fixture", () => {

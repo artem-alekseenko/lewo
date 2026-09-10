@@ -114,10 +114,10 @@ export function formatNumber(
   return i18n.global.n(value, "decimal", resolved);
 }
 
-function lookupCatalogString(
+function lookupCatalogValue(
   locale: PresentationLocale,
   messageId: string,
-): string | undefined {
+): unknown {
   const parts = messageId.split(".");
   let current: unknown = catalogs[locale];
   for (const part of parts) {
@@ -126,7 +126,43 @@ function lookupCatalogString(
     }
     current = (current as Record<string, unknown>)[part];
   }
-  return typeof current === "string" ? current : undefined;
+  return current;
+}
+
+/**
+ * Map a ScreenDocument message ID onto the catalog path that holds a string.
+ *
+ * Contract fixtures use `language.ar.name`. Guided catalogue keys are
+ * `language.ar` and point at `{ name }` objects; T240 composed-app e2e needs
+ * both so localized display names appear in option-name, not autonym fallback.
+ */
+function resolveCatalogMessageId(
+  locale: PresentationLocale,
+  messageId: string,
+): string | undefined {
+  const found = lookupCatalogValue(locale, messageId);
+  if (typeof found === "string") {
+    return messageId;
+  }
+  if (typeof found === "object" && found !== null && !Array.isArray(found)) {
+    const name = (found as Record<string, unknown>).name;
+    if (typeof name === "string") {
+      return `${messageId}.name`;
+    }
+  }
+  return undefined;
+}
+
+function lookupCatalogString(
+  locale: PresentationLocale,
+  messageId: string,
+): string | undefined {
+  const resolved = resolveCatalogMessageId(locale, messageId);
+  if (resolved === undefined) {
+    return undefined;
+  }
+  const value = lookupCatalogValue(locale, resolved);
+  return typeof value === "string" ? value : undefined;
 }
 
 function placeholderNames(template: string): readonly string[] {
@@ -186,7 +222,11 @@ export function formatMessage(
   const locale = resolvePresentationLocale(options.locale);
   const fallback =
     options.fallbackText === undefined ? "" : nfcVisible(options.fallbackText);
-  const template = lookupCatalogString(locale, messageId);
+  const resolvedId = resolveCatalogMessageId(locale, messageId);
+  if (resolvedId === undefined) {
+    return fallback;
+  }
+  const template = lookupCatalogString(locale, resolvedId);
   if (template === undefined) {
     return fallback;
   }
@@ -198,7 +238,7 @@ export function formatMessage(
     }
   }
   const plural = pluralCountFrom(options.arguments);
-  return nfcVisible(translate(messageId, locale, values, plural));
+  return nfcVisible(translate(resolvedId, locale, values, plural));
 }
 
 export function formatLocalizedCopy(

@@ -38,6 +38,7 @@ import {
 import {
   DEFAULT_PRESENTATION_LOCALE,
   PRESENTATION_LOCALES,
+  resolvePresentationLocale,
 } from "@/shared/i18n";
 
 /** TypeSpec `resolveOnboardingScreenDocument` path (ADR-0003 `/api/v1`). */
@@ -61,6 +62,22 @@ export const DEFAULT_WEB_APPLICATION_VERSION = "0.1.0";
 
 /** Default requested locale; supported locales come from T236 catalogs. */
 export { DEFAULT_PRESENTATION_LOCALE };
+
+/**
+ * Map the host language onto a catalog locale. Playwright localization e2e
+ * (T240) sets `navigator.language` via `test.use({ locale })`. Unknown tags
+ * fail closed to English rather than inventing a catalog.
+ */
+function requestedPresentationLocaleFromHost(): string {
+  if (typeof navigator === "undefined") {
+    return DEFAULT_PRESENTATION_LOCALE;
+  }
+  const language = navigator.language;
+  if (typeof language !== "string" || language.length === 0) {
+    return DEFAULT_PRESENTATION_LOCALE;
+  }
+  return resolvePresentationLocale(language);
+}
 
 export const RESOLVE_SCREEN_FAILURE_REASONS = [
   "invalid_operation_id",
@@ -152,7 +169,7 @@ export function reportClientCapabilities(
 ): ReportedClientCapabilities {
   const supportedComponents = supportedComponentsFrom(options.registry);
   const requestedPresentationLocale =
-    options.requestedPresentationLocale ?? DEFAULT_PRESENTATION_LOCALE;
+    options.requestedPresentationLocale ?? requestedPresentationLocaleFromHost();
   const supportedLocales = copyUnique(
     options.supportedLocales ?? PRESENTATION_LOCALES,
   );
