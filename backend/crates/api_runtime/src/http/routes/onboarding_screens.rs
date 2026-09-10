@@ -243,8 +243,16 @@ fn serialize_issued_screen_document(
     bounded_screen_document_bytes(bytes)
 }
 
+/// True when serialized ScreenDocument bytes exceed FR-SEC-002 (256 KiB).
+///
+/// The resolve adapter uses this ceiling before issuing a document (FM-SEC-001).
+#[must_use]
+pub fn screen_document_bytes_exceed_limit(len: usize) -> bool {
+    len > SCREEN_DOCUMENT_MAX_BYTES
+}
+
 fn bounded_screen_document_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, ScreenDocumentLimitError> {
-    if bytes.len() > SCREEN_DOCUMENT_MAX_BYTES {
+    if screen_document_bytes_exceed_limit(bytes.len()) {
         Err(ScreenDocumentLimitError::Oversized)
     } else {
         Ok(bytes)
