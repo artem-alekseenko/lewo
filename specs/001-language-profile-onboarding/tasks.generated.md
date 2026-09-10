@@ -540,7 +540,7 @@ rollout approval. Those remain later tasks.
 
 **Purpose**: Infrastructure-owned SQL for export/deletion; module-owned cleanup; full composition extends guided composition.
 
-- [ ] T250 [P] Implement identity_access export application service in `backend/crates/identity_access/src/application/export_contribution.rs` defining owner-scoped ports only (no SQLx) (refs: FR-SEC-006, RISK-012, ADR-0001) (depends: T072, T073, T074, T076)
+- [x] T250 [P] Implement identity_access export application service in `backend/crates/identity_access/src/application/export_contribution.rs` defining owner-scoped ports only (no SQLx) (refs: FR-SEC-006, RISK-012, ADR-0001) (depends: T072, T073, T074, T076)
 - [ ] T251 [P] Implement identity_access export SQLx repository in `backend/crates/identity_access/src/infrastructure/repositories/export_repository.rs` (refs: FR-SEC-006, ADR-0002) (depends: T250, T042)
 - [ ] T252 [P] Implement identity_access deletion application service in `backend/crates/identity_access/src/application/deletion_contribution.rs` including immediate access denial hooks and idempotent cleanup/de-identification behavior (no SQLx) (refs: FR-SEC-007, CL-001, ADR-0001) (depends: T072, T073, T074, T076, T085)
 - [ ] T253 [P] Implement identity_access deletion SQLx repository in `backend/crates/identity_access/src/infrastructure/repositories/deletion_repository.rs` including irreversible de-identification, tombstone retention, and audit-link cleanup (refs: FR-SEC-007, CL-001, ADR-0002) (depends: T252, T071, T042)

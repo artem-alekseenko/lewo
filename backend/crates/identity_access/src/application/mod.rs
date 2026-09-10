@@ -8,6 +8,7 @@
 
 pub mod audit_policy;
 pub mod authorize_active_user;
+pub mod export_contribution;
 pub mod mapping_conflict_alert;
 pub mod ports;
 pub mod provision_policy_principal;
@@ -18,6 +19,11 @@ pub use audit_policy::ForcedAuditBuildFailure;
 pub use audit_policy::{IdentityAuditPolicy, PolicyProvisioningAudit};
 pub use authorize_active_user::{
     AuthorizeActiveUser, AuthorizeActiveUserError, LifecycleAuthorizationPlan,
+};
+pub use export_contribution::{
+    ExportContribution, ExportContributionCommand, ExportContributionError, ExportedAccountPolicy,
+    ExportedIdentityAuditRecord, ExportedIdentityMapping, IdentityExportContribution,
+    IdentityExportRepository, IdentityExportRepositoryError, IdentityMappingId,
 };
 pub use mapping_conflict_alert::MappingConflictAlert;
 pub use provision_policy_principal::PolicyPrincipalProvisioner;
