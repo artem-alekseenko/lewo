@@ -29,6 +29,7 @@
     "tests/**/*.ts",
     "vite.config.ts",
     "playwright.config.ts",
-    "vite-playwright-origin.ts"
+    "vite-playwright-origin.ts",
+    "hashed-static-shell-service-worker.ts"
   ]
 }
