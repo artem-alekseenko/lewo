@@ -150,6 +150,7 @@ impl ProfileCompactionOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileDataActionOutcome {
     Completed,
+    AlreadyApplied,
     Failed,
 }
 
@@ -159,6 +160,7 @@ impl ProfileDataActionOutcome {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Completed => "completed",
+            Self::AlreadyApplied => "already_applied",
             Self::Failed => "failed",
         }
     }
@@ -965,10 +967,22 @@ mod tests {
                     ProfileDataActionOutcome::Completed,
                 )
                 .expect("deletion record"),
+            policy
+                .build_deletion_action_record(
+                    owner,
+                    Some(correlation),
+                    ProfileDataActionOutcome::AlreadyApplied,
+                )
+                .expect("already-applied deletion record"),
         ];
         assert_eq!(records[0].category.as_str(), "operation_compaction");
         assert_eq!(records[1].category.as_str(), "data_export");
         assert_eq!(records[2].category.as_str(), "data_deletion");
+        assert_eq!(records[3].outcome.as_str(), "already_applied");
+        assert_eq!(
+            ProfileDataActionOutcome::AlreadyApplied.as_str(),
+            "already_applied"
+        );
         for record in records {
             assert_eq!(record.details.len(), 1);
             assert_eq!(record.details[0].key(), "retention_action");
