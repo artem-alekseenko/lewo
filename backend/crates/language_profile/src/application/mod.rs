@@ -9,6 +9,7 @@
 pub mod audit_policy;
 pub mod authorize_profile_operation;
 pub mod compact_operations;
+pub mod export_contribution;
 pub mod import_catalogue;
 pub mod mutate_language_profile;
 pub mod ports;
@@ -32,6 +33,12 @@ pub use compact_operations::{
     DEFAULT_FULL_OPERATION_RETENTION_MICROS, OperationCompactionRepository,
     OperationCompactionRepositoryError, OperationTombstoneContribution,
     PersistedOperationCompaction,
+};
+pub use export_contribution::{
+    ExportContribution, ExportContributionCommand, ExportContributionError,
+    ExportedFullProfileOperation, ExportedLanguageSet, ExportedProfileAuditRecord,
+    ExportedProfileHead, LanguageProfileExportContribution, LanguageProfileExportRepository,
+    LanguageProfileExportRepositoryError,
 };
 pub use mutate_language_profile::{
     MutateLanguageProfile, MutateLanguageProfileCommand, MutateLanguageProfileError,
