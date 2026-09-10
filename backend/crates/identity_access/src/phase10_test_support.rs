@@ -18,8 +18,9 @@ pub use crate::infrastructure::repositories::IdentityResolutionTestHooks;
 #[cfg(feature = "phase10-test-support")]
 pub use crate::infrastructure::repositories::PolicyProvisioningTestHooks;
 pub use crate::infrastructure::repositories::{
-    SqlxIdentityAuditRepository, SqlxIdentityResolutionUnitOfWork, SqlxMappingRepository,
-    SqlxPolicyProvisioningTransaction, SqlxPolicyRepository, SqlxTombstoneRepository,
+    SqlxIdentityAuditRepository, SqlxIdentityExportRepository, SqlxIdentityResolutionUnitOfWork,
+    SqlxMappingRepository, SqlxPolicyProvisioningTransaction, SqlxPolicyRepository,
+    SqlxTombstoneRepository,
 };
 
 use crate::application::ports::{ExternalIdentity, VerifiedExternalPrincipal};
