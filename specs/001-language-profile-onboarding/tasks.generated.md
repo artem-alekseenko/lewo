@@ -488,7 +488,7 @@ rollout approval. Those remain later tasks.
 
 **Purpose**: US4 bounded offline recovery with SW registration from the application entrypoint.
 
-- [ ] T225 [US4] Implement IndexedDB partition store in `web/src/features/onboarding/infrastructure/offline_store.ts` keyed by `(AccountBindingId, OnboardingSessionId)`, holding document/catalogue, one pending mutation, timing anchor, and events—never JWTs, Firebase UID, or `ProductUserId` (refs: FR-OFF-001/004/009, ADR-0005, ADR-0007) (depends: T211)
+- [x] T225 [US4] Implement IndexedDB partition store in `web/src/features/onboarding/infrastructure/offline_store.ts` keyed by `(AccountBindingId, OnboardingSessionId)`, holding document/catalogue, one pending mutation, timing anchor, and events—never JWTs, Firebase UID, or `ProductUserId` (refs: FR-OFF-001/004/009, ADR-0005, ADR-0007) (depends: T211)
 - [ ] T226 [US4] Implement reconnect orchestrator in `web/src/features/onboarding/application/reconnect.ts` pausing while the token provider has no valid token, attempting exposure first, then mutation, with 10-attempt/7-day exposure bound (refs: FR-OFF-006/010, AC-US4-005) (depends: T225, T189, T213)
 - [ ] T227 [US4] Implement account-switch cleanup in `web/src/features/onboarding/application/account_guard.ts` closing and hiding old `(AccountBindingId, OnboardingSessionId)` partitions immediately when online re-resolution returns a different binding or the principal is uncertain (refs: FR-OFF-004, AC-US4-004, RISK-011, ADR-0007) (depends: T225)
 - [ ] T228 [US4] Wire reconnect and authentication-paused states into `onboarding_controller.ts` (refs: FR-OFF-006, AC-US4-001) (depends: T214, T226)
