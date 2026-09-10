@@ -27,7 +27,7 @@ export function commitAcceptedRevisionActivityOptions(): {
       initialInterval: "1s",
       backoffCoefficient: 2,
       maximumInterval: "30s",
-      maximumAttempts: 9,
+      maximumAttempts: 11,
       // One canonical closed list — do not re-append TA012 codes here.
       nonRetryableErrorTypes: [
         ...NON_RETRYABLE_BOUNDARY_FAILURE_TYPES,

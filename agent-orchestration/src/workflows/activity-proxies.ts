@@ -14,7 +14,7 @@ const DEFAULT_RETRY = {
   initialInterval: "1s",
   backoffCoefficient: 2,
   maximumInterval: "30s",
-  maximumAttempts: 6,
+  maximumAttempts: 8,
   nonRetryableErrorTypes: [...NON_RETRYABLE_BOUNDARY_FAILURE_TYPES] as string[],
 };
 
@@ -79,7 +79,7 @@ export const workspaceCleanup = proxyActivities<
   startToCloseTimeout: "10m",
   retry: {
     ...DEFAULT_RETRY,
-    maximumAttempts: 11,
+    maximumAttempts: 13,
   },
 });
 

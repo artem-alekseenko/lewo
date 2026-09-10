@@ -34,6 +34,7 @@ import {
   ORCHESTRATION_POLICY_V1_1,
   ORCHESTRATION_POLICY_V1_2,
   ORCHESTRATION_POLICY_V1_3,
+  ORCHESTRATION_POLICY_V1_4,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   isCurrentOrchestrationPolicyVersion,
@@ -210,6 +211,17 @@ function validPolicy(overrides?: {
 }
 
 describe("TA030 PASS-1 extra complete pass counts", () => {
+  it("policy 1.4.0 adds two attempts to every 1.3.0 task bound", () => {
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxCorrectionAttempts, 9);
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, 7);
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxReviewRenderAttempts, 7);
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxCorrectionAttempts, ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts + 2);
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts + 2);
+    assert.equal(ORCHESTRATION_POLICY_V1_4.maxReviewRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts + 2);
+    assert.equal(resolveOrchestrationPolicy("1.4.0"), ORCHESTRATION_POLICY_V1_4);
+    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.4.0");
+  });
+
   it("policy 1.3.0 adds two attempts to every task execution/review bound", () => {
     assert.equal(ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts, 7);
     assert.equal(ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts, 5);

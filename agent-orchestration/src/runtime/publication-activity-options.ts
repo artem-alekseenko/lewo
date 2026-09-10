@@ -27,7 +27,7 @@ export function publishRemoteRevisionActivityOptions(): {
       initialInterval: "1s",
       backoffCoefficient: 2,
       maximumInterval: "30s",
-      maximumAttempts: 9,
+      maximumAttempts: 11,
       nonRetryableErrorTypes: [
         ...NON_RETRYABLE_BOUNDARY_FAILURE_TYPES,
       ] as string[],
