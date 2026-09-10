@@ -1,12 +1,13 @@
-//! Onboarding-event HTTP adapter (T163).
+//! Onboarding-event HTTP adapter (T163, T247).
 //!
 //! Exposes TypeSpec `POST /api/v1/onboarding/events` by calling
 //! [`IngestOnboardingEvent`] after owner resolution. Conflict unions are HTTP 409
 //! `account_access_unavailable` | `event_identifier_reused`. Schema and application
-//! payload failures are HTTP 422 `event_payload_invalid`. The 16 KiB event body
-//! limit is applied later (T247). Route registration on the process facade is T164.
-//! Guided routes reject JWT/bearer Authorization fields over 16 KiB before handlers
-//! run. `AccountBindingId` is never accepted from the client body (ADR-0007).
+//! payload failures are HTTP 422 `event_payload_invalid`. Event envelopes are
+//! capped at 16 KiB before JSON deserialization (FR-SEC-002). Route registration
+//! on the process facade is T164. Guided routes reject JWT/bearer Authorization
+//! fields over 16 KiB before handlers run. `AccountBindingId` is never accepted
+//! from the client body (ADR-0007).
 
 use std::fmt;
 use std::sync::Arc;
@@ -14,9 +15,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::Json;
 use axum::Router;
-use axum::extract::rejection::JsonRejection;
+use axum::body::Bytes;
+use axum::extract::DefaultBodyLimit;
+use axum::extract::rejection::{BytesRejection, FailedToBufferBody};
 use axum::extract::{Extension, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -41,7 +44,9 @@ use onboarding::domain::screen_document::{
 use serde::{Deserialize, Serialize};
 use shared_kernel::{ProductUserId, ServerInstant};
 
+use crate::config::settings::DEFAULT_EVENT_ENVELOPE_MAX_BYTES;
 use crate::http::auth_middleware::reject_oversized_bearer;
+use crate::http::decode_limits::json_content_type_is_json;
 use crate::http::error_envelope::{
     CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
@@ -51,6 +56,9 @@ use crate::http::error_map::{
 
 const MAXIMUM_EXPERIMENT_KEY_CHARS: usize = 128;
 const MAXIMUM_EXPERIMENT_VERSION_CHARS: usize = 128;
+
+/// FR-SEC-002: event envelopes MUST be at most 16 KiB.
+const EVENT_ENVELOPE_MAX_BYTES: usize = DEFAULT_EVENT_ENVELOPE_MAX_BYTES as usize;
 
 /// Fail-closed lookup of server-issued document bindings for exposure verification.
 ///
@@ -111,7 +119,10 @@ impl fmt::Debug for OnboardingEventRouteState {
 /// TypeSpec `ingestOnboardingEvent` route. Not registered on the facade here.
 pub fn onboarding_event_routes(state: OnboardingEventRouteState) -> Router {
     Router::new()
-        .route("/api/v1/onboarding/events", post(ingest_onboarding_event))
+        .route(
+            "/api/v1/onboarding/events",
+            post(ingest_onboarding_event).layer(DefaultBodyLimit::max(EVENT_ENVELOPE_MAX_BYTES)),
+        )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
 }
@@ -120,17 +131,21 @@ async fn ingest_onboarding_event(
     State(state): State<OnboardingEventRouteState>,
     principal: Option<Extension<VerifiedExternalPrincipal>>,
     correlation: Option<Extension<RequestCorrelationId>>,
-    body: Result<Json<serde_json::Value>, JsonRejection>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let correlation_id = request_correlation_id(correlation, &state);
+    let bytes = match event_request_bytes(body) {
+        Ok(bytes) => bytes,
+        Err(error) => return error.into_response_for(&correlation_id),
+    };
     let Some(Extension(principal)) = principal else {
         return authentication_required(&correlation_id);
     };
-    let Json(value) = match body {
-        Ok(value) => value,
-        Err(_) => return EventRequestError::PayloadInvalid.into_response_for(&correlation_id),
-    };
-    let parsed = match parse_onboarding_event(value) {
+    if !json_content_type_is_json(&headers) {
+        return EventRequestError::PayloadInvalid.into_response_for(&correlation_id);
+    }
+    let parsed = match decode_event_request_bytes(&bytes) {
         Ok(parsed) => parsed,
         Err(error) => return error.into_response_for(&correlation_id),
     };
@@ -262,6 +277,7 @@ fn map_ingest_error(
             ApiErrorContextBody {
                 event_id: Some(event_id.to_owned()),
                 retryable: Some(false),
+                ..ApiErrorContextBody::default()
             },
         ),
         IngestOnboardingEventError::InvalidInput => simple_error(
@@ -304,6 +320,7 @@ fn error_message_id(code: &'static str) -> &'static str {
         "event_identifier_reused" => "error.event_identifier_reused",
         "event_payload_invalid" => "error.event_payload_invalid",
         "account_access_unavailable" => "error.account_access_unavailable",
+        "input_limit_exceeded" => "error.input_limit_exceeded",
         _ => "error.identity_unavailable",
     }
 }
@@ -525,6 +542,7 @@ struct PendingExperimentVariantRendered {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EventRequestError {
     PayloadInvalid,
+    InputLimitExceeded,
     Unavailable,
 }
 
@@ -536,9 +554,52 @@ impl EventRequestError {
                 "event_payload_invalid",
                 correlation_id,
             ),
+            Self::InputLimitExceeded => contextual_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "input_limit_exceeded",
+                correlation_id,
+                ApiErrorContextBody {
+                    max_allowed: Some(DEFAULT_EVENT_ENVELOPE_MAX_BYTES),
+                    retryable: Some(false),
+                    ..ApiErrorContextBody::default()
+                },
+            ),
             Self::Unavailable => infrastructure_unavailable(correlation_id),
         }
     }
+}
+
+fn event_request_bytes(body: Result<Bytes, BytesRejection>) -> Result<Bytes, EventRequestError> {
+    match body {
+        Ok(bytes) => bounded_event_bytes(bytes),
+        Err(rejection) => {
+            if matches!(
+                rejection,
+                BytesRejection::FailedToBufferBody(FailedToBufferBody::LengthLimitError(_))
+            ) {
+                Err(EventRequestError::InputLimitExceeded)
+            } else {
+                Err(EventRequestError::PayloadInvalid)
+            }
+        }
+    }
+}
+
+fn bounded_event_bytes(bytes: Bytes) -> Result<Bytes, EventRequestError> {
+    if bytes.len() > EVENT_ENVELOPE_MAX_BYTES {
+        Err(EventRequestError::InputLimitExceeded)
+    } else {
+        Ok(bytes)
+    }
+}
+
+fn decode_event_request_bytes(bytes: &[u8]) -> Result<ParsedOnboardingEvent, EventRequestError> {
+    if bytes.len() > EVENT_ENVELOPE_MAX_BYTES {
+        return Err(EventRequestError::InputLimitExceeded);
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| EventRequestError::PayloadInvalid)?;
+    parse_onboarding_event(value)
 }
 
 fn parse_onboarding_event(
@@ -1143,6 +1204,8 @@ struct ApiErrorBody<'a> {
 struct ApiErrorContextBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     event_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_allowed: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retryable: Option<bool>,
 }
@@ -1932,5 +1995,60 @@ mod tests {
         assert_eq!(body["reason"], "assignment_not_found");
         assert!(!body.to_string().contains("aaaaaaaa"));
         assert!(!body.to_string().contains("accountBindingId"));
+    }
+
+    fn padded_json_object(len: usize) -> Vec<u8> {
+        let mut bytes = vec![b' '; len];
+        bytes[0] = b'{';
+        bytes[len - 1] = b'}';
+        bytes
+    }
+
+    #[test]
+    fn event_bytes_over_16_kib_are_rejected_before_json_parse() {
+        let oversized = padded_json_object(EVENT_ENVELOPE_MAX_BYTES + 1);
+        assert!(matches!(
+            decode_event_request_bytes(&oversized),
+            Err(EventRequestError::InputLimitExceeded)
+        ));
+        assert!(matches!(
+            bounded_event_bytes(Bytes::from(oversized)),
+            Err(EventRequestError::InputLimitExceeded)
+        ));
+    }
+
+    #[test]
+    fn event_bytes_at_16_kib_are_deserialized() {
+        let at_limit = padded_json_object(EVENT_ENVELOPE_MAX_BYTES);
+        assert!(matches!(
+            decode_event_request_bytes(&at_limit),
+            Err(EventRequestError::PayloadInvalid)
+        ));
+        assert!(bounded_event_bytes(Bytes::from(at_limit)).is_ok());
+    }
+
+    #[test]
+    fn decode_accepts_valid_event_bytes_under_the_limit() {
+        let bytes = serde_json::to_vec(&started_json()).expect("serialize");
+        assert!(bytes.len() < EVENT_ENVELOPE_MAX_BYTES);
+        decode_event_request_bytes(&bytes).expect("decode");
+    }
+
+    #[tokio::test]
+    async fn oversized_event_body_is_typespec_413_before_schema_errors() {
+        let error =
+            match decode_event_request_bytes(&padded_json_object(EVENT_ENVELOPE_MAX_BYTES + 1)) {
+                Err(error) => error,
+                Ok(_) => panic!("expected input_limit_exceeded"),
+            };
+        let (status, body) = body_json(error.into_response_for(&correlation())).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body["code"], "input_limit_exceeded");
+        assert_eq!(body["messageId"], "error.input_limit_exceeded");
+        assert_eq!(body["correlationId"], CORRELATION);
+        assert_eq!(body["context"]["maxAllowed"], 16 * 1024);
+        assert_eq!(body["context"]["retryable"], false);
+        assert!(body["context"].get("field").is_none());
+        assert!(body["context"].get("eventId").is_none());
     }
 }

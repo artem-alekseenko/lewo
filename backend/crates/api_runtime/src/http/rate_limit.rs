@@ -1,10 +1,13 @@
-//! Guided-route GCRA rate limiters (T140, FR-SEC-003, CL-002, ADR-0004).
+//! Protected-route GCRA rate limiters (T140, T247, FR-SEC-003, CL-002, ADR-0004).
 //!
 //! Uses `governor` 0.10.4 GCRA with a one-minute refill horizon and burst equal to
 //! each quota. Pre-auth keys are [`AbuseScope`] digests (never raw addresses).
 //! Authenticated keys are [`ProductUserId`]. Maps are capped; idle entries evict
 //! after 10 minutes; a previously unseen key is rejected with typed 429 when its
-//! map is full. Router registration is [`crate::http::router::with_guided_route_controls`].
+//! map is full. T140 covered guided profile and screen-resolve routes plus pre-auth
+//! scope. T247 extends authenticated matching to `POST /api/v1/onboarding/events`.
+//! Router registration of the four-route set on full composition is T248;
+//! guided registration remains [`crate::http::router::with_guided_route_controls`].
 
 use std::collections::HashMap;
 use std::fmt;
@@ -42,9 +45,10 @@ pub const IDLE_EVICTION: Duration = Duration::from_secs(10 * 60);
 const LANGUAGE_PROFILE_PATH: &str = "/api/v1/language-profile";
 const LANGUAGE_PROFILE_MUTATIONS_PATH: &str = "/api/v1/language-profile/mutations";
 const SCREEN_RESOLVE_PATH: &str = "/api/v1/onboarding/screen-documents:resolve";
+const ONBOARDING_EVENTS_PATH: &str = "/api/v1/onboarding/events";
 const FALLBACK_CORRELATION: &str = "00000000-0000-4000-8000-000000000000";
 
-/// Authenticated one-minute quota class for a guided (or later event) route.
+/// Authenticated one-minute quota class for a protected route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthenticatedQuota {
     Read,
@@ -110,7 +114,7 @@ impl Reference for RateLimitInstant {
     }
 }
 
-/// Guided pre-auth plus authenticated GCRA limiters.
+/// Guided pre-auth plus authenticated GCRA limiters for the four protected routes.
 #[derive(Clone)]
 pub struct GuidedRateLimitState {
     pre_auth: BoundedGcra<AbuseScope>,
@@ -232,15 +236,15 @@ impl RateLimitDecision {
     }
 }
 
-/// Enforce pre-auth GCRA on guided routes, then authenticated GCRA when a
-/// [`ProductUserId`] extension is present.
+/// Enforce pre-auth GCRA on the four protected routes, then authenticated GCRA
+/// when a [`ProductUserId`] extension is present.
 pub async fn enforce_guided_rate_limits(
     State(state): State<GuidedRateLimitState>,
     request: Request,
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    let Some(quota) = guided_authenticated_quota(request.method(), path) else {
+    let Some(quota) = protected_authenticated_quota(request.method(), path) else {
         return next.run(request).await;
     };
 
@@ -259,11 +263,12 @@ pub async fn enforce_guided_rate_limits(
     next.run(request).await
 }
 
-fn guided_authenticated_quota(method: &Method, path: &str) -> Option<AuthenticatedQuota> {
+fn protected_authenticated_quota(method: &Method, path: &str) -> Option<AuthenticatedQuota> {
     match (method, path) {
         (&Method::GET, LANGUAGE_PROFILE_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, LANGUAGE_PROFILE_MUTATIONS_PATH) => Some(AuthenticatedQuota::Mutation),
         (&Method::POST, SCREEN_RESOLVE_PATH) => Some(AuthenticatedQuota::Read),
+        (&Method::POST, ONBOARDING_EVENTS_PATH) => Some(AuthenticatedQuota::Event),
         _ => None,
     }
 }
@@ -578,6 +583,9 @@ mod tests {
         state
             .check_authenticated(OWNER_A, AuthenticatedQuota::Mutation)
             .expect("mutation class is separate");
+        state
+            .check_authenticated(OWNER_A, AuthenticatedQuota::Event)
+            .expect("event class is separate");
     }
 
     #[test]
@@ -760,6 +768,10 @@ mod tests {
                     SCREEN_RESOLVE_PATH,
                     post(|| async { StatusCode::NO_CONTENT }),
                 )
+                .route(
+                    ONBOARDING_EVENTS_PATH,
+                    post(|| async { StatusCode::NO_CONTENT }),
+                )
                 .route("/live", get(|| async { StatusCode::OK })),
             controls,
         )
@@ -860,6 +872,46 @@ mod tests {
             .body(Body::empty())
             .expect("request");
         let (status, _, _) = send(app, other, Some(TRUSTED_PEER), Some(OWNER_B)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn authenticated_event_quota_applies_on_the_events_route() {
+        let state = GuidedRateLimitState::from_settings_with_clock(
+            &RateLimitSettings {
+                authenticated_reads_per_minute: 60,
+                authenticated_mutations_per_minute: 10,
+                authenticated_events_per_minute: 1,
+                pre_authenticated_requests_per_minute: 120,
+            },
+            RateLimitClock::production(),
+        );
+        let app = guided_app(state);
+        let accepted = HttpRequest::builder()
+            .method("POST")
+            .uri(ONBOARDING_EVENTS_PATH)
+            .body(Body::empty())
+            .expect("request");
+        let (status, _, _) = send(app.clone(), accepted, Some(TRUSTED_PEER), Some(OWNER_A)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let denied = HttpRequest::builder()
+            .method("POST")
+            .uri(ONBOARDING_EVENTS_PATH)
+            .body(Body::empty())
+            .expect("request");
+        let (status, body, retry_after) =
+            send(app.clone(), denied, Some(TRUSTED_PEER), Some(OWNER_A)).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(body.contains("\"code\":\"rate_limit_exceeded\""));
+        assert!(retry_after.is_some());
+
+        let mutation = HttpRequest::builder()
+            .method("POST")
+            .uri(LANGUAGE_PROFILE_MUTATIONS_PATH)
+            .body(Body::empty())
+            .expect("request");
+        let (status, _, _) = send(app, mutation, Some(TRUSTED_PEER), Some(OWNER_A)).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
 

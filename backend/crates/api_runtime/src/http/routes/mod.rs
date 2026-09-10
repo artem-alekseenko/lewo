@@ -7,7 +7,7 @@
 //! and merges them onto a base router. Event route handlers live in
 //! [`onboarding_events`]; this module exposes them on the same facade and merges
 //! them onto a base router. Route modules enforce JWT size and
-//! ScreenDocument/mutation byte bounds. Authentication verification, rate limits,
+//! ScreenDocument/mutation/event-envelope byte bounds. Authentication verification, rate limits,
 //! and process composition remain outside this registration.
 
 use axum::Router;
@@ -44,7 +44,7 @@ pub fn register_onboarding_screen_routes(
 /// Merge onboarding-event ingest routes onto a base router.
 ///
 /// Does not attach authentication verification, rate limits, or process composition.
-/// JWT size limits are installed by [`onboarding_event_routes`].
+/// JWT size and event-envelope body limits are installed by [`onboarding_event_routes`].
 pub fn register_onboarding_event_routes(base: Router, state: OnboardingEventRouteState) -> Router {
     with_routes(base, onboarding_event_routes(state))
 }
