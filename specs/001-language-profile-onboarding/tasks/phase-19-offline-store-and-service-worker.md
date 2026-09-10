@@ -6,7 +6,7 @@
 - [x] T226 [US4] Implement reconnect orchestrator in `web/src/features/onboarding/application/reconnect.ts` pausing while the token provider has no valid token, attempting exposure first, then mutation, with 10-attempt/7-day exposure bound (refs: FR-OFF-006/010, AC-US4-005) (depends: T225, T189, T213)
 - [x] T227 [US4] Implement account-switch cleanup in `web/src/features/onboarding/application/account_guard.ts` closing and hiding old `(AccountBindingId, OnboardingSessionId)` partitions immediately when online re-resolution returns a different binding or the principal is uncertain (refs: FR-OFF-004, AC-US4-004, RISK-011, ADR-0007) (depends: T225)
 - [x] T228 [US4] Wire reconnect and authentication-paused states into `onboarding_controller.ts` (refs: FR-OFF-006, AC-US4-001) (depends: T214, T226)
-- [ ] T229 [US4] Implement service worker `web/src/service-worker/sw.ts` caching only hashed static shell assets (refs: ADR-0005, FR-OFF-001) (depends: T011, T224)
+- [x] T229 [US4] Implement service worker `web/src/service-worker/sw.ts` caching only hashed static shell assets (refs: ADR-0005, FR-OFF-001) (depends: T011, T224)
 - [ ] T230 [US4] Implement service-worker registration module `web/src/app/register_service_worker.ts` (refs: ADR-0005) (depends: T229)
 - [ ] T231 [US4] Update `web/src/main.ts` to register the service worker via `register_service_worker.ts` only after that module exists (refs: ADR-0005) (depends: T230, T216)
 - [ ] T232 [US4] Verify `npm run build` succeeds after service-worker registration is wired into `web/src/main.ts` (refs: plan Delivery, ADR-0005) (depends: T231, T224)
