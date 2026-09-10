@@ -1,5 +1,5 @@
 /**
- * Guided-baseline onboarding composition (T215, T217).
+ * Guided-baseline onboarding composition (T215, T217, T228).
  *
  * Wires T193 auth DI, T189 authenticated API, T207 OperationId lifecycle, T208
  * resolve, T211 submit, T205 form state, the T203 compact-capable renderer
@@ -7,6 +7,13 @@
  * event emitters, and the T213 exposure gate. FR-EXP-002/003 require reporting
  * both guided and compact so the backend can select mutually supported
  * components and variants.
+ *
+ * T228 also constructs the T225 bounded offline store and T226 reconnect
+ * orchestrator from the same authenticated API and token provider, then
+ * passes both into the controller so disconnected submits queue one mutation
+ * (AC-US4-001) and expired tokens pause synchronization (FR-OFF-006).
+ * Partition open/hide stays on the T227 account-guard; reconnect never
+ * treats AccountBindingId as authorization.
  *
  * Guided-without-assignment documents still omit events and exposure. Assigned
  * experiment-capable documents (guided or compact) compose emitters and the
@@ -22,11 +29,16 @@ import {
   createOnboardingController,
   type OnboardingController,
 } from "../application/onboarding_controller";
+import {
+  createAccountGuard,
+  type AccountGuard,
+} from "../application/account_guard";
 import { createOnboardingEventClient } from "../application/events";
 import {
   createOperationIdLifecycle,
   type OperationIdEntropy,
 } from "../application/operation_id";
+import { createReconnectOrchestrator } from "../application/reconnect";
 import {
   DEFAULT_WEB_APPLICATION_VERSION,
   createScreenResolveClient,
@@ -36,6 +48,11 @@ import {
   createLanguageProfileForm,
   type LanguageProfileForm,
 } from "../domain/language_profile_form";
+import {
+  createOfflineStore,
+  type OfflineStore,
+  type PartitionPersistence,
+} from "../infrastructure/offline_store";
 import { createCompactRendererRegistry } from "./renderer";
 
 export type GuidedOnboardingCompositionOptions = {
@@ -44,11 +61,18 @@ export type GuidedOnboardingCompositionOptions = {
   readonly origin?: string;
   readonly form?: LanguageProfileForm;
   readonly entropy?: OperationIdEntropy;
+  /**
+   * Tests MAY inject partition persistence. Production omits this so the
+   * store uses IndexedDB. The default MUST NOT fall back to memory.
+   */
+  readonly offlinePersistence?: PartitionPersistence;
 };
 
 export type GuidedOnboardingComposition = {
   readonly controller: OnboardingController;
   readonly form: LanguageProfileForm;
+  readonly offlineStore: OfflineStore;
+  readonly accountGuard: AccountGuard;
 };
 
 /**
@@ -73,6 +97,17 @@ export function createGuidedOnboardingController(
   const form = options.form ?? createLanguageProfileForm();
   const registry = createCompactRendererRegistry();
   const events = createOnboardingEventClient(api);
+  const offlineStore = createOfflineStore(
+    options.offlinePersistence === undefined
+      ? {}
+      : { persistence: options.offlinePersistence },
+  );
+  const accountGuard = createAccountGuard({ store: offlineStore });
+  const reconnect = createReconnectOrchestrator({
+    auth: authTokenProvider,
+    api,
+    store: offlineStore,
+  });
   const controller = createOnboardingController({
     resolve: createScreenResolveClient(api),
     submit: createSubmitProfileMutation(api, operationIds),
@@ -82,6 +117,9 @@ export function createGuidedOnboardingController(
     events,
     eventApi: api,
     applicationVersion: DEFAULT_WEB_APPLICATION_VERSION,
+    reconnect,
+    offlineStore,
+    accountGuard,
   });
-  return { controller, form };
+  return { controller, form, offlineStore, accountGuard };
 }

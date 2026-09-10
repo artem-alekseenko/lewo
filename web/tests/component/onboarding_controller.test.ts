@@ -25,7 +25,14 @@ import {
   type OnboardingController,
   type OnboardingControllerPhase,
 } from "@/features/onboarding/application/onboarding_controller";
+import { createAccountGuard } from "@/features/onboarding/application/account_guard";
 import { createOnboardingEventClient } from "@/features/onboarding/application/events";
+import { createReconnectOrchestrator } from "@/features/onboarding/application/reconnect";
+import {
+  createOfflineStore,
+  type OfflinePartitionKey,
+  type PartitionPersistence,
+} from "@/features/onboarding/infrastructure/offline_store";
 import {
   SCREEN_COMPONENT_TYPES,
   createRendererRegistry,
@@ -197,6 +204,7 @@ function createController(input: {
   readonly createEventId?: () => string;
   readonly monotonicNow?: () => number;
   readonly occurredAt?: () => string;
+  readonly offlineStore?: ReturnType<typeof createOfflineStore>;
 }): {
   readonly controller: OnboardingController;
   readonly operationIds: ReturnType<typeof createOperationIdLifecycle>;
@@ -211,12 +219,31 @@ function createController(input: {
   });
   const form = createLanguageProfileForm();
   const registry = input.registry ?? registerAll();
+  const reconnect =
+    input.offlineStore === undefined
+      ? undefined
+      : createReconnectOrchestrator({
+          auth,
+          api,
+          store: input.offlineStore,
+        });
+  const accountGuard =
+    input.offlineStore === undefined
+      ? undefined
+      : createAccountGuard({ store: input.offlineStore });
   const controller = createOnboardingController({
     resolve: createScreenResolveClient(api),
     submit: createSubmitProfileMutation(api, operationIds),
     operationIds,
     form,
     registry,
+    ...(input.offlineStore === undefined
+      ? {}
+      : {
+          offlineStore: input.offlineStore,
+          reconnect,
+          accountGuard,
+        }),
     ...(input.withEvents === true
       ? {
           events: createOnboardingEventClient(api),
@@ -233,6 +260,76 @@ function createController(input: {
       : {}),
   });
   return { controller, operationIds, auth };
+}
+
+function createMemoryPersistence(): PartitionPersistence {
+  type StoredRecord = NonNullable<
+    Awaited<ReturnType<PartitionPersistence["get"]>>
+  >;
+  const records = new Map<string, StoredRecord>();
+  let lock: Promise<void> = Promise.resolve();
+
+  function keyOf(key: OfflinePartitionKey): string {
+    return `${key.accountBindingId}\u0000${key.onboardingSessionId}`;
+  }
+
+  function withLock<T>(fn: () => T): Promise<T> {
+    const run = lock.then(fn, fn);
+    lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  return {
+    get(key) {
+      return withLock(() => {
+        const record = records.get(keyOf(key));
+        return record === undefined ? undefined : structuredClone(record);
+      });
+    },
+    put(record) {
+      return withLock(() => {
+        records.set(
+          keyOf({
+            accountBindingId: record.accountBindingId,
+            onboardingSessionId: record.onboardingSessionId,
+          }),
+          structuredClone(record),
+        );
+      });
+    },
+    delete(key) {
+      return withLock(() => {
+        records.delete(keyOf(key));
+      });
+    },
+    update(key, mutate) {
+      return withLock(() => {
+        const existing = records.get(keyOf(key));
+        const result = mutate(
+          existing === undefined ? undefined : structuredClone(existing),
+        );
+        if (result.ok && result.value !== undefined) {
+          records.set(keyOf(key), structuredClone(result.value));
+        }
+        return result;
+      });
+    },
+  };
+}
+
+function mutationRequestCount(
+  fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>,
+): number {
+  let count = 0;
+  for (let index = 0; index < fetchImpl.mock.calls.length; index += 1) {
+    if (requestUrlAt(fetchImpl, index).pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 async function waitForPhase(
@@ -771,8 +868,10 @@ describe("onboarding controller", () => {
     expect(source).not.toMatch(/\bfrom\s+["']ajv["']/);
     expect(source).toMatch(/from\s+["']\.\/events["']/);
     expect(source).toMatch(/from\s+["']\.\/exposure_gate["']/);
+    expect(source).toMatch(/from\s+["']\.\/reconnect["']/);
     expect(source).toMatch(/FR-SCR-001\.\.009/);
     expect(source).toMatch(/FR-OFF-006/);
+    expect(source).toMatch(/AC-US4-001/);
     expect(source).toMatch(/AC-US1-003/);
     expect(source).toMatch(/MUST NOT require experiment assignment/);
     expect(source).toMatch(/FR-EXP-007/);
@@ -808,6 +907,106 @@ describe("onboarding controller", () => {
     expect(controller.getSnapshot().interruptedCommand).toBe("submit");
     const error = new AuthTokenProviderError("token_expired");
     expect(error.code).toBe("token_expired");
+  });
+
+  it("queues one pending mutation with the original OperationId while disconnected (AC-US4-001)", async () => {
+    const document = firstSaveDocument();
+    const store = createOfflineStore({ persistence: createMemoryPersistence() });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(document);
+      }
+      throw new TypeError("Failed to fetch");
+    });
+    const { controller, operationIds } = createController({
+      fetchImpl,
+      offlineStore: store,
+    });
+    await reachEditing(controller);
+    controller.form().applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await controller.dispatchAction(
+      screenAction("submit_language_profile", "submit_profile"),
+    );
+    expect(controller.getSnapshot().phase).toBe("reconnect_required");
+    expect(controller.getSnapshot().interruptedCommand).toBe("submit");
+    const snapshot = await store.read();
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) {
+      return;
+    }
+    expect(snapshot.value.pendingMutation?.operationId).toBe(
+      operationIds.requireForDocumentResolve(),
+    );
+    expect(snapshot.value.pendingMutation?.operationId).toBe(
+      DOCUMENT_OPERATION_ID,
+    );
+    expect(snapshot.value.pendingMutation?.request.operationId).toBe(
+      DOCUMENT_OPERATION_ID,
+    );
+  });
+
+  it("pauses reconnect synchronization until a valid token is available (FR-OFF-006)", async () => {
+    const document = firstSaveDocument();
+    const auth = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const store = createOfflineStore({ persistence: createMemoryPersistence() });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(document);
+      }
+      throw new TypeError("Failed to fetch");
+    });
+    const { controller } = createController({
+      fetchImpl,
+      auth,
+      offlineStore: store,
+    });
+    await reachEditing(controller);
+    controller.form().applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await controller.dispatchAction(
+      screenAction("submit_language_profile", "submit_profile"),
+    );
+    expect(controller.getSnapshot().phase).toBe("reconnect_required");
+    const queued = await store.read();
+    expect(queued.ok && queued.value.pendingMutation?.operationId).toBe(
+      DOCUMENT_OPERATION_ID,
+    );
+
+    auth.setSession({ kind: "expired" });
+    const mutateCallsBeforePause = mutationRequestCount(fetchImpl);
+    await controller.retryReconnect();
+    expect(controller.getSnapshot().phase).toBe("authentication_paused");
+    expect(controller.getSnapshot().interruptedCommand).toBe("submit");
+    expect(mutationRequestCount(fetchImpl)).toBe(mutateCallsBeforePause);
+
+    fetchImpl.mockImplementation(async (input) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(document);
+      }
+      if (url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+        return jsonResponse(readFixture("mutations/accepted.json"));
+      }
+      throw new Error(`unexpected path ${url.pathname}`);
+    });
+    auth.setSession({ kind: "valid", token: FAKE_AUTH_TOKEN });
+    await controller.resumeAfterAuthentication();
+    await waitForPhase(controller, "completed");
+    expect(mutationRequestCount(fetchImpl)).toBe(mutateCallsBeforePause + 1);
+    const after = await store.read();
+    expect(after.ok && after.value.pendingMutation).toBeUndefined();
   });
 });
 

@@ -7,6 +7,7 @@ import {
   FakeAuthTokenProvider,
 } from "@/app/auth/fake_auth_token_provider";
 import OnboardingView from "@/features/onboarding/interface/OnboardingView.vue";
+import { createGuidedOnboardingController } from "@/features/onboarding/interface/compose_guided_onboarding";
 import { AuthenticatedApiClient } from "@/shared/contracts/api_client";
 import { parseProfileMutationRequest } from "@/shared/contracts/validate";
 import { createOnboardingController } from "@/features/onboarding/application/onboarding_controller";
@@ -18,6 +19,10 @@ import {
 } from "@/features/onboarding/application/resolve_screen";
 import { createSubmitProfileMutation } from "@/features/onboarding/application/submit_profile_mutation";
 import { LANGUAGE_PROFILE_MUTATIONS_PATH } from "@/features/onboarding/infrastructure/profile_api";
+import {
+  type OfflinePartitionKey,
+  type PartitionPersistence,
+} from "@/features/onboarding/infrastructure/offline_store";
 import { createLanguageProfileForm } from "@/features/onboarding/domain/language_profile_form";
 import { createRendererRegistry } from "@/features/onboarding/interface/renderer/registry";
 
@@ -192,6 +197,9 @@ describe("OnboardingView guided baseline composition", () => {
     expect(composeSource()).toMatch(/createSubmitProfileMutation/);
     expect(composeSource()).toMatch(/createLanguageProfileForm/);
     expect(composeSource()).toMatch(/createOnboardingEventClient/);
+    expect(composeSource()).toMatch(/createOfflineStore/);
+    expect(composeSource()).toMatch(/createReconnectOrchestrator/);
+    expect(composeSource()).toMatch(/createAccountGuard/);
     expect(viewSource()).toMatch(/exposure_gate/);
     expect(viewSource()).toMatch(/acknowledgeRendered/);
     expect(viewSource()).toMatch(/continueSafeLocalFallback/);
@@ -563,5 +571,246 @@ describe("OnboardingView guided baseline composition", () => {
     ]);
     expect(new Set(posted.map((event) => event.eventId)).size).toBe(1);
     wrapper.unmount();
+  });
+});
+
+const DOCUMENT_OPERATION_ID = "00000000-0000-4000-8000-000000000003";
+
+function createMemoryPersistence(): PartitionPersistence {
+  type StoredRecord = NonNullable<
+    Awaited<ReturnType<PartitionPersistence["get"]>>
+  >;
+  const records = new Map<string, StoredRecord>();
+  let lock: Promise<void> = Promise.resolve();
+
+  function keyOf(key: OfflinePartitionKey): string {
+    return `${key.accountBindingId}\u0000${key.onboardingSessionId}`;
+  }
+
+  function withLock<T>(fn: () => T): Promise<T> {
+    const run = lock.then(fn, fn);
+    lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  return {
+    get(key) {
+      return withLock(() => {
+        const record = records.get(keyOf(key));
+        return record === undefined ? undefined : structuredClone(record);
+      });
+    },
+    put(record) {
+      return withLock(() => {
+        records.set(
+          keyOf({
+            accountBindingId: record.accountBindingId,
+            onboardingSessionId: record.onboardingSessionId,
+          }),
+          structuredClone(record),
+        );
+      });
+    },
+    delete(key) {
+      return withLock(() => {
+        records.delete(keyOf(key));
+      });
+    },
+    update(key, mutate) {
+      return withLock(() => {
+        const existing = records.get(keyOf(key));
+        const result = mutate(
+          existing === undefined ? undefined : structuredClone(existing),
+        );
+        if (result.ok && result.value !== undefined) {
+          records.set(keyOf(key), structuredClone(result.value));
+        }
+        return result;
+      });
+    },
+  };
+}
+
+function mutationRequestCount(
+  fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>,
+): number {
+  let count = 0;
+  for (const call of fetchImpl.mock.calls) {
+    const input = call[0];
+    if (input instanceof URL && input.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+describe("production onboarding composition reconnect wiring (T228)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("opens the offline partition through the account guard after resolve", async () => {
+    const document = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(document, init));
+      }
+      throw new Error(`unexpected path ${url.pathname}`);
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+      entropy: { randomUUID: () => DOCUMENT_OPERATION_ID },
+      offlinePersistence: createMemoryPersistence(),
+    });
+    await composed.controller.start();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("rendering");
+    });
+    expect(composed.accountGuard.maySubmitPendingMutation()).toBe(true);
+    const snapshot = await composed.offlineStore.read();
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) {
+      return;
+    }
+    expect(snapshot.value.key.accountBindingId).toBe(document.accountBindingId);
+    expect(snapshot.value.document?.operationId).toBe(DOCUMENT_OPERATION_ID);
+  });
+
+  it("queues one pending mutation with the original OperationId while disconnected (AC-US4-001)", async () => {
+    const document = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(document, init));
+      }
+      throw new TypeError("Failed to fetch");
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+      entropy: { randomUUID: () => DOCUMENT_OPERATION_ID },
+      offlinePersistence: createMemoryPersistence(),
+    });
+    await composed.controller.start();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("rendering");
+    });
+    await composed.controller.acknowledgeRendered();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("editing");
+    });
+    composed.form.applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await composed.controller.dispatchAction({
+      actionId: "submit_profile",
+      actionType: "submit_language_profile",
+      label: {
+        messageId: "action.submit_language_profile",
+        fallbackText: "submit_language_profile",
+      },
+      emphasis: "primary",
+    });
+    expect(composed.controller.getSnapshot().phase).toBe("reconnect_required");
+    expect(composed.controller.getSnapshot().interruptedCommand).toBe("submit");
+    const snapshot = await composed.offlineStore.read();
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) {
+      return;
+    }
+    expect(snapshot.value.pendingMutation?.operationId).toBe(DOCUMENT_OPERATION_ID);
+    expect(snapshot.value.pendingMutation?.request.operationId).toBe(
+      DOCUMENT_OPERATION_ID,
+    );
+  });
+
+  it("pauses reconnect synchronization until a valid token is available (FR-OFF-006)", async () => {
+    const document = firstSaveDocument();
+    const auth = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(document, init));
+      }
+      throw new TypeError("Failed to fetch");
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: auth,
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+      entropy: { randomUUID: () => DOCUMENT_OPERATION_ID },
+      offlinePersistence: createMemoryPersistence(),
+    });
+    await composed.controller.start();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("rendering");
+    });
+    await composed.controller.acknowledgeRendered();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("editing");
+    });
+    composed.form.applyCompactSelection({
+      nativeOptionId: "en",
+      learningOptionId: "es",
+      targetOptionIds: ["de"],
+    });
+    await composed.controller.dispatchAction({
+      actionId: "submit_profile",
+      actionType: "submit_language_profile",
+      label: {
+        messageId: "action.submit_language_profile",
+        fallbackText: "submit_language_profile",
+      },
+      emphasis: "primary",
+    });
+    expect(composed.controller.getSnapshot().phase).toBe("reconnect_required");
+    const queued = await composed.offlineStore.read();
+    expect(queued.ok && queued.value.pendingMutation?.operationId).toBe(
+      DOCUMENT_OPERATION_ID,
+    );
+
+    auth.setSession({ kind: "expired" });
+    const mutateCallsBeforePause = mutationRequestCount(fetchImpl);
+    await composed.controller.retryReconnect();
+    expect(composed.controller.getSnapshot().phase).toBe("authentication_paused");
+    expect(composed.controller.getSnapshot().interruptedCommand).toBe("submit");
+    expect(mutationRequestCount(fetchImpl)).toBe(mutateCallsBeforePause);
+
+    fetchImpl.mockImplementation(async (input) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(document);
+      }
+      if (url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+        return jsonResponse(readFixture("mutations/accepted.json"));
+      }
+      throw new Error(`unexpected path ${url.pathname}`);
+    });
+    auth.setSession({ kind: "valid", token: FAKE_AUTH_TOKEN });
+    await composed.controller.resumeAfterAuthentication();
+    await vi.waitFor(() => {
+      expect(composed.controller.getSnapshot().phase).toBe("completed");
+    });
+    expect(mutationRequestCount(fetchImpl)).toBe(mutateCallsBeforePause + 1);
+    const after = await composed.offlineStore.read();
+    expect(after.ok && after.value.pendingMutation).toBeUndefined();
   });
 });

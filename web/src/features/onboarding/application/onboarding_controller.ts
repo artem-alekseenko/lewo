@@ -1,5 +1,5 @@
 /**
- * Onboarding application controller / state machine (T214, T217).
+ * Onboarding application controller / state machine (T214, T217, T228).
  *
  * Observable phases: resolving, rendering, editing, submitting, completed,
  * compatibility_fallback, authentication_paused, reconnect_required, and
@@ -19,9 +19,11 @@
  * emission before the event POST so at most one `safe_fallback_rendered`
  * is sent (FR-EXP-009/011).
  * FR-OFF-006: expired/missing identity tokens pause in `authentication_paused`.
- * Network transport failure enters `reconnect_required`. T228 later wires the
- * T226 reconnect orchestrator into those phases; this module only retries the
- * interrupted guided resolve or submit.
+ * Network transport failure enters `reconnect_required`. T228 wires the T226
+ * reconnect orchestrator into those phases: retry first `synchronize()`s queued
+ * work (token pause, then exposure, then mutation) and only then retries an
+ * interrupted guided resolve. AC-US4-001: a disconnected submit queues one
+ * pending mutation that reuses the already-created OperationId.
  * FM-LS-004 / FR-OFF-005: `language_set_version_conflict` mints a new
  * OperationId and re-resolves so the current profile (and observedVersion) are
  * refreshed before another submit. FM-OFF-002 / FR-OFF-003: changed-payload
@@ -64,6 +66,8 @@ import {
   isOperationIdLifecycleError,
   type OperationIdLifecycle,
 } from "./operation_id";
+import type { AccountGuard } from "./account_guard";
+import type { ReconnectOrchestrator, ReconnectResult } from "./reconnect";
 import {
   DEFAULT_WEB_APPLICATION_VERSION,
   type ResolveScreenFailureReason,
@@ -74,6 +78,11 @@ import type {
   SubmitProfileMutation,
   SubmitProfileMutationResult,
 } from "./submit_profile_mutation";
+import {
+  isOfflinePartitionKey,
+  type OfflinePartitionKey,
+  type OfflineStore,
+} from "../infrastructure/offline_store";
 import {
   LANGUAGE_PROFILE_FORM_ROLES,
   type LanguageProfileForm,
@@ -183,6 +192,18 @@ export type OnboardingControllerOptions = {
   readonly createEventId?: () => string;
   readonly monotonicNow?: () => number;
   readonly occurredAt?: () => string;
+  /**
+   * Optional T226 reconnect. Direct controller tests MAY omit this so
+   * offline queue and synchronize are not required. Production composition
+   * supplies `reconnect`, `offlineStore`, and `accountGuard` together so
+   * `resumeAfterAuthentication` / `retryReconnect` pause on expired tokens
+   * (FR-OFF-006) and replay the one queued mutation (AC-US4-001). Partition
+   * open/hide stays on the account-guard; token-expiry pause does not hide
+   * the still-known original account.
+   */
+  readonly reconnect?: ReconnectOrchestrator;
+  readonly offlineStore?: OfflineStore;
+  readonly accountGuard?: AccountGuard;
 };
 
 type MutableControllerState = {
@@ -397,6 +418,18 @@ function retryableSynchronizationCode(code: SynchronizationFailureCode): boolean
   );
 }
 
+function partitionKeyFromDocument(
+  document: ScreenDocument,
+): OfflinePartitionKey | undefined {
+  const accountBindingId = readString(document.accountBindingId);
+  const onboardingSessionId = readString(document.onboardingSessionId);
+  if (accountBindingId === undefined || onboardingSessionId === undefined) {
+    return undefined;
+  }
+  const key = { accountBindingId, onboardingSessionId };
+  return isOfflinePartitionKey(key) ? key : undefined;
+}
+
 function isoOccurredAt(): string {
   return new Date().toISOString();
 }
@@ -441,6 +474,7 @@ export function createOnboardingController(
   let startRequested = false;
   let generation = 0;
   let submitInFlight: Promise<void> | undefined;
+  let recoveryInFlight: Promise<void> | undefined;
   let monotonicBaseline: number | undefined;
   let startedEmitted = false;
   let exposureEmitted = false;
@@ -980,10 +1014,106 @@ export function createOnboardingController(
     options.form.hydrateFromLanguageProfileView(document.currentProfile);
   }
 
-  function applySuccessfulDocument(
+  async function persistResolvedDocument(
+    document: ScreenDocument,
+  ): Promise<void> {
+    const store = options.offlineStore;
+    if (store === undefined) {
+      return;
+    }
+    try {
+      const guard = options.accountGuard;
+      if (guard !== undefined) {
+        const applied = await guard.applyOnlineResolution(document);
+        if (!applied.ok) {
+          return;
+        }
+      } else {
+        const key = partitionKeyFromDocument(document);
+        if (key === undefined) {
+          return;
+        }
+        const opened = await store.open(key);
+        if (!opened.ok) {
+          return;
+        }
+      }
+      await store.putDocument(document);
+    } catch {
+      // Persistence must not pause or fail the guided product path.
+    }
+  }
+
+  function pendingMutationRequestFromState(): unknown | undefined {
+    const document = state.document;
+    if (document === undefined) {
+      return undefined;
+    }
+    const selections = options.form.languageSetSelections();
+    if (selections === undefined) {
+      return undefined;
+    }
+    let operationId: string;
+    try {
+      operationId = options.operationIds.requireForDocumentResolve();
+    } catch {
+      return undefined;
+    }
+    const screenDocumentId = readString(document.screenDocumentId);
+    const onboardingSessionId = readString(document.onboardingSessionId);
+    const correlationId = readString(document.correlationId);
+    const documentOperationId = readString(document.operationId);
+    if (
+      screenDocumentId === undefined ||
+      onboardingSessionId === undefined ||
+      correlationId === undefined ||
+      documentOperationId !== operationId
+    ) {
+      return undefined;
+    }
+    const request: Record<string, unknown> = {
+      operationId,
+      screenDocumentId,
+      onboardingSessionId,
+      correlationId,
+      nativeLanguageOptionId: selections.nativeLanguageOptionId,
+      learningLanguageOptionId: selections.learningLanguageOptionId,
+      targetLanguageOptionIds: [...selections.targetLanguageOptionIds],
+    };
+    const observedVersion = options.form.snapshot().observedVersion;
+    if (observedVersion !== undefined) {
+      request.observedVersion = observedVersion;
+    }
+    return request;
+  }
+
+  async function queuePendingSubmitMutation(): Promise<void> {
+    const store = options.offlineStore;
+    if (store === undefined) {
+      return;
+    }
+    if (
+      options.accountGuard !== undefined &&
+      !options.accountGuard.maySubmitPendingMutation()
+    ) {
+      return;
+    }
+    const request = pendingMutationRequestFromState();
+    if (request === undefined) {
+      return;
+    }
+    try {
+      await store.putPendingMutation(request);
+    } catch {
+      // Queue failure must not replace the authentication-paused or
+      // reconnect recovery phase.
+    }
+  }
+
+  async function applySuccessfulDocument(
     document: ScreenDocument,
     resolved: ResolveScreenResult,
-  ): void {
+  ): Promise<void> {
     resetExperimentSession();
     hydrateCurrentProfile(document);
     const renderPlan = options.registry.resolveDocument(document);
@@ -993,6 +1123,7 @@ export function createOnboardingController(
     if (readAssignedExperiment(document) !== undefined) {
       captureMonotonicBaseline();
     }
+    await persistResolvedDocument(document);
     if (renderPlan.kind === "safe_local_fallback") {
       enter("compatibility_fallback", {
         document,
@@ -1012,10 +1143,10 @@ export function createOnboardingController(
     });
   }
 
-  function applyResolveResult(resolved: ResolveScreenResult): void {
+  async function applyResolveResult(resolved: ResolveScreenResult): Promise<void> {
     state.resolved = resolved;
     if (resolved.ok) {
-      applySuccessfulDocument(resolved.document, resolved);
+      await applySuccessfulDocument(resolved.document, resolved);
       return;
     }
     const errorCode = isRecord(resolved.error)
@@ -1066,7 +1197,7 @@ export function createOnboardingController(
       if (token !== generation) {
         return;
       }
-      applyResolveResult(resolved);
+      await applyResolveResult(resolved);
     } catch (error) {
       if (token !== generation) {
         return;
@@ -1099,6 +1230,7 @@ export function createOnboardingController(
       return;
     }
     if (result.kind === "api_error" && isAuthPauseCode(result.code)) {
+      await queuePendingSubmitMutation();
       enterAuthPaused("submit", {
         reason: result.code,
         messageId: result.messageId,
@@ -1147,6 +1279,9 @@ export function createOnboardingController(
       if (token !== generation) {
         return;
       }
+      if (isAuthTokenProviderError(error) || isNetworkFailure(error)) {
+        await queuePendingSubmitMutation();
+      }
       applyThrown(error, "submit");
     }
   }
@@ -1156,6 +1291,19 @@ export function createOnboardingController(
   }
 
   async function retryInterrupted(): Promise<void> {
+    if (recoveryInFlight !== undefined) {
+      await recoveryInFlight;
+      return;
+    }
+    recoveryInFlight = recoverInterrupted();
+    try {
+      await recoveryInFlight;
+    } finally {
+      recoveryInFlight = undefined;
+    }
+  }
+
+  async function recoverInterrupted(): Promise<void> {
     const command = state.interruptedCommand;
     if (
       command === undefined ||
@@ -1163,6 +1311,35 @@ export function createOnboardingController(
         state.phase !== "reconnect_required")
     ) {
       return;
+    }
+    const reconnect = options.reconnect;
+    if (reconnect !== undefined) {
+      let synchronized: ReconnectResult;
+      try {
+        synchronized = await reconnect.synchronize();
+      } catch (error) {
+        applyThrown(error, command);
+        return;
+      }
+      if (!synchronized.ok) {
+        if (synchronized.reason === "authentication_paused") {
+          enterAuthPaused(command, {
+            reason: synchronized.code,
+            messageId: `error.${synchronized.code}`,
+          });
+          return;
+        }
+        if (command === "submit") {
+          enterReconnect(command);
+          return;
+        }
+      } else if (synchronized.mutation.status === "completed") {
+        await applySubmitResult(synchronized.mutation.result);
+        return;
+      } else if (synchronized.mutation.status === "retryable_failure") {
+        enterReconnect(command);
+        return;
+      }
     }
     if (command === "resolve") {
       await runResolve();
