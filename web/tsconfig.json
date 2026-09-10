@@ -29,6 +29,9 @@
     "tests/**/*.ts",
     "vite.config.ts",
     "playwright.config.ts",
+    "chrome-edge-rc-playwright.ts",
+    "chrome-edge-execution-record.ts",
+    "playwright.chrome-edge.rc.config.ts",
     "vite-playwright-origin.ts",
     "hashed-static-shell-service-worker.ts"
   ]
