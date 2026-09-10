@@ -10,8 +10,11 @@
  * JWTs, refresh tokens, Firebase UID, or `ProductUserId`. AccountBindingId is
  * an opaque partition alias, not authorization authority.
  *
- * Reconnect retry and purge orchestration remain T226. Account-switch
- * cleanup remains T227.
+ * T226 reconnect reserves exposure attempts through
+ * `reserveExposureAttempt` (atomic compare-and-increment of the persisted
+ * count) and purges finished or exhausted pending slots via
+ * `clearPendingEvent` / `clearPendingMutation`. Account-switch cleanup
+ * remains T227.
  * This module does not import Vue, a router, or a global state library.
  * Client wall time is never used to invent or extend operation/document
  * expiry (FR-OFF-008).
@@ -33,6 +36,8 @@ import {
 export const OFFLINE_DB_NAME = "lewo-onboarding-offline";
 export const OFFLINE_DB_VERSION = 1;
 export const OFFLINE_PARTITIONS_STORE = "partitions";
+/** FR-OFF-010 / CL-002: persisted exposure attempts stay in 0..=10. */
+export const OFFLINE_EXPOSURE_ATTEMPT_LIMIT = 10;
 
 export const OFFLINE_STORE_FAILURE_REASONS = [
   "invalid_partition_key",
@@ -164,6 +169,15 @@ function cloneValue<T>(value: T): T {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isPersistedAttemptCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= OFFLINE_EXPOSURE_ATTEMPT_LIMIT
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -502,6 +516,26 @@ export type OfflineStore = {
     event: unknown,
     delivery?: { readonly attemptCount?: number },
   ): Promise<OfflineStoreWriteResult>;
+  /**
+   * Atomically increment the open partition's pending exposure `attemptCount`
+   * from the currently persisted value. Callers MUST NOT compute the next
+   * count from a stale snapshot: concurrent reservations observe the committed
+   * count rather than overwriting it.
+   */
+  reserveExposureAttempt(
+    eventId: string,
+  ): Promise<OfflineStoreResult<{ readonly attemptCount: number }>>;
+  /**
+   * Compare-and-decrement when a reserved send never left the client
+   * (expired token before fetch). No-ops if another reservation already
+   * advanced the persisted count.
+   */
+  releaseExposureAttempt(
+    eventId: string,
+    reservedCount: number,
+  ): Promise<OfflineStoreWriteResult>;
+  clearPendingEvent(): Promise<OfflineStoreWriteResult>;
+  clearPendingMutation(): Promise<OfflineStoreWriteResult>;
   purge(): Promise<OfflineStoreWriteResult>;
 };
 
@@ -560,22 +594,30 @@ export function createOfflineStore(
     }
   }
 
-  async function persistOpenUpdate(
+  async function persistOpenRecordUpdate(
     mutate: (
       record: PersistedPartitionRecord,
     ) => OfflineStoreResult<PersistedPartitionRecord>,
-  ): Promise<OfflineStoreWriteResult> {
+  ): Promise<OfflineStoreResult<PersistedPartitionRecord | undefined>> {
     const key = openKey;
     if (key === undefined) {
       return rejected("partition_closed");
     }
-    const result = await persistUpdate(key, (existing) => {
+    return persistUpdate(key, (existing) => {
       const record = existing ?? emptyRecord(key);
       if (record.hidden) {
         return rejected("partition_hidden");
       }
       return mutate(record);
     });
+  }
+
+  async function persistOpenUpdate(
+    mutate: (
+      record: PersistedPartitionRecord,
+    ) => OfflineStoreResult<PersistedPartitionRecord>,
+  ): Promise<OfflineStoreWriteResult> {
+    const result = await persistOpenRecordUpdate(mutate);
     if (!result.ok) {
       return result;
     }
@@ -770,11 +812,7 @@ export function createOfflineStore(
       }
       const attemptCount =
         delivery.attemptCount === undefined ? 0 : delivery.attemptCount;
-      if (
-        !Number.isInteger(attemptCount) ||
-        attemptCount < 0 ||
-        attemptCount > 10
-      ) {
+      if (!isPersistedAttemptCount(attemptCount)) {
         return rejected("invalid_event");
       }
       return persistOpenUpdate((record) => {
@@ -808,6 +846,74 @@ export function createOfflineStore(
           attemptCount,
           deadline,
         };
+        return { ok: true, value: record };
+      });
+    },
+
+    async reserveExposureAttempt(eventId) {
+      if (!isNonEmptyString(eventId)) {
+        return rejected("invalid_event");
+      }
+      const result = await persistOpenRecordUpdate((record) => {
+        const pending = record.pendingEvent;
+        if (pending === undefined || pending.eventId !== eventId) {
+          return rejected("invalid_event");
+        }
+        if (
+          !isPersistedAttemptCount(pending.attemptCount) ||
+          pending.attemptCount >= OFFLINE_EXPOSURE_ATTEMPT_LIMIT
+        ) {
+          return rejected("invalid_event");
+        }
+        record.pendingEvent = {
+          ...pending,
+          attemptCount: pending.attemptCount + 1,
+        };
+        return { ok: true, value: record };
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const attemptCount = result.value?.pendingEvent?.attemptCount;
+      if (!isPersistedAttemptCount(attemptCount) || attemptCount < 1) {
+        return rejected("invalid_event");
+      }
+      return { ok: true, value: { attemptCount } };
+    },
+
+    async releaseExposureAttempt(eventId, reservedCount) {
+      if (
+        !isNonEmptyString(eventId) ||
+        !isPersistedAttemptCount(reservedCount) ||
+        reservedCount < 1
+      ) {
+        return rejected("invalid_event");
+      }
+      return persistOpenUpdate((record) => {
+        const pending = record.pendingEvent;
+        if (pending === undefined || pending.eventId !== eventId) {
+          return { ok: true, value: record };
+        }
+        if (pending.attemptCount === reservedCount) {
+          record.pendingEvent = {
+            ...pending,
+            attemptCount: reservedCount - 1,
+          };
+        }
+        return { ok: true, value: record };
+      });
+    },
+
+    async clearPendingEvent() {
+      return persistOpenUpdate((record) => {
+        delete record.pendingEvent;
+        return { ok: true, value: record };
+      });
+    },
+
+    async clearPendingMutation() {
+      return persistOpenUpdate((record) => {
+        delete record.pendingMutation;
         return { ok: true, value: record };
       });
     },

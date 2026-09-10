@@ -541,4 +541,80 @@ describe("offline partition store", () => {
       "00000000-0000-4000-8000-000000000003",
     );
   });
+
+  it("clears pending exposure and mutation slots independently (T226)", async () => {
+    const store = createStore();
+    expect((await store.open(PARTITION_A)).ok).toBe(true);
+    expect((await store.putDocument(documentFor(PARTITION_A))).ok).toBe(true);
+    expect((await store.putPendingMutation(mutationFor(PARTITION_A))).ok).toBe(
+      true,
+    );
+    expect((await store.putEvent(exposureEventFor(PARTITION_A))).ok).toBe(true);
+
+    expect(await store.clearPendingEvent()).toEqual({ ok: true });
+    const afterEvent = await store.read();
+    expect(afterEvent.ok).toBe(true);
+    if (afterEvent.ok) {
+      expect(afterEvent.value.pendingEvent).toBeUndefined();
+      expect(afterEvent.value.pendingMutation?.operationId).toBe(
+        "00000000-0000-4000-8000-000000000003",
+      );
+      expect(afterEvent.value.document?.screenDocumentId).toBeDefined();
+    }
+
+    expect(await store.clearPendingMutation()).toEqual({ ok: true });
+    const afterMutation = await store.read();
+    expect(afterMutation.ok).toBe(true);
+    if (afterMutation.ok) {
+      expect(afterMutation.value.pendingMutation).toBeUndefined();
+      expect(afterMutation.value.document?.screenDocumentId).toBeDefined();
+    }
+  });
+
+  it("compare-and-increments persisted exposure attemptCount under concurrent reservations (T226)", async () => {
+    const persistence = createMemoryPersistence();
+    const first = createStore(persistence);
+    const second = createStore(persistence);
+    expect((await first.open(PARTITION_A)).ok).toBe(true);
+    expect((await first.putDocument(documentFor(PARTITION_A))).ok).toBe(true);
+    expect(
+      (await first.putEvent(exposureEventFor(PARTITION_A), { attemptCount: 0 }))
+        .ok,
+    ).toBe(true);
+    expect((await second.open(PARTITION_A)).ok).toBe(true);
+
+    const eventId = "00000000-0000-4000-8000-000000000021";
+    const overlapping = Array.from({ length: 12 }, (_, index) =>
+      (index % 2 === 0 ? first : second).reserveExposureAttempt(eventId),
+    );
+    const results = await Promise.all(overlapping);
+
+    const reserved = results.flatMap((result) =>
+      result.ok ? [result.value.attemptCount] : [],
+    );
+    reserved.sort((left, right) => left - right);
+    expect(reserved).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(
+      results.filter(
+        (result) => !result.ok && result.reason === "invalid_event",
+      ),
+    ).toHaveLength(2);
+
+    const snapshot = await first.read();
+    expect(snapshot.ok).toBe(true);
+    if (snapshot.ok) {
+      expect(snapshot.value.pendingEvent?.attemptCount).toBe(10);
+    }
+
+    expect(await first.reserveExposureAttempt(eventId)).toEqual({
+      ok: false,
+      reason: "invalid_event",
+    });
+    expect(await first.releaseExposureAttempt(eventId, 10)).toEqual({ ok: true });
+    const released = await first.read();
+    expect(released.ok).toBe(true);
+    if (released.ok) {
+      expect(released.value.pendingEvent?.attemptCount).toBe(9);
+    }
+  });
 });
