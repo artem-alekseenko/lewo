@@ -3,6 +3,7 @@
 use rand::RngCore;
 use rand::rngs::OsRng;
 
+pub mod deletion_repository;
 pub mod export_repository;
 pub mod identity_audit_repository;
 pub mod identity_resolution_unit_of_work;
@@ -11,6 +12,7 @@ pub mod policy_provisioning_transaction;
 pub mod policy_repository;
 pub mod tombstone_repository;
 
+pub use deletion_repository::SqlxIdentityDeletionRepository;
 pub use export_repository::SqlxIdentityExportRepository;
 pub use identity_audit_repository::SqlxIdentityAuditRepository;
 #[cfg(feature = "phase10-test-support")]

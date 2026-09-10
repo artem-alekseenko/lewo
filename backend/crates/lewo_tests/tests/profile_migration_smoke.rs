@@ -4,7 +4,8 @@
 //! irreversible catalogue publication, composite session/document/assignment/event/exposure
 //! FKs, counted-exposure-to-counted-event binding, start/exit session requirements,
 //! language_sets / onboarding append-only mutation rules, column-level UPDATE grants
-//! (including blocked-until-only deleted-identity re-arm), the schema-scoped pool
+//! (including blocked-until-only deleted-identity re-arm and account-deletion
+//! de-identification column grants), the schema-scoped pool
 //! search_path, and the full least-privilege role matrix.
 
 use std::collections::BTreeSet;
@@ -54,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 4001, 4002, 4003, 4004,
-    4005,
+    4005, 4006,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3454,6 +3455,45 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         ),
     )
     .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO identity_access.account_policy_states(
+                policy_principal_id, lifecycle_status, product_access, required_consent,
+                adult_experiment_eligibility, policy_version, decided_at, valid_until, updated_at)
+             VALUES ('{principal}', 'active', 'allowed', 'satisfied', 'unknown', 'policy-v1',
+                     now(), now() + interval '1 day', now())"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO identity_access.product_users(product_user_id, created_at)
+             VALUES ('{user}', now())"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO identity_access.external_identity_mappings(
+                mapping_id, policy_principal_id, product_user_id, created_at, mapping_rule_version)
+             VALUES ('{other_user}', '{principal}', '{user}', now(), 'mapping-v1')"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO identity_access.identity_audit_records(
+                audit_id, occurred_at, category, outcome, reason, product_user_id,
+                actor_kind, rule_version, details)
+             VALUES ('{other_operation}', now(), 'mapping_creation', 'created', 'first_access',
+                     '{user}', 'system', 'identity-audit-v1', '{{}}'::jsonb)"
+        ),
+    )
+    .await?;
 
     admin_exec(
         &admin,
@@ -3534,21 +3574,17 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     )?)
     .await?;
 
-    // identity: forbidden columns on policy_principals.
-    assert!(
-        admin_exec_err(
-            &identity,
-            &format!("UPDATE identity_access.policy_principals SET issuer = 'x' WHERE policy_principal_id = '{principal}'")
-        )
-        .await
-    );
-    assert!(
-        admin_exec_err(
-            &identity,
-            &format!("UPDATE identity_access.policy_principals SET subject = 'x' WHERE policy_principal_id = '{principal}'")
-        )
-        .await
-    );
+    // identity: account-deletion de-identification columns are granted; PK remains forbidden.
+    admin_exec(
+        &identity,
+        &format!(
+            "UPDATE identity_access.policy_principals
+                SET issuer = 'lewo.deleted-identity:{principal}',
+                    subject = 'deidentified'
+              WHERE policy_principal_id = '{principal}'"
+        ),
+    )
+    .await?;
     assert!(
         admin_exec_err(
             &identity,
@@ -3566,6 +3602,44 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         ),
     )
     .await?;
+    admin_exec(
+        &identity,
+        &format!(
+            "DELETE FROM identity_access.external_identity_mappings WHERE product_user_id = '{user}'"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &identity,
+        &format!(
+            "UPDATE identity_access.identity_audit_records SET product_user_id = NULL WHERE product_user_id = '{user}'"
+        ),
+    )
+    .await?;
+    assert!(
+        admin_exec_err(
+            &identity,
+            "UPDATE identity_access.identity_audit_records SET reason = 'x'",
+        )
+        .await,
+        "identity runtime role must not update non-link audit columns"
+    );
+    assert!(
+        admin_exec_err(
+            &identity,
+            "DELETE FROM identity_access.identity_audit_records",
+        )
+        .await,
+        "identity runtime role must not delete audit facts"
+    );
+    assert!(
+        admin_exec_err(
+            &identity,
+            &format!("DELETE FROM identity_access.product_users WHERE product_user_id = '{user}'"),
+        )
+        .await,
+        "identity runtime role must not delete product_users"
+    );
 
     // identity tombstone: only the authoritative protection boundary may be advanced.
     admin_exec(
@@ -3660,6 +3734,41 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     .fetch_one(&admin)
     .await?;
     assert_eq!(column_privileges, (true, false, false, false, false));
+
+    let deletion_privileges: (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.policy_principals',
+                'issuer',
+                'UPDATE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.policy_principals',
+                'subject',
+                'UPDATE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.policy_principals',
+                'policy_principal_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_identity_access',
+                'identity_access.external_identity_mappings',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_identity_access',
+                'identity_access.identity_audit_records',
+                'product_user_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_identity_access',
+                'identity_access.product_users',
+                'DELETE')",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(deletion_privileges, (true, true, false, true, true, false));
 
     // profile: forbidden columns on language_profiles / profile_operations.
     assert!(
