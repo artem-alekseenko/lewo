@@ -1,9 +1,11 @@
 /**
- * Vue application entry (T190/T216).
+ * Vue application entry (T190/T216/T231).
  *
- * Mounts `App.vue`, which composes `OnboardingView`. This module MUST NOT
- * import or invoke a service worker; that registration is deferred until the
- * dedicated module exists (plan Delivery, ADR-0006).
+ * Mounts `App.vue`, which composes `OnboardingView`. After the T230
+ * registration module exists, this entry registers the first-party
+ * hashed-static-shell worker through that module (ADR-0005). Direct
+ * Service Worker API calls, worker-module imports, and credential
+ * caching stay out of this file.
  *
  * T222 Playwright e2e is an explicit `createAppDependencies({ kind: "test" })`
  * caller (T188/T193). Production boot omits composition and keeps RV-SEC-010
@@ -13,6 +15,7 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import { createAppDependencies, type AuthComposition } from "./app/di";
+import { registerServiceWorker } from "./app/register_service_worker";
 import type { AuthTokenProvider } from "./app/auth/auth_token_provider";
 
 declare global {
@@ -37,3 +40,4 @@ const app =
     ? createApp(App)
     : createApp(App, { authTokenProvider });
 app.mount(mountRoot);
+void registerServiceWorker();

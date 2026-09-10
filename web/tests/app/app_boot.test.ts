@@ -36,10 +36,9 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     vi.restoreAllMocks();
   });
 
-  it("composes OnboardingView and does not import a router, store, or service worker", () => {
+  it("composes OnboardingView and does not import a router, store, or worker module into App.vue", () => {
     const app = appSource();
     const main = mainSource();
-    const sources = `${app}\n${main}`;
 
     expect(app).toMatch(/OnboardingView/);
     expect(app).toMatch(
@@ -54,14 +53,29 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     expect(main).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
     expect(main).not.toMatch(/[?&]kind=/);
 
-    const importsAndInvokes = importAndInvokeLines(sources);
-    expect(importsAndInvokes).not.toMatch(/vue-router|pinia|vuex|redux/i);
-    expect(importsAndInvokes).not.toMatch(/register_service_worker/);
-    expect(importsAndInvokes).not.toMatch(/service-worker/);
-    expect(importsAndInvokes).not.toMatch(/navigator\.serviceWorker/);
-    expect(importsAndInvokes).not.toMatch(/serviceWorker\.register/);
+    const appImportsAndInvokes = importAndInvokeLines(app);
+    const mainImportsAndInvokes = importAndInvokeLines(main);
+    expect(appImportsAndInvokes).not.toMatch(/vue-router|pinia|vuex|redux/i);
+    expect(mainImportsAndInvokes).not.toMatch(/vue-router|pinia|vuex|redux/i);
+    expect(appImportsAndInvokes).not.toMatch(/register_service_worker/);
+    expect(appImportsAndInvokes).not.toMatch(/service-worker/);
+    expect(appImportsAndInvokes).not.toMatch(/navigator\.serviceWorker/);
+    expect(appImportsAndInvokes).not.toMatch(/serviceWorker\.register/);
+  });
+
+  it("registers the hashed-shell worker from main.ts via register_service_worker (T231)", () => {
+    const main = mainSource();
+
+    expect(main).toMatch(
+      /from "\.\/app\/register_service_worker"/,
+    );
+    expect(main).toMatch(/registerServiceWorker\(/);
     expect(main).not.toMatch(/navigator\.serviceWorker/);
     expect(main).not.toMatch(/serviceWorker\.register/);
+    expect(main).not.toMatch(/from\s+["'][^"']*service-worker/);
+    expect(main).not.toMatch(
+      /new URL\(\s*["'][^"']*sw\.ts["']\s*,\s*import\.meta\.url/,
+    );
   });
 
   it("renders OnboardingView from the application shell", async () => {
