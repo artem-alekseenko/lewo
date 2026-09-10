@@ -5,7 +5,8 @@
 //! limits (16 KiB JWT/event, 64 KiB mutation, 256 KiB ScreenDocument) remain separate
 //! and are never inferred from these member bounds.
 //!
-//! Router registration is [`crate::http::router::with_guided_route_controls`].
+//! Router registration is [`crate::http::router::with_guided_route_controls`]
+//! (guided) and [`crate::http::router::with_full_route_controls`] (full composition).
 
 use std::cell::Cell;
 use std::fmt;

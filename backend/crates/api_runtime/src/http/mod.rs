@@ -37,8 +37,8 @@ pub use rate_limit::{
     PRE_AUTH_MAX_KEYS, RateLimitClock, enforce_guided_rate_limits,
 };
 pub use router::{
-    GuidedRouteControls, router_shell, router_shell_with_static_assets, with_guided_route_controls,
-    with_route, with_routes,
+    GuidedRouteControls, router_shell, router_shell_with_static_assets, with_full_route_controls,
+    with_guided_route_controls, with_route, with_routes,
 };
 pub use static_assets::{StaticAssetError, StaticAssetService};
 pub use trusted_proxy::{

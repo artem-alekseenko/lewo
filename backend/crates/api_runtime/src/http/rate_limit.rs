@@ -6,8 +6,9 @@
 //! after 10 minutes; a previously unseen key is rejected with typed 429 when its
 //! map is full. T140 covered guided profile and screen-resolve routes plus pre-auth
 //! scope. T247 extends authenticated matching to `POST /api/v1/onboarding/events`.
-//! Router registration of the four-route set on full composition is T248;
-//! guided registration remains [`crate::http::router::with_guided_route_controls`].
+//! Full-composition registration of the four-route set is
+//! [`crate::http::router::with_full_route_controls`]; guided registration remains
+//! [`crate::http::router::with_guided_route_controls`].
 
 use std::collections::HashMap;
 use std::fmt;

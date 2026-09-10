@@ -152,7 +152,8 @@ pub fn resolve_abuse_scope(
 ///
 /// Missing `ConnectInfo` fails closed. Invalid trusted-hop `Forwarded` values return 400
 /// without echoing header contents. Router installation is
-/// [`crate::http::router::with_guided_route_controls`].
+/// [`crate::http::router::with_guided_route_controls`] (guided) and
+/// [`crate::http::router::with_full_route_controls`] (full composition).
 pub async fn attach_abuse_scope(
     State(state): State<TrustedProxyState>,
     mut request: Request,
