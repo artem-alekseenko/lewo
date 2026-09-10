@@ -171,6 +171,7 @@ export type OnboardingController = {
   start(): Promise<void>;
   acknowledgeRendered(evidence?: OnboardingExposureSubject): Promise<void>;
   dispatchAction(candidate: unknown): Promise<SemanticActionDispatchResult>;
+  revealRequiredSection(index: number): void;
   continueSafeLocalFallback(): Promise<void>;
   resumeAfterAuthentication(): Promise<void>;
   retryReconnect(): Promise<void>;
@@ -1384,6 +1385,16 @@ export function createOnboardingController(
     state.visibleRequiredSectionIndex = next;
   }
 
+  function revealRequiredSection(index: number): void {
+    const maxIndex = Math.max(requiredSectionCount(state.renderPlan) - 1, 0);
+    const next = Math.min(Math.max(index, 0), maxIndex);
+    if (next === state.visibleRequiredSectionIndex) {
+      return;
+    }
+    state.visibleRequiredSectionIndex = next;
+    notify();
+  }
+
   const handlers: SemanticActionHandlers = {
     advance() {
       applyAdvance(1);
@@ -1414,6 +1425,7 @@ export function createOnboardingController(
     form() {
       return options.form;
     },
+    revealRequiredSection,
     async start() {
       if (startRequested) {
         return;

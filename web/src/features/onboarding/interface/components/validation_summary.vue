@@ -12,6 +12,11 @@ import {
   type MessageArgument,
 } from "@/shared/i18n";
 import {
+  controlHrefForField,
+  errorIdForIssue,
+  languageRoleForField,
+} from "../focus";
+import {
   readLocalizedCopy,
   type LocalizedCopyView,
 } from "./semantic_copy";
@@ -205,11 +210,18 @@ const hasIssues = computed(
         v-for="issue in view.issues"
         :key="`${issue.field}-${issue.code}-${issue.messageId}`"
         class="validation-summary__issue"
+        :id="errorIdForIssue(issue.field, issue.code)"
         :data-issue-code="issue.code"
         :data-issue-field="issue.field"
+        :data-language-role="languageRoleForField(issue.field)"
         :data-message-id="issue.messageId"
       >
-        {{ issueText(issue) }}
+        <a
+          v-if="controlHrefForField(issue.field)"
+          class="validation-summary__issue-link"
+          :href="controlHrefForField(issue.field)"
+        >{{ issueText(issue) }}</a>
+        <template v-else>{{ issueText(issue) }}</template>
       </li>
     </ul>
   </section>
@@ -248,5 +260,15 @@ const hasIssues = computed(
 .validation-summary__issue {
   font-size: 1rem;
   line-height: 1.5;
+}
+
+.validation-summary__issue-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.validation-summary__issue-link:focus-visible {
+  outline: 0.125rem solid oklch(0.45 0.12 260);
+  outline-offset: 0.125rem;
 }
 </style>

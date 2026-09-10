@@ -3,7 +3,9 @@
  *
  * ADR-0003: Vue renderers consume allowlisted semantic components/actions only;
  * layout stays client-owned; forbidden executable/navigation content is never
- * interpreted. AC-US3-001: every capability fixture yields a mutually supported
+ * interpreted. In-page `#onboarding-control-*` fragment links are client-owned
+ * error-summary targets (T237 / FR-A11Y-003), not ScreenDocument URLs.
+ * AC-US3-001: every capability fixture yields a mutually supported
  * render plan or the specified safe local fallback.
  *
  * Fallback *behavior* for unsupported required sections and non-execution of
@@ -208,7 +210,11 @@ function assertSemanticMount(section: RenderedSection, catalog: unknown): void {
   const typed = wrapper.get("[data-component-type]");
   expect(typed.attributes("data-component-type")).toBe(section.componentType);
   expect(wrapper.find("script").exists()).toBe(false);
-  expect(wrapper.find("[href]").exists()).toBe(false);
+  for (const href of wrapper.findAll("[href]").map((node) => node.attributes("href") ?? "")) {
+    expect(href.startsWith("#onboarding-control-")).toBe(true);
+    expect(href).not.toMatch(/^https?:/i);
+    expect(href).not.toMatch(/javascript:/i);
+  }
   expect(wrapper.html()).not.toMatch(/javascript:/i);
   expect(wrapper.html()).not.toMatch(/android\.widget|uiviewcontroller/i);
   for (const button of wrapper.findAll("button")) {

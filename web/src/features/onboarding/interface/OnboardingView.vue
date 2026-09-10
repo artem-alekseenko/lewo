@@ -34,7 +34,6 @@ import type {
   OnboardingControllerSnapshot,
 } from "../application/onboarding_controller";
 import type { RequiredControlRef } from "../application/exposure_gate";
-import type { LanguageProfileValidationIssue } from "../domain/language_profile_validation";
 import ValidationSummary from "./components/validation_summary.vue";
 import {
   optionLabel,
@@ -43,6 +42,15 @@ import {
   type ConfirmRolePayload,
 } from "./components/language_selector_model";
 import { providePresentationLocale } from "./presentation_locale";
+import {
+  errorIdForIssue,
+  errorSummaryFocusKey,
+  firstInvalidRequiredSectionIndex,
+  joinDescribedBy,
+  useOnboardingFocus,
+  validationIssuesForSection,
+  validationIssuesFromSubmitResult,
+} from "./focus";
 import type {
   AdvanceActionView,
   ExitOnboardingActionView,
@@ -140,6 +148,7 @@ const snapshot = shallowRef<OnboardingControllerSnapshot>(
   controller.getSnapshot(),
 );
 
+const viewRoot = ref<HTMLElement | null>(null);
 const requiredSectionHost = ref<HTMLElement | null>(null);
 const safeFallbackHost = ref<HTMLElement | null>(null);
 const fallbackAcknowledgePending = ref(false);
@@ -237,29 +246,44 @@ const phaseCopy = computed(() => {
   };
 });
 
-const localValidationIssues = computed(
-  (): readonly LanguageProfileValidationIssue[] => {
-    const result = snapshot.value.submitResult;
-    if (
-      result === undefined ||
-      result.ok ||
-      result.kind !== "local_validation"
-    ) {
-      return [];
-    }
-    return result.issues;
-  },
+const validationIssues = computed(() =>
+  validationIssuesFromSubmitResult(snapshot.value.submitResult),
 );
 
-const localValidationComponent = computed(() => {
-  const issues = localValidationIssues.value;
+watch(
+  () => errorSummaryFocusKey(snapshot.value.submitResult),
+  (key) => {
+    if (key === undefined) {
+      return;
+    }
+    const plan = snapshot.value.renderPlan;
+    if (plan === undefined || plan.kind !== "render") {
+      return;
+    }
+    const index = firstInvalidRequiredSectionIndex(
+      plan.required,
+      validationIssues.value,
+    );
+    if (index !== undefined) {
+      controller.revealRequiredSection(index);
+    }
+  },
+  { flush: "sync" },
+);
+
+const visibleValidationIssues = computed(() =>
+  validationIssuesForSection(visibleRequired.value, validationIssues.value),
+);
+
+const validationComponent = computed(() => {
+  const issues = visibleValidationIssues.value;
   if (issues.length === 0) {
     return undefined;
   }
   return {
     componentType: "validation_summary",
     variant: "default",
-    componentId: "onboarding-local-validation",
+    componentId: "onboarding-validation",
     heading: {
       messageId: "onboarding.validation.heading",
       fallbackText: "Fix the following.",
@@ -271,6 +295,16 @@ const localValidationComponent = computed(() => {
       ...(issue.arguments === undefined ? {} : { arguments: issue.arguments }),
     })),
   };
+});
+
+useOnboardingFocus({
+  root: viewRoot,
+  stepKey: () =>
+    showsDocument.value && visibleRequired.value !== undefined
+      ? `${visibleRequired.value.sectionId}:${snapshot.value.visibleRequiredSectionIndex}`
+      : undefined,
+  errorSummaryFocusKey: () =>
+    errorSummaryFocusKey(snapshot.value.submitResult),
 });
 
 const nativeLanguageDisplay = computed(() =>
@@ -363,6 +397,25 @@ function sectionBindings(section: RenderedSection): Record<string, unknown> {
     bindings.learningLanguageDisplay = learningLanguageDisplay.value;
     bindings.targetLanguagesDisplay = targetLanguagesDisplay.value;
   }
+  if (
+    section.componentType === "language_role_selector" ||
+    section.componentType === "native_language_selector_fallback" ||
+    section.componentType === "learning_language_selector_fallback" ||
+    section.componentType === "target_language_selector_fallback"
+  ) {
+    const hostedIssues = validationIssuesForSection(
+      section,
+      validationIssues.value,
+    );
+    if (hostedIssues.length > 0) {
+      bindings.controlInvalid = true;
+      bindings.errorDescribedBy = joinDescribedBy(
+        ...hostedIssues.map((issue) =>
+          errorIdForIssue(issue.field, issue.code),
+        ),
+      );
+    }
+  }
   return bindings;
 }
 
@@ -436,6 +489,7 @@ async function onContinueSafeFallback(): Promise<void> {
 
 <template>
   <div
+    ref="viewRoot"
     class="onboarding-view"
     :dir="documentDirection"
     :data-phase="snapshot.phase"
@@ -468,8 +522,8 @@ async function onContinueSafeFallback(): Promise<void> {
         />
       </div>
       <ValidationSummary
-        v-if="localValidationComponent"
-        :component="localValidationComponent"
+        v-if="validationComponent"
+        :component="validationComponent"
         :locale="documentLocale"
       />
       <div

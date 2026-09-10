@@ -25,6 +25,7 @@ import {
 } from "@/features/onboarding/infrastructure/offline_store";
 import { createLanguageProfileForm } from "@/features/onboarding/domain/language_profile_form";
 import { createRendererRegistry } from "@/features/onboarding/interface/renderer/registry";
+import { followErrorSummaryLink } from "@/features/onboarding/interface/focus";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const ONBOARDING_EVENTS_PATH = "/api/v1/onboarding/events";
@@ -180,6 +181,62 @@ async function waitForPhase(
   });
 }
 
+const SUBMIT_PROFILE_ACTION = {
+  actionId: "submit_profile",
+  actionType: "submit_language_profile",
+  label: {
+    messageId: "action.submit",
+    fallbackText: "Submit",
+  },
+  emphasis: "primary",
+};
+
+async function advanceGuidedToSubmission(
+  wrapper: ReturnType<typeof mount>,
+): Promise<void> {
+  await waitForPhase(wrapper, "editing");
+  await flushPromises();
+  await wrapper.get('[data-action-type="advance"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-option-id="en"] input').setValue(true);
+  await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-option-id="es"] input').setValue(true);
+  await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-option-id="de"] input').setValue(true);
+  await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-action-type="advance"]').trigger("click");
+  await flushPromises();
+  expect(
+    wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+  ).toBe("language_profile_submission");
+}
+
+function expectReachableSummaryControl(
+  wrapper: ReturnType<typeof mount>,
+  issueCode: string,
+  fieldId: string,
+): HTMLElement {
+  const link = wrapper.get(`[data-issue-code="${issueCode}"] a`);
+  expect(link.attributes("href")).toBe(`#${fieldId}`);
+  const control = wrapper.get(`#${fieldId}`);
+  expect(control.element.isConnected).toBe(true);
+  expect(control.attributes("aria-invalid")).toBe("true");
+  for (const issueLink of wrapper.findAll(".validation-summary__issue-link")) {
+    const href = issueLink.attributes("href");
+    expect(href).toMatch(/^#/);
+    expect(wrapper.get(href ?? "").element.isConnected).toBe(true);
+  }
+  const host = wrapper.get(".onboarding-view").element;
+  expect(host).toBeInstanceOf(HTMLElement);
+  const field = fieldId.replace("onboarding-control-", "");
+  expect(followErrorSummaryLink(host, field)).toBe(true);
+  expect(globalThis.document.activeElement).toBe(control.element);
+  return control.element as HTMLElement;
+}
+
 describe("OnboardingView guided baseline composition", () => {
   afterEach(() => {
     document.body.replaceChildren();
@@ -228,6 +285,256 @@ describe("OnboardingView guided baseline composition", () => {
     wrapper.unmount();
   });
 
+  it("focuses the step heading when the visible required section changes (FR-A11Y-003)", async () => {
+    const screenDocument = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(screenDocument, init));
+      }
+      return jsonResponse(readFixture("mutations/accepted.json"));
+    });
+    const wrapper = mountView(fetchImpl);
+    await waitForPhase(wrapper, "editing");
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".role-explanation__heading").element,
+      );
+    });
+
+    await wrapper.get('[data-action-type="advance"]').trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".language-role-selector__prompt").element,
+      );
+    });
+    expect(
+      wrapper.get(".language-role-selector__options").attributes("id"),
+    ).toBe("onboarding-control-nativeLanguage");
+    wrapper.unmount();
+  });
+
+  it("focuses the error summary on every local validation failure, including repeats (FR-A11Y-003)", async () => {
+    const screenDocument = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(screenDocument, init));
+      }
+      return jsonResponse(readFixture("mutations/accepted.json"));
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    });
+    const wrapper = mountView(fetchImpl, { controller: composed.controller });
+    await waitForPhase(wrapper, "editing");
+    await flushPromises();
+
+    const submitAction = SUBMIT_PROFILE_ACTION;
+    await composed.controller.dispatchAction(submitAction);
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".validation-summary").element,
+      );
+    });
+    expect(wrapper.get(".validation-summary").attributes("role")).toBe("alert");
+    expect(
+      wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+    ).toBe("language_role_selector");
+    expect(wrapper.get(".language-role-selector").attributes("data-role")).toBe(
+      "native",
+    );
+    expectReachableSummaryControl(
+      wrapper,
+      "native_language_required",
+      "onboarding-control-nativeLanguage",
+    );
+
+    const nativeOption = wrapper.get('[data-option-id="en"] input').element;
+    expect(nativeOption).toBeInstanceOf(HTMLElement);
+    if (!(nativeOption instanceof HTMLElement)) {
+      return;
+    }
+    nativeOption.focus();
+    expect(globalThis.document.activeElement).toBe(nativeOption);
+
+    await composed.controller.dispatchAction(submitAction);
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".validation-summary").element,
+      );
+    });
+    expectReachableSummaryControl(
+      wrapper,
+      "native_language_required",
+      "onboarding-control-nativeLanguage",
+    );
+    expect(composed.controller.getSnapshot().submitResult).toMatchObject({
+      ok: false,
+      kind: "local_validation",
+    });
+    wrapper.unmount();
+  });
+
+  it("focuses a mapped server-validation error summary linked to the invalid control (FR-A11Y-003)", async () => {
+    const screenDocument = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(screenDocument, init));
+      }
+      if (url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+        return jsonResponse(
+          readFixture("mutations/errors/native-language-required.json"),
+          422,
+        );
+      }
+      return jsonResponse(readFixture("mutations/accepted.json"));
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    });
+    const wrapper = mountView(fetchImpl, { controller: composed.controller });
+    await waitForPhase(wrapper, "editing");
+    await flushPromises();
+    expect(
+      composed.form.applyCompactSelection({
+        nativeOptionId: "en",
+        learningOptionId: "es",
+        targetOptionIds: ["de"],
+      }),
+    ).toBe(true);
+
+    await composed.controller.dispatchAction(SUBMIT_PROFILE_ACTION);
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".validation-summary").element,
+      );
+    });
+    expect(composed.controller.getSnapshot().submitResult).toMatchObject({
+      ok: false,
+      kind: "validation",
+      code: "native_language_required",
+    });
+    expect(wrapper.get(".validation-summary").attributes("role")).toBe("alert");
+    expect(
+      wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+    ).toBe("language_role_selector");
+    expectReachableSummaryControl(
+      wrapper,
+      "native_language_required",
+      "onboarding-control-nativeLanguage",
+    );
+    wrapper.unmount();
+  });
+
+  it("after guided submission, local and mapped-server validation summaries link to a rendered reachable control (FR-A11Y-003/005)", async () => {
+    const screenDocument = firstSaveDocument();
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      if (url.pathname === SCREEN_RESOLVE_PATH) {
+        return jsonResponse(documentForResolve(screenDocument, init));
+      }
+      if (url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
+        return jsonResponse(
+          readFixture("mutations/errors/native-language-required.json"),
+          422,
+        );
+      }
+      return jsonResponse(readFixture("mutations/accepted.json"));
+    });
+    const composed = createGuidedOnboardingController({
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    });
+    const wrapper = mountView(fetchImpl, { controller: composed.controller });
+    await advanceGuidedToSubmission(wrapper);
+
+    composed.form.clear();
+    await wrapper
+      .get('[data-action-type="submit_language_profile"]')
+      .trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".validation-summary").element,
+      );
+    });
+    expect(composed.controller.getSnapshot().submitResult).toMatchObject({
+      ok: false,
+      kind: "local_validation",
+    });
+    expect(
+      wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+    ).toBe("language_role_selector");
+    expect(wrapper.get(".language-role-selector").attributes("data-role")).toBe(
+      "native",
+    );
+    expectReachableSummaryControl(
+      wrapper,
+      "native_language_required",
+      "onboarding-control-nativeLanguage",
+    );
+
+    await wrapper.get('[data-option-id="en"] input').setValue(true);
+    await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-option-id="es"] input').setValue(true);
+    await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-option-id="de"] input').setValue(true);
+    await wrapper.get('[data-action-type="confirm_role"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-action-type="advance"]').trigger("click");
+    await flushPromises();
+    expect(
+      wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+    ).toBe("language_profile_submission");
+
+    await wrapper
+      .get('[data-action-type="submit_language_profile"]')
+      .trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(
+        wrapper.get(".validation-summary").element,
+      );
+    });
+    expect(composed.controller.getSnapshot().submitResult).toMatchObject({
+      ok: false,
+      kind: "validation",
+      code: "native_language_required",
+    });
+    expect(
+      wrapper.get(".onboarding-view__required").attributes("data-component-type"),
+    ).toBe("language_role_selector");
+    expectReachableSummaryControl(
+      wrapper,
+      "native_language_required",
+      "onboarding-control-nativeLanguage",
+    );
+    wrapper.unmount();
+  });
+
   it("renders guided sections from the T202 registry and submits through the controller (FR-SCR-003/004, AC-US1-003)", async () => {
     const document = firstSaveDocument();
     expect(document).not.toHaveProperty("timingAnchor");
@@ -256,7 +563,9 @@ describe("OnboardingView guided baseline composition", () => {
     expect(
       wrapper.get(".onboarding-view__required").attributes("data-component-type"),
     ).toBe("language_role_selector");
-    expect(wrapper.get("section").attributes("data-role")).toBe("native");
+    expect(wrapper.get(".language-role-selector").attributes("data-role")).toBe(
+      "native",
+    );
 
     await wrapper.get('[data-option-id="en"] input').setValue(true);
     await wrapper.get('[data-action-type="confirm_role"]').trigger("click");

@@ -64,6 +64,12 @@ describe("language_role_selector component", () => {
     expect(wrapper.get(".language-role-selector__options").attributes("role")).toBe(
       "radiogroup",
     );
+    expect(
+      wrapper.get(".language-role-selector__options").attributes("id"),
+    ).toBe("onboarding-control-nativeLanguage");
+    expect(
+      wrapper.get(".language-role-selector__options").attributes("data-focus-field"),
+    ).toBe("nativeLanguage");
     expect(wrapper.get('[data-option-id="ar"]').attributes("dir")).toBe("rtl");
     expect(wrapper.get("button").attributes("data-action-type")).toBe(
       "confirm_role",

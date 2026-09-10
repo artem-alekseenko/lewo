@@ -11,6 +11,8 @@ const props = defineProps<{
   component: unknown;
   catalog: unknown;
   locale?: string;
+  controlInvalid?: boolean;
+  errorDescribedBy?: string;
 }>();
 
 const emit = defineEmits<{
@@ -57,6 +59,9 @@ function onConfirm(): void {
       :role="selector.isMultiple ? 'group' : 'radiogroup'"
       :aria-labelledby="selector.promptId"
       aria-required="true"
+      :aria-invalid="controlInvalid ? 'true' : undefined"
+      :aria-describedby="errorDescribedBy"
+      v-bind="selector.focusFieldAttrs"
     >
       <label
         v-for="option in selector.view.options"

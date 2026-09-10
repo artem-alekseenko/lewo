@@ -1,4 +1,5 @@
 import { computed, reactive, ref, watch, type MaybeRefOrGetter } from "vue";
+import { fieldAttrsForRole, type FocusFieldAttrs } from "../focus";
 import { usePresentationLocale } from "../presentation_locale";
 import { confirmButtonClass, visibleCopyText } from "./semantic_copy";
 import {
@@ -20,6 +21,7 @@ export type LanguageSelectorBindings = {
   readonly controlName: string;
   readonly canConfirm: boolean;
   readonly isMultiple: boolean;
+  readonly focusFieldAttrs: FocusFieldAttrs | undefined;
   isSelected: (optionId: string) => boolean;
   optionIsDisabled: (optionId: string) => boolean;
   visibleOptionLabel: (optionId: string) => OptionLabelView | undefined;
@@ -154,6 +156,7 @@ export function useLanguageSelector(
     isMultiple: computed(
       () => view.value?.selectionMode === "multiple_up_to_five",
     ),
+    focusFieldAttrs: computed(() => fieldAttrsForRole(view.value?.role)),
     isSelected,
     optionIsDisabled,
     visibleOptionLabel,

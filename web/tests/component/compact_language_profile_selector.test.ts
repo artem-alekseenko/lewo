@@ -141,8 +141,15 @@ describe("compact_language_profile_selector component", () => {
     await wrapper.get("button").trigger("click");
     expect(wrapper.emitted("advance")).toBeUndefined();
     expect(
-      wrapper.get(".compact-language-profile-selector__errors").attributes("role"),
+      wrapper
+        .get(".compact-language-profile-selector__errors")
+        .attributes("role"),
     ).toBe("alert");
+    expect(
+      wrapper
+        .get('[data-issue-code="native_language_required"] a')
+        .attributes("href"),
+    ).toBe("#onboarding-control-nativeLanguage");
     expect(
       wrapper
         .findAll("[data-issue-code]")
@@ -154,6 +161,11 @@ describe("compact_language_profile_selector component", () => {
         "target_language_required",
       ]),
     );
+    expect(
+      wrapper
+        .get(".compact-language-profile-selector__native .compact-language-profile-selector__options")
+        .attributes("id"),
+    ).toBe("onboarding-control-nativeLanguage");
     expect(
       wrapper
         .get(".compact-language-profile-selector__native .compact-language-profile-selector__options")
@@ -181,6 +193,24 @@ describe("compact_language_profile_selector component", () => {
         .get(".compact-language-profile-selector__targets .compact-language-profile-selector__options")
         .attributes("aria-invalid"),
     ).toBe("true");
+  });
+
+  it("focuses the linked error summary after a failed advance (FR-A11Y-003)", async () => {
+    const { component, catalog } = compactPrimary();
+    const attachTo = document.createElement("div");
+    document.body.append(attachTo);
+    const wrapper = mount(CompactLanguageProfileSelector, {
+      attachTo,
+      props: { component, catalog },
+    });
+
+    await wrapper.get("button").trigger("click");
+    expect(document.activeElement).toBe(
+      wrapper.get(".compact-language-profile-selector__errors").element,
+    );
+
+    wrapper.unmount();
+    attachTo.remove();
   });
 
   it("does not interpret markup in copy and does not render a mismatched variant", () => {

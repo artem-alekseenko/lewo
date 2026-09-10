@@ -58,6 +58,13 @@ describe("validation_summary component", () => {
       "validation.native_language_required",
     );
     expect(items[0]?.text()).toBe("Choose a native language.");
+    expect(items[0]?.attributes("data-language-role")).toBe("native");
+    expect(items[0]?.attributes("id")).toBe(
+      "onboarding-error-nativeLanguage-native_language_required",
+    );
+    expect(items[0]?.get("a").attributes("href")).toBe(
+      "#onboarding-control-nativeLanguage",
+    );
     expect(items[1]?.attributes("data-issue-code")).toBe(
       "writing_system_required",
     );

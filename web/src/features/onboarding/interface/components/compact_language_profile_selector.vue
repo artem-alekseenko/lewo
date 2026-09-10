@@ -9,6 +9,14 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { formatTargetCount } from "@/shared/i18n";
 import {
+  controlAccessibilityAttrs,
+  controlHrefForField,
+  fieldAttrsForField,
+  focusElement,
+  joinDescribedBy,
+  languageRoleForField,
+} from "../focus";
+import {
   advanceButtonClass,
 } from "./semantic_copy";
 import {
@@ -154,7 +162,25 @@ function fieldErrorId(field: CompactValidationField): string | undefined {
 }
 
 function describedBy(field: CompactValidationField): string | undefined {
-  return fieldErrorId(field);
+  return joinDescribedBy(fieldErrorId(field));
+}
+
+function fieldControlAttrs(field: CompactValidationField) {
+  const labelledBy =
+    field === "nativeLanguage"
+      ? nativePromptId.value
+      : field === "learningLanguage"
+        ? learningPromptId.value
+        : targetPromptId.value;
+  return {
+    ...fieldAttrsForField(field),
+    ...controlAccessibilityAttrs({
+      labelledBy: labelledBy ?? "",
+      required: true,
+      invalid: issuesFor(field).length > 0,
+      describedBy: describedBy(field),
+    }),
+  };
 }
 
 function optionLabelView(option: LanguageOptionView) {
@@ -217,7 +243,7 @@ async function onAdvance(): Promise<void> {
   });
   if (currentIssues.length > 0) {
     await nextTick();
-    errorSummary.value?.focus();
+    focusElement(errorSummary.value);
     return;
   }
   const native = nativeOptionId.value;
@@ -265,9 +291,15 @@ async function onAdvance(): Promise<void> {
         class="compact-language-profile-selector__error"
         :data-issue-code="issue.code"
         :data-issue-field="issue.field"
+        :data-language-role="languageRoleForField(issue.field)"
         :data-message-id="issue.messageId"
       >
-        {{ issueText(issue) }}
+        <a
+          v-if="controlHrefForField(issue.field)"
+          class="compact-language-profile-selector__error-link"
+          :href="controlHrefForField(issue.field)"
+        >{{ issueText(issue) }}</a>
+        <template v-else>{{ issueText(issue) }}</template>
       </p>
     </div>
     <div class="compact-language-profile-selector__native">
@@ -281,10 +313,7 @@ async function onAdvance(): Promise<void> {
       <div
         class="compact-language-profile-selector__options"
         role="radiogroup"
-        aria-required="true"
-        :aria-labelledby="nativePromptId"
-        :aria-describedby="describedBy('nativeLanguage')"
-        :aria-invalid="issuesFor('nativeLanguage').length > 0 ? 'true' : undefined"
+        v-bind="fieldControlAttrs('nativeLanguage')"
       >
         <label
           v-for="option in view.nativeOptions"
@@ -333,10 +362,7 @@ async function onAdvance(): Promise<void> {
       <div
         class="compact-language-profile-selector__options"
         role="radiogroup"
-        aria-required="true"
-        :aria-labelledby="learningPromptId"
-        :aria-describedby="describedBy('learningLanguage')"
-        :aria-invalid="issuesFor('learningLanguage').length > 0 ? 'true' : undefined"
+        v-bind="fieldControlAttrs('learningLanguage')"
       >
         <label
           v-for="option in view.learningOptions"
@@ -391,10 +417,7 @@ async function onAdvance(): Promise<void> {
       <div
         class="compact-language-profile-selector__options"
         role="group"
-        aria-required="true"
-        :aria-labelledby="targetPromptId"
-        :aria-describedby="describedBy('targetLanguages')"
-        :aria-invalid="issuesFor('targetLanguages').length > 0 ? 'true' : undefined"
+        v-bind="fieldControlAttrs('targetLanguages')"
       >
         <label
           v-for="option in view.targetOptions"
@@ -490,6 +513,16 @@ async function onAdvance(): Promise<void> {
   font-size: 0.9375rem;
   line-height: 1.4;
   color: oklch(0.38 0.14 25);
+}
+
+.compact-language-profile-selector__error-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.compact-language-profile-selector__error-link:focus-visible {
+  outline: 0.125rem solid oklch(0.45 0.12 260);
+  outline-offset: 0.125rem;
 }
 
 .compact-language-profile-selector__native,
