@@ -31,7 +31,8 @@ use super::ports::provision_policy_principal::{
 
 // Bounded, stable audit categories. Distinct values preserve the difference between a
 // security-relevant conflict, a normal denial, an unknown dependency decision, a lifecycle
-// denial, an explicit deletion instruction, and a policy-principal provisioning change.
+// denial, an explicit non-rebinding deletion instruction, an owner deletion contribution,
+// and a policy-principal provisioning change.
 const CATEGORY_MAPPING_CONFLICT: &str = "mapping_conflict";
 const CATEGORY_MAPPING_CREATION: &str = "mapping_creation";
 const CATEGORY_ACCESS_DENIED: &str = "access_denied";
@@ -40,18 +41,42 @@ const CATEGORY_CONSENT_DENIED: &str = "consent_denied";
 const CATEGORY_CONSENT_UNKNOWN: &str = "consent_unknown";
 const CATEGORY_LIFECYCLE_DENIED: &str = "lifecycle_denied";
 const CATEGORY_DELETION_INSTRUCTION: &str = "deletion_instruction";
+const CATEGORY_DATA_DELETION: &str = "data_deletion";
 const CATEGORY_POLICY_PROVISIONING: &str = "policy_provisioning";
 
 const OUTCOME_DENIED: &str = "denied";
 const OUTCOME_UNAVAILABLE: &str = "unavailable";
 const OUTCOME_CREATED: &str = "created";
 const OUTCOME_UPDATED: &str = "updated";
+const OUTCOME_COMPLETED: &str = "completed";
+const OUTCOME_ALREADY_APPLIED: &str = "already_applied";
 
 const REASON_FIRST_ACCESS: &str = "first_access";
 const REASON_PRODUCT_ACCESS: &str = "product_access";
 const REASON_REQUIRED_CONSENT: &str = "required_consent";
 const REASON_NON_REBINDING_BLOCK: &str = "non_rebinding_block";
+const REASON_OWNER_DELETION: &str = "owner_deletion";
 const REASON_PROVISIONED: &str = "provisioned";
+
+/// Bounded result of an owner deletion contribution (FR-SEC-007).
+///
+/// Details carry only the persisted denying lifecycle when known. No mapping, subject,
+/// token, digest, `ProductUserId`, or other personal values can be represented here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityDeletionActionOutcome {
+    Completed,
+    AlreadyApplied,
+}
+
+impl IdentityDeletionActionOutcome {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => OUTCOME_COMPLETED,
+            Self::AlreadyApplied => OUTCOME_ALREADY_APPLIED,
+        }
+    }
+}
 
 /// Snapshot of the bounded policy attributes recorded for a provisioning change.
 ///
@@ -76,6 +101,7 @@ pub struct PolicyProvisioningAudit {
 pub enum ForcedAuditBuildFailure {
     DeletionInstruction,
     MappingCreated,
+    OwnerDeletion,
 }
 
 /// Central translator from identity decisions to safe audit records.
@@ -277,6 +303,23 @@ impl IdentityAuditPolicy {
             vec![detail],
         )
         .await
+    }
+
+    /// Record an owner-scoped deletion contribution (immediate denial + cleanup).
+    ///
+    /// The completion fact is unlinkable from [`ProductUserId`]: the audit write omits
+    /// `identity_audit_records.product_user_id` so it cannot recreate an owner link after
+    /// cleanup (FR-SEC-007, data-model identity_audit_records). The allowlisted lifecycle
+    /// detail is the only optional payload. Binding, raw subject, token, and digest values
+    /// cannot be supplied.
+    pub async fn record_deletion_action(
+        &self,
+        correlation_id: Option<IdentityAuditCorrelationId>,
+        outcome: IdentityDeletionActionOutcome,
+        lifecycle: Option<PolicyLifecycle>,
+    ) -> Result<(), IdentityAuditError> {
+        let record = self.build_deletion_action_record(correlation_id, outcome, lifecycle)?;
+        self.append_record(record).await
     }
 
     /// Record a non-rebinding block for a previously deleted external identity.
@@ -516,6 +559,32 @@ impl IdentityAuditPolicy {
             product_user_id,
             correlation_id,
             vec![detail],
+        )
+    }
+
+    pub fn build_deletion_action_record(
+        &self,
+        correlation_id: Option<IdentityAuditCorrelationId>,
+        outcome: IdentityDeletionActionOutcome,
+        lifecycle: Option<PolicyLifecycle>,
+    ) -> Result<AppendIdentityAuditRecord, IdentityAuditError> {
+        #[cfg(feature = "phase10-test-support")]
+        self.consume_forced_build_failure(ForcedAuditBuildFailure::OwnerDeletion)?;
+        let details = match lifecycle {
+            Some(lifecycle) => vec![IdentityAuditDetail::Lifecycle(
+                IdentityAuditDetailValue::new(lifecycle.as_str().to_owned())?,
+            )],
+            None => Vec::new(),
+        };
+        Self::build_record(
+            &self.actor_kind,
+            &self.rule_version,
+            CATEGORY_DATA_DELETION,
+            outcome.as_str(),
+            REASON_OWNER_DELETION,
+            None,
+            correlation_id,
+            details,
         )
     }
 

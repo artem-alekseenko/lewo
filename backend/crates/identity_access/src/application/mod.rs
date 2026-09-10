@@ -8,6 +8,7 @@
 
 pub mod audit_policy;
 pub mod authorize_active_user;
+pub mod deletion_contribution;
 pub mod export_contribution;
 pub mod mapping_conflict_alert;
 pub mod ports;
@@ -16,9 +17,16 @@ pub mod resolve_product_user;
 
 #[cfg(feature = "phase10-test-support")]
 pub use audit_policy::ForcedAuditBuildFailure;
-pub use audit_policy::{IdentityAuditPolicy, PolicyProvisioningAudit};
+pub use audit_policy::{
+    IdentityAuditPolicy, IdentityDeletionActionOutcome, PolicyProvisioningAudit,
+};
 pub use authorize_active_user::{
     AuthorizeActiveUser, AuthorizeActiveUserError, LifecycleAuthorizationPlan,
+};
+pub use deletion_contribution::{
+    DeletionCleanupOutcome, DeletionContribution, DeletionContributionCommand,
+    DeletionContributionError, IdentityDeletionContribution, IdentityDeletionRepository,
+    IdentityDeletionRepositoryError, ImmediateAccessDenial,
 };
 pub use export_contribution::{
     ExportContribution, ExportContributionCommand, ExportContributionError, ExportedAccountPolicy,
