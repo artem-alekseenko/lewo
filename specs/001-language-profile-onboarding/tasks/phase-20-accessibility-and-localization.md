@@ -11,7 +11,7 @@
 - [x] T242 [P] [US5] Prepare real Chrome and Edge latest-two-major evidence procedure and result schema in `artifacts/browser/chrome-edge-procedure.md` (execution records are produced only after the RC image exists) (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T241)
 - [x] T243 [P] [US5] Prepare Firefox latest-two-major evidence procedure and result schema in `artifacts/browser/firefox-procedure.md` (execution records are produced only after the RC image exists) (refs: FR-A11Y-011, CL-002) (depends: T241)
 - [x] T244 [P] [US5] Prepare real Safari latest-two-major evidence procedure and result schema on macOS or an approved provider in `artifacts/browser/safari-procedure.md`, stating Playwright WebKit is supporting only (execution after RC image) (refs: FR-A11Y-011, research §14 Safari gate) (depends: T241)
-- [ ] T245 [P] [US5] Prepare assistive-technology evidence procedure and result schema in `artifacts/browser/assistive-technology-procedure.md` requiring exact browser, version, OS, and AT names (execution after RC image) (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T239)
+- [x] T245 [P] [US5] Prepare assistive-technology evidence procedure and result schema in `artifacts/browser/assistive-technology-procedure.md` requiring exact browser, version, OS, and AT names (execution after RC image) (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T239)
 
 **Checkpoint**: Automated a11y/locale suites pass; browser/AT procedure schemas exist without claiming execution evidence.
 
