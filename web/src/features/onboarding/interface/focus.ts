@@ -311,6 +311,42 @@ export function joinDescribedBy(
   return present.length === 0 ? undefined : present.join(" ");
 }
 
+export type RequiredAriaAttr = {
+  readonly "aria-required"?: "true";
+};
+
+export const AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID =
+  "validation.target_language_required";
+
+export const AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK =
+  "Choose at least one target language.";
+
+export function atLeastOneSelectionInstructionId(controlId: string): string {
+  return `${controlId}-at-least-one`;
+}
+
+/**
+ * `aria-required` is allowed on radiogroup, not on role=group (checkbox sets).
+ * Target languages require at least one selection (FR-LS-007), not every
+ * checkbox. Announce that group constraint with accessible instructions and
+ * error association (FR-A11Y-004, WCAG 4.1.2).
+ */
+export function selectionContainerRequiredAttr(
+  multiple: boolean,
+): RequiredAriaAttr {
+  return multiple ? {} : { "aria-required": "true" };
+}
+
+/**
+ * Individual options are never required. `aria-required` on every checkbox
+ * would announce unselected optional targets as mandatory.
+ */
+export function selectionOptionRequiredAttr(
+  _multiple: boolean,
+): RequiredAriaAttr {
+  return {};
+}
+
 export function controlAccessibilityAttrs(options: {
   readonly labelledBy: string;
   readonly required?: boolean;

@@ -1396,7 +1396,11 @@ export function createOnboardingController(
   }
 
   const handlers: SemanticActionHandlers = {
-    advance() {
+    advance(dispatched) {
+      // Compact Continue emits advance plus role selections in localContext
+      // (T239 / AC-US5-001). Guided advance has no localContext and is a no-op
+      // inside applyConfirmRole.
+      applyConfirmRole(dispatched);
       applyAdvance(1);
     },
     go_back() {

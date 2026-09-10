@@ -1,5 +1,12 @@
 import { computed, reactive, ref, watch, type MaybeRefOrGetter } from "vue";
-import { fieldAttrsForRole, type FocusFieldAttrs } from "../focus";
+import { formatMessage } from "@/shared/i18n";
+import {
+  AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK,
+  AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID,
+  atLeastOneSelectionInstructionId,
+  fieldAttrsForRole,
+  type FocusFieldAttrs,
+} from "../focus";
 import { usePresentationLocale } from "../presentation_locale";
 import { confirmButtonClass, visibleCopyText } from "./semantic_copy";
 import {
@@ -22,6 +29,9 @@ export type LanguageSelectorBindings = {
   readonly canConfirm: boolean;
   readonly isMultiple: boolean;
   readonly focusFieldAttrs: FocusFieldAttrs | undefined;
+  readonly atLeastOneInstructionId: string | undefined;
+  readonly atLeastOneInstructionMessageId: string;
+  readonly atLeastOneInstructionText: string;
   isSelected: (optionId: string) => boolean;
   optionIsDisabled: (optionId: string) => boolean;
   visibleOptionLabel: (optionId: string) => OptionLabelView | undefined;
@@ -157,6 +167,22 @@ export function useLanguageSelector(
       () => view.value?.selectionMode === "multiple_up_to_five",
     ),
     focusFieldAttrs: computed(() => fieldAttrsForRole(view.value?.role)),
+    atLeastOneInstructionId: computed(() => {
+      if (view.value?.selectionMode !== "multiple_up_to_five") {
+        return undefined;
+      }
+      const attrs = fieldAttrsForRole(view.value.role);
+      return attrs === undefined
+        ? undefined
+        : atLeastOneSelectionInstructionId(attrs.id);
+    }),
+    atLeastOneInstructionMessageId: AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID,
+    atLeastOneInstructionText: computed(() =>
+      formatMessage(AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID, {
+        locale: locale.value,
+        fallbackText: AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK,
+      }),
+    ),
     isSelected,
     optionIsDisabled,
     visibleOptionLabel,

@@ -1,4 +1,8 @@
 <script lang="ts" setup>
+import {
+  joinDescribedBy,
+  selectionContainerRequiredAttr,
+} from "../focus";
 import { useLanguageSelector } from "./use_language_selector";
 import {
   readLanguageRoleSelector,
@@ -54,14 +58,24 @@ function onConfirm(): void {
     >
       {{ selector.promptText }}
     </h2>
+    <p
+      v-if="selector.atLeastOneInstructionId"
+      :id="selector.atLeastOneInstructionId"
+      class="language-role-selector__required-instruction"
+      :data-message-id="selector.atLeastOneInstructionMessageId"
+    >
+      {{ selector.atLeastOneInstructionText }}
+    </p>
     <div
       class="language-role-selector__options"
       :role="selector.isMultiple ? 'group' : 'radiogroup'"
       :aria-labelledby="selector.promptId"
-      aria-required="true"
       :aria-invalid="controlInvalid ? 'true' : undefined"
-      :aria-describedby="errorDescribedBy"
-      v-bind="selector.focusFieldAttrs"
+      :aria-describedby="joinDescribedBy(selector.atLeastOneInstructionId, errorDescribedBy)"
+      v-bind="{
+        ...selector.focusFieldAttrs,
+        ...selectionContainerRequiredAttr(selector.isMultiple),
+      }"
     >
       <label
         v-for="option in selector.view.options"
@@ -122,6 +136,12 @@ function onConfirm(): void {
 .language-role-selector__prompt:focus-visible {
   outline: 0.125rem solid oklch(0.45 0.12 260);
   outline-offset: 0.125rem;
+}
+
+.language-role-selector__required-instruction {
+  margin-block: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
 }
 
 .language-role-selector__options {

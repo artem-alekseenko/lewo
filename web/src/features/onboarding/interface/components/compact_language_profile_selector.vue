@@ -7,8 +7,11 @@
  * form persistence remains T205; normalized domain validation remains T206.
  */
 import { computed, nextTick, ref, watch } from "vue";
-import { formatTargetCount } from "@/shared/i18n";
+import { formatMessage, formatTargetCount } from "@/shared/i18n";
 import {
+  AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK,
+  AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID,
+  atLeastOneSelectionInstructionId,
   controlAccessibilityAttrs,
   controlHrefForField,
   fieldAttrsForField,
@@ -141,6 +144,15 @@ const targetPromptText = computed(() =>
 const targetCountText = computed(() =>
   formatTargetCount(orderedTargets.value.length, locale.value),
 );
+const targetRequiredInstructionId = atLeastOneSelectionInstructionId(
+  fieldAttrsForField("targetLanguages").id,
+);
+const targetRequiredInstructionText = computed(() =>
+  formatMessage(AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID, {
+    locale: locale.value,
+    fallbackText: AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK,
+  }),
+);
 const advanceLabel = computed(() =>
   view.value === undefined ? "" : visibleCopy(view.value.advanceAction.label),
 );
@@ -162,7 +174,9 @@ function fieldErrorId(field: CompactValidationField): string | undefined {
 }
 
 function describedBy(field: CompactValidationField): string | undefined {
-  return joinDescribedBy(fieldErrorId(field));
+  const instructionId =
+    field === "targetLanguages" ? targetRequiredInstructionId : undefined;
+  return joinDescribedBy(instructionId, fieldErrorId(field));
 }
 
 function fieldControlAttrs(field: CompactValidationField) {
@@ -176,7 +190,7 @@ function fieldControlAttrs(field: CompactValidationField) {
     ...fieldAttrsForField(field),
     ...controlAccessibilityAttrs({
       labelledBy: labelledBy ?? "",
-      required: true,
+      required: field !== "targetLanguages",
       invalid: issuesFor(field).length > 0,
       describedBy: describedBy(field),
     }),
@@ -414,6 +428,13 @@ async function onAdvance(): Promise<void> {
       >
         {{ targetCountText }}
       </p>
+      <p
+        :id="targetRequiredInstructionId"
+        class="compact-language-profile-selector__required-instruction"
+        :data-message-id="AT_LEAST_ONE_TARGET_INSTRUCTION_MESSAGE_ID"
+      >
+        {{ targetRequiredInstructionText }}
+      </p>
       <div
         class="compact-language-profile-selector__options"
         role="group"
@@ -542,6 +563,12 @@ async function onAdvance(): Promise<void> {
 }
 
 .compact-language-profile-selector__target-count {
+  margin-block: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.compact-language-profile-selector__required-instruction {
   margin-block: 0;
   font-size: 0.9375rem;
   line-height: 1.4;

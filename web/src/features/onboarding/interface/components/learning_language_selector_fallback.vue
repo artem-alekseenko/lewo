@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { selectionContainerRequiredAttr } from "../focus";
 import { useLanguageSelector } from "./use_language_selector";
 import {
   readLearningLanguageSelectorFallback,
@@ -58,10 +59,12 @@ function onConfirm(): void {
       class="learning-language-selector-fallback__options"
       :role="selector.isMultiple ? 'group' : 'radiogroup'"
       :aria-labelledby="selector.promptId"
-      aria-required="true"
       :aria-invalid="controlInvalid ? 'true' : undefined"
       :aria-describedby="errorDescribedBy"
-      v-bind="selector.focusFieldAttrs"
+      v-bind="{
+        ...selector.focusFieldAttrs,
+        ...selectionContainerRequiredAttr(selector.isMultiple),
+      }"
     >
       <label
         v-for="option in selector.view.options"

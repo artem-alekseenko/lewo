@@ -17,7 +17,7 @@
     "test:e2e": "playwright test",
     "test:e2e:onboarding-online": "playwright test tests/e2e/onboarding-online.spec.ts",
     "test:e2e:offline": "playwright test tests/e2e/offline.spec.ts",
-    "test:a11y": "vitest run --dir tests/accessibility"
+    "test:a11y": "vitest run tests/accessibility"
   },
   "dependencies": {
     "ajv": "8.20.0",

@@ -22,6 +22,9 @@ import {
   isFailedValidationSubmit,
   joinDescribedBy,
   languageRoleForField,
+  atLeastOneSelectionInstructionId,
+  selectionContainerRequiredAttr,
+  selectionOptionRequiredAttr,
   nextTabTarget,
   sectionHostsField,
   shouldPreventTabKey,
@@ -60,6 +63,15 @@ describe("onboarding focus management", () => {
       "data-focus-field": "targetLanguages",
     });
     expect(joinDescribedBy(undefined, "err-native", "")).toBe("err-native");
+    expect(selectionContainerRequiredAttr(false)).toEqual({
+      "aria-required": "true",
+    });
+    expect(selectionContainerRequiredAttr(true)).toEqual({});
+    expect(selectionOptionRequiredAttr(true)).toEqual({});
+    expect(selectionOptionRequiredAttr(false)).toEqual({});
+    expect(
+      atLeastOneSelectionInstructionId("onboarding-control-targetLanguages"),
+    ).toBe("onboarding-control-targetLanguages-at-least-one");
     expect(
       controlAccessibilityAttrs({
         labelledBy: "native-prompt",

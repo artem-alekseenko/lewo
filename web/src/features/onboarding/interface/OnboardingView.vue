@@ -329,6 +329,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Guided selectors confirm a role but do not carry an advance control.
  * After a successful confirm_role, native navigation reuses a document-issued
  * allowlisted advance action (FR-SCR-003/004).
+ *
+ * Guided-selection fallback hosts native, learning, and target on one required
+ * section. Advancing after the first nested confirm would leave remaining
+ * required selections unreachable (T239 / AC-US5-001). Stay on that section
+ * until the language set is complete, then reuse the same document-issued
+ * advance.
  */
 function documentActionOfType(
   value: unknown,
@@ -433,9 +439,27 @@ async function onGoBack(action: GoBackActionView): Promise<void> {
   await dispatchCandidate(action);
 }
 
+function guidedFallbackLanguageSetIncomplete(): boolean {
+  if (
+    visibleRequired.value?.componentType !==
+    "guided_language_profile_selection_fallback"
+  ) {
+    return false;
+  }
+  const form = snapshot.value.form;
+  return (
+    form.nativeLanguageOptionId === undefined ||
+    form.learningLanguageOptionId === undefined ||
+    form.targetLanguageOptionIds.length === 0
+  );
+}
+
 async function onConfirmRole(payload: ConfirmRolePayload): Promise<void> {
   const result = await controller.dispatchAction(payload);
   if (result.kind !== "dispatched") {
+    return;
+  }
+  if (guidedFallbackLanguageSetIncomplete()) {
     return;
   }
   const advance = documentActionOfType(snapshot.value.document, "advance");
