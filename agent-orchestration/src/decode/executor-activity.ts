@@ -3,6 +3,7 @@ import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
 import type { RunExecutorInput } from "../contracts/executor.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
+import { decodeTaskRecoveryContext } from "./input.js";
 import {
   assertValidTaskKey,
   assertValidUuidV4,
@@ -56,6 +57,7 @@ export function decodeRunExecutorInput(
   const allowed = new Set<string>([
     ...RUN_EXECUTOR_REQUIRED_KEYS,
     "taskDefinitionAuthority",
+    "recoveryContext",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
@@ -125,6 +127,12 @@ export function decodeRunExecutorInput(
     decoded.taskDefinitionAuthority = decodeTrustedTaskExecutionAuthority(
       value.taskDefinitionAuthority,
       `${label}.taskDefinitionAuthority`,
+    );
+  }
+  if ("recoveryContext" in value && value.recoveryContext !== undefined) {
+    decoded.recoveryContext = decodeTaskRecoveryContext(
+      value.recoveryContext,
+      `${label}.recoveryContext`,
     );
   }
 

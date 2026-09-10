@@ -37,6 +37,16 @@ export type ArtifactRef = string & {
   readonly __brand: "ArtifactRef";
 };
 
+/** Trusted Workflow-produced handoff metadata for a retry in a new scope. */
+export interface TaskRecoveryContext {
+  readonly schemaVersion: "task-recovery-context/1";
+  readonly reason: "correction_limit" | "retryable_failure";
+  readonly previousExecutionScopeKey: ExecutionScopeKey;
+  readonly previousRequestCorrelationId: string;
+  readonly previousCorrectionAttempts: number;
+  readonly previousProviderInvocationAttempts: number | null;
+}
+
 /**
  * Architecture-controlled semantic start fields only.
  * Must NOT include executionScopeKey or numeric budget overrides.
@@ -53,6 +63,8 @@ export interface RunTaskInput {
   policyVersion: AgentPolicyVersion;
   /** Compact frozen-definition authority from DevelopmentRunWorkflow. */
   taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+  /** Campaign-only context from the immediately preceding retry scope. */
+  recoveryContext?: TaskRecoveryContext;
 }
 
 /** Campaign child form — authority required. */

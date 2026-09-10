@@ -179,6 +179,9 @@ export function canonicalizeRunExecutorInput(input: RunExecutorInput): string {
       input.taskDefinitionAuthority,
     );
   }
+  if (input.recoveryContext !== undefined) {
+    body.recoveryContext = input.recoveryContext;
+  }
   return JSON.stringify(body);
 }
 
@@ -223,6 +226,9 @@ export function canonicalizeRunCorrectionInput(
     body.taskDefinitionAuthority = canonicalizeTrustedTaskExecutionAuthority(
       input.taskDefinitionAuthority,
     );
+  }
+  if (input.recoveryContext !== undefined) {
+    body.recoveryContext = input.recoveryContext;
   }
   return JSON.stringify(body);
 }

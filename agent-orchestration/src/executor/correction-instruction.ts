@@ -36,6 +36,9 @@ export function buildCorrectionInstruction(input: {
     ...(input.correction.taskDefinitionAuthority !== undefined
       ? { taskDefinitionAuthority: input.correction.taskDefinitionAuthority }
       : {}),
+    ...(input.correction.recoveryContext !== undefined
+      ? { recoveryContext: input.correction.recoveryContext }
+      : {}),
   };
   const base = buildExecutorInstruction(
     executorInput,

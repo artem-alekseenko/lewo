@@ -160,6 +160,7 @@ import type {
   AgentPolicyVersion,
   OrchestrationPolicyVersion,
 } from "../contracts/enums.js";
+import type { TaskRecoveryContext } from "../contracts/identifiers.js";
 
 interface DevelopmentRunState {
   stage: DevelopmentRunStage;
@@ -202,6 +203,7 @@ interface CampaignContext {
   resourceBudgetEnabled: boolean;
   resourceBudget: CampaignResourceBudgetStateV1 | null;
   taskBatch: CampaignTaskBatchStateV1 | null;
+  recoveryContext?: TaskRecoveryContext | undefined;
 }
 
 function baselineCount(
@@ -377,6 +379,7 @@ export async function DevelopmentRunWorkflow(
         ? checkpointResourceBudget(checkpoint)
         : null,
       taskBatch: checkpointTaskBatch(checkpoint),
+      recoveryContext: undefined,
     };
     return runOneTaskCampaign(ctx);
   }
@@ -420,6 +423,7 @@ export async function DevelopmentRunWorkflow(
       input.maxTasksPerRun === undefined
         ? null
         : createCampaignTaskBatch(input.maxTasksPerRun),
+    recoveryContext: undefined,
   };
   return runOneTaskCampaign(ctx);
 }
@@ -673,6 +677,9 @@ async function runOneTaskCampaign(
       orchestrationPolicyVersion: working.orchestrationPolicyVersion,
       policyVersion: working.policyVersion,
       taskDefinitionAuthority: authority,
+      ...(working.recoveryContext !== undefined
+        ? { recoveryContext: working.recoveryContext }
+        : {}),
     };
 
     // First attempt: REJECT_DUPLICATE. Retry-safe resume after a closed prior
@@ -841,6 +848,10 @@ async function runOneTaskCampaign(
           runTaskRequestCorrelationId: uuid4(),
           forcedTaskKey: selected.taskKey,
           isTaskRetryAttempt: true,
+          recoveryContext: recoveryContextFromChildResult(
+            childResult,
+            "correction_limit",
+          ),
         };
         pauseRequested = false;
         resumeRequested = false;
@@ -873,6 +884,10 @@ async function runOneTaskCampaign(
           runTaskRequestCorrelationId: uuid4(),
           forcedTaskKey: selected.taskKey,
           isTaskRetryAttempt: true,
+          recoveryContext: recoveryContextFromChildResult(
+            childResult,
+            "retryable_failure",
+          ),
         };
         continue;
       }
@@ -898,6 +913,10 @@ async function runOneTaskCampaign(
           runTaskRequestCorrelationId: uuid4(),
           forcedTaskKey: selected.taskKey,
           isTaskRetryAttempt: true,
+          recoveryContext: recoveryContextFromChildResult(
+            childResult,
+            "retryable_failure",
+          ),
         };
         pauseRequested = false;
         resumeRequested = false;
@@ -1158,6 +1177,7 @@ async function runOneTaskCampaign(
       executionBaseRevision: nextExecutionBaseRevision,
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
+      recoveryContext: undefined,
       taskBatch:
         working.taskBatch === null
           ? null
@@ -1435,6 +1455,21 @@ async function runOneTaskCampaign(
     await continueAsNew<typeof DevelopmentRunWorkflow>(checkpoint);
     return supervisorFail(working, "campaign_invariant_failed");
   }
+}
+
+function recoveryContextFromChildResult(
+  result: RunTaskResult,
+  reason: TaskRecoveryContext["reason"],
+): TaskRecoveryContext {
+  return {
+    schemaVersion: "task-recovery-context/1",
+    reason,
+    previousExecutionScopeKey: result.executionScopeKey,
+    previousRequestCorrelationId: result.requestCorrelationId,
+    previousCorrectionAttempts: result.attempts,
+    previousProviderInvocationAttempts:
+      result.resourceUsage?.providerInvocationAttempts ?? null,
+  };
 }
 
 async function enterPaused(args: {

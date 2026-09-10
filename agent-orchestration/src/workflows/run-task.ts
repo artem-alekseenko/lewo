@@ -564,6 +564,9 @@ async function runModelWithRenderBudget(args: {
                 getState().logicalImplementationAttempt,
               renderAttempt: getState().executorRenderAttempt,
               agentPolicyVersion: input.policyVersion,
+              ...(input.recoveryContext !== undefined
+                ? { recoveryContext: input.recoveryContext }
+                : {}),
               trigger: args.trigger!,
               ...(input.taskDefinitionAuthority !== undefined
                 ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
@@ -578,6 +581,9 @@ async function runModelWithRenderBudget(args: {
                 getState().logicalImplementationAttempt,
               renderAttempt: getState().executorRenderAttempt,
               agentPolicyVersion: input.policyVersion,
+              ...(input.recoveryContext !== undefined
+                ? { recoveryContext: input.recoveryContext }
+                : {}),
               ...(input.taskDefinitionAuthority !== undefined
                 ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
                 : {}),

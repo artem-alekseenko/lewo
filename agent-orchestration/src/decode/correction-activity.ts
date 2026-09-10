@@ -12,6 +12,7 @@ import {
   decodeNormativeWorkspaceRef,
 } from "./artifacts.js";
 import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
+import { decodeTaskRecoveryContext } from "./input.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
@@ -97,7 +98,11 @@ export function decodeRunCorrectionInput(
     "agentPolicyVersion",
     "trigger",
   ] as const;
-  const allowed = new Set<string>([...required, "taskDefinitionAuthority"]);
+  const allowed = new Set<string>([
+    ...required,
+    "taskDefinitionAuthority",
+    "recoveryContext",
+  ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
       failDecode(`${label}: unknown field ${key}`);
@@ -156,6 +161,12 @@ export function decodeRunCorrectionInput(
     decoded.taskDefinitionAuthority = decodeTrustedTaskExecutionAuthority(
       value.taskDefinitionAuthority,
       `${label}.taskDefinitionAuthority`,
+    );
+  }
+  if ("recoveryContext" in value && value.recoveryContext !== undefined) {
+    decoded.recoveryContext = decodeTaskRecoveryContext(
+      value.recoveryContext,
+      `${label}.recoveryContext`,
     );
   }
 

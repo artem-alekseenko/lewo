@@ -1,4 +1,4 @@
-import type { RunTaskInput } from "../contracts/identifiers.js";
+import type { RunTaskInput, TaskRecoveryContext } from "../contracts/identifiers.js";
 import {
   REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS,
   SUPPORTED_AGENT_POLICY_VERSION,
@@ -10,6 +10,7 @@ import {
 } from "../contracts/enums.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
 import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
+import { decodeExecutionScopeKey } from "./artifacts.js";
 import { assertObject, failDecode } from "./errors.js";
 import { decodeTreeRevision } from "./stages.js";
 import {
@@ -58,6 +59,9 @@ export function decodeRunTaskInput(
     failDecode(
       `${label}: taskDefinitionAuthority is forbidden on ordinary RunTask start`,
     );
+  }
+  if ("recoveryContext" in value) {
+    failDecode(`${label}: recoveryContext is forbidden on ordinary RunTask start`);
   }
   for (const banned of [
     "maxCorrectionAttempts",
@@ -109,6 +113,62 @@ export function decodeRunTaskWorkflowInput(
     allowAuthority: true,
     policyAuthority: "replay",
   });
+}
+
+export function decodeTaskRecoveryContext(
+  value: unknown,
+  label = "TaskRecoveryContext",
+): TaskRecoveryContext {
+  assertObject(value, label);
+  const allowed = new Set([
+    "schemaVersion",
+    "reason",
+    "previousExecutionScopeKey",
+    "previousRequestCorrelationId",
+    "previousCorrectionAttempts",
+    "previousProviderInvocationAttempts",
+  ]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) failDecode(`${label}: unknown field ${key}`);
+  }
+  if (value.schemaVersion !== "task-recovery-context/1") {
+    failDecode(`${label}.schemaVersion: unsupported`);
+  }
+  if (value.reason !== "correction_limit" && value.reason !== "retryable_failure") {
+    failDecode(`${label}.reason: unsupported`);
+  }
+  const previousExecutionScopeKey = decodeExecutionScopeKey(
+    value.previousExecutionScopeKey,
+    `${label}.previousExecutionScopeKey`,
+  );
+  if (typeof value.previousRequestCorrelationId !== "string") {
+    failDecode(`${label}.previousRequestCorrelationId: must be string`);
+  }
+  assertValidUuidV4(value.previousRequestCorrelationId);
+  const decodeCount = (raw: unknown, field: string): number => {
+    if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 0) {
+      failDecode(`${label}.${field}: must be a non-negative safe integer`);
+    }
+    return raw;
+  };
+  const provider = value.previousProviderInvocationAttempts;
+  if (
+    provider !== null &&
+    (typeof provider !== "number" || !Number.isSafeInteger(provider) || provider < 0)
+  ) {
+    failDecode(`${label}.previousProviderInvocationAttempts: invalid`);
+  }
+  return {
+    schemaVersion: "task-recovery-context/1",
+    reason: value.reason,
+    previousExecutionScopeKey,
+    previousRequestCorrelationId: value.previousRequestCorrelationId,
+    previousCorrectionAttempts: decodeCount(
+      value.previousCorrectionAttempts,
+      "previousCorrectionAttempts",
+    ),
+    previousProviderInvocationAttempts: provider,
+  };
 }
 
 function decodeRunTaskInputCore(
@@ -173,13 +233,20 @@ function decodeRunTaskInputCore(
     "taskDefinitionAuthority" in value &&
     value.taskDefinitionAuthority !== undefined
   ) {
-    return {
+    const decoded: RunTaskInput = {
       ...base,
       taskDefinitionAuthority: decodeTrustedTaskExecutionAuthority(
         value.taskDefinitionAuthority,
         `${label}.taskDefinitionAuthority`,
       ),
     };
+    if ("recoveryContext" in value && value.recoveryContext !== undefined) {
+      decoded.recoveryContext = decodeTaskRecoveryContext(
+        value.recoveryContext,
+        `${label}.recoveryContext`,
+      );
+    }
+    return decoded;
   }
 
   return base;

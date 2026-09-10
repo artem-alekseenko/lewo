@@ -1,5 +1,5 @@
 import type { AgentPolicyVersion } from "./enums.js";
-import type { ExecutionScopeKey, WorkspaceRef } from "./identifiers.js";
+import type { ExecutionScopeKey, TaskRecoveryContext, WorkspaceRef } from "./identifiers.js";
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 import type { CorrectionTrigger } from "./review.js";
 import type { ExecutionStageResult } from "./stages.js";
@@ -22,6 +22,7 @@ export interface RunExecutorInput {
    * Absent on legacy direct RunTask path — digest preimage unchanged.
    */
   taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+  recoveryContext?: TaskRecoveryContext;
 }
 
 /**
@@ -40,6 +41,7 @@ export interface RunCorrectionInput {
   trigger: CorrectionTrigger;
   /** Same optional campaign authority as runExecutor (TA016). */
   taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+  recoveryContext?: TaskRecoveryContext;
 }
 
 export type { ExecutionStageResult };

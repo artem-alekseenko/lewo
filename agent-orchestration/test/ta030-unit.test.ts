@@ -64,7 +64,9 @@ import {
   assertCurrentOrchestrationPolicyVersion,
   decodeRunTaskInput,
   decodeRunTaskWorkflowInput,
+  decodeTaskRecoveryContext,
 } from "../src/decode/input.js";
+import { buildExecutorInstruction } from "../src/executor/instruction.js";
 import { decodeModelInvocationProvenance } from "../src/decode/model-runtime-profile.js";
 import { brandTaskDefinitionDigest } from "../src/decode/digests.js";
 import { digestTrustedPlanSnapshotBody } from "../src/plan/index.js";
@@ -211,6 +213,30 @@ function validPolicy(overrides?: {
 }
 
 describe("TA030 PASS-1 extra complete pass counts", () => {
+  it("recovery context is decoded and exposed as audit-only executor context", () => {
+    const context = decodeTaskRecoveryContext({
+      schemaVersion: "task-recovery-context/1",
+      reason: "correction_limit",
+      previousExecutionScopeKey: "A".repeat(52),
+      previousRequestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      previousCorrectionAttempts: 7,
+      previousProviderInvocationAttempts: 16,
+    });
+    const instruction = buildExecutorInstruction({
+      workspaceRef: { __brand: "WorkspaceRef", id: "workspace" },
+      executionScopeKey: "B".repeat(56) as never,
+      taskKey: "t232",
+      requestCorrelationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      logicalImplementationAttempt: 0,
+      renderAttempt: 0,
+      agentPolicyVersion: "1.0.0",
+      recoveryContext: context,
+    });
+    assert.match(instruction, /PRIOR RETRY SCOPE CONTEXT/);
+    assert.match(instruction, /Prior correction attempts: 7/);
+    assert.match(instruction, /historical only/);
+  });
+
   it("policy 1.4.0 adds two attempts to every 1.3.0 task bound", () => {
     assert.equal(ORCHESTRATION_POLICY_V1_4.maxCorrectionAttempts, 9);
     assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, 7);

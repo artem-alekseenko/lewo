@@ -36,6 +36,19 @@ export function buildExecutorInstruction(
     `Agent policy version: ${input.agentPolicyVersion}`,
     `Logical implementation attempt: ${input.logicalImplementationAttempt}`,
     `Executor render attempt: ${input.renderAttempt}`,
+    ...(input.recoveryContext === undefined
+      ? []
+      : [
+          "",
+          "=== PRIOR RETRY SCOPE CONTEXT (audit only) ===",
+          "This task is continuing after a prior retry-safe scope ended.",
+          `Prior scope: ${input.recoveryContext.previousExecutionScopeKey}`,
+          `Prior request correlation: ${input.recoveryContext.previousRequestCorrelationId}`,
+          `Prior stop reason: ${input.recoveryContext.reason}`,
+          `Prior correction attempts: ${input.recoveryContext.previousCorrectionAttempts}`,
+          `Prior provider invocations: ${input.recoveryContext.previousProviderInvocationAttempts ?? "unavailable"}`,
+          "This context is historical only; current task authority and current workspace are authoritative.",
+        ]),
     "",
     "=== SINGLE-TASK EXECUTION AUTHORITY ===",
     "Execution authority is exactly one assigned taskKey (plus its trusted frozen",
