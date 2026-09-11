@@ -77,13 +77,13 @@ DELETE FROM language_profile.profile_audit_records
 
 /// PostgreSQL implementation of the time-based language-profile retention port.
 #[derive(Clone)]
-pub(crate) struct SqlxLanguageProfileRetentionRepository {
+pub struct SqlxLanguageProfileRetentionRepository {
     pool: PgPool,
 }
 
 impl SqlxLanguageProfileRetentionRepository {
     #[must_use]
-    pub(crate) fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 }

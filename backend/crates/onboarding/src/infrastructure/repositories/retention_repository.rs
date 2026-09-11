@@ -181,7 +181,7 @@ DELETE FROM onboarding.onboarding_audit_records
 
 /// PostgreSQL implementation of the time-based onboarding retention port.
 #[derive(Clone)]
-pub(crate) struct SqlxOnboardingRetentionRepository {
+pub struct SqlxOnboardingRetentionRepository {
     pool: PgPool,
 }
 
@@ -189,9 +189,9 @@ impl SqlxOnboardingRetentionRepository {
     #[must_use]
     #[allow(
         dead_code,
-        reason = "T266 composition and cleanup services construct this adapter"
+        reason = "T266 crate registration; cleanup services construct this adapter"
     )]
-    pub(crate) fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 }
