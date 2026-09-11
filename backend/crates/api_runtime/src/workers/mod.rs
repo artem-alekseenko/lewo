@@ -1,13 +1,16 @@
-//! Bounded worker composition namespace (T045, T179, T181).
+//! Bounded worker composition namespace (T045, T179, T181, T270).
 //!
 //! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
 //! The profile-outbox worker loop lives in [`outbox_worker`] and is registered here
 //! as a descriptor only. The experiment-analysis loop lives in
 //! [`experiment_analysis_worker`] and is registered after the outbox worker as a
-//! descriptor only. Process lifecycle and additional workers remain later tasks.
+//! descriptor only. The retention scheduler loop lives in [`retention_worker`] and
+//! is not registered here; registry registration remains a later task. Process
+//! lifecycle remains a later task.
 
 pub mod experiment_analysis_worker;
 pub mod outbox_worker;
+pub mod retention_worker;
 pub use experiment_analysis_worker::{
     ExperimentAnalysisWorker, ExperimentAnalysisWorkerSignal, ExperimentAnalysisWorkerSignals,
     ExperimentAnalysisWorkerStop, ExperimentAnalysisWorkerTick,
@@ -16,6 +19,11 @@ pub use experiment_analysis_worker::{
 pub use outbox_worker::{
     NoopOutboxWorkerSignals, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals,
     OutboxWorkerStop, OutboxWorkerTick,
+};
+pub use retention_worker::{
+    DEFAULT_BATCH_LIMIT, NoopRetentionWorkerSignals, RetentionCleanupModule, RetentionClosedReason,
+    RetentionWorker, RetentionWorkerSignal, RetentionWorkerSignals, RetentionWorkerStop,
+    RetentionWorkerTick,
 };
 
 use std::fmt;
