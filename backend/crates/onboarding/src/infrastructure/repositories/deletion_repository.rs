@@ -130,10 +130,6 @@ pub(crate) struct SqlxOnboardingDeletionRepository {
 
 impl SqlxOnboardingDeletionRepository {
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "T262 composition and lewo_tests path-include construct this adapter"
-    )]
     pub(crate) fn new(pool: PgPool) -> Self {
         Self { pool }
     }

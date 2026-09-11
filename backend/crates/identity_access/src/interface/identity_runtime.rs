@@ -144,7 +144,7 @@ impl IdentityRuntime {
     }
 }
 
-fn deleted_identity_digest(
+pub(crate) fn deleted_identity_digest(
     secret: Vec<u8>,
     clock: Arc<dyn ServerClock + Send + Sync>,
 ) -> Result<DeletedIdentityDigest, IdentityRuntimeError> {

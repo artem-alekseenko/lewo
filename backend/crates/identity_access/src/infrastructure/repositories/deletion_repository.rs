@@ -32,12 +32,14 @@ use super::{parse_uuid_text, uuid_text};
 const DEIDENTIFIED_ISSUER_PREFIX: &str = "lewo.deleted-identity:";
 const DEIDENTIFIED_SUBJECT: &str = "deidentified";
 
+/// Existence probe only. `product_users` is insert-only for the capability role
+/// (4006), so this query cannot take `FOR UPDATE`. Mapping rows are locked via
+/// `account_policy_states`, which already has UPDATE.
 const LOAD_PRODUCT_USER_SQL: &str = "
 SELECT product_user_id::pg_catalog.text AS product_user_id
   FROM identity_access.product_users
  WHERE product_user_id = $1::uuid
- LIMIT 2
- FOR UPDATE";
+ LIMIT 2";
 
 const LOAD_OWNER_MAPPINGS_SQL: &str = "
 SELECT m.mapping_id::pg_catalog.text AS mapping_id,
@@ -52,7 +54,7 @@ SELECT m.mapping_id::pg_catalog.text AS mapping_id,
           ON s.policy_principal_id = m.policy_principal_id
  WHERE m.product_user_id = $1::uuid
  ORDER BY p.policy_principal_id, m.mapping_id
- FOR UPDATE";
+ FOR UPDATE OF s";
 
 const COUNT_MAPPINGS_SQL: &str = "
 SELECT COUNT(*)::bigint AS mapping_count
@@ -598,6 +600,14 @@ mod tests {
         assert!(!sql.contains("DELETE FROM identity_access.identity_audit_records"));
         assert!(!sql.contains("DELETE FROM identity_access.product_users"));
         assert!(!sql.contains("DELETE FROM identity_access.policy_principals"));
+        assert!(
+            !LOAD_PRODUCT_USER_SQL.contains("FOR UPDATE"),
+            "product_users is insert-only; FOR UPDATE requires UPDATE/DELETE the capability role does not have"
+        );
+        assert!(
+            LOAD_OWNER_MAPPINGS_SQL.contains("FOR UPDATE OF s"),
+            "mapping join must lock only account_policy_states, which already has UPDATE"
+        );
         for forbidden in ["bearer", "token", "secret", "password", "certificate"] {
             assert!(
                 !sql.contains(forbidden),
