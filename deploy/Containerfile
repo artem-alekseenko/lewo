@@ -52,16 +52,22 @@ COPY rust-toolchain.toml /src/rust-toolchain.toml
 COPY backend /src/backend
 
 WORKDIR /src/backend
-RUN cargo build --locked --release -p api_runtime --bin api_runtime \
-    && test -x /src/backend/target/release/api_runtime
+# Serving binary plus the explicit migrate/import one-shot binaries (ADR-0006 / T285).
+RUN cargo build --locked --release -p api_runtime \
+        --bin api_runtime --bin migrate --bin import_catalogue \
+    && test -x /src/backend/target/release/api_runtime \
+    && test -x /src/backend/target/release/migrate \
+    && test -x /src/backend/target/release/import_catalogue
 
 # -----------------------------------------------------------------------------
-# Stage: numeric non-root runtime. Copies only the binary, hashed Vue assets,
+# Stage: numeric non-root runtime. Copies only the binaries, hashed Vue assets,
 # and relies on the distroless image for CA certificates (ADR-0006).
 # -----------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
 
 COPY --from=rust /src/backend/target/release/api_runtime /usr/local/bin/api_runtime
+COPY --from=rust /src/backend/target/release/migrate /app/migrate
+COPY --from=rust /src/backend/target/release/import_catalogue /app/import_catalogue
 COPY --from=web /src/web/dist /var/lewo/web/dist
 
 # Same-origin serving: Axum serves /api/v1 plus the compiled Vue shell (T044).

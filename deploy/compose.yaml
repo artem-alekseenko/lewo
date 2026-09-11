@@ -1,0 +1,191 @@
+# Local Compose topology for language-profile onboarding (ADR-0006, T285, quickstart §2).
+#
+# Same application image serves API + hashed Vue assets and is reused for the
+# explicit migrate and catalogue-import one-shots. PostgreSQL 18.4 and the local
+# OTLP collector stay on the private Compose network; only the app listener is
+# published on loopback for local validation.
+#
+# The migrate one-shot invokes `/app/migrate`, which applies the compile-time
+# reviewed ledger including onboarding feature seed 3004
+# (`language-profile-onboarding-enabled`) and experiment seed 3005
+# (`language-profile-onboarding-layout`).
+#
+# Secrets are injected at runtime. Do not commit passwords, HMAC material, or
+# `.env` files. Database passwords interpolated into URLs must be URL-safe.
+#
+# Required environment:
+#   LEWO_POSTGRES_PASSWORD
+#   LEWO_IDENTITY_ACCESS_PASSWORD
+#   LEWO_LANGUAGE_PROFILE_PASSWORD
+#   LEWO_ONBOARDING_PASSWORD
+#   LEWO_CATALOGUE_PUBLISH_PASSWORD
+#   LEWO_FIREBASE_PROJECT_ID
+#   LEWO_TRUSTED_PROXY_PEER
+#   LEWO_KEY_MATERIAL_DIR
+#   VITE_FIREBASE_API_KEY
+#   VITE_FIREBASE_AUTH_DOMAIN
+#   VITE_FIREBASE_PROJECT_ID
+#   VITE_FIREBASE_APP_ID
+#
+# HMAC files in LEWO_KEY_MATERIAL_DIR (absolute host directory):
+#   deleted-identity.hmac
+#   operation-digest.hmac
+#   event-digest.hmac
+#   timing-anchor.hmac
+#
+# The collector uses the image-embedded OTLP HTTP receiver on 4318. A reviewed
+# local collector configuration file is out of this task's scope.
+
+name: lewo-language-profile-onboarding
+
+x-app-image: &app-image
+  image: lewo-language-profile-onboarding:local
+  build:
+    context: ..
+    dockerfile: deploy/Containerfile
+    args:
+      VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:?VITE_FIREBASE_API_KEY is required}
+      VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:?VITE_FIREBASE_AUTH_DOMAIN is required}
+      VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:?VITE_FIREBASE_PROJECT_ID is required}
+      VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:?VITE_FIREBASE_APP_ID is required}
+
+services:
+  postgres:
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lewo_migrate
+      POSTGRES_DB: lewo
+      POSTGRES_PASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+    # PostgreSQL 18+ images store major-version data under /var/lib/postgresql
+    # (not the legacy /var/lib/postgresql/data mount).
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - lewo
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lewo_migrate -d lewo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.158.0@sha256:5b97e6e3550ec6e48a71dba6f6304d349a293af8df4ee1f51da67be94fce2ecd
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    command: ["--config=/etc/otelcol/config.yaml"]
+    networks:
+      - lewo
+    expose:
+      - "4318"
+
+  migrate:
+    <<: *app-image
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/migrate"]
+    environment:
+      LEWO_DATABASE_MIGRATION_URL: postgres://lewo_migrate:${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}@postgres:5432/lewo
+    networks:
+      - lewo
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  login-roles:
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: lewo_migrate
+      PGDATABASE: lewo
+      PGPASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+      LEWO_IDENTITY_ACCESS_PASSWORD: ${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}
+      LEWO_LANGUAGE_PROFILE_PASSWORD: ${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}
+      LEWO_ONBOARDING_PASSWORD: ${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}
+      LEWO_CATALOGUE_PUBLISH_PASSWORD: ${LEWO_CATALOGUE_PUBLISH_PASSWORD:?LEWO_CATALOGUE_PUBLISH_PASSWORD is required}
+    volumes:
+      - ./postgres/grant-local-logins.sh:/grant-local-logins.sh:ro
+    entrypoint: ["/bin/sh", "/grant-local-logins.sh"]
+    networks:
+      - lewo
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  catalogue-import:
+    <<: *app-image
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/import_catalogue"]
+    environment:
+      LEWO_DATABASE_CATALOGUE_PUBLISH_URL: postgres://lewo_catalogue_publisher_login:${LEWO_CATALOGUE_PUBLISH_PASSWORD:?LEWO_CATALOGUE_PUBLISH_PASSWORD is required}@postgres:5432/lewo
+      LEWO_MIGRATE_BIN: /app/migrate
+      LEWO_IMPORT_CATALOGUE_BIN: /app/import_catalogue
+    networks:
+      - lewo
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      login-roles:
+        condition: service_completed_successfully
+
+  app:
+    <<: *app-image
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    environment:
+      LEWO_HTTP_BIND_ADDR: 0.0.0.0:8080
+      LEWO_STATIC_ASSETS_ROOT: /var/lewo/web/dist
+      LEWO_OTEL_OTLP_ENDPOINT: http://otel-collector:4318
+      LEWO_FIREBASE_PROJECT_ID: ${LEWO_FIREBASE_PROJECT_ID:?LEWO_FIREBASE_PROJECT_ID is required}
+      LEWO_TRUSTED_PROXY_PEER: ${LEWO_TRUSTED_PROXY_PEER:?LEWO_TRUSTED_PROXY_PEER is required}
+      LEWO_KEY_DELETED_IDENTITY_HMAC_PATH: /run/lewo/keys/deleted-identity.hmac
+      LEWO_KEY_OPERATION_DIGEST_HMAC_PATH: /run/lewo/keys/operation-digest.hmac
+      LEWO_KEY_EVENT_DIGEST_HMAC_PATH: /run/lewo/keys/event-digest.hmac
+      LEWO_KEY_TIMING_ANCHOR_HMAC_PATH: /run/lewo/keys/timing-anchor.hmac
+      LEWO_DATABASE_IDENTITY_ACCESS_URL: postgres://lewo_identity_access_login:${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_LANGUAGE_PROFILE_URL: postgres://lewo_language_profile_login:${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
+    volumes:
+      - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
+    networks:
+      - lewo
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      catalogue-import:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
+
+networks:
+  lewo:
+    driver: bridge
+
+volumes:
+  postgres-data:
+    name: lewo-language-profile-onboarding_postgres-data
