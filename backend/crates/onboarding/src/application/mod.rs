@@ -9,6 +9,7 @@
 pub mod assign_experiment;
 pub mod audit_policy;
 pub mod classify_exposure;
+pub mod cleanup_retention;
 pub mod create_or_resume_screen_resolution;
 pub mod decide_experiment;
 pub mod deletion_contribution;
@@ -35,6 +36,11 @@ pub use audit_policy::{
 pub use classify_exposure::{
     ClassifiedExposure, ExposureTimingEvidence, VerifiedExposureAnchor, classify_exposure,
     classify_exposure_from_verification,
+};
+pub use cleanup_retention::{
+    CleanupRetention, CleanupRetentionCommand, CleanupRetentionError,
+    DEFAULT_ANALYTICS_DEDUP_RETENTION_MICROS, DEFAULT_SECURITY_AUDIT_RETENTION_MICROS,
+    OnboardingCleanupOutcome,
 };
 pub use create_or_resume_screen_resolution::{
     CapabilityRuleVersion, CreateOrResumeScreenResolution, CreateOrResumeScreenResolutionCommand,
