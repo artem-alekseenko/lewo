@@ -533,7 +533,7 @@ impl OnboardingAuditPolicy {
             CATEGORY_DATA_RETENTION,
             REASON_RETENTION_POLICY,
             RETENTION_CLEANUP,
-            product_user_id,
+            Some(product_user_id),
             correlation_id,
             outcome,
         )
@@ -569,31 +569,29 @@ impl OnboardingAuditPolicy {
             CATEGORY_DATA_EXPORT,
             REASON_OWNER_EXPORT,
             RETENTION_EXPORT,
-            product_user_id,
+            Some(product_user_id),
             correlation_id,
             outcome,
         )
     }
 
     /// Record an owner-scoped deletion or irreversible de-identification contribution.
+    ///
+    /// The durable fact is unlinked: `product_user_id` is omitted. Cleanup already
+    /// removed personal audit links; appending a linked deletion-action row would
+    /// recreate the deleted owner's identifier (FR-SEC-007, data-model Retention).
     pub async fn record_deletion_action(
         &self,
-        product_user_id: ProductUserId,
         correlation_id: Option<OnboardingAuditCorrelationId>,
         outcome: OnboardingDataActionOutcome,
     ) -> Result<(), OnboardingAuditError> {
-        self.append_record(self.build_deletion_action_record(
-            product_user_id,
-            correlation_id,
-            outcome,
-        )?)
-        .await
+        self.append_record(self.build_deletion_action_record(correlation_id, outcome)?)
+            .await
     }
 
-    /// Build a deletion record with no deleted values or account binding in its details.
+    /// Build a deletion record with no personal owner link, deleted values, or binding.
     pub fn build_deletion_action_record(
         &self,
-        product_user_id: ProductUserId,
         correlation_id: Option<OnboardingAuditCorrelationId>,
         outcome: OnboardingDataActionOutcome,
     ) -> Result<AppendOnboardingAuditRecord, OnboardingAuditError> {
@@ -601,7 +599,7 @@ impl OnboardingAuditPolicy {
             CATEGORY_DATA_DELETION,
             REASON_OWNER_DELETION,
             RETENTION_DELETE_OR_DEIDENTIFY,
-            product_user_id,
+            None,
             correlation_id,
             outcome,
         )
@@ -619,7 +617,7 @@ impl OnboardingAuditPolicy {
         category: &str,
         reason: &str,
         action: &str,
-        product_user_id: ProductUserId,
+        product_user_id: Option<ProductUserId>,
         correlation_id: Option<OnboardingAuditCorrelationId>,
         outcome: OnboardingDataActionOutcome,
     ) -> Result<AppendOnboardingAuditRecord, OnboardingAuditError> {
@@ -628,7 +626,7 @@ impl OnboardingAuditPolicy {
             category,
             outcome.as_str(),
             reason,
-            Some(product_user_id),
+            product_user_id,
             None,
             None,
             correlation_id,
@@ -924,15 +922,10 @@ mod tests {
             )
             .expect("export record");
         let deletion = policy
-            .build_deletion_action_record(
-                owner,
-                Some(correlation),
-                OnboardingDataActionOutcome::Failed,
-            )
+            .build_deletion_action_record(Some(correlation), OnboardingDataActionOutcome::Failed)
             .expect("deletion record");
         let already_applied = policy
             .build_deletion_action_record(
-                owner,
                 Some(correlation),
                 OnboardingDataActionOutcome::AlreadyApplied,
             )
@@ -955,6 +948,10 @@ mod tests {
         assert_eq!(retention.document_id, None);
         assert_eq!(export.document_id, None);
         assert_eq!(deletion.document_id, None);
+        assert_eq!(retention.product_user_id, Some(owner));
+        assert_eq!(export.product_user_id, Some(owner));
+        assert_eq!(deletion.product_user_id, None);
+        assert_eq!(already_applied.product_user_id, None);
         assert_eq!(
             detail_pairs(&retention),
             vec![("retention_action", "cleanup")]

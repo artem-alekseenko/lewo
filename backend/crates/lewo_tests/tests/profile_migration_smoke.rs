@@ -3,9 +3,9 @@
 //! PostgreSQL 18.4. Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
 //! irreversible catalogue publication, composite session/document/assignment/event/exposure
 //! FKs, counted-exposure-to-counted-event binding, start/exit session requirements,
-//! language_sets / onboarding append-only mutation rules, column-level UPDATE grants
-//! (including blocked-until-only deleted-identity re-arm and account-deletion
-//! de-identification column grants), the schema-scoped pool
+//! language_sets / onboarding append-only UPDATE denial with account-deletion DELETE
+//! grants, column-level UPDATE grants (including blocked-until-only deleted-identity
+//! re-arm and account-deletion de-identification column grants), the schema-scoped pool
 //! search_path, and the full least-privilege role matrix.
 
 use std::collections::BTreeSet;
@@ -54,8 +54,8 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
-    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 4001, 4002, 4003, 4004,
-    4005, 4006, 4007,
+    1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
+    4004, 4005, 4006, 4007, 4008,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3343,7 +3343,10 @@ async fn profile_postgres_deletion_and_lifecycle_compatible() -> Result<()> {
         .await
     );
 
-    // Runtime onboarding role cannot UPDATE/DELETE append-only rows.
+    // Runtime onboarding role cannot UPDATE append-only event/fact columns.
+    // DELETE of owner personal-data rows is granted for account deletion (T261);
+    // this fixture leaves the rows so the migration owner can still demonstrate
+    // FK-ordered cleanup below.
     assert!(
         admin_exec_err(
             &onboarding,
@@ -3357,24 +3360,8 @@ async fn profile_postgres_deletion_and_lifecycle_compatible() -> Result<()> {
         admin_exec_err(
             &onboarding,
             &format!(
-                "DELETE FROM onboarding.onboarding_event_ingestions WHERE event_id = '{event}'"
-            )
-        )
-        .await
-    );
-    assert!(
-        admin_exec_err(
-            &onboarding,
-            &format!(
                 "UPDATE onboarding.onboarding_product_facts SET fact_type = 'exit' WHERE fact_id = '{fact}'"
             )
-        )
-        .await
-    );
-    assert!(
-        admin_exec_err(
-            &onboarding,
-            &format!("DELETE FROM onboarding.onboarding_product_facts WHERE fact_id = '{fact}'")
         )
         .await
     );
@@ -3440,6 +3427,7 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     let other_document = tid(GROUP, 9);
     let other_correlation = tid(GROUP, 10);
     let other_binding = tid(GROUP, 11);
+    let audit = tid(GROUP, 12);
 
     admin_exec(
         &admin,
@@ -3545,6 +3533,17 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
                 capabilities_digest, capability_rule_version, resolution_state, created_at)
              VALUES ('{document}', '{session}', '{user}', '{operation}', '{correlation}',
                      decode(repeat('11', 32), 'hex'), 'v1', 'draft', now())"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO onboarding.onboarding_audit_records(
+                audit_id, occurred_at, category, outcome, reason, product_user_id,
+                document_id, correlation_id, rule_version, details)
+             VALUES ('{audit}', now(), 'data_deletion', 'completed', 'owner_deletion',
+                     '{user}', '{document}', '{correlation}', 'onboarding-audit-v1', '{{}}'::jsonb)"
         ),
     )
     .await?;
@@ -3811,6 +3810,81 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         (true, true, true, true, false, false, false, false)
     );
 
+    let onboarding_deletion_privileges: (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.screen_document_resolutions',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.onboarding_sessions',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.experiment_assignments',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.onboarding_event_ingestions',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.onboarding_product_facts',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.counted_exposures',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.profile_completion_projections',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_onboarding',
+                'onboarding.onboarding_audit_records',
+                'product_user_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.onboarding_audit_records',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.experiment_configurations',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_onboarding',
+                'onboarding.experiment_analysis_snapshots',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_onboarding',
+                'onboarding.screen_document_resolutions',
+                'account_binding_id',
+                'UPDATE')",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(
+        onboarding_deletion_privileges,
+        (
+            true, true, true, true, true, true, true, true, false, false, false, true
+        )
+    );
+
     // profile: forbidden columns on language_profiles / profile_operations.
     assert!(
         admin_exec_err(
@@ -3942,6 +4016,45 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     assert!(
         onboarding_binding_update,
         "lewo_onboarding must UPDATE account_binding_id for draft→issued finalization"
+    );
+    admin_exec(
+        &onboarding,
+        &format!(
+            "UPDATE onboarding.onboarding_audit_records
+                SET product_user_id = NULL
+              WHERE product_user_id = '{user}'"
+        ),
+    )
+    .await?;
+    assert!(
+        admin_exec_err(
+            &onboarding,
+            "UPDATE onboarding.onboarding_audit_records SET reason = 'x'",
+        )
+        .await,
+        "onboarding runtime role must not update non-link audit columns"
+    );
+    admin_exec(
+        &onboarding,
+        &format!(
+            "DELETE FROM onboarding.screen_document_resolutions WHERE document_id = '{document}'"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &onboarding,
+        &format!(
+            "DELETE FROM onboarding.onboarding_sessions WHERE onboarding_session_id = '{session}'"
+        ),
+    )
+    .await?;
+    assert!(
+        admin_exec_err(
+            &onboarding,
+            "DELETE FROM onboarding.onboarding_audit_records",
+        )
+        .await,
+        "onboarding runtime role must not delete audit facts"
     );
 
     db.cleanup().await?;

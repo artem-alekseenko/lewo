@@ -174,7 +174,9 @@ impl DeletionContribution {
     /// Cleanup is idempotent. Unknown owners are indistinguishable from already-applied
     /// deletions (non-enumerating). Binding is never accepted as input, returned as output,
     /// written into retention or deletion audit details, or retained as a reuse registry.
-    /// A successful cleanup records a deletion action whose details cannot carry binding.
+    /// A successful cleanup records a deletion action whose details cannot carry binding
+    /// and whose durable fact is unlinked (`product_user_id` omitted) so the
+    /// deletion-action row cannot recreate the deleted owner's personal identifier.
     pub async fn contribute(
         &self,
         command: DeletionContributionCommand,
@@ -187,7 +189,7 @@ impl DeletionContribution {
 
         let outcome = contribution_outcome(cleanup);
         self.audit_policy
-            .record_deletion_action(command.product_user_id(), command.correlation_id(), outcome)
+            .record_deletion_action(command.correlation_id(), outcome)
             .await
             .map_err(map_audit_error)?;
 
@@ -372,7 +374,7 @@ mod tests {
         assert_eq!(records[0].category.as_str(), "data_deletion");
         assert_eq!(records[0].reason.as_str(), "owner_deletion");
         assert_eq!(records[0].outcome.as_str(), "completed");
-        assert_eq!(records[0].product_user_id, Some(owner_id()));
+        assert_eq!(records[0].product_user_id, None);
         assert_eq!(records[0].correlation_id, Some(correlation_id()));
         assert_eq!(records[0].document_id, None);
         assert_eq!(records[0].assignment_id, None);
@@ -409,6 +411,10 @@ mod tests {
             "already_applied"
         );
         assert_eq!(
+            harness.audits.lock().expect("audits lock")[0].product_user_id,
+            None
+        );
+        assert_eq!(
             harness.audits.lock().expect("audits lock")[0].details[0]
                 .value()
                 .as_str(),
@@ -440,7 +446,33 @@ mod tests {
                 .as_str(),
             "already_applied"
         );
+        assert_eq!(
+            harness.audits.lock().expect("audits lock")[0].product_user_id,
+            None
+        );
         assert_audit_has_no_binding(&harness.audits.lock().expect("audits lock"));
+    }
+
+    #[test]
+    fn deletion_action_audit_leaves_no_product_user_id_link() {
+        let cases = [
+            DeletionCleanupOutcome::Cleaned,
+            DeletionCleanupOutcome::AlreadyCleaned,
+            DeletionCleanupOutcome::NotApplicable,
+        ];
+        for cleanup in cases {
+            let harness = service(Ok(cleanup), Ok(OnboardingAuditAppended));
+            ready(harness.service.contribute(command())).expect("deletion contribution");
+            let records = harness.audits.lock().expect("audits lock");
+            assert_eq!(records.len(), 1);
+            assert_eq!(
+                records[0].product_user_id, None,
+                "deletion-action audit must not recreate a ProductUserId link after cleanup"
+            );
+            assert_eq!(records[0].category.as_str(), "data_deletion");
+            assert_eq!(records[0].reason.as_str(), "owner_deletion");
+            assert_audit_has_no_binding(&records);
+        }
     }
 
     #[test]
@@ -462,7 +494,6 @@ mod tests {
             .expect("retention record");
         let deletion = policy
             .build_deletion_action_record(
-                owner_id(),
                 Some(correlation_id()),
                 OnboardingDataActionOutcome::Completed,
             )
@@ -473,6 +504,8 @@ mod tests {
         assert_eq!(retention.details[0].value().as_str(), "cleanup");
         assert_eq!(deletion.category.as_str(), "data_deletion");
         assert_eq!(deletion.reason.as_str(), "owner_deletion");
+        assert_eq!(deletion.product_user_id, None);
+        assert_eq!(retention.product_user_id, Some(owner_id()));
         assert_audit_has_no_binding(&[retention, deletion]);
     }
 
