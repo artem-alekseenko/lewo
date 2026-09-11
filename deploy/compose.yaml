@@ -41,6 +41,15 @@
 #   docker compose -f deploy/compose.yaml --profile recovery run --rm restore-test
 # Off-host backup restore bind-mounts host ciphertext, independent checksum,
 # key, and report directory as documented in compose.recovery.yaml.
+#
+# Load profile (T292, quickstart §10) is the k6 one-shot against this topology and
+# is not started by default. Prefer the wrapper; the equivalent Compose command is:
+#   docker compose -f deploy/compose.yaml --profile load run --rm k6
+# The distroless app image has no probe binary, so k6 depends on app
+# service_started and then wait_and_run.sh requires each direct /live and
+# /ready response to be HTTP 200 (redirects rejected) before k6 run. Host
+# bearer tokens and optional summary directory are remapped
+# onto container paths as documented on the k6 service. Do not pass --http-debug.
 
 name: lewo-language-profile-onboarding
 
@@ -191,6 +200,34 @@ services:
       catalogue-import:
         condition: service_completed_successfully
       otel-collector:
+        condition: service_started
+
+  k6:
+    profiles: ["load"]
+    image: grafana/k6:2.1.0@sha256:65c920dc067d5e2e00befbf982af6ad6ad0117034e8b1c65817c7975c52d4669
+    restart: "no"
+    user: "12345:12345"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/k6
+    working_dir: /home/k6
+    environment:
+      LEWO_K6_BASE_URL: ${LEWO_K6_BASE_URL:-http://app:8080}
+      LEWO_K6_READY_TIMEOUT_SEC: ${LEWO_K6_READY_TIMEOUT_SEC:-90}
+      LEWO_K6_BEARER_TOKENS: ${LEWO_K6_BEARER_TOKENS:-}
+      LEWO_K6_BEARER_TOKENS_FILE: ${LEWO_K6_BEARER_TOKENS_FILE:+/run/lewo/k6/tokens}
+      LEWO_K6_SUMMARY_PATH: ${LEWO_K6_SUMMARY_DIR:+/run/lewo/k6/outgoing/k6-summary.json}
+    volumes:
+      - ./k6/onboarding_capacity.js:/scripts/onboarding_capacity.js:ro
+      - ./k6/wait_and_run.sh:/scripts/wait_and_run.sh:ro
+      - ${LEWO_K6_BEARER_TOKENS_FILE:-./k6/placeholders/absent}:/run/lewo/k6/tokens:ro
+      - ${LEWO_K6_SUMMARY_DIR:-./k6/outgoing}:/run/lewo/k6/outgoing
+    entrypoint: ["/bin/sh", "/scripts/wait_and_run.sh"]
+    networks:
+      - lewo
+    depends_on:
+      app:
         condition: service_started
 
 networks:
