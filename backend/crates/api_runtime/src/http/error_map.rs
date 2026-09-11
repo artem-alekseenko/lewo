@@ -11,6 +11,8 @@ use identity_access::application::ports::identity_resolution_unit_of_work::Ident
 use identity_access::domain::eligibility::EligibilityDecisionKind;
 use serde::Serialize;
 
+use crate::observability::ObservabilitySignals;
+
 use super::error_envelope::{RequestCorrelationId, api_error_response};
 
 /// Shape of the public envelope required for one mapped identity error.
@@ -113,6 +115,7 @@ pub fn resolve_product_user_error_response(
     error: IdentityResolutionApplicationError,
     correlation_id: &RequestCorrelationId,
 ) -> Response {
+    ObservabilitySignals::process().record_identity_resolution(error, correlation_id.as_str());
     render(map_resolve_product_user_error(error), correlation_id)
 }
 
@@ -138,6 +141,13 @@ pub fn authorize_active_user_error_response(
     error: AuthorizeActiveUserError,
     correlation_id: &RequestCorrelationId,
 ) -> Response {
+    let result_code = match error {
+        AuthorizeActiveUserError::Disabled => "account_disabled",
+        AuthorizeActiveUserError::Deleted => "account_deleted",
+        AuthorizeActiveUserError::AuditPersistenceUnavailable => "identity_unavailable",
+    };
+    ObservabilitySignals::process()
+        .record_authorize_active_user(result_code, correlation_id.as_str());
     render(map_authorize_active_user_error(error), correlation_id)
 }
 

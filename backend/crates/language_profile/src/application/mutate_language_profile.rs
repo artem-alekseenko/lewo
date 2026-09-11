@@ -489,16 +489,22 @@ pub trait ProfileMutationSessionFactory: Send + Sync {
 }
 
 /// Public success outcomes. Replay of a prior logical success stays in this enum.
+///
+/// `exact_replay` is a bounded classification for FR-OBS-002 mutation-retry
+/// instrumentation. HTTP TypeSpec envelopes ignore it and keep first-use and
+/// replay responses identical.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MutateLanguageProfileResult {
     Accepted {
         profile: ActiveLanguageProfile,
         terminal_at: ServerInstant,
         created_first_language_set: bool,
+        exact_replay: bool,
     },
     Unchanged {
         profile: ActiveLanguageProfile,
         terminal_at: ServerInstant,
+        exact_replay: bool,
     },
 }
 
@@ -515,6 +521,16 @@ impl MutateLanguageProfileResult {
         match self {
             Self::Accepted { terminal_at, .. } | Self::Unchanged { terminal_at, .. } => {
                 *terminal_at
+            }
+        }
+    }
+
+    /// True when this success is an exact replay of a stored terminal result.
+    #[must_use]
+    pub const fn exact_replay(&self) -> bool {
+        match self {
+            Self::Accepted { exact_replay, .. } | Self::Unchanged { exact_replay, .. } => {
+                *exact_replay
             }
         }
     }
@@ -687,6 +703,7 @@ impl MutateLanguageProfile {
                     profile,
                     terminal_at: completed_at,
                     created_first_language_set,
+                    exact_replay: true,
                 })
             }
             ReplayFinish::Unchanged {
@@ -703,6 +720,7 @@ impl MutateLanguageProfile {
                 Ok(MutateLanguageProfileResult::Unchanged {
                     profile,
                     terminal_at: completed_at,
+                    exact_replay: true,
                 })
             }
             ReplayFinish::VersionConflict { current_version } => {
@@ -939,10 +957,12 @@ impl MutateLanguageProfile {
                 profile,
                 terminal_at: snapshot.completed_at,
                 created_first_language_set,
+                exact_replay: false,
             }),
             PersistedMutationKind::Unchanged => Ok(MutateLanguageProfileResult::Unchanged {
                 profile,
                 terminal_at: snapshot.completed_at,
+                exact_replay: false,
             }),
         }
     }
@@ -1554,10 +1574,12 @@ mod tests {
         match result {
             MutateLanguageProfileResult::Accepted {
                 created_first_language_set,
+                exact_replay,
                 profile,
                 ..
             } => {
                 assert!(created_first_language_set);
+                assert!(!exact_replay);
                 assert_eq!(profile.account_binding_id(), account_binding_id);
                 assert_eq!(profile.version(), LanguageSetVersion::FIRST);
             }
@@ -1635,9 +1657,11 @@ mod tests {
             result,
             MutateLanguageProfileResult::Accepted {
                 created_first_language_set: true,
+                exact_replay: true,
                 ..
             }
         ));
+        assert!(result.exact_replay());
         assert_eq!(
             harness.calls.lock().expect("calls lock").as_slice(),
             ["operation", "load_head", "load_set", "commit"]
@@ -1739,7 +1763,10 @@ mod tests {
             ready(unchanged.service.mutate(command(Some(1), TARGET_ID))).expect("unchanged save");
         assert!(matches!(
             result,
-            MutateLanguageProfileResult::Unchanged { .. }
+            MutateLanguageProfileResult::Unchanged {
+                exact_replay: false,
+                ..
+            }
         ));
         assert!(unchanged.outbox.lock().expect("outbox lock").is_empty());
 
@@ -1801,6 +1828,7 @@ mod tests {
             result,
             MutateLanguageProfileResult::Accepted {
                 created_first_language_set: false,
+                exact_replay: false,
                 ..
             }
         ));

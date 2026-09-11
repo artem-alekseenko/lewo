@@ -65,6 +65,11 @@ pub enum ExperimentAnalysisWorkerSignal {
     AlreadyPersisted {
         decision: ExperimentDecision,
     },
+    /// Bounded derived completion/abandonment counts at analysis persist (FR-OBS-002).
+    DerivedOutcomes {
+        abandonments: u64,
+        completions: u64,
+    },
     SafetyStopInvoked,
     OutboxUnavailable,
     AnalysisUnavailable,
@@ -310,6 +315,13 @@ impl ExperimentAnalysisWorker {
             PersistExperimentAnalysisOutcome::Inserted => {
                 self.signals
                     .emit(ExperimentAnalysisWorkerSignal::Persisted { decision });
+                self.signals
+                    .emit(ExperimentAnalysisWorkerSignal::DerivedOutcomes {
+                        abandonments: snapshot.guardrail_counts().abandonment(),
+                        completions: snapshot
+                            .guided_completions()
+                            .saturating_add(snapshot.compact_completions()),
+                    });
                 ExperimentAnalysisWorkerTick::Persisted
             }
             PersistExperimentAnalysisOutcome::AlreadyPresent => {
@@ -886,6 +898,14 @@ mod tests {
                 .snapshot()
                 .contains(&ExperimentAnalysisWorkerSignal::Persisted {
                     decision: ExperimentDecision::CompactWinner,
+                })
+        );
+        assert!(
+            signals
+                .snapshot()
+                .contains(&ExperimentAnalysisWorkerSignal::DerivedOutcomes {
+                    abandonments: 170,
+                    completions: 230,
                 })
         );
         assert_eq!(

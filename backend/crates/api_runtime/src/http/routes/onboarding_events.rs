@@ -53,6 +53,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
+use crate::observability::{ObservabilitySignals, instrument_http};
 
 const MAXIMUM_EXPERIMENT_KEY_CHARS: usize = 128;
 const MAXIMUM_EXPERIMENT_VERSION_CHARS: usize = 128;
@@ -125,6 +126,7 @@ pub fn onboarding_event_routes(state: OnboardingEventRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
+        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn ingest_onboarding_event(
@@ -192,14 +194,42 @@ async fn dispatch_ingest(
     };
     let command = match IngestOnboardingEventCommand::new(owner, parsed.envelope, body) {
         Ok(command) => command,
-        Err(error) => return map_ingest_error(error, correlation_id, &event_id_text),
+        Err(error) => {
+            ObservabilitySignals::process().record_onboarding_event_error(
+                &error,
+                None,
+                None,
+                correlation_id.as_str(),
+            );
+            return map_ingest_error(error, correlation_id, &event_id_text);
+        }
     };
+    let platform = command.envelope().platform();
+    let schema_version = command.envelope().schema_version().as_str().to_owned();
+    let recorded_body = command.body().clone();
     match ingest.ingest(command).await {
-        Ok(outcome) => match ingestion_result_body(&outcome, &event_id_text) {
-            Ok(body) => (StatusCode::OK, Json(body)).into_response(),
-            Err(()) => infrastructure_unavailable(correlation_id),
-        },
-        Err(error) => map_ingest_error(error, correlation_id, &event_id_text),
+        Ok(outcome) => {
+            ObservabilitySignals::process().record_onboarding_event(
+                &recorded_body,
+                &outcome,
+                platform,
+                &schema_version,
+                correlation_id.as_str(),
+            );
+            match ingestion_result_body(&outcome, &event_id_text) {
+                Ok(body) => (StatusCode::OK, Json(body)).into_response(),
+                Err(()) => infrastructure_unavailable(correlation_id),
+            }
+        }
+        Err(error) => {
+            ObservabilitySignals::process().record_onboarding_event_error(
+                &error,
+                Some(platform),
+                Some(schema_version.as_str()),
+                correlation_id.as_str(),
+            );
+            map_ingest_error(error, correlation_id, &event_id_text)
+        }
     }
 }
 
@@ -244,6 +274,8 @@ fn identity_audit_correlation(
 }
 
 fn authentication_required(correlation_id: &RequestCorrelationId) -> Response {
+    ObservabilitySignals::process()
+        .record_authentication("authentication_required", correlation_id.as_str());
     api_error_response(
         StatusCode::UNAUTHORIZED,
         "authentication_required",

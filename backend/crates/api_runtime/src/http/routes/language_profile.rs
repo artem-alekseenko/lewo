@@ -44,6 +44,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
+use crate::observability::{ObservabilitySignals, instrument_http};
 
 /// FR-SEC-002: profile mutation bodies MUST be at most 64 KiB.
 const PROFILE_MUTATION_MAX_BYTES: usize = DEFAULT_PROFILE_MUTATION_MAX_BYTES as usize;
@@ -96,6 +97,7 @@ pub fn language_profile_routes(state: LanguageProfileRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
+        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn get_language_profile(
@@ -164,7 +166,10 @@ async fn dispatch_read(
 ) -> Response {
     match read_language_profile.read(owner).await {
         Ok(profile) => match language_profile_view(&profile) {
-            Ok(view) => (StatusCode::OK, Json(view)).into_response(),
+            Ok(view) => {
+                ObservabilitySignals::process().record_profile_read("ok", correlation_id.as_str());
+                (StatusCode::OK, Json(view)).into_response()
+            }
             Err(()) => infrastructure_unavailable(correlation_id),
         },
         Err(error) => map_read_error(error, correlation_id),
@@ -185,7 +190,11 @@ async fn dispatch_mutate(
     };
     match mutate_language_profile.mutate(command).await {
         Ok(result) => match mutation_result_body(&result, &operation_id_text) {
-            Ok(body) => (StatusCode::OK, Json(body)).into_response(),
+            Ok(body) => {
+                ObservabilitySignals::process()
+                    .record_profile_mutate_success(&result, correlation_id.as_str());
+                (StatusCode::OK, Json(body)).into_response()
+            }
             Err(()) => infrastructure_unavailable(correlation_id),
         },
         Err(error) => map_mutate_error(
@@ -213,6 +222,8 @@ fn identity_audit_correlation(
 }
 
 fn authentication_required(correlation_id: &RequestCorrelationId) -> Response {
+    ObservabilitySignals::process()
+        .record_authentication("authentication_required", correlation_id.as_str());
     api_error_response(
         StatusCode::UNAUTHORIZED,
         "authentication_required",
@@ -234,6 +245,7 @@ fn map_read_error(
     error: ReadLanguageProfileError,
     correlation_id: &RequestCorrelationId,
 ) -> Response {
+    ObservabilitySignals::process().record_profile_read_error(&error, correlation_id.as_str());
     match error {
         ReadLanguageProfileError::ResourceNotFound => api_error_response(
             StatusCode::NOT_FOUND,
@@ -255,6 +267,7 @@ fn map_mutate_error(
     operation_id: Option<&str>,
     observed_version: Option<u32>,
 ) -> Response {
+    ObservabilitySignals::process().record_profile_mutate_error(&error, correlation_id.as_str());
     match error {
         MutateLanguageProfileError::AccountAccessUnavailable => {
             account_access_unavailable_error_response(correlation_id)
@@ -1286,6 +1299,7 @@ mod tests {
             profile,
             terminal_at: ServerInstant::from_unix_micros(VIEW_UPDATED_AT_MICROS),
             created_first_language_set: true,
+            exact_replay: false,
         };
         let body = mutation_result_body(&result, "00000000-0000-4000-8000-000000000003")
             .expect("mutation body");

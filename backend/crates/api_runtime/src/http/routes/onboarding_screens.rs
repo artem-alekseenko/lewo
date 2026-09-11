@@ -63,6 +63,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
+use crate::observability::{ObservabilitySignals, instrument_http};
 
 /// FR-SEC-002: ScreenDocument values MUST be at most 256 KiB.
 const SCREEN_DOCUMENT_MAX_BYTES: usize = DEFAULT_SCREEN_DOCUMENT_MAX_BYTES as usize;
@@ -110,6 +111,7 @@ pub fn onboarding_screen_routes(state: OnboardingScreenRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
+        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn resolve_onboarding_screen_document(
@@ -174,9 +176,14 @@ async fn dispatch_resolve(
     );
     match workflow.resolve(command).await {
         Ok(ResolveOnboardingScreenOutcome::Issued(issued)) => {
+            ObservabilitySignals::process().record_screen_issued(
+                issued.document().experiment_delivery(),
+                correlation_id.as_str(),
+            );
             screen_document_response(&issued, correlation_id)
         }
         Ok(ResolveOnboardingScreenOutcome::CompatibilityUnavailable(unavailable)) => {
+            ObservabilitySignals::process().record_screen_compatibility(correlation_id.as_str());
             compatibility_unavailable_response(unavailable)
         }
         Err(error) => map_resolve_error(error, correlation_id, &operation_id_text),
@@ -199,6 +206,8 @@ fn identity_audit_correlation(
 }
 
 fn authentication_required(correlation_id: &RequestCorrelationId) -> Response {
+    ObservabilitySignals::process()
+        .record_authentication("authentication_required", correlation_id.as_str());
     api_error_response(
         StatusCode::UNAUTHORIZED,
         "authentication_required",
@@ -283,6 +292,7 @@ fn map_resolve_error(
     correlation_id: &RequestCorrelationId,
     operation_id: &str,
 ) -> Response {
+    ObservabilitySignals::process().record_screen_error(&error, correlation_id.as_str());
     match error {
         ResolveOnboardingScreenError::AccountAccessUnavailable => {
             account_access_unavailable_error_response(correlation_id)

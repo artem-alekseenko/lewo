@@ -16,6 +16,8 @@ use identity_access::application::ports::{
     SecretBearerToken,
 };
 
+use crate::observability::ObservabilitySignals;
+
 use super::error_envelope::{CorrelationIdProvider, RequestCorrelationId, api_error_response};
 
 /// Maximum field bytes: exact JWT ceiling plus the one `Bearer ` framing sequence.
@@ -241,6 +243,7 @@ fn authentication_error(
     error: AuthenticationPublicError,
     correlation_id: RequestCorrelationId,
 ) -> Response {
+    ObservabilitySignals::process().record_authentication(error.code(), correlation_id.as_str());
     let status = error.status();
     let mut response =
         api_error_response(status, error.code(), error.message_id(), &correlation_id);
