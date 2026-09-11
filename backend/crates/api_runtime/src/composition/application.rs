@@ -5,7 +5,8 @@
 //! profile and screen routes are reused rather than reconstructed (ADR-0006).
 //!
 //! Does not migrate, bind, spawn workers, or install the process tracing subscriber
-//! during [`Application::from_source`]. `main.rs` wiring remains a later task.
+//! during [`Application::from_source`]. The process binary `src/main.rs` (T278) runs
+//! only through [`run`].
 
 use std::fmt;
 use std::sync::Arc;
@@ -528,6 +529,39 @@ mod tests {
         assert!(
             !from_source.contains("tokio::spawn"),
             "from_source must not spawn worker tasks"
+        );
+    }
+
+    #[test]
+    fn process_entrypoint_runs_only_through_full_application_composition() {
+        let source = include_str!("../main.rs");
+        assert!(
+            source.contains("composition::application"),
+            "production entrypoint must import composition/application.rs"
+        );
+        assert!(
+            source.contains("application::run()"),
+            "production entrypoint must invoke application::run"
+        );
+        assert!(
+            !source.contains("guided_application"),
+            "production entrypoint must not run guided composition"
+        );
+        assert!(
+            !source.contains("TcpListener"),
+            "production entrypoint must not bind a listener itself"
+        );
+        assert!(
+            !source.contains("tokio::spawn"),
+            "production entrypoint must not spawn workers itself"
+        );
+        assert!(
+            !source.contains("TelemetryRuntime"),
+            "production entrypoint must not install telemetry itself"
+        );
+        assert!(
+            !source.contains("run_reviewed_migrations"),
+            "production entrypoint must not migrate on startup"
         );
     }
 }

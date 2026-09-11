@@ -1,9 +1,22 @@
-//! Minimal process entrypoint for Phase 1.
+//! Production HTTP process entrypoint (T278).
 //!
-//! This binary only starts a process and exits. It does not load configuration,
-//! construct routes, start workers, serve Vue assets, emit telemetry, or perform
-//! graceful drain.
+//! Runs only through `composition/application.rs` (ADR-0006, plan Delivery).
+//! Does not assemble routes, bind a listener, start workers, serve Vue assets,
+//! install telemetry, migrate, or drain independently. Guided composition remains
+//! `cargo run -p api_runtime --bin guided_server`. Explicit migrations remain the
+//! dedicated `migrate` binary.
 
-fn main() {
-    // Intentionally empty: later phases replace this with composition wiring.
+use std::process::ExitCode;
+
+use api_runtime::composition::application;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match application::run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("api_runtime failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
