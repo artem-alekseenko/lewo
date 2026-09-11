@@ -1,0 +1,113 @@
+# Isolated Compose recovery profile for language-profile onboarding
+# (T288, Migration Requirements, quickstart §11, ADR-0006).
+#
+# Not started by default. Included from compose.yaml so the quickstart command
+# works, and usable standalone when only a restore drill is required:
+#   docker compose -f deploy/compose.yaml --profile recovery run --rm restore-test
+#   docker compose -f deploy/compose.recovery.yaml --profile recovery run --rm restore-test
+#
+# Restores into postgres-recovery (separate volume from the local app database).
+# Production off-host backup credentials, encryption keys, and Ansible restore
+# automation stay outside this repository. This file supplies the same pinned
+# PostgreSQL 18.4 major and a local encrypted pg_dump restore harness.
+#
+# Required environment:
+#   LEWO_POSTGRES_PASSWORD
+#
+# Host-provided off-host backup (optional). When these are unset, the harness
+# creates an ephemeral encrypted dump inside the container. When they are set,
+# Compose bind-mounts the host artifacts onto fixed container paths and remaps
+# the environment so restore-test.sh never has to read a host path:
+#
+#   LEWO_RESTORE_BACKUP_PATH           host ciphertext; mounted ro at
+#                                      /restore/incoming/backup
+#   LEWO_RESTORE_BACKUP_CHECKSUM_PATH  independently produced SHA-256 sidecar
+#                                      or manifest; mounted ro at
+#                                      /restore/incoming/backup.sha256
+#                                      (required for a supplied backup)
+#   LEWO_RESTORE_KEY_FILE              AES key file; mounted ro at
+#                                      /restore/incoming/key
+#   LEWO_RESTORE_BACKUP_TAKEN_AT       RFC3339 UTC timestamp of the backup
+#   LEWO_RESTORE_REPORT_DIR            writable host directory; mounted at
+#                                      /restore/outgoing (uid 999 must be able
+#                                      to write; e.g. chmod 1777)
+#
+# Example (off-host backup restore through the required Compose command):
+#   export LEWO_RESTORE_BACKUP_PATH=/var/backups/lewo/daily.enc
+#   export LEWO_RESTORE_BACKUP_CHECKSUM_PATH=/var/backups/lewo/daily.enc.sha256
+#   export LEWO_RESTORE_KEY_FILE=/var/backups/lewo/daily.key
+#   export LEWO_RESTORE_BACKUP_TAKEN_AT=2026-09-10T00:00:00Z
+#   mkdir -p /tmp/lewo-restore-report && chmod 1777 /tmp/lewo-restore-report
+#   export LEWO_RESTORE_REPORT_DIR=/tmp/lewo-restore-report
+#   docker compose -f deploy/compose.yaml --profile recovery run --rm restore-test
+#
+# Backup and key files must be readable by container uid/gid 999:999.
+# Placeholder files keep Compose valid when no host backup is supplied; they
+# are not used as integrity evidence.
+
+services:
+  postgres-recovery:
+    profiles: ["recovery"]
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: "no"
+    environment:
+      POSTGRES_USER: lewo_migrate
+      POSTGRES_DB: lewo
+      POSTGRES_PASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-recovery-data:/var/lib/postgresql
+    networks:
+      - lewo
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lewo_migrate -d lewo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  restore-test:
+    profiles: ["recovery"]
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: "no"
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      PGHOST: postgres-recovery
+      PGPORT: "5432"
+      PGUSER: lewo_migrate
+      PGDATABASE: lewo
+      PGPASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+      LEWO_RESTORE_PGHOST: postgres-recovery
+      LEWO_RESTORE_PGPORT: "5432"
+      LEWO_RESTORE_PGUSER: lewo_migrate
+      LEWO_RESTORE_PGDATABASE: lewo
+      LEWO_RESTORE_BACKUP_PATH: ${LEWO_RESTORE_BACKUP_PATH:+/restore/incoming/backup}
+      LEWO_RESTORE_BACKUP_CHECKSUM_PATH: ${LEWO_RESTORE_BACKUP_CHECKSUM_PATH:+/restore/incoming/backup.sha256}
+      LEWO_RESTORE_BACKUP_TAKEN_AT: ${LEWO_RESTORE_BACKUP_TAKEN_AT:-}
+      LEWO_RESTORE_KEY_FILE: ${LEWO_RESTORE_KEY_FILE:+/restore/incoming/key}
+      LEWO_RESTORE_REPORT_PATH: ${LEWO_RESTORE_REPORT_DIR:+/restore/outgoing/restore-report.json}
+    volumes:
+      - ./scripts/restore-test.sh:/restore-test.sh:ro
+      - ${LEWO_RESTORE_BACKUP_PATH:-./restore/placeholders/absent}:/restore/incoming/backup:ro
+      - ${LEWO_RESTORE_BACKUP_CHECKSUM_PATH:-./restore/placeholders/absent}:/restore/incoming/backup.sha256:ro
+      - ${LEWO_RESTORE_KEY_FILE:-./restore/placeholders/absent}:/restore/incoming/key:ro
+      - ${LEWO_RESTORE_REPORT_DIR:-./restore/outgoing}:/restore/outgoing
+    working_dir: /tmp
+    entrypoint: ["/bin/bash", "/restore-test.sh"]
+    networks:
+      - lewo
+    depends_on:
+      postgres-recovery:
+        condition: service_healthy
+
+networks:
+  lewo:
+    driver: bridge
+
+volumes:
+  postgres-recovery-data:
+    name: lewo-language-profile-onboarding_postgres-recovery-data

@@ -35,8 +35,17 @@
 #
 # The collector uses the reviewed local config at deploy/otel/otel-collector.yaml
 # (OTLP HTTP receiver on 4318; T286).
+#
+# Recovery profile (T288, quickstart §11) is defined in compose.recovery.yaml and
+# is not started by default:
+#   docker compose -f deploy/compose.yaml --profile recovery run --rm restore-test
+# Off-host backup restore bind-mounts host ciphertext, independent checksum,
+# key, and report directory as documented in compose.recovery.yaml.
 
 name: lewo-language-profile-onboarding
+
+include:
+  - path: compose.recovery.yaml
 
 x-app-image: &app-image
   image: lewo-language-profile-onboarding:local
