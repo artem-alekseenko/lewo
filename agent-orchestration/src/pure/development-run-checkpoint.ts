@@ -510,6 +510,7 @@ export function checkpointCompletionBaseline(
 ): TrustedDevelopmentCompletionBaselineV1 | null {
   if (
     isCheckpointV5(checkpoint) ||
+    isCheckpointV6(checkpoint) ||
     isCheckpointV4(checkpoint) ||
     isCheckpointV3(checkpoint) ||
     isCheckpointV2(checkpoint)
