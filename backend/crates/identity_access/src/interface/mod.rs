@@ -4,5 +4,6 @@
 
 pub mod cleanup;
 pub mod exact_bearer_test_verifier;
+pub mod export;
 pub mod firebase_verifier;
 pub mod identity_runtime;

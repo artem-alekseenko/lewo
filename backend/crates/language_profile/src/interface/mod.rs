@@ -6,4 +6,5 @@
 pub mod catalogue_runtime;
 pub mod catalogue_source;
 pub mod cleanup;
+pub mod export;
 pub mod profile_runtime;
