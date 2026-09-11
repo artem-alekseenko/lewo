@@ -1,0 +1,29 @@
+# Build-context exclusions for `docker build -f deploy/Containerfile .`
+# (ADR-0006: secrets and build tools stay out of image layers).
+
+.git
+.cursor
+.claude
+**/.DS_Store
+**/*.log
+
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.hmac
+**/*.p12
+**/*.pfx
+**/secrets/
+
+backend/target/
+backend/dependency-probes/target/
+backend/dependency-probes/target-regression/
+web/node_modules/
+web/dist/
+web/test-results/
+**/node_modules/
+
+artifacts/
+agent-orchestration/
+deploy/ansible/

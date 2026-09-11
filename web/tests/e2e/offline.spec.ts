@@ -371,17 +371,16 @@ async function readGuidedMutationError(response: {
       readonly retryable?: unknown;
     };
   };
-  const context: GuidedMutationError["context"] = {
-    operationId: body.context?.operationId,
-  };
-  if (body.context?.retryable !== undefined) {
-    context.retryable = body.context.retryable;
-  }
   return {
     status: response.status(),
     code: body.code,
     messageId: body.messageId,
-    context,
+    context: {
+      operationId: body.context?.operationId,
+      ...(body.context?.retryable !== undefined
+        ? { retryable: body.context.retryable }
+        : {}),
+    },
   };
 }
 

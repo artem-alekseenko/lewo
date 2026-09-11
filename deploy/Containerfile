@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1.7
+#
+# Multi-stage non-root application image (ADR-0006, Constitution XII).
+# Build from the repository root:
+#   docker build -f deploy/Containerfile --build-arg VITE_FIREBASE_API_KEY=... ...
+#
+# Vite inlines public Firebase web config at build time (FR-AUTH-011). Those
+# values are client-visible identifiers, not runtime secrets. Database URLs,
+# HMAC key material, and other secrets MUST NOT be passed as build-args.
+
+ARG NODE_IMAGE=node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
+ARG RUST_IMAGE=rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+
+# -----------------------------------------------------------------------------
+# Stage: hashed Vue production assets (Node 24.18.0 LTS).
+# -----------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS web
+
+WORKDIR /src/web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+COPY web /src/web
+COPY specs/001-language-profile-onboarding/contracts /src/specs/001-language-profile-onboarding/contracts
+
+# Public client Firebase config required for a successful production bundle.
+ARG VITE_FIREBASE_API_KEY
+ARG VITE_FIREBASE_AUTH_DOMAIN
+ARG VITE_FIREBASE_PROJECT_ID
+ARG VITE_FIREBASE_APP_ID
+ENV VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY} \
+    VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN} \
+    VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID} \
+    VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID}
+
+RUN set -eu; \
+    test -n "${VITE_FIREBASE_API_KEY}"; \
+    test -n "${VITE_FIREBASE_AUTH_DOMAIN}"; \
+    test -n "${VITE_FIREBASE_PROJECT_ID}"; \
+    test -n "${VITE_FIREBASE_APP_ID}"; \
+    npm run build
+
+# -----------------------------------------------------------------------------
+# Stage: api_runtime binary (Rust 1.97.1, edition 2024).
+# -----------------------------------------------------------------------------
+FROM ${RUST_IMAGE} AS rust
+
+WORKDIR /src
+COPY rust-toolchain.toml /src/rust-toolchain.toml
+COPY backend /src/backend
+
+WORKDIR /src/backend
+RUN cargo build --locked --release -p api_runtime --bin api_runtime \
+    && test -x /src/backend/target/release/api_runtime
+
+# -----------------------------------------------------------------------------
+# Stage: numeric non-root runtime. Copies only the binary, hashed Vue assets,
+# and relies on the distroless image for CA certificates (ADR-0006).
+# -----------------------------------------------------------------------------
+FROM ${RUNTIME_IMAGE}
+
+COPY --from=rust /src/backend/target/release/api_runtime /usr/local/bin/api_runtime
+COPY --from=web /src/web/dist /var/lewo/web/dist
+
+# Same-origin serving: Axum serves /api/v1 plus the compiled Vue shell (T044).
+ENV LEWO_STATIC_ASSETS_ROOT=/var/lewo/web/dist \
+    LEWO_HTTP_BIND_ADDR=0.0.0.0:8080 \
+    TMPDIR=/tmp \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/api_runtime"]
