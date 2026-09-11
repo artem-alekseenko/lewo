@@ -194,6 +194,7 @@ impl OnboardingExperimentStopReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnboardingDataActionOutcome {
     Completed,
+    AlreadyApplied,
     Failed,
 }
 
@@ -202,6 +203,7 @@ impl OnboardingDataActionOutcome {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Completed => "completed",
+            Self::AlreadyApplied => "already_applied",
             Self::Failed => "failed",
         }
     }
@@ -928,6 +930,13 @@ mod tests {
                 OnboardingDataActionOutcome::Failed,
             )
             .expect("deletion record");
+        let already_applied = policy
+            .build_deletion_action_record(
+                owner,
+                Some(correlation),
+                OnboardingDataActionOutcome::AlreadyApplied,
+            )
+            .expect("already-applied deletion record");
         assert_eq!(retention.category.as_str(), "data_retention");
         assert_eq!(retention.reason.as_str(), "retention_policy");
         assert_eq!(export.category.as_str(), "data_export");
@@ -935,6 +944,11 @@ mod tests {
         assert_eq!(export.outcome.as_str(), "completed");
         assert_eq!(deletion.category.as_str(), "data_deletion");
         assert_eq!(deletion.reason.as_str(), "owner_deletion");
+        assert_eq!(already_applied.outcome.as_str(), "already_applied");
+        assert_eq!(
+            OnboardingDataActionOutcome::AlreadyApplied.as_str(),
+            "already_applied"
+        );
         assert_eq!(retention.assignment_id, None);
         assert_eq!(export.assignment_id, None);
         assert_eq!(deletion.assignment_id, None);
@@ -953,6 +967,7 @@ mod tests {
         assert_no_sensitive_detail_keys(&retention);
         assert_no_sensitive_detail_keys(&export);
         assert_no_sensitive_detail_keys(&deletion);
+        assert_no_sensitive_detail_keys(&already_applied);
     }
 
     #[test]

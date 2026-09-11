@@ -11,6 +11,7 @@ pub mod audit_policy;
 pub mod classify_exposure;
 pub mod create_or_resume_screen_resolution;
 pub mod decide_experiment;
+pub mod deletion_contribution;
 pub mod deliver_profile_event;
 pub mod derive_experiment_outcomes;
 pub mod export_contribution;
@@ -47,6 +48,11 @@ pub use decide_experiment::{
     ExperimentDecisionReason, ExperimentGuardrailCounts, ExperimentOutboxWatermark,
     INTERVAL_ALGORITHM_VERSION, MINIMUM_EXPOSURES_PER_VARIANT, VariantPrimaryCounts,
     decide_experiment,
+};
+pub use deletion_contribution::{
+    DeletionCleanupOutcome, DeletionContribution, DeletionContributionCommand,
+    DeletionContributionError, OnboardingDeletionContribution, OnboardingDeletionRepository,
+    OnboardingDeletionRepositoryError,
 };
 pub use deliver_profile_event::{
     CompletionProjectionRepository, CompletionProjectionRepositoryError, DeliverProfileEvent,
