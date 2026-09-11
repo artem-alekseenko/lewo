@@ -10,6 +10,7 @@ pub mod identity_resolution_unit_of_work;
 pub mod mapping_repository;
 pub mod policy_provisioning_transaction;
 pub mod policy_repository;
+pub mod retention_repository;
 pub mod tombstone_repository;
 
 pub use deletion_repository::SqlxIdentityDeletionRepository;
@@ -23,6 +24,7 @@ pub use mapping_repository::SqlxMappingRepository;
 pub use policy_provisioning_transaction::PolicyProvisioningTestHooks;
 pub use policy_provisioning_transaction::SqlxPolicyProvisioningTransaction;
 pub use policy_repository::SqlxPolicyRepository;
+pub use retention_repository::SqlxIdentityRetentionRepository;
 pub use tombstone_repository::SqlxTombstoneRepository;
 
 fn generate_uuid_v4() -> [u8; 16] {

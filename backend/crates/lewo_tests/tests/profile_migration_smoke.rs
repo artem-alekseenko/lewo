@@ -55,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
-    4004, 4005, 4006, 4007, 4008,
+    4004, 4005, 4006, 4007, 4008, 4009,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3618,14 +3618,11 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         .await,
         "identity runtime role must not update non-link audit columns"
     );
-    assert!(
-        admin_exec_err(
-            &identity,
-            "DELETE FROM identity_access.identity_audit_records",
-        )
-        .await,
-        "identity runtime role must not delete audit facts"
-    );
+    admin_exec(
+        &identity,
+        "DELETE FROM identity_access.identity_audit_records",
+    )
+    .await?;
     assert!(
         admin_exec_err(
             &identity,
@@ -3673,16 +3670,6 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         .await,
         "identity runtime role must not update tombstone digest_key_id"
     );
-    assert!(
-        admin_exec_err(
-            &identity,
-            "DELETE FROM identity_access.deleted_identity_tombstones
-              WHERE identity_digest = decode(repeat('17', 32), 'hex')",
-        )
-        .await,
-        "identity runtime role must not delete tombstones"
-    );
-
     let tombstone: (String, String, i64, i64) = sqlx::query_as(
         "SELECT encode(identity_digest, 'hex'),
                 digest_key_id,
@@ -3697,6 +3684,20 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     assert_eq!(tombstone.1, "synthetic-rearm-key-v1");
     assert_eq!(tombstone.2, 1_767_398_400_000_000);
     assert_eq!(tombstone.3, 1_767_225_600_000_000);
+
+    admin_exec(
+        &identity,
+        "DELETE FROM identity_access.deleted_identity_tombstones
+          WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+    )
+    .await?;
+    let remaining_tombstones = scalar_i64(
+        &admin,
+        "SELECT COUNT(*)::bigint FROM identity_access.deleted_identity_tombstones
+          WHERE identity_digest = decode(repeat('17', 32), 'hex')",
+    )
+    .await?;
+    assert_eq!(remaining_tombstones, 0);
 
     let column_privileges: (bool, bool, bool, bool, bool) = sqlx::query_as(
         "SELECT
@@ -3727,9 +3728,9 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     )
     .fetch_one(&admin)
     .await?;
-    assert_eq!(column_privileges, (true, false, false, false, false));
+    assert_eq!(column_privileges, (true, false, false, false, true));
 
-    let deletion_privileges: (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    let deletion_privileges: (bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
         "SELECT
             has_column_privilege(
                 'lewo_identity_access',
@@ -3757,12 +3758,19 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
                 'UPDATE'),
             has_table_privilege(
                 'lewo_identity_access',
+                'identity_access.identity_audit_records',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_identity_access',
                 'identity_access.product_users',
                 'DELETE')",
     )
     .fetch_one(&admin)
     .await?;
-    assert_eq!(deletion_privileges, (true, true, false, true, true, false));
+    assert_eq!(
+        deletion_privileges,
+        (true, true, false, true, true, true, false)
+    );
 
     let profile_deletion_privileges: (bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(
@@ -4161,12 +4169,9 @@ async fn profile_postgres_full_role_matrix_and_temp_denial() -> Result<()> {
             .await
             .is_err()
     );
-    assert!(
-        sqlx::query("DELETE FROM identity_access.identity_audit_records")
-            .execute(&identity)
-            .await
-            .is_err()
-    );
+    sqlx::query("DELETE FROM identity_access.identity_audit_records")
+        .execute(&identity)
+        .await?;
 
     // Catalogue / config tables are read-only for runtime capability roles.
     assert!(

@@ -746,7 +746,6 @@ async fn identity_expired_persisted_tombstone_is_atomically_rearmed() -> Result<
             SET identity_digest = decode(repeat('72', 32), 'hex')",
         "UPDATE identity_access.deleted_identity_tombstones
             SET digest_key_id = 'synthetic-forbidden-replacement'",
-        "DELETE FROM identity_access.deleted_identity_tombstones",
     ] {
         assert!(
             sqlx::query(forbidden_update)

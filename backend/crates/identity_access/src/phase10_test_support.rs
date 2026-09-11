@@ -19,8 +19,8 @@ pub use crate::infrastructure::repositories::IdentityResolutionTestHooks;
 pub use crate::infrastructure::repositories::PolicyProvisioningTestHooks;
 pub use crate::infrastructure::repositories::{
     SqlxIdentityAuditRepository, SqlxIdentityDeletionRepository, SqlxIdentityExportRepository,
-    SqlxIdentityResolutionUnitOfWork, SqlxMappingRepository, SqlxPolicyProvisioningTransaction,
-    SqlxPolicyRepository, SqlxTombstoneRepository,
+    SqlxIdentityResolutionUnitOfWork, SqlxIdentityRetentionRepository, SqlxMappingRepository,
+    SqlxPolicyProvisioningTransaction, SqlxPolicyRepository, SqlxTombstoneRepository,
 };
 
 use crate::application::ports::{ExternalIdentity, VerifiedExternalPrincipal};

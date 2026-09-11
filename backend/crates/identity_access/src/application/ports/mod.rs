@@ -10,6 +10,7 @@ pub mod mapping_repository;
 pub mod policy_provisioning_transaction;
 pub mod policy_repository;
 pub mod provision_policy_principal;
+pub mod retention_repository;
 pub mod tombstone_repository;
 
 #[cfg(feature = "firebase-test-support")]
@@ -47,6 +48,9 @@ pub use provision_policy_principal::{
     ProductAccessDecision, ProvisionPolicyPrincipal, ProvisionPolicyPrincipalCommand,
     ProvisionPolicyPrincipalError, ProvisionPolicyPrincipalResult, RequiredConsentDecision,
     ValidatedPolicyProvision,
+};
+pub use retention_repository::{
+    IdentityRetentionRepository, IdentityRetentionRepositoryError, RetentionBatchOutcome,
 };
 pub use tombstone_repository::{
     TombstoneLookupResult, TombstoneRepository, TombstoneRepositoryError, TombstoneWriteResult,
