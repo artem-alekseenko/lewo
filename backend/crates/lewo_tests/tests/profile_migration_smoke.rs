@@ -55,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 4001, 4002, 4003, 4004,
-    4005, 4006,
+    4005, 4006, 4007,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3330,20 +3330,15 @@ async fn profile_postgres_deletion_and_lifecycle_compatible() -> Result<()> {
     )?)
     .await?;
 
-    // Runtime profile role cannot UPDATE/DELETE language_sets.
+    // Runtime profile role cannot UPDATE immutable language_sets. DELETE is granted for
+    // owner account deletion (T257); this fixture row is left in place so the migration
+    // owner can still demonstrate cascade cleanup below.
     assert!(
         admin_exec_err(
             &profile,
             &format!(
                 "UPDATE language_profile.language_sets SET version = 99 WHERE language_set_id = '{language_set}'"
             )
-        )
-        .await
-    );
-    assert!(
-        admin_exec_err(
-            &profile,
-            &format!("DELETE FROM language_profile.language_sets WHERE language_set_id = '{language_set}'")
         )
         .await
     );
@@ -3769,6 +3764,52 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     .fetch_one(&admin)
     .await?;
     assert_eq!(deletion_privileges, (true, true, false, true, true, false));
+
+    let profile_deletion_privileges: (bool, bool, bool, bool, bool, bool, bool, bool) =
+        sqlx::query_as(
+            "SELECT
+            has_table_privilege(
+                'lewo_language_profile',
+                'language_profile.language_profiles',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_language_profile',
+                'language_profile.language_sets',
+                'DELETE'),
+            has_table_privilege(
+                'lewo_language_profile',
+                'language_profile.profile_outbox',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_language_profile',
+                'language_profile.profile_audit_records',
+                'product_user_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_language_profile',
+                'language_profile.operation_nonreuse_tombstones',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_language_profile',
+                'language_profile.language_profiles',
+                'account_binding_id',
+                'UPDATE'),
+            has_table_privilege(
+                'lewo_language_profile',
+                'language_profile.profile_audit_records',
+                'DELETE'),
+            has_column_privilege(
+                'lewo_language_profile',
+                'language_profile.profile_operations',
+                'account_binding_id',
+                'UPDATE')",
+        )
+        .fetch_one(&admin)
+        .await?;
+    assert_eq!(
+        profile_deletion_privileges,
+        (true, true, true, true, false, false, false, false)
+    );
 
     // profile: forbidden columns on language_profiles / profile_operations.
     assert!(
