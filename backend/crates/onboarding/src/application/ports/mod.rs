@@ -19,6 +19,9 @@
 //! for reading and inserting immutable analysis snapshots (data-model Ownership
 //! `ReadExperimentReport`). Mature analysis facts are the dependency-direction
 //! boundary for the experiment-analysis worker (FR-EXP-013..015, CL-003).
+//! Time-based retention persistence is the dependency-direction boundary for
+//! onboarding cleanup SQL (CL-001, ADR-0002); account deletion remains a
+//! separate owner-scoped port.
 
 pub mod assignment_repository;
 pub mod completion_projection;
@@ -28,6 +31,7 @@ pub mod experiment_configuration_repository;
 pub mod feature_configuration_repository;
 pub mod onboarding_audit;
 pub mod read_experiment_report;
+pub mod retention_repository;
 pub mod timing_anchor;
 
 pub use assignment_repository::{
@@ -73,6 +77,9 @@ pub use onboarding_audit::{
 pub use read_experiment_report::{
     AnalysisSnapshotId, ExperimentAnalysisSnapshotRepository,
     ExperimentAnalysisSnapshotRepositoryError, ExperimentReport, PersistExperimentAnalysisOutcome,
+};
+pub use retention_repository::{
+    OnboardingRetentionRepository, OnboardingRetentionRepositoryError, RetentionBatchOutcome,
 };
 pub use timing_anchor::{
     IssueTimingAnchorCommand, IssueTimingAnchorError, IssuedScreenTimingAnchor,

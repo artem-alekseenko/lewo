@@ -55,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
-    4004, 4005, 4006, 4007, 4008, 4009, 4010,
+    4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3910,7 +3910,7 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     assert_eq!(
         onboarding_deletion_privileges,
         (
-            true, true, true, true, true, true, true, true, false, false, false, true
+            true, true, true, true, true, true, true, true, true, false, true, true
         )
     );
 
@@ -4094,14 +4094,16 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         ),
     )
     .await?;
-    assert!(
-        admin_exec_err(
-            &onboarding,
-            "DELETE FROM onboarding.onboarding_audit_records",
-        )
-        .await,
-        "onboarding runtime role must not delete audit facts"
-    );
+    admin_exec(
+        &onboarding,
+        "DELETE FROM onboarding.onboarding_audit_records",
+    )
+    .await?;
+    admin_exec(
+        &onboarding,
+        "DELETE FROM onboarding.experiment_analysis_snapshots",
+    )
+    .await?;
 
     db.cleanup().await?;
     Ok(())
