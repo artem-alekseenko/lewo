@@ -1,0 +1,97 @@
+# Versioned infrastructure cost-input worksheet (T294).
+#
+# Feature: 001-language-profile-onboarding
+# Refs: FR-COST-001, FR-COST-002, CL-002, RISK-014, ADR-0006, research.md §12
+#
+# This file is the approved monthly envelope at approximately 1,000 first-year
+# users. It does not select production VPS, TLS-proxy, object-storage, or
+# telemetry-sink vendors (research.md §14 remains a rollout gate). It does not
+# measure k6 latency and does not assert AI/media absence from a capacity run.
+# Public rollout MUST stay at or below USD 100 per month (CL-002).
+#
+# Amounts are USD per calendar month. `approved_total_usd_per_month` is the
+# authoritative approved total (sum of `line_items[].usd_per_month`).
+
+schema_version: "feature-cost-inputs/1"
+
+feature: language-profile-onboarding
+currency: USD
+scale:
+  first_year_users: 1000
+  concurrent_onboarding_sessions: 25
+
+ceiling_usd_per_month: 100
+approved_total_usd_per_month: 54.00
+
+line_items:
+  - id: vps
+    applicable: true
+    usd_per_month: 24.00
+    attribution: system
+    notes: >
+      Single self-managed VPS (ADR-0006) sized for one application replica,
+      PostgreSQL 18.4, and the OpenTelemetry Collector at the approved 25-session
+      workload. Envelope covers a common 4 vCPU / 8 GiB class; product SKU is
+      operator-chosen and must remain inside this line.
+
+  - id: postgresql_storage
+    applicable: true
+    usd_per_month: 5.00
+    attribution: system
+    notes: >
+      Durable PostgreSQL volume incremental to the VPS root disk for identity,
+      language-profile, onboarding, and retention data at ~1,000 users. Dataset
+      is small; the envelope is spare block/volume cost, not a second database
+      host.
+
+  - id: off_host_backups
+    applicable: true
+    usd_per_month: 8.00
+    attribution: system
+    notes: >
+      Daily encrypted logical pg_dump to off-host object storage, 90-day
+      retention, checksum verification, and quarterly isolated restore (RPO <=24h,
+      RTO <=4h). WAL/PITR is not in this envelope (ADR-0006). Includes storage
+      plus modest restore-test egress.
+
+  - id: dns_tls
+    applicable: true
+    usd_per_month: 2.00
+    attribution: system
+    notes: >
+      Applicable for public rollout: DNS for the production hostname plus TLS
+      termination at the Ansible-managed reverse proxy. Let's Encrypt (or
+      equivalent ACME) is the assumed certificate cost (USD 0); this line is the
+      domain/DNS envelope. No paid certificate authority is required.
+
+  - id: telemetry_sinks
+    applicable: true
+    usd_per_month: 15.00
+    attribution: system
+    notes: >
+      Production log/trace store and egress for 60-day logs and 14-day traces
+      (ADR-0006), bounded-cardinality metrics, and the approved alerts. Local
+      Compose uses the collector debug exporter at USD 0. The production sink
+      product is not selected here; the chosen sink MUST fit this line and the
+      USD 100 ceiling.
+
+  - id: browser_provider
+    applicable: true
+    usd_per_month: 0.00
+    attribution: system
+    notes: >
+      Applicable as an optional Safari latest-two-major evidence path
+      (research.md §14). Default for this worksheet is owned real macOS devices
+      (incremental provider subscription USD 0). A paid browser provider MAY
+      replace that path only if the substitution still keeps
+      approved_total_usd_per_month at or below ceiling_usd_per_month.
+
+paid_per_request_ai_media:
+  operations_per_month: 0
+  usd_per_month: 0.00
+  attribution: not_applicable
+  notes: >
+    FR-COST-001 forbids AI generation, image generation, TTS, speech
+    recognition, pronunciation assessment, and any paid per-request AI or media
+    operation in this slice. This worksheet records explicit zero cost and zero
+    paid operations; it is not a substitute for later zero-AI/media evidence.
