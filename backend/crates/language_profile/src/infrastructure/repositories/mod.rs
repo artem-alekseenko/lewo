@@ -14,8 +14,4 @@ pub(crate) mod profile_repository;
 pub(crate) mod read_language_profile_adapter;
 pub(crate) mod retention_repository;
 
-#[expect(
-    unused_imports,
-    reason = "registered before cleanup services construct this adapter"
-)]
 pub use retention_repository::SqlxLanguageProfileRetentionRepository;

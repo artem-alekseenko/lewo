@@ -29,7 +29,7 @@ use identity_access::application::ports::{
 };
 use identity_access::interface::exact_bearer_test_verifier::ExactBearerTestVerifier;
 use identity_access::interface::firebase_verifier::{
-    FirebaseVerifierSettings, build_firebase_verifier,
+    FirebaseSigningKeyReadiness, FirebaseVerifierSettings, build_firebase_verifier,
 };
 use identity_access::interface::identity_runtime::{IdentityRuntime, IdentityRuntimeError};
 use language_profile::application::ReadCatalogue;
@@ -140,103 +140,29 @@ impl GuidedApplication {
     /// Does not bind a socket, migrate, import the catalogue, or contact Firebase
     /// certificate endpoints. Tombstone key coverage is validated by [`Self::prepare`].
     pub fn from_source(source: &dyn SettingsSource) -> Result<Self, GuidedApplicationError> {
-        let settings = RuntimeSettings::load(source)?;
-        let bind = bind_addr(source)?;
-        let deleted_identity_secret =
-            load_hmac_secret(&settings.key_material.deleted_identity_hmac_path)?;
-        let operation_digest_secret =
-            load_hmac_secret(&settings.key_material.operation_digest_hmac_path)?;
-        let timing_anchor_secret =
-            load_hmac_secret(&settings.key_material.timing_anchor_hmac_path)?;
-        let pools = SchemaScopedPoolSet::from_settings(&settings)?;
-        let clock: Arc<dyn ServerClock + Send + Sync> = Arc::new(WallClock);
-        let identity = IdentityRuntime::new(
-            pools.identity_access.pool().clone(),
-            deleted_identity_secret,
-            Arc::clone(&clock),
-            settings.retention.deleted_identity_non_rebinding,
-        )
-        .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
-        let profile = ProfileRuntime::new(
-            pools.language_profile.pool().clone(),
-            operation_digest_secret,
-            Arc::clone(&clock),
-        )
-        .map_err(|error| match error {
-            ProfileRuntimeError::InvalidConfiguration => GuidedApplicationError::ProfileInvalid,
-        })?;
-        let onboarding = OnboardingRuntime::new(pools.onboarding.pool().clone()).map_err(
-            |error| match error {
-                OnboardingRuntimeError::InvalidConfiguration => {
-                    GuidedApplicationError::OnboardingInvalid
-                }
-            },
-        )?;
-        let timing_anchors =
-            timing_anchor_issuer_from_secret(timing_anchor_secret, Arc::clone(&clock))
-                .map_err(|_| GuidedApplicationError::OnboardingInvalid)?;
-        let catalogue = CatalogueRuntime::new(pools.language_profile.pool().clone());
-        let correlation_ids: Arc<dyn CorrelationIdProvider> = Arc::new(UuidCorrelationProvider);
-        let auth_composition = guided_auth_composition(source)?;
-        if matches!(auth_composition, GuidedAuthComposition::Test { .. })
-            && !bind.ip().is_loopback()
-        {
-            return Err(GuidedApplicationError::TestAuthInvalid);
-        }
-        let (verifier, synthetic_policy_command): (
-            Arc<dyn ExternalTokenVerifier>,
-            Option<ProvisionPolicyPrincipalCommand>,
-        ) = match auth_composition {
-            GuidedAuthComposition::Production => {
-                let firebase_settings = FirebaseVerifierSettings::new(
-                    settings.firebase_trust.project_id.clone(),
-                    settings.firebase_trust.issuer_url.as_str().to_owned(),
-                    settings.firebase_trust.certificates_url.as_str().to_owned(),
-                )
-                .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
-                (
-                    build_firebase_verifier(firebase_settings, Arc::clone(&clock))
-                        .map_err(|_| GuidedApplicationError::FirebaseInvalid)?,
-                    None,
-                )
-            }
-            GuidedAuthComposition::Test {
-                bearer,
-                issuer,
-                subject,
-            } => {
-                let test_verifier =
-                    ExactBearerTestVerifier::new(bearer, issuer, subject, Arc::clone(&clock))
-                        .map_err(|_| GuidedApplicationError::TestAuthInvalid)?;
-                let command = synthetic_allowed_satisfied_command(
-                    test_verifier.external_identity().clone(),
-                    clock.now(),
-                );
-                (Arc::new(test_verifier), Some(command))
-            }
-        };
-        let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
-        let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
-        let readiness = ReadinessHandle::new(ReadinessState::Ready);
-        let router = assemble_guided_router(
-            &settings,
-            &identity,
-            &profile,
-            &onboarding,
-            timing_anchors,
-            catalogue,
-            auth,
-            Arc::clone(&correlation_ids),
-            assets,
-            readiness.clone(),
+        let parts = build_guided_process_parts(source)?;
+        let api = assemble_guided_api_routes(&parts);
+        let protected = layer_protected_api(api, &parts, with_guided_route_controls);
+        let health = health_routes_with_guided_mvp(
+            parts.readiness.clone(),
+            parts.catalogue.clone(),
+            parts.onboarding.feature_configuration(),
+            parts.settings.catalogue.activation_required,
         );
+        let router = router_shell_with_static_assets(parts.assets.clone())
+            .merge(health)
+            .merge(protected)
+            .layer(middleware::from_fn_with_state(
+                Arc::clone(&parts.correlation_ids),
+                attach_correlation,
+            ));
         Ok(Self {
             router,
-            readiness,
-            pools,
-            identity,
-            bind,
-            synthetic_policy_command,
+            readiness: parts.readiness,
+            pools: parts.pools,
+            identity: parts.identity,
+            bind: parts.bind,
+            synthetic_policy_command: parts.synthetic_policy_command,
         })
     }
 
@@ -317,81 +243,177 @@ pub async fn run_from_source(source: &dyn SettingsSource) -> Result<(), GuidedAp
     application.serve().await
 }
 
-#[allow(clippy::too_many_arguments)]
-fn assemble_guided_router(
-    settings: &RuntimeSettings,
-    identity: &IdentityRuntime,
-    profile: &ProfileRuntime,
-    onboarding: &OnboardingRuntime,
-    timing_anchors: Arc<dyn TimingAnchorIssuer>,
-    catalogue: CatalogueRuntime,
-    auth: ExternalAuthState,
-    correlation_ids: Arc<dyn CorrelationIdProvider>,
-    assets: StaticAssetService,
-    readiness: ReadinessHandle,
-) -> Router {
-    let resolve_product_user = identity.resolve_product_user();
-    let read_catalogue = ReadCatalogue::new(catalogue.repository());
-    let resolve_onboarding_screen = ResolveOnboardingScreen::new(
-        onboarding.feature_configuration(),
-        onboarding.experiment_configuration(),
-        onboarding.create_or_resume_screen_resolution(),
-        onboarding.finalize_screen_resolution(),
-        onboarding.record_compatibility_failure(),
-        onboarding.assign_experiment(),
+/// Shared process parts reused by full composition without duplicating route wiring.
+pub(crate) struct GuidedProcessParts {
+    pub(crate) settings: RuntimeSettings,
+    pub(crate) bind: SocketAddr,
+    pub(crate) pools: SchemaScopedPoolSet,
+    pub(crate) clock: Arc<dyn ServerClock + Send + Sync>,
+    pub(crate) identity: IdentityRuntime,
+    pub(crate) profile: ProfileRuntime,
+    pub(crate) onboarding: OnboardingRuntime,
+    pub(crate) catalogue: CatalogueRuntime,
+    pub(crate) timing_anchors: Arc<dyn TimingAnchorIssuer>,
+    pub(crate) correlation_ids: Arc<dyn CorrelationIdProvider>,
+    pub(crate) auth: ExternalAuthState,
+    pub(crate) firebase_signing_keys: Arc<dyn FirebaseSigningKeyReadiness>,
+    pub(crate) assets: StaticAssetService,
+    pub(crate) readiness: ReadinessHandle,
+    pub(crate) synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
+}
+
+pub(crate) fn build_guided_process_parts(
+    source: &dyn SettingsSource,
+) -> Result<GuidedProcessParts, GuidedApplicationError> {
+    let settings = RuntimeSettings::load(source)?;
+    let bind = bind_addr(source)?;
+    let deleted_identity_secret =
+        load_hmac_secret(&settings.key_material.deleted_identity_hmac_path)?;
+    let operation_digest_secret =
+        load_hmac_secret(&settings.key_material.operation_digest_hmac_path)?;
+    let timing_anchor_secret = load_hmac_secret(&settings.key_material.timing_anchor_hmac_path)?;
+    let pools = SchemaScopedPoolSet::from_settings(&settings)?;
+    let clock: Arc<dyn ServerClock + Send + Sync> = Arc::new(WallClock);
+    let identity = IdentityRuntime::new(
+        pools.identity_access.pool().clone(),
+        deleted_identity_secret,
+        Arc::clone(&clock),
+        settings.retention.deleted_identity_non_rebinding,
+    )
+    .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
+    let profile = ProfileRuntime::new(
+        pools.language_profile.pool().clone(),
+        operation_digest_secret,
+        Arc::clone(&clock),
+    )
+    .map_err(|error| match error {
+        ProfileRuntimeError::InvalidConfiguration => GuidedApplicationError::ProfileInvalid,
+    })?;
+    let onboarding =
+        OnboardingRuntime::new(pools.onboarding.pool().clone()).map_err(|error| match error {
+            OnboardingRuntimeError::InvalidConfiguration => {
+                GuidedApplicationError::OnboardingInvalid
+            }
+        })?;
+    let timing_anchors = timing_anchor_issuer_from_secret(timing_anchor_secret, Arc::clone(&clock))
+        .map_err(|_| GuidedApplicationError::OnboardingInvalid)?;
+    let catalogue = CatalogueRuntime::new(pools.language_profile.pool().clone());
+    let correlation_ids: Arc<dyn CorrelationIdProvider> = Arc::new(UuidCorrelationProvider);
+    let auth_composition = guided_auth_composition(source)?;
+    if matches!(auth_composition, GuidedAuthComposition::Test { .. }) && !bind.ip().is_loopback() {
+        return Err(GuidedApplicationError::TestAuthInvalid);
+    }
+    let firebase_settings = FirebaseVerifierSettings::new(
+        settings.firebase_trust.project_id.clone(),
+        settings.firebase_trust.issuer_url.as_str().to_owned(),
+        settings.firebase_trust.certificates_url.as_str().to_owned(),
+    )
+    .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+    let firebase = build_firebase_verifier(firebase_settings, Arc::clone(&clock))
+        .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+    let firebase_signing_keys: Arc<dyn FirebaseSigningKeyReadiness> =
+        firebase.clone() as Arc<dyn FirebaseSigningKeyReadiness>;
+    let (verifier, synthetic_policy_command): (
+        Arc<dyn ExternalTokenVerifier>,
+        Option<ProvisionPolicyPrincipalCommand>,
+    ) = match auth_composition {
+        GuidedAuthComposition::Production => (firebase.as_external_verifier(), None),
+        GuidedAuthComposition::Test {
+            bearer,
+            issuer,
+            subject,
+        } => {
+            let test_verifier =
+                ExactBearerTestVerifier::new(bearer, issuer, subject, Arc::clone(&clock))
+                    .map_err(|_| GuidedApplicationError::TestAuthInvalid)?;
+            let command = synthetic_allowed_satisfied_command(
+                test_verifier.external_identity().clone(),
+                clock.now(),
+            );
+            (Arc::new(test_verifier), Some(command))
+        }
+    };
+    let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
+    let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
+    let readiness = ReadinessHandle::new(ReadinessState::Ready);
+    Ok(GuidedProcessParts {
+        settings,
+        bind,
+        pools,
+        clock,
+        identity,
+        profile,
+        onboarding,
+        catalogue,
         timing_anchors,
-        onboarding.audit_policy(),
-        profile.read_language_profile(),
+        correlation_ids,
+        auth,
+        firebase_signing_keys,
+        assets,
+        readiness,
+        synthetic_policy_command,
+    })
+}
+
+pub(crate) fn assemble_guided_api_routes(parts: &GuidedProcessParts) -> Router {
+    let resolve_product_user = parts.identity.resolve_product_user();
+    let read_catalogue = ReadCatalogue::new(parts.catalogue.repository());
+    let resolve_onboarding_screen = ResolveOnboardingScreen::new(
+        parts.onboarding.feature_configuration(),
+        parts.onboarding.experiment_configuration(),
+        parts.onboarding.create_or_resume_screen_resolution(),
+        parts.onboarding.finalize_screen_resolution(),
+        parts.onboarding.record_compatibility_failure(),
+        parts.onboarding.assign_experiment(),
+        Arc::clone(&parts.timing_anchors),
+        parts.onboarding.audit_policy(),
+        parts.profile.read_language_profile(),
         read_catalogue,
-        profile.authorize_profile_operation(),
+        parts.profile.authorize_profile_operation(),
     );
     let profile_routes = register_language_profile_routes(
         Router::new(),
         LanguageProfileRouteState::new(
             resolve_product_user.clone(),
-            profile.read_language_profile(),
-            profile.mutate_language_profile(),
-            Arc::clone(&correlation_ids),
+            parts.profile.read_language_profile(),
+            parts.profile.mutate_language_profile(),
+            Arc::clone(&parts.correlation_ids),
         ),
     );
-    let api = register_onboarding_screen_routes(
+    register_onboarding_screen_routes(
         profile_routes,
         OnboardingScreenRouteState::new(
-            resolve_product_user.clone(),
+            resolve_product_user,
             resolve_onboarding_screen,
-            Arc::clone(&correlation_ids),
+            Arc::clone(&parts.correlation_ids),
         ),
-    );
+    )
+}
+
+pub(crate) fn layer_protected_api(
+    api: Router,
+    parts: &GuidedProcessParts,
+    with_controls: fn(Router, GuidedRouteControls) -> Router,
+) -> Router {
     let identity_state = IdentityResolutionState {
-        resolve_product_user,
-        correlation_ids: Arc::clone(&correlation_ids),
+        resolve_product_user: parts.identity.resolve_product_user(),
+        correlation_ids: Arc::clone(&parts.correlation_ids),
     };
     let controls = GuidedRouteControls {
-        trusted_proxy: TrustedProxyState::from_settings(&settings.trusted_proxy),
-        rate_limits: GuidedRateLimitState::from_settings(&settings.rate_limits),
+        trusted_proxy: TrustedProxyState::from_settings(&parts.settings.trusted_proxy),
+        rate_limits: GuidedRateLimitState::from_settings(&parts.settings.rate_limits),
         decode_limits: DecodeLimits::approved(),
     };
     // Request order on protected routes: bearer auth → identity/consent resolution
     // (inserts ProductUserId) → trusted proxy → GCRA → JSON decode limits.
-    let protected = with_guided_route_controls(api, controls)
+    with_controls(api, controls)
         .layer(middleware::from_fn_with_state(
             identity_state,
             resolve_authenticated_identity,
         ))
-        .layer(middleware::from_fn_with_state(auth, require_external_auth));
-
-    let health = health_routes_with_guided_mvp(
-        readiness,
-        catalogue,
-        onboarding.feature_configuration(),
-        settings.catalogue.activation_required,
-    );
-    router_shell_with_static_assets(assets)
-        .merge(health)
-        .merge(protected)
         .layer(middleware::from_fn_with_state(
-            correlation_ids,
-            attach_correlation,
+            parts.auth.clone(),
+            require_external_auth,
         ))
 }
 
@@ -441,7 +463,7 @@ async fn resolve_authenticated_identity(
     }
 }
 
-async fn attach_correlation(
+pub(crate) async fn attach_correlation(
     State(provider): State<Arc<dyn CorrelationIdProvider>>,
     mut request: Request,
     next: Next,
@@ -590,7 +612,7 @@ fn map_synthetic_policy_provision_error(
     }
 }
 
-fn load_hmac_secret(path: &Path) -> Result<Vec<u8>, GuidedApplicationError> {
+pub(crate) fn load_hmac_secret(path: &Path) -> Result<Vec<u8>, GuidedApplicationError> {
     load_hmac_secret_bytes(path).map_err(|error| match error {
         KeyMaterialLoadError::Unreadable => GuidedApplicationError::KeyMaterialUnreadable,
         KeyMaterialLoadError::Invalid => GuidedApplicationError::KeyMaterialInvalid,
