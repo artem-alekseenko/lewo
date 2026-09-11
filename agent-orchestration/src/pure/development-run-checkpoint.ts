@@ -16,11 +16,13 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6,
   type DevelopmentRunCheckpoint,
   type DevelopmentRunCheckpointV2,
   type DevelopmentRunCheckpointV3,
   type DevelopmentRunCheckpointV4,
   type DevelopmentRunCheckpointV5,
+  type DevelopmentRunCheckpointV6,
   type TrustedDevelopmentCompletionBaselineV1,
   type TrustedTaskCompletion,
 } from "../contracts/development-run.js";
@@ -59,6 +61,8 @@ import {
 import type { CampaignResourceBudgetStateV1 } from "../contracts/campaign-resource-budget.js";
 import type { CampaignTaskBatchStateV1 } from "../contracts/campaign-task-batch.js";
 import { assertCampaignTaskBatchState } from "./campaign-task-batch.js";
+import type { CampaignPhaseWindowStateV1 } from "../contracts/campaign-phase-window.js";
+import { assertCampaignPhaseWindowState } from "./campaign-phase-window.js";
 
 export { DEVELOPMENT_RUN_CHECKPOINT_MAX_BYTES };
 
@@ -82,13 +86,15 @@ function supportedSchemaVersion(
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3
   | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4
-  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 {
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5
+  | typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 {
   return (
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 ||
     schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5
+    || schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6
   );
 }
 
@@ -127,6 +133,7 @@ export function assertDevelopmentRunCheckpoint(
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 &&
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 &&
     "requiredRuntimeIdentity" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1/v2 must not carry requiredRuntimeIdentity");
@@ -134,6 +141,7 @@ export function assertDevelopmentRunCheckpoint(
   if (
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 &&
     value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 &&
+    value.schemaVersion !== DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 &&
     "resourceBudget" in (value as unknown as Record<string, unknown>)
   ) {
     fail("checkpoint v1/v2/v3 must not carry resourceBudget");
@@ -182,19 +190,22 @@ export function assertDevelopmentRunCheckpoint(
     }
   }
 
-  if (isCheckpointV3(value) || isCheckpointV4(value) || isCheckpointV5(value)) {
+  if (isCheckpointV3(value) || isCheckpointV4(value) || isCheckpointV5(value) || isCheckpointV6(value)) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       fail(
       "checkpoint v3/v4 requiredRuntimeIdentity must be canonical development-runtime-identity/1 digest (cannot erase TA026 authority)",
       );
     }
   }
-  if (isCheckpointV5(value)) {
-    try {
-      assertCampaignTaskBatchState(value.taskBatch, "checkpoint.taskBatch");
-    } catch (error) {
-      fail(error instanceof Error ? error.message : "checkpoint.taskBatch invalid");
+  if (isCheckpointV5(value) || isCheckpointV6(value)) {
+    if (value.taskBatch !== null) {
+      try { assertCampaignTaskBatchState(value.taskBatch, "checkpoint.taskBatch"); }
+      catch (error) { fail(error instanceof Error ? error.message : "checkpoint.taskBatch invalid"); }
     }
+  }
+  if (isCheckpointV6(value)) {
+    try { assertCampaignPhaseWindowState(value.phaseWindow, "checkpoint.phaseWindow"); }
+    catch (error) { fail(error instanceof Error ? error.message : "checkpoint.phaseWindow invalid"); }
   }
 
   try {
@@ -265,6 +276,10 @@ export function isCheckpointV5(
   value: DevelopmentRunCheckpoint,
 ): value is DevelopmentRunCheckpointV5 {
   return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
+}
+
+export function isCheckpointV6(value: DevelopmentRunCheckpoint): value is DevelopmentRunCheckpointV6 {
+  return value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6;
 }
 
 /**
@@ -349,11 +364,12 @@ export function buildDevelopmentRunCheckpoint(input: {
   requiredRuntimeIdentity?: string;
   resourceBudget?: CampaignResourceBudgetStateV1 | null;
   taskBatch?: CampaignTaskBatchStateV1;
+  phaseWindow?: CampaignPhaseWindowStateV1;
 }): DevelopmentRunCheckpoint {
   const executionBaseRevision =
     input.executionBaseRevision as DevelopmentRunCheckpoint["executionBaseRevision"];
 
-  if (input.taskBatch !== undefined) {
+  if (input.taskBatch !== undefined || input.phaseWindow !== undefined) {
     if (input.requiredRuntimeIdentity === undefined) {
       fail("checkpoint v5 requires requiredRuntimeIdentity");
     }
@@ -365,12 +381,19 @@ export function buildDevelopmentRunCheckpoint(input: {
     if (input.completionBaseline === undefined) {
       fail("checkpoint v5 requires explicit completionBaseline (including null)");
     }
-    try {
-      assertCampaignTaskBatchState(input.taskBatch, "taskBatch");
-    } catch (error) {
-      fail(error instanceof Error ? error.message : "taskBatch invalid");
+    if (input.taskBatch !== undefined) {
+      try { assertCampaignTaskBatchState(input.taskBatch, "taskBatch"); }
+      catch (error) { fail(error instanceof Error ? error.message : "taskBatch invalid"); }
     }
-    const checkpoint: DevelopmentRunCheckpointV5 = {
+    if (input.phaseWindow !== undefined) {
+      try { assertCampaignPhaseWindowState(input.phaseWindow, "phaseWindow"); }
+      catch (error) { fail(error instanceof Error ? error.message : "phaseWindow invalid"); }
+    }
+    if (input.phaseWindow !== undefined) {
+      try { assertCampaignPhaseWindowState(input.phaseWindow, "phaseWindow"); }
+      catch (error) { fail(error instanceof Error ? error.message : "phaseWindow invalid"); }
+    }
+    const checkpoint: DevelopmentRunCheckpointV5 | DevelopmentRunCheckpointV6 = input.phaseWindow === undefined ? {
       schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
       plan: input.plan,
       completed: input.completed,
@@ -381,7 +404,20 @@ export function buildDevelopmentRunCheckpoint(input: {
       status: "running",
       requiredRuntimeIdentity: input.requiredRuntimeIdentity,
       resourceBudget: input.resourceBudget ?? null,
-      taskBatch: input.taskBatch,
+      taskBatch: input.taskBatch!,
+    } : {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6,
+      plan: input.plan,
+      completed: input.completed,
+      completionBaseline: input.completionBaseline,
+      executionBaseRevision,
+      orchestrationPolicyVersion: input.orchestrationPolicyVersion,
+      policyVersion: input.policyVersion,
+      status: "running",
+      requiredRuntimeIdentity: input.requiredRuntimeIdentity,
+      resourceBudget: input.resourceBudget ?? null,
+      taskBatch: input.taskBatch ?? null,
+      phaseWindow: input.phaseWindow,
     };
     assertDevelopmentRunCheckpoint(checkpoint);
     return checkpoint;
@@ -491,7 +527,7 @@ export function checkpointCompletionBaseline(
 export function checkpointRequiredRuntimeIdentity(
   checkpoint: DevelopmentRunCheckpoint,
 ): DevelopmentRuntimeIdentityDigest | null {
-  return isCheckpointV3(checkpoint) || isCheckpointV4(checkpoint) || isCheckpointV5(checkpoint)
+  return isCheckpointV3(checkpoint) || isCheckpointV4(checkpoint) || isCheckpointV5(checkpoint) || isCheckpointV6(checkpoint)
     ? checkpoint.requiredRuntimeIdentity
     : null;
 }
@@ -499,7 +535,7 @@ export function checkpointRequiredRuntimeIdentity(
 export function checkpointResourceBudget(
   checkpoint: DevelopmentRunCheckpoint,
 ): CampaignResourceBudgetStateV1 | null {
-  return isCheckpointV5(checkpoint) || isCheckpointV4(checkpoint)
+  return isCheckpointV5(checkpoint) || isCheckpointV6(checkpoint) || isCheckpointV4(checkpoint)
     ? checkpoint.resourceBudget
     : null;
 }
@@ -507,5 +543,9 @@ export function checkpointResourceBudget(
 export function checkpointTaskBatch(
   checkpoint: DevelopmentRunCheckpoint,
 ): CampaignTaskBatchStateV1 | null {
-  return isCheckpointV5(checkpoint) ? checkpoint.taskBatch : null;
+  return isCheckpointV5(checkpoint) || isCheckpointV6(checkpoint) ? checkpoint.taskBatch : null;
+}
+
+export function checkpointPhaseWindow(checkpoint: DevelopmentRunCheckpoint): CampaignPhaseWindowStateV1 | null {
+  return isCheckpointV6(checkpoint) ? checkpoint.phaseWindow : null;
 }

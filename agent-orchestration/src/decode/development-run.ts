@@ -24,6 +24,7 @@ import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6,
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
 } from "../contracts/development-run.js";
 import {
@@ -46,6 +47,7 @@ import {
   assertDevelopmentRunTaskBatchStatus,
   createCampaignTaskBatch,
 } from "../pure/campaign-task-batch.js";
+import { createCampaignPhaseWindow, assertCampaignPhaseWindowState } from "../pure/campaign-phase-window.js";
 import type { TaskDefinitionDigest, TaskPlanDigest } from "../contracts/digests.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
 import { TASK_EXECUTION_AUTHORITY_SCHEMA_VERSION } from "../plan/execution-authority.js";
@@ -311,6 +313,9 @@ export function decodeDevelopmentRunInput(
   if ("maxTasksPerRun" in value) {
     allowedKeys.push("maxTasksPerRun");
   }
+  if ("maxPhasesPerRun" in value) {
+    allowedKeys.push("maxPhasesPerRun");
+  }
   assertExactKeys(value, allowedKeys, label);
 
   for (const banned of [
@@ -430,6 +435,13 @@ export function decodeDevelopmentRunInput(
       );
     }
   }
+  if ("maxPhasesPerRun" in value) {
+    try {
+      withOptional = { ...withOptional, maxPhasesPerRun: createCampaignPhaseWindow(value.maxPhasesPerRun).maxPhasesPerRun };
+    } catch (error) {
+      failDecode(`${label}.maxPhasesPerRun: ${error instanceof Error ? error.message : "invalid"}`);
+    }
+  }
   return withOptional;
 }
 
@@ -527,9 +539,11 @@ export function decodeDevelopmentRunCheckpoint(
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
   const isV5 =
     value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
+  const isV6 =
+    value.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6;
   assertExactKeys(
     value,
-    isV5
+    isV6 || isV5
       ? [
           "schemaVersion",
           "plan",
@@ -542,6 +556,7 @@ export function decodeDevelopmentRunCheckpoint(
           "requiredRuntimeIdentity",
           "resourceBudget",
           "taskBatch",
+          ...(isV6 ? ["phaseWindow"] : []),
         ]
       : isV4
       ? [
@@ -616,7 +631,7 @@ export function decodeDevelopmentRunCheckpoint(
     !isV2 &&
     !isV3 &&
     !isV4 &&
-    !isV5
+    !isV6 && !isV5
   ) {
     failDecode(`${label}.schemaVersion: unsupported`);
   }
@@ -660,21 +675,22 @@ export function decodeDevelopmentRunCheckpoint(
   );
   const orchestrationPolicyVersion = value.orchestrationPolicyVersion;
   let checkpoint: DevelopmentRunCheckpoint;
-  if (isV5) {
+  if (isV6 || isV5) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {
       failDecode(
         `${label}.requiredRuntimeIdentity: must be canonical development-runtime-identity/1 digest (TA026 authority cannot be erased)`,
       );
     }
-    try {
-      assertCampaignTaskBatchState(value.taskBatch, `${label}.taskBatch`);
-    } catch (error) {
-      failDecode(
-        `${label}.taskBatch: ${error instanceof Error ? error.message : "invalid"}`,
-      );
+    if (value.taskBatch !== null) {
+      try { assertCampaignTaskBatchState(value.taskBatch, `${label}.taskBatch`); }
+      catch (error) { failDecode(`${label}.taskBatch: ${error instanceof Error ? error.message : "invalid"}`); }
     }
-    checkpoint = {
-      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+    if (isV6) {
+      try { assertCampaignPhaseWindowState(value.phaseWindow, `${label}.phaseWindow`); }
+      catch (error) { failDecode(`${label}.phaseWindow: ${error instanceof Error ? error.message : "invalid"}`); }
+    }
+    checkpoint = isV6 ? {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6,
       plan,
       completed,
       completionBaseline: decodeOptionalCompletionBaseline(
@@ -694,7 +710,20 @@ export function decodeDevelopmentRunCheckpoint(
               value.resourceBudget,
               `${label}.resourceBudget`,
             ),
-      taskBatch: value.taskBatch,
+      taskBatch: value.taskBatch!,
+      phaseWindow: value.phaseWindow as import("../contracts/campaign-phase-window.js").CampaignPhaseWindowStateV1,
+    } : {
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+      plan,
+      completed,
+      completionBaseline: decodeOptionalCompletionBaseline(value.completionBaseline, `${label}.completionBaseline`, plan),
+      executionBaseRevision,
+      orchestrationPolicyVersion,
+      policyVersion: SUPPORTED_AGENT_POLICY_VERSION as AgentPolicyVersion,
+      status: "running",
+      requiredRuntimeIdentity: value.requiredRuntimeIdentity,
+      resourceBudget: value.resourceBudget === null ? null : decodeCampaignResourceBudgetState(value.resourceBudget, `${label}.resourceBudget`),
+      taskBatch: value.taskBatch!,
     };
   } else if (isV4) {
     if (!isDevelopmentRuntimeIdentityDigest(value.requiredRuntimeIdentity)) {

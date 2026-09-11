@@ -64,6 +64,7 @@ import {
 } from "../runtime/resource-accounting-capability.js";
 import { resourceBudgetPolicyFromOptionalCaps } from "./start-development-run.js";
 import { createCampaignTaskBatch } from "../pure/campaign-task-batch.js";
+import { createCampaignPhaseWindow } from "../pure/campaign-phase-window.js";
 import type { ModelRuntimeProfile } from "../contracts/model-runtime-profile.js";
 import { MODEL_RUNTIME_PROFILE_SCHEMA_VERSION } from "../contracts/model-runtime-profile.js";
 
@@ -317,6 +318,9 @@ export async function runDevelopmentAdoptPreflight(
   // bounded execution window before any workflow is started.
   if (request.maxTasksPerRun !== undefined) {
     createCampaignTaskBatch(request.maxTasksPerRun);
+  }
+  if (request.maxPhasesPerRun !== undefined) {
+    createCampaignPhaseWindow(request.maxPhasesPerRun);
   }
   const profileForAccounting: ModelRuntimeProfile = {
     schemaVersion: MODEL_RUNTIME_PROFILE_SCHEMA_VERSION,

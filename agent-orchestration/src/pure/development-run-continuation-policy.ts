@@ -26,9 +26,11 @@ import {
 } from "../plan/phase.js";
 import { evaluateCampaignResourceContinuation } from "./campaign-resource-budget.js";
 import { isCampaignTaskBatchExhausted } from "./campaign-task-batch.js";
+import type { CampaignPhaseWindowStateV1 } from "../contracts/campaign-phase-window.js";
+import { assertCampaignPhaseWindowState } from "./campaign-phase-window.js";
 
 export type CampaignContinuationDecision =
-  | { readonly kind: "continue" }
+  | { readonly kind: "continue"; readonly phaseBoundary?: DevelopmentRunPhaseBoundary }
   | {
       readonly kind: "pause";
       readonly reason: "resource_accounting_unproven";
@@ -66,6 +68,7 @@ function fail(message: string): never {
 function evaluatePhaseContinuation(input: {
   readonly currentTask: TrustedPlanTask;
   readonly nextTask: TrustedPlanTask;
+  readonly phaseWindow?: CampaignPhaseWindowStateV1 | null;
 }): CampaignContinuationDecision {
   const currentHas = taskHasTrustedPhaseKey(input.currentTask);
   const nextHas = taskHasTrustedPhaseKey(input.nextTask);
@@ -89,14 +92,21 @@ function evaluatePhaseContinuation(input: {
   if (typeof input.nextTask.taskKey !== "string" || input.nextTask.taskKey.length === 0) {
     fail("nextTask.taskKey must be a non-empty string");
   }
+  const phaseBoundary = {
+    completedPhaseKey,
+    nextPhaseKey,
+    nextTaskKey: input.nextTask.taskKey,
+  } satisfies DevelopmentRunPhaseBoundary;
+  if (input.phaseWindow !== undefined && input.phaseWindow !== null) {
+    assertCampaignPhaseWindowState(input.phaseWindow);
+    if (input.phaseWindow.completedPhasesInRun + 1 < input.phaseWindow.maxPhasesPerRun) {
+      return { kind: "continue", phaseBoundary };
+    }
+  }
   return {
     kind: "pause",
     reason: "phase_boundary",
-    phaseBoundary: {
-      completedPhaseKey,
-      nextPhaseKey,
-      nextTaskKey: input.nextTask.taskKey,
-    },
+    phaseBoundary,
   };
 }
 
@@ -128,6 +138,7 @@ export function evaluateCampaignContinuationPolicy(input: {
   readonly resourceBudgetPolicy?: CampaignResourceBudgetPolicyV1 | null;
   readonly resourceUsage?: CampaignResourceUsageV1;
   readonly taskBatch?: CampaignTaskBatchStateV1 | null;
+  readonly phaseWindow?: CampaignPhaseWindowStateV1 | null;
 }): CampaignContinuationDecision {
   if (input === null || typeof input !== "object") {
     fail("continuation policy input must be an object");
@@ -167,5 +178,6 @@ export function evaluateCampaignContinuationPolicy(input: {
   return evaluatePhaseContinuation({
     currentTask: input.currentTask,
     nextTask: input.nextTask,
+    ...(input.phaseWindow !== undefined ? { phaseWindow: input.phaseWindow } : {}),
   });
 }

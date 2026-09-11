@@ -32,6 +32,7 @@ import type {
   CampaignTaskBatchStateV1,
   DevelopmentRunTaskBatchStatus,
 } from "./campaign-task-batch.js";
+import type { CampaignPhaseWindowStateV1 } from "./campaign-phase-window.js";
 
 export type { TrustedTaskExecutionAuthority };
 export type {
@@ -74,6 +75,9 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 =
  */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 =
   "development-run-checkpoint/5" as const;
+
+export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 =
+  "development-run-checkpoint/6" as const;
 
 export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
 
@@ -132,6 +136,7 @@ export interface DevelopmentRunInput {
    * tasks per run window; it never selects tasks or overrides phase authority.
    */
   readonly maxTasksPerRun?: number;
+  readonly maxPhasesPerRun?: number;
 }
 
 /**
@@ -239,12 +244,28 @@ export interface DevelopmentRunCheckpointV5 {
   readonly taskBatch: CampaignTaskBatchStateV1;
 }
 
+export interface DevelopmentRunCheckpointV6 {
+  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6;
+  readonly plan: TrustedPlanSnapshot;
+  readonly completed: readonly TrustedTaskCompletion[];
+  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
+  readonly executionBaseRevision: TreeRevision;
+  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
+  readonly policyVersion: AgentPolicyVersion;
+  readonly status: "running";
+  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+  readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
+  readonly taskBatch: CampaignTaskBatchStateV1 | null;
+  readonly phaseWindow: CampaignPhaseWindowStateV1;
+}
+
 export type DevelopmentRunCheckpoint =
   | DevelopmentRunCheckpointV1
   | DevelopmentRunCheckpointV2
   | DevelopmentRunCheckpointV3
   | DevelopmentRunCheckpointV4
-  | DevelopmentRunCheckpointV5;
+  | DevelopmentRunCheckpointV5
+  | DevelopmentRunCheckpointV6;
 
 export type DevelopmentRunStage =
   | "STARTED"

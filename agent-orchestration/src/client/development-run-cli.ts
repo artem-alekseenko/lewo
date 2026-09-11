@@ -16,6 +16,7 @@ export const DEVELOPMENT_START_CLI_ALLOWED_FLAGS = [
   "max-total-tokens",
   "budget-stop-threshold-percent",
   "max-tasks-per-run",
+  "max-phases-per-run",
 ] as const;
 
 export const DEVELOPMENT_START_CLI_REQUIRED_FLAGS = [
@@ -75,6 +76,7 @@ export const DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS = [
   "max-total-tokens",
   "budget-stop-threshold-percent",
   "max-tasks-per-run",
+  "max-phases-per-run",
 ] as const;
 
 export const DEVELOPMENT_ADOPT_CLI_REQUIRED_FLAGS = [
@@ -136,6 +138,7 @@ export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
   "max-total-tokens",
   "budget-stop-threshold-percent",
   "max-tasks-per-run",
+  "max-phases-per-run",
 ] as const;
 
 export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_BANNED_FLAGS = [
@@ -272,15 +275,11 @@ function optionalBudgetFields(flags: Record<string, string>): {
 
 function optionalTaskBatchFields(flags: Record<string, string>): {
   maxTasksPerRun?: number;
+  maxPhasesPerRun?: number;
 } {
-  if (flags["max-tasks-per-run"] === undefined) {
-    return {};
-  }
   return {
-    maxTasksPerRun: parseExactPositiveIntegerFlag(
-      flags["max-tasks-per-run"]!,
-      "max-tasks-per-run",
-    ),
+    ...(flags["max-tasks-per-run"] === undefined ? {} : { maxTasksPerRun: parseExactPositiveIntegerFlag(flags["max-tasks-per-run"]!, "max-tasks-per-run") }),
+    ...(flags["max-phases-per-run"] === undefined ? {} : { maxPhasesPerRun: parseExactPositiveIntegerFlag(flags["max-phases-per-run"]!, "max-phases-per-run") }),
   };
 }
 
@@ -294,6 +293,7 @@ export interface DevelopmentStartCliRequest {
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
   maxTasksPerRun?: number;
+  maxPhasesPerRun?: number;
 }
 
 export interface DevelopmentAdoptCliRequest {
@@ -307,6 +307,7 @@ export interface DevelopmentAdoptCliRequest {
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
   maxTasksPerRun?: number;
+  maxPhasesPerRun?: number;
 }
 
 /** Plan + baseline identity for adopt-mode development:preflight. */
@@ -319,6 +320,7 @@ export interface DevelopmentPreflightAdoptCliRequest {
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
   maxTasksPerRun?: number;
+  maxPhasesPerRun?: number;
 }
 
 export interface DevelopmentControlCliRequest {

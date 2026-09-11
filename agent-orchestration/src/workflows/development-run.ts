@@ -94,6 +94,7 @@ import {
   checkpointRequiredRuntimeIdentity,
   checkpointResourceBudget,
   checkpointTaskBatch,
+  checkpointPhaseWindow,
   DevelopmentRunCheckpointError,
 } from "../pure/development-run-checkpoint.js";
 import {
@@ -102,6 +103,8 @@ import {
   resetCampaignTaskBatch,
   toCampaignTaskBatchStatus,
 } from "../pure/campaign-task-batch.js";
+import type { CampaignPhaseWindowStateV1 } from "../contracts/campaign-phase-window.js";
+import { createCampaignPhaseWindow, incrementCampaignPhaseWindow, resetCampaignPhaseWindow } from "../pure/campaign-phase-window.js";
 import {
   DevelopmentRunPayloadCapacityError,
   proveDevelopmentRunCampaignPayloadCapacity,
@@ -203,6 +206,7 @@ interface CampaignContext {
   resourceBudgetEnabled: boolean;
   resourceBudget: CampaignResourceBudgetStateV1 | null;
   taskBatch: CampaignTaskBatchStateV1 | null;
+  phaseWindow: CampaignPhaseWindowStateV1 | null;
   recoveryContext?: TaskRecoveryContext | undefined;
 }
 
@@ -379,6 +383,7 @@ export async function DevelopmentRunWorkflow(
         ? checkpointResourceBudget(checkpoint)
         : null,
       taskBatch: checkpointTaskBatch(checkpoint),
+      phaseWindow: checkpointPhaseWindow(checkpoint),
       recoveryContext: undefined,
     };
     return runOneTaskCampaign(ctx);
@@ -423,6 +428,10 @@ export async function DevelopmentRunWorkflow(
       input.maxTasksPerRun === undefined
         ? null
         : createCampaignTaskBatch(input.maxTasksPerRun),
+    phaseWindow:
+      input.maxPhasesPerRun === undefined
+        ? null
+        : createCampaignPhaseWindow(input.maxPhasesPerRun),
     recoveryContext: undefined,
   };
   return runOneTaskCampaign(ctx);
@@ -1311,6 +1320,7 @@ async function runOneTaskCampaign(
               ? { resourceUsage: budgetState.usage }
               : {}),
             taskBatch: working.taskBatch,
+            phaseWindow: working.phaseWindow,
           });
         } catch (error) {
           if (error instanceof CampaignContinuationPolicyError) {
@@ -1329,6 +1339,9 @@ async function runOneTaskCampaign(
           throw error;
         }
         if (continuation.kind === "continue") {
+          if (continuation.phaseBoundary !== undefined && working.phaseWindow !== null) {
+            working = { ...working, phaseWindow: incrementCampaignPhaseWindow(working.phaseWindow) };
+          }
           break;
         }
         const resourcePause = isResourceBudgetPauseReason(continuation.reason);
@@ -1366,6 +1379,9 @@ async function runOneTaskCampaign(
               taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
             };
           }
+          if (working.phaseWindow !== null && continuation.reason === "phase_boundary") {
+            working = { ...working, phaseWindow: resetCampaignPhaseWindow(working.phaseWindow) };
+          }
           break;
         }
       }
@@ -1381,6 +1397,7 @@ async function runOneTaskCampaign(
         working.resourceBudget !== null &&
         carryIdentity;
       const carryTaskBatch = working.taskBatch !== null && carryIdentity;
+      const carryPhaseWindow = working.phaseWindow !== null && carryIdentity;
       if (working.resourceBudget !== null && !carryBudget) {
         return supervisorFail(
           working,
@@ -1407,6 +1424,15 @@ async function runOneTaskCampaign(
           },
         );
       }
+      if (working.phaseWindow !== null && !carryPhaseWindow) {
+        return supervisorFail(working, "campaign_invariant_failed", {
+          taskKey: selected.taskKey,
+          definitionDigest: authority.definitionDigest,
+          sourceRunTaskWorkflowId: childHandle.workflowId,
+          sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+          commitWorkflowId: settlement.commitWorkflowId,
+        });
+      }
       checkpoint = buildDevelopmentRunCheckpoint({
         plan: working.plan,
         completed: nextCompleted,
@@ -1423,10 +1449,11 @@ async function runOneTaskCampaign(
         ...(carryIdentity
           ? { requiredRuntimeIdentity: frozenIdentity }
           : {}),
-        ...(working.taskBatch !== null && carryIdentity
+        ...(carryTaskBatch || carryPhaseWindow
           ? {
-              resourceBudget: working.resourceBudget,
-              taskBatch: working.taskBatch,
+              ...(carryBudget ? { resourceBudget: working.resourceBudget } : {}),
+              ...(carryTaskBatch ? { taskBatch: working.taskBatch! } : {}),
+              ...(carryPhaseWindow ? { phaseWindow: working.phaseWindow! } : {}),
             }
           : carryBudget
             ? { resourceBudget: working.resourceBudget }
