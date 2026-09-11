@@ -4,6 +4,7 @@
 //! Must not import another module's private `infrastructure` namespace.
 
 pub mod catalogue_import;
+pub mod full_readiness;
 pub mod guided_application;
 pub mod migrate;
 pub mod resolve_onboarding_screen;

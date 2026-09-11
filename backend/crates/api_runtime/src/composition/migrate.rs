@@ -79,6 +79,8 @@ pub enum MigrationError {
     ChecksumMismatch,
     #[error("failed to inspect migration ledger")]
     Ledger,
+    #[error("applied migration versions do not match the reviewed ledger")]
+    MigrationVersionMismatch,
 }
 
 /// Compile-time embedded reviewed migrator (identity → profile → onboarding → roles).
@@ -159,6 +161,30 @@ async fn apply_reviewed_with_pool(pool: &PgPool) -> Result<MigrationReport, Migr
                 }
             }
         },
+    }
+}
+
+/// Reviewed migration versions embedded in the binary, in ledger order.
+pub fn expected_reviewed_migration_versions() -> Result<Vec<i64>, MigrationError> {
+    let migrator = reviewed_migrator()?;
+    Ok(migrator.migrations.iter().map(|m| m.version).collect())
+}
+
+/// Fail closed unless the applied SQLx ledger exactly matches the reviewed embed.
+///
+/// Callers supply a pool that may `SELECT` `public._sqlx_migrations`. Capability-role
+/// pools that cannot read the ledger fail closed as [`MigrationError::Ledger`].
+pub async fn reviewed_migration_ledger_matches_expected(
+    pool: &PgPool,
+) -> Result<(), MigrationError> {
+    let expected: BTreeSet<i64> = expected_reviewed_migration_versions()?
+        .into_iter()
+        .collect();
+    let applied = applied_versions(pool).await?;
+    if applied == expected {
+        Ok(())
+    } else {
+        Err(MigrationError::MigrationVersionMismatch)
     }
 }
 
@@ -293,6 +319,25 @@ mod tests {
         let err = MigrationError::DuplicateMigrationVersion;
         let msg = err.to_string();
         assert!(msg.contains("not globally unique"));
+        assert!(!msg.contains("postgres://"));
+        assert!(!msg.contains("password"));
+    }
+
+    #[test]
+    fn expected_reviewed_versions_include_onboarding_feature_seed() {
+        let versions = expected_reviewed_migration_versions().expect("reviewed versions");
+        assert!(
+            versions.contains(&3004),
+            "reviewed ledger must include feature seed 3004: {versions:?}"
+        );
+        let unique: BTreeSet<i64> = versions.iter().copied().collect();
+        assert_eq!(unique.len(), versions.len());
+    }
+
+    #[test]
+    fn migration_version_mismatch_error_is_bounded() {
+        let msg = MigrationError::MigrationVersionMismatch.to_string();
+        assert!(msg.contains("do not match"));
         assert!(!msg.contains("postgres://"));
         assert!(!msg.contains("password"));
     }

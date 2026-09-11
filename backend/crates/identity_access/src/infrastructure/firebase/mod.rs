@@ -7,7 +7,8 @@ use shared_kernel::ServerClock;
 use crate::application::ports::ExternalTokenVerifier;
 use crate::interface::firebase_verifier::{
     CertificateCachePolicy, CertificateHttpSource, CertificateRefreshJitter,
-    FirebaseVerifierBuildError, FirebaseVerifierHandle, FirebaseVerifierSettings,
+    FirebaseSigningKeyReadiness, FirebaseVerifierBuildError, FirebaseVerifierHandle,
+    FirebaseVerifierSettings,
 };
 
 mod certificate_cache;
@@ -58,8 +59,11 @@ pub(crate) fn build_verifier(
     let verifier: Arc<dyn ExternalTokenVerifier> = Arc::new(FirebaseJwtVerifier::new(
         settings.project_id(),
         settings.issuer(),
-        cache,
+        Arc::clone(&cache) as _,
         clock,
     )?);
-    Ok(Arc::new(FirebaseVerifierHandle::new(verifier)))
+    Ok(Arc::new(FirebaseVerifierHandle::new(
+        verifier,
+        cache as Arc<dyn FirebaseSigningKeyReadiness>,
+    )))
 }

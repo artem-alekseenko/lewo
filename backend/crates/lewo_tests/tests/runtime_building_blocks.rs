@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
@@ -18,7 +19,11 @@ use api_runtime::config::settings::{
     DEFAULT_SCREEN_DOCUMENT_MAX_BYTES, MapSettingsSource, RuntimeSettings, SettingsError,
 };
 use api_runtime::http::health::{
-    REASON_DEPENDENCIES_NOT_CONFIGURED, ReadinessHandle, ReadinessState, health_routes,
+    FullReadinessChecks, REASON_CONFIGURATION_UNAVAILABLE, REASON_DEPENDENCIES_NOT_CONFIGURED,
+    REASON_FIREBASE_SIGNING_KEYS_UNAVAILABLE, REASON_KEY_MATERIAL_UNAVAILABLE,
+    REASON_LANGUAGE_CATALOGUE_UNAVAILABLE, REASON_MIGRATION_VERSION_MISMATCH,
+    REASON_POSTGRES_UNAVAILABLE, REASON_SHUTTING_DOWN, ReadinessHandle, ReadinessState,
+    health_routes, health_routes_with_full_readiness,
 };
 use api_runtime::http::router::{
     router_shell, router_shell_with_static_assets, with_route, with_routes,
@@ -29,6 +34,7 @@ use api_runtime::workers::{
     WorkerRegistryError, register_experiment_analysis_worker, register_outbox_worker,
     register_retention_worker,
 };
+use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -566,6 +572,165 @@ async fn runtime_health_live_and_ready_semantics() {
     assert_eq!(status, StatusCode::OK);
     let ready: serde_json::Value = serde_json::from_slice(&body).expect("json");
     assert_eq!(ready["status"], "ready");
+}
+
+#[derive(Clone)]
+struct RuntimeFullReadinessStub {
+    config: bool,
+    postgres: bool,
+    migrations: bool,
+    firebase: bool,
+    catalogue: bool,
+    keys: bool,
+}
+
+impl RuntimeFullReadinessStub {
+    fn all_ready() -> Self {
+        Self {
+            config: true,
+            postgres: true,
+            migrations: true,
+            firebase: true,
+            catalogue: true,
+            keys: true,
+        }
+    }
+}
+
+#[async_trait]
+impl FullReadinessChecks for RuntimeFullReadinessStub {
+    async fn validated_config(&self) -> bool {
+        self.config
+    }
+    async fn postgres_connectivity(&self) -> bool {
+        self.postgres
+    }
+    async fn expected_migration_version(&self) -> bool {
+        self.migrations
+    }
+    async fn firebase_signing_keys(&self) -> bool {
+        self.firebase
+    }
+    async fn active_catalogue(&self) -> bool {
+        self.catalogue
+    }
+    async fn purpose_separated_key_material(&self) -> bool {
+        self.keys
+    }
+}
+
+#[tokio::test]
+async fn runtime_full_readiness_requires_named_dependencies_and_not_policy_principal() {
+    let app = with_routes(
+        router_shell(),
+        health_routes_with_full_readiness(
+            ReadinessHandle::new(ReadinessState::Ready),
+            Arc::new(RuntimeFullReadinessStub::all_ready()),
+        ),
+    );
+    let (status, body, _) = send(
+        app,
+        Request::builder()
+            .uri("/ready")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let ready: serde_json::Value = serde_json::from_slice(&body).expect("json");
+    assert_eq!(ready["status"], "ready");
+    assert!(ready.get("reason").is_none());
+}
+
+#[tokio::test]
+async fn runtime_full_readiness_maps_bounded_dependency_failures() {
+    let cases = [
+        (
+            RuntimeFullReadinessStub {
+                config: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_CONFIGURATION_UNAVAILABLE,
+        ),
+        (
+            RuntimeFullReadinessStub {
+                postgres: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_POSTGRES_UNAVAILABLE,
+        ),
+        (
+            RuntimeFullReadinessStub {
+                migrations: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_MIGRATION_VERSION_MISMATCH,
+        ),
+        (
+            RuntimeFullReadinessStub {
+                firebase: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_FIREBASE_SIGNING_KEYS_UNAVAILABLE,
+        ),
+        (
+            RuntimeFullReadinessStub {
+                catalogue: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_LANGUAGE_CATALOGUE_UNAVAILABLE,
+        ),
+        (
+            RuntimeFullReadinessStub {
+                keys: false,
+                ..RuntimeFullReadinessStub::all_ready()
+            },
+            REASON_KEY_MATERIAL_UNAVAILABLE,
+        ),
+    ];
+    for (checks, reason) in cases {
+        let app = with_routes(
+            router_shell(),
+            health_routes_with_full_readiness(
+                ReadinessHandle::new(ReadinessState::Ready),
+                Arc::new(checks),
+            ),
+        );
+        let (status, body, _) = send(
+            app,
+            Request::builder()
+                .uri("/ready")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{reason}");
+        let ready: serde_json::Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(ready["status"], "not_ready", "{reason}");
+        assert_eq!(ready["reason"], reason);
+    }
+}
+
+#[tokio::test]
+async fn runtime_full_readiness_preserves_shutdown_reason() {
+    let app = with_routes(
+        router_shell(),
+        health_routes_with_full_readiness(
+            ReadinessHandle::new(ReadinessState::not_ready_shutting_down()),
+            Arc::new(RuntimeFullReadinessStub::all_ready()),
+        ),
+    );
+    let (status, body, _) = send(
+        app,
+        Request::builder()
+            .uri("/ready")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let ready: serde_json::Value = serde_json::from_slice(&body).expect("json");
+    assert_eq!(ready["reason"], REASON_SHUTTING_DOWN);
 }
 
 #[test]

@@ -53,6 +53,13 @@ pub enum PoolBuildError {
     PoolConfiguration { schema: &'static str },
 }
 
+/// Bounded connectivity failure. Messages never include connection credentials.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum PoolConnectivityError {
+    #[error("postgresql connectivity is unavailable")]
+    Unavailable,
+}
+
 macro_rules! define_pool {
     ($name:ident, $schema_variant:ident) => {
         /// Opaque schema-scoped pool capability.
@@ -164,6 +171,22 @@ impl SchemaScopedPoolSet {
             self.onboarding.schema_name(),
         ]
     }
+
+    /// Fail-closed `SELECT 1` against every schema-scoped pool.
+    pub async fn ping(&self) -> Result<(), PoolConnectivityError> {
+        ping_pool(self.identity_access.pool()).await?;
+        ping_pool(self.language_profile.pool()).await?;
+        ping_pool(self.onboarding.pool()).await?;
+        Ok(())
+    }
+}
+
+async fn ping_pool(pool: &PgPool) -> Result<(), PoolConnectivityError> {
+    sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| PoolConnectivityError::Unavailable)
 }
 
 fn build_lazy_pool(

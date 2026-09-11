@@ -46,8 +46,8 @@ use tokio::net::TcpListener;
 
 use super::resolve_onboarding_screen::ResolveOnboardingScreen;
 use crate::config::{
-    EnvSettingsSource, PoolBuildError, RuntimeSettings, SchemaScopedPoolSet, SettingsError,
-    SettingsSource,
+    EnvSettingsSource, KeyMaterialLoadError, PoolBuildError, RuntimeSettings, SchemaScopedPoolSet,
+    SettingsError, SettingsSource, load_hmac_secret_bytes,
 };
 use crate::http::auth_middleware::{ExternalAuthState, require_external_auth};
 use crate::http::error_envelope::{
@@ -75,8 +75,6 @@ const TEST_BEARER_KEY: &str = "LEWO_GUIDED_TEST_BEARER";
 const TEST_ISSUER_KEY: &str = "LEWO_GUIDED_TEST_ISSUER";
 const TEST_SUBJECT_KEY: &str = "LEWO_GUIDED_TEST_SUBJECT";
 const TEST_AUTH_COMPOSITION: &str = "test";
-const HMAC_SECRET_MIN_BYTES: usize = 32;
-const HMAC_SECRET_MAX_BYTES: usize = 64;
 const SYNTHETIC_POLICY_SOURCE_VERSION: &str = "synthetic-source-v1";
 const SYNTHETIC_POLICY_VERSION: &str = "synthetic-policy-e2e-v1";
 const SYNTHETIC_POLICY_DECIDED_SKEW_MICROS: i64 = 1_000_000;
@@ -593,11 +591,10 @@ fn map_synthetic_policy_provision_error(
 }
 
 fn load_hmac_secret(path: &Path) -> Result<Vec<u8>, GuidedApplicationError> {
-    let bytes = std::fs::read(path).map_err(|_| GuidedApplicationError::KeyMaterialUnreadable)?;
-    if !(HMAC_SECRET_MIN_BYTES..=HMAC_SECRET_MAX_BYTES).contains(&bytes.len()) {
-        return Err(GuidedApplicationError::KeyMaterialInvalid);
-    }
-    Ok(bytes)
+    load_hmac_secret_bytes(path).map_err(|error| match error {
+        KeyMaterialLoadError::Unreadable => GuidedApplicationError::KeyMaterialUnreadable,
+        KeyMaterialLoadError::Invalid => GuidedApplicationError::KeyMaterialInvalid,
+    })
 }
 
 async fn shutdown_signal(readiness: ReadinessHandle) {

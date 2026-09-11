@@ -143,6 +143,22 @@ impl ProfileRuntime {
     }
 }
 
+/// Fail closed unless purpose-separated profile-operation HMAC material is currently usable.
+pub fn validate_operation_digest_key_material(
+    secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<(), ProfileRuntimeError> {
+    let digest = operation_digest(secret, Arc::clone(&clock))?;
+    let now = clock.now().as_unix_micros();
+    let required = ServerInstant::from_unix_micros(
+        now.checked_add(1_000_000)
+            .ok_or(ProfileRuntimeError::InvalidConfiguration)?,
+    );
+    digest
+        .ensure_active_signing_coverage(required)
+        .map_err(|_| ProfileRuntimeError::InvalidConfiguration)
+}
+
 fn operation_digest(
     digest_secret: Vec<u8>,
     clock: Arc<dyn ServerClock + Send + Sync>,

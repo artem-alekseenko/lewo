@@ -32,6 +32,14 @@ pub fn timing_anchor_verifier_from_secret(
     Ok(Arc::new(timing_anchor_from_secret(secret, clock)?))
 }
 
+/// Fail closed unless purpose-separated timing-anchor HMAC material can form a signing ring.
+pub fn validate_timing_anchor_key_material(
+    secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<(), OnboardingRuntimeError> {
+    timing_anchor_from_secret(secret, clock).map(|_| ())
+}
+
 fn timing_anchor_from_secret(
     secret: Vec<u8>,
     clock: Arc<dyn ServerClock + Send + Sync>,

@@ -167,6 +167,28 @@ impl fmt::Display for TrustedProxyPeer {
     }
 }
 
+/// HMAC secret length bounds shared by composition and readiness (T041/T275).
+pub const HMAC_SECRET_MIN_BYTES: usize = 32;
+pub const HMAC_SECRET_MAX_BYTES: usize = 64;
+
+/// Fail-closed HMAC file load. Messages never include path or secret bytes.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum KeyMaterialLoadError {
+    #[error("required key material is unreadable")]
+    Unreadable,
+    #[error("required key material is invalid")]
+    Invalid,
+}
+
+/// Read one purpose-separated HMAC secret from an operator-supplied path.
+pub fn load_hmac_secret_bytes(path: &Path) -> Result<Vec<u8>, KeyMaterialLoadError> {
+    let bytes = std::fs::read(path).map_err(|_| KeyMaterialLoadError::Unreadable)?;
+    if !(HMAC_SECRET_MIN_BYTES..=HMAC_SECRET_MAX_BYTES).contains(&bytes.len()) {
+        return Err(KeyMaterialLoadError::Invalid);
+    }
+    Ok(bytes)
+}
+
 /// Purpose-separated key-material file paths. Contents are never loaded here.
 #[derive(Clone, PartialEq, Eq)]
 pub struct KeyMaterialSettings {
@@ -174,6 +196,19 @@ pub struct KeyMaterialSettings {
     pub operation_digest_hmac_path: PathBuf,
     pub event_digest_hmac_path: PathBuf,
     pub timing_anchor_hmac_path: PathBuf,
+}
+
+impl KeyMaterialSettings {
+    /// Paths that must exist for validated-config readiness (contents are not loaded here).
+    #[must_use]
+    pub fn hmac_paths(&self) -> [&Path; 4] {
+        [
+            self.deleted_identity_hmac_path.as_path(),
+            self.operation_digest_hmac_path.as_path(),
+            self.event_digest_hmac_path.as_path(),
+            self.timing_anchor_hmac_path.as_path(),
+        ]
+    }
 }
 
 impl fmt::Debug for KeyMaterialSettings {

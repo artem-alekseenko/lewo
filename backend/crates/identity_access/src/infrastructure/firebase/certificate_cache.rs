@@ -17,7 +17,8 @@ use tokio::sync::{Mutex, watch};
 
 use crate::interface::firebase_verifier::{
     CertificateCachePolicy, CertificateHttpResponse, CertificateHttpSource,
-    CertificateHttpSourceError, CertificateRefreshJitter, FirebaseVerifierBuildError,
+    CertificateHttpSourceError, CertificateRefreshJitter, FirebaseSigningKeyHealth,
+    FirebaseSigningKeyReadiness, FirebaseVerifierBuildError,
 };
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
@@ -291,6 +292,70 @@ impl FirebaseCertificateCache {
             _ => Err(SigningKeyResolutionError::Unavailable),
         }
     }
+
+    /// Fail closed unless a non-empty certificate set is cached and not hard-expired.
+    pub(super) async fn ensure_usable_keys(&self) -> Result<(), SigningKeyResolutionError> {
+        let now = self.inner.clock.now().as_unix_micros();
+        let receiver = {
+            let mut state = self.inner.state.lock().await;
+            match &state.certificates {
+                Some(set) if now < set.refresh_at_micros => {
+                    self.inner.diagnostic_state.store(1, Ordering::Release);
+                    return nonempty_certificate_set(set);
+                }
+                Some(set) if now < set.hard_expiry_micros => {
+                    self.inner.diagnostic_state.store(2, Ordering::Release);
+                    if state
+                        .retry_after_micros
+                        .is_some_and(|retry_after| now < retry_after)
+                    {
+                        return nonempty_certificate_set(set);
+                    }
+                }
+                Some(_) => {
+                    self.inner.diagnostic_state.store(3, Ordering::Release);
+                    if state
+                        .retry_after_micros
+                        .is_some_and(|retry_after| now < retry_after)
+                    {
+                        return Err(SigningKeyResolutionError::Unavailable);
+                    }
+                }
+                None => {
+                    self.inner.diagnostic_state.store(0, Ordering::Release);
+                    if state
+                        .retry_after_micros
+                        .is_some_and(|retry_after| now < retry_after)
+                    {
+                        return Err(SigningKeyResolutionError::Unavailable);
+                    }
+                }
+            }
+            self.refresh_receiver(&mut state).await
+        };
+
+        match Self::await_refresh(receiver).await {
+            Ok(set) => nonempty_certificate_set(&set),
+            Err(_) => self.fallback_usable_after_refresh_failure().await,
+        }
+    }
+
+    async fn fallback_usable_after_refresh_failure(&self) -> Result<(), SigningKeyResolutionError> {
+        let now = self.inner.clock.now().as_unix_micros();
+        let state = self.inner.state.lock().await;
+        match &state.certificates {
+            Some(set) if now < set.hard_expiry_micros => nonempty_certificate_set(set),
+            _ => Err(SigningKeyResolutionError::Unavailable),
+        }
+    }
+}
+
+fn nonempty_certificate_set(set: &CertificateSet) -> Result<(), SigningKeyResolutionError> {
+    if set.keys.is_empty() {
+        Err(SigningKeyResolutionError::Unavailable)
+    } else {
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -350,6 +415,16 @@ impl FirebaseSigningKeySource for FirebaseCertificateCache {
         match Self::await_refresh(receiver).await {
             Ok(set) => set.resolve(key_id),
             Err(_) => self.fallback_after_refresh_failure(key_id).await,
+        }
+    }
+}
+
+#[async_trait]
+impl FirebaseSigningKeyReadiness for FirebaseCertificateCache {
+    async fn signing_key_health(&self) -> FirebaseSigningKeyHealth {
+        match self.ensure_usable_keys().await {
+            Ok(()) => FirebaseSigningKeyHealth::Ready,
+            Err(_) => FirebaseSigningKeyHealth::Unavailable,
         }
     }
 }

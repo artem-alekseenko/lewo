@@ -40,9 +40,9 @@ pub enum TombstoneRepositoryError {
 pub trait TombstoneRepository: Send + Sync {
     /// Readiness/startup validation for complete active tombstone key coverage.
     ///
-    /// Runtime wiring is intentionally deferred to T275. Implementations must
-    /// fail request lookups closed until this bounded readiness primitive has
-    /// succeeded.
+    /// Runtime `/ready` (T275) calls this through [`IdentityRuntime::validate_tombstone_coverage`].
+    /// Implementations must fail request lookups closed until this bounded readiness
+    /// primitive has succeeded.
     async fn validate_active_key_coverage(&self) -> Result<(), TombstoneRepositoryError>;
 
     async fn create(

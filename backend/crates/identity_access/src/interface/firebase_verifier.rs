@@ -236,14 +236,34 @@ pub enum FirebaseVerifierBuildError {
     TransportConstruction,
 }
 
+/// Bounded Firebase signing-certificate readiness (T275). Never includes key material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirebaseSigningKeyHealth {
+    Ready,
+    Unavailable,
+}
+
+/// Module-owned probe for a usable cached Firebase signing-certificate set.
+#[async_trait]
+pub trait FirebaseSigningKeyReadiness: Send + Sync {
+    async fn signing_key_health(&self) -> FirebaseSigningKeyHealth;
+}
+
 /// Public module-owned verifier handle.
 pub struct FirebaseVerifierHandle {
     inner: Arc<dyn ExternalTokenVerifier>,
+    signing_keys: Arc<dyn FirebaseSigningKeyReadiness>,
 }
 
 impl FirebaseVerifierHandle {
-    pub(crate) fn new(inner: Arc<dyn ExternalTokenVerifier>) -> Self {
-        Self { inner }
+    pub(crate) fn new(
+        inner: Arc<dyn ExternalTokenVerifier>,
+        signing_keys: Arc<dyn FirebaseSigningKeyReadiness>,
+    ) -> Self {
+        Self {
+            inner,
+            signing_keys,
+        }
     }
 
     /// Clone as the provider-neutral application port used by API middleware.
@@ -251,13 +271,26 @@ impl FirebaseVerifierHandle {
     pub fn as_external_verifier(self: &Arc<Self>) -> Arc<dyn ExternalTokenVerifier> {
         self.clone()
     }
+
+    /// Fail-closed probe: a non-empty, unexpired signing-certificate set is usable.
+    pub async fn signing_key_health(&self) -> FirebaseSigningKeyHealth {
+        self.signing_keys.signing_key_health().await
+    }
 }
 
 impl fmt::Debug for FirebaseVerifierHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FirebaseVerifierHandle")
             .field("inner", &self.inner)
+            .field("signing_keys", &"FirebaseSigningKeyReadiness(REDACTED)")
             .finish()
+    }
+}
+
+#[async_trait]
+impl FirebaseSigningKeyReadiness for FirebaseVerifierHandle {
+    async fn signing_key_health(&self) -> FirebaseSigningKeyHealth {
+        self.signing_keys.signing_key_health().await
     }
 }
 

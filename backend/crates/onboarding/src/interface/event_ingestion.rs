@@ -57,6 +57,22 @@ pub fn ingest_onboarding_event_from_secret(
     ))
 }
 
+/// Fail closed unless purpose-separated event-digest HMAC material is currently usable.
+pub fn validate_event_digest_key_material(
+    secret: Vec<u8>,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+) -> Result<(), OnboardingRuntimeError> {
+    let digest = event_digest_from_secret(secret, Arc::clone(&clock))?;
+    let now = clock.now().as_unix_micros();
+    let required = ServerInstant::from_unix_micros(
+        now.checked_add(1_000_000)
+            .ok_or(OnboardingRuntimeError::InvalidConfiguration)?,
+    );
+    digest
+        .ensure_active_signing_coverage(required)
+        .map_err(|_| OnboardingRuntimeError::InvalidConfiguration)
+}
+
 fn event_digest_from_secret(
     secret: Vec<u8>,
     clock: Arc<dyn ServerClock + Send + Sync>,
