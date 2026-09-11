@@ -11,7 +11,7 @@ regenerate and verify.
 | Item | Value |
 | --- | --- |
 | Completed phases | 1–21 |
-| Completed tasks | 260 / 332 |
+| Completed tasks | 261 / 332 |
 | Active phase | 22 |
 | Next incomplete task | T257 |
 
