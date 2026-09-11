@@ -13,6 +13,7 @@ pub mod create_or_resume_screen_resolution;
 pub mod decide_experiment;
 pub mod deliver_profile_event;
 pub mod derive_experiment_outcomes;
+pub mod export_contribution;
 pub mod finalize_screen_resolution;
 pub mod ingest_onboarding_event;
 pub mod negotiate_screen_document;
@@ -57,6 +58,14 @@ pub use derive_experiment_outcomes::{
     CompletionProjectionFacts, CountedExposureFacts, CountedExposureOutcomeKind,
     DeriveExperimentOutcomesError, DerivedCountedExposureOutcome, DerivedExperimentOutcomes,
     ExitFact, OUTCOME_RULE_VERSION, derive_counted_exposure_outcome, derive_experiment_outcomes,
+};
+pub use export_contribution::{
+    ExportContribution, ExportContributionCommand, ExportContributionError,
+    ExportedCompletionProjection, ExportedCountedExposure, ExportedCountedExposureId,
+    ExportedOnboardingAuditRecord, ExportedOnboardingEvent, ExportedOnboardingSession,
+    ExportedOnboardingSessionStatus, ExportedProductFact, ExportedProductFactId,
+    ExportedProductFactKind, ExportedScreenResolution, OnboardingExportContribution,
+    OnboardingExportRepository, OnboardingExportRepositoryError,
 };
 pub use finalize_screen_resolution::{
     FinalizeScreenResolution, FinalizeScreenResolutionCommand, FinalizeScreenResolutionError,

@@ -22,6 +22,7 @@ const CATEGORY_TIMING_EVIDENCE: &str = "timing_evidence";
 const CATEGORY_EVENT_OWNERSHIP_DENIAL: &str = "event_ownership_denial";
 const CATEGORY_EXPERIMENT_SAFETY_STOP: &str = "experiment_safety_stop";
 const CATEGORY_DATA_RETENTION: &str = "data_retention";
+const CATEGORY_DATA_EXPORT: &str = "data_export";
 const CATEGORY_DATA_DELETION: &str = "data_deletion";
 
 const OUTCOME_REJECTED: &str = "rejected";
@@ -35,12 +36,14 @@ const REASON_COMPATIBILITY_UNAVAILABLE: &str = "compatibility_unavailable";
 const REASON_STICKY_ASSIGNMENT: &str = "sticky_assignment";
 const REASON_EVENT_IDENTIFIER_REUSED: &str = "event_identifier_reused";
 const REASON_RETENTION_POLICY: &str = "retention_policy";
+const REASON_OWNER_EXPORT: &str = "owner_export";
 const REASON_OWNER_DELETION: &str = "owner_deletion";
 
 const FALLBACK_GUIDED: &str = "guided";
 const ASSIGNMENT_ASSIGNED: &str = "assigned";
 const EXPERIMENT_DECISION_SAFETY_STOPPED: &str = "safety_stopped";
 const RETENTION_CLEANUP: &str = "cleanup";
+const RETENTION_EXPORT: &str = "export";
 const RETENTION_DELETE_OR_DEIDENTIFY: &str = "delete_or_deidentify";
 
 /// Closed capability-failure codes admitted to compatibility-failure audit details.
@@ -187,7 +190,7 @@ impl OnboardingExperimentStopReason {
     }
 }
 
-/// Bounded result of an owner-scoped retention or deletion contribution.
+/// Bounded result of an owner-scoped retention, export, or deletion contribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnboardingDataActionOutcome {
     Completed,
@@ -534,6 +537,42 @@ impl OnboardingAuditPolicy {
         )
     }
 
+    /// Record an owner-scoped export contribution.
+    ///
+    /// Details carry only the bounded retention action `export`. Copied
+    /// `AccountBindingId` values from issued screen resolutions cannot enter this
+    /// record (FR-SEC-006, ADR-0007).
+    pub async fn record_export_action(
+        &self,
+        product_user_id: ProductUserId,
+        correlation_id: Option<OnboardingAuditCorrelationId>,
+        outcome: OnboardingDataActionOutcome,
+    ) -> Result<(), OnboardingAuditError> {
+        self.append_record(self.build_export_action_record(
+            product_user_id,
+            correlation_id,
+            outcome,
+        )?)
+        .await
+    }
+
+    /// Build an export record with no copied account binding in its details.
+    pub fn build_export_action_record(
+        &self,
+        product_user_id: ProductUserId,
+        correlation_id: Option<OnboardingAuditCorrelationId>,
+        outcome: OnboardingDataActionOutcome,
+    ) -> Result<AppendOnboardingAuditRecord, OnboardingAuditError> {
+        self.build_data_action_record(
+            CATEGORY_DATA_EXPORT,
+            REASON_OWNER_EXPORT,
+            RETENTION_EXPORT,
+            product_user_id,
+            correlation_id,
+            outcome,
+        )
+    }
+
     /// Record an owner-scoped deletion or irreversible de-identification contribution.
     pub async fn record_deletion_action(
         &self,
@@ -865,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn onboarding_audit_policy_retention_and_deletion_never_carry_binding_or_payload() {
+    fn onboarding_audit_policy_retention_export_and_deletion_never_carry_binding_or_payload() {
         let policy = policy();
         let (owner, _, _, correlation) = ids();
         let retention = policy
@@ -875,6 +914,13 @@ mod tests {
                 OnboardingDataActionOutcome::Completed,
             )
             .expect("retention record");
+        let export = policy
+            .build_export_action_record(
+                owner,
+                Some(correlation),
+                OnboardingDataActionOutcome::Completed,
+            )
+            .expect("export record");
         let deletion = policy
             .build_deletion_action_record(
                 owner,
@@ -884,21 +930,28 @@ mod tests {
             .expect("deletion record");
         assert_eq!(retention.category.as_str(), "data_retention");
         assert_eq!(retention.reason.as_str(), "retention_policy");
+        assert_eq!(export.category.as_str(), "data_export");
+        assert_eq!(export.reason.as_str(), "owner_export");
+        assert_eq!(export.outcome.as_str(), "completed");
         assert_eq!(deletion.category.as_str(), "data_deletion");
         assert_eq!(deletion.reason.as_str(), "owner_deletion");
         assert_eq!(retention.assignment_id, None);
+        assert_eq!(export.assignment_id, None);
         assert_eq!(deletion.assignment_id, None);
         assert_eq!(retention.document_id, None);
+        assert_eq!(export.document_id, None);
         assert_eq!(deletion.document_id, None);
         assert_eq!(
             detail_pairs(&retention),
             vec![("retention_action", "cleanup")]
         );
+        assert_eq!(detail_pairs(&export), vec![("retention_action", "export")]);
         assert_eq!(
             detail_pairs(&deletion),
             vec![("retention_action", "delete_or_deidentify")]
         );
         assert_no_sensitive_detail_keys(&retention);
+        assert_no_sensitive_detail_keys(&export);
         assert_no_sensitive_detail_keys(&deletion);
     }
 
