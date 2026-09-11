@@ -5,8 +5,8 @@
 //! may appear only on access-controlled logs and traces. Export uses the process
 //! meter provider installed by [`super::telemetry`] and never fails a product path.
 
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::extract::Request;
 use axum::http::{Method, StatusCode};
@@ -29,6 +29,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 use tracing::Instrument;
 
+use super::alert_thresholds::{FaultAlertKind, FaultAlertMonitor};
 use crate::composition::resolve_onboarding_screen::ResolveOnboardingScreenError;
 use crate::http::error_envelope::RequestCorrelationId;
 use crate::workers::{
@@ -167,6 +168,7 @@ pub struct ObservabilitySignals {
     request_duration: Histogram<f64>,
     outcomes: Counter<u64>,
     worker_backlog: Gauge<u64>,
+    alert_monitor: Arc<FaultAlertMonitor>,
 }
 
 impl std::fmt::Debug for ObservabilitySignals {
@@ -199,14 +201,32 @@ impl ObservabilitySignals {
                 .u64_gauge("lewo.worker.backlog")
                 .with_description("Worker backlog counts by closed result code")
                 .build(),
+            alert_monitor: Arc::new(FaultAlertMonitor::new()),
         }
+    }
+
+    /// Instruments bound to the process meter with a dedicated FR-OBS-004 monitor.
+    #[must_use]
+    pub fn from_process_meter() -> Self {
+        Self::from_meter(opentelemetry::global::meter(SIGNALS_METER_NAME))
     }
 
     /// Instruments bound to the process global meter provider.
     #[must_use]
     pub fn process() -> &'static Self {
         static SIGNALS: OnceLock<ObservabilitySignals> = OnceLock::new();
-        SIGNALS.get_or_init(|| Self::from_meter(opentelemetry::global::meter(SIGNALS_METER_NAME)))
+        SIGNALS.get_or_init(Self::from_process_meter)
+    }
+
+    /// Rolling FR-OBS-004 monitoring configuration attached to this signal set.
+    #[must_use]
+    pub fn fault_alert_monitor(&self) -> &FaultAlertMonitor {
+        &self.alert_monitor
+    }
+
+    /// Observe a historical bounded outcome for the 24-hour fallback/error window.
+    pub fn record_fault_outcome_at(&self, result_code: &'static str, recorded_at: SystemTime) {
+        self.dispatch_fault_observation(result_code, recorded_at, false);
     }
 
     /// HTTP latency and error-rate signal. Labels are closed classes only.
@@ -230,6 +250,9 @@ impl ObservabilitySignals {
             correlation_id = correlation_id.unwrap_or(""),
             "http.request.completed"
         );
+        if result_class == HttpResultClass::ServerError {
+            self.dispatch_fault_observation(result_class.as_str(), SystemTime::now(), false);
+        }
     }
 
     pub fn record_authentication(&self, result_code: &'static str, correlation_id: &str) {
@@ -494,6 +517,15 @@ impl ObservabilitySignals {
             correlation_id,
             "{message}"
         );
+        match operation_class {
+            OperationClass::OnboardingEvent => {
+                self.dispatch_fault_observation(result_code, SystemTime::now(), true);
+            }
+            OperationClass::ScreenResolve => {
+                self.dispatch_fault_observation(result_code, SystemTime::now(), false);
+            }
+            _ => {}
+        }
     }
 
     fn record_worker_outcome(
@@ -511,6 +543,39 @@ impl ObservabilitySignals {
             operation_class = operation_class.as_str(),
             result_code,
             "worker.outcome"
+        );
+        if result_code == "unavailable" {
+            self.dispatch_fault_observation(result_code, SystemTime::now(), false);
+        }
+    }
+
+    fn dispatch_fault_observation(
+        &self,
+        result_code: &'static str,
+        at: SystemTime,
+        include_consecutive_sync: bool,
+    ) {
+        let fired = if include_consecutive_sync {
+            self.alert_monitor.observe(result_code, at)
+        } else {
+            self.alert_monitor.observe_rate_sample(result_code, at)
+        };
+        for kind in fired {
+            self.emit_fault_alert(kind);
+        }
+    }
+
+    fn emit_fault_alert(&self, kind: FaultAlertKind) {
+        let result_code = kind.as_str();
+        let labels = [
+            label("operation_class", OperationClass::Other.as_str()),
+            label("result_code", result_code),
+        ];
+        self.outcomes.add(1, &labels);
+        tracing::warn!(
+            operation_class = OperationClass::Other.as_str(),
+            result_code,
+            "observability.fault_alert"
         );
     }
 
