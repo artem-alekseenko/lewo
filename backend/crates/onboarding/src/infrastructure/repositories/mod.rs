@@ -9,6 +9,7 @@ pub(crate) mod event_ingestion_adapter;
 pub(crate) mod event_repository;
 pub(crate) mod experiment_config_repository;
 mod experiment_config_stop_adapter;
+pub(crate) mod export_repository;
 pub(crate) mod exposure_repository;
 pub(crate) mod feature_configuration_repository;
 pub(crate) mod onboarding_audit_repository;
