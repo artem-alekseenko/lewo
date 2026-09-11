@@ -1,6 +1,6 @@
 //! Phase 6 runtime building-block suite (`runtime_*`).
 //!
-//! Supplemental regression for T041–T046 library APIs and T179/T181 worker
+//! Supplemental regression for T041–T046 library APIs and T179/T181/T271 worker
 //! descriptor registration. Uses injected settings from
 //! `test_support::runtime_settings`. Outside the 23 authoritative quickstart prefixes.
 
@@ -25,8 +25,9 @@ use api_runtime::http::router::{
 };
 use api_runtime::http::static_assets::{StaticAssetError, StaticAssetService};
 use api_runtime::workers::{
-    EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError,
-    register_experiment_analysis_worker, register_outbox_worker,
+    EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, RETENTION_WORKER_ID, WorkerRegistry,
+    WorkerRegistryError, register_experiment_analysis_worker, register_outbox_worker,
+    register_retention_worker,
 };
 use axum::Router;
 use axum::body::Body;
@@ -482,19 +483,43 @@ fn runtime_worker_registry_orders_and_rejects_duplicates_without_starting_tasks(
     assert!(registry.starts_no_tasks());
     register_outbox_worker(&mut registry).expect("register outbox");
     register_experiment_analysis_worker(&mut registry).expect("register analysis");
+    register_retention_worker(&mut registry).expect("register retention");
     assert_eq!(
         registry
             .descriptors()
             .iter()
             .map(|d| d.id.as_str())
             .collect::<Vec<_>>(),
-        vec![OUTBOX_WORKER_ID, EXPERIMENT_ANALYSIS_WORKER_ID]
+        vec![
+            OUTBOX_WORKER_ID,
+            EXPERIMENT_ANALYSIS_WORKER_ID,
+            RETENTION_WORKER_ID
+        ]
     );
     let err = register_outbox_worker(&mut registry).expect_err("duplicate");
     assert!(matches!(
         err,
         WorkerRegistryError::DuplicateIdentifier(name) if name == OUTBOX_WORKER_ID
     ));
+    assert!(registry.starts_no_tasks());
+}
+
+#[test]
+fn runtime_worker_registry_rejects_retention_when_experiment_analysis_lacks_preceding_outbox() {
+    let mut registry = WorkerRegistry::new();
+    registry
+        .register(EXPERIMENT_ANALYSIS_WORKER_ID)
+        .expect("register analysis directly");
+    let err = register_retention_worker(&mut registry).expect_err("malformed predecessor order");
+    assert!(matches!(err, WorkerRegistryError::InvalidPredecessorOrder));
+    assert_eq!(
+        registry
+            .descriptors()
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![EXPERIMENT_ANALYSIS_WORKER_ID]
+    );
     assert!(registry.starts_no_tasks());
 }
 

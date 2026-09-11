@@ -1,12 +1,12 @@
-//! Bounded worker composition namespace (T045, T179, T181, T270).
+//! Bounded worker composition namespace (T045, T179, T181, T270, T271).
 //!
 //! Descriptor registry construction starts no tasks, queues, or lifecycle runners.
 //! The profile-outbox worker loop lives in [`outbox_worker`] and is registered here
 //! as a descriptor only. The experiment-analysis loop lives in
 //! [`experiment_analysis_worker`] and is registered after the outbox worker as a
 //! descriptor only. The retention scheduler loop lives in [`retention_worker`] and
-//! is not registered here; registry registration remains a later task. Process
-//! lifecycle remains a later task.
+//! is registered after the outbox and experiment-analysis workers as a descriptor
+//! only. Process lifecycle remains a later task.
 
 pub mod experiment_analysis_worker;
 pub mod outbox_worker;
@@ -35,6 +35,9 @@ pub const OUTBOX_WORKER_ID: &str = "outbox";
 
 /// Stable descriptor identifier for the experiment-analysis worker.
 pub const EXPERIMENT_ANALYSIS_WORKER_ID: &str = "experiment-analysis";
+
+/// Stable descriptor identifier for the retention scheduler worker.
+pub const RETENTION_WORKER_ID: &str = "retention";
 
 /// Stable worker identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -74,6 +77,8 @@ pub enum WorkerRegistryError {
     EmptyIdentifier,
     #[error("duplicate worker identifier: {0}")]
     DuplicateIdentifier(String),
+    #[error("retention worker requires outbox before experiment-analysis")]
+    InvalidPredecessorOrder,
 }
 
 /// Deterministic in-process worker descriptor registry.
@@ -152,11 +157,53 @@ pub fn register_experiment_analysis_worker(
     registry.register(EXPERIMENT_ANALYSIS_WORKER_ID)
 }
 
+/// Register the retention worker descriptor after the outbox and
+/// experiment-analysis workers.
+///
+/// If preceding workers are not yet registered, they are registered first so
+/// descriptor order remains `[outbox, experiment-analysis, retention, ...]`.
+/// If experiment-analysis is already registered without a preceding outbox
+/// descriptor (possible via the public [`WorkerRegistry::register`] API),
+/// registration fails without mutating the registry. Successful registration
+/// always has outbox before experiment-analysis before retention. Records
+/// ordered identity only. Does not spawn the worker loop, queues, or process
+/// lifecycle (ADR-0001 composition layer; T045/ADR-0006).
+pub fn register_retention_worker(registry: &mut WorkerRegistry) -> Result<(), WorkerRegistryError> {
+    if !outbox_precedes_experiment_analysis(registry) {
+        if registry
+            .descriptors()
+            .iter()
+            .any(|descriptor| descriptor.id.as_str() == EXPERIMENT_ANALYSIS_WORKER_ID)
+        {
+            return Err(WorkerRegistryError::InvalidPredecessorOrder);
+        }
+        register_experiment_analysis_worker(registry)?;
+    }
+    registry.register(RETENTION_WORKER_ID)
+}
+
+fn outbox_precedes_experiment_analysis(registry: &WorkerRegistry) -> bool {
+    let mut outbox_index = None;
+    let mut analysis_index = None;
+    for (index, descriptor) in registry.descriptors().iter().enumerate() {
+        match descriptor.id.as_str() {
+            OUTBOX_WORKER_ID => outbox_index = Some(index),
+            EXPERIMENT_ANALYSIS_WORKER_ID => analysis_index = Some(index),
+            _ => {}
+        }
+    }
+    matches!(
+        (outbox_index, analysis_index),
+        (Some(outbox), Some(analysis)) if outbox < analysis
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, WorkerRegistry, WorkerRegistryError,
-        register_experiment_analysis_worker, register_outbox_worker,
+        EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID, RETENTION_WORKER_ID, WorkerRegistry,
+        WorkerRegistryError, register_experiment_analysis_worker, register_outbox_worker,
+        register_retention_worker,
     };
 
     #[test]
@@ -168,6 +215,12 @@ mod tests {
     fn register_experiment_analysis_worker_is_on_the_workers_facade() {
         let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> =
             register_experiment_analysis_worker;
+    }
+
+    #[test]
+    fn register_retention_worker_is_on_the_workers_facade() {
+        let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> =
+            register_retention_worker;
     }
 
     #[test]
@@ -238,6 +291,125 @@ mod tests {
                 .map(|d| d.id.as_str())
                 .collect::<Vec<_>>(),
             vec![OUTBOX_WORKER_ID, EXPERIMENT_ANALYSIS_WORKER_ID]
+        );
+        assert!(registry.starts_no_tasks());
+    }
+
+    #[test]
+    fn retention_worker_is_registered_after_outbox_and_experiment_analysis_without_starting_tasks()
+    {
+        let mut registry = WorkerRegistry::new();
+        assert!(registry.is_empty());
+        assert!(registry.starts_no_tasks());
+
+        register_outbox_worker(&mut registry).expect("register outbox worker");
+        register_experiment_analysis_worker(&mut registry)
+            .expect("register experiment-analysis worker");
+        register_retention_worker(&mut registry).expect("register retention worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                OUTBOX_WORKER_ID,
+                EXPERIMENT_ANALYSIS_WORKER_ID,
+                RETENTION_WORKER_ID
+            ]
+        );
+        assert_eq!(registry.len(), 3);
+        assert!(registry.starts_no_tasks());
+
+        let err = register_retention_worker(&mut registry).expect_err("duplicate");
+        assert!(matches!(
+            err,
+            WorkerRegistryError::DuplicateIdentifier(name) if name == RETENTION_WORKER_ID
+        ));
+    }
+
+    #[test]
+    fn retention_registration_inserts_predecessors_first_when_missing() {
+        let mut registry = WorkerRegistry::new();
+
+        register_retention_worker(&mut registry).expect("register retention worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                OUTBOX_WORKER_ID,
+                EXPERIMENT_ANALYSIS_WORKER_ID,
+                RETENTION_WORKER_ID
+            ]
+        );
+        assert!(registry.starts_no_tasks());
+    }
+
+    #[test]
+    fn retention_registration_inserts_experiment_analysis_when_only_outbox_is_present() {
+        let mut registry = WorkerRegistry::new();
+        register_outbox_worker(&mut registry).expect("register outbox worker");
+
+        register_retention_worker(&mut registry).expect("register retention worker");
+
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                OUTBOX_WORKER_ID,
+                EXPERIMENT_ANALYSIS_WORKER_ID,
+                RETENTION_WORKER_ID
+            ]
+        );
+        assert!(registry.starts_no_tasks());
+    }
+
+    #[test]
+    fn retention_registration_rejects_experiment_analysis_without_preceding_outbox() {
+        let mut registry = WorkerRegistry::new();
+        registry
+            .register(EXPERIMENT_ANALYSIS_WORKER_ID)
+            .expect("register experiment-analysis directly");
+
+        let err =
+            register_retention_worker(&mut registry).expect_err("malformed predecessor order");
+        assert!(matches!(err, WorkerRegistryError::InvalidPredecessorOrder));
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![EXPERIMENT_ANALYSIS_WORKER_ID]
+        );
+        assert!(registry.starts_no_tasks());
+    }
+
+    #[test]
+    fn retention_registration_rejects_experiment_analysis_registered_before_outbox() {
+        let mut registry = WorkerRegistry::new();
+        registry
+            .register(EXPERIMENT_ANALYSIS_WORKER_ID)
+            .expect("register experiment-analysis directly");
+        register_outbox_worker(&mut registry).expect("register outbox after analysis");
+
+        let err = register_retention_worker(&mut registry).expect_err("reversed predecessor order");
+        assert!(matches!(err, WorkerRegistryError::InvalidPredecessorOrder));
+        assert_eq!(
+            registry
+                .descriptors()
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![EXPERIMENT_ANALYSIS_WORKER_ID, OUTBOX_WORKER_ID]
         );
         assert!(registry.starts_no_tasks());
     }
