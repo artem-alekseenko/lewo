@@ -1,18 +1,114 @@
-//! Schema / SQL / composition boundary architecture suite (T040).
+//! Schema / SQL / composition boundary architecture suite (T040, extended by T283).
 //!
 //! Applies the shared test-only policy engine in `test_support::architecture` to the
 //! real repository and synthetic scanner edge cases. Source-level architecture only;
-//! runtime pools/roles are Phase 6/7 evidence.
+//! runtime pools/roles are Phase 6/7 evidence. T283 re-applies the same scanner to
+//! late-created application surfaces and checks that discovery did not skip them.
 
-use anyhow::{Result, bail};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
 use test_support::architecture::{
     collect_rust_sources, crate_name_from_repo_path, discover_application_source_rels,
     discover_application_sources, evaluate_application_sql_source, evaluate_composition_source,
-    evaluate_schema_ownership_source, find_repo_root, owning_module_from_path,
+    evaluate_schema_ownership_source, find_repo_root, owning_module_from_path, repo_relative,
     scan_application_file, scan_composition_file, scan_schema_ownership_file, schema_owners,
 };
 
 const DOMAIN_MODULES: &[&str] = &["identity_access", "language_profile", "onboarding"];
+
+/// Application files introduced after the original T040 inventory (export/deletion/
+/// cleanup services and their retention ports).
+const LATE_APPLICATION_FILES: &[&str] = &[
+    "export_contribution.rs",
+    "deletion_contribution.rs",
+    "cleanup_retention.rs",
+    "ports/retention_repository.rs",
+];
+
+fn late_application_surfaces() -> Vec<String> {
+    let mut out = Vec::new();
+    for module in DOMAIN_MODULES {
+        for file in LATE_APPLICATION_FILES {
+            out.push(format!("backend/crates/{module}/src/application/{file}"));
+        }
+    }
+    out
+}
+
+fn path_has_excluded_component(rel: &str) -> bool {
+    rel.split('/')
+        .any(|seg| seg == "target" || seg.starts_with('.'))
+}
+
+fn walk_rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = fs::read_dir(dir)
+        .with_context(|| format!("read {}", dir.display()))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            walk_rust_files(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn list_crate_src_application_sources(repo: &Path) -> Result<Vec<String>> {
+    let crates_root = repo.join("backend/crates");
+    let mut files = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(&crates_root)
+        .with_context(|| format!("read {}", crates_root.display()))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        walk_rust_files(&path.join("src/application"), &mut files)?;
+    }
+    let mut rels = Vec::with_capacity(files.len());
+    for path in files {
+        rels.push(repo_relative(repo, &path)?);
+    }
+    rels.sort();
+    Ok(rels)
+}
+
+fn find_named_application_directories(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = fs::read_dir(dir)
+        .with_context(|| format!("read {}", dir.display()))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == "target" {
+            continue;
+        }
+        if name == "application" {
+            out.push(path);
+            continue;
+        }
+        find_named_application_directories(&path, out)?;
+    }
+    Ok(())
+}
 
 #[test]
 fn architecture_application_layers_forbid_sql_drivers() -> Result<()> {
@@ -59,6 +155,95 @@ fn architecture_application_discovery_is_sorted_and_deterministic() -> Result<()
     let mut sorted = first.clone();
     sorted.sort();
     assert_eq!(first, sorted, "discovery must return sorted paths");
+    Ok(())
+}
+
+#[test]
+fn architecture_application_discovery_includes_late_phase_surfaces() -> Result<()> {
+    let repo = find_repo_root()?;
+    let rels = discover_application_source_rels(&repo)?;
+    for surface in late_application_surfaces() {
+        assert!(
+            rels.iter().any(|p| p == &surface),
+            "late application surface missing from discovery: {surface}; have {rels:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn architecture_application_sql_policy_covers_late_phase_surfaces() -> Result<()> {
+    let repo = find_repo_root()?;
+    let mut violations = Vec::new();
+    for surface in late_application_surfaces() {
+        let path = repo.join(&surface);
+        if !path.is_file() {
+            bail!("late application surface is not a file: {surface}");
+        }
+        violations.extend(scan_application_file(&repo, &path)?);
+    }
+    if !violations.is_empty() {
+        let report = violations
+            .iter()
+            .map(|v| v.format_report())
+            .collect::<Vec<_>>()
+            .join("\n");
+        bail!("late application SQL policy violations:\n{report}");
+    }
+    Ok(())
+}
+
+#[test]
+fn architecture_application_discovery_does_not_miss_or_skip_late_sources() -> Result<()> {
+    let repo = find_repo_root()?;
+    let discovered = discover_application_source_rels(&repo)?;
+    let all = list_crate_src_application_sources(&repo)?;
+    let escaped: Vec<_> = all
+        .iter()
+        .filter(|rel| path_has_excluded_component(rel))
+        .cloned()
+        .collect();
+    if !escaped.is_empty() {
+        bail!("application sources in excluded directories escaped discovery: {escaped:?}");
+    }
+    assert_eq!(
+        discovered, all,
+        "T040 application discovery missed src/application files or included extras"
+    );
+    Ok(())
+}
+
+#[test]
+fn architecture_application_discovery_rejects_off_contract_application_trees() -> Result<()> {
+    let repo = find_repo_root()?;
+    let crates_root = repo.join("backend/crates");
+    let mut found = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(&crates_root)
+        .with_context(|| format!("read {}", crates_root.display()))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        find_named_application_directories(&path.join("src"), &mut found)?;
+    }
+    let mut unexpected = Vec::new();
+    for dir in found {
+        let rel = repo_relative(&repo, &dir)?;
+        let contract = rel.ends_with("/src/application")
+            && rel.starts_with("backend/crates/")
+            && rel.matches('/').count() == 4;
+        if !contract {
+            unexpected.push(rel);
+        }
+    }
+    if !unexpected.is_empty() {
+        bail!(
+            "application directories outside backend/crates/<crate>/src/application escaped discovery: {unexpected:?}"
+        );
+    }
     Ok(())
 }
 
