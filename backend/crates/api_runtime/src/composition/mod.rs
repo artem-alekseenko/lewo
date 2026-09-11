@@ -6,5 +6,6 @@
 pub mod catalogue_import;
 pub mod full_readiness;
 pub mod guided_application;
+pub mod lifecycle;
 pub mod migrate;
 pub mod resolve_onboarding_screen;
