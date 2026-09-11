@@ -55,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
-    4004, 4005, 4006, 4007, 4008, 4009,
+    4004, 4005, 4006, 4007, 4008, 4009, 4010,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -3428,6 +3428,7 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
     let other_correlation = tid(GROUP, 10);
     let other_binding = tid(GROUP, 11);
     let audit = tid(GROUP, 12);
+    let profile_audit = tid(GROUP, 13);
 
     admin_exec(
         &admin,
@@ -3511,6 +3512,26 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
              VALUES ('{operation}', '{user}', '{}', '{session}', '{document}', '{correlation}',
                      now(), now() + interval '1 hour', 'authorized')",
             tid(GROUP, 50)
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO language_profile.profile_audit_records(
+                audit_id, occurred_at, category, outcome, reason, product_user_id,
+                operation_id, correlation_id, rule_version, details)
+             VALUES ('{profile_audit}', now(), 'profile_change', 'accepted', 'profile_mutated',
+                     '{user}', '{operation}', '{correlation}', 'profile-audit-v1', '{{}}'::jsonb)"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "INSERT INTO language_profile.operation_nonreuse_tombstones(
+                operation_id, product_user_id, expired_at)
+             VALUES ('{other_operation}', '{user}', now())"
         ),
     )
     .await?;
@@ -3815,7 +3836,7 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         .await?;
     assert_eq!(
         profile_deletion_privileges,
-        (true, true, true, true, false, false, false, false)
+        (true, true, true, true, false, false, true, false)
     );
 
     let onboarding_deletion_privileges: (
@@ -3950,6 +3971,23 @@ async fn profile_postgres_column_level_update_denial() -> Result<()> {
         &format!("UPDATE language_profile.profile_operations SET current_version = 5 WHERE operation_id = '{operation}'"),
     )
     .await?;
+    admin_exec(
+        &profile,
+        &format!(
+            "DELETE FROM language_profile.profile_audit_records WHERE audit_id = '{profile_audit}'"
+        ),
+    )
+    .await?;
+    assert!(
+        admin_exec_err(
+            &profile,
+            &format!(
+                "DELETE FROM language_profile.operation_nonreuse_tombstones WHERE operation_id = '{other_operation}'"
+            ),
+        )
+        .await,
+        "language_profile runtime role must not delete FR-OFF-011 tombstones"
+    );
 
     // onboarding: forbidden columns on onboarding_sessions / screen_document_resolutions.
     assert!(

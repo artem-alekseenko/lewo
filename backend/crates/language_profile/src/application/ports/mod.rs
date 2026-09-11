@@ -4,3 +4,4 @@
 
 pub mod catalogue_repository;
 pub mod profile_audit;
+pub mod retention_repository;

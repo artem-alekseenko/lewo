@@ -12,3 +12,4 @@ pub(crate) mod profile_audit_repository;
 pub(crate) mod profile_outbox_adapter;
 pub(crate) mod profile_repository;
 pub(crate) mod read_language_profile_adapter;
+pub(crate) mod retention_repository;
