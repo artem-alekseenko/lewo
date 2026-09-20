@@ -2,19 +2,26 @@
 # fmt/clippy/tests, architecture tests, web typecheck/unit/contract tests,
 # and generated-file drift/untracked-output checks.
 #
+# T300: SBOM generation via `deploy/scripts/generate-sbom.sh` after building
+# the application image with the T297 root compose entry (`docker compose
+# build app`). The T299 script writes CycloneDX documents under
+# `artifacts/security/sbom/` (ADR-0006, FR-SEC-005). Do not reimplement SBOM
+# generation in workflow YAML.
+#
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
 # quickstart §1). Do not reimplement that procedure in workflow YAML.
 #
 # Out of scope for this workflow revision (later Phase 24 tasks):
-# - SBOM generation (T300)
 # - dependency advisory/license checks (T301)
 # - repository/image secret scanning (T303)
 # - final-image vulnerability scanning and immutable digest recording (T305)
 # - full quickstart filter discovery via deploy/scripts/verify-quickstart-filters.sh (T306)
 #
 # Constitution XII container-first delivery is not claimed complete here:
-# this job does not build or scan deployable images.
+# the verify job does not build or scan deployable images. The sbom job
+# builds the application image only as input to T299 SBOM generation and
+# does not record an immutable digest or run vulnerability/secret scans.
 
 name: CI
 
@@ -86,3 +93,26 @@ jobs:
 
       - name: Web contract tests (fixture schema validation)
         run: npm run test:contract --prefix web
+
+  # T300: build the T297 local application image, then invoke the T299
+  # generator. Do not record digests or run vuln/secret scans here (T305/T303).
+  sbom:
+    name: generate-sbom
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build application image
+        run: docker compose build app
+
+      - name: Generate application image and dependency SBOMs
+        run: bash deploy/scripts/generate-sbom.sh
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-and-dependency-sboms
+          path: artifacts/security/sbom/
+          if-no-files-found: error
