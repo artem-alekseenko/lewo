@@ -23,7 +23,6 @@ T298_RUNS = (
 )
 
 DEFERRED_RUNS = (
-    "secret-scan.sh",
     "image-vuln-scan.sh",
     "record-image-digest.sh",
     "verify-quickstart-filters.sh",
