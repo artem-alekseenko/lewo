@@ -25,6 +25,7 @@ import {
   decodeAgentOutcome,
   executorOutcomeLeafName,
   readAgentOutcomeResult,
+  readCursorFinalOutcome,
 } from "../src/executor/outcome.js";
 import {
   executorRenderDiagnosticRelativePath,
@@ -359,6 +360,36 @@ describe("TA022 A — canonical contract parity", () => {
 });
 
 describe("TA022 B — live T097 incident regressions (strict decoder retained)", () => {
+  it("Cursor final result fallback rejects incomplete and unsuccessful CLI envelopes", () => {
+    const valid = Buffer.from(JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: JSON.stringify(buildCanonicalDraftReadyOutcomeExample("t097")),
+    }));
+    const capture = (bytes: Uint8Array, truncated: boolean) => ({
+      bytes,
+      truncated,
+      capturedByteLength: bytes.byteLength,
+      observedByteLength: bytes.byteLength,
+    });
+    assert.equal(readCursorFinalOutcome(capture(valid, false))?.outcome, "draft_ready");
+    assert.equal(readCursorFinalOutcome(capture(valid, true)), null);
+    const failed = Buffer.from(JSON.stringify({
+      type: "result",
+      subtype: "error",
+      is_error: true,
+      result: JSON.stringify(buildCanonicalDraftReadyOutcomeExample("t097")),
+    }));
+    assert.equal(readCursorFinalOutcome(capture(failed, false)), null);
+    const schemaInvalid = Buffer.from(JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: JSON.stringify({ schemaVersion: "executor-agent-outcome/2", outcome: "draft_ready" }),
+    }));
+    assert.equal(readCursorFinalOutcome(capture(schemaInvalid, false)), null);
+  });
   it("rejects requirementMapping string shorthand (live incident shape)", () => {
     assert.throws(
       () =>

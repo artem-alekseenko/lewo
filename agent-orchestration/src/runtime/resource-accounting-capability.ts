@@ -12,12 +12,10 @@
  *
  * Evidence (2026-09-01, no inference):
  *
- * Cursor CLI 2026.08.31-4057e58:
- *   Accepted invocation uses `--print --output-format text`.
- *   `--output-format json|stream-json` exists, but the envelope schema is not
- *   independently proven (TA029 already left it unproven). No backend-owned
- *   per-invocation total-token field is available through the accepted
- *   headless interface without a live model call.
+ * Cursor CLI:
+ *   Executor uses `--print --output-format json` for an untrusted final
+ *   outcome fallback; Cursor reviewer still uses text. Neither channel has
+ *   proven backend-owned per-invocation total-token metadata.
  *   → tokenAccounting = unsupported
  *
  * Codex CLI 0.151.0:
@@ -53,7 +51,7 @@ export const CURSOR_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCap
     providerInvocationAccounting: "trusted",
     tokenAccounting: "unsupported",
     evidence:
-      "agent --print --output-format text (accepted); json envelope schema unproven; no inference",
+      "Cursor executor JSON final outcome is untrusted; reviewer uses text; per-invocation token metadata unproven",
   };
 
 export const CODEX_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCapability =

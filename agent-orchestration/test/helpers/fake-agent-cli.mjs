@@ -6,6 +6,8 @@
  * - FAKE_AGENT_MODE=draft_ready|structured_draft|blocked|sleep|noise|secret_echo|fail_no_outcome|
  *                   non_zero_with_outcome|exit_zero_no_outcome|stubborn_child|
  *                   write_stale_other_render|current_plus_foreign_outcome
+ *                   cursor_json_fallback|cursor_json_bad|cursor_json_conflicting_file|
+ *                   cursor_json_invalid_file
  * - FAKE_AGENT_SLEEP_MS
  * - FAKE_AGENT_NOISE_BYTES
  * - FAKE_AGENT_SECRET_VALUE (legacy echo helper)
@@ -180,6 +182,51 @@ setInterval(() => {}, 1000);
 
   if (mode === "exit_zero_no_outcome") {
     touchFile();
+    process.exit(0);
+  }
+
+  if (
+    mode === "cursor_json_fallback" ||
+    mode === "cursor_json_bad" ||
+    mode === "cursor_json_conflicting_file" ||
+    mode === "cursor_json_invalid_file"
+  ) {
+    const instruction = process.argv.at(-1) ?? "";
+    if (
+      !instruction.includes("=== CURSOR FINAL OUTCOME DELIVERY ===") ||
+      !instruction.includes("Your final assistant response must be only the same JSON object") ||
+      !instruction.includes(outcomeLeafName())
+    ) {
+      process.stderr.write("Cursor delivery instruction missing\n");
+      process.exit(4);
+    }
+    if (outcomeLeafName().endsWith("-1.json") && !instruction.includes("This is a format retry for the same logical task attempt.")) {
+      process.stderr.write("Cursor format retry instruction missing\n");
+      process.exit(4);
+    }
+    touchFile();
+    if (mode === "cursor_json_conflicting_file") {
+      writeOutcome(draftReadyOutcome());
+    }
+    if (mode === "cursor_json_invalid_file") {
+      fs.writeFileSync(path.join(cwd, outcomeLeafName()), "not JSON\n", "utf8");
+    }
+    process.stdout.write(JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: mode === "cursor_json_fallback" || mode === "cursor_json_invalid_file"
+        ? JSON.stringify(draftReadyOutcome())
+        : mode === "cursor_json_conflicting_file"
+          ? JSON.stringify({
+              schemaVersion: "executor-agent-outcome/2",
+              outcome: "blocked",
+              summary: "conflicting Cursor final result",
+              draftMarkdown: "",
+              externalBlockCodes: ["external_prerequisite"],
+            })
+          : "Result written successfully.",
+    }) + "\n");
     process.exit(0);
   }
 

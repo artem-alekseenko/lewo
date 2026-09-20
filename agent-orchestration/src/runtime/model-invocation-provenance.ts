@@ -575,7 +575,8 @@ export function persistConfiguredModelInvocationProvenance(input: {
   readonly stderrText: string;
   /**
    * Backend-owned structured metadata only (never model response text).
-   * Cursor `--output-format json` schema is not proven here; leave null.
+   * Cursor JSON final text is accepted only as untrusted executor outcome;
+   * backend-owned model/token metadata is not proven here. Leave null.
    */
   readonly structuredMetadata?: unknown;
   readonly store?: ModelInvocationProvenanceStore;
@@ -612,11 +613,10 @@ export function persistConfiguredModelInvocationProvenance(input: {
  * observed provenance. A reviewer can write `using cursor-grok-4.6-high`
  * inside its review.
  *
- * Cursor `--output-format json` exists on the installed CLI, but the envelope
- * schema is not independently proven here, so structuredMetadata is unused
- * unless a future exact decoder is added. Until then observed fields stay
- * unproven. Requested/invocation authority still answers what the control
- * plane pinned.
+ * Cursor executor JSON final text is not model or token provenance. This
+ * observer requires separately proven backend-owned metadata, so the observed
+ * fields remain unproven. Requested/invocation authority still answers what
+ * the control plane pinned.
  */
 export function observeBackendModelEvidence(input: {
   readonly backend: "codex" | "cursor";

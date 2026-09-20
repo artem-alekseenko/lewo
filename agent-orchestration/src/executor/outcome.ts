@@ -13,6 +13,7 @@ import type {
   ExecutorProtocolDecoderCategory,
   ExecutorProtocolFailureClass,
 } from "../contracts/executor-protocol.js";
+import type { BoundedStreamCapture } from "./process.js";
 
 const OUTCOME_MAX_BYTES = 512 * 1024;
 
@@ -99,6 +100,50 @@ export interface AgentOutcomeProtocolInvalid {
 export type AgentOutcomeReadResult =
   | { kind: "ok"; outcome: AgentOutcomeParsed }
   | ({ kind: "protocol_invalid" } & AgentOutcomeProtocolInvalid);
+
+/**
+ * Cursor's JSON print mode carries the final assistant text in `result`.
+ * Accept it only when the worktree outcome leaf is genuinely absent, the CLI
+ * output is complete and successful, and the inner text passes the same strict
+ * executor outcome decoder as the file protocol. No prose or code fences.
+ */
+export function readCursorFinalOutcome(
+  stdout: BoundedStreamCapture,
+): AgentOutcomeParsed | null {
+  if (stdout.truncated || stdout.bytes.byteLength > OUTCOME_MAX_BYTES) {
+    return null;
+  }
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(stdout.bytes),
+    ) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
+    return null;
+  }
+  const record = envelope as Record<string, unknown>;
+  const cursorResult = record.result;
+  if (
+    record.type !== "result" ||
+    record.subtype !== "success" ||
+    record.is_error !== false ||
+    typeof cursorResult !== "string"
+  ) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(cursorResult) as unknown;
+    return decodeAgentOutcome(parsed);
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof DecodeError) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 /**
  * Read/decode agent-written outcome from the exact reserved leaf.

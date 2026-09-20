@@ -6,7 +6,7 @@ import { failBoundary } from "../../storage/errors.js";
  * Cursor Agent CLI adapter (discovered: `agent` 2026.07.23-e383d2b).
  *
  * Non-interactive invocation:
- *   agent --print --output-format text --trust --force [--model MODEL]
+ *   agent --print --output-format json --trust --force [--model MODEL]
  *         --workspace <workspace> -- <prompt>
  *
  * The IDE `cursor` binary is not used for agent execution.
@@ -25,7 +25,7 @@ export class CursorAgentExecutor implements AgentExecutor {
     const args: string[] = [
       "--print",
       "--output-format",
-      "text",
+      "json",
       "--trust",
       "--force",
     ];

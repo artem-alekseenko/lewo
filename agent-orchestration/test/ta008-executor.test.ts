@@ -242,6 +242,10 @@ describe("TA008 executor config + provider invocation", () => {
     });
     assert.equal(cursor.executable, "agent");
     assert.ok(cursor.args.includes("--print"));
+    assert.deepEqual(
+      cursor.args.slice(cursor.args.indexOf("--output-format"), cursor.args.indexOf("--output-format") + 2),
+      ["--output-format", "json"],
+    );
     assert.ok(cursor.args.includes("--trust"));
     assert.ok(cursor.args.includes("--force"));
     assert.ok(cursor.args.includes("--workspace"));
@@ -1251,6 +1255,59 @@ describe("TA008 non-successful / stale outcome rejection", () => {
     const prepared = prepareOwnedWorkspace(ctx);
     const result = await ctx.executor.runExecutor(baseInput(prepared));
     assert.equal(result.kind, "render_invalid");
+  });
+
+  it("Cursor accepts a strictly decoded final JSON result when the outcome file is missing", async () => {
+    const ctx = makeExecutorService({
+      backend: "cursor",
+      mode: "cursor_json_fallback",
+    });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "draft_ready");
+    const worktree = ownedWorktreeAbs(ctx, prepared);
+    assert.equal(
+      fs.existsSync(path.join(worktree, executorOutcomeLeafName({
+        logicalImplementationAttempt: 0,
+        renderAttempt: 0,
+      }))),
+      false,
+    );
+  });
+
+  it("Cursor format retry preserves the focused delivery instruction", async () => {
+    const ctx = makeExecutorService({ backend: "cursor", mode: "cursor_json_fallback" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const result = await ctx.executor.runExecutor({
+      ...baseInput(prepared),
+      renderAttempt: 1,
+    });
+    assert.equal(result.kind, "draft_ready");
+  });
+
+  it("Cursor worktree outcome takes priority over a conflicting final response", async () => {
+    const ctx = makeExecutorService({ backend: "cursor", mode: "cursor_json_conflicting_file" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "draft_ready");
+  });
+
+  it("Cursor final result cannot hide a malformed worktree outcome", async () => {
+    const ctx = makeExecutorService({ backend: "cursor", mode: "cursor_json_invalid_file" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "render_invalid");
+    if (result.kind !== "render_invalid") return;
+    assert.equal(result.protocolDiagnostic?.protocolFailureClass, "malformed_json");
+  });
+
+  it("Cursor prose in the final JSON result does not bypass the outcome protocol", async () => {
+    const ctx = makeExecutorService({ backend: "cursor", mode: "cursor_json_bad" });
+    const prepared = prepareOwnedWorkspace(ctx);
+    const result = await ctx.executor.runExecutor(baseInput(prepared));
+    assert.equal(result.kind, "render_invalid");
+    if (result.kind !== "render_invalid") return;
+    assert.equal(result.protocolDiagnostic?.protocolFailureClass, "outcome_missing");
   });
 
   it("render N+1 cannot publish using only render N outcome", async () => {

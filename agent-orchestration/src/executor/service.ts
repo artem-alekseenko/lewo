@@ -38,6 +38,7 @@ import {
   assertReservedOutcomeNamespaceClean,
   executorOutcomeLeafName,
   readAgentOutcomeResult,
+  readCursorFinalOutcome,
   removeAllReservedOutcomeLeaves,
   removeReservedOutcomeLeaf,
   type AgentOutcomeParsed,
@@ -402,9 +403,17 @@ export class ExecutorService {
         relativeLeafName: outcomeLeaf,
       });
 
+      const instruction =
+        this.config.backend === "cursor"
+          ? appendCursorOutcomeDeliveryInstruction({
+              instruction: input.instruction,
+              outcomeLeaf,
+              renderAttempt: input.renderAttempt,
+            })
+          : input.instruction;
       const rawInvocation = this.agentExecutor.buildInvocation({
         workspaceAbsPath: worktreeAbs,
-        instruction: input.instruction,
+        instruction,
         config: this.config,
         parentEnv: this.parentEnv,
       });
@@ -501,6 +510,15 @@ export class ExecutorService {
             relativeLeafName: outcomeLeaf,
           });
           if (read.kind === "protocol_invalid") {
+            if (
+              read.protocolFailureClass === "outcome_missing" &&
+              this.config.backend === "cursor"
+            ) {
+              const finalOutcome = readCursorFinalOutcome(processResult.stdout);
+              if (finalOutcome !== null) {
+                return { kind: "ok", outcome: finalOutcome };
+              }
+            }
             const { kind: _kind, ...protocolInvalid } = read;
             return { kind: "protocol_invalid", ...protocolInvalid };
           }
@@ -689,6 +707,31 @@ function isSuccessfulCliTermination(result: AgentProcessResult): boolean {
     result.exitCode === 0 &&
     result.signal === null
   );
+}
+
+function appendCursorOutcomeDeliveryInstruction(input: {
+  instruction: string;
+  outcomeLeaf: string;
+  renderAttempt: number;
+}): string {
+  return [
+    input.instruction,
+    "",
+    "=== CURSOR FINAL OUTCOME DELIVERY ===",
+    ...(input.renderAttempt === 0
+      ? []
+      : [
+          "This is a format retry for the same logical task attempt.",
+          "Inspect and preserve the work already in this worktree. Finish only",
+          "work that is still incomplete; do not repeat completed implementation.",
+        ]),
+    `Before finishing, write the exact executor-agent-outcome/2 JSON object to ${input.outcomeLeaf} at the worktree root.`,
+    "Check that this file exists and contains valid JSON after writing it.",
+    "Your final assistant response must be only the same JSON object, without",
+    "markdown fences or prose. The Cursor CLI final result is a second delivery",
+    "channel if the file write is absent. Both channels use the strict schema above.",
+    "Do not include secrets or invented trusted authority fields in either channel.",
+  ].join("\n");
 }
 
 function assertInvocationSafe(invocation: ProviderInvocation): void {

@@ -372,7 +372,9 @@ export block is required for normal local mode.
 
 TA022 (accepted): executor/correction instructions share one canonical
 outcome-protocol description; `render_invalid` carries bounded protocol
-diagnostics.
+diagnostics. Cursor executor also accepts its successful JSON CLI final text
+when the required outcome file is absent, provided the inner outcome passes
+the same strict decoder; the worktree file remains authoritative when present.
 
 TA023 (accepted): reviewer instructions share one canonical review-result
 protocol (accepted/changes_required/blocked examples); `review_result_invalid`
