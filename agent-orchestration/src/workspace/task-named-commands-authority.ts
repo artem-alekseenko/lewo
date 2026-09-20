@@ -8,7 +8,8 @@
  * every other task with the same declared test shape.
  *
  * This deliberately does not parse shell from task prose. It recognizes
- * only two closed declarations embedded in the immutable task definition:
+ * closed declarations embedded in the immutable task definition plus a small
+ * allowlisted set of semantic profiles for legacy task definitions:
  *
  *   `backend/crates/lewo_tests/tests/<target>.rs` with `<filter>*` test functions
  *
@@ -38,6 +39,27 @@ const VALIDATION_DECLARATION = /\(validation:\s*([^)]*)\)/g;
 const SAFE_CARGO_TEST_TARGET = /^[a-z][a-z0-9_]*$/;
 const SAFE_CARGO_TEST_FILTER = /^[a-z][a-z0-9_]*$/;
 const MAX_DECLARED_VALIDATION_COMMANDS = 16;
+
+/**
+ * Closed semantic profiles for legacy/frozen tasks authored before the
+ * declarative validation annotation existed. These are deliberately narrow:
+ * they recognize the task's required outcome, never arbitrary shell text.
+ */
+const TASK_VALIDATION_PROFILES: ReadonlyArray<{
+  name: string;
+  matches: RegExp;
+  commands: readonly string[];
+}> = Object.freeze([
+  {
+    name: "non-root-container-smoke",
+    matches: /non-root application image[\s\S]*immutable image digest[\s\S]*smoke-local\.sh/i,
+    commands: [
+      "docker compose build app",
+      "bash deploy/scripts/record-image-digest.sh",
+      "bash deploy/scripts/smoke-local.sh --up",
+    ],
+  },
+]);
 
 const TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
   "tasks-generated-check":
@@ -118,8 +140,20 @@ export function deriveTrustedTaskNamedCommands(input: {
     }
   }
 
+  // Backward compatibility for frozen tasks generated before validation
+  // annotations were introduced. Profiles are closed, semantic matches; they
+  // cannot interpolate or execute commands supplied by the task text.
+  if (declarationMatches.length === 0) {
+    for (const profile of TASK_VALIDATION_PROFILES) {
+      if (profile.matches.test(input.definition.instruction)) {
+        commands.push(...profile.commands);
+        break;
+      }
+    }
+  }
+
   return Object.freeze([...new Set(commands)]);
 }
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SOURCE =
-  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts; backend Rust family gates via path selection in selectRequiredGates` as const;
+  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts or closed legacy semantic profiles; backend Rust family gates via path selection in selectRequiredGates` as const;

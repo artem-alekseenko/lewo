@@ -198,6 +198,23 @@ describe("TA027 trusted validation authority", () => {
     );
   });
 
+  it("derives the closed container profile for legacy tasks without annotations", () => {
+    const commands = deriveTrustedTaskNamedCommands({
+      repositoryKey: "lewo",
+      definition: {
+        schemaVersion: "task-definition/speckit-v1",
+        taskKey: "t297-legacy",
+        sourceTaskId: "T297",
+        parallelizable: false,
+        story: null,
+        instruction:
+          "Build the non-root application image, record the immutable image digest in artifacts/security/image-digest.txt, and run local/staging smoke validation via deploy/scripts/smoke-local.sh",
+        dependsOn: [],
+      },
+    });
+    assert.deepEqual(commands, T297_DECLARED);
+  });
+
   it("rejects malformed explicit validation declarations at the authority boundary", () => {
     assert.throws(
       () =>
