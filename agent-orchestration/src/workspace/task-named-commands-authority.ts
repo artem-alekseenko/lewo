@@ -12,7 +12,8 @@
  *
  *   `backend/crates/lewo_tests/tests/<target>.rs` with `<filter>*` test functions
  *
- *   (validation: cargo-test:<target>[:<filter>]; tasks-generated-check; tasks-verify)
+ *   (validation: cargo-test:<target>[:<filter>]; tasks-generated-check; tasks-verify;
+ *                docker-compose-build-app; record-image-digest; smoke-local-up)
  *
  * The latter is an explicit declarative validation contract. It is useful for
  * implementation tasks which require several integration suites or task-tool
@@ -28,7 +29,7 @@ import { failBoundary } from "../storage/errors.js";
 const LEWO_BACKEND_MANIFEST_PATH = "backend/Cargo.toml" as const;
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION =
-  "task-named-commands/lewo-declarative-test-v2" as const;
+  "task-named-commands/lewo-declarative-test-v3" as const;
 
 const DECLARED_LEWO_INTEGRATION_TEST =
   /`backend\/crates\/lewo_tests\/tests\/([a-z][a-z0-9_]*)\.rs`\s+with\s+`([a-z][a-z0-9_]*)\*`\s+test functions/;
@@ -43,6 +44,9 @@ const TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
     "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
   "tasks-verify":
     "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
+  "docker-compose-build-app": "docker compose build app",
+  "record-image-digest": "bash deploy/scripts/record-image-digest.sh",
+  "smoke-local-up": "bash deploy/scripts/smoke-local.sh --up",
 });
 
 /**
@@ -118,4 +122,4 @@ export function deriveTrustedTaskNamedCommands(input: {
 }
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SOURCE =
-  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets and task-tool gates derived from Git-proven declarative validation contracts; backend Rust family gates via path selection in selectRequiredGates` as const;
+  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts; backend Rust family gates via path selection in selectRequiredGates` as const;

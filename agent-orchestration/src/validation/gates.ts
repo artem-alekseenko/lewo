@@ -112,6 +112,21 @@ const GATE_CATALOG: Readonly<
     argv: ["bash", "scripts/contracts/verify-generated.sh"],
     selectionReason: "TypeSpec/contracts family gate (testing.md)",
   },
+  "docker compose build app": {
+    id: "docker-compose-build-app",
+    argv: ["docker", "compose", "build", "app"],
+    selectionReason: "T297 immutable non-root application image build",
+  },
+  "bash deploy/scripts/record-image-digest.sh": {
+    id: "record-image-digest",
+    argv: ["bash", "deploy/scripts/record-image-digest.sh"],
+    selectionReason: "T297 immutable image digest recording",
+  },
+  "bash deploy/scripts/smoke-local.sh --up": {
+    id: "smoke-local-up",
+    argv: ["bash", "deploy/scripts/smoke-local.sh", "--up"],
+    selectionReason: "T297 local Compose smoke validation",
+  },
 };
 
 /**

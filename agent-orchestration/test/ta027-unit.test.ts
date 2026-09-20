@@ -118,6 +118,20 @@ const T119_DECLARED = deriveTrustedTaskNamedCommands({
   },
 });
 
+const T297_DECLARED = deriveTrustedTaskNamedCommands({
+  repositoryKey: "lewo",
+  definition: {
+    schemaVersion: "task-definition/speckit-v1",
+    taskKey: "t297",
+    sourceTaskId: "T297",
+    parallelizable: false,
+    story: null,
+    instruction:
+      "Build image (validation: docker-compose-build-app; record-image-digest; smoke-local-up) (depends: T284, T287)",
+    dependsOn: ["t284", "t287"],
+  },
+});
+
 function commandsForTaskFixture(taskKey: string): readonly string[] {
   if (taskKey === "t100") return T100_SPARSE;
   if (taskKey === "t118") return T118_NAMED;
@@ -150,17 +164,38 @@ describe("TA027 trusted validation authority", () => {
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v2",
+      "task-named-commands/lewo-declarative-test-v3",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v2/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v3/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
   });
 
   it("every derived command compiles through the closed gate grammar", () => {
-    for (const command of [...T100_SPARSE, ...T119_DECLARED]) {
+    for (const command of [...T100_SPARSE, ...T119_DECLARED, ...T297_DECLARED]) {
       const resolved = resolveRequiredCommandIdentity(command);
       assert.equal(resolved.kind, "resolved", command);
     }
+  });
+
+  it("resolves only the explicit T297 container validation contract", () => {
+    assert.deepEqual(T297_DECLARED, [
+      "docker compose build app",
+      "bash deploy/scripts/record-image-digest.sh",
+      "bash deploy/scripts/smoke-local.sh --up",
+    ]);
+    const selection = selectLewo({ taskNamedCommands: T297_DECLARED, changedPaths: [] });
+    assert.deepEqual(selection.unresolvedRequired, []);
+    assert.deepEqual(selection.gates.map((gate) => gate.id).sort(), [
+      "docker-compose-build-app",
+      "git-diff-check",
+      "record-image-digest",
+      "smoke-local-up",
+    ]);
+    assert.equal(
+      selectLewo({ taskNamedCommands: ["docker compose up"], changedPaths: [] })
+        .unresolvedRequired.length,
+      1,
+    );
   });
 
   it("rejects malformed explicit validation declarations at the authority boundary", () => {

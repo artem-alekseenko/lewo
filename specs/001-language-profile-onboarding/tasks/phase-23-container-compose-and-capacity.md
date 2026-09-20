@@ -15,9 +15,8 @@
 - [x] T294 [P] Author versioned cost-input file `deploy/cost/feature-cost-inputs.yaml` accounting for VPS, PostgreSQL storage, off-host backups, DNS/TLS where applicable, telemetry sinks, and browser-provider cost where applicable (refs: FR-COST-001, RISK-014) (depends: T001)
 - [x] T295 Author cost validator `deploy/scripts/validate-feature-cost.py` that fails when the approved total in `deploy/cost/feature-cost-inputs.yaml` exceeds USD 100/month (refs: FR-COST-001, RISK-014) (depends: T294)
 - [x] T296 Author zero-AI/media evidence checker `deploy/scripts/verify-zero-ai-media.py` verifying no AI/media dependency or provider configuration was added, no AI/media request metric or recorded invocation exists in the capacity run, and the cost report records zero paid per-request AI/media operations (refs: FR-COST-001, scope controls) (depends: T292, T295)
-- [ ] T297 Build the non-root application image, record the immutable image digest in `artifacts/security/image-digest.txt`, and run local/staging smoke validation via `deploy/scripts/smoke-local.sh` (refs: ADR-0006, quickstart §2) (depends: T284, T287)
+- [ ] T297 Build the non-root application image, record the immutable image digest in `artifacts/security/image-digest.txt`, and run local/staging smoke validation via `deploy/scripts/smoke-local.sh` (refs: ADR-0006, quickstart §2) (validation: docker-compose-build-app; record-image-digest; smoke-local-up) (depends: T284, T287)
 
 **Checkpoint**: Compose bring-up, recovery profile, k6 scenario, cost validator, and zero-AI checks are invocable; immutable image digest can be recorded.
 
 ---
-
