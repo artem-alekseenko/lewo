@@ -1,0 +1,60 @@
+# k6 identity fixture
+
+This is a non-production-only helper for the 25-owner capacity test. It uses
+Firebase Admin credentials to create ephemeral Firebase Auth users, exchanges a
+custom token for each identity into a Firebase ID token, and writes those tokens
+to a private token file suitable for `deploy/scripts/run-k6.sh`.
+
+It does **not** write `identity_access` tables. The required external Policy
+Principal Provisioning Boundary is an explicit executable hook:
+
+```bash
+export LEWO_K6_POLICY_PROVISION_COMMAND=/absolute/path/to/nonprod-policy-producer
+```
+
+The hook receives `provision --input MANIFEST` and `cleanup --input MANIFEST`.
+The manifest contains the non-secret Firebase issuer and the 25 test subjects;
+it contains no bearer, custom, refresh, or service-account token. The hook must
+call the `identity_access` application port/command, set active/allowed/satisfied
+policy state, and exit zero only when all identities are ready.
+
+## Required local configuration
+
+```bash
+export GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/nonprod-service-account.json
+export LEWO_FIREBASE_PROJECT_ID=your-nonprod-project
+export LEWO_K6_FIREBASE_WEB_API_KEY=your-project-web-api-key
+export LEWO_K6_POLICY_PROVISION_COMMAND=/absolute/path/to/nonprod-policy-producer
+```
+
+Prepare tokens without exposing them in shell arguments:
+
+```bash
+node deploy/k6-fixture/k6-identity-fixture.mjs prepare \
+  --token-file /secure/tmp/lewo-k6-tokens.txt \
+  --manifest-file /secure/tmp/lewo-k6-identities.json
+
+export LEWO_K6_BEARER_TOKENS_FILE=/secure/tmp/lewo-k6-tokens.txt
+export LEWO_K6_SUMMARY_DIR="$PWD/deploy/k6/outgoing"
+deploy/scripts/run-k6.sh
+python3 deploy/scripts/parse-k6-thresholds.py deploy/k6/outgoing/k6-summary.json
+
+node deploy/k6-fixture/k6-identity-fixture.mjs cleanup \
+  --manifest-file /secure/tmp/lewo-k6-identities.json
+```
+
+`cleanup` deletes the fixture users, invokes the trusted producer's cleanup
+hook, and removes the token file recorded in the fixture manifest. If cleanup
+reports a Firebase deletion failure, retain the manifest and resolve that
+failure rather than assuming the identities disappeared.
+
+The fixture creates the token file with mode `0600`, then uses `setfacl` to
+grant read access only to Linux UID `12345`, the fixed k6 Compose user. Keep
+the token file's parent directory traversable by that UID (for example, grant
+an execute-only ACL on the directory); do not relax the token file to be
+world-readable. Pass `--token-reader-uid` only when the Compose service uses a
+different fixed UID.
+
+Use a Firebase project dedicated to testing. Never use real-user accounts, put
+the service-account JSON or generated token file in the repository, or invoke
+k6 with `--http-debug`.
