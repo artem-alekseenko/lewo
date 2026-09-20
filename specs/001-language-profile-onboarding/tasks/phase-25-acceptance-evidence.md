@@ -9,7 +9,7 @@
 - [x] T311 [P] Execute screen/experiment/exposure/event/analysis suites from quickstart §6/§8 using exact filters `screen_document_`, `experiment_assignment_`, `exposure_timing_`, `onboarding_event_idempotency_`, `experiment_analysis_`, and `analytics_delivery_fault_`; store under `artifacts/experiment/` (refs: AC-US3-001..007) (depends: T143, T155, T165, T166, T182, T183, T185)
 - [x] T312 [P] Execute web online/offline/a11y/localization suites from quickstart §4/§7/§9 and store under `artifacts/web/` (refs: AC-US4, AC-US5, RISK-015) (depends: T222, T234, T239, T240)
 - [x] T313 [P] Execute `rate_limit_`, `observability_`, and `fault_injection_` suites from quickstart §3/§10 and store under `artifacts/security/` (refs: RISK-001/013, FM-AUTH-008) (depends: T070, T249, T274, T282)
-- [ ] T314 [P] Execute `owner_export_`, `retention_`, and `deletion_contribution_` suites from quickstart §11 and store under `artifacts/privacy/` (refs: RISK-012, quickstart §11) (depends: T279, T280, T281)
+- [x] T314 [P] Execute `owner_export_`, `retention_`, and `deletion_contribution_` suites from quickstart §11 and store under `artifacts/privacy/` (refs: RISK-012, quickstart §11) (depends: T279, T280, T281)
 - [ ] T315 Execute backup/restore harness and store RPO/RTO evidence in `artifacts/recovery/restore-report.md` (refs: quickstart §11) (depends: T289)
 - [ ] T316 [P] Execute migration rollback rehearsal and store evidence in `artifacts/recovery/rollback-report.md` (refs: FR-SCR-010, Migration Requirements) (depends: T290)
 - [ ] T317 Execute `deploy/scripts/run-k6.sh` and `deploy/scripts/parse-k6-thresholds.py`; store latency evidence in `artifacts/capacity/latency-report.md` (refs: SC-007, FR-COST-002, RISK-014, quickstart §10) (depends: T292, T293)
