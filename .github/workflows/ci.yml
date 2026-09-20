@@ -21,19 +21,29 @@
 # Do not reimplement Trivy secret scanning or exception evaluation in
 # workflow YAML.
 #
+# T305: final-image vulnerability scanning and immutable image-digest
+# recording via `deploy/scripts/record-image-digest.sh` and
+# `deploy/scripts/image-vuln-scan.sh` after building the application image
+# with the T297 root compose entry (`docker compose build app`). The T304
+# scanner fails closed per `deploy/SECURITY_SCAN_POLICY.md` and writes
+# redacted evidence under `artifacts/security/image-vuln-scan/` plus the
+# immutable digest at `artifacts/security/image-digest.txt` (ADR-0006,
+# FR-SEC-005). Do not reimplement Trivy vulnerability scanning, digest
+# invention, or exception evaluation in workflow YAML.
+#
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
 # quickstart §1). Do not reimplement that procedure in workflow YAML.
 #
 # Out of scope for this workflow revision (later Phase 24 tasks):
-# - final-image vulnerability scanning and immutable digest recording (T305)
 # - full quickstart filter discovery via deploy/scripts/verify-quickstart-filters.sh (T306)
 #
 # Constitution XII container-first delivery is not claimed complete here:
-# the verify job does not build or scan deployable images. The sbom and
-# secret-scan jobs build the application image only as input to T299 SBOM
-# generation and T302 secret scanning. They do not record an immutable
-# digest or run vulnerability scans (T305).
+# the verify job does not build or scan deployable images. The sbom,
+# secret-scan, and image-vuln-scan jobs build the application image as
+# input to T299 SBOM generation, T302 secret scanning, and T304/T297
+# vulnerability scanning with immutable digest recording. Full quickstart
+# filter discovery remains T306.
 
 name: CI
 
@@ -107,8 +117,8 @@ jobs:
         run: npm run test:contract --prefix web
 
   # T300: build the T297 local application image, then invoke the T299
-  # generator. Do not record digests or run vuln scans here (T305).
-  # Secret scanning belongs to the T303 job, not this one.
+  # generator. Image vuln scan and digest recording belong to the T305
+  # job. Secret scanning belongs to the T303 job, not this one.
   sbom:
     name: generate-sbom
     runs-on: ubuntu-24.04
@@ -159,7 +169,7 @@ jobs:
         run: bash deploy/scripts/dependency-advisories.sh
 
   # T303: build the T297 local application image, then invoke the T302
-  # scanner. Do not record digests or run vuln scans here (T305).
+  # scanner. Image vuln scan and digest recording belong to the T305 job.
   secret-scan:
     name: repository-image-secret-scan
     runs-on: ubuntu-24.04
@@ -179,4 +189,37 @@ jobs:
         with:
           name: repository-and-image-secret-scan
           path: artifacts/security/secret-scan/
+          if-no-files-found: error
+
+  # T305: build the T297 local application image, record the immutable
+  # digest, then invoke the T304 scanner. Filter discovery belongs to T306.
+  image-vuln-scan:
+    name: final-image-vuln-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build application image
+        run: docker compose build app
+
+      - name: Record immutable image digest
+        run: bash deploy/scripts/record-image-digest.sh
+
+      - name: Scan final application image for vulnerabilities
+        run: bash deploy/scripts/image-vuln-scan.sh
+
+      - name: Upload immutable image digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: immutable-image-digest
+          path: artifacts/security/image-digest.txt
+          if-no-files-found: error
+
+      - name: Upload redacted image-vuln-scan evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-image-vulnerability-scan
+          path: artifacts/security/image-vuln-scan/
           if-no-files-found: error
