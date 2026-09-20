@@ -127,6 +127,7 @@ export function decodeTaskRecoveryContext(
     "previousRequestCorrelationId",
     "previousCorrectionAttempts",
     "previousProviderInvocationAttempts",
+    "continuationScope",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) failDecode(`${label}: unknown field ${key}`);
@@ -158,6 +159,43 @@ export function decodeTaskRecoveryContext(
   ) {
     failDecode(`${label}.previousProviderInvocationAttempts: invalid`);
   }
+  let continuationScope: TaskRecoveryContext["continuationScope"];
+  if (value.continuationScope !== undefined) {
+    assertObject(value.continuationScope, `${label}.continuationScope`);
+    const c = value.continuationScope;
+    const keys = new Set([
+      "schemaVersion",
+      "sourceExecutionScopeKey",
+      "sourceTreeRevision",
+      "sourceDefinitionDigest",
+      "artifactRefs",
+    ]);
+    for (const key of Object.keys(c)) {
+      if (!keys.has(key)) failDecode(`${label}.continuationScope: unknown field ${key}`);
+    }
+    if (c.schemaVersion !== "task-continuation-scope/1") {
+      failDecode(`${label}.continuationScope.schemaVersion: unsupported`);
+    }
+    if (typeof c.sourceTreeRevision !== "string" || c.sourceTreeRevision.length === 0) {
+      failDecode(`${label}.continuationScope.sourceTreeRevision: invalid`);
+    }
+    if (typeof c.sourceDefinitionDigest !== "string" || c.sourceDefinitionDigest.length === 0) {
+      failDecode(`${label}.continuationScope.sourceDefinitionDigest: invalid`);
+    }
+    if (!Array.isArray(c.artifactRefs) || c.artifactRefs.some((ref) => typeof ref !== "string")) {
+      failDecode(`${label}.continuationScope.artifactRefs: invalid`);
+    }
+    continuationScope = {
+      schemaVersion: "task-continuation-scope/1",
+      sourceExecutionScopeKey: decodeExecutionScopeKey(
+        c.sourceExecutionScopeKey,
+        `${label}.continuationScope.sourceExecutionScopeKey`,
+      ),
+      sourceTreeRevision: c.sourceTreeRevision,
+      sourceDefinitionDigest: c.sourceDefinitionDigest,
+      artifactRefs: Object.freeze([...c.artifactRefs]),
+    };
+  }
   return {
     schemaVersion: "task-recovery-context/1",
     reason: value.reason,
@@ -168,6 +206,7 @@ export function decodeTaskRecoveryContext(
       "previousCorrectionAttempts",
     ),
     previousProviderInvocationAttempts: provider,
+    ...(continuationScope === undefined ? {} : { continuationScope }),
   };
 }
 

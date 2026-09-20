@@ -37,6 +37,15 @@ export type ArtifactRef = string & {
   readonly __brand: "ArtifactRef";
 };
 
+/** Durable handoff describing evidence that may be reused by a retry scope. */
+export interface TaskContinuationScope {
+  readonly schemaVersion: "task-continuation-scope/1";
+  readonly sourceExecutionScopeKey: ExecutionScopeKey;
+  readonly sourceTreeRevision: TreeRevision;
+  readonly sourceDefinitionDigest: string;
+  readonly artifactRefs: readonly ArtifactRef[];
+}
+
 /** Trusted Workflow-produced handoff metadata for a retry in a new scope. */
 export interface TaskRecoveryContext {
   readonly schemaVersion: "task-recovery-context/1";
@@ -45,6 +54,8 @@ export interface TaskRecoveryContext {
   readonly previousRequestCorrelationId: string;
   readonly previousCorrectionAttempts: number;
   readonly previousProviderInvocationAttempts: number | null;
+  /** Present only when prior evidence is eligible for continuation reuse. */
+  readonly continuationScope?: TaskContinuationScope;
 }
 
 /**

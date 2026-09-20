@@ -66,6 +66,7 @@ import {
   decodeRunTaskWorkflowInput,
   decodeTaskRecoveryContext,
 } from "../src/decode/input.js";
+import { canReuseTaskContinuationScope } from "../src/pure/task-continuation-scope.js";
 import { buildExecutorInstruction } from "../src/executor/instruction.js";
 import { decodeModelInvocationProvenance } from "../src/decode/model-runtime-profile.js";
 import { brandTaskDefinitionDigest } from "../src/decode/digests.js";
@@ -235,6 +236,19 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
     assert.match(instruction, /PRIOR RETRY SCOPE CONTEXT/);
     assert.match(instruction, /Prior correction attempts: 7/);
     assert.match(instruction, /historical only/);
+  });
+
+  it("reuses continuation evidence only when definition and tree authority match", () => {
+    const scope = {
+      schemaVersion: "task-continuation-scope/1" as const,
+      sourceExecutionScopeKey: "A".repeat(52) as never,
+      sourceTreeRevision: "tree-1",
+      sourceDefinitionDigest: "sha256:def-1",
+      artifactRefs: ["ar1.previous" as never],
+    };
+    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-1", treeRevision: "tree-1" }), true);
+    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-2", treeRevision: "tree-1" }), false);
+    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-1", treeRevision: "tree-2" }), false);
   });
 
   it("policy 1.4.0 adds two attempts to every 1.3.0 task bound", () => {

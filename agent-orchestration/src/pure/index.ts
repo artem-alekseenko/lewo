@@ -24,6 +24,7 @@ export * from "./development-run-invocation.js";
 export * from "./development-completion-baseline.js";
 export * from "./development-run-resume-classification.js";
 export * from "./development-run-continuation-policy.js";
+export * from "./task-continuation-scope.js";
 export * from "./resource-usage.js";
 export * from "./campaign-resource-budget.js";
 export * from "./publication-workflow-id.js";
