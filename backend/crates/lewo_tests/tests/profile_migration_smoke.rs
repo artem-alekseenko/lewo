@@ -55,7 +55,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
-    4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011,
+    4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -4335,7 +4335,40 @@ async fn profile_postgres_full_role_matrix_and_temp_denial() -> Result<()> {
             )
             .await
         );
+        assert!(
+            admin_exec_err(
+                pool,
+                "UPDATE public._sqlx_migrations SET success = false WHERE version = 1001"
+            )
+            .await
+        );
+        assert!(
+            admin_exec_err(
+                pool,
+                "DELETE FROM public._sqlx_migrations WHERE version = 1001"
+            )
+            .await
+        );
+        assert!(admin_exec_err(pool, "CREATE TABLE public.should_not_exist(id int)").await);
     }
+
+    // /ready probes the ledger through the identity_access pool (T275/T297).
+    let ledger_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM public._sqlx_migrations")
+            .fetch_one(&identity)
+            .await?;
+    assert!(
+        ledger_count > 0,
+        "identity_access must SELECT the SQLx ledger"
+    );
+    assert!(
+        admin_exec_err(&profile, "SELECT COUNT(*) FROM public._sqlx_migrations").await,
+        "language_profile must not SELECT the SQLx ledger"
+    );
+    assert!(
+        admin_exec_err(&onboarding, "SELECT COUNT(*) FROM public._sqlx_migrations").await,
+        "onboarding must not SELECT the SQLx ledger"
+    );
 
     // PUBLIC has no access at all: a login with no capability membership.
     let public_suffix = unique_suffix();

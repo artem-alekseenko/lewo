@@ -1,0 +1,22 @@
+# Build-only application image entry so `docker compose build app` (T297)
+# records `lewo-language-profile-onboarding:local` from the worktree root.
+#
+# Runtime topology remains authored in deploy/compose.yaml (T285). This file
+# must parse without runtime database passwords, HMAC paths, or other secrets.
+# Vite values inlined here are public client identifiers (FR-AUTH-011), not
+# runtime secrets; operators may override them. The Containerfile still
+# fail-closes on empty build-args.
+
+name: lewo-language-profile-onboarding
+
+services:
+  app:
+    image: lewo-language-profile-onboarding:local
+    build:
+      context: .
+      dockerfile: deploy/Containerfile
+      args:
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-lewo-local-smoke-public-api-key}
+        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-lewo-local-smoke.firebaseapp.com}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-lewo-local-smoke}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-1:0:web:lewolocalsmoke}

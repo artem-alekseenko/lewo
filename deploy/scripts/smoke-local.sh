@@ -23,7 +23,10 @@ Usage:
   deploy/scripts/smoke-local.sh --http-only
       Topology checks plus /live and /ready against LEWO_SMOKE_BASE_URL.
   deploy/scripts/smoke-local.sh --up
-      docker compose up -d (no --build), then full runtime probes.
+      Recreate the local Compose volume, docker compose up -d (no --build),
+      then full runtime probes. Uses local-smoke public identifiers and
+      URL-safe database passwords when operator env is unset. Secrets are
+      never printed.
 
 Environment:
   LEWO_SMOKE_BASE_URL   Default http://127.0.0.1:8080
@@ -177,6 +180,37 @@ compose() {
   docker compose -f "${COMPOSE_FILE}" "$@"
 }
 
+# deploy/compose.yaml fail-closes interpolation when runtime env is missing.
+# T297's trusted command is exactly `bash deploy/scripts/smoke-local.sh --up`,
+# so local-smoke defaults are applied here when the operator did not export
+# values. Database passwords are URL-safe. HMAC files are world-readable so
+# container uid 65532 can read the bind mount. Values are never printed.
+prepare_local_runtime_env() {
+  export VITE_FIREBASE_API_KEY="${VITE_FIREBASE_API_KEY:-lewo-local-smoke-public-api-key}"
+  export VITE_FIREBASE_AUTH_DOMAIN="${VITE_FIREBASE_AUTH_DOMAIN:-lewo-local-smoke.firebaseapp.com}"
+  export VITE_FIREBASE_PROJECT_ID="${VITE_FIREBASE_PROJECT_ID:-lewo-local-smoke}"
+  export VITE_FIREBASE_APP_ID="${VITE_FIREBASE_APP_ID:-1:0:web:lewolocalsmoke}"
+  export LEWO_FIREBASE_PROJECT_ID="${LEWO_FIREBASE_PROJECT_ID:-lewo-local-smoke}"
+  export LEWO_TRUSTED_PROXY_PEER="${LEWO_TRUSTED_PROXY_PEER:-127.0.0.1}"
+  export LEWO_POSTGRES_PASSWORD="${LEWO_POSTGRES_PASSWORD:-lewoLocalSmokeMigrate1}"
+  export LEWO_IDENTITY_ACCESS_PASSWORD="${LEWO_IDENTITY_ACCESS_PASSWORD:-lewoLocalSmokeIdentity1}"
+  export LEWO_LANGUAGE_PROFILE_PASSWORD="${LEWO_LANGUAGE_PROFILE_PASSWORD:-lewoLocalSmokeProfile1}"
+  export LEWO_ONBOARDING_PASSWORD="${LEWO_ONBOARDING_PASSWORD:-lewoLocalSmokeOnboarding1}"
+  export LEWO_CATALOGUE_PUBLISH_PASSWORD="${LEWO_CATALOGUE_PUBLISH_PASSWORD:-lewoLocalSmokeCatalogue1}"
+
+  if [[ -z "${LEWO_KEY_MATERIAL_DIR:-}" ]]; then
+    local key_dir
+    key_dir="$(mktemp -d "${TMPDIR:-/tmp}/lewo-local-smoke-keys.XXXXXX")"
+    chmod 0755 "${key_dir}"
+    local name
+    for name in deleted-identity.hmac operation-digest.hmac event-digest.hmac timing-anchor.hmac; do
+      head -c 32 /dev/urandom > "${key_dir}/${name}"
+      chmod 0644 "${key_dir}/${name}"
+    done
+    export LEWO_KEY_MATERIAL_DIR="${key_dir}"
+  fi
+}
+
 require_cmd() {
   local name="$1"
   command -v "${name}" >/dev/null 2>&1 || fail "${name} is required for runtime smoke"
@@ -315,7 +349,12 @@ check_runtime_docker() {
   require_cmd docker
   docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
 
+  prepare_local_runtime_env
+
   if [[ "${do_up}" -eq 1 ]]; then
+    # Recreate the local smoke volume so leftover postgres data cannot keep a
+    # previous password and block login-roles / migrate.
+    compose down --volumes --remove-orphans
     compose up -d
   fi
 
@@ -357,24 +396,30 @@ check_runtime_docker() {
   pass "applied onboarding feature seed 3004 (${FEATURE_KEY}) is present"
 }
 
-check_topology
+main() {
+  check_topology
 
-case "${mode}" in
-  topology)
-    pass "topology-only checks complete"
-    ;;
-  http)
-    require_cmd python3
-    check_http
-    ;;
-  full)
-    require_cmd python3
-    check_runtime_docker
-    check_http
-    ;;
-  *)
-    fail "internal: unknown mode ${mode}"
-    ;;
-esac
+  case "${mode}" in
+    topology)
+      pass "topology-only checks complete"
+      ;;
+    http)
+      require_cmd python3
+      check_http
+      ;;
+    full)
+      require_cmd python3
+      check_runtime_docker
+      check_http
+      ;;
+    *)
+      fail "internal: unknown mode ${mode}"
+      ;;
+  esac
 
-pass "local smoke checks complete"
+  pass "local smoke checks complete"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main
+fi
