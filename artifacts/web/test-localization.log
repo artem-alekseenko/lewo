@@ -1,0 +1,44 @@
+# Localization e2e suite log
+# Task: T312
+# command: npm run test:localization --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# playwright: Version 1.61.1
+# PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: 1
+# note: attempt 1 failed on webkit Arabic few-count digits (Node ICU Latin 3 vs WebKit Arabic-Indic ٣); expected copy is now page-evaluated Intl
+# started_at: 2026-09-20T16:34:17Z
+
+
+> lewo-web@0.1.0 test:localization
+> playwright test tests/e2e/localization.spec.ts
+
+
+Running 9 tests using 1 worker
+(node:841134) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:34:22 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:24 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:25 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+[WebServer] 7:34:26 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:841454) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:34:32 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:34 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:36 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+[WebServer] 7:34:38 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:842014) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:34:45 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:47 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:34:49 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+[WebServer] 7:34:50 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·
+  9 passed (30.6s)
+
+# finished_at: 2026-09-20T16:34:51Z
+# exit_status: 0

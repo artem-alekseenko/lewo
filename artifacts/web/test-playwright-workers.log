@@ -1,0 +1,25 @@
+# Playwright workers regression log
+# Task: T312
+# command: npm run test --prefix web -- tests/app/playwright_supporting_projects.test.ts
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# started_at: 2026-09-20T16:23:58Z
+
+
+> lewo-web@0.1.0 test
+> vitest run tests/app/playwright_supporting_projects.test.ts
+
+
+ RUN  v4.1.10 /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  19:23:58
+   Duration  603ms (transform 25ms, setup 0ms, import 368ms, tests 3ms, environment 155ms)
+
+
+# finished_at: 2026-09-20T16:23:59Z
+# exit_status: 0

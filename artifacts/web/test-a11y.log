@@ -1,0 +1,25 @@
+# Accessibility suite log
+# Task: T312
+# command: npm run test:a11y --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# started_at: 2026-09-20T16:23:55Z
+
+
+> lewo-web@0.1.0 test:a11y
+> vitest run tests/accessibility
+
+
+ RUN  v4.1.10 /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web
+
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  19:23:56
+   Duration  2.15s (transform 739ms, setup 0ms, import 1.00s, tests 880ms, environment 171ms)
+
+
+# finished_at: 2026-09-20T16:23:58Z
+# exit_status: 0

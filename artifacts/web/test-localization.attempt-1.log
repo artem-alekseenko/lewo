@@ -1,0 +1,75 @@
+# Localization e2e suite log
+# Task: T312
+# command: npm run test:localization --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# playwright: Version 1.61.1
+# PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: 1
+# started_at: 2026-09-20T16:32:34Z
+
+
+> lewo-web@0.1.0 test:localization
+> playwright test tests/e2e/localization.spec.ts
+
+
+Running 9 tests using 1 worker
+(node:839771) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:32:40 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:32:41 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:32:42 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+[WebServer] 7:32:43 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:840090) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:32:49 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:32:51 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·[WebServer] 7:32:53 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+[WebServer] 7:32:55 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:840629) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:33:00 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+F°°
+
+  1) [webkit] › tests/e2e/localization.spec.ts:502:5 › localization e2e (T240) › Arabic RTL (AC-US5-003, FR-LS-011) › preserves Arabic reading and focus order with NFC catalog identity 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  locator('.language-profile-confirmation__target-count')
+    Expected: "3 لغات مستهدفة"
+    Received: "٣ لغات مستهدفة"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveText" with timeout 5000ms
+      - waiting for locator('.language-profile-confirmation__target-count')
+        14 × locator resolved to <p data-v-96555a60="" data-message-id="onboarding.target.count" class="language-profile-confirmation__target-count">٣ لغات مستهدفة</p>
+           - unexpected value "٣ لغات مستهدفة"
+
+
+      434 | async function expectTargetCountCopy(page: Page, expected: string): Promise<void> {
+      435 |   const count = page.locator(".language-profile-confirmation__target-count");
+    > 436 |   await expect(count).toHaveText(expected);
+          |                       ^
+      437 |   assertNfc((await count.innerText()).trim());
+      438 | }
+      439 |
+        at expectTargetCountCopy (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web/tests/e2e/localization.spec.ts:436:23)
+        at expectRtlTargetCountBoundaries (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web/tests/e2e/localization.spec.ts:477:9)
+        at /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web/tests/e2e/localization.spec.ts:516:7
+
+    Error Context: test-results/localization-localization--2bdc1-r-with-NFC-catalog-identity-webkit/error-context.md
+
+    Error Context: test-results/localization-localization--2bdc1-r-with-NFC-catalog-identity-webkit/error-context.md
+
+  1 failed
+    [webkit] › tests/e2e/localization.spec.ts:502:5 › localization e2e (T240) › Arabic RTL (AC-US5-003, FR-LS-011) › preserves Arabic reading and focus order with NFC catalog identity 
+  2 did not run
+  6 passed (32.4s)
+
+# finished_at: 2026-09-20T16:33:10Z
+# exit_status: 1

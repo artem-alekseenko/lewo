@@ -29,8 +29,15 @@ const supportingAutomationMetadata = {
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: "**/*.spec.ts",
+  // guided_server binds 127.0.0.1:8080 exclusively (T222). Chromium, Firefox,
+  // and WebKit supporting projects therefore cannot share a worker pool.
+  workers: 1,
   use: {
     baseURL: VITE_PLAYWRIGHT_ORIGIN,
+    // Hashed-static-shell SW passthrough fetch (T229/T231) bypasses page.route
+    // abort on WebKit, so a simulated disconnect reaches guided_server and
+    // completes instead of queueing (T312 / AC-US4-001).
+    serviceWorkers: "block",
   },
   webServer: {
     command: "npm run dev",

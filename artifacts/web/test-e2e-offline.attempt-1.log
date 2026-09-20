@@ -1,0 +1,66 @@
+# Offline e2e suite log
+# Task: T312
+# command: npm run test:e2e:offline --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# playwright: Version 1.61.1
+# PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: 1
+# started_at: 2026-09-20T16:29:12Z
+
+
+> lewo-web@0.1.0 test:e2e:offline
+> playwright test tests/e2e/offline.spec.ts
+
+
+Running 9 tests using 1 worker
+(node:836289) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+···(node:836717) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+···(node:837343) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+F°°
+
+  1) [webkit] › tests/e2e/offline.spec.ts:438:3 › offline onboarding e2e (T234) › queues one mutation, pauses on token expiry, isolates account-switch partitions, and exact-retries a lost response (AC-US4-001/002/004, RISK-010/011, ADR-0007) 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('.onboarding-view')
+    Expected: "reconnect_required"
+    Received: "completed"
+    Timeout:  15000ms
+
+    Call log:
+      - Expect "toHaveAttribute" with timeout 15000ms
+      - waiting for locator('.onboarding-view')
+        - locator resolved to <div lang="en" dir="ltr" aria-busy="true" data-v-c02aba82="" data-v-7a7a37b1="" class="onboarding-view" data-phase="submitting">…</div>
+        - unexpected value "submitting"
+        33 × locator resolved to <div lang="en" dir="ltr" aria-busy="false" data-v-c02aba82="" data-v-7a7a37b1="" data-phase="completed" class="onboarding-view">…</div>
+           - unexpected value "completed"
+
+
+      474 |     await disconnectMutations(page);
+      475 |     await page.locator('[data-action-type="submit_language_profile"]').click();
+    > 476 |     await expect(page.locator(".onboarding-view")).toHaveAttribute(
+          |                                                    ^
+      477 |       "data-phase",
+      478 |       "reconnect_required",
+      479 |       { timeout: 15_000 },
+        at /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0/web/tests/e2e/offline.spec.ts:476:52
+
+    Error Context: test-results/offline-offline-onboarding-58601--004-RISK-010-011-ADR-0007--webkit/error-context.md
+
+    Error Context: test-results/offline-offline-onboarding-58601--004-RISK-010-011-ADR-0007--webkit/error-context.md
+
+  1 failed
+    [webkit] › tests/e2e/offline.spec.ts:438:3 › offline onboarding e2e (T234) › queues one mutation, pauses on token expiry, isolates account-switch partitions, and exact-retries a lost response (AC-US4-001/002/004, RISK-010/011, ADR-0007) 
+  2 did not run
+  6 passed (42.5s)
+
+# finished_at: 2026-09-20T16:30:00Z
+# exit_status: 1

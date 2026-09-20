@@ -1,0 +1,35 @@
+# Online onboarding e2e suite log
+# Task: T312
+# command: npm run test:e2e:onboarding-online --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# playwright: Version 1.61.1
+# PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: 1
+# note: final rerun after playwrightConfig.use.serviceWorkers=block; attempt 1 failed webkit host deps; attempt 2 passed before serviceWorkers block
+# started_at: 2026-09-20T16:35:00Z
+
+
+> lewo-web@0.1.0 test:e2e:onboarding-online
+> playwright test tests/e2e/onboarding-online.spec.ts
+
+
+Running 3 tests using 1 worker
+(node:842601) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:35:06 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:842882) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:35:12 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·(node:843283) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+[WebServer] 7:35:21 PM [vite] (client) [console.warn] Service Worker registration blocked by Playwright
+·
+  3 passed (18.9s)
+
+# finished_at: 2026-09-20T16:35:23Z
+# exit_status: 0

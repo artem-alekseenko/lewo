@@ -1,0 +1,87 @@
+# Web online/offline/a11y/localization evidence report
+# Task: T312
+# Feature: 001-language-profile-onboarding
+# Refs: AC-US4, AC-US5, RISK-015, quickstart §4/§7/§9
+# Recorded_at: 2026-09-20T16:35:23Z
+# Working_directory: repository root
+# node: v24.18.0
+# npm: 11.16.0
+# playwright: Version 1.61.1
+#
+# Frozen T312 executes the web suites named by quickstart §4/§7/§9:
+#   npm run test:e2e:onboarding-online --prefix web   (§4 online)
+#   npm run test:e2e:offline --prefix web             (§7 offline)
+#   npm run test:a11y --prefix web                    (§9 a11y)
+#   npm run test:localization --prefix web            (§9 localization)
+# Cargo filters from those sections (profile_domain_, profile_postgres_,
+# offline_sync_, analytics_delivery_fault_) are T310/T311 authority.
+# npm run test:e2e:browser-matrix is the §9 script name; T242/T320–T323 own
+# real Chrome/Edge/Firefox/Safari/AT execution and do not create that script
+# for T312. Playwright Chromium/Firefox/WebKit remain supporting automation.
+#
+# Per-suite logs: artifacts/web/<suite>.log
+# Retry logs: artifacts/web/*.attempt-*.log
+
+================================================================================
+COMMAND 1 of 4
+suite: a11y
+command: npm run test:a11y --prefix web
+log: artifacts/web/test-a11y.log
+started_at: 2026-09-20T16:23:55Z
+finished_at: 2026-09-20T16:23:58Z
+result: 1 file / 4 tests passed
+exit_status: 0
+
+================================================================================
+COMMAND 2 of 4
+suite: e2e onboarding-online
+command: npm run test:e2e:onboarding-online --prefix web
+log: artifacts/web/test-e2e-onboarding-online.log
+started_at: 2026-09-20T16:35:04Z
+finished_at: 2026-09-20T16:35:23Z
+result: 3 passed (chromium, firefox, webkit; 1 worker)
+exit_status: 0
+notes: First attempt failed (exit 1) when bundled WebKit could not launch
+(missing host libraries / corrupted sysroot). WebKit was force-reinstalled
+and required shared objects were extracted into the user Playwright cache
+because `playwright install-deps` needs sudo. Second attempt passed before
+serviceWorkers=block; this log is the final rerun after that config change.
+
+================================================================================
+COMMAND 3 of 4
+suite: e2e offline
+command: npm run test:e2e:offline --prefix web
+log: artifacts/web/test-e2e-offline.log
+started_at: 2026-09-20T16:31:50Z
+finished_at: 2026-09-20T16:32:25Z
+result: 9 passed (3 tests × 3 supporting projects)
+exit_status: 0
+notes: Attempt 1 (artifacts/web/test-e2e-offline.attempt-1.log, exit 1)
+failed on WebKit: page.route abort of /api/v1/language-profile/mutations
+was bypassed by the hashed-static-shell service worker passthrough fetch,
+so the mutation completed instead of entering reconnect_required.
+playwright.config.ts now sets use.serviceWorkers=block (supporting e2e
+only; T229/T231 SW unit coverage is unchanged).
+
+================================================================================
+COMMAND 4 of 4
+suite: e2e localization
+command: npm run test:localization --prefix web
+log: artifacts/web/test-localization.log
+started_at: 2026-09-20T16:34:20Z
+finished_at: 2026-09-20T16:34:51Z
+result: 9 passed (3 tests × 3 supporting projects)
+exit_status: 0
+notes: Attempt 1 (artifacts/web/test-localization.attempt-1.log, exit 1)
+failed on WebKit Arabic few-count copy: Node ICU formatted 3 as Latin "3"
+while WebKit Intl formatted Arabic-Indic "٣". Expected Arabic count-3 copy
+is now evaluated in the page so it matches formatNumber / FR-A11Y-010.
+
+================================================================================
+SUMMARY
+a11y: passed
+onboarding-online: passed (after WebKit host-library repair)
+offline: passed (after serviceWorkers=block)
+localization: passed (after page-evaluated Arabic digits)
+browser-matrix npm script: not executed (not created; T320–T323)
+all required T312 web suite commands: exit 0

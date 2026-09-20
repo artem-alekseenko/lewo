@@ -1,0 +1,32 @@
+# Online onboarding e2e suite log
+# Task: T312
+# command: npm run test:e2e:onboarding-online --prefix web
+# cwd: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/PH6OJA62FDIUM5FAPODJPPDSEOUZ6PZTFCO5BHKKF4BEZKXTNTUQ/workspaces/wt0
+# node: v24.18.0 (/home/artem/.nvm/versions/node/v24.18.0/bin/node)
+# npm: 11.16.0
+# CI: 1
+# playwright: Version 1.61.1
+# PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: 1
+# note: prior attempt failed (exit 1) on webkit ENOENT for bundled ld-linux; webkit was force-reinstalled and missing shared objects were extracted into the user Playwright cache sys/lib because sudo install-deps is unavailable
+# started_at: 2026-09-20T16:28:39Z
+
+
+> lewo-web@0.1.0 test:e2e:onboarding-online
+> playwright test tests/e2e/onboarding-online.spec.ts
+
+
+Running 3 tests using 1 worker
+(node:835155) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+·(node:835428) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+·(node:835851) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Skipping host requirements validation logic because `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS` env variable is set.
+·
+  3 passed (19.5s)
+
+# finished_at: 2026-09-20T16:29:02Z
+# exit_status: 0

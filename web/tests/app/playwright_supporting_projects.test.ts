@@ -35,4 +35,12 @@ describe("Playwright supporting automation projects", () => {
     expect(names).not.toEqual(expect.arrayContaining(["chrome", "msedge", "safari"]));
     expect(names.filter((name) => /edge|safari/i.test(name ?? ""))).toEqual([]);
   });
+
+  it("serializes supporting projects because guided_server binds 127.0.0.1:8080 exclusively", () => {
+    expect(playwrightConfig.workers).toBe(1);
+  });
+
+  it("blocks service workers so Playwright mutation abort routing is not bypassed", () => {
+    expect(playwrightConfig.use?.serviceWorkers).toBe("block");
+  });
 });

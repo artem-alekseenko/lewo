@@ -74,13 +74,11 @@ const LOCALIZED_DISPLAY_NAMES = {
  * Independent plural/number copy for `onboarding.target.count` (FR-A11Y-010).
  * Literals are not produced by `formatTargetCount`. Arabic 3 uses the few form
  * with an interpolated Arabic-locale formatted integer from `Intl.NumberFormat`
- * using the same `ar` decimal options as `formatNumber`.
+ * using the same `ar` decimal options as `formatNumber`. That integer is
+ * evaluated in the page: Node ICU (Latin "3") is not WebKit's `ar` numbering
+ * (Arabic-Indic "٣"), and FR-A11Y-010 requires the presentation locale's
+ * user-agent number formatting.
  */
-const ARABIC_FORMATTED_THREE = new Intl.NumberFormat("ar", {
-  style: "decimal",
-  useGrouping: true,
-}).format(3);
-
 const TARGET_COUNT_COPY = {
   en: {
     1: "1 target language",
@@ -89,7 +87,6 @@ const TARGET_COUNT_COPY = {
   ar: {
     1: "لغة مستهدفة واحدة",
     2: "لغتان مستهدفتان",
-    3: `${ARABIC_FORMATTED_THREE} لغات مستهدفة`,
   },
   he: {
     1: "שפת יעד אחת",
@@ -457,6 +454,13 @@ async function goBackFromConfirmation(page: Page): Promise<void> {
   await expect(page.locator('section[data-role="target"]')).toBeVisible();
 }
 
+async function arabicFewTargetCountCopy(page: Page): Promise<string> {
+  const formatted = await page.evaluate(() =>
+    new Intl.NumberFormat("ar", { style: "decimal", useGrouping: true }).format(3),
+  );
+  return `${formatted} لغات مستهدفة`;
+}
+
 async function expectRtlTargetCountBoundaries(
   page: Page,
   locale: "ar" | "he",
@@ -474,7 +478,9 @@ async function expectRtlTargetCountBoundaries(
   await expectTargetCountCopy(page, copy[2]);
   await goBackFromConfirmation(page);
   await confirmTargetSelection(page, optionIds);
-  await expectTargetCountCopy(page, copy[3]);
+  const threeCopy =
+    locale === "ar" ? await arabicFewTargetCountCopy(page) : copy[3];
+  await expectTargetCountCopy(page, threeCopy);
 }
 
 test.describe("localization e2e (T240)", () => {
