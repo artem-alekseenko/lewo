@@ -2,7 +2,11 @@
 
 This document is the fail-closed policy for repository and image secret
 scanning implemented by `deploy/scripts/secret-scan.sh` (T302, FR-SEC-005,
-ADR-0006). Image vulnerability severity/exception policy is not defined here.
+ADR-0006) and for final-image vulnerability scanning implemented by
+`deploy/scripts/image-vuln-scan.sh` (T304, ADR-0006, quickstart Acceptance
+Record). The first machine-readable JSON fence is the secret-scan
+allowlist. The second fence is the image-vulnerability severity and
+exception policy.
 
 Secrets are mounted or injected at runtime by Ansible and are excluded from
 build arguments, image layers, Compose defaults, logs, and repository files
@@ -58,8 +62,8 @@ Prefer a local `trivy` binary. Otherwise run the digest-pinned image:
 
 `aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08`
 
-Secret scanning uses `--scanners secret` only (vulnerability scanning is a
-later image gate). Local Trivy is invoked with a sanitized environment
+Secret scanning uses `--scanners secret` only (vulnerability scanning is
+`deploy/scripts/image-vuln-scan.sh`). Local Trivy is invoked with a sanitized environment
 containing only PATH and dedicated temporary HOME/TMPDIR/cache paths. The
 scanner container runs as the invoking user, uses a tmpfs cache, and does
 not receive host secret environment.
@@ -116,5 +120,80 @@ add production runtime secrets, HMAC material, or database passwords.
       "reason": "Application image may inline the public Firebase web API key (FR-AUTH-011). Other secret classes in the image still fail."
     }
   ]
+}
+```
+
+## Image vulnerability scan
+
+The vulnerability scan covers the local application image
+`lewo-language-profile-onboarding:local` (override `LEWO_APP_IMAGE`),
+produced by `docker compose build app`. It records that image's immutable
+content digest (`sha256:<64 lowercase hex>`) to
+`artifacts/security/image-digest.txt` and binds the same digest into
+redacted evidence under `artifacts/security/image-vuln-scan/`. Digests are
+never invented, padded, or read from untrusted files. Image config
+environment is never printed.
+
+Host secret files, Docker sockets, and operator `.env` files are not scan
+inputs and MUST NOT be mounted into the scanner.
+
+### Fail policy
+
+The scan **fails closed** when any of the following is true:
+
+- `docker`, `python3`, this policy file, or the evaluator helper is missing
+- the application image is missing, is not numeric non-root `65532:65532`,
+  or does not expose an immutable `sha256` image id
+- the scanner binary/image is missing, or the scanner image is not
+  digest-pinned (`name@sha256:<64 lowercase hex>`)
+- scanner output is missing, not JSON, missing Results, or otherwise unusable
+- **any finding at a `fail_severities` level remains after applying the
+  reviewed exceptions below**
+
+Raw scanner success is not the pass criterion: exceptions and severity
+thresholds are applied by `deploy/scripts/image_vuln_scan.py` against this
+policy. A missing scanner, missing image, invalid digest, or invalid
+report MUST NOT be treated as a clean image. Findings are never invented.
+
+`MEDIUM` and `LOW` findings are recorded in evidence and do not fail the
+gate unless a later reviewed policy change adds them to `fail_severities`.
+Missing or unparseable severity is not a pass; it is an unusable report.
+`UNKNOWN` is a fail-closed severity.
+
+### Redaction
+
+Evidence under `artifacts/security/image-vuln-scan/` records vulnerability
+id, package, installed version, severity, target, allowlist status, and
+the immutable image digest. Match text, file snippets, advisory bodies,
+private-key material, tokens, and image `Config.Env` MUST NOT appear in
+logs, stderr summaries, or published evidence.
+
+### Scanner
+
+Prefer a local `trivy` binary. Otherwise run the digest-pinned image:
+
+`aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08`
+
+Vulnerability scanning uses `--scanners vuln` only (secret scanning is
+`deploy/scripts/secret-scan.sh`). The application image is saved to a tar
+and scanned without a container-runtime socket mount. Local Trivy is
+invoked with a sanitized environment containing only PATH and dedicated
+temporary HOME/TMPDIR/cache paths. The scanner container runs as the
+invoking user, uses a tmpfs cache, and does not receive host secret
+environment.
+
+### Reviewed exceptions
+
+The JSON block is the only allowlist. Every exception MUST name
+`vulnerability_id`, `pkg_name`, and `installed_version` (no wildcards),
+and MUST include a reason. Remove an exception when the package/version
+is upgraded or the finding is gone. Do not add blanket CVE wildcards.
+
+```json
+{
+  "schema_version": 1,
+  "scan": "image-vulnerability",
+  "fail_severities": ["CRITICAL", "HIGH", "UNKNOWN"],
+  "exceptions": []
 }
 ```
