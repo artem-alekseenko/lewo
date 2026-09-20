@@ -329,7 +329,12 @@ export class ValidationService {
 
     // Trusted TreeRevision AFTER validation commands — never from command output.
     const treeAfter = measureTrustedTreeRevision(worktreeAbs);
-    if (treeBefore !== treeAfter) {
+    const trustedMutationWasAllowed = records.some(
+      (record) =>
+        record.status === "passed" &&
+        record.gate.allowsWorktreeMutation === true,
+    );
+    if (treeBefore !== treeAfter && !trustedMutationWasAllowed) {
       // Process-level semantic invariant (TA013 owns mount/cgroup RO enforcement).
       // Never return passed/blocked_external over a validation-mutated tree, and
       // never silently bless the new revision as validation authority.

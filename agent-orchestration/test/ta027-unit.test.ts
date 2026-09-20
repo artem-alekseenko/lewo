@@ -196,6 +196,10 @@ describe("TA027 trusted validation authority", () => {
         .unresolvedRequired.length,
       1,
     );
+    const digestGate = selection.gates.find(
+      (gate) => gate.id === "record-image-digest",
+    );
+    assert.equal(digestGate?.allowsWorktreeMutation, true);
   });
 
   it("derives the closed container profile for legacy tasks without annotations", () => {
