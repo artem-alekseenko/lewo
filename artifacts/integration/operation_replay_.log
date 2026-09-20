@@ -1,0 +1,478 @@
+# Integration filter log
+# Task: T310
+# Filter: operation_replay_
+# command: (cd backend && cargo test --locked --workspace operation_replay_ -- --nocapture)
+# started_at: 2026-09-20T15:43:54Z
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s
+     Running unittests src/lib.rs (target/debug/deps/api_runtime-c4f6ad78c7d15a72)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 244 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/api_runtime-c68fb39c60ca8cb2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/guided_server.rs (target/debug/deps/guided_server-66ca531c3a3ecdac)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/import_catalogue.rs (target/debug/deps/import_catalogue-318a4d897954de1f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/migrate.rs (target/debug/deps/migrate-6cdefa9216a81ad6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/identity_access-c1873e03a16fe44a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/language_profile-67a9e07f0b7d93e7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 211 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/lewo_tests-d8ca929023bc91f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/analysis_snapshot_repository_t171.rs (target/debug/deps/analysis_snapshot_repository_t171-d461a44e5dca1dd9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/analytics_delivery_fault.rs (target/debug/deps/analytics_delivery_fault-1b3da882e38044d1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/architecture_composition_boundaries.rs (target/debug/deps/architecture_composition_boundaries-725361ff0f0db163)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+     Running tests/architecture_module_boundaries.rs (target/debug/deps/architecture_module_boundaries-cbd59ef70b8816ef)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+     Running tests/architecture_schema_sql_boundaries.rs (target/debug/deps/architecture_schema_sql_boundaries-6fcf25c2c584f701)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+
+     Running tests/assignment_repository_t150.rs (target/debug/deps/assignment_repository_t150-595bbfcc79a6f2f1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+     Running tests/auth_jwt_trust_matrix.rs (target/debug/deps/auth_jwt_trust_matrix-2bef12b786768ff5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+     Running tests/capacity_backup_restore.rs (target/debug/deps/capacity_backup_restore-83b66da46bfce996)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/completion_repository_t171.rs (target/debug/deps/completion_repository_t171-3e7423f50876e3f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/contract_dependency_probes.rs (target/debug/deps/contract_dependency_probes-be33b3fecb78eabb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/contract_synchronization_failure_codes.rs (target/debug/deps/contract_synchronization_failure_codes-33212e2330017dbe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/contract_typespec_schema_validation.rs (target/debug/deps/contract_typespec_schema_validation-f336c1fef8fd8511)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+     Running tests/deletion_contribution.rs (target/debug/deps/deletion_contribution-2b215e386062e3a7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/deletion_repository_t257.rs (target/debug/deps/deletion_repository_t257-cc0c40dc5520d3b5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/deletion_repository_t261.rs (target/debug/deps/deletion_repository_t261-cf78d1556da1e5d6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/eligibility_decision_cross_product.rs (target/debug/deps/eligibility_decision_cross_product-563bc35e0681f8ed)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/event_ingestion_adapter_t162.rs (target/debug/deps/event_ingestion_adapter_t162-7eca4d7db98fb200)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+     Running tests/event_repository_t158.rs (target/debug/deps/event_repository_t158-de74886266028c71)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+     Running tests/experiment_analysis_decisions.rs (target/debug/deps/experiment_analysis_decisions-293e5c83f6d912ee)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+     Running tests/experiment_analysis_outcomes.rs (target/debug/deps/experiment_analysis_outcomes-85c49a9111ecac31)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/experiment_assignment_and_timing.rs (target/debug/deps/experiment_assignment_and_timing-bc4e12b4cc13f5f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/experiment_assignment_timing_anchor_crypto.rs (target/debug/deps/experiment_assignment_timing_anchor_crypto-447dc3f49c5fcb10)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+     Running tests/experiment_configuration_repository_t148.rs (target/debug/deps/experiment_configuration_repository_t148-3c8e42b8272ba8a4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/export_repository_t255.rs (target/debug/deps/export_repository_t255-04cf5c3e1a28aa6f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/export_repository_t259.rs (target/debug/deps/export_repository_t259-e1d8d3c6604f6de5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/exposure_repository_t159.rs (target/debug/deps/exposure_repository_t159-ed784b3f4fa8a499)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/exposure_timing.rs (target/debug/deps/exposure_timing-c39d091245fdd4a8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/fault_injection.rs (target/debug/deps/fault_injection-c2e43475d6f2b049)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/feature_configuration_repository_t121.rs (target/debug/deps/feature_configuration_repository_t121-c9211ff3d2ed0bba)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/identity_authorization_two_owner.rs (target/debug/deps/identity_authorization_two_owner-5e6f25f67a0b911e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/identity_first_access_100.rs (target/debug/deps/identity_first_access_100-c2880afaacbda0dd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/identity_lifecycle_and_conflict.rs (target/debug/deps/identity_lifecycle_and_conflict-f6289abc4b807b52)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+     Running tests/identity_policy_principal_port.rs (target/debug/deps/identity_policy_principal_port-bfd450d86541f961)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/observability_metric_label_prohibition.rs (target/debug/deps/observability_metric_label_prohibition-b09ef3a7420cff81)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/offline_sync_outbox_protocol.rs (target/debug/deps/offline_sync_outbox_protocol-e46898b45d9776bf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/onboarding_audit_t127.rs (target/debug/deps/onboarding_audit_t127-338df1feddb93c08)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/onboarding_cleanup_adapter_t265.rs (target/debug/deps/onboarding_cleanup_adapter_t265-de43de3eb4a18d77)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/onboarding_event_digest_crypto.rs (target/debug/deps/onboarding_event_digest_crypto-a61c42a8c96a6830)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+     Running tests/onboarding_event_idempotency.rs (target/debug/deps/onboarding_event_idempotency-7a57c8da820df65f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/operation_digest_crypto.rs (target/debug/deps/operation_digest_crypto-76b872c50c409f76)
+
+running 6 tests
+test operation_replay_expired_key_fails_closed_at_verify_boundary ... ok
+test operation_replay_binding_bytes_participate_in_canonical_digest ... ok
+test operation_replay_key_horizon_must_cover_seven_day_operation_lifetime ... ok
+test operation_replay_rotated_retained_profile_operation_key_still_verifies ... ok
+test operation_replay_wrong_purpose_key_cannot_join_profile_operation_ring ... ok
+test operation_replay_wrong_key_id_fails_closed ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 51 filtered out; finished in 0.00s
+
+     Running tests/operation_replay.rs (target/debug/deps/operation_replay-95576bccfa220f9f)
+
+running 5 tests
+test operation_replay_binding_change_alters_digest ... ok
+test operation_replay_exact_canonical_payload_including_stored_binding ... ok
+test operation_replay_changed_payload_reuses_same_operation_id ... ok
+test operation_replay_expiry_boundary_rejects_at_and_after_cutoff ... ok
+test operation_replay_one_hundred_concurrent_exact_retries_before_expiry ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.77s
+
+     Running tests/operation_repository_t098.rs (target/debug/deps/operation_repository_t098-762a43aa5ad23a98)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.00s
+
+     Running tests/operation_resurrection.rs (target/debug/deps/operation_resurrection-37a69cc60a07792e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/owner_export.rs (target/debug/deps/owner_export-9a4561d0468a2c30)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/product_fact_repository_t159.rs (target/debug/deps/product_fact_repository_t159-24795993694a9a2b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/profile_audit_outbox_t100.rs (target/debug/deps/profile_audit_outbox_t100-e4b3036fc733cdbf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/profile_catalogue_bootstrap.rs (target/debug/deps/profile_catalogue_bootstrap-a05bc4c0d91349b4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+
+     Running tests/profile_catalogue_support_change.rs (target/debug/deps/profile_catalogue_support_change-73036569430de3a0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_first_save.rs (target/debug/deps/profile_first_save-81e099a446fab60a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_migration_rollback.rs (target/debug/deps/profile_migration_rollback-10838764cd93ca54)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/profile_migration_smoke.rs (target/debug/deps/profile_migration_smoke-92ae89f26cd83133)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.00s
+
+     Running tests/profile_outbox_t170.rs (target/debug/deps/profile_outbox_t170-f425ccd1c05e8b78)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/profile_repository_t097.rs (target/debug/deps/profile_repository_t097-a65710f274d1b83f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/profile_role_invariants.rs (target/debug/deps/profile_role_invariants-b9cdc6348ebb0978)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+     Running tests/profile_sequential_10000.rs (target/debug/deps/profile_sequential_10000-4086afdb732370f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_two_client_race_1000.rs (target/debug/deps/profile_two_client_race_1000-f56d750e4c100141)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/rate_limit_and_input_limits.rs (target/debug/deps/rate_limit_and_input_limits-4a02e4bf70972b86)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s
+
+     Running tests/retention_cleanup.rs (target/debug/deps/retention_cleanup-3657957485a931c6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/runtime_building_blocks.rs (target/debug/deps/runtime_building_blocks-a2c6593afbd968f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.00s
+
+     Running tests/screen_document_capability_and_forbidden.rs (target/debug/deps/screen_document_capability_and_forbidden-0fe15a73eb0eb485)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/screen_document_feature_configuration.rs (target/debug/deps/screen_document_feature_configuration-8898c8ededa5308d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/screen_document_oversized.rs (target/debug/deps/screen_document_oversized-642a50f22e6cb783)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/screen_document_safe_fallback.rs (target/debug/deps/screen_document_safe_fallback-b45145ed6629da63)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/security_deleted_identity_digest.rs (target/debug/deps/security_deleted_identity_digest-5c96a9c0a51f54ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/session_document_repository_t119.rs (target/debug/deps/session_document_repository_t119-6756351e8e420b03)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/onboarding-9314035973f78094)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 307 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/shared_kernel-bbab971377cab241)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/test_support-4b2bf8529d1ce93a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+
+# finished_at: 2026-09-20T15:44:06Z
+# duration_seconds: 12
+# exit_status: 0
