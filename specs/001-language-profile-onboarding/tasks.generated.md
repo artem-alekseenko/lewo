@@ -600,7 +600,6 @@ rollout approval. Those remain later tasks.
 **Checkpoint**: Compose bring-up, recovery profile, k6 scenario, cost validator, and zero-AI checks are invocable; immutable image digest can be recorded.
 
 ---
-
 ## Phase 24: CI Workflow and Security Scanning
 
 **Purpose**: Create the CI workflow and explicitly wire every claimed scan; suite-filter discovery runs only after all suites exist.
