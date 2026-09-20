@@ -8,12 +8,16 @@
 # `artifacts/security/sbom/` (ADR-0006, FR-SEC-005). Do not reimplement SBOM
 # generation in workflow YAML.
 #
+# T301: Rust and JavaScript dependency advisory/license checks via
+# `deploy/scripts/dependency-advisories.sh`. Production Rust policy is
+# `backend/deny.toml`. Do not reimplement cargo-deny, cargo-audit, npm
+# audit, gated-version, or exception evaluation in workflow YAML.
+#
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
 # quickstart §1). Do not reimplement that procedure in workflow YAML.
 #
 # Out of scope for this workflow revision (later Phase 24 tasks):
-# - dependency advisory/license checks (T301)
 # - repository/image secret scanning (T303)
 # - final-image vulnerability scanning and immutable digest recording (T305)
 # - full quickstart filter discovery via deploy/scripts/verify-quickstart-filters.sh (T306)
@@ -116,3 +120,31 @@ jobs:
           name: application-and-dependency-sboms
           path: artifacts/security/sbom/
           if-no-files-found: error
+
+  # T301: reviewed production advisory/license policy. Tool installs only;
+  # evaluation stays in deploy/scripts/dependency-advisories.sh.
+  advisories:
+    name: dependency-advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.97.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.18.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+
+      - name: Dependency advisory and license checks
+        run: bash deploy/scripts/dependency-advisories.sh

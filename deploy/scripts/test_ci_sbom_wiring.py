@@ -26,7 +26,6 @@ DEFERRED_RUNS = (
     "secret-scan.sh",
     "image-vuln-scan.sh",
     "record-image-digest.sh",
-    "dependency-advisories.sh",
     "verify-quickstart-filters.sh",
 )
 
