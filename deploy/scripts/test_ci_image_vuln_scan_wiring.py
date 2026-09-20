@@ -23,10 +23,6 @@ T298_RUNS = (
     "npm run test:contract --prefix web",
 )
 
-DEFERRED_RUNS = (
-    "verify-quickstart-filters.sh",
-)
-
 
 def job_block(text: str, job_id: str) -> str:
     match = re.search(
@@ -88,14 +84,6 @@ class CiImageVulnScanWiringTests(unittest.TestCase):
         self.assertIn("bash deploy/scripts/dependency-advisories.sh", self.text)
         self.assertIn("backend/deny.toml", self.text)
         self.assertIn("bash deploy/scripts/secret-scan.sh", self.text)
-
-    def test_later_scans_stay_unwired(self) -> None:
-        for script in DEFERRED_RUNS:
-            with self.subTest(script=script):
-                self.assertNotRegex(
-                    self.text,
-                    rf"(?m)^\s+run:.*{script}",
-                )
 
     def test_image_vuln_job_does_not_use_runtime_compose_or_host_secrets(self) -> None:
         self.assertNotRegex(self.text, r"(?m)^\s+run:.*deploy/compose\.yaml")

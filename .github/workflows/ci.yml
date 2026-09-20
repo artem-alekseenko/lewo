@@ -31,19 +31,27 @@
 # FR-SEC-005). Do not reimplement Trivy vulnerability scanning, digest
 # invention, or exception evaluation in workflow YAML.
 #
+# T306: authoritative quickstart filter discovery/execution via
+# `deploy/scripts/verify-quickstart-filters.sh`. Invoke the utility once
+# with `--list` so its single `cargo test --locked --workspace -- --list`
+# preflight validates leaf-prefix membership for every authoritative
+# filter and fails on zero members, substring collisions, or ambiguous
+# multi-prefix membership. Only after that collision-free discovery
+# invoke the utility with `--run` to execute the real filtered suites.
+# Fail CI on any discovery or suite failure. Do not reimplement
+# per-filter discovery in workflow YAML (quickstart §1–§11, Constitution XI).
+#
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
 # quickstart §1). Do not reimplement that procedure in workflow YAML.
-#
-# Out of scope for this workflow revision (later Phase 24 tasks):
-# - full quickstart filter discovery via deploy/scripts/verify-quickstart-filters.sh (T306)
 #
 # Constitution XII container-first delivery is not claimed complete here:
 # the verify job does not build or scan deployable images. The sbom,
 # secret-scan, and image-vuln-scan jobs build the application image as
 # input to T299 SBOM generation, T302 secret scanning, and T304/T297
-# vulnerability scanning with immutable digest recording. Full quickstart
-# filter discovery remains T306.
+# vulnerability scanning with immutable digest recording. The
+# quickstart-filters job invokes the T028 utility for authoritative
+# filter discovery and filtered-suite execution.
 
 name: CI
 
@@ -192,7 +200,8 @@ jobs:
           if-no-files-found: error
 
   # T305: build the T297 local application image, record the immutable
-  # digest, then invoke the T304 scanner. Filter discovery belongs to T306.
+  # digest, then invoke the T304 scanner. Filter discovery belongs to the
+  # T306 quickstart-filters job, not this one.
   image-vuln-scan:
     name: final-image-vuln-scan
     runs-on: ubuntu-24.04
@@ -223,3 +232,25 @@ jobs:
           name: final-image-vulnerability-scan
           path: artifacts/security/image-vuln-scan/
           if-no-files-found: error
+
+  # T306: invoke the T028 quickstart filter utility once with `--list`,
+  # then `--run` only after that step succeeds. Membership validation and
+  # filtered-suite execution stay in deploy/scripts/verify-quickstart-filters.sh;
+  # do not reimplement per-filter cargo test -- --list discovery in YAML.
+  # Acceptance-phase capture of discovery output belongs to T307, not this job.
+  quickstart-filters:
+    name: quickstart-filter-discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.97.1
+
+      - name: Discover quickstart filter membership
+        run: bash deploy/scripts/verify-quickstart-filters.sh --list
+
+      - name: Run quickstart filtered suites
+        run: bash deploy/scripts/verify-quickstart-filters.sh --run

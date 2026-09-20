@@ -22,10 +22,6 @@ T298_RUNS = (
     "npm run test:contract --prefix web",
 )
 
-DEFERRED_RUNS = (
-    "verify-quickstart-filters.sh",
-)
-
 
 class CiSbomWiringTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -56,16 +52,10 @@ class CiSbomWiringTests(unittest.TestCase):
         self.assertIn("artifacts/security/sbom/", self.text)
         self.assertIn("if-no-files-found: error", self.text)
 
-    def test_t298_verify_steps_remain_and_later_scans_stay_unwired(self) -> None:
+    def test_t298_verify_steps_remain(self) -> None:
         for command in T298_RUNS:
             with self.subTest(command=command):
                 self.assertIn(command, self.text)
-        for script in DEFERRED_RUNS:
-            with self.subTest(script=script):
-                self.assertNotRegex(
-                    self.text,
-                    rf"(?m)^\s+run:.*{script}",
-                )
 
 
 if __name__ == "__main__":

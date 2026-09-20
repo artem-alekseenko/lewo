@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Regression tests for T306 quickstart-filter wiring in `.github/workflows/ci.yml`."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+T298_RUNS = (
+    "bash scripts/contracts/verify-generated.sh",
+    "cargo fmt --all -- --check",
+    "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+    "cargo test --locked --workspace contract_",
+    "cargo test --locked --workspace architecture_",
+    "cargo test --locked --workspace --all-features",
+    "npm ci --prefix web",
+    "npm run typecheck --prefix web",
+    "npm run test:unit --prefix web",
+    "npm run test:contract --prefix web",
+)
+
+LIST_COMMAND = "bash deploy/scripts/verify-quickstart-filters.sh --list"
+RUN_COMMAND = "bash deploy/scripts/verify-quickstart-filters.sh --run"
+
+# Authoritative registry prefixes that T298 does not already invoke as
+# dedicated `cargo test` run steps in the verify job. Workflow YAML must
+# not reimplement per-filter discovery or execution for these prefixes.
+NON_T298_FILTERS = (
+    "auth_",
+    "identity_",
+    "eligibility_",
+    "rate_limit_",
+    "profile_domain_",
+    "profile_postgres_",
+    "profile_concurrency_",
+    "operation_replay_",
+    "operation_resurrection_",
+    "screen_document_",
+    "offline_sync_",
+    "analytics_delivery_fault_",
+    "experiment_assignment_",
+    "exposure_timing_",
+    "onboarding_event_idempotency_",
+    "experiment_analysis_",
+    "observability_",
+    "fault_injection_",
+    "owner_export_",
+    "retention_",
+    "deletion_contribution_",
+)
+
+
+def job_block(text: str, job_id: str) -> str:
+    match = re.search(
+        rf"(?ms)^  {re.escape(job_id)}:\n(.*?)(?=\n  [A-Za-z0-9_-]+:|\Z)",
+        text,
+    )
+    if match is None:
+        raise AssertionError(f"missing CI job {job_id!r}")
+    return match.group(1)
+
+
+def run_steps(job: str) -> list[str]:
+    return re.findall(r"(?m)^\s+run:\s+(.+?)\s*$", job)
+
+
+class CiQuickstartFilterWiringTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.job = job_block(self.text, "quickstart-filters")
+
+    def test_filter_job_invokes_utility_list_then_run(self) -> None:
+        steps = run_steps(self.job)
+        self.assertEqual(steps.count(LIST_COMMAND), 1)
+        self.assertEqual(steps.count(RUN_COMMAND), 1)
+        self.assertLess(steps.index(LIST_COMMAND), steps.index(RUN_COMMAND))
+        self.assertNotIn("continue-on-error", self.job)
+
+    def test_workflow_does_not_reimplement_per_filter_discovery(self) -> None:
+        self.assertNotRegex(
+            self.text,
+            r"(?m)^\s+run:.*cargo test\b.*-- --list",
+        )
+        self.assertNotRegex(
+            self.job,
+            r"(?m)^\s+run:\s+cargo test\b",
+        )
+        for prefix in NON_T298_FILTERS:
+            with self.subTest(prefix=prefix):
+                self.assertNotRegex(
+                    self.text,
+                    rf"(?m)^\s+run:\s+cargo test\b.*{re.escape(prefix)}",
+                )
+        self.assertNotIn("artifacts/tests/quickstart-filter-discovery.txt", self.text)
+
+    def test_t298_through_t305_steps_remain(self) -> None:
+        for command in T298_RUNS:
+            with self.subTest(command=command):
+                self.assertIn(command, self.text)
+        self.assertIn("bash deploy/scripts/generate-sbom.sh", self.text)
+        self.assertIn("docker compose build app", self.text)
+        self.assertIn("bash deploy/scripts/dependency-advisories.sh", self.text)
+        self.assertIn("backend/deny.toml", self.text)
+        self.assertIn("bash deploy/scripts/secret-scan.sh", self.text)
+        self.assertIn("bash deploy/scripts/record-image-digest.sh", self.text)
+        self.assertIn("bash deploy/scripts/image-vuln-scan.sh", self.text)
+
+    def test_filter_job_does_not_use_runtime_compose_or_host_secrets(self) -> None:
+        self.assertNotRegex(self.text, r"(?m)^\s+run:.*deploy/compose\.yaml")
+        self.assertNotIn("docker.sock", self.text)
+        self.assertNotIn("--env-file", self.text)
+        self.assertNotIn("LEWO_POSTGRES_PASSWORD", self.text)
+        self.assertNotIn("LEWO_KEY_MATERIAL", self.text)
+        self.assertIn("contents: read", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

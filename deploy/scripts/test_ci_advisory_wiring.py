@@ -22,10 +22,6 @@ T298_RUNS = (
     "npm run test:contract --prefix web",
 )
 
-DEFERRED_RUNS = (
-    "verify-quickstart-filters.sh",
-)
-
 
 class CiAdvisoryWiringTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -51,14 +47,6 @@ class CiAdvisoryWiringTests(unittest.TestCase):
                 self.assertIn(command, self.text)
         self.assertIn("bash deploy/scripts/generate-sbom.sh", self.text)
         self.assertIn("docker compose build app", self.text)
-
-    def test_later_scans_stay_unwired(self) -> None:
-        for script in DEFERRED_RUNS:
-            with self.subTest(script=script):
-                self.assertNotRegex(
-                    self.text,
-                    rf"(?m)^\s+run:.*{script}",
-                )
 
     def test_advisories_job_does_not_use_host_secrets(self) -> None:
         self.assertNotIn("docker.sock", self.text)
