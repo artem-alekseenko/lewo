@@ -35,8 +35,8 @@ export interface ValidationGate {
   commandIdentity: string;
   required: true;
   selectionReason: string;
-  /** A trusted repository-owned gate may intentionally publish task evidence. */
-  allowsWorktreeMutation?: true;
+  /** Exact repository-relative output paths this trusted gate may change. */
+  allowedMutationPaths?: readonly string[];
 }
 
 export interface UnresolvedRequiredGate {
@@ -76,7 +76,7 @@ const GATE_CATALOG: Readonly<
       id: string;
       argv: readonly string[];
       selectionReason: string;
-      allowsWorktreeMutation?: true;
+      allowedMutationPaths?: readonly string[];
     }
   >
 > = {
@@ -124,7 +124,7 @@ const GATE_CATALOG: Readonly<
     id: "record-image-digest",
     argv: ["bash", "deploy/scripts/record-image-digest.sh"],
     selectionReason: "T297 immutable image digest recording",
-    allowsWorktreeMutation: true,
+    allowedMutationPaths: ["artifacts/security/image-digest.txt"],
   },
   "bash deploy/scripts/smoke-local.sh --up": {
     id: "smoke-local-up",
@@ -185,8 +185,8 @@ function resolveCommandIdentity(commandIdentity: string):
         argv: catalog.argv,
         commandIdentity: trimmed,
         selectionReason: catalog.selectionReason,
-        ...(catalog.allowsWorktreeMutation === true
-          ? { allowsWorktreeMutation: true as const }
+        ...(catalog.allowedMutationPaths !== undefined
+          ? { allowedMutationPaths: catalog.allowedMutationPaths }
           : {}),
       },
     };

@@ -2,7 +2,7 @@ import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activ
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import { DecodeError } from "../decode/errors.js";
 import { decodeRunCorrectionInput } from "../decode/correction-activity.js";
-import { decodeRunExecutorInput } from "../decode/executor-activity.js";
+import { decodeImportContinuationDraftInput, decodeRunExecutorInput } from "../decode/executor-activity.js";
 import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { requireTrustedActivityScope } from "../workspace/activity-context.js";
@@ -29,10 +29,23 @@ function decodeActivityInputOrFail<T>(fn: () => T): T {
  * Registers runExecutor and runCorrection only.
  */
 export function createExecutorActivities(service: ExecutorService): {
+  importContinuationDraft: (input: unknown) => Promise<ExecutionStageResult>;
   runExecutor: (input: unknown) => Promise<ExecutionStageResult>;
   runCorrection: (input: unknown) => Promise<ExecutionStageResult>;
 } {
   return {
+    async importContinuationDraft(input: unknown): Promise<ExecutionStageResult> {
+      const decoded = decodeActivityInputOrFail(() => decodeImportContinuationDraftInput(input));
+      requireTrustedActivityScope({
+        requestCorrelationId: decoded.requestCorrelationId,
+        claimedExecutionScopeKey: decoded.executionScopeKey,
+      });
+      try {
+        return service.importContinuationDraft(decoded);
+      } catch (error) {
+        rethrowKnownBoundaryAsNonRetryable(error);
+      }
+    },
     async runExecutor(input: unknown): Promise<ExecutionStageResult> {
       const decoded = decodeActivityInputOrFail(() =>
         decodeRunExecutorInput(input),

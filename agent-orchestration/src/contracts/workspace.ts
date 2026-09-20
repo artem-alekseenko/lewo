@@ -1,4 +1,5 @@
 import type { ArtifactBinding } from "./artifacts.js";
+import type { SnapshotObjectRef } from "./review.js";
 import type { ExecutionScopeKey, TreeRevision, WorkspaceRef } from "./identifiers.js";
 
 /**
@@ -25,6 +26,23 @@ export interface CleanupWorkspaceInput {
   workspaceRef: WorkspaceRef;
   executionScopeKey: ExecutionScopeKey;
   requestCorrelationId: string;
+}
+
+/** Capture a content-addressed archive before a retryable scope is cleaned. */
+export interface CaptureTaskContinuationInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+  checkpointId: "post-executor" | "terminal";
+}
+
+/** Restore into a newly prepared worktree, after trusted retry admission. */
+export interface RestoreTaskContinuationInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+  sourceBaseRevision: TreeRevision;
+  snapshot: SnapshotObjectRef;
 }
 
 /**

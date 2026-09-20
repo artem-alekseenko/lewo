@@ -12,7 +12,9 @@ import {
 import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type {
   ArtifactRef,
+  ExecutionScopeKey,
   RunTaskInput,
+  TaskContinuationScope,
   WorkspaceRef,
 } from "../contracts/identifiers.js";
 import {
@@ -23,6 +25,7 @@ import {
 } from "../contracts/enums.js";
 import type { RunTaskResult } from "../contracts/results.js";
 import type { CorrectionTrigger } from "../contracts/review.js";
+import type { SnapshotObjectRef } from "../contracts/review.js";
 import type { ImplementationSourceProvenance } from "../contracts/sources.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import type { TrustedTaskContext } from "../contracts/task-context.js";
@@ -34,6 +37,7 @@ import {
   canRetryReviewerRender,
 } from "../pure/correction-admission.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
+import { canReuseTaskContinuationScope } from "../pure/task-continuation-scope.js";
 import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
 import {
   buildCancelledResult,
@@ -88,6 +92,7 @@ import {
 
 /** Stable Temporal patch id for TA011 full pipeline. */
 export const TA011_FULL_PIPELINE_PATCH = "ta011-full-pipeline-v1";
+export const TASK_CONTINUATION_PATCH = "task-continuation-v1";
 
 type DraftOrBlocked = Extract<
   ExecutionStageResult,
@@ -228,12 +233,15 @@ export async function RunTaskWorkflow(
     );
   }
   const resourceUsageEnabled = patched(TA030_RESOURCE_USAGE_PATCH);
+  const continuationEnabled = patched(TASK_CONTINUATION_PATCH);
 
   const policy = resolveAcceptedOrchestrationPolicy(
     input.orchestrationPolicyVersion,
   );
   let workspaceRef: WorkspaceRef | undefined;
   let committedTerminal: RunTaskResult | undefined;
+  let lastDraft: { executionDraft: ArtifactBinding; workspaceChange: ArtifactBinding; snapshot: SnapshotObjectRef } | undefined;
+  let lastValidation: { result: ArtifactBinding; treeRevision: string } | undefined;
   let resourceUsage = emptyRunTaskResourceUsage();
   const recordInvocation = (
     invocation?: ModelInvocationResourceUsageV1,
@@ -262,6 +270,9 @@ export async function RunTaskWorkflow(
         setWorkspaceRef: (ref) => {
           workspaceRef = ref;
         },
+        setLastDraft: (draft) => { lastDraft = draft; },
+        setLastValidation: (validation) => { lastValidation = validation; },
+        continuationEnabled,
         recordInvocation,
       }),
     );
@@ -287,13 +298,57 @@ export async function RunTaskWorkflow(
     // Workspace cleanup and cancellation-auth cleanup are independent obligations:
     // failure of one must not prevent attempting the other.
     await CancellationScope.nonCancellable(async () => {
+      const cancellationAuthCleanupRequired = committedTerminal?.outcome === "cancelled";
       if (workspaceRef !== undefined) {
+        let snapshotCaptured = false;
+        if (continuationEnabled && committedTerminal !== undefined && committedTerminal.outcome !== "ready_for_commit" &&
+            input.taskDefinitionAuthority !== undefined) {
+          try {
+            const snapshot = await workspace.captureTaskContinuation({
+              workspaceRef,
+              executionScopeKey: state.executionScopeKey,
+              requestCorrelationId: state.requestCorrelationId,
+              checkpointId: "terminal",
+            });
+            const continuationScope: TaskContinuationScope = {
+              schemaVersion: "task-continuation-scope/1",
+              sourceExecutionScopeKey: state.executionScopeKey,
+              sourceBaseRevision: input.baseRevision,
+              taskKey: input.taskKey,
+              sourceTreeRevision: snapshot.treeRevision,
+              sourceDefinitionDigest: input.taskDefinitionAuthority.definitionDigest,
+              agentPolicyVersion: input.policyVersion,
+              snapshot,
+              ...(lastDraft !== undefined ? {
+                draftSnapshot: lastDraft.snapshot,
+                executionDraft: lastDraft.executionDraft,
+                workspaceChange: lastDraft.workspaceChange,
+              } : {}),
+              ...(lastDraft !== undefined && lastValidation?.treeRevision === snapshot.treeRevision ? {
+                validatedSnapshot: snapshot,
+                validationResult: lastValidation.result,
+              } : {}),
+            };
+            committedTerminal = { ...committedTerminal, continuationScope };
+            snapshotCaptured = true;
+          } catch {
+            // Never invite another model invocation with no durable handoff.
+            // Preserve the owned worktree for operator recovery.
+            committedTerminal = buildFailedResult(
+              identityFrom(state),
+              "orchestration_invariant_failed",
+            );
+          }
+        }
         try {
-          await workspaceCleanup.cleanupWorkspace({
-            workspaceRef,
-            executionScopeKey: state.executionScopeKey,
-            requestCorrelationId: state.requestCorrelationId,
-          });
+          if (!continuationEnabled || committedTerminal?.outcome === "ready_for_commit" ||
+              input.taskDefinitionAuthority === undefined || snapshotCaptured) {
+            await workspaceCleanup.cleanupWorkspace({
+              workspaceRef,
+              executionScopeKey: state.executionScopeKey,
+              requestCorrelationId: state.requestCorrelationId,
+            });
+          }
         } catch {
           // Swallow after retries exhausted. Do not expose Activity errors/paths
           // into Workflow result/history, and do not overwrite committedTerminal.
@@ -301,7 +356,7 @@ export async function RunTaskWorkflow(
       }
       // Cancellation-owned run-local snapshot authorizations only.
       // ReadyForCommit retains accepted authorization through TA012.
-      if (committedTerminal?.outcome === "cancelled") {
+      if (cancellationAuthCleanupRequired) {
         try {
           await workspaceCleanup.cleanupCancellationSnapshotAuthorizations({
             executionScopeKey: state.executionScopeKey,
@@ -354,9 +409,12 @@ async function runFullPipeline(args: {
   getState: () => RunTaskWorkflowState;
   setState: (state: RunTaskWorkflowState) => void;
   setWorkspaceRef: (ref: WorkspaceRef) => void;
+  setLastDraft: (draft: { executionDraft: ArtifactBinding; workspaceChange: ArtifactBinding; snapshot: SnapshotObjectRef } | undefined) => void;
+  setLastValidation: (validation: { result: ArtifactBinding; treeRevision: string } | undefined) => void;
+  continuationEnabled: boolean;
   recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
 }): Promise<RunTaskResult> {
-  const { input, policy, getState, setState, setWorkspaceRef, recordInvocation } =
+  const { input, policy, getState, setState, setWorkspaceRef, setLastDraft, setLastValidation, continuationEnabled, recordInvocation } =
     args;
 
   setState(setStage(getState(), "CONTEXT_LOADED"));
@@ -383,13 +441,70 @@ async function runFullPipeline(args: {
   setWorkspaceRef(workspaceRef);
   ensureNotCancelled(getState());
 
+  const prior = input.recoveryContext?.continuationScope;
+  let restoredDraft: DraftOrBlocked | undefined;
+  let restoredValidation: { snapshot: SnapshotObjectRef; result: ArtifactBinding; sourceScope: ExecutionScopeKey } | undefined;
+  if (continuationEnabled && prior !== undefined) {
+    if (input.taskDefinitionAuthority === undefined ||
+        !canReuseTaskContinuationScope({
+          scope: prior,
+          previousExecutionScopeKey: input.recoveryContext!.previousExecutionScopeKey,
+          baseRevision: input.baseRevision,
+          taskKey: input.taskKey,
+          definitionDigest: input.taskDefinitionAuthority.definitionDigest,
+          agentPolicyVersion: input.policyVersion,
+        })) {
+      throw ApplicationFailure.nonRetryable("continuation authority mismatch", "orchestration_invariant_failed");
+    }
+    const resumeSnapshot = prior.draftSnapshot ?? prior.snapshot;
+    const restored = await workspace.restoreTaskContinuation({
+      workspaceRef,
+      executionScopeKey: getState().executionScopeKey,
+      requestCorrelationId: input.requestCorrelationId,
+      sourceBaseRevision: prior.sourceBaseRevision,
+      snapshot: resumeSnapshot,
+    });
+    if (restored.restoredTreeRevision !== resumeSnapshot.treeRevision) {
+      throw ApplicationFailure.nonRetryable("continuation tree mismatch", "orchestration_invariant_failed");
+    }
+    if (prior.executionDraft !== undefined && prior.workspaceChange !== undefined) {
+      const imported = await executor.importContinuationDraft({
+        workspaceRef,
+        executionScopeKey: getState().executionScopeKey,
+        requestCorrelationId: input.requestCorrelationId,
+        sourceExecutionScopeKey: prior.sourceExecutionScopeKey,
+        sourceTreeRevision: resumeSnapshot.treeRevision,
+        executionDraft: prior.executionDraft,
+        workspaceChange: prior.workspaceChange,
+      });
+      if (imported.kind !== "draft_ready") {
+        throw ApplicationFailure.nonRetryable("continuation draft import failed", "orchestration_invariant_failed");
+      }
+      restoredDraft = imported;
+      if (prior.validatedSnapshot !== undefined && prior.validationResult !== undefined) {
+        restoredValidation = {
+          snapshot: prior.validatedSnapshot,
+          result: prior.validationResult,
+          sourceScope: prior.sourceExecutionScopeKey,
+        };
+      }
+    }
+  }
+
   let pendingCorrection: CorrectionTrigger | undefined;
   let hasReachedReview = false;
 
   for (;;) {
     ensureNotCancelled(getState());
 
-    const execution = pendingCorrection
+    if (pendingCorrection !== undefined) {
+      setLastDraft(undefined);
+      setLastValidation(undefined);
+    }
+
+    const execution = restoredDraft !== undefined && pendingCorrection === undefined
+      ? { kind: "ok" as const, stage: restoredDraft }
+      : pendingCorrection
       ? await runModelWithRenderBudget({
           mode: "correction",
           trigger: pendingCorrection,
@@ -410,6 +525,7 @@ async function runFullPipeline(args: {
           recordInvocation,
         });
     pendingCorrection = undefined;
+    restoredDraft = undefined;
 
     if (execution.kind === "failed") {
       return execution.result;
@@ -443,9 +559,24 @@ async function runFullPipeline(args: {
       noteBinding(getState, setState, execution.stage.workspaceChange);
       executionDraft = execution.stage.executionDraft;
       workspaceChange = execution.stage.workspaceChange;
+      let draftTreeRevision: string | undefined;
+      if (continuationEnabled && input.taskDefinitionAuthority !== undefined) {
+        const checkpoint = await workspace.captureTaskContinuation({
+          workspaceRef,
+          executionScopeKey: getState().executionScopeKey,
+          requestCorrelationId: input.requestCorrelationId,
+          checkpointId: "post-executor",
+        });
+        setLastDraft({
+          executionDraft,
+          workspaceChange,
+          snapshot: checkpoint,
+        });
+        draftTreeRevision = checkpoint.treeRevision;
+      }
 
       setState(setStage(getState(), "VALIDATION_RUNNING"));
-      const validationResult = await validation.runValidation({
+      const validationInput = {
         workspaceRef,
         executionScopeKey: getState().executionScopeKey,
         taskKey: input.taskKey,
@@ -454,8 +585,45 @@ async function runFullPipeline(args: {
         executionDraft: execution.stage.executionDraft,
         workspaceChange: execution.stage.workspaceChange,
         taskNamedCommands: [...taskContext.taskNamedCommands],
-      });
+      };
+      let validationResult;
+      if (restoredValidation !== undefined) {
+        if (draftTreeRevision === undefined) {
+          throw ApplicationFailure.nonRetryable("continuation checkpoint missing", "orchestration_invariant_failed");
+        }
+        validationResult = await validation.importContinuationValidation({
+          workspaceRef,
+          executionScopeKey: getState().executionScopeKey,
+          requestCorrelationId: input.requestCorrelationId,
+          sourceExecutionScopeKey: restoredValidation.sourceScope,
+          draftTreeRevision,
+          validatedTreeRevision: restoredValidation.snapshot.treeRevision,
+          sourceValidationResult: restoredValidation.result,
+          executionDraft: execution.stage.executionDraft,
+          workspaceChange: execution.stage.workspaceChange,
+          taskNamedCommands: [...taskContext.taskNamedCommands],
+        });
+        const restored = await workspace.restoreTaskContinuation({
+          workspaceRef,
+          executionScopeKey: getState().executionScopeKey,
+          requestCorrelationId: input.requestCorrelationId,
+          sourceBaseRevision: input.baseRevision,
+          snapshot: restoredValidation.snapshot,
+        });
+        if (restored.restoredTreeRevision !== restoredValidation.snapshot.treeRevision) {
+          throw ApplicationFailure.nonRetryable("validated continuation tree mismatch", "orchestration_invariant_failed");
+        }
+        restoredValidation = undefined;
+      } else {
+        validationResult = await validation.runValidation(validationInput);
+      }
       noteBinding(getState, setState, validationResult.validationResult);
+      if (validationResult.kind === "passed") {
+        setLastValidation({
+          result: validationResult.validationResult,
+          treeRevision: validationResult.validatedTreeRevision,
+        });
+      }
       ensureNotCancelled(getState());
 
       if (validationResult.kind === "failed_technical") {
@@ -470,6 +638,8 @@ async function runFullPipeline(args: {
         setState(setStage(getState(), "VALIDATION_FAILED"));
         const decision = tryAdmitCorrection(getState, setState, policy);
         if (decision.kind === "blocked") {
+          setLastDraft(undefined);
+          setLastValidation(undefined);
           return decision.result;
         }
         pendingCorrection = {
@@ -519,6 +689,16 @@ async function runFullPipeline(args: {
     if (reviewOutcome.kind === "continue_correction") {
       pendingCorrection = reviewOutcome.trigger;
       continue;
+    }
+    if (reviewOutcome.result.outcome === "blocked" && reviewOutcome.result.kind === "correction_limit") {
+      setLastDraft(undefined);
+      setLastValidation(undefined);
+    }
+    if (reviewOutcome.result.outcome === "failed" &&
+        reviewOutcome.result.workflowFailureCode === "implementation_report_invalid") {
+      // Reassembling the same invalid report from the same draft cannot heal it.
+      setLastDraft(undefined);
+      setLastValidation(undefined);
     }
     return reviewOutcome.result;
   }

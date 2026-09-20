@@ -47,6 +47,10 @@ export function buildExecutorInstruction(
           `Prior stop reason: ${input.recoveryContext.reason}`,
           `Prior correction attempts: ${input.recoveryContext.previousCorrectionAttempts}`,
           `Prior provider invocations: ${input.recoveryContext.previousProviderInvocationAttempts ?? "unavailable"}`,
+          ...(input.recoveryContext.continuationScope === undefined ? [] : [
+            `Restored prior worktree revision: ${input.recoveryContext.continuationScope.sourceTreeRevision}`,
+            "Inspect the restored files and retain completed work before making further edits; do not restart this task from a blank workspace.",
+          ]),
           "This context is historical only; current task authority and current workspace are authoritative.",
         ]),
     "",

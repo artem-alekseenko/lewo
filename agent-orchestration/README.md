@@ -698,7 +698,8 @@ npm --prefix agent-orchestration run worker:executor
 ```
 
 - task queue: `agent-executor`
-- registers only `runExecutor` (Activity-only; no Workflow definitions)
+- registers `runExecutor`, `runCorrection`, and `importContinuationDraft`
+  (Activity-only; no Workflow definitions)
 - discovered non-interactive CLIs (host versions at implementation time):
   - Codex (`codex-cli 0.146.0`):
     `codex exec --color never --sandbox workspace-write [-m MODEL] -C <workspace> -- <prompt>`
@@ -720,7 +721,8 @@ npm --prefix agent-orchestration run worker:validation
 ```
 
 - task queue: `agent-validation`
-- registers exactly `runValidation` + `assembleImplementationReport`
+- registers `runValidation`, `importContinuationValidation`, and
+  `assembleImplementationReport`
   (Activity-only; no Workflow definitions; no model credentials/invocation)
 - worktree access is owned-WorkspaceRef only (never a path from Activity input)
 - TreeRevision for `passed` / `blocked_external` is trusted Git measurement after gates
@@ -883,6 +885,20 @@ supervisor selects the eligible task (union of baseline + TA017 completions),
 proves the frozen definition, and starts `RunTaskWorkflow`. Operator `pause` /
 `resume` use only `--workflow-id`; resume cannot inject
 task/plan/completion/base-revision/phase/next-task authority.
+
+On a retry-safe task stop, the child now persists a content-addressed
+continuation snapshot before cleaning its worktree. `development:resume`
+restores that tree in the next execution scope when the frozen task definition,
+base revision, task key, and agent policy still match. A completed executor
+draft is re-bound to the new scope without another provider call; a previously
+passed validation is also reused only if the required gate set still matches
+and every prior gate log verifies. A correction-limit or invalid implementation
+report keeps the workspace but reruns the model, since replaying the same draft
+cannot resolve that stop. If snapshot capture fails, the worktree is retained
+and the campaign fails closed instead of silently restarting from scratch.
+This handoff applies to new task runs under this control plane; it cannot
+reconstruct workspaces already cleaned by older runs or import evidence from a
+separately cancelled campaign.
 
 **TA017 (live path):** after `ReadyForCommit`, the supervisor starts
 `CommitTaskWorkflow` inside an irreversible non-cancellable settlement scope,

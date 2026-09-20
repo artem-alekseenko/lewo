@@ -4,7 +4,7 @@ import type {
 } from "./enums.js";
 import type { RunTaskResourceUsageV1 } from "./resource-usage.js";
 import type { ArtifactBinding } from "./artifacts.js";
-import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
+import type { ExecutionScopeKey, TaskContinuationScope, TreeRevision } from "./identifiers.js";
 import type {
   ValidatedBlockedImplementationReport,
   ValidatedCompletedImplementationReport,
@@ -36,6 +36,7 @@ export interface CorrectionLimitBlockedResult {
   attempts: number;
   workflowBlockCode: "correction_limit_exceeded";
   resourceUsage?: RunTaskResourceUsageV1;
+  continuationScope?: TaskContinuationScope;
 }
 
 export interface ExternalBlockedResult {
@@ -49,6 +50,7 @@ export interface ExternalBlockedResult {
   review: ValidatedBlockedReview;
   externalBlockCodes: NonEmptyExternalBlockCodes;
   resourceUsage?: RunTaskResourceUsageV1;
+  continuationScope?: TaskContinuationScope;
 }
 
 export interface CancelledResult {
@@ -58,6 +60,7 @@ export interface CancelledResult {
   requestCorrelationId: string;
   attempts: number;
   resourceUsage?: RunTaskResourceUsageV1;
+  continuationScope?: TaskContinuationScope;
 }
 
 /**
@@ -73,6 +76,7 @@ export interface FailedResult {
   workflowFailureCode: WorkflowFailureCode;
   failureEvidence?: ArtifactBinding;
   resourceUsage?: RunTaskResourceUsageV1;
+  continuationScope?: TaskContinuationScope;
 }
 
 export type RunTaskResult =

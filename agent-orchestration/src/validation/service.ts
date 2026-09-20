@@ -1,6 +1,7 @@
 import { CancelledFailure } from "@temporalio/activity";
 import type {
   AssembleImplementationReportInput,
+  ImportContinuationValidationInput,
   RunValidationInput,
 } from "../contracts/validation-activity.js";
 import type { ImplementationReportCandidateEnvelope } from "../contracts/candidates.js";
@@ -38,7 +39,8 @@ import type { ProviderInvocation } from "../executor/providers/types.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
 import { FilesystemLocalIdempotencyStore } from "../storage/local-idempotency-store.js";
-import { measureTrustedTreeRevision } from "../workspace/git-workspace.js";
+import { measureAndArchiveWorktreeTree, measureTrustedTreeRevision } from "../workspace/git-workspace.js";
+import { parseGitArchiveTar } from "../reviewer/snapshot-observe.js";
 import { resolveOwnedWorkspacePath } from "../workspace/owned-workspace-path.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { FilesystemWorkspaceRegistry } from "../workspace/workspace-registry.js";
@@ -71,6 +73,33 @@ import {
   externalBlockCodesEqual,
 } from "../validate/source-equality.js";
 import { artifactBindingsEqual } from "../validate/artifact-binding.js";
+
+/** Compare immutable Git archive contents, not git-status path sets. */
+export function onlyAllowedGatePathsChanged(
+  before: Uint8Array,
+  after: Uint8Array,
+  allowedPaths: readonly string[],
+): boolean {
+  const entries = (archive: Uint8Array) => new Map(
+    parseGitArchiveTar(archive)
+      .filter((entry) => entry.kind !== "dir")
+      .map((entry) => [entry.relPath, entry] as const),
+  );
+  const oldEntries = entries(before);
+  const newEntries = entries(after);
+  const allowed = new Set(allowedPaths);
+  let changed = false;
+  for (const path of new Set([...oldEntries.keys(), ...newEntries.keys()])) {
+    const oldEntry = oldEntries.get(path);
+    const newEntry = newEntries.get(path);
+    if (oldEntry?.kind === newEntry?.kind && oldEntry?.gitMode === newEntry?.gitMode &&
+        oldEntry !== undefined && newEntry !== undefined &&
+        Buffer.from(oldEntry.content).equals(Buffer.from(newEntry.content))) continue;
+    if (!allowed.has(path) || newEntry?.kind !== "file" || newEntry.gitMode !== 0o100644) return false;
+    changed = true;
+  }
+  return changed;
+}
 
 export interface ValidationServiceDeps {
   config: ValidationRuntimeConfig;
@@ -119,6 +148,88 @@ export class ValidationService {
     this.runProcess = deps.runProcess ?? runAgentProcess;
     this.parentEnv = deps.parentEnv ?? process.env;
     this.selectGates = deps.selectGates ?? selectRequiredGates;
+  }
+
+  importContinuationValidation(input: ImportContinuationValidationInput): ValidationStageResult {
+    const scope = input.executionScopeKey;
+    if (input.sourceExecutionScopeKey === scope) {
+      failBoundary("orchestration_invariant_failed", "continuation requires a distinct source scope");
+    }
+    const registered = this.workspaceRegistry.resolve({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: scope,
+    });
+    const worktreeAbs = resolveOwnedWorkspacePath({
+      workspacesRoot: this.storageRoot,
+      executionScopeKey: scope,
+      repositoryRoot: this.repositoryRegistry.configuredRepositoryRoot,
+      expectedHeadCommit: registered.record.baseRevision,
+    });
+    if (registered.absPath !== worktreeAbs ||
+        measureTrustedTreeRevision(worktreeAbs) !== input.draftTreeRevision) {
+      failBoundary("orchestration_invariant_failed", "continuation validation draft tree mismatch");
+    }
+    try {
+      decodeExecutionDraftBytes(this.artifactStore.verify({ executionScopeKey: scope, binding: input.executionDraft }));
+      decodeWorkspaceChangeBytes(this.artifactStore.verify({ executionScopeKey: scope, binding: input.workspaceChange }));
+    } catch (error) {
+      if (error instanceof DecodeError) failBoundary("orchestration_invariant_failed", "continuation executor evidence invalid");
+      throw error;
+    }
+    const source = verifyTrustedValidationResultEvidence({
+      artifactStore: this.artifactStore,
+      executionScopeKey: input.sourceExecutionScopeKey,
+      validationResult: input.sourceValidationResult,
+    });
+    if (source.classification !== "passed" ||
+        source.treeRevision !== input.validatedTreeRevision ||
+        source.externalBlockCodes.length !== 0) {
+      failBoundary("orchestration_invariant_failed", "continuation validation result is not a matching pass");
+    }
+    const live = listChangedPathsFromOwnedWorktree(worktreeAbs);
+    const selection = this.selectGates({
+      repositoryKey: this.config.capabilities.repository.repositoryKey,
+      changedPaths: live.paths,
+      taskNamedCommands: input.taskNamedCommands,
+    });
+    if (selection.unresolvedRequired.length !== 0 || selection.gates.length !== source.gates.length ||
+        source.gates.some((gate, index) => {
+          const selected = selection.gates[index];
+          return selected === undefined || gate.status !== "passed" ||
+            gate.id !== selected.id || gate.commandIdentity !== selected.commandIdentity ||
+            gate.selectionReason !== selected.selectionReason ||
+            JSON.stringify(gate.argv) !== JSON.stringify(selected.argv);
+        })) {
+      failBoundary("orchestration_invariant_failed", "continuation validation gate authority changed");
+    }
+    const gates = source.gates.map((gate, index) => {
+      if (gate.log === null) failBoundary("orchestration_invariant_failed", "passed gate missing log");
+      const logBytes = this.artifactStore.verify({
+        executionScopeKey: input.sourceExecutionScopeKey,
+        binding: gate.log,
+      });
+      const log = this.artifactStore.publish({
+        executionScopeKey: scope,
+        logicalIdentity: `continuation:validation-log:${index}`,
+        bytes: logBytes,
+      });
+      return { ...gate, log };
+    });
+    const validationResult = this.artifactStore.publish({
+      executionScopeKey: scope,
+      logicalIdentity: "continuation:validation-result:0",
+      bytes: new TextEncoder().encode(JSON.stringify({ ...source, gates })),
+    });
+    verifyTrustedValidationResultEvidence({
+      artifactStore: this.artifactStore,
+      executionScopeKey: scope,
+      validationResult,
+    });
+    return {
+      kind: "passed",
+      validationResult,
+      validatedTreeRevision: input.validatedTreeRevision,
+    };
   }
 
   async runValidation(
@@ -229,6 +340,8 @@ export class ValidationService {
     const treeBefore = measureTrustedTreeRevision(worktreeAbs);
 
     let stopScheduling = selection.unresolvedRequired.length > 0;
+    let mutationViolation = false;
+    let expectedNextTree = treeBefore;
     for (const gate of selection.gates) {
       if (stopScheduling) {
         records.push({
@@ -257,6 +370,27 @@ export class ValidationService {
         cwd: worktreeAbs,
         env: childEnv,
       });
+
+      const gateTreeBefore = measureTrustedTreeRevision(worktreeAbs);
+      if (gateTreeBefore !== expectedNextTree) {
+        mutationViolation = true;
+        stopScheduling = true;
+        records.push({
+          gate,
+          status: "not_run",
+          exitCode: null,
+          signal: null,
+          terminationReason: "not_run",
+          failureClass: "technical",
+          externalBlockCodes: [],
+          outputLogicalIdentity: null,
+          notes: "worktree changed between validation gates",
+        });
+        continue;
+      }
+      const gateArchiveBefore = gate.allowedMutationPaths !== undefined
+        ? measureAndArchiveWorktreeTree({ worktreePath: worktreeAbs, expectedTreeRevision: gateTreeBefore })
+        : undefined;
 
       let processResult: AgentProcessResult;
       try {
@@ -319,6 +453,19 @@ export class ValidationService {
         notes: classified.notes,
       });
 
+      const gateTreeAfter = measureTrustedTreeRevision(worktreeAbs);
+      expectedNextTree = gateTreeAfter;
+      if (gateTreeBefore !== gateTreeAfter) {
+        const gateArchiveAfter = gateArchiveBefore === undefined
+          ? undefined
+          : measureAndArchiveWorktreeTree({ worktreePath: worktreeAbs, expectedTreeRevision: gateTreeAfter });
+        if (gateArchiveBefore === undefined || gateArchiveAfter === undefined ||
+            !onlyAllowedGatePathsChanged(gateArchiveBefore, gateArchiveAfter, gate.allowedMutationPaths ?? [])) {
+          mutationViolation = true;
+          stopScheduling = true;
+        }
+      }
+
       if (classified.status !== "passed") {
         stopScheduling = true;
       }
@@ -329,12 +476,7 @@ export class ValidationService {
 
     // Trusted TreeRevision AFTER validation commands — never from command output.
     const treeAfter = measureTrustedTreeRevision(worktreeAbs);
-    const trustedMutationWasAllowed = records.some(
-      (record) =>
-        record.status === "passed" &&
-        record.gate.allowsWorktreeMutation === true,
-    );
-    if (treeBefore !== treeAfter && !trustedMutationWasAllowed) {
+    if (mutationViolation || treeAfter !== expectedNextTree) {
       // Process-level semantic invariant (TA013 owns mount/cgroup RO enforcement).
       // Never return passed/blocked_external over a validation-mutated tree, and
       // never silently bless the new revision as validation authority.

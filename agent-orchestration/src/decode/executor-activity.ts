@@ -1,6 +1,6 @@
 import type { AgentPolicyVersion } from "../contracts/enums.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
-import type { RunExecutorInput } from "../contracts/executor.js";
+import type { ImportContinuationDraftInput, RunExecutorInput } from "../contracts/executor.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import { decodeTaskRecoveryContext } from "./input.js";
@@ -9,11 +9,31 @@ import {
   assertValidUuidV4,
 } from "../pure/keys.js";
 import {
+  decodeArtifactBinding,
   decodeExecutionScopeKey,
   decodeNormativeWorkspaceRef,
 } from "./artifacts.js";
 import { assertObject, failDecode } from "./errors.js";
-import { decodeExecutionStageResult } from "./stages.js";
+import { decodeExecutionStageResult, decodeTreeRevision } from "./stages.js";
+
+export function decodeImportContinuationDraftInput(value: unknown): ImportContinuationDraftInput {
+  const label = "ImportContinuationDraftInput";
+  assertObject(value, label);
+  const required = ["workspaceRef", "executionScopeKey", "requestCorrelationId", "sourceExecutionScopeKey", "sourceTreeRevision", "executionDraft", "workspaceChange"];
+  for (const key of required) if (!(key in value)) failDecode(`${label}: missing ${key}`);
+  for (const key of Object.keys(value)) if (!required.includes(key)) failDecode(`${label}: unknown ${key}`);
+  if (typeof value.requestCorrelationId !== "string") failDecode(`${label}: invalid correlation`);
+  assertValidUuidV4(value.requestCorrelationId);
+  return {
+    workspaceRef: decodeNormativeWorkspaceRef(value.workspaceRef, `${label}.workspaceRef`),
+    executionScopeKey: decodeExecutionScopeKey(value.executionScopeKey, `${label}.executionScopeKey`),
+    requestCorrelationId: value.requestCorrelationId,
+    sourceExecutionScopeKey: decodeExecutionScopeKey(value.sourceExecutionScopeKey, `${label}.sourceExecutionScopeKey`),
+    sourceTreeRevision: decodeTreeRevision(value.sourceTreeRevision, `${label}.sourceTreeRevision`),
+    executionDraft: decodeArtifactBinding(value.executionDraft, `${label}.executionDraft`),
+    workspaceChange: decodeArtifactBinding(value.workspaceChange, `${label}.workspaceChange`),
+  };
+}
 
 function decodeLogicalAttempt(value: unknown, label: string): number {
   if (

@@ -1,5 +1,6 @@
 import type {
   AssembleImplementationReportInput,
+  ImportContinuationValidationInput,
   RunValidationInput,
 } from "../contracts/validation-activity.js";
 import type { ValidationStageResult } from "../contracts/stages.js";
@@ -15,10 +16,34 @@ import {
   decodeNormativeWorkspaceRef,
 } from "./artifacts.js";
 import { decodeImplementationSourceProvenance } from "./sources.js";
-import { decodeValidationStageResult } from "./stages.js";
+import { decodeTreeRevision, decodeValidationStageResult } from "./stages.js";
 import { decodeImplementationReportCandidateEnvelope } from "./candidates.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTaskNamedCommands } from "./task-named-commands.js";
+
+export function decodeImportContinuationValidationInput(value: unknown): ImportContinuationValidationInput {
+  const label = "ImportContinuationValidationInput";
+  assertObject(value, label);
+  assertExactKeys(value, [
+    "workspaceRef", "executionScopeKey", "requestCorrelationId",
+    "sourceExecutionScopeKey", "draftTreeRevision", "validatedTreeRevision",
+    "sourceValidationResult", "executionDraft", "workspaceChange", "taskNamedCommands",
+  ], label);
+  if (typeof value.requestCorrelationId !== "string") failDecode(`${label}: invalid correlation`);
+  assertValidUuidV4(value.requestCorrelationId);
+  return {
+    workspaceRef: decodeNormativeWorkspaceRef(value.workspaceRef),
+    executionScopeKey: decodeExecutionScopeKey(value.executionScopeKey),
+    requestCorrelationId: value.requestCorrelationId,
+    sourceExecutionScopeKey: decodeExecutionScopeKey(value.sourceExecutionScopeKey),
+    draftTreeRevision: decodeTreeRevision(value.draftTreeRevision),
+    validatedTreeRevision: decodeTreeRevision(value.validatedTreeRevision),
+    sourceValidationResult: decodeArtifactBinding(value.sourceValidationResult),
+    executionDraft: decodeArtifactBinding(value.executionDraft),
+    workspaceChange: decodeArtifactBinding(value.workspaceChange),
+    taskNamedCommands: decodeTaskNamedCommands(value.taskNamedCommands, `${label}.taskNamedCommands`),
+  };
+}
 
 const BANNED_PATH_FIELDS = [
   "workspacePath",

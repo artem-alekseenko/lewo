@@ -108,7 +108,7 @@ describe("TA009 Worker wiring", () => {
   it("1-2. validation Worker is real, Activity-only, exact Activities", () => {
     const options = buildValidationWorkerOptions({ connection: {} as never, namespace: TA009_NAMESPACE, activities: createValidationActivities(makeValidationService().validation) });
     assert.equal(options.taskQueue, "agent-validation"); assert.doesNotThrow(() => assertValidationWorkerIsActivityOnly(options));
-    assert.deepEqual(Object.keys(options.activities!).sort(), ["assembleImplementationReport", "runValidation"]);
+    assert.deepEqual(Object.keys(options.activities!).sort(), ["assembleImplementationReport", "importContinuationValidation", "runValidation"]);
     assert.equal(options.workflowsPath, undefined); assert.equal(options.workflowBundle, undefined);
   });
   it("41-role. report-validator/reviewer are implemented (config-gated, not stub)", () => {

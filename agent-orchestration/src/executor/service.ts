@@ -2,6 +2,7 @@ import { CancelledFailure } from "@temporalio/activity";
 import type {
   RunCorrectionInput,
   RunExecutorInput,
+  ImportContinuationDraftInput,
 } from "../contracts/executor.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
@@ -19,6 +20,7 @@ import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
 import { FilesystemLocalIdempotencyStore } from "../storage/local-idempotency-store.js";
 import { resolveOwnedWorkspacePath } from "../workspace/owned-workspace-path.js";
+import { measureTrustedTreeRevision } from "../workspace/git-workspace.js";
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { FilesystemWorkspaceRegistry } from "../workspace/workspace-registry.js";
 import { FilesystemExecutorAttemptJournal } from "./attempt-journal.js";
@@ -135,6 +137,45 @@ export class ExecutorService {
     this.parentEnv = deps.parentEnv ?? process.env;
     this.provenanceMode = deps.modelInvocationProvenanceMode ?? "required";
     this.provenanceStore = deps.provenanceStore;
+  }
+
+  importContinuationDraft(input: ImportContinuationDraftInput): ExecutionStageResult {
+    if (input.sourceExecutionScopeKey === input.executionScopeKey) {
+      failBoundary("orchestration_invariant_failed", "continuation requires a distinct source scope");
+    }
+    const registered = this.workspaceRegistry.resolve({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: input.executionScopeKey,
+    });
+    const worktreeAbs = resolveOwnedWorkspacePath({
+      workspacesRoot: this.storageRoot,
+      executionScopeKey: input.executionScopeKey,
+      repositoryRoot: this.repositoryRegistry.configuredRepositoryRoot,
+      expectedHeadCommit: registered.record.baseRevision,
+    });
+    if (registered.absPath !== worktreeAbs ||
+        measureTrustedTreeRevision(worktreeAbs) !== input.sourceTreeRevision) {
+      failBoundary("orchestration_invariant_failed", "continuation draft tree mismatch");
+    }
+    const draftBytes = this.artifactStore.verify({
+      executionScopeKey: input.sourceExecutionScopeKey,
+      binding: input.executionDraft,
+    });
+    const changeBytes = this.artifactStore.verify({
+      executionScopeKey: input.sourceExecutionScopeKey,
+      binding: input.workspaceChange,
+    });
+    const executionDraft = this.artifactStore.publish({
+      executionScopeKey: input.executionScopeKey,
+      logicalIdentity: "continuation:execution-draft:0",
+      bytes: draftBytes,
+    });
+    const workspaceChange = this.artifactStore.publish({
+      executionScopeKey: input.executionScopeKey,
+      logicalIdentity: "continuation:workspace-change:0",
+      bytes: changeBytes,
+    });
+    return { kind: "draft_ready", executionDraft, workspaceChange };
   }
 
   async runExecutor(

@@ -230,7 +230,7 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
       requestCorrelationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       logicalImplementationAttempt: 0,
       renderAttempt: 0,
-      agentPolicyVersion: "1.0.0",
+      agentPolicyVersion: "1.0.0" as const,
       recoveryContext: context,
     });
     assert.match(instruction, /PRIOR RETRY SCOPE CONTEXT/);
@@ -239,16 +239,28 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
   });
 
   it("reuses continuation evidence only when definition and tree authority match", () => {
+    const baseRevision = "a".repeat(40);
+    const treeRevision = "b".repeat(40);
+    const definitionDigest = `sha256:${"c".repeat(64)}`;
     const scope = {
       schemaVersion: "task-continuation-scope/1" as const,
       sourceExecutionScopeKey: "A".repeat(52) as never,
-      sourceTreeRevision: "tree-1",
-      sourceDefinitionDigest: "sha256:def-1",
-      artifactRefs: ["ar1.previous" as never],
+      sourceBaseRevision: baseRevision,
+      taskKey: "t232",
+      sourceTreeRevision: treeRevision,
+      sourceDefinitionDigest: definitionDigest,
+      agentPolicyVersion: "1.0.0" as const,
+      snapshot: { objectId: "object", treeRevision, contentDigest: `sha256:${"d".repeat(64)}` as never },
     };
-    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-1", treeRevision: "tree-1" }), true);
-    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-2", treeRevision: "tree-1" }), false);
-    assert.equal(canReuseTaskContinuationScope({ scope, definitionDigest: "sha256:def-1", treeRevision: "tree-2" }), false);
+    const input = {
+      scope, previousExecutionScopeKey: scope.sourceExecutionScopeKey,
+      baseRevision, taskKey: "t232", definitionDigest, agentPolicyVersion: "1.0.0",
+    };
+    assert.equal(canReuseTaskContinuationScope(input), true);
+    assert.equal(canReuseTaskContinuationScope({ ...input, definitionDigest: `sha256:${"e".repeat(64)}` }), false);
+    assert.equal(canReuseTaskContinuationScope({ ...input, baseRevision: "f".repeat(40) }), false);
+    assert.equal(canReuseTaskContinuationScope({ ...input, agentPolicyVersion: "2.0.0" }), false);
+    assert.equal(canReuseTaskContinuationScope({ ...input, scope: { ...scope, snapshot: { ...scope.snapshot, treeRevision: "f".repeat(40) } } }), false);
   });
 
   it("policy 1.4.0 adds two attempts to every 1.3.0 task bound", () => {

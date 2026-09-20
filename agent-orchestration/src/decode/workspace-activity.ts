@@ -1,9 +1,11 @@
 import type { PrepareReviewSnapshotInput } from "../contracts/review.js";
 import type {
+  CaptureTaskContinuationInput,
   CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
+  RestoreTaskContinuationInput,
   WorkspaceRevisionMeasurementPayloadV1,
 } from "../contracts/workspace.js";
 import type { WorkspaceRef } from "../contracts/identifiers.js";
@@ -22,7 +24,39 @@ import {
   decodeWorkspaceRef,
 } from "./artifacts.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
-import { decodeReviewSnapshotRef } from "./review.js";
+import { decodeReviewSnapshotRef, decodeSnapshotObjectRef } from "./review.js";
+
+export function decodeCaptureTaskContinuationInput(value: unknown): CaptureTaskContinuationInput {
+  const label = "CaptureTaskContinuationInput";
+  assertObject(value, label);
+  assertExactKeys(value, ["workspaceRef", "executionScopeKey", "requestCorrelationId", "checkpointId"], label);
+  if (typeof value.requestCorrelationId !== "string") failDecode(`${label}.requestCorrelationId: invalid`);
+  assertValidUuidV4(value.requestCorrelationId);
+  if (value.checkpointId !== "post-executor" && value.checkpointId !== "terminal") {
+    failDecode(`${label}.checkpointId: invalid`);
+  }
+  return {
+    workspaceRef: decodeNormativeWorkspaceRef(value.workspaceRef),
+    executionScopeKey: decodeExecutionScopeKey(value.executionScopeKey),
+    requestCorrelationId: value.requestCorrelationId,
+    checkpointId: value.checkpointId,
+  };
+}
+
+export function decodeRestoreTaskContinuationInput(value: unknown): RestoreTaskContinuationInput {
+  const label = "RestoreTaskContinuationInput";
+  assertObject(value, label);
+  assertExactKeys(value, ["workspaceRef", "executionScopeKey", "requestCorrelationId", "sourceBaseRevision", "snapshot"], label);
+  if (typeof value.requestCorrelationId !== "string") failDecode(`${label}.requestCorrelationId: invalid`);
+  assertValidUuidV4(value.requestCorrelationId);
+  return {
+    workspaceRef: decodeNormativeWorkspaceRef(value.workspaceRef),
+    executionScopeKey: decodeExecutionScopeKey(value.executionScopeKey),
+    requestCorrelationId: value.requestCorrelationId,
+    sourceBaseRevision: decodeTreeRevision(value.sourceBaseRevision),
+    snapshot: decodeSnapshotObjectRef(value.snapshot),
+  };
+}
 import { decodeTreeRevision } from "./stages.js";
 
 function decodeLogicalAttempt(value: unknown, label: string): number {

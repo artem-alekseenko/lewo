@@ -35,7 +35,7 @@ export function assertExecutorWorkerIsActivityOnly(
     throw new Error("executor Worker must register executor Activities");
   }
   const names = Object.keys(options.activities).sort();
-  const expected = ["runCorrection", "runExecutor"];
+  const expected = ["importContinuationDraft", "runCorrection", "runExecutor"];
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
     throw new Error(
       `executor Worker must register exactly ${expected.join(", ")}`,

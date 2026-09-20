@@ -41,6 +41,7 @@ export function assertWorkspaceWorkerIsActivityOnly(
   const names = Object.keys(options.activities).sort();
   const expected = [
     "assertDevelopmentRuntimeIdentity",
+    "captureTaskContinuation",
     "cleanupCancellationSnapshotAuthorizations",
     "cleanupWorkspace",
     "loadTaskContext",
@@ -48,6 +49,7 @@ export function assertWorkspaceWorkerIsActivityOnly(
     "prepareReviewSnapshot",
     "prepareWorkspace",
     "proveTrustedTaskDefinition",
+    "restoreTaskContinuation",
   ];
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
     throw new Error(

@@ -373,7 +373,7 @@ function mktree(
  * existing symlinks when creating parents/files. Symlink targets are
  * lexically confined to the destination root.
  */
-function extractTarSafely(bytes: Uint8Array, destinationAbs: string): void {
+export function extractTarSafely(bytes: Uint8Array, destinationAbs: string): void {
   const rootReal = fs.realpathSync(destinationAbs);
   let offset = 0;
   while (offset + 512 <= bytes.length) {

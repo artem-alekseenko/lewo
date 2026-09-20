@@ -25,6 +25,8 @@ import {
   decodeValidatedCompletedImplementationReport,
 } from "./validation.js";
 import type { RunTaskResourceUsageV1 } from "../contracts/resource-usage.js";
+import { decodeTaskContinuationScope } from "./task-continuation.js";
+import type { TaskContinuationScope } from "../contracts/identifiers.js";
 
 const WORKFLOW_FAILURE_CODES = new Set<WorkflowFailureCode>([
   "implementation_report_invalid",
@@ -61,7 +63,7 @@ function decodeCommonTerminalFields(
 } & (
   | { readonly resourceUsage: RunTaskResourceUsageV1 }
   | Record<never, never>
-) {
+) & { readonly continuationScope?: TaskContinuationScope } {
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
@@ -78,9 +80,14 @@ function decodeCommonTerminalFields(
     requestCorrelationId: value.requestCorrelationId,
     attempts: decodeAttempts(value.attempts, `${label}.attempts`),
   };
-  return resourceUsage !== undefined
-    ? { ...common, resourceUsage }
-    : common;
+  const continuationScope = value.continuationScope === undefined
+    ? undefined
+    : decodeTaskContinuationScope(value.continuationScope, `${label}.continuationScope`);
+  return {
+    ...common,
+    ...(resourceUsage === undefined ? {} : { resourceUsage }),
+    ...(continuationScope === undefined ? {} : { continuationScope }),
+  };
 }
 
 export function decodeCancelledResult(
@@ -172,6 +179,9 @@ export function decodeReadyForCommitResult(
   assertObject(value, label);
   if (value.outcome !== "ready_for_commit") {
     failDecode(`${label}: outcome must be ready_for_commit`);
+  }
+  if (value.continuationScope !== undefined) {
+    failDecode(`${label}: ready_for_commit must not carry continuationScope`);
   }
   return {
     outcome: "ready_for_commit",

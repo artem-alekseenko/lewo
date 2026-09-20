@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { ExecutionScopeKey, WorkspaceRef } from "../contracts/identifiers.js";
 import type { PrepareReviewSnapshotInput, ReviewSnapshotRef } from "../contracts/review.js";
 import type { WorkspaceRevisionMeasurement } from "../contracts/sources.js";
@@ -7,12 +9,17 @@ import type {
   TrustedTaskContext,
 } from "../contracts/task-context.js";
 import type {
+  CaptureTaskContinuationInput,
   CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
+  RestoreTaskContinuationInput,
   WorkspaceRevisionMeasurementPayloadV1,
 } from "../contracts/workspace.js";
+import type { SnapshotObjectRef } from "../contracts/review.js";
+import { extractTarSafely, observeTreeRevisionFromGitArchiveTar } from "../reviewer/snapshot-observe.js";
+import { assertReservedOutcomeNamespaceClean, removeAllReservedOutcomeLeaves } from "../executor/outcome.js";
 import {
   digestCleanupCancellationSnapshotAuthorizationsInput,
   digestCleanupWorkspaceInput,
@@ -326,6 +333,73 @@ export class WorkspaceService {
       output: { id: workspaceRef.id },
     });
     return workspaceRef;
+  }
+
+  captureTaskContinuation(input: CaptureTaskContinuationInput): SnapshotObjectRef {
+    const repositoryRoot = this.deps.repositoryRegistry.resolve(
+      this.deps.capabilities.repository.repositoryKey,
+    );
+    const registered = this.workspaceRegistry.resolve({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: input.executionScopeKey,
+    });
+    const worktreeAbs = resolveOwnedWorkspacePath({
+      workspacesRoot: this.storageRoot,
+      executionScopeKey: input.executionScopeKey,
+      repositoryRoot,
+      expectedHeadCommit: registered.record.baseRevision,
+    });
+    if (registered.absPath !== worktreeAbs) {
+      failBoundary("orchestration_invariant_failed", "continuation workspace path mismatch");
+    }
+    // A provider interruption may leave its private outcome leaf behind.
+    // It is control-plane scratch, not implementation progress.
+    removeAllReservedOutcomeLeaves(worktreeAbs);
+    assertReservedOutcomeNamespaceClean(worktreeAbs);
+    const treeRevision = measureTrustedTreeRevision(worktreeAbs);
+    const bytes = measureAndArchiveWorktreeTree({
+      worktreePath: worktreeAbs,
+      expectedTreeRevision: treeRevision,
+    });
+    return this.snapshotObjectStore.publish({ treeRevision, bytes });
+  }
+
+  restoreTaskContinuation(input: RestoreTaskContinuationInput): { restoredTreeRevision: string } {
+    const repositoryRoot = this.deps.repositoryRegistry.resolve(
+      this.deps.capabilities.repository.repositoryKey,
+    );
+    const registered = this.workspaceRegistry.resolve({
+      workspaceRef: input.workspaceRef,
+      executionScopeKey: input.executionScopeKey,
+    });
+    if (registered.record.baseRevision !== input.sourceBaseRevision) {
+      failBoundary("orchestration_invariant_failed", "continuation baseRevision mismatch");
+    }
+    const worktreeAbs = resolveOwnedWorkspacePath({
+      workspacesRoot: this.storageRoot,
+      executionScopeKey: input.executionScopeKey,
+      repositoryRoot,
+      expectedHeadCommit: input.sourceBaseRevision,
+    });
+    if (registered.absPath !== worktreeAbs) {
+      failBoundary("orchestration_invariant_failed", "continuation workspace path mismatch");
+    }
+    const bytes = this.snapshotObjectStore.verify(input.snapshot);
+    if (observeTreeRevisionFromGitArchiveTar(bytes) !== input.snapshot.treeRevision) {
+      failBoundary("artifact_digest_mismatch", "continuation archive tree mismatch");
+    }
+    // Only the exact owned, detached worktree is replaced. Keep its .git file.
+    // An interrupted restore is safe to retry by clearing the same contents.
+    for (const entry of fs.readdirSync(worktreeAbs)) {
+      if (entry === ".git") continue;
+      fs.rmSync(path.join(worktreeAbs, entry), { recursive: true, force: true });
+    }
+    extractTarSafely(bytes, worktreeAbs);
+    const restoredTreeRevision = measureTrustedTreeRevision(worktreeAbs);
+    if (restoredTreeRevision !== input.snapshot.treeRevision) {
+      failBoundary("artifact_digest_mismatch", "restored continuation tree mismatch");
+    }
+    return { restoredTreeRevision };
   }
 
   measureWorkspaceRevision(

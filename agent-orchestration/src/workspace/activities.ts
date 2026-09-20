@@ -9,6 +9,8 @@ import {
 import {
   decodeCleanupCancellationSnapshotAuthorizationsInput,
   decodeCleanupWorkspaceInput,
+  decodeCaptureTaskContinuationInput,
+  decodeRestoreTaskContinuationInput,
   decodeMeasureWorkspaceRevisionInput,
   decodePrepareReviewSnapshotInput,
   decodePrepareWorkspaceInput,
@@ -48,6 +50,8 @@ function runBoundaryGuarded<T>(fn: () => T): T {
 export function createWorkspaceActivities(service: WorkspaceService): {
   loadTaskContext: (input: unknown) => Promise<TrustedTaskContext>;
   prepareWorkspace: (input: unknown) => Promise<WorkspaceRef>;
+  captureTaskContinuation: (input: unknown) => Promise<import("../contracts/review.js").SnapshotObjectRef>;
+  restoreTaskContinuation: (input: unknown) => Promise<{ restoredTreeRevision: string }>;
   measureWorkspaceRevision: (
     input: unknown,
   ) => Promise<WorkspaceRevisionMeasurement>;
@@ -78,6 +82,24 @@ export function createWorkspaceActivities(service: WorkspaceService): {
         claimedExecutionScopeKey: decoded.executionScopeKey,
       });
       return runBoundaryGuarded(() => service.prepareWorkspace(decoded));
+    },
+
+    async captureTaskContinuation(input: unknown) {
+      const decoded = decodeActivityInputOrFail(() => decodeCaptureTaskContinuationInput(input));
+      requireTrustedActivityScope({
+        requestCorrelationId: decoded.requestCorrelationId,
+        claimedExecutionScopeKey: decoded.executionScopeKey,
+      });
+      return runBoundaryGuarded(() => service.captureTaskContinuation(decoded));
+    },
+
+    async restoreTaskContinuation(input: unknown) {
+      const decoded = decodeActivityInputOrFail(() => decodeRestoreTaskContinuationInput(input));
+      requireTrustedActivityScope({
+        requestCorrelationId: decoded.requestCorrelationId,
+        claimedExecutionScopeKey: decoded.executionScopeKey,
+      });
+      return runBoundaryGuarded(() => service.restoreTaskContinuation(decoded));
     },
 
     async measureWorkspaceRevision(

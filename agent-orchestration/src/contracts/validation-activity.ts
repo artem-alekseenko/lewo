@@ -8,6 +8,20 @@ import type {
 import type { ImplementationSourceProvenance } from "./sources.js";
 import type { ValidationStageResult } from "./stages.js";
 import type { ImplementationReportCandidateEnvelope } from "./candidates.js";
+import type { TreeRevision } from "./identifiers.js";
+
+export interface ImportContinuationValidationInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+  sourceExecutionScopeKey: ExecutionScopeKey;
+  draftTreeRevision: TreeRevision;
+  validatedTreeRevision: TreeRevision;
+  sourceValidationResult: ArtifactBinding;
+  executionDraft: ArtifactBinding;
+  workspaceChange: ArtifactBinding;
+  taskNamedCommands: readonly string[];
+}
 
 /**
  * Provider-neutral runValidation Activity input.

@@ -3,6 +3,19 @@ import type { ExecutionScopeKey, TaskRecoveryContext, WorkspaceRef } from "./ide
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 import type { CorrectionTrigger } from "./review.js";
 import type { ExecutionStageResult } from "./stages.js";
+import type { ArtifactBinding } from "./artifacts.js";
+import type { TreeRevision } from "./identifiers.js";
+
+/** Rebind immutable executor evidence after a trusted workspace restore. */
+export interface ImportContinuationDraftInput {
+  workspaceRef: WorkspaceRef;
+  executionScopeKey: ExecutionScopeKey;
+  requestCorrelationId: string;
+  sourceExecutionScopeKey: ExecutionScopeKey;
+  sourceTreeRevision: TreeRevision;
+  executionDraft: ArtifactBinding;
+  workspaceChange: ArtifactBinding;
+}
 
 /**
  * Provider-neutral runExecutor Activity input.

@@ -872,6 +872,29 @@ async function runOneTaskCampaign(
       });
     }
     if (childResult.outcome === "cancelled") {
+      if (resumableCampaignEnabled && pauseRequested && childResult.continuationScope !== undefined) {
+        await enterPaused({
+          getState: () => state,
+          reason: "run_task_failed_retryable",
+          forcedTaskKey: selected.taskKey,
+          onResume: () => {
+            resumeRequested = false;
+            pauseRequested = false;
+          },
+          wait: () => condition(() => resumeRequested),
+          setState: (next) => { state = next; },
+        });
+        working = {
+          ...working,
+          runTaskRequestCorrelationId: uuid4(),
+          forcedTaskKey: selected.taskKey,
+          isTaskRetryAttempt: true,
+          recoveryContext: recoveryContextFromChildResult(childResult, "retryable_failure"),
+        };
+        pauseRequested = false;
+        resumeRequested = false;
+        continue;
+      }
       return buildDevelopmentRunCancelledResult({
         identity,
         runTaskResult: childResult,
@@ -1496,6 +1519,9 @@ function recoveryContextFromChildResult(
     previousCorrectionAttempts: result.attempts,
     previousProviderInvocationAttempts:
       result.resourceUsage?.providerInvocationAttempts ?? null,
+    ...("continuationScope" in result && result.continuationScope !== undefined
+      ? { continuationScope: result.continuationScope }
+      : {}),
   };
 }
 

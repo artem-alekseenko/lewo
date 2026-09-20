@@ -4,6 +4,7 @@ import type { ValidationStageResult } from "../contracts/stages.js";
 import { DecodeError } from "../decode/errors.js";
 import {
   decodeAssembleImplementationReportInput,
+  decodeImportContinuationValidationInput,
   decodeRunValidationInput,
 } from "../decode/validation-activity.js";
 import { isExecutorProcessTimeoutError } from "../executor/process.js";
@@ -31,12 +32,25 @@ function decodeActivityInputOrFail<T>(fn: () => T): T {
  * Registers exactly TA009 Activities: runValidation, assembleImplementationReport.
  */
 export function createValidationActivities(service: ValidationService): {
+  importContinuationValidation: (input: unknown) => Promise<ValidationStageResult>;
   runValidation: (input: unknown) => Promise<ValidationStageResult>;
   assembleImplementationReport: (
     input: unknown,
   ) => Promise<ImplementationReportCandidateEnvelope>;
 } {
   return {
+    async importContinuationValidation(input: unknown): Promise<ValidationStageResult> {
+      const decoded = decodeActivityInputOrFail(() => decodeImportContinuationValidationInput(input));
+      requireTrustedActivityScope({
+        requestCorrelationId: decoded.requestCorrelationId,
+        claimedExecutionScopeKey: decoded.executionScopeKey,
+      });
+      try {
+        return service.importContinuationValidation(decoded);
+      } catch (error) {
+        rethrowKnownBoundaryAsNonRetryable(error);
+      }
+    },
     async runValidation(input: unknown): Promise<ValidationStageResult> {
       const decoded = decodeActivityInputOrFail(() =>
         decodeRunValidationInput(input),

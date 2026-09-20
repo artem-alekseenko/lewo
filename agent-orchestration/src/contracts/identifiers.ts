@@ -7,6 +7,8 @@ import type {
   OrchestrationPolicyVersion,
 } from "./enums.js";
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import type { ArtifactBinding } from "./artifacts.js";
+import type { SnapshotObjectRef } from "./review.js";
 
 export type ExecutionScopeKey = string & {
   readonly __brand: "ExecutionScopeKey";
@@ -41,9 +43,19 @@ export type ArtifactRef = string & {
 export interface TaskContinuationScope {
   readonly schemaVersion: "task-continuation-scope/1";
   readonly sourceExecutionScopeKey: ExecutionScopeKey;
+  readonly sourceBaseRevision: TreeRevision;
+  readonly taskKey: string;
   readonly sourceTreeRevision: TreeRevision;
   readonly sourceDefinitionDigest: string;
-  readonly artifactRefs: readonly ArtifactRef[];
+  readonly agentPolicyVersion: string;
+  readonly snapshot: SnapshotObjectRef;
+  /** Both fields appear together after a completed executor invocation. */
+  readonly draftSnapshot?: SnapshotObjectRef;
+  readonly executionDraft?: ArtifactBinding;
+  readonly workspaceChange?: ArtifactBinding;
+  /** Reusable only for a fully passed gate set over draftSnapshot. */
+  readonly validatedSnapshot?: SnapshotObjectRef;
+  readonly validationResult?: ArtifactBinding;
 }
 
 /** Trusted Workflow-produced handoff metadata for a retry in a new scope. */

@@ -15,7 +15,7 @@ idempotency, discriminated `ValidationStageResult` /
 | # | Scenario | Status | Location | FR / AC |
 |---|----------|--------|----------|---------|
 | 1 | `validation` Worker is real and Activity-only | **executable** | `ta009-validation.test.ts` | FR-011, AC-056 |
-| 2 | Registers exactly `runValidation` + `assembleImplementationReport` | **executable** | `ta009-validation.test.ts` | FR-011 |
+| 2 | Registers `runValidation`, `importContinuationValidation`, and `assembleImplementationReport` | **executable** | `ta009-validation.test.ts` | FR-011 |
 | 3 | Validation Activity rejects malformed Temporal input | **executable** | `ta009-validation.test.ts` | FR-005 |
 | 4 | Claimed scope ≠ trusted Temporal Activity scope fails closed | **executable** | `ta009-validation.test.ts` | FR-088,095 |
 | 5 | Cross-scope WorkspaceRef rejected | **executable** | `ta009-validation.test.ts` | FR-080,088 |

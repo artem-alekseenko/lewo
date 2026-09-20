@@ -35,7 +35,7 @@ export function assertValidationWorkerIsActivityOnly(
     throw new Error("validation Worker must register validation Activities");
   }
   const names = Object.keys(options.activities).sort();
-  const expected = ["assembleImplementationReport", "runValidation"];
+  const expected = ["assembleImplementationReport", "importContinuationValidation", "runValidation"];
   if (JSON.stringify(names) !== JSON.stringify(expected)) {
     throw new Error(
       `validation Worker must register exactly ${expected.join(", ")}`,
