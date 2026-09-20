@@ -1,4 +1,5 @@
 import { ApplicationFailure } from "@temporalio/common";
+import { resolveOrchestrationPolicy, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import type { RunCorrectionInput } from "../../src/contracts/executor.js";
 import type { RunExecutorInput } from "../../src/contracts/executor.js";
 import type { WorkspaceRef } from "../../src/contracts/identifiers.js";
@@ -24,12 +25,15 @@ import type { ExecutionStageResult } from "../../src/contracts/stages.js";
 import type { ValidationStageResult } from "../../src/contracts/stages.js";
 import type { WorkspaceRevisionMeasurement } from "../../src/contracts/sources.js";
 import type {
+  CaptureTaskContinuationInput,
   CleanupCancellationSnapshotAuthorizationsInput,
   CleanupWorkspaceInput,
   MeasureWorkspaceRevisionInput,
   PrepareWorkspaceInput,
+  RestoreTaskContinuationInput,
 } from "../../src/contracts/workspace.js";
 import { brandCandidateAgentPolicyVersion } from "../../src/decode/candidates.js";
+import { brandSnapshotContentDigest } from "../../src/decode/digests.js";
 import {
   unavailableInvocationUsage,
   trustedInvocationUsage,
@@ -54,13 +58,12 @@ export type PipelineScenario =
   /** One changes_required correction on every product task, not just the first. */
   | "every_task_one_changes_required"
   | "failed_domain_then_accept"
-  | "three_corrections_then_limit"
   | "four_corrections_then_accept"
-  | "five_corrections_then_limit"
+  | "corrections_to_current_limit"
   | "executor_invalid_then_valid"
-  | "executor_invalid_twice"
+  | "executor_invalid_to_current_limit"
   | "reviewer_invalid_then_valid"
-  | "reviewer_invalid_twice"
+  | "reviewer_invalid_to_current_limit"
   | "blocked_impl_impossible_accepted"
   | "cancel_during_executor"
   | "cancel_during_validation"
@@ -135,28 +138,27 @@ export function createTa011FakeActivities(
       : unavailableInvocationUsage();
 
   let workspace: WorkspaceRef = workspaceRef("ws-ta011");
+  const currentPolicy = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   let changesRequiredRemaining =
     scenario === "one_changes_required" ||
     scenario === "every_task_one_changes_required"
       ? 1
-      : scenario === "three_corrections_then_limit"
+      : scenario === "four_corrections_then_accept"
         ? 4
-        : scenario === "four_corrections_then_accept"
-          ? 4
-          : scenario === "five_corrections_then_limit"
-            ? 5
-            : 0;
+        : scenario === "corrections_to_current_limit"
+          ? currentPolicy.maxCorrectionAttempts + 1
+          : 0;
   let executorInvalidRemaining =
     scenario === "executor_invalid_then_valid"
       ? 1
-      : scenario === "executor_invalid_twice"
-        ? 2
+      : scenario === "executor_invalid_to_current_limit"
+        ? currentPolicy.maxExecutorRenderAttempts
         : 0;
   let reviewerInvalidRemaining =
     scenario === "reviewer_invalid_then_valid"
       ? 1
-      : scenario === "reviewer_invalid_twice"
-        ? 2
+      : scenario === "reviewer_invalid_to_current_limit"
+        ? currentPolicy.maxReviewRenderAttempts
         : 0;
   let failedDomainPending = scenario === "failed_domain_then_accept";
   let infraRetryPending = scenario === "infra_retry_then_success";
@@ -288,6 +290,16 @@ export function createTa011FakeActivities(
       }
       workspace = workspaceRef(`ws-${input.executionScopeKey.slice(0, 8)}`);
       return workspace;
+    },
+    async captureTaskContinuation(input: CaptureTaskContinuationInput) {
+      return {
+        objectId: `obj.${(input.checkpointId === "terminal" ? "c" : "d").repeat(64)}`,
+        treeRevision: TA011_TREE,
+        contentDigest: brandSnapshotContentDigest(`sha256:${"aa".repeat(32)}`),
+      };
+    },
+    async restoreTaskContinuation(input: RestoreTaskContinuationInput) {
+      return { restoredTreeRevision: input.snapshot.treeRevision };
     },
     async measureWorkspaceRevision(
       input: MeasureWorkspaceRevisionInput,

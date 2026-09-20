@@ -2,11 +2,15 @@
 
 **Status:** accepted.
 
+This matrix records the TA027 acceptance boundary. Its T099/T100 incident
+state is historical, not the present product frontier; use the committed
+`development-baseline.json` for current acceptance.
+
 TA014–TA026 remain **accepted**. TA027 is a control-plane correction discovered
 by the real T100 DevelopmentRun campaign. It does **not** accept product T100
 and must not advance the product baseline beyond T099.
 
-**Current product state:** T099 accepted; baseline T001–T099; T100 not accepted;
+**Product state at TA027 acceptance:** T099 accepted; baseline T001–T099; T100 not accepted;
 no T100 product commit.
 
 ## Live T100 incident (forensics)

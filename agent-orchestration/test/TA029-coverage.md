@@ -2,8 +2,13 @@
 
 **Status:** accepted.
 
+This is the TA029 acceptance snapshot. Product T100 and model-profile claims
+below are historical; current product authority is the committed baseline and
+current runtime models are reported by `development:runtime:status`.
+
 TA014–TA027 remain **accepted**. TA028 is **accepted**. TA029 is **accepted**.
-Do **not** accept product T100 or advance the baseline.
+At TA029 acceptance, product T100 was not to be accepted or used to advance
+the baseline.
 
 ## Concepts
 
@@ -17,7 +22,7 @@ Do **not** accept product T100 or advance the baseline.
 Grok 4.6 reviewer uses **Cursor**, not direct xAI. Target after human `init`:
 
 - reviewer: `cursor` / `grok-4.6` / `high` → `--model cursor-grok-4.6-high`
-- executor (current proven Codex): `codex` / `gpt-5.6-terra` / `high`
+- executor (proven at TA029 acceptance): `codex` / `gpt-5.6-terra` / `high`
 
 ## Operator interface
 

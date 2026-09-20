@@ -3,6 +3,7 @@
  */
 
 import assert from "node:assert/strict";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -268,7 +269,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
         repositoryKey: REPO_KEY,
         planSourceRevision: planRev,
         sourcePlanLocator: PLAN_LOCATOR,
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
       {
@@ -460,7 +461,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
               taskKey: "t080",
               baseRevision: forgedPlanRev,
               requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-              orchestrationPolicyVersion: "1.1.0",
+              orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
               policyVersion: "1.0.0",
               taskDefinitionAuthority: forged,
             },
@@ -519,7 +520,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
       taskKey: "t050",
       baseRevision: tipRevision,
       requestCorrelationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: "1.0.0",
     });
     await requestRunTaskCancellation(env.client, occupied.workflowId);
@@ -535,7 +536,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
           taskKey: "t050",
           baseRevision: tipRevision,
           requestCorrelationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         }),
       (error: unknown) =>
@@ -637,7 +638,7 @@ describe("TA016 DevelopmentRunWorkflow integration", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: restartPlanRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -871,7 +872,7 @@ describe("TA016 cancelled child → campaign cancelled", () => {
         repositoryKey: REPO_KEY,
         planSourceRevision: planRev,
         sourcePlanLocator: PLAN_LOCATOR,
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
       {
@@ -996,7 +997,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -1119,7 +1120,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
           taskKey: "t061",
           baseRevision: tip,
           requestCorrelationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
       );
@@ -1137,7 +1138,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
               taskKey: "t061",
               baseRevision: tip,
               requestCorrelationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-              orchestrationPolicyVersion: "1.1.0",
+              orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
               policyVersion: "1.0.0",
             },
           ],
@@ -1153,7 +1154,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -1258,7 +1259,7 @@ describe("TA016 supervisor failures + blocked mapping", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -1378,7 +1379,7 @@ describe("TA016 correction — parent-close REQUEST_CANCEL containment", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -1566,7 +1567,7 @@ describe("TA016 correction — plan failure non-retryable + attempts==1", () => 
         plan: corruptedPlan,
         executionBaseRevision: tip,
         runTaskRequestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa91",
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       });
       const workflowId = buildDevelopmentRunWorkflowId(
@@ -1682,7 +1683,7 @@ describe("TA016 correction — FailedResult child mapping", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -1784,7 +1785,7 @@ describe("TA016 correction — harness terminal probes (invalid + identity)", ()
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {

@@ -36,7 +36,7 @@ import {
   persistExecutorProviderProcessDiagnostic,
   readExecutorProviderProcessDiagnostic,
 } from "../src/executor/process-failure-diagnostic.js";
-import { FilesystemExecutorAttemptJournal } from "../src/executor/attempt-journal.js";
+import { ExecutorAttemptInterruptedError, FilesystemExecutorAttemptJournal } from "../src/executor/attempt-journal.js";
 import { digestRunExecutorInput } from "../src/canonical/activity-input.js";
 import { executorActivityKey } from "../src/pure/activity-keys.js";
 import {
@@ -752,7 +752,7 @@ describe("TA022 D — diagnostic durability (no silent overwrite)", () => {
           canonicalInputDigest: digest,
         }),
       (err: unknown) =>
-        isOrchestrationBoundaryError(err) &&
+        err instanceof ExecutorAttemptInterruptedError &&
         /already claimed|refusing duplicate/.test(err.message),
     );
     // Pre-existing diagnostic remains intact and same-value persist is idempotent.

@@ -73,7 +73,7 @@ import {
   canonicalizeRunExecutorInput,
   digestRunExecutorInput,
 } from "../src/canonical/activity-input.js";
-import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
+import { SUPPORTED_AGENT_POLICY_VERSION, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.js";
 import {
   DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
   type DevelopmentRunAuthorityIdentity,
@@ -94,7 +94,7 @@ const PLAN_LOCATOR = "specs/demo/tasks.md";
 const NAMESPACE = "lewo-agent-dev";
 const FIXED_CORRELATION = "aaaaaaaa-bbbb-4ccc-8ddd-111111111111";
 const POLICY = {
-  orchestrationPolicyVersion: "1.1.0",
+  orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   policyVersion: "1.0.0",
 } as const;
 

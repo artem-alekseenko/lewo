@@ -1,9 +1,15 @@
 # Feature Specification: Agent Orchestration Capability
 
+> Historical design record (TA001–TA014). Status, policy versions, and
+> deferred-work statements below describe their original acceptance points,
+> not the current operator surface. For live commands and supported new-start
+> policy, use [the orchestrator README](../../agent-orchestration/README.md)
+> and the [quickstart](quickstart.md).
+
 **Feature Branch**: `main` (capability package `002-agent-orchestration`)
 **Created**: 2026-07-31
-**Status**: Architecture Accepted (TA001); **implementation accepted through TA013**;
-TA014 (Auditable Authorized Rerun) **implementation complete; awaiting human acceptance**
+**Status**: TA001–TA014 accepted as repository implementation; live VPS evidence
+remains separate.
 **Input**: Durable Temporal orchestration for the Learning Words developer-agent workflow
 
 ## Authority status (post-TA014 baseline)
@@ -16,8 +22,8 @@ TA014 (Auditable Authorized Rerun) **implementation complete; awaiting human acc
 | TA013.3 repository lifecycle/recovery | Accepted as implementation |
 | Live VPS apply | **Not performed** — separate operator evidence |
 | Empirical `RTO <= 4h` | **Target** until Temporal+mTLS recovery drill PASSes |
-| TA014 `authorizeRerun` | **Implementation complete; awaiting human acceptance** (repository test evidence in `agent-orchestration/test/TA014-coverage.md`) |
-| Plan scheduling / next-task / autonomous loop | Out of this capability → `003-agent-development-control-plane` |
+| TA014 `authorizeRerun` | **Accepted** (repository test evidence in `agent-orchestration/test/TA014-coverage.md`) |
+| Plan scheduling / next-task / autonomous loop | Out of this capability; implemented in `003-agent-development-control-plane` |
 
 **Primary deployment profile is local-first** (single-user developer workstation).
 Optional VPS/Ansible production remains a supported secondary profile (FR-ORCH-027)
@@ -504,7 +510,7 @@ supervisor commit):**
   remote Git; push/PR credentials in executor/reviewer.
 - Plan/campaign scheduling and autonomous next-task loops (capability `003`).
 
-## TA014 — Auditable Authorized Rerun (implementation complete; awaiting human acceptance)
+## TA014 — Auditable Authorized Rerun (accepted)
 
 Closes deferred FR-ORCH-010 / `authorizeRerun`. After TA014, this capability is a
 stable reusable **Task Execution Plane** except for ordinary maintenance.

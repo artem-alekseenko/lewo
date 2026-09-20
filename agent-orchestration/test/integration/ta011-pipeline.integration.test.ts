@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolveOrchestrationPolicy, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { after, before, describe, it } from "node:test";
 import { Worker } from "@temporalio/worker";
 import type { TestWorkflowEnvironment } from "@temporalio/testing";
@@ -171,13 +172,12 @@ const SCENARIO_CORRELATION: Record<PipelineScenario, string> = {
   one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
   every_task_one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
   failed_domain_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
-  three_corrections_then_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
   four_corrections_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15",
-  five_corrections_then_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa16",
+  corrections_to_current_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22",
   executor_invalid_then_valid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5",
-  executor_invalid_twice: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6",
+  executor_invalid_to_current_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23",
   reviewer_invalid_then_valid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7",
-  reviewer_invalid_twice: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8",
+  reviewer_invalid_to_current_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24",
   blocked_impl_impossible_accepted: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9",
   cancel_during_executor: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa0a",
   cancel_during_validation: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa0b",
@@ -248,18 +248,19 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     assert.equal(counters.assembleCalls, 1);
   });
 
-  it("fifth correction trigger under current 1.1.0 → CorrectionLimitBlocked", async () => {
+  it("correction beyond the current limit → CorrectionLimitBlocked", async () => {
     const { result, counters } = await runScenario({
       env,
-      scenario: "five_corrections_then_limit",
+      scenario: "corrections_to_current_limit",
     });
+    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
     assert.equal(result.outcome, "blocked");
     if (result.outcome === "blocked") {
       assert.equal(result.kind, "correction_limit");
-      assert.equal(result.attempts, 4);
+      assert.equal(result.attempts, limit);
       assert.equal(result.workflowBlockCode, "correction_limit_exceeded");
     }
-    assert.equal(counters.correctionSpawns, 4);
+    assert.equal(counters.correctionSpawns, limit);
   });
 
   it("executor invalid render then valid does not increment correction", async () => {
@@ -275,16 +276,16 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     }
   });
 
-  it("executor invalid twice → execution_draft_invalid", async () => {
+  it("executor invalid through current render limit → execution_draft_invalid", async () => {
     const { result, counters } = await runScenario({
       env,
-      scenario: "executor_invalid_twice",
+      scenario: "executor_invalid_to_current_limit",
     });
     assert.equal(result.outcome, "failed");
     if (result.outcome === "failed") {
       assert.equal(result.workflowFailureCode, "execution_draft_invalid");
     }
-    assert.equal(counters.executorSpawns, 2);
+    assert.equal(counters.executorSpawns, resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxExecutorRenderAttempts);
     assert.equal(counters.correctionSpawns, 0);
   });
 
@@ -306,10 +307,10 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     }
   });
 
-  it("reviewer invalid twice → review_result_invalid", async () => {
+  it("reviewer invalid through current render limit → review_result_invalid", async () => {
     const { result, counters } = await runScenario({
       env,
-      scenario: "reviewer_invalid_twice",
+      scenario: "reviewer_invalid_to_current_limit",
     });
     assert.equal(result.outcome, "failed");
     if (result.outcome === "failed") {
@@ -511,7 +512,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
   });
 });
 
-describe("TA030 extra executor/reviewer pass (policy 1.1.0)", () => {
+describe("TA030 correction passes under the current policy", () => {
   let env: TestWorkflowEnvironment;
 
   before(async () => {
@@ -526,7 +527,7 @@ describe("TA030 extra executor/reviewer pass (policy 1.1.0)", () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "four_corrections_then_accept",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
     });
     assert.equal(result.outcome, "ready_for_commit");
     assert.equal(counters.correctionSpawns, 4);
@@ -535,26 +536,27 @@ describe("TA030 extra executor/reviewer pass (policy 1.1.0)", () => {
     }
   });
 
-  it("PASS-3/PASS-4. fifth correction trigger still CorrectionLimitBlocked", async () => {
+  it("PASS-3/PASS-4. current correction limit still blocks the next cycle", async () => {
     const { result, counters } = await runScenario({
       env,
-      scenario: "five_corrections_then_limit",
-      orchestrationPolicyVersion: "1.1.0",
+      scenario: "corrections_to_current_limit",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
     });
+    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
     assert.equal(result.outcome, "blocked");
     if (result.outcome === "blocked") {
       assert.equal(result.kind, "correction_limit");
-      assert.equal(result.attempts, 4);
+      assert.equal(result.attempts, limit);
       assert.equal(result.workflowBlockCode, "correction_limit_exceeded");
     }
-    assert.equal(counters.correctionSpawns, 4);
+    assert.equal(counters.correctionSpawns, limit);
   });
 
   it("PASS-5/PASS-8. extra pass physical invocations are counted", async () => {
     const extra = await runScenario({
       env,
       scenario: "four_corrections_then_accept",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       taskKey: "task-four-corrections-pass5",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
     });
@@ -572,7 +574,7 @@ describe("TA030 extra executor/reviewer pass (policy 1.1.0)", () => {
     const { result } = await runScenario({
       env,
       scenario: "four_corrections_then_accept",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       trustedTokensPerInvocation: 100,
       taskKey: "task-four-corrections-pass6",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa19",
@@ -674,11 +676,11 @@ describe("TA030 correction #2 — raw RunTask current-policy Workflow gate", () 
     }
   });
 
-  it("R2. raw new RunTask start with 1.1.0 passes the current-policy gate", async () => {
+  it("R2. raw new RunTask start with current policy passes the gate", async () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "happy",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       taskKey: "task-raw-current-policy",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21",
       bypassOfficialClient: true,

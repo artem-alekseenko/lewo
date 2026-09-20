@@ -2,10 +2,14 @@
 
 **Status:** accepted.
 
+This is the TA028 acceptance snapshot. The present campaign additionally has
+TA030 resource budgets, optional task/phase windows, and checkpoint v6; see
+the [operator guide](../README.md). T100 references below are historical.
+
 TA014–TA027 remain **accepted**. TA029 remains **accepted**.
-Do **not** accept product T100 or advance the baseline. Do **not** mutate or
-resume the live paused T100–T104 campaign. Token/resource-budget stop policy
-is explicitly out of scope (future layer at the same post-settlement boundary).
+At TA028 acceptance, product T100 was not accepted and the then-paused
+T100–T104 campaign was not to be resumed. Token/resource-budget stop policy
+was outside TA028 itself and was subsequently implemented by TA030.
 
 ## Concepts
 

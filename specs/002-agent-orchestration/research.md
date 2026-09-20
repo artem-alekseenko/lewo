@@ -1,5 +1,9 @@
 # Research: Agent Orchestration Capability
 
+> Historical 2026-07-31 research. Its dependency versions and capability
+> availability are not a current runbook. See
+> [the orchestrator README](../../agent-orchestration/README.md).
+
 **Feature**: `002-agent-orchestration`
 **Date**: 2026-07-31
 **Accessed date for external sources**: 2026-07-31

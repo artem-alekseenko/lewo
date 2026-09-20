@@ -1,5 +1,9 @@
 # Research: Agent Development Control Plane
 
+> Historical decision log, not a live runbook. T099/T100 and policy `1.1.0`
+> refer to earlier acceptance points. Current new starts require `1.4.0`;
+> see [the orchestrator README](../../agent-orchestration/README.md).
+
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
 **Status**: TA015–TA019 accepted
@@ -498,8 +502,9 @@ phaseKey). Mixed presence fails closed. New `bindTrustedPlan` always emits v2.
 
 Stop policy is evaluated only after settlement + checkout proof + operator
 pause latch, against the already-selected next eligible task — never against
-ordinal+1. No new checkpoint schema: phase is already on the frozen snapshot
-that Continue-As-New carries. Pre-TA028 v1 snapshots skip phase-boundary
+ordinal+1. At TA028 introduction no new checkpoint schema was needed: phase
+was already on the frozen snapshot that Continue-As-New carries. Later optional
+windows add v5/v6. Pre-TA028 v1 snapshots skip phase-boundary
 (pure continue) so replay command streams stay identical without a Temporal
 patch marker.
 
@@ -535,8 +540,8 @@ evidence on 2026-09-01 (no inference):
 Therefore invocation-only budgets are usable; `maxTotalTokens` fails closed
 for executor=Cursor/grok-4.6/high + reviewer=Codex/gpt-5.6-terra/high.
 
-Decision: orchestration policy `1.1.0` for exactly +1 complete pass
-(`maxCorrectionAttempts` 3→4). Current `1.1.0` is required by official
+TA030-introduction decision: orchestration policy `1.1.0` for exactly +1
+complete pass (`maxCorrectionAttempts` 3→4). Current `1.4.0` is required by official
 new-start clients **and** native Workflow histories
 (`patched("ta030-current-orchestration-policy-v1")` at RunTask and
 DevelopmentRun entry). `1.0.0` is accepted only while replaying
@@ -573,3 +578,14 @@ DevelopmentRun entry. Cap mutation uses Temporal Update
 
 Do not retrofit old campaigns. Campaign caps are not TA026 identity inputs;
 changing pass-limit source under `src/` is.
+
+## Current operational extension
+
+The implementation now permits a bounded phase window (`--max-phases-per-run`)
+or task window (`--max-tasks-per-run`) without parallel task execution. Window
+state is frozen in checkpoints v6/v5 respectively; resource stops take
+precedence, then task-count, then phase boundary. The campaign also carries a
+trusted continuation snapshot between interrupted RunTask scopes so eligible
+work may be restored without re-running every model stage. See the current
+[operator guide](../../agent-orchestration/README.md) and
+`src/pure/task-continuation-scope.ts` for exact reuse gates.

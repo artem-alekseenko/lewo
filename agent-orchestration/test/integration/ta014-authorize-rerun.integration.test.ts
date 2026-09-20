@@ -10,6 +10,7 @@ import {
   startRunTaskWorkflow,
 } from "../../src/client/start.js";
 import { deriveExecutionScopeKey } from "../../src/pure/execution-scope.js";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
 import {
   assertOrchestrationWorkerIsWorkflowOnly,
@@ -173,7 +174,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
       {
         repositoryKey: "demo-repo",
         taskKey: "ta014-rerun-happy",
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
       {
@@ -228,7 +229,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
           {
             repositoryKey: "demo-repo",
             taskKey: "ta014-rerun-open",
-            orchestrationPolicyVersion: "1.1.0",
+            orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
             policyVersion: "1.0.0",
           },
           { baseAuthority: baseAuthority() },
@@ -261,7 +262,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
       {
         repositoryKey: "demo-repo",
         taskKey: "ta014-double-rerun",
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
       {
@@ -279,7 +280,7 @@ describe("TA014 authorizeRerun against Temporal", () => {
           {
             repositoryKey: "demo-repo",
             taskKey: "ta014-double-rerun",
-            orchestrationPolicyVersion: "1.1.0",
+            orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
             policyVersion: "1.0.0",
           },
           {

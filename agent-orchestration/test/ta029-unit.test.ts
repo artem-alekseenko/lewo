@@ -2809,7 +2809,7 @@ describe("TA029 reviewer failed-invocation provenance (85-90)", () => {
 });
 
 describe("TA029 duplicate-spawn composition (91-94)", () => {
-  it("91. executor same activity/input retry after physical attempt: spawn remains 1", async () => {
+  it("91. executor non-zero exit is a cached render-invalid result; spawn remains 1", async () => {
     const ctx = makeExecutorService({ mode: "non_zero_with_outcome" });
     const store = new FilesystemModelInvocationProvenanceStore(ctx.storageRoot);
     let spawns = 0;
@@ -2850,9 +2850,9 @@ describe("TA029 duplicate-spawn composition (91-94)", () => {
       renderAttempt: 0,
     });
     try {
-      await assert.rejects(() => executor.runExecutor(input), (err: unknown) =>
-        isOrchestrationBoundaryError(err),
-      );
+      const first = await executor.runExecutor(input);
+      assert.equal(first.kind, "render_invalid");
+      assert.equal(first.resourceUsage?.providerInvocationAttempts, 1);
       assert.equal(spawns, 1);
       const found = store.lookup({
         executionScopeKey: prepared.scope,
@@ -2863,7 +2863,8 @@ describe("TA029 duplicate-spawn composition (91-94)", () => {
       if (found.kind === "found") {
         assert.equal(found.value.outcome, "failed");
       }
-      await assert.rejects(() => executor.runExecutor(input), boundary());
+      const replay = await executor.runExecutor(input);
+      assert.deepEqual(replay, first);
       assert.equal(spawns, 1);
     } finally {
       fs.rmSync(ctx.storageRoot, { recursive: true, force: true });

@@ -1092,7 +1092,9 @@ describe("TA019 G — development:adopt CLI boundary", () => {
     assert.deepEqual([...DEVELOPMENT_ADOPT_CLI_ALLOWED_FLAGS].sort(), [
       "baseline-source-locator",
       "budget-stop-threshold-percent",
+      "max-phases-per-run",
       "max-provider-invocations",
+      "max-tasks-per-run",
       "max-total-tokens",
       "orchestration-policy-version",
       "plan-source-revision",
@@ -1388,7 +1390,7 @@ describe("TA019 H — product 001 plan adoption proof", () => {
   );
 
   it(
-    "current product-frontier canary: baseline through T104, next t105",
+    "product-frontier canary: working baseline matches committed HEAD",
     {
       skip:
         repositoryRoot === null
@@ -1396,8 +1398,7 @@ describe("TA019 H — product 001 plan adoption proof", () => {
           : false,
     },
     () => {
-      // Explicit canary for the live product edge at HEAD. Update only when a
-      // human product acceptance advances development-baseline.json.
+      // Keep the frontier tied to trusted HEAD without hard-coding an ordinal.
       assert.ok(repositoryRoot);
       const head = runGit(repositoryRoot!, ["rev-parse", "HEAD"]);
       const registry = new ConfigRepositoryRegistry({
@@ -1420,8 +1421,12 @@ describe("TA019 H — product 001 plan adoption proof", () => {
           ),
         ) as unknown,
       );
-      assert.equal(source.completedSourceTaskIds.length, 104);
-      assert.equal(source.completedSourceTaskIds[103], "T104");
+      const committedSource = parseDevelopmentCompletionBaselineSource(
+        JSON.parse(
+          runGit(repositoryRoot!, ["show", `HEAD:${PRODUCT_BASELINE_LOCATOR}`]),
+        ) as unknown,
+      );
+      assert.deepEqual(source, committedSource);
       const baseline = bindTrustedDevelopmentCompletionBaseline({
         plan,
         baselineSourceLocator: PRODUCT_BASELINE_LOCATOR,
@@ -1433,7 +1438,10 @@ describe("TA019 H — product 001 plan adoption proof", () => {
       });
       assert.equal(selection.kind, "eligible");
       if (selection.kind !== "eligible") return;
-      assert.equal(selection.task.taskKey, "t105");
+      assert.equal(
+        selection.task.taskKey,
+        `t${String(source.completedSourceTaskIds.length + 1).padStart(3, "0")}`,
+      );
     },
   );
 });

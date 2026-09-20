@@ -5,6 +5,7 @@ import {
   startRunTaskWorkflow,
 } from "../src/client/start.js";
 import { StartRejectionError } from "../src/contracts/start-rejection.js";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.js";
 import { decodeRunTaskInput } from "../src/decode/input.js";
 import type { TemporalRuntimeConfig } from "../src/runtime/config.js";
 
@@ -13,7 +14,7 @@ const BASE_INPUT = {
   taskKey: "demo-task",
   baseRevision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   requestCorrelationId: "01234567-89ab-4cde-8901-23456789abcd",
-  orchestrationPolicyVersion: "1.1.0",
+  orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   policyVersion: "1.0.0",
 } as const;
 
@@ -88,10 +89,10 @@ describe("AgentPolicyVersion pre-start rejection", () => {
     assert.equal(startCalled, false);
   });
 
-  it("accepts current orchestration policy 1.1.0 and AgentPolicyVersion 1.0.0", () => {
+  it("accepts the current orchestration policy and AgentPolicyVersion 1.0.0", () => {
     const input = decodeRunTaskInput(BASE_INPUT);
     assert.equal(input.policyVersion, "1.0.0");
-    assert.equal(input.orchestrationPolicyVersion, "1.1.0");
+    assert.equal(input.orchestrationPolicyVersion, SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
   it("rejects legacy orchestrationPolicyVersion 1.0.0 before Temporal start", async () => {

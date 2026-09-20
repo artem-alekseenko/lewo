@@ -672,7 +672,7 @@ describe("TA012 trusted Client startCommitTaskWorkflow", () => {
   it("failed source → commit_source_not_ready; no CommitTaskWorkflow", async () => {
     const source = await startFakeRunTask({
       env,
-      scenario: "reviewer_invalid_twice",
+      scenario: "reviewer_invalid_to_current_limit",
       taskKey: "task-commit-client-failed",
       correlation: "cccccccc-cccc-4ccc-8ccc-cccccccccc03",
     });

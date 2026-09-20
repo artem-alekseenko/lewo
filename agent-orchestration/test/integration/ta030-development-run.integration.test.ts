@@ -4,6 +4,7 @@
  */
 
 import assert from "node:assert/strict";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -296,7 +297,7 @@ async function createTa030Harness(input: {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
           ...(budget?.maxProviderInvocationAttempts !== undefined
             ? {
@@ -920,7 +921,7 @@ describe("TA030 correction B — missing resourceUsage fail-closed", () => {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
           maxProviderInvocationAttempts: 1_000_000,
         },
@@ -1114,7 +1115,7 @@ describe("TA030 correction #2 — raw DevelopmentRun current-policy Workflow gat
                 plan: {},
                 completed: [],
                 executionBaseRevision: ZERO_REVISION,
-                orchestrationPolicyVersion: "1.1.0",
+                orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
                 policyVersion: "1.0.0",
                 status: "running",
               },
@@ -1143,7 +1144,7 @@ describe("TA030 correction #2 — raw DevelopmentRun current-policy Workflow gat
   });
 });
 
-describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", () => {
+describe("TA030 correction #2 — current-policy initial and Continue-As-New", () => {
   let harness: Ta030Harness;
   let repoRoot: string;
 
@@ -1159,14 +1160,14 @@ describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", ()
     await harness.shutdown();
   });
 
-  it("D2. raw new DevelopmentRun 1.1.0 passes the current-policy gate", async () => {
+  it("D2. raw new DevelopmentRun passes the current-policy gate", async () => {
     const oneTask = `# Tasks
 
 ## Phase 12: Only
 
 - [ ] T100 Only (depends: none)
 `;
-    const planRev = writeCommitPlan(repoRoot, oneTask, "d2 raw 1.1.0");
+    const planRev = writeCommitPlan(repoRoot, oneTask, "d2 raw current policy");
     const tip = runGit(repoRoot, ["rev-parse", "HEAD"]);
     harness.commitFakes.control.resetBaseRevision(tip);
     const plan = bindTrustedPlanWithRegistry(
@@ -1183,7 +1184,7 @@ describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", ()
       plan,
       executionBaseRevision: tip,
       runTaskRequestCorrelationId: randomUUID(),
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: "1.0.0",
       completionBaseline: null,
       requiredRuntimeIdentity: freshness.runtimeIdentity,
@@ -1207,7 +1208,7 @@ describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", ()
     assert.equal(result.outcome, "completed");
   });
 
-  it("D4. genuine TA030 Continue-As-New carries orchestrationPolicyVersion 1.1.0", async () => {
+  it("D4. genuine TA030 Continue-As-New preserves the current orchestration policy", async () => {
     const twoTask = `# Tasks
 
 ## Phase 12: Only
@@ -1215,7 +1216,7 @@ describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", ()
 - [ ] T100 First (depends: none)
 - [ ] T101 Second (depends: T100)
 `;
-    const planRev = writeCommitPlan(repoRoot, twoTask, "d4 can 1.1.0");
+    const planRev = writeCommitPlan(repoRoot, twoTask, "d4 can current policy");
     const started = await harness.startCampaign(repoRoot, planRev);
     const result = await getDevelopmentRunResult(
       harness.env.client,
@@ -1235,7 +1236,7 @@ describe("TA030 correction #2 — genuine 1.1.0 initial and Continue-As-New", ()
     const checkpoint = decodeFirstHistoryPayload(
       can.workflowExecutionContinuedAsNewEventAttributes?.input?.payloads,
     ) as { orchestrationPolicyVersion?: string };
-    assert.equal(checkpoint.orchestrationPolicyVersion, "1.1.0");
+    assert.equal(checkpoint.orchestrationPolicyVersion, SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 });
 

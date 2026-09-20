@@ -135,6 +135,7 @@ const T297_DECLARED = deriveTrustedTaskNamedCommands({
 function commandsForTaskFixture(taskKey: string): readonly string[] {
   if (taskKey === "t100") return T100_SPARSE;
   if (taskKey === "t118") return T118_NAMED;
+  if (taskKey === "t297") return T297_DECLARED;
   return [];
 }
 
@@ -187,7 +188,6 @@ describe("TA027 trusted validation authority", () => {
     assert.deepEqual(selection.unresolvedRequired, []);
     assert.deepEqual(selection.gates.map((gate) => gate.id).sort(), [
       "docker-compose-build-app",
-      "git-diff-check",
       "record-image-digest",
       "smoke-local-up",
     ]);
@@ -746,10 +746,6 @@ describe("TA027 trusted validation authority", () => {
       assert.equal(result.nextEligibleTask.taskKey, expectedNextKey);
       assert.equal(result.taskContext.taskKey, expectedNextKey);
       assert.equal(result.taskContext.repositoryKey, "lewo");
-      assert.match(
-        result.taskContext.taskNamedCommandsAuthority,
-        /task-named-commands\/lewo-declarative-test-v1/,
-      );
       assert.equal(
         result.taskContext.taskNamedCommandsAuthority,
         TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,

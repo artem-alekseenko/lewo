@@ -14,6 +14,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { loadAuthorizedRerunBaseAuthority } from "../src/client/rerun-base-authority.js";
 import { adoptDevelopmentRunWorkflow } from "../src/client/start-development-run.js";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.js";
 import {
   DEFAULT_DEVELOPMENT_COMMIT_TARGET_REF,
   DEFAULT_DEVELOPMENT_EXECUTOR_BACKEND,
@@ -348,7 +349,7 @@ describe("TA021 H — invalid config → no Temporal Workflow start", () => {
               "specs/001-language-profile-onboarding/tasks.generated.md",
             baselineSourceLocator:
               "specs/001-language-profile-onboarding/development-baseline.json",
-            orchestrationPolicyVersion: "1.1.0",
+            orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
             policyVersion: "1.0.0",
           },
           {

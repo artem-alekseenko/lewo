@@ -1,5 +1,9 @@
 # Data Model: Agent Orchestration Capability
 
+> Historical TA001-era logical model. For current wire contracts and supported
+> policy versions, use `agent-orchestration/src/contracts/` and
+> [the orchestrator README](../../agent-orchestration/README.md).
+
 **Feature**: `002-agent-orchestration`
 **Date**: 2026-07-31
 **Authoritative inputs**: [spec.md](spec.md), [adrs/0001-temporal-agent-orchestration.md](adrs/0001-temporal-agent-orchestration.md), `.agent/` schemas

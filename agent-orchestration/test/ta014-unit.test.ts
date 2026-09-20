@@ -25,6 +25,7 @@ import {
 import { DecodeError } from "../src/decode/errors.js";
 import { decodeAuthorizeRerunRequest } from "../src/decode/authorize-rerun.js";
 import { StartRejectionError } from "../src/contracts/start-rejection.js";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.js";
 import { deriveExecutionScopeKey } from "../src/pure/execution-scope.js";
 import { buildWorkflowId } from "../src/pure/workflow-id.js";
 import {
@@ -37,7 +38,7 @@ import { makeGitRepo } from "./helpers/ta007-fixtures.js";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
 
 const POLICY = {
-  orchestrationPolicyVersion: "1.1.0",
+  orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   policyVersion: "1.0.0",
 } as const;
 
@@ -112,7 +113,7 @@ describe("TA014 decoder / caller authority rejection (D)", () => {
     });
     assert.equal(decoded.repositoryKey, "demo-repo");
     assert.equal(decoded.taskKey, "demo-task");
-    assert.equal(decoded.orchestrationPolicyVersion, "1.1.0");
+    assert.equal(decoded.orchestrationPolicyVersion, SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
   it("rejects legacy orchestrationPolicyVersion 1.0.0 as new-start authority", () => {

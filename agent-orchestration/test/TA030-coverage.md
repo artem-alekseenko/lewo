@@ -2,9 +2,16 @@
 
 **Status:** accepted.
 
+This matrix records the TA030 introduction and later regression coverage. Its
+`1.0.0` → `1.1.0` pass counts are historical; the current new-start authority
+is orchestration policy `1.4.0` (10 complete passes, 7 executor/reviewer render
+attempts). Older versions are replay-only. The product acceptance instructions
+below describe the TA030 acceptance boundary, not the present product frontier.
+
 TA028 remains **accepted**. TA029 remains **accepted**.
-Do **not** accept product T100 or advance the baseline. Do **not** mutate or
-resume the live paused T100–T104 campaign.
+At TA030 acceptance, the instruction was: do **not** accept product T100 or
+advance the baseline, and do **not** mutate or resume the then-paused
+T100–T104 campaign. This is not a current product-frontier instruction.
 
 Intended mixed runtime profile (capability analysis):
 
@@ -20,7 +27,7 @@ Complete executor/reviewer passes: **before = 4** (`1.0.0`, 1+3 corrections);
 | --- | --- | --- |
 | PASS-1 | Old max complete passes = 4; new = 5 from canonical policy | `ta030-unit` PASS-1 |
 | PASS-2 | Scenario that exhausted 1.0.0 now gets one extra complete round | `ta011-pipeline` PASS-2 four_corrections_then_accept |
-| PASS-3 | After the new final pass, one more correction is still bounded | `ta011-pipeline` PASS-3/PASS-4 five_corrections_then_limit |
+| PASS-3 | After the current final pass, one more correction is still bounded | `ta011-pipeline` PASS-3/PASS-4 `corrections_to_current_limit` |
 | PASS-4 | No second additional round | same |
 | PASS-5 | Extra round physical invocations counted | `ta011-pipeline` PASS-5/PASS-8 |
 | PASS-6 | Token aggregation includes the extra round when trusted | `ta011-pipeline` PASS-6 |
@@ -127,21 +134,21 @@ dimensions).
 
 `1.0.0` remains replay-compatible/historical authority for already-recorded
 Workflow histories and checkpoints. Official new-start clients **and** native
-Temporal Workflow histories require current `1.1.0`. A fresh direct
+Temporal Workflow histories require current `1.4.0`. A fresh direct
 `workflow.start` is not replay and cannot select `1.0.0`.
 
 | # | Invariant | Test |
 | --- | --- | --- |
 | A1 | `development:start` `orchestrationPolicyVersion=1.0.0` rejected; Workflow starts = 0 | `ta030-unit` A1; `ta030-development-run` A1 |
 | A2 | `development:adopt` `1.0.0` rejected; Workflow starts = 0 | `ta030-unit` A2; `ta030-development-run` A2 |
-| A3 | `development:start` `1.1.0` accepted subject to other gates | `ta030-unit` A3; existing startCampaign uses `1.1.0` |
-| A4 | `development:adopt` `1.1.0` accepted subject to other gates | `ta030-unit` A4 |
+| A3 | `development:start` `1.4.0` accepted subject to other gates | `ta030-unit` A3; existing startCampaign uses current policy |
+| A4 | `development:adopt` `1.4.0` accepted subject to other gates | `ta030-unit` A4 |
 | A5 | Committed/pre-TA030 RunTask history frozen at `1.0.0` still replays | `ta030-replay` 76b; `test/replay` corpus |
 | A6 | Committed/pre-TA030 DevelopmentRun history/checkpoint 1.0.0 remains replay-compatible. Structural `classify(..., continuedFrom=null)` with 1.0.0 is INITIAL, not current authority. | `ta030-unit` A6; `ta030-replay` L2 |
 | A7 | Legacy RunTask `1.0.0` → `maxCorrectionAttempts=3` → max complete passes 4 | `ta030-unit` A7/A8 / PASS-1 / PASS-7 |
-| A8 | Current `1.1.0` → `maxCorrectionAttempts=4` → max complete passes 5 | `ta030-unit` A7/A8 / PASS-1 / PASS-3 |
+| A8 | TA030-introduction `1.1.0` → `maxCorrectionAttempts=4` → max complete passes 5; current `1.4.0` → 9 → 10 | `ta030-unit` A7/A8 / PASS-1 / PASS-3; current-policy integration |
 | A9 | No new external operator path silently downgrades a fresh campaign to `1.0.0` | `ta030-unit` A9 (start/adopt/workflow:start/authorize-rerun) |
-| A-rerun | authorize-rerun is new physical RunTask under current authority → `1.1.0` required | `ta030-unit` A9 + authorize-rerun 1.1.0; TA014: new Run ID / correlation / scope |
+| A-rerun | authorize-rerun is new physical RunTask under current authority → `1.4.0` required | `ta030-unit` A9 + authorize-rerun current policy; TA014: new Run ID / correlation / scope |
 | B1 | Budget enabled, settled RunTask has no `resourceUsage` → fail closed; next RunTask = 0 | `ta030-unit` B1/B2/B8; `ta030-development-run` B1/B2 |
 | B2 | Same missing usage with a large invocation cap still fail closed (absence ≠ zero) | `ta030-unit` B2; `ta030-development-run` B1/B2 |
 | B3 | Present `resourceUsage` with `providerInvocationAttempts=0` is trusted zero, not missing | `ta030-unit` B3 |
@@ -163,7 +170,7 @@ Temporal Workflow histories require current `1.1.0`. A fresh direct
 ## Correction pass #2 (P2-1–P2-15)
 
 Workflow-enforced current policy. Native histories record
-`ta030-current-orchestration-policy-v1` at Workflow entry and require `1.1.0`.
+`ta030-current-orchestration-policy-v1` at Workflow entry and require `1.4.0`.
 Histories lacking the marker keep frozen `1.0.0` on replay. A fresh Temporal
 `workflow.start` is not replay.
 
@@ -174,13 +181,13 @@ Histories lacking the marker keep frozen `1.0.0` on replay. A fresh Temporal
 | P2-3 | Raw direct new RunTask 1.0.0 causes zero executor/reviewer/provider/workspace Activity | `ta011-pipeline` R1 |
 | P2-4 | Raw direct new DevelopmentRun Temporal start with 1.0.0 fails inside Workflow | `ta030-development-run` D1 |
 | P2-5 | Raw DevelopmentRun 1.0.0 starts zero RunTask and zero CommitTask children | `ta030-development-run` D1 |
-| P2-6 | Fresh RunTask 1.1.0 passes current-policy Workflow gate | `ta011-pipeline` R2 |
-| P2-7 | Fresh DevelopmentRun 1.1.0 passes current-policy Workflow gate | `ta030-development-run` D2 |
+| P2-6 | Fresh RunTask 1.4.0 passes current-policy Workflow gate | `ta011-pipeline` R2 |
+| P2-7 | Fresh DevelopmentRun 1.4.0 passes current-policy Workflow gate | `ta030-development-run` D2 |
 | P2-8 | Committed RunTask 1.0.0 history replays | `ta030-replay` L1; `test/replay` corpus |
 | P2-9 | Committed DevelopmentRun 1.0.0 history replays | `ta030-replay` L2; `test/replay` corpus |
 | P2-10 | Legacy 1.0.0 still resolves to four complete passes during replay | `ta030-unit` PASS-7 / A7; replay L1 |
-| P2-11 | Current 1.1.0 resolves to five complete passes | `ta030-unit` PASS-1 / A8; `ta011-pipeline` PASS-2/3 |
-| P2-12 | Genuine TA030 Continue-As-New carries 1.1.0 | `ta030-development-run` D4 |
+| P2-11 | TA030-introduction 1.1.0 resolves to five passes; current 1.4.0 resolves to ten | `ta030-unit` PASS-1 / A8; `ta011-pipeline` PASS-2/3 |
+| P2-12 | Genuine TA030 Continue-As-New carries frozen policy authority (current new starts use 1.4.0) | `ta030-development-run` D4 |
 | P2-13 | Brand-new forged checkpoint remains rejected | `ta030-development-run` D3; `ta017` T |
 | P2-14 | No test creates a fresh 1.0.0 Workflow merely to simulate replay | `ta030-unit` P2-14 |
 | P2-15 | Correction pass #1 A/B/C regressions remain green | `ta030-unit` A/B/C; `ta030-development-run` A1/A2/B1/B7/C7/C8 |

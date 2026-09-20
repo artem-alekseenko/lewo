@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -329,7 +330,7 @@ async function createTa028Harness(input: {
           repositoryKey: REPO_KEY,
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {
@@ -350,7 +351,7 @@ async function createTa028Harness(input: {
           planSourceRevision: planRev,
           sourcePlanLocator: PLAN_LOCATOR,
           baselineSourceLocator: BASELINE_LOCATOR,
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: "1.0.0",
         },
         {

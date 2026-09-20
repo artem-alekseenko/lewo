@@ -1,5 +1,10 @@
 # Implementation Plan: Agent Development Control Plane
 
+> Historical implementation plan with later TA addenda. Its T099/T100 and
+> policy `1.1.0` statements describe their original acceptance points. Current
+> new starts require `1.4.0`; consult
+> [the orchestrator README](../../agent-orchestration/README.md) for operations.
+
 **Branch**: `main` | **Date**: 2026-08-10 | **Spec**: [spec.md](spec.md)
 **ADR**: [adrs/0001-local-first-development-control-plane.md](adrs/0001-local-first-development-control-plane.md)
 **Research**: [research.md](research.md)
@@ -501,8 +506,9 @@ TA029 remains accepted. This task does not redesign model runtime profiles.
   task's `phaseKey` with `selectEligibleTask`'s next task. Same phase →
   Continue-As-New. Different phase → PAUSED `phase_boundary` (zero next-phase
   RunTask until `development:resume`). No next task → campaign completed.
-- Checkpoint schema stays `development-run-checkpoint/1|2|3`; phase lives on
-  the frozen snapshot. No new `patched()` marker.
+- At TA028 introduction, checkpoint schema stayed
+  `development-run-checkpoint/1|2|3`; phase lived on the frozen snapshot. No
+  new `patched()` marker was needed. Later windows use v5/v6 (see below).
 - Adoption may start mid-phase or at a phase edge; stop policy applies between
   settlements only.
 - Query exposes bounded `phaseBoundary` only while paused at the edge.
@@ -527,8 +533,9 @@ TA028 remains accepted. TA029 remains accepted.
   Unavailable tokens never count as zero. Budget-enabled settled RunTask
   results MUST carry `resourceUsage`; absence is `campaign_invariant_failed`
   (never synthesized as zero).
-- Extra complete executor/reviewer pass: orchestration policy `1.1.0`
-  (`maxCorrectionAttempts` 3 → 4; complete passes 4 → 5). Current `1.1.0` is
+- Extra complete executor/reviewer pass at TA030 introduction: orchestration
+  policy `1.1.0` (`maxCorrectionAttempts` 3 → 4; complete passes 4 → 5).
+  Current `1.4.0` (9 corrections, 10 complete passes) is
   required by official new-start clients **and** native Workflow histories
   (`ta030-current-orchestration-policy-v1`). `1.0.0` is accepted only while
   replaying already-recorded histories/checkpoints. A fresh `workflow.start`
@@ -548,3 +555,17 @@ TA028 remains accepted. TA029 remains accepted.
   control-plane freshness is required for new campaigns; running campaigns
   need explicit `sync-defaults` after the updated client is active.
 - Coverage: `test/TA030-coverage.md`.
+
+## Current implementation note: windows and interrupted-task handoff
+
+`src/pure/development-run-continuation-policy.ts` evaluates resource stops,
+then task-count, then frozen phase membership/phase-window. A configured
+`maxPhasesPerRun` is positive and survives Continue-As-New in checkpoint v6;
+the window resets on phase-boundary pause/resume. Checkpoint v5 carries the
+optional task-count window. The default remains a one-phase run.
+
+`RunTaskWorkflow` captures a task-continuation snapshot on non-ready terminal
+paths and attaches eligible draft/validation bindings. `DevelopmentRunWorkflow`
+passes the trusted recovery context to the retry child; restoration and reuse
+are bound to the same task/base/definition/policy/scope. Capture or authority
+failure is fail-closed, not an implicit restart from scratch.

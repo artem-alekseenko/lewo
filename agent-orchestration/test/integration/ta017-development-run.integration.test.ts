@@ -11,6 +11,7 @@
  */
 
 import assert from "node:assert/strict";
+import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -334,7 +335,7 @@ async function createTa017Harness(input: {
         repositoryKey: REPO_KEY,
         planSourceRevision: planRev,
         sourcePlanLocator: PLAN_LOCATOR,
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
       {
@@ -650,7 +651,7 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
         taskKey: "t900",
         baseRevision: tip,
         requestCorrelationId: "11111111-1111-4111-8111-111111111111",
-        orchestrationPolicyVersion: "1.1.0",
+        orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
         policyVersion: "1.0.0",
       },
     );
@@ -668,7 +669,7 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
             taskKey: "t900",
             baseRevision: tip,
             requestCorrelationId: "22222222-2222-4222-8222-222222222222",
-            orchestrationPolicyVersion: "1.1.0",
+            orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
             policyVersion: "1.0.0",
           },
         ],
@@ -1447,7 +1448,7 @@ describe("TA017 forged external start payload rejection", () => {
               plan: {},
               completed: [],
               executionBaseRevision: ZERO_REVISION,
-              orchestrationPolicyVersion: "1.1.0",
+              orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
               policyVersion: "1.0.0",
               status: "running",
             },
@@ -1482,7 +1483,7 @@ describe("TA017 forged external start payload rejection", () => {
             {
               completed: [],
               runTaskRequestCorrelationId: "33333333-3333-4333-8333-333333333333",
-              orchestrationPolicyVersion: "1.1.0",
+              orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
               policyVersion: "1.0.0",
             },
           ],

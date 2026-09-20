@@ -91,7 +91,7 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 ```
 

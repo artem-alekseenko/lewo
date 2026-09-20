@@ -292,8 +292,7 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
     );
     assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_3), 8);
     assert.equal(resolveOrchestrationPolicy("1.3.0"), ORCHESTRATION_POLICY_V1_3);
-    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.3.0");
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.3.0"), true);
+    assert.equal(isCurrentOrchestrationPolicyVersion("1.3.0"), false);
     assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.3.0"), true);
   });
 
@@ -302,7 +301,6 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
     assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1), 4);
     assert.equal(ORCHESTRATION_POLICY_V1_1.maxCorrectionAttempts, 4);
     assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_1), 5);
-    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.1.0");
     assert.equal(LEGACY_ORCHESTRATION_POLICY_VERSION, "1.0.0");
     assert.equal(resolveOrchestrationPolicy("1.0.0").maxCorrectionAttempts, 3);
     assert.equal(resolveOrchestrationPolicy("1.1.0").maxCorrectionAttempts, 4);
@@ -328,18 +326,18 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
   });
 
   it("PASS-3. policy 1.1.0 admits four corrections then blocks", () => {
-    const current = resolveOrchestrationPolicy("1.1.0");
+    const historical = resolveOrchestrationPolicy("1.1.0");
     let counters = {
       correctionAttempts: 0,
       logicalImplementationAttempt: 1,
       executorRenderAttempt: 0,
     };
     for (let i = 0; i < 4; i += 1) {
-      const decision = admitCorrection({ counters, policy: current });
+      const decision = admitCorrection({ counters, policy: historical });
       assert.equal(decision.kind, "admitted");
       if (decision.kind === "admitted") counters = decision.next;
     }
-    const blocked = admitCorrection({ counters, policy: current });
+    const blocked = admitCorrection({ counters, policy: historical });
     assert.equal(blocked.kind, "limit_blocked");
     if (blocked.kind === "limit_blocked") {
       assert.equal(blocked.attempts, 4);
@@ -1040,7 +1038,8 @@ function dummyClient(starts: { count: number }) {
 
 describe("TA030 correction A — current vs replay policy authority", () => {
   it("A7/A8. 1.0.0 => 4 complete passes; 1.1.0 => 5", () => {
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.1.0"), true);
+    assert.equal(isCurrentOrchestrationPolicyVersion(SUPPORTED_ORCHESTRATION_POLICY_VERSION), true);
+    assert.equal(isCurrentOrchestrationPolicyVersion("1.1.0"), false);
     assert.equal(isCurrentOrchestrationPolicyVersion("1.0.0"), false);
     assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.0.0"), true);
     assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.1.0"), true);
@@ -1093,13 +1092,12 @@ describe("TA030 correction A — current vs replay policy authority", () => {
     assert.equal(starts.count, 0);
   });
 
-  it("A3. development:start current 1.1.0 passes the policy gate", () => {
-    assertCurrentOrchestrationPolicyVersion("1.1.0");
-    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.1.0");
+  it("A3. development:start current policy passes the policy gate", () => {
+    assertCurrentOrchestrationPolicyVersion(SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
-  it("A4. development:adopt current 1.1.0 passes the policy gate", () => {
-    assertCurrentOrchestrationPolicyVersion("1.1.0");
+  it("A4. development:adopt current policy passes the policy gate", () => {
+    assertCurrentOrchestrationPolicyVersion(SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
   it("A6. committed/pre-TA030 DevelopmentRun 1.0.0 remains replay-compatible structural decode", () => {
@@ -1185,14 +1183,24 @@ describe("TA030 correction A — current vs replay policy authority", () => {
     assert.match(inputSrc, /policyAuthority: "current-start"/);
   });
 
-  it("authorize-rerun 1.1.0 is accepted as current start authority", () => {
+  it("authorize-rerun accepts the current start policy, not historical 1.1.0", () => {
     const decoded = decodeAuthorizeRerunRequest({
       repositoryKey: "demo-repo",
       taskKey: "demo-task",
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: "1.0.0",
     });
-    assert.equal(decoded.orchestrationPolicyVersion, "1.1.0");
+    assert.equal(decoded.orchestrationPolicyVersion, SUPPORTED_ORCHESTRATION_POLICY_VERSION);
+    assert.throws(
+      () => decodeAuthorizeRerunRequest({
+        repositoryKey: "demo-repo",
+        taskKey: "demo-task",
+        orchestrationPolicyVersion: "1.1.0",
+        policyVersion: "1.0.0",
+      }),
+      (error: unknown) => error instanceof StartRejectionError &&
+        error.code === "unknown_orchestration_policy_version",
+    );
   });
 });
 

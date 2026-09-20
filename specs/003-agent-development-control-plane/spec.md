@@ -1,5 +1,12 @@
 # Feature Specification: Agent Development Control Plane
 
+> This specification records decisions at successive acceptance points.
+> Historical T099/T100 incidents and policy `1.1.0` are not current campaign
+> authority. New starts require orchestration policy `1.4.0`; the accepted
+> product frontier comes from the committed `development-baseline.json`, not
+> from an ordinal in this document. Current operations are in
+> [the orchestrator README](../../agent-orchestration/README.md).
+
 **Feature Branch**: `main` (capability package `003-agent-development-control-plane`)
 **Created**: 2026-08-10
 **Status**: Architecture design (post-TA013 baseline; correction pass); **TA015
@@ -137,7 +144,7 @@ out of scope).
 | FR-DCP-015 | Before `RunTaskWorkflow`, trusted code MUST resolve the exact canonical task definition from the bound Git plan source and prove `digest(definition) == TrustedPlanTask.definitionDigest`; otherwise fail closed. |
 | FR-DCP-016 | `planSourceRevision` (definition freeze) MUST remain distinct from `executionBaseRevision` (implementation base). |
 | FR-DCP-017 | Plan authority identity is `planDigest` + Git source binding; no authoritative `planId`. |
-| FR-DCP-020 | After a task is trusted-settled (CommitTask success, TrustedTaskCompletion, required checkout-synchronization proof), the campaign MAY Continue-As-New into the next eligible task only when that task's frozen `phaseKey` equals the settled task's `phaseKey`. A different next-phase task MUST pause with `pauseReason=phase_boundary` and MUST NOT start `RunTaskWorkflow` until explicit operator resume. Resume MUST NOT inject taskKey/phaseKey. Missing/ambiguous phase membership on a TA028-native plan MUST fail closed. Pre-TA028 snapshots without frozen phaseKey MUST NOT manufacture phase-boundary proof. TA030 campaign resource continuation (invocation/token) is evaluated at the same post-settlement boundary and takes precedence over `phase_boundary` when both apply. |
+| FR-DCP-020 | After a task is trusted-settled (CommitTask success, TrustedTaskCompletion, required checkout-synchronization proof), the campaign MAY Continue-As-New into the next eligible task only when its frozen `phaseKey` matches or a configured phase window still permits crossing this boundary. Otherwise a different next-phase task MUST pause with `pauseReason=phase_boundary` and MUST NOT start `RunTaskWorkflow` until explicit operator resume. Resume MUST NOT inject taskKey/phaseKey. Missing/ambiguous phase membership on a TA028-native plan MUST fail closed. Pre-TA028 snapshots without frozen phaseKey MUST NOT manufacture phase-boundary proof. TA030 resource continuation and an optional task-count limit are evaluated at the same post-settlement boundary and take precedence over `phase_boundary`. |
 
 ### Single-task atomicity (operational clarification of FR-DCP-009)
 
@@ -585,7 +592,7 @@ trusted validation selected only `git diff --check` while executor-run Cargo
 checks remained unmatched descriptive history (RV-TEST-009), producing an
 unsatisfiable correction loop (`correction_limit_exceeded`).
 
-**Current product state:** T099 is accepted; trusted baseline is T001–T099;
+**Product state at TA027 acceptance:** T099 was accepted; trusted baseline was T001–T099;
 product T100 is **not** accepted; no T100 product commit exists. The blocked
 pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and MUST NOT
 be resumed, adopted, or reused.
@@ -719,9 +726,10 @@ legacy T100–T104 forensic corpus — never by proximity after `apply tN` commi
 
 TA014–TA027 remain **accepted**. TA029 remains **accepted**.
 
-A DevelopmentRun campaign MAY continue autonomously across product tasks
-**within the same frozen trusted phase**, then MUST pause before starting the
-first task of the next phase.
+At TA028 introduction, a DevelopmentRun campaign could continue autonomously
+only **within the same frozen trusted phase**, then paused before the first task
+of the next phase. The later optional phase window described below permits a
+bounded number of trusted phase crossings without changing task eligibility.
 
 Phase membership is Task Plan Authority, not a diagnostic:
 
@@ -767,9 +775,12 @@ Precedence (stronger states win; `phase_boundary` does not rewrite them):
 4. explicit operator pause (`after_commit_before_next` / `operator_requested`)
 5. `resource_accounting_unproven` (TA030)
 6. `resource_budget_exhausted` (TA030)
-7. `phase_boundary`
+7. `phase_boundary` (TA028 default; later bounded by the phase window)
 8. same-phase Continue-As-New
 9. campaign completed when no next eligible task exists
+
+The list above records TA028's original precedence. Current task-window and
+phase-window ordering is specified in the post-TA030 extension below.
 
 While paused at a phase edge, query status exposes:
 
@@ -866,14 +877,16 @@ TA030-native `resourceUsage`. Absence is a supervisor `campaign_invariant_failed
 (unknown invocation count is never recorded as zero). No-budget and pre-TA030
 results may omit the field.
 
-Executor/reviewer complete passes: policy `1.0.0` allowed 4 (1 initial + 3
-corrections). Policy `1.1.0` allows **5** (exactly +1). Current authority is
-`1.1.0` on **both** official new-start clients and native Temporal Workflow
+Executor/reviewer complete passes at TA030 introduction: policy `1.0.0` allowed
+4 (1 initial + 3 corrections). Policy `1.1.0` allowed **5** (exactly +1).
+Current policy `1.4.0` allows **10** complete passes (1 initial + 9 corrections)
+and 7 executor/reviewer render attempts. New-start authority is `1.4.0` on
+**both** official clients and native Temporal Workflow
 histories (`patched("ta030-current-orchestration-policy-v1")`). `1.0.0` is
 accepted only while replaying already-recorded historical Workflow
 authority/checkpoints. A fresh direct Temporal `workflow.start` is not replay
 and cannot select `1.0.0`. Old histories that froze `1.0.0` keep 4 passes.
-The extra pass is fully resource-accounted.
+The additional passes are fully resource-accounted.
 
 Checkpoint `development-run-checkpoint/4` carries frozen budget state (null
 when disabled). Pre-TA030 campaigns are not retrofitted.
@@ -897,12 +910,36 @@ pause):
 1. `resource_accounting_unproven`
 2. `resource_budget_exhausted`
 3. `resource_budget_threshold_reached`
-4. `phase_boundary`
-5. same-phase Continue-As-New
-5. no-next-task completion
+4. `task_count_limit` when a task window is configured
+5. `phase_boundary` when the configured phase window is exhausted (or when no
+   multi-phase window was requested)
+6. same-phase or in-window Continue-As-New
+
+No-next-task completion precedes continuation pausing; finishing the final task
+must not leave an empty campaign paused at a budget or phase boundary.
 
 Out of scope: dollar/currency, wall-clock, calendar quota, context-window,
 hard per-request cap, mid-inference cancel, per-role/per-model token budgets,
 GPU/CPU/RAM, phase redesign, product T100–T104 acceptance.
 
 Coverage: `agent-orchestration/test/TA030-coverage.md`.
+
+## Current continuation extensions (post-TA030)
+
+- A campaign may set a positive `--max-tasks-per-run` and/or
+  `--max-phases-per-run` at start/adoption. Task-count pause takes precedence
+  over a coincident phase boundary. With a phase window of N, the first N−1
+  frozen phase boundaries continue, and the Nth pauses before any task in the
+  next phase. The default remains one phase. Resume crosses the already-frozen
+  boundary and resets the phase window; it cannot inject a task or phase.
+- Task-window state uses checkpoint `development-run-checkpoint/5`; phase-window
+  state uses checkpoint `/6` through Continue-As-New. Older checkpoints remain
+  replayable under their frozen authority and are not silently upgraded.
+- An interrupted or retryable campaign child may return a trusted
+  `TaskContinuationScope` containing a durable workspace snapshot and, when
+  eligible, its executor draft and validation evidence. A new child restores
+  it only after matching previous scope, task, base revision, definition digest,
+  and agent policy. Draft/validation reuse is separately guarded; an invalid
+  report or correction-limit outcome does not authorize blindly accepting the
+  previous draft. Failure to capture the handoff preserves the worktree and
+  fails closed rather than inviting a fresh model run without evidence.

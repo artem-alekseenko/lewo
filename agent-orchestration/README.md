@@ -4,10 +4,11 @@ Developer-platform Temporal orchestration package for the Learning Words agent
 workflow. This is **not** a product backend module and must stay outside the Rust
 product domain and feature `001-language-profile-onboarding`.
 
-## Current status (TA013 accepted as implementation; local-first primary)
+## Current status (local-first task execution and campaign control plane)
 
-TA001–TA013 are accepted as repository implementation (HEAD includes production
-lifecycle recovery). **No live VPS apply has been performed.** Live/operator
+TA001–TA030 are accepted as repository implementation, including autonomous
+DevelopmentRun campaigns and the optional publication path. **No live VPS apply
+has been performed.** Live/operator
 deployment-readiness evidence remains separate. **`RTO <= 4h` remains a target**
 until a real Temporal+mTLS recovery drill PASSes.
 
@@ -184,13 +185,14 @@ outcomes (Temporal patch `ta011-full-pipeline-v1`; pre-TA011 histories replay th
 legacy cancellation stub).
 Temporal reset does **not** delete ArtifactStore / snapshot storage.
 
-Still not available on the ordinary DevelopmentRun / CommitTask path:
+Boundaries of the ordinary task/campaign path:
 
 - automatic `git push` / PR creation — optional **TA018** remote publication is a
   separate explicit `development:publish` step after campaign completion; never
   required for local autonomous development
-- Plan scheduling / next-task advancement — capability
-  `003-agent-development-control-plane` (TA015–TA017), not `RunTaskWorkflow`
+- Plan scheduling / next-task advancement belongs to the implemented
+  `DevelopmentRunWorkflow` (`003-agent-development-control-plane`), not to an
+  individual `RunTaskWorkflow` or `CommitTaskWorkflow`.
 
 `authorizeRerun` / `workflow:rerun` — **TA014 accepted** (ordinary start must
 not substitute; see `test/TA014-coverage.md`).
@@ -400,10 +402,10 @@ retained. Historically the `318e5297…` campaign was intentionally paused after
 those commits; after TA026 forensic export that campaign (and the later
 `380df163…` T099 campaign) were **retired/terminated** and must not be
 resumed/reused — adopt a new TA026-protected campaign for future product work.
-**Current product state:** T099 is accepted; trusted baseline is T001–T099;
-T100–T104 have autonomous local product commits but are **not** human accepted
-and the baseline was not advanced for them. The blocked pre-TA027
-T100 campaign is forensic history and must not be resumed.
+That T099/T100 incident is historical, not the current product frontier.
+For a new campaign, derive the accepted set from the reviewed
+`specs/001-language-profile-onboarding/development-baseline.json` at the same
+`planSourceRevision` as the plan; never infer it from this incident narrative.
 
 ```bash
 # Terminal 1 — Temporal + core campaign Workers (foreground supervisor)
@@ -466,6 +468,8 @@ freeze identity into DevelopmentRun input and carry it exactly across
 Continue-As-New (checkpoint v3 or later).
 Campaigns that enable `--max-tasks-per-run` use checkpoint v5 so the execution
 window is carried with the existing frozen identity and resource-budget state.
+Campaigns with `--max-phases-per-run` use checkpoint v6 to carry the frozen
+phase window through Continue-As-New.
 `development:runtime:status` includes a freshness classification
 (`running_current` / `running_stale` / `not_running` / …) and non-secret
 `models.executor` / `models.reviewer` (`backend`, `model`, `reasoningEffort`).
@@ -509,10 +513,10 @@ the current Node/client (and re-prove TA026 runtime freshness) before new
 campaigns observe it. Existing campaigns stay frozen until `set-policy` /
 `sync-defaults` against that updated client. Workflow never reads the constants
 file. Policy Update never auto-resumes.
-Current orchestration policy `1.2.0` permits six complete executor/reviewer
-passes (one initial pass plus five corrections) and up to three executor and
+Current orchestration policy `1.4.0` permits ten complete executor/reviewer
+passes (one initial pass plus nine corrections) and up to seven executor and
 review render attempts. Official new-start clients and native current Workflow
-histories require `1.2.0`; historical `1.0.0` and `1.1.0` remain only
+histories require `1.4.0`; historical `1.0.0` through `1.3.0` remain only
 replay-compatible. A fresh direct Temporal `workflow.start` is not replay and
 cannot select a historical policy. Caps and threshold do not change TA026
 identity; a control-plane source change does.
@@ -787,7 +791,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --task-key demo-task \
   --base-revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --request-correlation-id 01234567-89ab-4cde-8901-23456789abcd \
-  --orchestration-policy-version 1.2.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 
 npm --prefix agent-orchestration run workflow:query -- \
@@ -809,7 +813,7 @@ npm --prefix agent-orchestration run development:start -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
-  --orchestration-policy-version 1.2.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
@@ -823,19 +827,20 @@ npm --prefix agent-orchestration run development:preflight -- \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json
 # Baseline-aware readiness: same trusted plan+baseline bind as adopt, core role
 # config validation, GitBound task-context probe on the next eligible task,
-# reviewer Codex filesystem probe. Does not invoke model inference. Does not
-# claim Worker poller liveness. Does not start a campaign.
+# backend-aware reviewer capability probe. Does not invoke model inference or
+# prove Temporal poller liveness; it does prove live runtime identity/freshness.
+# Does not start a campaign.
 
 npm --prefix agent-orchestration run development:adopt -- \
   --repository-key lewo \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.2.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 
 # Optional bounded execution window: stop after 10 successful autonomous
-# commits, or earlier at a phase boundary.
+# commits, or earlier at a phase boundary unless a phase window is configured.
 # Pass the same flag to development:preflight to validate it before start;
 # preflight validates but never persists or starts a campaign.
 npm --prefix agent-orchestration run development:adopt -- \
@@ -843,9 +848,21 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.2.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0 \
   --max-tasks-per-run 10
+
+# Optional phase window: allow up to three phases in one run window. The
+# supervisor still selects, validates, and commits exactly one task at a time.
+# Pass the same flag to development:preflight to validate it before start.
+npm --prefix agent-orchestration run development:adopt -- \
+  --repository-key lewo \
+  --plan-source-revision "$HEAD" \
+  --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
+  --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
+  --orchestration-policy-version 1.4.0 \
+  --policy-version 1.0.0 \
+  --max-phases-per-run 3
 
 npm --prefix agent-orchestration run development:pause -- \
   --workflow-id lewo:development:v1:<repositoryKey>:<planDigestHex>
@@ -905,14 +922,17 @@ separately cancelled campaign.
 builds canonical `TrustedTaskCompletion`, advances `executionBaseRevision` to
 `committedRevision`, proves TA025 checkout synchronization when required, then
 evaluates TA030 resource-budget continuation then TA028 phase-boundary stop
-policy and the task-window stop policy against the next eligible task before
+policy, task-window stop policy, and optional phase-window stop policy against
+the next eligible task before
 Continue-As-New. The precedence order is: resource-accounting/budget pause,
-then task-count limit, then phase boundary. Same frozen `phaseKey` continues
-autonomously when all enabled policies allow it; a different phase pauses with
-`pauseReason=phase_boundary` (`resumeAllowed=true`, `activeTaskKey=null`,
-bounded `phaseBoundary` context). Existing `development:resume` continues into
-the frozen next phase — no task/phase injection. No next task completes the
-campaign (not a resource, task-count, or phase-boundary pause).
+then task-count limit, then phase-window boundary. Same frozen `phaseKey`
+continues autonomously when all enabled policies allow it. By default a
+different phase pauses with `pauseReason=phase_boundary`; with
+`--max-phases-per-run N`, the first N−1 phase boundaries continue and the Nth
+pauses (`resumeAllowed=true`, `activeTaskKey=null`, bounded `phaseBoundary`
+context). Existing `development:resume` continues into the frozen next phase
+and resets the phase window — no task/phase injection. No next task completes
+the campaign (not a resource, task-count, or phase-boundary pause).
 
 An optional `--max-tasks-per-run N` adds a trusted execution window without
 changing task eligibility. The supervisor still selects exactly one task at a
@@ -920,8 +940,11 @@ time from the frozen plan and settles it atomically. It pauses with
 `pauseReason=task_count_limit` after N successful autonomous commits, or at an
 earlier phase boundary. Resuming from either of those planned boundaries starts
 a fresh N-task window; operator and resource-budget pauses do not bypass the
-current window. The window is checkpointed across Continue-As-New and exposed
-as `status.taskBatch`; it cannot name, skip, reorder, or inject tasks.
+current window. The task window is checkpointed across Continue-As-New and
+exposed as `status.taskBatch`; it cannot name, skip, reorder, or inject tasks.
+The optional phase window is also checkpointed (schema
+`development-run-checkpoint/6`). When both limits apply, the task-count limit
+is evaluated first.
 
 **Runtime identity during an execution window:** a campaign freezes the live
 control-plane `runtimeIdentity` at start. Do not restart Workers on changed
@@ -1012,7 +1035,7 @@ After a closed prior `RunTaskWorkflow` execution for the same logical task:
 npm --prefix agent-orchestration run workflow:rerun -- \
   --repository-key demo-repo \
   --task-key demo-task \
-  --orchestration-policy-version 1.2.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 ```
 
@@ -1062,7 +1085,7 @@ Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
 `scripts/verify-temporal-sdk-pins.cjs`. The deprecated `temporalio` meta-package
 is forbidden.
 
-## What comes next
+## Implemented capabilities
 
 | Task | Scope |
 |------|--------|
@@ -1097,15 +1120,10 @@ grammar; the two task-tool entries translate to the repository's generator and
 verifier. Unsupported or malformed entries fail at the orchestration boundary.
 Executor-reported command history remains descriptive evidence and never
 promotes itself to a trusted gate.
-**Current product state:** T099 accepted;
-baseline T001–T099; T100–T104 have autonomous local product commits but are
-not human accepted and the baseline was not advanced for them. The blocked
-pre-TA027 T100 campaign (`d91f4a405a6a206c…`) is forensic history and must not
-be resumed. Pre-TA026 campaigns `318e5297…` and `380df163…` were
-retired/terminated after forensic export and must not be resumed/reused; adopt
-a new TA026-protected campaign for future product work.
-**Do not** accept product T100 or advance the baseline beyond T099 as part of
-TA027. See
+The blocked pre-TA027 T100 campaign (`d91f4a405a6a206c…`) and pre-TA026
+campaigns `318e5297…` / `380df163…` are forensic history and must not be
+resumed or reused. Their T099/T100 frontier is not current campaign authority;
+bind the reviewed baseline and plan from one exact Git revision. See
 `test/TA022-coverage.md`, `test/TA023-coverage.md`, `test/TA024-coverage.md`,
 `test/TA025-coverage.md`, `test/TA026-coverage.md`, `test/TA027-coverage.md`, `test/TA028-coverage.md`, `test/TA029-coverage.md`, and `test/TA030-coverage.md`.
 

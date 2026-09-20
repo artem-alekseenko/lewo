@@ -9,11 +9,11 @@ genuinely future-phase (TA012+) — not omitted for convenience.
 | One `changes_required` | fresh correction → validation → fresh logical review snapshot → accepted | `ta011-pipeline` (`one_changes_required`) |
 | `failed_domain` | no implementation report for failed iteration; correction path entered | `ta011-pipeline` (`failed_domain_then_accept`; `assembleCalls === 1`) |
 | Three corrections used | exactly three correction executions allowed under historical 1.0.0 | `ta011-unit` admission; `ta030-unit` PASS-7; committed replay |
-| Fourth correction trigger | historical 1.0.0: `CorrectionLimitBlockedResult`, no fourth spawn (replay/unit). Current 1.1.0: fifth trigger blocked | `ta011-pipeline` (`five_corrections_then_limit`); `ta030-unit` PASS-7 |
+| Correction trigger at policy limit | 1.0.0 replay keeps its historical bound; current 1.4.0 permits 10 complete passes, then blocks without another spawn | `ta011-pipeline` (`corrections_to_current_limit`); `ta030-unit` PASS-7 |
 | Executor invalid render then valid | render `0 → 1`; no correction/logical-attempt increment | `ta011-pipeline` (`executor_invalid_then_valid`) |
-| Executor invalid twice | terminal `execution_draft_invalid` | `ta011-pipeline` (`executor_invalid_twice`) |
+| Executor invalid through current render limit | terminal `execution_draft_invalid` | `ta011-pipeline` (`executor_invalid_to_current_limit`) |
 | Reviewer invalid then valid | same logical review and same snapshot | `ta011-pipeline` (`reviewer_invalid_then_valid`) |
-| Reviewer invalid twice | terminal `review_result_invalid` | `ta011-pipeline` (`reviewer_invalid_twice`) |
+| Reviewer invalid through current render limit | terminal `review_result_invalid` | `ta011-pipeline` (`reviewer_invalid_to_current_limit`) |
 | Executor external block | measure workspace revision before blocked implementation assembly; ExternalBlocked terminal | `ta011-pipeline` (`executor_external_block`; `measureCalls === 1`, `assembleCalls === 1`, `validationCalls === 0`) |
 | Validation external block | blocked source → impl validate → snapshot → reviewer → review validate → ExternalBlocked | `ta011-pipeline` (`validation_external_block`) |
 | Blocked implementation + impossible accepted review | rejected, never `ReadyForCommit` | `ta011-pipeline` (`blocked_impl_impossible_accepted`) |

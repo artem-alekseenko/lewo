@@ -1,5 +1,9 @@
 # Data Model: Agent Development Control Plane
 
+> This model accumulates historical TA decisions. Earlier T099/T100 and policy
+> `1.1.0` claims are time-scoped. The current new-start policy is `1.4.0`;
+> current checkpoint contracts are in `agent-orchestration/src/contracts/`.
+
 **Feature**: `003-agent-development-control-plane`
 **Date**: 2026-08-10
 **Status**: TA015–TA019 accepted; TA028 phaseKey on TrustedPlanTask (accepted)
@@ -365,7 +369,7 @@ sufficient for v1).
 - Sparse per-task additions (e.g. t100 `profile_audit_outbox_t100`) live under
   `task-named-commands/lewo-sparse-v1`.
 - Executor command history remains non-authoritative (RV-TEST-009 deviations only).
-- Product baseline remains T001–T099; blocked pre-TA027 T100 campaign is forensic
+- At TA027, product baseline was T001–T099; blocked pre-TA027 T100 campaign is forensic
   history — do not resume.
 - Reviewer probe root = `reviewerProviderStateRoot/reviewer-runtime/…` (not OS tmp).
 - Local runtime role grouping: explicit `DEVELOPMENT_CAMPAIGN_ACTIVITY_WORKER_ROLES` (+ orchestration); publisher optional.
@@ -460,9 +464,10 @@ sufficient for v1).
 - Query field `phaseBoundary: { completedPhaseKey, nextPhaseKey, nextTaskKey } | null`
   is non-null only while `pauseReason=phase_boundary`. Pre-TA028 payloads omit it
   (decode defaults null).
-- No second unbound "phase digest". No new checkpoint schema: phase travels
-  inside the frozen `TrustedPlanSnapshot` already carried by
-  `development-run-checkpoint/1|2|3`.
+- No second unbound "phase digest". TA028 itself needed no new checkpoint
+  schema: phase traveled inside the frozen `TrustedPlanSnapshot` already
+  carried by `development-run-checkpoint/1|2|3`. Later task/phase windows use
+  v5/v6 (see current extension below).
 - Checkpoint/input/resume forbid operator injection of `nextPhaseKey` /
   `nextTaskKey` / `phaseBoundary`.
 - Campaign resource budgets are TA030 (`development-run-checkpoint/4`).
@@ -493,8 +498,21 @@ sufficient for v1).
   `DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS`. Digest binds hard
   caps and the threshold. Changing 8000→7500 changes budget digest, not
   planDigest / TA026 identity.
-- Orchestration policy `1.1.0`: `maxCorrectionAttempts=4` (complete passes=5).
-  Current `1.1.0` is required by official new-start clients **and** native
+- TA030-introduction orchestration policy `1.1.0`: `maxCorrectionAttempts=4`
+  (complete passes=5). Current `1.4.0` (9 corrections, 10 complete passes) is
+  required by official new-start clients **and** native
   Workflow histories (`ta030-current-orchestration-policy-v1`). `1.0.0` is
   accepted only while replaying already-recorded histories/checkpoints
   (complete passes=4). A fresh Temporal `workflow.start` is not replay.
+
+## Current extension: phase window and continuation scope
+
+- Optional `maxPhasesPerRun` on campaign start/adoption creates a
+  `CampaignPhaseWindowStateV1` (`maxPhasesPerRun`, `completedPhasesInRun`).
+  Checkpoint `development-run-checkpoint/6` carries that state through
+  Continue-As-New. A pause at the configured phase edge resets its count.
+  Checkpoint `/5` separately carries the optional task-count window.
+- `TaskRecoveryContext` may carry `TaskContinuationScope` with source scope,
+  base/tree revisions, task and definition identity, agent policy, a durable
+  snapshot, and optional paired draft and validation bindings. These are
+  evidence for a new scope, not permission to change frozen plan authority.

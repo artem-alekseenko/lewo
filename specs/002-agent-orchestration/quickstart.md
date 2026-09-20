@@ -1,21 +1,20 @@
 # Quickstart: Agent Orchestration
 
 **Feature**: `002-agent-orchestration`
-**Status**: TA008 executor Worker runnable on top of TA007 workspace/storage,
-TA004 stub `RunTaskWorkflow`, TA005 integration/replay suite, and TA006 report
-validation
+**Status**: operational guide for the implemented TA004–TA030 runtime
 
-This guide describes what is runnable after TA008 and what remains planned.
-Commands marked `planned` must not be treated as currently runnable entry points.
+For architecture and task history, see the adjacent design documents. For the
+current implementation and operator commands, see
+[`agent-orchestration/README.md`](../../agent-orchestration/README.md).
 
-## Current state (after TA008)
+## Current state
 
 Available now:
 
 - Architecture package under `specs/002-agent-orchestration/`.
 - `.agent/` policy package `1.0.0` and `python3 scripts/verify-agent-policies.py`
   (package/examples verification only).
-- `agent-orchestration/` TypeScript package with TA004–TA008 foundations.
+- `agent-orchestration/` TypeScript package with TA004–TA030 capabilities.
 - Runtime `validateImplementationReport` / `validateReviewResult` core (TA006)
 - Filesystem ArtifactStore + execution-scoped LocalIdempotencyStore (TA007)
 - Global content-addressed SnapshotObject store + run-local ReviewSnapshot
@@ -41,26 +40,25 @@ Available now:
 - Local Temporal Server + UI via `agent-orchestration/compose.yaml`.
 - Lifecycle: `temporal:up` / `temporal:down` / `temporal:reset` / `temporal:status` /
   `temporal:verify`.
-- Workflow-only Worker: `worker:orchestration` hosting `RunTaskWorkflow` and
-  `CommitTaskWorkflow`.
+- Workflow-only Worker: `worker:orchestration` hosting `RunTaskWorkflow`,
+  `CommitTaskWorkflow`, and `DevelopmentRunWorkflow`.
 - Operator CLI: `workflow:start` / `workflow:query` / `workflow:cancel` /
-  `workflow:commit`.
+  `workflow:commit` / `workflow:rerun`, plus `development:*` campaign commands.
 - Replay fixtures: `agent-orchestration/test/fixtures/replay/` (gate Workflow
   definition changes; regeneration is explicit only).
-- Coverage matrices: `TA005-coverage.md`, `TA006-coverage.md`, `TA007-coverage.md`,
-  `TA008-coverage.md`, `TA009-coverage.md`, `TA010-coverage.md`, `TA011-coverage.md`,
-  `TA012-coverage.md`, `TA013-coverage.md`, `TA014-coverage.md`.
+- Coverage matrices: `agent-orchestration/test/TA*-coverage.md` (through TA030).
 - Explicit commit (TA012): `worker:commit` on `agent-commit`; `workflow:commit` CLI.
   `RunTaskWorkflow` stops at `ReadyForCommitResult`; commit is a separate explicit
   `CommitTaskWorkflow` (exact accepted TreeRevision; no auto-commit on RunTask).
-- Authorized rerun (TA014): `workflow:rerun` / `authorizeRerun` — implementation
-  complete; awaiting human acceptance (ordinary start must not substitute).
+- Authorized rerun (TA014): `workflow:rerun` / `authorizeRerun`; ordinary start
+  must not substitute.
+- Development campaign (TA015 onward): trusted plan scheduling, task advancement,
+  explicit commit, phase windows, and continuation scope after interrupted work.
 
-Still not available / deferred:
+Outside automatic local task acceptance:
 
-- Plan scheduling / next-task advancement — capability
-  `003-agent-development-control-plane` (TA015–TA017)
-- `git push` / PR creation — optional TA018; not required for local-first
+- `git push` / PR creation uses the separate optional TA018 publication path;
+  it is not part of local task acceptance.
 
 TA013 containment / Ansible / lifecycle is **accepted as implementation**
 (optional secondary VPS profile). Live VPS apply has not been performed.
@@ -88,13 +86,14 @@ Compose Temporal Server is **not** required for `check`.
 Temporal Service (samples-server based Compose; SQLite file persistence)
 Temporal UI (127.0.0.1:8233 only)
 TypeScript Workers:
-  agent-orchestration          (runnable; Workflow only; Temporal only; no artifact FS)
+  agent-orchestration          (Workflow only; Temporal only; no artifact FS)
   agent-workspace              (runnable TA007; prepare/measure/snapshot/cleanup)
   agent-executor               (runnable TA008; runExecutor; codex|cursor)
   agent-validation             (runnable TA009; runValidation + assembleImplementationReport)
   agent-report-validator       (runnable TA010; validateImplementationReport + validateReviewResult)
-  agent-reviewer               (runnable TA010; runReviewer; Codex sealed lewo-reviewer;
-                                Cursor production-disabled; OS containment TA013)
+  agent-reviewer               (runReviewer; backend-aware Codex/Cursor support;
+                                OS containment TA013)
+  agent-commit                 (commitAcceptedRevision; local commit)
 Filesystem artifact store scoped by ExecutionScopeKey   (TA007)
 + global content-addressed SnapshotObject store         (TA007)
 + run-local ReviewSnapshotRef auth records              (TA007)
@@ -135,6 +134,20 @@ repository-canonical topology and not a production template.
 
 ## Local flow
 
+For a normal development campaign, start the managed runtime and use the
+`development:preflight`, `development:start`, `development:query`,
+`development:pause`, and `development:resume` commands from the
+[operator guide](../../agent-orchestration/README.md). The managed runtime
+starts the required Workers and ensures the namespace exists:
+
+```bash
+npm --prefix agent-orchestration run development:runtime
+```
+
+The steps below show the lower-level, manual `RunTaskWorkflow` route. They are
+useful for diagnostics but do not automatically schedule or commit campaign
+tasks.
+
 ### 1. Start Temporal
 
 ```bash
@@ -147,10 +160,11 @@ Endpoints:
 - Frontend: `localhost:7233` (`127.0.0.1:7233` only)
 - UI: `http://localhost:8233` (`127.0.0.1:8233` only)
 
-### 1b. Create local namespace (required once)
+### 1b. Create local namespace for manual Workers (required once)
 
-Workers/CLI default to `lewo-agent-dev`. Create it explicitly (do not fall back to
-`default`; namespace participates in `ExecutionScopeKey`):
+Workers/CLI default to `lewo-agent-dev`. Create it explicitly when using the
+manual route (the managed runtime does this for you). Do not fall back to
+`default`; namespace participates in `ExecutionScopeKey`:
 
 ```bash
 docker exec lewo-agent-orchestration-temporal-1 \
@@ -189,7 +203,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --repository-key <canonical-key> --task-key <canonical-key> \
   --base-revision <sha> \
   --request-correlation-id <uuid-v4> \
-  --orchestration-policy-version 1.0.0 \
+  --orchestration-policy-version 1.4.0 \
   --policy-version 1.0.0
 ```
 
@@ -229,9 +243,8 @@ Workflow obtains digests from Activity result `ArtifactBinding`s and never reads
 
 ### 4. Inspect UI
 
-Confirm the stub execution is visible for Workflow ID
-`lewo:v1:<repositoryKey>:<taskKey>`. Full stage Search Attributes /
-`REVIEW_SNAPSHOT_PREPARING` observability remain later work.
+Confirm the execution is visible for Workflow ID
+`lewo:v1:<repositoryKey>:<taskKey>`.
 
 ### 5. Query result
 
@@ -256,20 +269,21 @@ identity.
 npm --prefix agent-orchestration run workflow:cancel -- <workflow-id>
 ```
 
-Returns typed `CancelledResult` for the TA004 stub.
+Returns a typed cancellation result when cancellation completes.
 
-### 7. Authorized rerun after terminal — `planned`
+### 7. Authorized rerun after terminal
 
 ```bash
-# planned after authorize-rerun client path matures
-# npm --prefix agent-orchestration run workflow:authorize-rerun -- \
-#   --repository-key <key> --task-key <key> \
-#   --request-correlation-id <new-uuid-v4> \
-#   --orchestration-policy-version 1.0.0 \
-#   --authorize <operator>
+npm --prefix agent-orchestration run workflow:rerun -- \
+  --repository-key <key> --task-key <key> \
+  --orchestration-policy-version 1.4.0 \
+  --policy-version 1.0.0
 ```
 
-New correlation ⇒ new ExecutionScopeKey ⇒ no reuse of prior run-local idempotency records.
+Trusted code generates a fresh UUIDv4 correlation ID and binds the base revision
+to the configured commit target ref. The caller must not provide
+`--request-correlation-id`, `--base-revision`, or `--target-ref`. New correlation
+⇒ new ExecutionScopeKey ⇒ no reuse of prior run-local idempotency records.
 Same local key with a different `canonicalInputDigest` fails closed.
 
 ### 8. Run tests

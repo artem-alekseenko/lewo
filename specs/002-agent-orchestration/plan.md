@@ -1,5 +1,9 @@
 # Implementation Plan: Agent Orchestration Capability
 
+> Historical design record (TA001 onward). The version and availability claims
+> below are time-scoped; current operations are documented in
+> [the orchestrator README](../../agent-orchestration/README.md).
+
 **Branch**: `main` | **Date**: 2026-07-31 | **Spec**: [spec.md](spec.md)
 **ADR**: [adrs/0001-temporal-agent-orchestration.md](adrs/0001-temporal-agent-orchestration.md)
 **Research**: [research.md](research.md)
@@ -539,7 +543,7 @@ Production topology (enforced by deployment code; single VPS explicitly non-HA):
 - Per-role capability config types; fail-closed startup before polling
 - Development retains `LEWO_STORAGE_ROOT` as a derivation parent under `<root>/cap/…`
 
-### TA014 — Auditable Authorized Rerun (implementation complete; awaiting human acceptance)
+### TA014 — Auditable Authorized Rerun (accepted)
 
 Final narrow closure of the Task Execution Plane (`002-agent-orchestration`).
 

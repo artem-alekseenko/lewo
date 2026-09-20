@@ -292,7 +292,7 @@ describe("TA020 GitBoundTaskContextProvider", () => {
   it("derives exact gates from a Git-bound declarative integration-test contract", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v2",
+      "task-named-commands/lewo-declarative-test-v3",
     );
     assert.deepEqual(
       deriveTrustedTaskNamedCommands({
