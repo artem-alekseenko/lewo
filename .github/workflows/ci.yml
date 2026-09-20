@@ -1,0 +1,88 @@
+# T298: CI for TypeSpec regeneration, fixture schema validation, Rust
+# fmt/clippy/tests, architecture tests, web typecheck/unit/contract tests,
+# and generated-file drift/untracked-output checks.
+#
+# Drift and unexpected untracked generated files are enforced only by
+# `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
+# quickstart §1). Do not reimplement that procedure in workflow YAML.
+#
+# Out of scope for this workflow revision (later Phase 24 tasks):
+# - SBOM generation (T300)
+# - dependency advisory/license checks (T301)
+# - repository/image secret scanning (T303)
+# - final-image vulnerability scanning and immutable digest recording (T305)
+# - full quickstart filter discovery via deploy/scripts/verify-quickstart-filters.sh (T306)
+#
+# Constitution XII container-first delivery is not claimed complete here:
+# this job does not build or scan deployable images.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_COLOR: "1"
+
+jobs:
+  verify:
+    name: contracts-rust-web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.18.0"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            specs/001-language-profile-onboarding/contracts/package-lock.json
+
+      - name: TypeSpec regeneration, drift, and untracked generated output
+        run: bash scripts/contracts/verify-generated.sh
+
+      - name: Rust fmt
+        working-directory: backend
+        run: cargo fmt --all -- --check
+
+      - name: Rust clippy
+        working-directory: backend
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+      - name: Fixture schema validation (Rust contract_)
+        working-directory: backend
+        run: cargo test --locked --workspace contract_
+
+      - name: Architecture tests
+        working-directory: backend
+        run: cargo test --locked --workspace architecture_
+
+      - name: Rust workspace tests
+        working-directory: backend
+        run: cargo test --locked --workspace --all-features
+
+      - name: Web install
+        run: npm ci --prefix web
+
+      - name: Web typecheck
+        run: npm run typecheck --prefix web
+
+      - name: Web unit tests
+        run: npm run test:unit --prefix web
+
+      - name: Web contract tests (fixture schema validation)
+        run: npm run test:contract --prefix web
