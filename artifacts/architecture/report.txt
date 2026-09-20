@@ -1,0 +1,939 @@
+# Architecture evidence report
+# Task: T309
+# Feature: 001-language-profile-onboarding
+# Refs: ADR-0001, quickstart §2
+# Recorded_at: 2026-09-20T15:16:52Z
+# Working_directory: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0
+# Cargo_workspace: /home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend
+# rustc: rustc 1.97.1 (8bab26f4f 2026-07-14)
+# cargo: cargo 1.97.1 (c980f4866 2026-06-30)
+
+The frozen T309 instruction names `cargo test --workspace architecture_`.
+Cited quickstart §2 names the locked workspace form run below.
+The command is executed from backend/ (Cargo workspace root).
+
+================================================================================
+COMMAND 1 of 1
+command: (cd backend && cargo test --locked --workspace architecture_)
+started_at: 2026-09-20T15:16:52Z
+finished_at: 2026-09-20T15:19:58Z
+duration_seconds: 186
+exit_status: 0
+
+----- stdout+stderr -----
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.186
+   Compiling cfg-if v1.0.4
+   Compiling serde v1.0.229
+   Compiling serde_core v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling futures-core v0.3.33
+   Compiling memchr v2.8.3
+   Compiling bytes v1.12.1
+   Compiling version_check v0.9.5
+   Compiling once_cell v1.21.4
+   Compiling itoa v1.0.18
+   Compiling typenum v1.20.1
+   Compiling subtle v2.6.1
+   Compiling log v0.4.33
+   Compiling equivalent v1.0.2
+   Compiling futures-sink v0.3.33
+   Compiling foldhash v0.2.0
+   Compiling allocator-api2 v0.2.21
+   Compiling percent-encoding v2.3.2
+   Compiling futures-io v0.3.33
+   Compiling futures-task v0.3.33
+   Compiling stable_deref_trait v1.2.1
+   Compiling slab v0.4.12
+   Compiling futures-channel v0.3.33
+   Compiling zmij v1.0.23
+   Compiling autocfg v1.5.1
+   Compiling tracing-core v0.1.36
+   Compiling writeable v0.6.3
+   Compiling litemap v0.8.2
+   Compiling generic-array v0.14.9
+   Compiling utf8_iter v1.0.4
+   Compiling hashbrown v0.17.1
+   Compiling icu_normalizer_data v2.2.0
+   Compiling find-msvc-tools v0.1.9
+   Compiling shlex v2.0.1
+   Compiling const-oid v0.9.6
+   Compiling icu_properties_data v2.2.0
+   Compiling base64 v0.22.1
+   Compiling http v1.4.2
+   Compiling serde_json v1.0.151
+   Compiling zerocopy v0.8.54
+   Compiling libm v0.2.16
+   Compiling num-traits v0.2.19
+   Compiling dunce v1.0.5
+   Compiling fs_extra v1.3.0
+   Compiling httparse v1.10.1
+   Compiling pkg-config v0.3.33
+   Compiling form_urlencoded v1.2.2
+   Compiling tower-service v0.3.3
+   Compiling parking_lot_core v0.9.12
+   Compiling fnv v1.0.7
+   Compiling thiserror v2.0.19
+   Compiling bitflags v2.13.1
+   Compiling scopeguard v1.2.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.2
+   Compiling indexmap v2.14.0
+   Compiling aws-lc-rs v1.18.1
+   Compiling atomic-waker v1.1.2
+   Compiling try-lock v0.2.5
+   Compiling lock_api v0.4.14
+   Compiling want v0.3.1
+   Compiling httpdate v1.0.3
+   Compiling cpufeatures v0.2.17
+   Compiling untrusted v0.9.0
+   Compiling http-body v1.1.0
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.2
+   Compiling getrandom v0.2.17
+   Compiling errno v0.3.14
+   Compiling jobserver v0.1.35
+   Compiling signal-hook-registry v1.4.8
+   Compiling ipnet v2.12.0
+   Compiling rand_core v0.6.4
+   Compiling sync_wrapper v1.0.2
+   Compiling base64ct v1.8.3
+   Compiling rustls v0.23.45
+   Compiling cc v1.3.0
+   Compiling tower-layer v0.3.3
+   Compiling http-body-util v0.1.4
+   Compiling pem-rfc7468 v0.7.0
+   Compiling hybrid-array v0.4.13
+   Compiling cpufeatures v0.3.0
+   Compiling getrandom v0.4.3
+   Compiling rand_core v0.10.1
+   Compiling cmov v0.5.4
+   Compiling crossbeam-utils v0.8.22
+   Compiling regex-syntax v0.8.11
+   Compiling ctutils v0.4.2
+   Compiling getrandom v0.3.4
+   Compiling chacha20 v0.10.2
+   Compiling aho-corasick v1.1.4
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling hashbrown v0.16.1
+   Compiling parking v2.2.1
+   Compiling hex v0.4.3
+   Compiling spin v0.9.9
+   Compiling lazy_static v1.5.0
+   Compiling rand v0.10.2
+   Compiling num-integer v0.1.46
+   Compiling cmake v0.1.58
+   Compiling num-iter v0.1.46
+   Compiling num-bigint v0.4.8
+   Compiling crc-catalog v2.5.0
+   Compiling tinyvec_macros v0.1.1
+   Compiling tinyvec v1.12.0
+   Compiling crc v3.4.0
+   Compiling hashlink v0.11.1
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.6
+   Compiling digest v0.11.3
+   Compiling anyhow v1.0.104
+   Compiling openssl-probe v0.2.1
+   Compiling unicode-normalization v0.1.25
+   Compiling hmac v0.13.0
+   Compiling concurrent-queue v2.5.0
+   Compiling digest v0.10.7
+   Compiling tokio v1.53.1
+   Compiling unicode-properties v0.1.4
+   Compiling aws-lc-sys v0.45.0
+   Compiling ring v0.17.14
+   Compiling time-core v0.1.9
+   Compiling num-conv v0.2.2
+   Compiling unicode-bidi v0.3.18
+   Compiling futures-util v0.3.33
+   Compiling regex-automata v0.4.16
+   Compiling time-macros v0.2.32
+   Compiling stringprep v0.1.5
+   Compiling sha2 v0.10.9
+   Compiling event-listener v5.4.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling synstructure v0.13.2
+   Compiling hkdf v0.13.0
+   Compiling sha2 v0.11.0
+   Compiling md-5 v0.11.0
+   Compiling crossbeam-queue v0.3.13
+   Compiling rand_chacha v0.3.1
+   Compiling deranged v0.5.8
+   Compiling ff v0.13.1
+   Compiling powerfmt v0.2.0
+   Compiling byteorder v1.5.0
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.19
+   Compiling async-trait v0.1.91
+   Compiling rand v0.8.7
+   Compiling whoami v2.1.2
+   Compiling dotenvy v0.15.7
+   Compiling base16ct v0.2.0
+   Compiling atoi v2.0.0
+   Compiling group v0.13.0
+   Compiling semver v1.0.28
+   Compiling mime v0.3.17
+   Compiling rustc_version v0.4.1
+   Compiling ryu v1.0.23
+   Compiling heck v0.5.0
+   Compiling axum-core v0.5.6
+   Compiling num-rational v0.4.2
+   Compiling serde_path_to_error v0.1.20
+   Compiling num-complex v0.4.6
+   Compiling rand_core v0.9.5
+   Compiling time v0.3.54
+   Compiling curve25519-dalek v4.1.3
+   Compiling matchit v0.8.4
+   Compiling num-bigint-dig v0.8.6
+   Compiling rand_chacha v0.9.0
+   Compiling zeroize_derive v1.5.0
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling tracing-attributes v0.1.31
+   Compiling tokio-macros v2.7.1
+   Compiling zerovec-derive v0.11.3
+   Compiling displaydoc v0.2.6
+   Compiling futures-macro v0.3.33
+   Compiling num v0.4.3
+   Compiling zeroize v1.9.0
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling rustls-pki-types v1.15.0
+   Compiling der v0.7.10
+   Compiling rustls-native-certs v0.8.4
+   Compiling tokio-stream v0.1.18
+   Compiling zerofrom v0.1.8
+   Compiling tracing v0.1.44
+   Compiling yoke v0.8.3
+   Compiling crypto-bigint v0.5.5
+   Compiling ref-cast v1.0.26
+   Compiling zerovec v0.11.6
+   Compiling zerotrie v0.2.4
+   Compiling hmac v0.12.1
+   Compiling signature v2.2.0
+   Compiling hkdf v0.12.4
+   Compiling rfc6979 v0.4.0
+   Compiling portable-atomic v1.14.0
+   Compiling regex v1.13.1
+   Compiling rand v0.9.5
+   Compiling tinystr v0.8.3
+   Compiling potential_utf v0.1.5
+   Compiling icu_locale_core v2.2.0
+   Compiling icu_collections v2.2.0
+   Compiling spki v0.7.3
+   Compiling smallvec v1.15.2
+   Compiling either v1.16.0
+   Compiling pkcs8 v0.10.2
+   Compiling itertools v0.14.0
+   Compiling sec1 v0.7.3
+   Compiling parking_lot v0.12.5
+   Compiling serde_urlencoded v0.7.1
+   Compiling ed25519 v2.2.3
+   Compiling pkcs1 v0.7.5
+   Compiling elliptic-curve v0.13.8
+   Compiling futures-intrusive v0.5.0
+   Compiling shared_kernel v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/shared_kernel)
+   Compiling ref-cast-impl v1.0.26
+   Compiling icu_provider v2.2.0
+   Compiling primeorder v0.13.6
+   Compiling ecdsa v0.16.9
+   Compiling ahash v0.8.12
+   Compiling ed25519-dalek v2.2.0
+   Compiling simple_asn1 v0.6.4
+   Compiling icu_properties v2.2.0
+   Compiling icu_normalizer v2.2.0
+   Compiling opentelemetry v0.32.0
+   Compiling pem v3.0.6
+   Compiling p256 v0.13.2
+   Compiling p384 v0.13.1
+   Compiling unicode-general-category v1.1.0
+   Compiling borrow-or-share v0.2.4
+   Compiling rsa v0.9.10
+   Compiling futures-executor v0.3.33
+   Compiling bit-vec v0.8.0
+   Compiling fluent-uri v0.4.1
+   Compiling outref v0.5.2
+   Compiling prost-derive v0.14.4
+   Compiling vsimd v0.8.0
+   Compiling micromap v0.3.0
+   Compiling bit-set v0.8.0
+   Compiling email_address v0.2.9
+   Compiling fraction v0.15.4
+   Compiling jsonwebtoken v10.4.0
+   Compiling fancy-regex v0.18.0
+   Compiling jsonschema-regex v0.48.1
+   Compiling unicase v2.9.0
+   Compiling bytecount v0.6.9
+   Compiling uuid-simd v0.8.0
+   Compiling num-cmp v0.1.0
+   Compiling data-encoding v2.11.0
+   Compiling mime_guess v2.0.5
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling referencing v0.48.1
+   Compiling tracing-serde v0.2.0
+   Compiling matchers v0.2.0
+   Compiling pin-project-internal v1.1.13
+   Compiling sharded-slab v0.1.7
+   Compiling raw-cpuid v11.6.0
+   Compiling thread_local v1.1.10
+   Compiling spinning_top v0.3.0
+   Compiling web-time v1.1.0
+   Compiling url v2.5.8
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling nonzero_ext v0.3.0
+   Compiling tokio-util v0.7.18
+   Compiling tracing-subscriber v0.3.23
+   Compiling futures-timer v3.0.4
+   Compiling sqlx-core v0.9.0
+   Compiling darling_core v0.23.0
+   Compiling prost v0.14.4
+   Compiling opentelemetry_sdk v0.32.0
+   Compiling h2 v0.4.19
+   Compiling tower v0.5.3
+   Compiling pin-project v1.1.13
+   Compiling ureq-proto v0.6.0
+   Compiling bollard-buildkit-proto v0.7.0
+   Compiling utf8-zero v0.8.1
+   Compiling rustix v1.1.4
+   Compiling prost-types v0.14.4
+   Compiling structmeta-derive v0.3.0
+   Compiling quanta v0.12.6
+   Compiling tracing-opentelemetry v0.33.0
+   Compiling governor v0.10.4
+   Compiling linux-raw-sys v0.12.1
+   Compiling tower-http v0.6.11
+   Compiling opentelemetry-proto v0.32.0
+   Compiling async-stream-impl v0.3.6
+   Compiling serde_repr v0.1.21
+   Compiling structmeta v0.3.0
+   Compiling home v0.5.12
+   Compiling rustc-hash v2.1.3
+   Compiling futures v0.3.33
+   Compiling ferroid v2.0.0
+   Compiling docker_credential v1.4.0
+   Compiling async-stream v0.3.6
+   Compiling etcetera v0.11.0
+   Compiling sqlx-postgres v0.9.0
+   Compiling darling_macro v0.23.0
+   Compiling darling v0.23.0
+   Compiling serde_with_macros v3.21.0
+   Compiling xattr v1.6.1
+   Compiling astral-tokio-tar v0.6.4
+   Compiling serde_with v3.21.0
+   Compiling parse-display-derive v0.9.1
+   Compiling hyper v1.11.0
+   Compiling parse-display v0.9.1
+   Compiling hyper-util v0.1.20
+   Compiling sqlx-macros-core v0.9.0
+   Compiling axum v0.8.9
+   Compiling hyper-timeout v0.5.2
+   Compiling hyperlocal v0.9.1
+   Compiling sqlx-macros v0.9.0
+   Compiling sqlx v0.9.0
+   Compiling onboarding v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/onboarding)
+   Compiling tonic v0.14.6
+   Compiling rustls-webpki v0.103.15
+   Compiling tonic-prost v0.14.6
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling ureq v3.3.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.4
+   Compiling jsonschema v0.48.1
+   Compiling opentelemetry-http v0.32.0
+   Compiling identity_access v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/identity_access)
+   Compiling opentelemetry-otlp v0.32.0
+   Compiling bollard-stubs v1.52.1-rc.29.1.3
+   Compiling language_profile v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/language_profile)
+   Compiling api_runtime v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/api_runtime)
+   Compiling bollard v0.20.2
+   Compiling testcontainers v0.27.3
+   Compiling testcontainers-modules v0.15.0
+   Compiling test_support v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/test_support)
+   Compiling lewo_tests v0.1.0 (/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/ZE3UMNC4AXSAXZ5WUHTKGYYLL3KGPC6R3AWRTQRZ4SRGT2QPU7RA/workspaces/wt0/backend/crates/lewo_tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 48s
+     Running unittests src/lib.rs (target/debug/deps/api_runtime-c4f6ad78c7d15a72)
+
+running 8 tests
+test http::bearer_limit_architecture::architecture_exact_16_kib_jwt_is_not_oversized ... ok
+test http::bearer_limit_architecture::architecture_jwt_over_16_kib_is_oversized ... ok
+test http::bearer_limit_architecture::architecture_missing_authorization_is_not_oversized ... ok
+test http::routes::onboarding_screens::tests::architecture_semantic_screen_bytes_at_256_kib_are_issued ... ok
+test http::routes::onboarding_screens::tests::architecture_semantic_screen_bytes_over_256_kib_are_rejected ... ok
+test http::bearer_limit_architecture::architecture_missing_and_exact_limit_bearers_reach_the_handler ... ok
+test http::bearer_limit_architecture::architecture_oversized_bearer_is_rejected_before_the_handler ... ok
+test http::routes::onboarding_screens::tests::architecture_oversized_semantic_screen_is_typespec_413_without_document_body ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 236 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/api_runtime-c68fb39c60ca8cb2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/guided_server.rs (target/debug/deps/guided_server-66ca531c3a3ecdac)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/import_catalogue.rs (target/debug/deps/import_catalogue-318a4d897954de1f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/migrate.rs (target/debug/deps/migrate-6cdefa9216a81ad6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/identity_access-c1873e03a16fe44a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/language_profile-67a9e07f0b7d93e7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 211 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/lewo_tests-d8ca929023bc91f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/analysis_snapshot_repository_t171.rs (target/debug/deps/analysis_snapshot_repository_t171-d461a44e5dca1dd9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/analytics_delivery_fault.rs (target/debug/deps/analytics_delivery_fault-1b3da882e38044d1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/architecture_composition_boundaries.rs (target/debug/deps/architecture_composition_boundaries-725361ff0f0db163)
+
+running 17 tests
+test architecture_composition_discovery_does_not_miss_or_skip_late_sources ... ok
+test architecture_composition_discovery_includes_guided_baseline_workflow ... ok
+test architecture_composition_discovery_includes_guided_and_final_sources ... ok
+test architecture_composition_policy_accepts_public_application_api ... ok
+test architecture_composition_policy_accepts_sqlx_pool_and_row_trait ... ok
+test architecture_composition_policy_ignores_comment_and_string_row_mentions ... ok
+test architecture_composition_policy_rejects_aliased_infrastructure_import ... ok
+test architecture_composition_policy_rejects_from_row_import ... ok
+test architecture_composition_policy_rejects_derive_from_row ... ok
+test architecture_composition_policy_rejects_grouped_infrastructure_import ... ok
+test architecture_composition_policy_rejects_grouped_from_row_import ... ok
+test architecture_composition_policy_rejects_module_infrastructure_import ... ok
+test architecture_composition_policy_rejects_pg_row_path ... ok
+test architecture_composition_policy_rejects_spaced_pg_row_path ... ok
+test architecture_composition_discovery_rejects_off_wire_composition_trees ... ok
+test architecture_composition_policy_covers_guided_and_final_sources ... ok
+test architecture_composition_sources_forbid_infrastructure_and_sqlx_row_types ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/architecture_module_boundaries.rs (target/debug/deps/architecture_module_boundaries-cbd59ef70b8816ef)
+
+running 26 tests
+test architecture_domain_policy_accepts_repeated_super_domain_path ... ok
+test architecture_api_runtime_namespaces_exist ... ok
+test architecture_domain_policy_accepts_std_and_shared_kernel ... ok
+test architecture_domain_policy_detects_sqlx_after_lifetime ... ok
+test architecture_domain_policy_detects_sqlx_after_formatter_lifetime_and_loop_label ... ok
+test architecture_domain_policy_ignores_nested_block_comment_but_scans_following_code ... ok
+test architecture_domain_policy_rejects_aliased_infrastructure_import ... ok
+test architecture_domain_policy_ignores_forbidden_terms_in_comments ... ok
+test architecture_domain_policy_rejects_axum_import ... ok
+test architecture_domain_policy_rejects_firebase_coupling ... ok
+test architecture_domain_policy_rejects_local_grouped_infrastructure_import ... ok
+test architecture_domain_policy_rejects_grouped_repeated_super_interface_import ... ok
+test architecture_domain_policy_rejects_grouped_foreign_infrastructure_import ... ok
+test architecture_domain_policy_rejects_local_grouped_interface_import ... ok
+test architecture_domain_policy_rejects_multiline_direct_infrastructure_path ... ok
+test architecture_domain_policy_rejects_opentelemetry_coupling ... ok
+test architecture_domain_policy_rejects_other_module_infrastructure_import ... ok
+test architecture_domain_policy_rejects_repeated_super_interface_import ... ok
+test architecture_domain_policy_rejects_repeated_super_infrastructure_import ... ok
+test architecture_domain_policy_rejects_spaced_direct_infrastructure_path ... ok
+test architecture_domain_policy_rejects_serde_wire_derives ... ok
+test architecture_namespace_declaration_ignores_commented_pub_mod ... ok
+test architecture_domain_scan_paths_are_sorted ... ok
+test architecture_module_namespaces_exist_for_each_domain_crate ... ok
+test architecture_domain_policy_rejects_sqlx_usage ... ok
+test architecture_domain_repository_is_framework_free ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/architecture_schema_sql_boundaries.rs (target/debug/deps/architecture_schema_sql_boundaries-6fcf25c2c584f701)
+
+running 64 tests
+test architecture_application_discovery_finds_current_modules ... ok
+test architecture_application_policy_accepts_aliased_application_import ... ok
+test architecture_application_discovery_includes_late_phase_surfaces ... ok
+test architecture_application_discovery_rejects_off_wire_application_trees ... ok
+test architecture_application_discovery_does_not_miss_or_skip_late_sources ... ok
+test architecture_application_policy_accepts_diagnostic_sql_word ... ok
+test architecture_application_discovery_is_sorted_and_deterministic ... ok
+test architecture_application_policy_accepts_application_owned_ports ... ok
+test architecture_application_policy_accepts_non_sql_concat ... ok
+test architecture_application_policy_accepts_domain_oriented_repository_trait ... ok
+test architecture_application_policy_detects_sqlx_after_lifetime ... ok
+test architecture_application_policy_accepts_repeated_super_domain_and_ports_paths ... ok
+test architecture_application_policy_evaluates_unknown_crate_application_path ... ok
+test architecture_application_policy_rejects_byte_string_hex_space_sql ... ok
+test architecture_application_policy_rejects_aliased_foreign_infrastructure_import ... ok
+test architecture_application_policy_rejects_crate_infrastructure_import ... ok
+test architecture_application_policy_rejects_escaped_tab_sql ... ok
+test architecture_application_policy_rejects_escaped_newline_sql ... ok
+test architecture_application_policy_rejects_concat_sql ... ok
+test architecture_application_policy_rejects_grouped_repeated_super_infrastructure_import ... ok
+test architecture_application_policy_rejects_include_str_sql ... ok
+test architecture_application_policy_rejects_grouped_foreign_infrastructure_import ... ok
+test architecture_application_policy_rejects_local_grouped_infrastructure_import ... ok
+test architecture_application_policy_rejects_normal_string_sql ... ok
+test architecture_application_policy_rejects_multiline_direct_infrastructure_path ... ok
+test architecture_application_policy_rejects_pg_pool_in_port ... ok
+test architecture_application_policy_rejects_repeated_super_infrastructure_import ... ok
+test architecture_application_policy_rejects_raw_string_sql ... ok
+test architecture_application_policy_rejects_self_super_infrastructure_import ... ok
+test architecture_application_policy_rejects_spaced_aliased_infrastructure_path ... ok
+test architecture_application_policy_rejects_sqlx_in_application_file ... ok
+test architecture_application_policy_rejects_spaced_direct_infrastructure_path ... ok
+test architecture_application_policy_rejects_super_infrastructure_import ... ok
+test architecture_composition_policy_accepts_aliased_application_import ... ok
+test architecture_application_policy_rejects_self_grouped_infrastructure_alias_import ... ok
+test architecture_application_policy_rejects_own_module_infrastructure_import ... ok
+test architecture_composition_policy_accepts_grouped_application_only_import ... ok
+test architecture_composition_policy_accepts_public_application_api ... ok
+test architecture_application_policy_rejects_self_infrastructure_import ... ok
+test architecture_composition_policy_rejects_aliased_infrastructure_import ... ok
+test architecture_composition_policy_rejects_grouped_infrastructure_import ... ok
+test architecture_composition_policy_rejects_multiline_grouped_infrastructure_import ... ok
+test architecture_composition_policy_rejects_multiline_direct_infrastructure_path ... ok
+test architecture_composition_policy_rejects_spaced_aliased_infrastructure_path ... ok
+test architecture_composition_policy_rejects_spaced_direct_infrastructure_path ... ok
+test architecture_owning_module_extracts_known_and_unknown_crates ... ok
+test architecture_application_policy_rejects_triple_super_infrastructure_import ... ok
+test architecture_schema_policy_accepts_owning_schema_and_unqualified_table ... ok
+test architecture_schema_policy_accepts_uppercase_owning_schema ... ok
+test architecture_composition_policy_rejects_module_infrastructure_import ... ok
+test architecture_schema_policy_rejects_concat_foreign_schema ... ok
+test architecture_schema_policy_rejects_escaped_dot_foreign_schema ... ok
+test architecture_owning_module_path_helper_recognizes_crates ... ok
+test architecture_schema_ownership_policy_map_is_deterministic ... ok
+test architecture_schema_policy_rejects_uppercase_foreign_schema ... ok
+test architecture_sql_and_composition_policies_ignore_comment_mentions ... ok
+test architecture_schema_policy_rejects_foreign_schema_inside_raw_string_with_https ... ok
+test architecture_schema_policy_accepts_non_schema_concat ... ok
+test architecture_schema_policy_rejects_foreign_schema_qualified_sql ... ok
+test architecture_schema_policy_rejects_unicode_escaped_dot_foreign_schema ... ok
+test architecture_composition_forbids_module_infrastructure_imports ... ok
+test architecture_application_sql_policy_covers_late_phase_surfaces ... ok
+test architecture_module_sources_respect_schema_ownership ... ok
+test architecture_application_layers_forbid_sql_drivers ... ok
+
+test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests/assignment_repository_t150.rs (target/debug/deps/assignment_repository_t150-595bbfcc79a6f2f1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+     Running tests/auth_jwt_trust_matrix.rs (target/debug/deps/auth_jwt_trust_matrix-2bef12b786768ff5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+     Running tests/capacity_backup_restore.rs (target/debug/deps/capacity_backup_restore-83b66da46bfce996)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/completion_repository_t171.rs (target/debug/deps/completion_repository_t171-3e7423f50876e3f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/contract_dependency_probes.rs (target/debug/deps/contract_dependency_probes-be33b3fecb78eabb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/contract_synchronization_failure_codes.rs (target/debug/deps/contract_synchronization_failure_codes-33212e2330017dbe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/contract_typespec_schema_validation.rs (target/debug/deps/contract_typespec_schema_validation-f336c1fef8fd8511)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+     Running tests/deletion_contribution.rs (target/debug/deps/deletion_contribution-2b215e386062e3a7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/deletion_repository_t257.rs (target/debug/deps/deletion_repository_t257-cc0c40dc5520d3b5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/deletion_repository_t261.rs (target/debug/deps/deletion_repository_t261-cf78d1556da1e5d6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/eligibility_decision_cross_product.rs (target/debug/deps/eligibility_decision_cross_product-563bc35e0681f8ed)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/event_ingestion_adapter_t162.rs (target/debug/deps/event_ingestion_adapter_t162-7eca4d7db98fb200)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+     Running tests/event_repository_t158.rs (target/debug/deps/event_repository_t158-de74886266028c71)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+     Running tests/experiment_analysis_decisions.rs (target/debug/deps/experiment_analysis_decisions-293e5c83f6d912ee)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+     Running tests/experiment_analysis_outcomes.rs (target/debug/deps/experiment_analysis_outcomes-85c49a9111ecac31)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/experiment_assignment_and_timing.rs (target/debug/deps/experiment_assignment_and_timing-bc4e12b4cc13f5f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/experiment_assignment_timing_anchor_crypto.rs (target/debug/deps/experiment_assignment_timing_anchor_crypto-447dc3f49c5fcb10)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+     Running tests/experiment_configuration_repository_t148.rs (target/debug/deps/experiment_configuration_repository_t148-3c8e42b8272ba8a4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/export_repository_t255.rs (target/debug/deps/export_repository_t255-04cf5c3e1a28aa6f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/export_repository_t259.rs (target/debug/deps/export_repository_t259-e1d8d3c6604f6de5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/exposure_repository_t159.rs (target/debug/deps/exposure_repository_t159-ed784b3f4fa8a499)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/exposure_timing.rs (target/debug/deps/exposure_timing-c39d091245fdd4a8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/fault_injection.rs (target/debug/deps/fault_injection-c2e43475d6f2b049)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/feature_configuration_repository_t121.rs (target/debug/deps/feature_configuration_repository_t121-c9211ff3d2ed0bba)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/identity_authorization_two_owner.rs (target/debug/deps/identity_authorization_two_owner-5e6f25f67a0b911e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/identity_first_access_100.rs (target/debug/deps/identity_first_access_100-c2880afaacbda0dd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/identity_lifecycle_and_conflict.rs (target/debug/deps/identity_lifecycle_and_conflict-f6289abc4b807b52)
+
+running 2 tests
+test architecture_mapping_resolution_uses_owned_sqlx_transaction ... ok
+test architecture_mapping_audit_append_record_is_crate_private ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+     Running tests/identity_policy_principal_port.rs (target/debug/deps/identity_policy_principal_port-bfd450d86541f961)
+
+running 1 test
+test architecture_policy_provisioner_requires_mandatory_audit_plan ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/observability_metric_label_prohibition.rs (target/debug/deps/observability_metric_label_prohibition-b09ef3a7420cff81)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/offline_sync_outbox_protocol.rs (target/debug/deps/offline_sync_outbox_protocol-e46898b45d9776bf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/onboarding_audit_t127.rs (target/debug/deps/onboarding_audit_t127-338df1feddb93c08)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/onboarding_cleanup_adapter_t265.rs (target/debug/deps/onboarding_cleanup_adapter_t265-de43de3eb4a18d77)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/onboarding_event_digest_crypto.rs (target/debug/deps/onboarding_event_digest_crypto-a61c42a8c96a6830)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+     Running tests/onboarding_event_idempotency.rs (target/debug/deps/onboarding_event_idempotency-7a57c8da820df65f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/operation_digest_crypto.rs (target/debug/deps/operation_digest_crypto-76b872c50c409f76)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 0.00s
+
+     Running tests/operation_replay.rs (target/debug/deps/operation_replay-95576bccfa220f9f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/operation_repository_t098.rs (target/debug/deps/operation_repository_t098-762a43aa5ad23a98)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.00s
+
+     Running tests/operation_resurrection.rs (target/debug/deps/operation_resurrection-37a69cc60a07792e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/owner_export.rs (target/debug/deps/owner_export-9a4561d0468a2c30)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/product_fact_repository_t159.rs (target/debug/deps/product_fact_repository_t159-24795993694a9a2b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/profile_audit_outbox_t100.rs (target/debug/deps/profile_audit_outbox_t100-e4b3036fc733cdbf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/profile_catalogue_bootstrap.rs (target/debug/deps/profile_catalogue_bootstrap-a05bc4c0d91349b4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+
+     Running tests/profile_catalogue_support_change.rs (target/debug/deps/profile_catalogue_support_change-73036569430de3a0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_first_save.rs (target/debug/deps/profile_first_save-81e099a446fab60a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_migration_rollback.rs (target/debug/deps/profile_migration_rollback-10838764cd93ca54)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/profile_migration_smoke.rs (target/debug/deps/profile_migration_smoke-92ae89f26cd83133)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.00s
+
+     Running tests/profile_outbox_t170.rs (target/debug/deps/profile_outbox_t170-f425ccd1c05e8b78)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/profile_repository_t097.rs (target/debug/deps/profile_repository_t097-a65710f274d1b83f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/profile_role_invariants.rs (target/debug/deps/profile_role_invariants-b9cdc6348ebb0978)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+     Running tests/profile_sequential_10000.rs (target/debug/deps/profile_sequential_10000-4086afdb732370f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/profile_two_client_race_1000.rs (target/debug/deps/profile_two_client_race_1000-f56d750e4c100141)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/rate_limit_and_input_limits.rs (target/debug/deps/rate_limit_and_input_limits-4a02e4bf70972b86)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s
+
+     Running tests/retention_cleanup.rs (target/debug/deps/retention_cleanup-3657957485a931c6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/runtime_building_blocks.rs (target/debug/deps/runtime_building_blocks-a2c6593afbd968f3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 0.00s
+
+     Running tests/screen_document_capability_and_forbidden.rs (target/debug/deps/screen_document_capability_and_forbidden-0fe15a73eb0eb485)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/screen_document_feature_configuration.rs (target/debug/deps/screen_document_feature_configuration-8898c8ededa5308d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/screen_document_oversized.rs (target/debug/deps/screen_document_oversized-642a50f22e6cb783)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/screen_document_safe_fallback.rs (target/debug/deps/screen_document_safe_fallback-b45145ed6629da63)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/security_deleted_identity_digest.rs (target/debug/deps/security_deleted_identity_digest-5c96a9c0a51f54ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/session_document_repository_t119.rs (target/debug/deps/session_document_repository_t119-6756351e8e420b03)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/onboarding-9314035973f78094)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 307 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/shared_kernel-bbab971377cab241)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/test_support-4b2bf8529d1ce93a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+----- end stdout+stderr -----
+
+================================================================================
+SUMMARY
+exit_status: 0
+result: passed
