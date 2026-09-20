@@ -299,8 +299,7 @@ fn contract_typespec_api_error_fixture_coverage() -> Result<()> {
 }
 
 #[tokio::test]
-async fn contract_typespec_runtime_identity_error_envelopes_match_generated_schemas() -> Result<()>
-{
+async fn contract_typespec_runtime_mapping_error_envelopes_match_generated_schemas() -> Result<()> {
     use api_runtime::http::{
         RequestCorrelationId, authorize_active_user_error_response,
         resolve_product_user_error_response,
@@ -734,7 +733,7 @@ fn contract_typespec_every_protected_operation_includes_account_access_unavailab
 }
 
 #[test]
-fn contract_typespec_identity_unavailable_in_every_protected_503_union() -> Result<()> {
+fn contract_typespec_mapping_unavailable_in_every_protected_503_union() -> Result<()> {
     let loader = FixtureLoader::from_repo_root()?;
     let service_path = loader
         .repo_root()

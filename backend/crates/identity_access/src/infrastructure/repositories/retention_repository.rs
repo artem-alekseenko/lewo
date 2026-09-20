@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn tombstone_sql_expires_by_blocked_until_never_created_at() {
+    fn retention_tombstone_sql_expires_by_blocked_until_never_created_at() {
         assert!(DELETE_EXPIRED_TOMBSTONES_SQL.contains("blocked_until <="));
         assert!(DELETE_EXPIRED_TOMBSTONES_SQL.contains("LIMIT $2"));
         assert!(DELETE_EXPIRED_TOMBSTONES_SQL.contains("FOR UPDATE SKIP LOCKED"));
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn audit_sql_expires_by_occurred_at_never_owner_lookup() {
+    fn retention_audit_sql_expires_by_occurred_at_never_owner_lookup() {
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("occurred_at <="));
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("LIMIT $2"));
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("FOR UPDATE SKIP LOCKED"));
@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_sql_does_not_delete_account_identity_rows() {
+    fn retention_sql_does_not_delete_account_principal_rows() {
         let sql = sql_bundle();
         assert!(!sql.contains("DELETE FROM identity_access.product_users"));
         assert!(!sql.contains("DELETE FROM identity_access.policy_principals"));
@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_batch_limit_fails_closed() {
+    fn retention_zero_batch_limit_fails_closed() {
         assert_eq!(
             bind_batch_limit(0),
             Err(IdentityRetentionRepositoryError::InvalidBatchLimit)
@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn outcome_exposes_only_deleted_count() {
+    fn retention_outcome_exposes_only_deleted_count() {
         let empty = RetentionBatchOutcome::new(0);
         assert!(empty.is_empty());
         assert_eq!(empty.deleted_count(), 0);
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_mapper_is_credential_safe() {
+    fn retention_unavailable_mapper_is_credential_safe() {
         assert_eq!(
             unavailable(sqlx::Error::Protocol(
                 "postgres://user:secret@host/db".into()

@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_route_controls_rate_limit_all_four_protected_routes() {
+    async fn full_route_controls_abuse_caps_all_four_protected_routes() {
         let routes = [
             ("GET", LANGUAGE_PROFILE_PATH),
             ("POST", LANGUAGE_PROFILE_MUTATIONS_PATH),

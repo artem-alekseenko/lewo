@@ -181,13 +181,13 @@ mod tests {
     }
 
     #[test]
-    fn repository_implements_the_time_based_retention_port() {
+    fn retention_repository_implements_the_time_based_cleanup_port() {
         fn assert_port<T: LanguageProfileRetentionRepository>() {}
         assert_port::<SqlxLanguageProfileRetentionRepository>();
     }
 
     #[test]
-    fn compact_sql_requires_expiry_and_retention_cutoff_without_binding() {
+    fn retention_compact_sql_requires_expiry_and_cleanup_cutoff_without_binding() {
         assert!(COMPACT_EXPIRED_FULL_OPERATIONS_SQL.contains("expires_at <="));
         assert!(COMPACT_EXPIRED_FULL_OPERATIONS_SQL.contains("authorized_at <="));
         assert!(COMPACT_EXPIRED_FULL_OPERATIONS_SQL.contains("LIMIT $3"));
@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn audit_sql_expires_by_occurred_at_never_owner_or_binding_lookup() {
+    fn retention_audit_sql_expires_by_occurred_at_never_owner_or_binding_lookup() {
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("occurred_at <="));
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("LIMIT $2"));
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("FOR UPDATE SKIP LOCKED"));
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_batch_limit_fails_closed() {
+    fn retention_zero_batch_limit_fails_closed() {
         assert_eq!(
             bind_batch_limit(0),
             Err(LanguageProfileRetentionRepositoryError::InvalidBatchLimit)
@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn outcome_exposes_only_deleted_count() {
+    fn retention_outcome_exposes_only_deleted_count() {
         let empty = RetentionBatchOutcome::new(0);
         assert!(empty.is_empty());
         assert_eq!(empty.deleted_count(), 0);
@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_mapper_is_credential_safe_and_omits_binding() {
+    fn retention_unavailable_mapper_is_credential_safe_and_omits_binding() {
         assert_eq!(
             unavailable(sqlx::Error::Protocol(
                 "postgres://user:secret@host/db account_binding_id=11111111-1111-4111-8111-111111111111"

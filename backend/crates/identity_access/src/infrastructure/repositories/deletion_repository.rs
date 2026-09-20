@@ -617,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn deidentification_replaces_raw_identity_without_digest_correlation() {
+    fn deidentification_replaces_raw_principal_without_digest_correlation() {
         let principal = [
             0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x40, 0x0a, 0x80, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a,
             0x0a, 0x0a,

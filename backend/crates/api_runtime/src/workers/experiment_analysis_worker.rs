@@ -766,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn worker_source_does_not_query_private_tables_or_drivers() {
+    fn experiment_analysis_worker_source_does_not_query_private_tables_or_drivers() {
         let source = include_str!("experiment_analysis_worker.rs");
         let production = source
             .split("#[cfg(test)]")
@@ -784,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn analysis_cutoff_is_stable_across_the_outcome_window() {
+    fn experiment_analysis_cutoff_is_stable_across_the_outcome_window() {
         let first = analysis_cutoff_at(ServerInstant::from_unix_micros(NOW_MICROS));
         let later = analysis_cutoff_at(ServerInstant::from_unix_micros(NOW_MICROS + 1_000));
         assert_eq!(first, later);
@@ -792,7 +792,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_waits_for_mature_outcome_windows_without_persisting() {
+    async fn experiment_analysis_tick_waits_for_mature_outcome_windows_without_persisting() {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, signals) = worker_bundle(
             FakeOutboxStore::drained(),
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_treats_open_windows_in_ready_facts_as_immature() {
+    async fn experiment_analysis_tick_treats_open_windows_in_ready_facts_as_immature() {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, _) = worker_bundle(
             FakeOutboxStore::drained(),
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_verifies_outbox_watermark_and_withholds_analysis() {
+    async fn experiment_analysis_tick_verifies_outbox_watermark_and_withholds_analysis() {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, signals) = worker_bundle(
             FakeOutboxStore::pending(),
@@ -861,7 +861,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_decides_and_persists_one_immutable_result_per_cutoff() {
+    async fn experiment_analysis_tick_decides_and_persists_one_immutable_result_per_cutoff() {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, signals) = worker_bundle(
             FakeOutboxStore::drained(),
@@ -921,7 +921,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_stops_delivery_when_decision_is_safety_stopped() {
+    async fn experiment_analysis_tick_stops_delivery_when_decision_is_safety_stopped() {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, signals) = worker_bundle(
             FakeOutboxStore::drained(),
@@ -945,7 +945,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_is_idempotent_on_restart_and_retries_safety_stop() {
+    async fn experiment_analysis_tick_is_idempotent_on_restart_and_retries_safety_stop() {
         let snapshots = FakeSnapshots::new();
         let decided = decide_experiment(
             OUTCOME_RULE_VERSION,
@@ -977,7 +977,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_until_stopped_returns_immediately_when_stop_is_already_requested() {
+    async fn experiment_analysis_run_until_stopped_returns_immediately_when_stop_is_already_requested()
+     {
         let signals = RecordingSignals::new();
         let (worker, snapshots, stop, _) = worker_bundle(
             FakeOutboxStore::drained(),
@@ -994,14 +995,14 @@ mod tests {
     }
 
     #[test]
-    fn registry_construction_still_starts_no_tasks() {
+    fn experiment_analysis_registry_construction_still_starts_no_tasks() {
         let registry = crate::workers::WorkerRegistry::new();
         assert!(registry.starts_no_tasks());
         assert!(registry.is_empty());
     }
 
     #[test]
-    fn facts_debug_redacts_configuration_digest() {
+    fn experiment_analysis_facts_debug_redacts_configuration_digest() {
         let rendered = format!("{:?}", winner_facts());
         assert!(rendered.contains("REDACTED"));
         assert!(!rendered.contains("A5"));

@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn worker_source_does_not_query_private_tables_or_drivers() {
+    fn retention_worker_source_does_not_query_private_tables_or_drivers() {
         let source = include_str!("retention_worker.rs");
         let production = source
             .split("#[cfg(test)]")
@@ -705,7 +705,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_schedules_bounded_batches_through_module_owned_cleanup_services() {
+    async fn retention_tick_schedules_bounded_batches_through_module_owned_cleanup_services() {
         let mut identity = ok_identity();
         identity.tombstones = Ok(IdentityBatch::new(2));
         identity.audits = Ok(IdentityBatch::new(3));
@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_idle_is_idempotent_success_without_identifiers() {
+    async fn retention_tick_idle_is_idempotent_success_without_identifiers() {
         let signals = RecordingSignals::new();
         let harness = harness(ok_identity(), ok_profile(), ok_onboarding(), 8, signals);
         let stop = RetentionWorkerStop::new();
@@ -804,7 +804,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn zero_batch_limit_fails_closed_without_calling_cleanup_services() {
+    async fn retention_zero_batch_limit_fails_closed_without_calling_cleanup_services() {
         let signals = RecordingSignals::new();
         let harness = harness(ok_identity(), ok_profile(), ok_onboarding(), 0, signals);
         let stop = RetentionWorkerStop::new();
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn identity_unavailable_still_schedules_independent_module_batches() {
+    async fn retention_mapping_unavailable_still_schedules_independent_module_batches() {
         let mut identity = ok_identity();
         identity.tombstones = Err(IdentityRetentionRepositoryError::Unavailable);
         let mut profile = ok_profile();
@@ -872,7 +872,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_stops_without_work_when_stop_is_already_requested() {
+    async fn retention_tick_stops_without_work_when_stop_is_already_requested() {
         let signals = RecordingSignals::new();
         let harness = harness(ok_identity(), ok_profile(), ok_onboarding(), 8, signals);
         let stop = RetentionWorkerStop::new();
@@ -894,7 +894,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tick_skips_remaining_modules_when_stop_is_requested_after_identity() {
+    async fn retention_tick_skips_remaining_modules_when_stop_is_requested_after_mapping() {
         let stop = RetentionWorkerStop::new();
         let mut identity = ok_identity();
         identity.tombstones = Ok(IdentityBatch::new(1));
@@ -929,7 +929,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_until_stopped_returns_immediately_when_stop_is_already_requested() {
+    async fn retention_run_until_stopped_returns_immediately_when_stop_is_already_requested() {
         let mut identity = ok_identity();
         identity.tombstones = Ok(IdentityBatch::new(1));
         let signals = RecordingSignals::new();
@@ -942,14 +942,14 @@ mod tests {
     }
 
     #[test]
-    fn registry_construction_still_starts_no_tasks() {
+    fn retention_registry_construction_still_starts_no_tasks() {
         let registry = crate::workers::WorkerRegistry::new();
         assert!(registry.starts_no_tasks());
         assert!(registry.is_empty());
     }
 
     #[test]
-    fn signals_debug_excludes_identifiers_and_secrets() {
+    fn retention_signals_debug_excludes_identifiers_and_secrets() {
         let signal = RetentionWorkerSignal::Batch {
             identity_tombstones_deleted: 1,
             identity_audits_deleted: 2,

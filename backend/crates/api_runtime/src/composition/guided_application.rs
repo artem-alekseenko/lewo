@@ -821,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn guided_auth_composition_is_production_by_default() {
+    fn guided_verifier_composition_is_production_by_default() {
         let source = MapSettingsSource::new();
         assert!(matches!(
             guided_auth_composition(&source),
@@ -830,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn guided_auth_composition_requires_explicit_test_inputs() {
+    fn guided_verifier_composition_requires_explicit_test_inputs() {
         let missing_bearer = MapSettingsSource::new()
             .with(AUTH_COMPOSITION_KEY, TEST_AUTH_COMPOSITION)
             .with(

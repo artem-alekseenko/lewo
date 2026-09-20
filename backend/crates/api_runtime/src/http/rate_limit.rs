@@ -779,7 +779,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_proxy_rate_limit_and_decode_layers() {
+    async fn router_registers_proxy_and_decode_layers() {
         let clock = RateLimitClock::production();
         let state =
             GuidedRateLimitState::from_settings_with_clock(&tiny_settings(2, 60, 1), clock.clone());

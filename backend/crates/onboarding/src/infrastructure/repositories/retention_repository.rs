@@ -390,13 +390,13 @@ mod tests {
     }
 
     #[test]
-    fn repository_implements_the_time_based_cleanup_port() {
+    fn retention_repository_implements_the_time_based_cleanup_port() {
         fn assert_port<T: OnboardingRetentionRepository>() {}
         assert_port::<SqlxOnboardingRetentionRepository>();
     }
 
     #[test]
-    fn every_cleanup_delete_is_time_bounded_without_update_locks() {
+    fn retention_every_cleanup_delete_is_time_bounded_without_update_locks() {
         for sql in time_based_sql() {
             assert!(sql.contains("TIMESTAMPTZ 'epoch' + $1 * INTERVAL '1 microsecond'"));
             assert!(sql.contains("LIMIT $2"));
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn analytics_sql_expires_by_server_time_columns() {
+    fn retention_analytics_sql_expires_by_server_time_columns() {
         assert!(DELETE_EXPIRED_COUNTED_EXPOSURES_SQL.contains("received_at <="));
         assert!(
             DELETE_EXPIRED_COUNTED_EXPOSURES_SQL
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn document_sql_expires_by_created_at_never_cache_expiry_or_binding() {
+    fn retention_document_sql_expires_by_created_at_never_cache_expiry_or_binding() {
         assert!(DELETE_EXPIRED_SCREEN_DOCUMENT_RESOLUTIONS_SQL.contains("created_at <="));
         assert!(
             DELETE_EXPIRED_SCREEN_DOCUMENT_RESOLUTIONS_SQL
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_sql_expires_by_expires_at_never_owner_lookup() {
+    fn retention_snapshot_sql_expires_by_expires_at_never_owner_lookup() {
         assert!(DELETE_EXPIRED_ANALYSIS_SNAPSHOTS_SQL.contains("expires_at <="));
         assert!(
             DELETE_EXPIRED_ANALYSIS_SNAPSHOTS_SQL
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn audit_sql_expires_by_occurred_at_never_owner_or_binding_lookup() {
+    fn retention_audit_sql_expires_by_occurred_at_never_owner_or_binding_lookup() {
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("occurred_at <="));
         assert!(DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("LIMIT $2"));
         assert!(!DELETE_EXPIRED_AUDIT_RECORDS_SQL.contains("FOR UPDATE"));
@@ -515,14 +515,14 @@ mod tests {
     }
 
     #[test]
-    fn parent_row_sql_waits_for_dependents() {
+    fn retention_parent_row_sql_waits_for_dependents() {
         assert!(DELETE_EXPIRED_SCREEN_DOCUMENT_RESOLUTIONS_SQL.contains("NOT EXISTS"));
         assert!(DELETE_EXPIRED_ASSIGNMENTS_SQL.contains("NOT EXISTS"));
         assert!(DELETE_EXPIRED_SESSIONS_SQL.contains("NOT EXISTS"));
     }
 
     #[test]
-    fn zero_batch_limit_fails_closed() {
+    fn retention_zero_batch_limit_fails_closed() {
         assert_eq!(
             bind_batch_limit(0),
             Err(OnboardingRetentionRepositoryError::InvalidBatchLimit)
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn outcome_exposes_only_deleted_count() {
+    fn retention_outcome_exposes_only_deleted_count() {
         let empty = RetentionBatchOutcome::new(0);
         assert!(empty.is_empty());
         assert_eq!(empty.deleted_count(), 0);
@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_mapper_is_credential_safe_and_omits_binding() {
+    fn retention_unavailable_mapper_is_credential_safe_and_omits_binding() {
         assert_eq!(
             unavailable(sqlx::Error::Protocol(
                 "postgres://user:secret@host/db account_binding_id=11111111-1111-4111-8111-111111111111"

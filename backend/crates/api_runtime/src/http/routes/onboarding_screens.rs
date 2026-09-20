@@ -2126,7 +2126,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn compatible_resolve_returns_typespec_screen_document_without_owner() {
+    async fn compatible_resolve_returns_typespec_semantic_screen_without_owner() {
         let account_binding = binding(0x61);
         let harness = harness(Ok(Some(enabled_feature())), None, account_binding);
         let request = parse_resolve_request(valid_resolve_json()).expect("request");
@@ -2315,12 +2315,12 @@ mod tests {
     }
 
     #[test]
-    fn architecture_screen_document_bytes_at_256_kib_are_issued() {
+    fn architecture_semantic_screen_bytes_at_256_kib_are_issued() {
         assert!(bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES]).is_ok());
     }
 
     #[test]
-    fn architecture_screen_document_bytes_over_256_kib_are_rejected() {
+    fn architecture_semantic_screen_bytes_over_256_kib_are_rejected() {
         assert!(matches!(
             bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES + 1]),
             Err(ScreenDocumentLimitError::Oversized)
@@ -2328,7 +2328,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn architecture_oversized_screen_document_is_typespec_413_without_document_body() {
+    async fn architecture_oversized_semantic_screen_is_typespec_413_without_document_body() {
         let error = bounded_screen_document_bytes(vec![b'x'; SCREEN_DOCUMENT_MAX_BYTES + 1])
             .expect_err("rejected");
         assert_eq!(error, ScreenDocumentLimitError::Oversized);

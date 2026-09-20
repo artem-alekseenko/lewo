@@ -1,6 +1,8 @@
 //! HTTP adapter composition namespace.
 
 pub mod auth_middleware;
+#[cfg(test)]
+mod bearer_limit_architecture;
 pub mod decode_limits;
 pub mod error_envelope;
 pub mod error_map;

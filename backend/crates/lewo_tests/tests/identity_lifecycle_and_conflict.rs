@@ -830,7 +830,7 @@ async fn identity_deleted_identity_rebinding_is_blocked_and_audited() -> Result<
 }
 
 #[tokio::test]
-async fn identity_mapped_http_errors_match_generated_contract_envelopes() -> Result<()> {
+async fn identity_mapped_http_errors_match_generated_wire_envelopes() -> Result<()> {
     let correlation = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
     const DISCLOSURE_FORBIDDEN: &[&str] = &[
         "error",
@@ -1157,7 +1157,7 @@ async fn identity_lifecycle_precedence_over_access_and_consent_matrix() -> Resul
 }
 
 #[test]
-fn architecture_identity_audit_append_record_is_crate_private() -> Result<()> {
+fn architecture_mapping_audit_append_record_is_crate_private() -> Result<()> {
     let repo_root = find_repo_root()?;
     let source = std::fs::read_to_string(
         repo_root.join("backend/crates/identity_access/src/application/audit_policy.rs"),
@@ -1174,7 +1174,7 @@ fn architecture_identity_audit_append_record_is_crate_private() -> Result<()> {
 }
 
 #[test]
-fn architecture_identity_resolution_uses_owned_sqlx_transaction() -> Result<()> {
+fn architecture_mapping_resolution_uses_owned_sqlx_transaction() -> Result<()> {
     let repo_root = find_repo_root()?;
     let source = std::fs::read_to_string(repo_root.join(
         "backend/crates/identity_access/src/infrastructure/repositories/identity_resolution_unit_of_work.rs",

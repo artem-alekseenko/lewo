@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_retention_horizon_is_rejected_at_construction() {
+    fn zero_cleanup_horizon_is_rejected_at_construction() {
         assert_eq!(
             service(
                 Ok(RetentionBatchOutcome::new(0)),
@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn source_owns_rules_through_the_retention_port_without_sqlx() {
+    fn source_owns_rules_through_the_cleanup_port_without_sqlx() {
         let source = include_str!("cleanup_retention.rs");
         let production = source
             .split("#[cfg(test)]")

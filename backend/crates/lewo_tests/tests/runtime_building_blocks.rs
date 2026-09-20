@@ -511,7 +511,7 @@ fn runtime_worker_registry_orders_and_rejects_duplicates_without_starting_tasks(
 }
 
 #[test]
-fn runtime_worker_registry_rejects_retention_when_experiment_analysis_lacks_preceding_outbox() {
+fn runtime_worker_registry_rejects_cleanup_worker_when_analysis_worker_lacks_preceding_outbox() {
     let mut registry = WorkerRegistry::new();
     registry
         .register(EXPERIMENT_ANALYSIS_WORKER_ID)

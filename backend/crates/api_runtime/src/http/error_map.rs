@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn infrastructure_failures_do_not_use_eligibility_unavailable() {
+    fn infrastructure_failures_do_not_use_access_unavailable() {
         for error in [
             IdentityResolutionApplicationError::AuditPersistenceUnavailable,
             IdentityResolutionApplicationError::MappingStorageUnavailable,
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_audit_failure_maps_to_identity_unavailable() {
+    fn lifecycle_audit_failure_maps_to_mapping_unavailable() {
         assert_eq!(
             map_authorize_active_user_error(AuthorizeActiveUserError::AuditPersistenceUnavailable)
                 .code,

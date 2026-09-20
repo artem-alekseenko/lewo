@@ -1,0 +1,28 @@
+repo_root=/home/artem/.local/share/lewo-agent-orchestration/cap/workspaces/runs/E5KXR7NHBLOQ27BD5YK4JXQN5KDNXQD6XBCWH2MA5VZZ5GVEYNXQ/workspaces/wt0
+mode=list
+discovery=preflight cargo test --locked --workspace -- --list with qualified-name collision checks and leaf-prefix membership
+ignored_doctests=0
+filter=contract_ valid_members=26
+filter=architecture_ valid_members=118
+filter=auth_ valid_members=58
+filter=identity_ valid_members=56
+filter=eligibility_ valid_members=4
+filter=rate_limit_ valid_members=24
+filter=profile_domain_ valid_members=67
+filter=profile_postgres_ valid_members=90
+filter=profile_concurrency_ valid_members=2
+filter=operation_replay_ valid_members=11
+filter=operation_resurrection_ valid_members=4
+filter=screen_document_ valid_members=16
+filter=offline_sync_ valid_members=6
+filter=analytics_delivery_fault_ valid_members=5
+filter=experiment_assignment_ valid_members=15
+filter=exposure_timing_ valid_members=8
+filter=onboarding_event_idempotency_ valid_members=10
+filter=experiment_analysis_ valid_members=42
+filter=observability_ valid_members=11
+filter=fault_injection_ valid_members=9
+filter=owner_export_ valid_members=2
+filter=retention_ valid_members=58
+filter=deletion_contribution_ valid_members=3
+verify-quickstart-filters: list completed for 23 filters

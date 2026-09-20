@@ -566,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn source_owns_rules_through_the_retention_port_without_sqlx_or_tombstone_expiry() {
+    fn source_owns_rules_through_the_cleanup_port_without_sqlx_or_tombstone_expiry() {
         let source = include_str!("cleanup_retention.rs");
         let production = source
             .split("#[cfg(test)]")

@@ -926,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn wrong_contract_major_is_capability_mismatch() {
+    fn wrong_wire_major_is_capability_mismatch() {
         let capabilities = ClientCapabilities::try_from_input(ClientCapabilitiesInput {
             contract_major: 2,
             platform: ClientPlatform::Ios,

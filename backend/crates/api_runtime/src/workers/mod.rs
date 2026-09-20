@@ -212,13 +212,13 @@ mod tests {
     }
 
     #[test]
-    fn register_experiment_analysis_worker_is_on_the_workers_facade() {
+    fn register_analysis_worker_is_on_the_workers_facade() {
         let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> =
             register_experiment_analysis_worker;
     }
 
     #[test]
-    fn register_retention_worker_is_on_the_workers_facade() {
+    fn register_cleanup_worker_is_on_the_workers_facade() {
         let _: fn(&mut WorkerRegistry) -> Result<(), WorkerRegistryError> =
             register_retention_worker;
     }
@@ -296,8 +296,8 @@ mod tests {
     }
 
     #[test]
-    fn retention_worker_is_registered_after_outbox_and_experiment_analysis_without_starting_tasks()
-    {
+    fn retention_cleanup_worker_is_registered_after_outbox_and_analysis_worker_without_starting_tasks()
+     {
         let mut registry = WorkerRegistry::new();
         assert!(registry.is_empty());
         assert!(registry.starts_no_tasks());
@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_registration_inserts_experiment_analysis_when_only_outbox_is_present() {
+    fn retention_registration_inserts_analysis_worker_when_only_outbox_is_present() {
         let mut registry = WorkerRegistry::new();
         register_outbox_worker(&mut registry).expect("register outbox worker");
 
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_registration_rejects_experiment_analysis_without_preceding_outbox() {
+    fn retention_registration_rejects_analysis_worker_without_preceding_outbox() {
         let mut registry = WorkerRegistry::new();
         registry
             .register(EXPERIMENT_ANALYSIS_WORKER_ID)
@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_registration_rejects_experiment_analysis_registered_before_outbox() {
+    fn retention_registration_rejects_analysis_worker_registered_before_outbox() {
         let mut registry = WorkerRegistry::new();
         registry
             .register(EXPERIMENT_ANALYSIS_WORKER_ID)

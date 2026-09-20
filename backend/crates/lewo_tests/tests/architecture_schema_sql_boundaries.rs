@@ -214,7 +214,7 @@ fn architecture_application_discovery_does_not_miss_or_skip_late_sources() -> Re
 }
 
 #[test]
-fn architecture_application_discovery_rejects_off_contract_application_trees() -> Result<()> {
+fn architecture_application_discovery_rejects_off_wire_application_trees() -> Result<()> {
     let repo = find_repo_root()?;
     let crates_root = repo.join("backend/crates");
     let mut found = Vec::new();

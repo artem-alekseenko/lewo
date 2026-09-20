@@ -904,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn onboarding_audit_policy_retention_export_and_deletion_never_carry_binding_or_payload() {
+    fn onboarding_audit_policy_cleanup_export_and_erasure_never_carry_binding_or_payload() {
         let policy = policy();
         let (owner, _, _, correlation) = ids();
         let retention = policy

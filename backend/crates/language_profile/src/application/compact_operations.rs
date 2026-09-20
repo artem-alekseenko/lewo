@@ -614,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_retention_horizon_is_rejected_at_construction() {
+    fn zero_cleanup_horizon_is_rejected_at_construction() {
         let operations = Arc::new(FakeOperations {
             calls: Arc::new(Mutex::new(Vec::new())),
             seen: Arc::new(Mutex::new(Vec::new())),
