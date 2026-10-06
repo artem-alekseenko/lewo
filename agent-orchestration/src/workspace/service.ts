@@ -438,6 +438,15 @@ export class WorkspaceService {
       );
     }
 
+    // Re-assert the trusted current-task projection after the executor (or a
+    // restored continuation) has finished. The model must not be able to drop
+    // one half of checkbox/baseline tracking from the reviewed commit tree.
+    synchronizeTrustedTaskCompletionTracking({
+      repositoryKey: this.deps.repositoryRegistry.configuredRepositoryKey,
+      worktreeAbs: ownedPath,
+      taskKey: input.taskKey,
+    });
+
     const treeRevision = measureTrustedTreeRevision(ownedPath);
 
     const payload: WorkspaceRevisionMeasurementPayloadV1 = {

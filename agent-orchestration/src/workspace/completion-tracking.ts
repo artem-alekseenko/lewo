@@ -137,7 +137,11 @@ function runTaskTool(root: string, args: readonly string[]): void {
     maxBuffer: 4 * 1024 * 1024,
   });
   if (result.error !== undefined || result.status !== 0) {
-    fail(`task tooling failed: ${args.at(-1) ?? "unknown"}`);
+    const reason =
+      result.error !== undefined
+        ? result.error.message
+        : `exit status ${String(result.status)}`;
+    fail(`task tooling failed: ${args.at(-1) ?? "unknown"} (${reason})`);
   }
 }
 
@@ -159,7 +163,10 @@ export function synchronizeTrustedTaskCompletionTracking(input: {
     if (matches.length > 1 || (matches.length === 1 && found !== null)) fail(`task ${taskId} is ambiguous`);
     if (matches.length === 1) found = { relative, body, checked: matches[0]![1] === "x" };
     for (const match of body.matchAll(TASK_LINE_GLOBAL)) {
-      if ((match[1] === "x") !== baselineSet.has(match[2]!)) {
+      if (
+        match[2] !== taskId &&
+        (match[1] === "x") !== baselineSet.has(match[2]!)
+      ) {
         fail(`baseline and checkbox disagree for ${match[2]}`);
       }
     }
@@ -167,17 +174,20 @@ export function synchronizeTrustedTaskCompletionTracking(input: {
   if (found === null) fail(`task ${taskId} is absent from task fragments`);
 
   const baselineContains = baseline.completedSourceTaskIds.includes(taskId);
-  if (found.checked !== baselineContains) {
-    fail(`task ${taskId} checkbox and baseline disagree before synchronization`);
+  if (found.checked && baselineContains) {
+    return; // Activity retry/recovery after a successful prior projection.
   }
-  if (found.checked) return; // Activity retry/recovery after a successful prior projection.
 
-  const exact = new RegExp(`^- \\[ \\] ${taskId}\\b`, "m");
-  const updated = found.body.replace(exact, `- [x] ${taskId}`);
-  if (updated === found.body) fail(`task ${taskId} checkbox could not be updated`);
-  writeUtf8(input.worktreeAbs, found.relative, updated);
-  baseline.completedSourceTaskIds.push(taskId);
-  writeUtf8(input.worktreeAbs, BASELINE, `${JSON.stringify(baseline, null, 2)}\n`);
+  if (!found.checked) {
+    const exact = new RegExp(`^- \\[ \\] ${taskId}\\b`, "m");
+    const updated = found.body.replace(exact, `- [x] ${taskId}`);
+    if (updated === found.body) fail(`task ${taskId} checkbox could not be updated`);
+    writeUtf8(input.worktreeAbs, found.relative, updated);
+  }
+  if (!baselineContains) {
+    baseline.completedSourceTaskIds.push(taskId);
+    writeUtf8(input.worktreeAbs, BASELINE, `${JSON.stringify(baseline, null, 2)}\n`);
+  }
   updateCompactStatus(input.worktreeAbs, fragments);
   runTaskTool(input.worktreeAbs, ["scripts/tasks/generate-language-profile-onboarding-tasks.py"]);
   runTaskTool(input.worktreeAbs, ["scripts/tasks/generate-language-profile-onboarding-tasks.py", "--check"]);
