@@ -34,6 +34,20 @@ for `LEWO_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_PROJECT_ID`. Replace only
 the `REPLACE_*` values and the service-account path with values from that same
 Firebase project.
 
+If an existing local Compose PostgreSQL volume and its stopped containers are
+being reused, recover their matching passwords and key mount without printing
+them:
+
+```bash
+node deploy/k6-fixture/recover-local-runtime-config.mjs
+```
+
+This creates `~/.config/lewo-secrets/lewo-k6-runtime.env` with mode `0600`.
+The local `k6.env` sources it so Compose sees the same credentials that created
+the persisted volume. If the old temporary HMAC directory no longer exists, the
+helper creates fresh local-only HMAC files under the same secrets directory.
+The command refuses to overwrite an existing env file or key-material directory.
+
 Equivalent manual setup:
 
 ```bash
