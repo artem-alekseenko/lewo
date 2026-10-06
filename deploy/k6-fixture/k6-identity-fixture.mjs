@@ -18,6 +18,20 @@ export const DEFAULT_COUNT = 25;
 export const MAX_COUNT = 100;
 const FIXTURE_PREFIX = "lewo-k6-";
 const GOOGLE_TOKEN_ENDPOINT = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken";
+const PROVISIONING_HOOK_ENVIRONMENT = [
+  "LEWO_CATALOGUE_PUBLISH_PASSWORD",
+  "LEWO_FIREBASE_PROJECT_ID",
+  "LEWO_IDENTITY_ACCESS_PASSWORD",
+  "LEWO_KEY_MATERIAL_DIR",
+  "LEWO_LANGUAGE_PROFILE_PASSWORD",
+  "LEWO_ONBOARDING_PASSWORD",
+  "LEWO_POSTGRES_PASSWORD",
+  "LEWO_TRUSTED_PROXY_PEER",
+  "VITE_FIREBASE_API_KEY",
+  "VITE_FIREBASE_APP_ID",
+  "VITE_FIREBASE_AUTH_DOMAIN",
+  "VITE_FIREBASE_PROJECT_ID",
+];
 
 function fail(message) {
   throw new Error(`k6-identity-fixture: ${message}`);
@@ -104,11 +118,22 @@ function requireEnvironment({ needsApiKey = true } = {}) {
   return { projectId, apiKey, hook };
 }
 
+export function provisioningHookEnvironment(source, manifestFile) {
+  const environment = {
+    PATH: source.PATH ?? "",
+    LEWO_K6_PROVISION_INPUT: manifestFile,
+  };
+  for (const name of PROVISIONING_HOOK_ENVIRONMENT) {
+    if (source[name] !== undefined) environment[name] = source[name];
+  }
+  return environment;
+}
+
 async function runHook(hook, action, manifestFile) {
   await new Promise((resolvePromise, reject) => {
     const child = spawn(hook, [action, "--input", manifestFile], {
       stdio: ["ignore", "inherit", "inherit"],
-      env: { PATH: process.env.PATH ?? "", LEWO_K6_PROVISION_INPUT: manifestFile },
+      env: provisioningHookEnvironment(process.env, manifestFile),
     });
     child.once("error", () => reject(new Error("trusted provisioning hook could not start")));
     child.once("exit", (code, signal) => {

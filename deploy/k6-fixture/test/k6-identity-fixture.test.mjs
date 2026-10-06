@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanup, parseArgs, prepare, usage } from "../k6-identity-fixture.mjs";
+import {
+  cleanup,
+  parseArgs,
+  prepare,
+  provisioningHookEnvironment,
+  usage,
+} from "../k6-identity-fixture.mjs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +29,22 @@ test("cleanup requires a manifest", () => {
 test("usage documents the provision hook and never accepts a raw token", () => {
   assert.match(usage(), /LEWO_K6_POLICY_PROVISION_COMMAND/);
   assert.doesNotMatch(usage(), /LEWO_K6_BEARER_TOKENS/);
+});
+
+test("provisioning hook receives only its explicit Compose environment", () => {
+  const environment = provisioningHookEnvironment({
+    PATH: "/bin",
+    LEWO_POSTGRES_PASSWORD: "database-secret",
+    VITE_FIREBASE_API_KEY: "public-web-key",
+    GOOGLE_APPLICATION_CREDENTIALS: "/private/service-account.json",
+    LEWO_K6_FIREBASE_WEB_API_KEY: "firebase-exchange-key",
+  }, "/tmp/manifest.json");
+  assert.deepEqual(environment, {
+    PATH: "/bin",
+    LEWO_K6_PROVISION_INPUT: "/tmp/manifest.json",
+    LEWO_POSTGRES_PASSWORD: "database-secret",
+    VITE_FIREBASE_API_KEY: "public-web-key",
+  });
 });
 
 test("prepare provisions subjects before minting tokens and never stores tokens in manifest", async () => {
