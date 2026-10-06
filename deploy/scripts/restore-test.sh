@@ -34,7 +34,8 @@ Environment:
   LEWO_RESTORE_KEY_FILE                 Optional AES key file (ephemeral if unset)
   LEWO_RESTORE_REPORT_PATH              Optional machine-readable report path
   LEWO_RESTORE_REPORT_DIR               Compose: writable host report directory
-  LEWO_RESTORE_DOCKER_NETWORK           Docker network when client tools are absent
+  LEWO_RESTORE_DOCKER_NETWORK           Docker network when matching PostgreSQL 18
+                                        client tools are absent
 
 A supplied backup fails closed unless an independently produced checksum sidecar
 (.sha256) or LEWO_RESTORE_BACKUP_CHECKSUM_PATH is present and verifies before
@@ -214,6 +215,7 @@ check_topology() {
 
   check_supplied_backup_checksum_policy
   check_rto_includes_verification_policy
+  check_dump_restore_client_major_policy
 }
 
 rfc3339_to_epoch() {
@@ -263,21 +265,51 @@ docker_pg_network_args() {
   esac
 }
 
+pg_client_major() {
+  local bin="$1"
+  local text major
+  text="$("${bin}" --version 2>/dev/null)" || return 1
+  major="$(printf '%s\n' "${text}" | sed -n 's/^.*PostgreSQL) \([0-9][0-9]*\).*/\1/p')"
+  [[ -n "${major}" ]] || return 1
+  printf '%s\n' "${major}"
+}
+
+# pg_dump/pg_restore abort when the host client is older than the server
+# (GitHub-hosted ubuntu-24.04 ships 16.x; the reviewed pin is PostgreSQL 18.4).
+host_pg_bin_usable() {
+  local bin="$1"
+  command -v "${bin}" >/dev/null 2>&1 || return 1
+  case "${bin}" in
+    pg_dump|pg_restore|pg_dumpall)
+      local major
+      major="$(pg_client_major "${bin}")" || return 1
+      [[ "${major}" -ge "${PG_MAJOR_REQUIRED}" ]]
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
 run_pg_bin() {
   local bin="$1"
   shift
-  if command -v "${bin}" >/dev/null 2>&1; then
+  if host_pg_bin_usable "${bin}"; then
     "${bin}" "$@"
     return
   fi
-  command -v docker >/dev/null 2>&1 || fail "${bin} is required (install PostgreSQL client tools or docker)"
+  command -v docker >/dev/null 2>&1 \
+    || fail "${bin} matching PostgreSQL ${PG_MAJOR_REQUIRED} is required (install matching client tools or docker)"
   local -a net_args=()
+  local -a vol_args=()
   mapfile -t net_args < <(docker_pg_network_args)
+  if [[ -n "${WORK_DIR:-}" ]]; then
+    vol_args=(-v "${WORK_DIR}:${WORK_DIR}" -w "${WORK_DIR}")
+  fi
   docker run --rm \
     "${net_args[@]}" \
+    "${vol_args[@]}" \
     -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE \
-    -v "${WORK_DIR}:${WORK_DIR}" \
-    -w "${WORK_DIR}" \
     "${PG_IMAGE_PIN}" \
     "${bin}" "$@"
 }
@@ -528,6 +560,69 @@ EOF
     fail "RTO measurement must include restore verification and required cleanup"
   fi
   pass "RTO measurement includes restore, integrity, owner-isolation, and required cleanup"
+}
+
+dump_restore_client_major_gated() {
+  awk '
+    /^host_pg_bin_usable\(\) \{/ { in_usable = 1 }
+    in_usable { usable = usable $0 "\n" }
+    in_usable && /^}$/ { in_usable = 0 }
+    /^run_pg_bin\(\) \{/ { in_run = 1 }
+    in_run { run = run $0 "\n" }
+    in_run && /^}$/ { in_run = 0 }
+    END {
+      if (usable !~ /pg_dump\|pg_restore/) {
+        print "host_pg_bin_usable must special-case pg_dump/pg_restore"
+        exit 1
+      }
+      if (usable !~ /PG_MAJOR_REQUIRED/) {
+        print "dump/restore clients must be compared against PG_MAJOR_REQUIRED"
+        exit 1
+      }
+      if (run !~ /host_pg_bin_usable/) {
+        print "run_pg_bin must not use a host client solely because it is on PATH"
+        exit 1
+      }
+      if (run ~ /command -v "\$\{bin\}"/ && run !~ /host_pg_bin_usable/) {
+        print "run_pg_bin still prefers any host client on PATH"
+        exit 1
+      }
+    }
+  '
+}
+
+check_dump_restore_client_major_policy() {
+  local helpers
+  helpers="$(awk '
+    /^pg_client_major\(\) \{/ { in_fn = 1 }
+    /^host_pg_bin_usable\(\) \{/ { in_fn = 1 }
+    /^run_pg_bin\(\) \{/ { in_fn = 1 }
+    in_fn { print }
+    in_fn && /^}$/ { in_fn = 0 }
+  ' "${RESTORE_SCRIPT}")"
+  [[ -n "${helpers}" ]] || fail "dump/restore client helpers missing for major-version policy"
+
+  local ungated
+  ungated="$(cat <<'EOF'
+run_pg_bin() {
+  local bin="$1"
+  shift
+  if command -v "${bin}" >/dev/null 2>&1; then
+    "${bin}" "$@"
+    return
+  fi
+}
+EOF
+)"
+  if printf '%s\n' "${ungated}" | dump_restore_client_major_gated >/dev/null 2>&1; then
+    fail "dump/restore major policy must reject PATH-only host client selection"
+  fi
+  pass "dump/restore major policy rejects a host pg_dump older than the server"
+
+  if ! printf '%s\n' "${helpers}" | dump_restore_client_major_gated; then
+    fail "pg_dump/pg_restore must use a client at PostgreSQL ${PG_MAJOR_REQUIRED} or newer"
+  fi
+  pass "dump/restore uses a PostgreSQL ${PG_MAJOR_REQUIRED}+ client or the pinned image"
 }
 
 check_postgres_major() {
