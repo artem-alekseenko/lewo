@@ -20,6 +20,20 @@ policy state, and exit zero only when all identities are ready.
 
 ## Required local configuration
 
+Copy the tracked template once. The resulting `k6.env` is ignored by Git:
+
+```bash
+cp deploy/k6-fixture/k6.env.example deploy/k6-fixture/k6.env
+source deploy/k6-fixture/k6.env
+```
+
+The template already uses `lewo-test` consistently as the Firebase Project ID
+for `LEWO_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_PROJECT_ID`. Replace only
+the `REPLACE_*` values and the service-account path with values from that same
+Firebase project.
+
+Equivalent manual setup:
+
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/nonprod-service-account.json
 export LEWO_FIREBASE_PROJECT_ID=your-nonprod-project
