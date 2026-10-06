@@ -3,7 +3,7 @@ import addFormats from "ajv-formats";
 import type { ErrorObject } from "ajv";
 
 /**
- * Companion validator for T244 Safari execution records (T322 fills them).
+ * Companion validator for T244 Safari execution records (an external operator fills them after the T322 handoff).
  *
  * Compiles the Draft 2020-12 schema from `artifacts/browser/safari-procedure.md`
  * and additionally requires every cell `rc_image_digest` to equal the top-level

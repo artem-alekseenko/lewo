@@ -15,9 +15,9 @@
 #   npm run test:localization --prefix web            (§9 localization)
 # Cargo filters from those sections (profile_domain_, profile_postgres_,
 # offline_sync_, analytics_delivery_fault_) are T310/T311 authority.
-# npm run test:e2e:browser-matrix is the §9 script name; T242/T320–T323 own
-# real Chrome/Edge/Firefox/Safari/AT execution and do not create that script
-# for T312. Playwright Chromium/Firefox/WebKit remain supporting automation.
+# npm run test:e2e:browser-matrix is the §9 script name; T242/T320–T321 own
+# locally executable real-browser evidence and do not create that script for T312.
+# T322/T323 own external Safari/AT handoffs. Playwright remains supporting only.
 #
 # Per-suite logs: artifacts/web/<suite>.log
 # Retry logs: artifacts/web/*.attempt-*.log
@@ -83,5 +83,5 @@ a11y: passed
 onboarding-online: passed (after WebKit host-library repair)
 offline: passed (after serviceWorkers=block)
 localization: passed (after page-evaluated Arabic digits)
-browser-matrix npm script: not executed (not created; T320–T323)
+browser-matrix npm script: not executed (not created; T320–T321; T322/T323 are external-gate handoffs)
 all required T312 web suite commands: exit 0

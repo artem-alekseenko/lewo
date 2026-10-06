@@ -9,7 +9,8 @@ This document prepares the recorded screen-reader matrix procedure and the resul
 schema required by FR-A11Y-002 through FR-A11Y-005, AC-US5-002, and
 `quickstart.md` §9. Execution records are produced only after the release-candidate
 (RC) image exists (T297) and MUST be written to
-`artifacts/browser/assistive-technology-execution.md` by T323. This file MUST NOT
+`artifacts/browser/assistive-technology-execution.md` by an external human release
+operator after T323 records the manual-gate handoff. This file MUST NOT
 be treated as a pass, a browser-matrix gate, or a substitute for those execution
 records (T328 MUST NOT accept procedure templates alone).
 
@@ -22,13 +23,13 @@ evidence.
 
 | Surface | Evidence role |
 |---------|----------------|
-| Recorded screen-reader matrix below, driven by a human tester with the named AT in a real browser on the named OS, against the RC image | Required release evidence (this procedure; T323 executes) |
+| Recorded screen-reader matrix below, driven by a human tester with the named AT in a real browser on the named OS, against the RC image | Required external release evidence (T323 records the handoff; an external human operator executes this procedure) |
 | axe-core / Vitest `web/tests/accessibility/onboarding_a11y.test.ts` (T239) | Supporting automation only. Not screen-reader evidence. |
 | Playwright bundled Chromium / Firefox / WebKit (`web/playwright.config.ts`) | Supporting automation only (T241). Not AT evidence. |
-| Real Chrome / Edge / Firefox / Safari latest-two-major keyboard cells | Out of scope here (T242–T244 / T320–T322). Those cells do not record AT names. |
+| Real Chrome / Edge / Firefox / Safari latest-two-major keyboard cells | Out of scope here (T242–T244 / T320–T321 plus the external Safari gate handed off by T322). Those cells do not record AT names. |
 
 There is no Playwright Path A for this evidence. Screen readers require a real
-interactive session. T323 MUST NOT drive these cells with `npx playwright test`,
+interactive session. The external AT release operator MUST NOT drive these cells with `npx playwright test`,
 MUST NOT use Playwright `addInitScript` as the AT session itself, and MUST NOT
 treat a virtual buffer, headless browser, or axe-core report as a cell.
 
@@ -58,7 +59,7 @@ result-schema field below is filled with values observed at execution time.
 Browser latest-two-major procedures are neighboring tasks and are not authored
 here.
 
-## Preconditions (execution is T323)
+## Preconditions (external execution after the T323 handoff)
 
 Do **not** execute this procedure until all of the following exist:
 
@@ -75,7 +76,7 @@ Do **not** execute this procedure until all of the following exist:
 Until those exist, leave execution fields unfilled. Unfilled fields are not a pass.
 
 Host-local `cargo run -p api_runtime --bin guided_server` (T222/T240) is **not**
-the RC stack. T323 MUST NOT start it, MUST NOT bind a disposable backend to
+the RC stack. The external AT release operator MUST NOT start it, MUST NOT bind a disposable backend to
 `127.0.0.1:8080` for this evidence, and MUST NOT assert persisted state from that
 helper. Playwright MUST NOT `route.fulfill` ScreenDocument or mutation responses;
 the RC `api_runtime` issues them. Playwright MUST NOT be the driver for these
@@ -124,7 +125,7 @@ Do not add AT release-evidence projects to `playwright.config.ts`. Do not run
 
 ### RC fixture and auth setup
 
-T323 MUST load four bounded synthetic bearers into the **running RC stack** so
+The external AT release operator MUST load four bounded synthetic bearers into the **running RC stack** so
 one AT session sequence can complete all required journeys without resetting the
 RC process between flows. The production Vue build receives each bearer only
 through the test-only composition hook `__LEWO_EXPLICIT_AUTH_COMPOSITION__`
@@ -136,7 +137,7 @@ synthetic principals **and** the other three RC identities still exist in the
 same stack (`guided_server`'s single-bearer verifier cannot cover compact and
 safe-fallback).
 
-T323 MAY use an operator document-start init equivalent of Playwright
+The external AT release operator MAY use a document-start init equivalent of Playwright
 `addInitScript` (DevTools local override, approved operator init, or equivalent)
 that assigns the composition before the Vue bundle evaluates. That init is not
 itself AT evidence. The tester then operates the real AT in that same session.
@@ -166,10 +167,10 @@ export LEWO_RC_SYNTHETIC_TOKEN_LOCALIZATION='<bounded-synthetic-localization-bea
 `LEWO_RC_ORIGIN` MUST be the RC image same-origin URL, not Vite `npm run dev` and
 not the T194 loopback origin `http://127.0.0.1:5173`. `LEWO_RC_WEBSERVER_COMMAND`
 MUST start or reuse the production Vue build plus `api_runtime` from the T297
-digest, never Vite. If the origin is already up, T323 MAY set
+digest, never Vite. If the origin is already up, the external AT release operator MAY set
 `LEWO_RC_WEBSERVER_COMMAND=true` (POSIX).
 
-T323 fills the RC origin, webServer command, and synthetic fixture tokens after
+The external AT release operator fills the RC origin, webServer command, and synthetic fixture tokens after
 the RC image exists. Placeholders below are not a pass. Do not commit provider
 credentials or tokens.
 
@@ -197,7 +198,8 @@ Cell `narrator-edge-windows`: Narrator + Microsoft Edge on Windows.
 Cell `voiceover-safari-macos`: VoiceOver + Safari.app on macOS (not iOS).
 
 `npm run test:e2e:browser-matrix --prefix web` is the quickstart §9 script name;
-this task does not create that script. If that script exists at T323, it MUST NOT
+the handoff task does not create that script. If that script exists at external
+execution time, it MUST NOT
 bind Playwright, WebKit, or axe-core as AT evidence.
 
 Supporting automated WCAG checks remain:
@@ -210,7 +212,7 @@ axe-core / Vitest (T239) do not replace the four AT cells.
 
 ## Flows and pass conditions
 
-For **each** of the four cells, T323 MUST complete the AT sequence above. Record
+For **each** of the four cells, the external AT release operator MUST complete the AT sequence above. Record
 pass/fail **per flow** in `flows` as well as the overall `result`.
 `tests/e2e/onboarding-online.spec.ts`, `tests/e2e/localization.spec.ts`, and
 `tests/e2e/offline.spec.ts` start and assert against host-local `guided_server`
@@ -244,11 +246,11 @@ is missing or does not match `artifacts/security/image-digest.txt`.
 
 ## Result schema
 
-T323 MUST copy this schema into `artifacts/browser/assistive-technology-execution.md`
+The external AT release operator MUST copy this schema into `artifacts/browser/assistive-technology-execution.md`
 and fill one object per cell. Procedure templates with empty, whitespace-only, or
 `_unexecuted_` values are not evidence.
 
-### Required fields (T323)
+### Required fields (external AT execution)
 
 | Field | Type | Rule |
 |-------|------|------|
@@ -600,7 +602,7 @@ fixture version field. A cell with
 `result` `fail` MUST include at least one linked `defects` identifier;
 `defects` MAY be empty only when `result` is `pass`.
 
-T323 MUST validate a filled record with the companion validator
+The external AT release operator MUST validate a filled record with the companion validator
 `validateAssistiveTechnologyExecutionRecord` in
 `web/assistive-technology-execution-record.ts` before treating it as evidence.
 That validator compiles this schema and additionally requires every cell
@@ -614,7 +616,7 @@ bans without non-standard keywords. The schema `pattern` already rejects
 whitespace-only observed versions; the companion still trims before the
 placeholder comparison so padded copies cannot slip through.
 
-### Markdown execution table (copy to T323)
+### Markdown execution table (copy during external AT execution)
 
 Fill only after the RC image exists. Values shown here are schema placeholders.
 

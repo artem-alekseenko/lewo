@@ -4,7 +4,7 @@ import type { ErrorObject } from "ajv";
 
 /**
  * Companion validator for T245 assistive-technology execution records
- * (T323 fills them).
+ * (an external human operator fills them after the T323 handoff).
  *
  * Compiles the Draft 2020-12 schema from
  * `artifacts/browser/assistive-technology-procedure.md` and additionally

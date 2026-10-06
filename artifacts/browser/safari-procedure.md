@@ -8,22 +8,23 @@
 This document prepares the real Apple Safari evidence procedure and the result schema
 required by FR-A11Y-011, CL-002, and research.md §14 (Latest-two Safari evidence
 environment). Execution records are produced only after the release-candidate (RC) image
-exists (T297) and MUST be written to `artifacts/browser/safari-execution.md` by T322 on
-**real macOS** or an **approved browser provider**. This file MUST NOT be treated as a
+exists (T297) and MUST be written to `artifacts/browser/safari-execution.md` by an
+external release operator on **real macOS** or an **approved browser provider** after
+T322 records the manual-gate handoff. This file MUST NOT be treated as a
 pass, a browser-matrix gate, or a substitute for those execution records (T328 MUST NOT
 accept procedure templates alone).
 
 Playwright WebKit (`web/playwright.config.ts` project `webkit`, including
 `devices["Desktop Safari"]`) is **supporting automation only** (T241). It is not Safari
 and MUST NOT be recorded as Safari latest-two-major evidence. Playwright has no Safari
-browser type, no Safari `use.channel`, and cannot launch or attach Safari.app. T322 MUST
+browser type, no Safari `use.channel`, and cannot launch or attach Safari.app. The external Safari release operator MUST
 NOT use Playwright as a Safari execution route.
 
 ## Evidence role
 
 | Surface | Evidence role |
 |---------|----------------|
-| Real Apple Safari, latest two **stable** majors, on real macOS or an approved provider that exposes Safari.app | Required release evidence (this procedure; T322 executes in Safari.app) |
+| Real Apple Safari, latest two **stable** majors, on real macOS or an approved provider that exposes Safari.app | Required external release evidence (T322 records the handoff; an external operator executes this procedure in Safari.app) |
 | Playwright bundled WebKit (`web/playwright.config.ts` project `webkit`) | Supporting automation only (T241). Not Safari. |
 | Playwright `devices["Desktop Safari"]` user agent / `--browser webkit` / `connectOptions` / omitted browser type | Supporting automation only, or Chromium-by-default. MUST NOT be recorded as Safari latest-two-major evidence. |
 | Real Google Chrome / Microsoft Edge / Mozilla Firefox | Out of scope here (T242 / T243 / T320 / T321). |
@@ -31,7 +32,7 @@ NOT use Playwright as a Safari execution route.
 
 T241 registers Chromium, Firefox, and WebKit as `supporting-automation-only` and MUST NOT
 gain named `safari-current-stable` / `safari-previous-stable` release-evidence projects.
-T322 MUST complete the keyboard flows below in **Safari.app** on real macOS or on an
+The external Safari release operator MUST complete the keyboard flows below in **Safari.app** on real macOS or on an
 approved provider session that exposes Safari.app. Playwright MUST NOT be the driver:
 it cannot launch Safari.app via `executablePath`, has no branded Safari `use.channel`,
 and a Playwright `connectOptions.wsEndpoint` without a Safari browser type is consumed
@@ -55,7 +56,7 @@ required result-schema field below is filled with values observed at execution t
 
 Chrome, Edge, Firefox, and AT procedures are neighboring tasks and are not authored here.
 
-## Preconditions (execution is T322)
+## Preconditions (external execution after the T322 handoff)
 
 Do **not** execute this procedure until all of the following exist:
 
@@ -72,7 +73,7 @@ Do **not** execute this procedure until all of the following exist:
 Until those exist, leave execution fields unfilled. Unfilled fields are not a pass.
 
 Host-local `cargo run -p api_runtime --bin guided_server` (T222/T240) is **not** the RC
-stack. T322 MUST NOT start it, MUST NOT bind a disposable backend to `127.0.0.1:8080`
+stack. The external Safari release operator MUST NOT start it, MUST NOT bind a disposable backend to `127.0.0.1:8080`
 for this evidence, and MUST NOT assert persisted state from that helper. Playwright
 MUST NOT `route.fulfill` ScreenDocument or mutation responses; the RC `api_runtime`
 issues them. Playwright MUST NOT be used to drive these Safari cells.
@@ -126,7 +127,7 @@ name WebKit or Playwright as the browser.
 
 ### RC fixture and auth setup
 
-T322 MUST load four bounded synthetic bearers into the **running RC stack** so one
+The external Safari release operator MUST load four bounded synthetic bearers into the **running RC stack** so one
 Safari.app window sequence can complete all required journeys without resetting the RC
 process between tests. The production Vue build receives each bearer only through the
 test-only composition hook `__LEWO_EXPLICIT_AUTH_COMPOSITION__` (`kind: "test"`) in that
@@ -163,13 +164,13 @@ export LEWO_RC_SYNTHETIC_TOKEN_LOCALIZATION='<bounded-synthetic-localization-bea
 `LEWO_RC_ORIGIN` MUST be the RC image same-origin URL, not Vite `npm run dev` and not
 the T194 loopback origin `http://127.0.0.1:5173`. `LEWO_RC_WEBSERVER_COMMAND` MUST start
 or reuse the production Vue build plus `api_runtime` from the T297 digest, never Vite.
-If the origin is already up, T322 MAY set `LEWO_RC_WEBSERVER_COMMAND=true` (POSIX).
+If the origin is already up, the external Safari release operator MAY set `LEWO_RC_WEBSERVER_COMMAND=true` (POSIX).
 
-T322 fills the RC origin, webServer command, host kind, provider name, and synthetic
+The external Safari release operator fills the RC origin, webServer command, host kind, provider name, and synthetic
 fixture tokens after the RC image exists. Placeholders below are not a pass. Do not
 commit provider credentials or tokens.
 
-Two cells (exact T322 Safari.app sequence). Repeat the sequence on each identified
+Two cells (exact external Safari.app sequence). Repeat the sequence on each identified
 Safari.app major. Do not run Playwright.
 
 Cell `safari` × `current-stable`:
@@ -191,8 +192,9 @@ Cell `safari` × `previous-stable`:
 3. Confirm the host OS is **macOS**.
 4. Load the same RC origin and complete the same three keyboard flows.
 
-`npm run test:e2e:browser-matrix --prefix web` is the quickstart §9 script name; this
-task does not create that script. If that script exists at T322, it MUST NOT bind
+`npm run test:e2e:browser-matrix --prefix web` is the quickstart §9 script name; the
+handoff task does not create that script. If that script exists at external execution
+time, it MUST NOT bind
 Playwright WebKit, Chromium, or a Playwright websocket attach as Safari evidence.
 `npm run test:e2e --prefix web` uses `playwright.config.ts` and is supporting
 automation only.
@@ -203,13 +205,13 @@ Supporting automated WCAG checks remain:
 npm run test:a11y --prefix web
 ```
 
-axe-core / Vitest (T239) do not replace the two real-Safari cells. Manual
-screen-reader evidence remains T245. Playwright WebKit results from
+axe-core / Vitest (T239) do not replace the two real-Safari cells. The manual
+screen-reader procedure remains T245, with its execution handed off by T323. Playwright WebKit results from
 `npm run test:e2e --prefix web` remain supporting only.
 
 ## Flows and pass conditions
 
-For **each** of the two cells, T322 MUST complete the Safari.app keyboard sequence
+For **each** of the two cells, the external Safari release operator MUST complete the Safari.app keyboard sequence
 above. Record pass/fail **per flow** in `flows` as well as the overall `result`.
 `tests/e2e/onboarding-online.spec.ts`, `tests/e2e/localization.spec.ts`, and
 `tests/e2e/offline.spec.ts` start and assert against host-local `guided_server` and are
@@ -244,11 +246,11 @@ are all `pass`.
 
 ## Result schema
 
-T322 MUST copy this schema into `artifacts/browser/safari-execution.md` and fill one
+The external Safari release operator MUST copy this schema into `artifacts/browser/safari-execution.md` and fill one
 object per cell. Procedure templates with empty or `_unexecuted_` values are not
 evidence.
 
-### Required fields (T322)
+### Required fields (external Safari execution)
 
 | Field | Type | Rule |
 |-------|--------|------|
@@ -472,7 +474,7 @@ duplicate product-slot pairs. Overall `result` is `pass` **if and only if**
 Firefox, WebKit, Playwright, Technology Preview, and any other product name are not
 valid Safari evidence.
 
-T322 MUST validate a filled record with the companion validator
+The external Safari release operator MUST validate a filled record with the companion validator
 `validateSafariExecutionRecord` in `web/safari-execution-record.ts` before
 treating it as evidence. That validator compiles this schema and additionally requires
 every cell `rc_image_digest` to equal the top-level `rc_image_digest` when both are
@@ -480,7 +482,7 @@ present, requires `browser_name` to be real Apple Safari, and rejects WebKit/Pla
 provider names. JSON Schema Draft 2020-12 cannot express that parent/child digest
 equality or case-insensitive product bans without non-standard keywords.
 
-### Markdown execution table (copy to T322)
+### Markdown execution table (copy during external Safari execution)
 
 Fill only after the RC image exists. Values shown here are schema placeholders.
 

@@ -620,7 +620,7 @@ rollout approval. Those remain later tasks.
 
 ## Phase 25: Cross-Story Acceptance Evidence Execution
 
-**Purpose**: Run implemented suites and tooling after the RC image exists for real-browser/AT execution; combine latency, cost, and zero-AI reports only in the final acceptance record.
+**Purpose**: Run evidence that is executable in the autonomous development environment, then record explicit handoffs for release evidence that requires external interactive platforms. External handoffs remain closed rollout gates and are never treated as passing execution evidence.
 
 - [x] T307 Execute `deploy/scripts/verify-quickstart-filters.sh --list` once, capture the complete discovery output in `artifacts/tests/quickstart-filter-discovery.txt`, fail on zero members, substring collisions, or ambiguous multi-prefix membership, then execute `deploy/scripts/verify-quickstart-filters.sh --run` only after discovery succeeds and capture the resulting authoritative suite execution evidence as already intended by the acceptance phase (refs: quickstart §1–§11, Constitution XI) (depends: T306)
 - [x] T308 [P] Execute the full Phase 4 evidence gate from the repository root, recording each command, stdout/stderr, and exit status in a single report at `artifacts/contracts/phase4-report.txt`: `bash scripts/contracts/verify-generated.sh`; `(cd backend && cargo test --locked --workspace contract_ -- --nocapture)`; `npm run test:contract --prefix web` (refs: quickstart §1, ADR-0003) (depends: T031, T033, T034)
@@ -637,21 +637,21 @@ rollout approval. Those remain later tasks.
 - [x] T319 Execute `deploy/scripts/verify-zero-ai-media.py` and store zero-AI/media evidence in `artifacts/capacity/zero-ai-media-report.md` (refs: FR-COST-001, scope controls) (depends: T296, T317)
 - [x] T320 [US5] Execute and record Chrome and Edge latest-two-major real-browser results against the RC image digest in `artifacts/browser/chrome-edge-execution.md` with exact browser/version, OS/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T242, T297, T222, T232)
 - [x] T321 [US5] Execute and record Firefox latest-two-major real-browser results against the RC image digest in `artifacts/browser/firefox-execution.md` with the same required execution fields (refs: FR-A11Y-011, CL-002) (depends: T243, T297, T222)
-- [ ] T322 [US5] Execute and record real Safari latest-two-major results against the RC image digest in `artifacts/browser/safari-execution.md` with the same required execution fields on real macOS or an approved browser provider (refs: FR-A11Y-011, research §14 Safari gate) (depends: T244, T297, T222)
-- [ ] T323 [US5] Execute and record assistive-technology matrix results against the RC image digest in `artifacts/browser/assistive-technology-execution.md` with exact browser/version, OS/version, AT/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T245, T239, T297)
-- [ ] T324 Write acceptance record `artifacts/acceptance/record.md` linking all artifact directories and combining the separate latency, cost, and zero-AI reports (refs: quickstart Acceptance Record) (depends: T307, T308, T309, T310, T311, T312, T313, T314, T315, T316, T317, T318, T319, T320, T321, T322, T323)
+- [ ] T322 [US5] Record the real-Safari external execution handoff in `artifacts/rollout/safari-manual-gate.md`, binding the required latest-two-stable Safari.app cells to the T297 RC digest, `artifacts/browser/safari-procedure.md`, the execution-record schema, required operator inputs, and an explicit `pending`/closed status until genuine macOS or approved-provider evidence exists; MUST NOT execute or synthesize Safari evidence in the autonomous campaign and MUST NOT treat Playwright WebKit as a substitute (refs: FR-A11Y-011, research §14 Safari gate) (depends: T244, T297, T222)
+- [ ] T323 [US5] Record the external assistive-technology execution handoff in `artifacts/rollout/assistive-technology-manual-gate.md`, binding all required Windows/macOS screen-reader cells to the T297 RC digest, `artifacts/browser/assistive-technology-procedure.md`, the execution-record schema, required human-operator inputs, and an explicit `pending`/closed status until genuine interactive evidence exists; MUST NOT execute or synthesize AT evidence in the autonomous campaign (refs: FR-A11Y-002..005, AC-US5-002, quickstart §9) (depends: T245, T239, T297)
+- [ ] T324 Write acceptance record `artifacts/acceptance/record.md` linking all completed artifact directories, combining the separate latency, cost, and zero-AI reports, and listing the Safari and assistive-technology handoffs as unresolved external rollout gates rather than passing acceptance evidence (refs: quickstart Acceptance Record) (depends: T307, T308, T309, T310, T311, T312, T313, T314, T315, T316, T317, T318, T319, T320, T321, T322, T323)
 
-**Checkpoint**: Acceptance record links stored evidence for all quickstart areas including post-image browser/AT execution.
+**Checkpoint**: Acceptance record links stored autonomous evidence and identifies external Safari/AT evidence as closed manual release gates until genuine execution records are supplied.
 
 ---
 ## Phase 26: External Rollout Gates and Release Evidence
 
-**Purpose**: Production gates distinct from code completion; browser rollout depends on post-image execution records, not templates.
+**Purpose**: Production gates distinct from code completion; browser rollout remains closed while required external Safari or assistive-technology execution records are pending.
 
 - [ ] T325 Record Policy Principal Provisioning Boundary gate status in `artifacts/rollout/policy-principal-gate.md` requiring the external producer to call the identity_access port only; keep synthetic fixtures for non-prod; block production guided onboarding until access/consent evidence is reliable (refs: plan External Dependencies, research §14, FR-AUTH-007) (depends: T081, T324)
 - [ ] T326 [P] Record the approved active catalogue rollout gate in `artifacts/rollout/catalogue-gate.md`, confirming before guided onboarding is enabled that: exactly one valid active catalogue exists; its catalogue version and content digest match the reviewed release source; the approved product language-option matrix covers the required native, learning, and target roles, reviewed script/region variants, and required LTR/RTL metadata; catalogue-aware readiness is included in the release evidence; and any mismatch keeps the rollout gate closed (refs: spec Assumptions catalogue required) (depends: T063, T324)
 - [ ] T327 [P] Record production TLS proxy and telemetry sink acceptance in `artifacts/rollout/ansible-sinks-gate.md` against retention, alerts, redaction, and cost ceiling (refs: research §14, ADR-0006) (depends: T246, T272, T324)
-- [ ] T328 Record complete latest-two-major browser evidence gate in `artifacts/rollout/browser-matrix-gate.md` covering Chrome, Edge, Firefox, and real Safari plus assistive-technology execution records against the RC image digest; keep Playwright WebKit supporting-only; MUST NOT accept procedure templates alone (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T320, T321, T322, T323, T324)
+- [ ] T328 Record the browser evidence gate status in `artifacts/rollout/browser-matrix-gate.md`: verify the available Chrome, Edge, and Firefox execution records against the RC digest; reference the Safari and assistive-technology manual handoffs; keep the production gate explicitly closed until genuine external records satisfy their validators; keep Playwright WebKit supporting-only and MUST NOT accept procedures, handoffs, or placeholders as passing evidence (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T320, T321, T322, T323, T324)
 - [ ] T329 [P] Record Firebase revocation-latency and adult-evidence privacy acceptance in `artifacts/rollout/firebase-privacy-gate.md` (refs: ADR-0004, research §14, FR-SEC-008) (depends: T067, T092, T324)
 - [ ] T330 Record experiment activation gate in `artifacts/rollout/experiment-activation-gate.md` requiring contract/security/a11y/localization/instrumentation/protection evidence plus confirmed-adult reliability; failed experiment gate must not block ordinary guided onboarding (refs: FR-EXP-013..015, CL-003/004, RISK-020) (depends: T324, T325, T183)
 - [ ] T331 [P] Reference Phase 2 gate evidence from `artifacts/rollout/{sqlx-pg18,jsonwebtoken,schema-validator,firebase-web-sdk}-gate.md` and the retained probe tests in `artifacts/rollout/early-dependency-gates-index.md` without reopening those decisions (refs: research §14) (depends: T016, T018, T020, T023, T030, T324)
@@ -660,7 +660,6 @@ rollout approval. Those remain later tasks.
 **Checkpoint**: RC summary states code-complete vs gates open/closed; no out-of-scope producer implemented.
 
 ---
-
 ## Dependencies and Execution Order
 
 ### Phase dependencies
@@ -672,7 +671,7 @@ P2(JWT/probes) → P9 → P10 → P11 → P12 → P13 (guided + feature bootstra
 P13 → P14 (experiment bootstrap/extension) → P15 → P16 (outbox protocol + analysis worker)
 P2(Firebase web) → P17 → P18 (Vue shell; npm build before SW) → P19 (SW registration) → P20 (procedures only)
 P12+P13 guided routes → P21 → P22 (full composition extends guided) → P23 (RC image) → P24 → P25 → P26
-P23 RC image + smoke → P25 browser/AT execution → P26 browser gate
+P23 RC image + smoke → P25 local browser execution + external Safari/AT handoffs → P26 browser gate status
 All quickstart suites → P24 filter-discovery wiring → P25 filter-discovery execution
 ```
 
@@ -686,7 +685,7 @@ Phases **1–13** including feature-configuration bootstrap, application-layer r
 2. **US2**: Profile change/race/catalogue-immutability tests in Phase 12.
 3. **US3**: Phases 13–16 + renderer/events (experiment after guided).
 4. **US4**: Compaction/resurrection in Phase 12; offline Phase 19; analytics-fault suite.
-5. **US5**: Phase 20 procedures + Phase 25 post-image browser/AT execution.
+5. **US5**: Phase 20 procedures + Phase 25 locally executable browser evidence and explicit external Safari/AT release handoffs.
 
 ### Parallel examples
 
@@ -702,7 +701,6 @@ experiment_assignment_* suites
 ```
 
 ---
-
 ## Traceability and Completeness
 
 ### Quickstart Cargo filter → test-function prefix mapping
@@ -745,7 +743,7 @@ experiment_assignment_* suites
 | FR-SEC-001..009 | guided-route limits; export/deletion adapters; CI scan wiring |
 | FR-OBS-001..004 | telemetry; `observability_*` / `fault_injection_*` |
 | FR-COST-001..002 | separated latency/cost/zero-AI evidence |
-| FR-A11Y-001..011 | a11y/locale; procedures in P20; execution in P25; browser gate |
+| FR-A11Y-001..011 | a11y/locale; procedures in P20; locally executable browser evidence plus external Safari/AT handoffs in P25; closed-until-proven browser rollout gate in P26 |
 
 ### Early gates (probe code + evidence Markdown)
 
@@ -758,7 +756,7 @@ experiment_assignment_* suites
 
 ### External rollout gates (not code completion)
 
-Final rollout phase. Browser gate depends on post-RC-image execution records, not procedure templates. Production Policy Principal Provisioning Boundary **producer** remains out of scope.
+Final rollout phase. The autonomous campaign records Safari/AT operator handoffs but never claims external interactive execution. The browser gate remains closed until genuine post-RC-image execution records exist; procedures, handoffs, and placeholders are not passing evidence. Production Policy Principal Provisioning Boundary **producer** remains out of scope.
 
 ### Unmapped items
 
@@ -773,7 +771,6 @@ No task introduces registration UI, consent/age collection, account-policy admin
 All 332 tasks use `- [ ]`, sequential IDs T001–T332, optional `[P]`, story labels only where applicable, exact paths, refs, and depends. Dependency edges are backward-only; topological sort visits every task (acyclic).
 
 ---
-
 ## Task Count Summary
 
 | Phase | Tasks | Count |

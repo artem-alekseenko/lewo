@@ -9,7 +9,7 @@ P2(JWT/probes) → P9 → P10 → P11 → P12 → P13 (guided + feature bootstra
 P13 → P14 (experiment bootstrap/extension) → P15 → P16 (outbox protocol + analysis worker)
 P2(Firebase web) → P17 → P18 (Vue shell; npm build before SW) → P19 (SW registration) → P20 (procedures only)
 P12+P13 guided routes → P21 → P22 (full composition extends guided) → P23 (RC image) → P24 → P25 → P26
-P23 RC image + smoke → P25 browser/AT execution → P26 browser gate
+P23 RC image + smoke → P25 local browser execution + external Safari/AT handoffs → P26 browser gate status
 All quickstart suites → P24 filter-discovery wiring → P25 filter-discovery execution
 ```
 
@@ -23,7 +23,7 @@ Phases **1–13** including feature-configuration bootstrap, application-layer r
 2. **US2**: Profile change/race/catalogue-immutability tests in Phase 12.
 3. **US3**: Phases 13–16 + renderer/events (experiment after guided).
 4. **US4**: Compaction/resurrection in Phase 12; offline Phase 19; analytics-fault suite.
-5. **US5**: Phase 20 procedures + Phase 25 post-image browser/AT execution.
+5. **US5**: Phase 20 procedures + Phase 25 locally executable browser evidence and explicit external Safari/AT release handoffs.
 
 ### Parallel examples
 
@@ -39,4 +39,3 @@ experiment_assignment_* suites
 ```
 
 ---
-

@@ -40,7 +40,7 @@
 | FR-SEC-001..009 | guided-route limits; export/deletion adapters; CI scan wiring |
 | FR-OBS-001..004 | telemetry; `observability_*` / `fault_injection_*` |
 | FR-COST-001..002 | separated latency/cost/zero-AI evidence |
-| FR-A11Y-001..011 | a11y/locale; procedures in P20; execution in P25; browser gate |
+| FR-A11Y-001..011 | a11y/locale; procedures in P20; locally executable browser evidence plus external Safari/AT handoffs in P25; closed-until-proven browser rollout gate in P26 |
 
 ### Early gates (probe code + evidence Markdown)
 
@@ -53,7 +53,7 @@
 
 ### External rollout gates (not code completion)
 
-Final rollout phase. Browser gate depends on post-RC-image execution records, not procedure templates. Production Policy Principal Provisioning Boundary **producer** remains out of scope.
+Final rollout phase. The autonomous campaign records Safari/AT operator handoffs but never claims external interactive execution. The browser gate remains closed until genuine post-RC-image execution records exist; procedures, handoffs, and placeholders are not passing evidence. Production Policy Principal Provisioning Boundary **producer** remains out of scope.
 
 ### Unmapped items
 
@@ -68,4 +68,3 @@ No task introduces registration UI, consent/age collection, account-policy admin
 All 332 tasks use `- [ ]`, sequential IDs T001–T332, optional `[P]`, story labels only where applicable, exact paths, refs, and depends. Dependency edges are backward-only; topological sort visits every task (acyclic).
 
 ---
-
