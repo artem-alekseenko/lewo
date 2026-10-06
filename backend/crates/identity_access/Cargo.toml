@@ -10,6 +10,8 @@ publish.workspace = true
 default = []
 # Narrow deterministic certificate seam used only by the lewo_tests package.
 firebase-test-support = []
+# Explicit non-production seam used only by the isolated k6 identity fixture.
+nonproduction-fixture-support = []
 # Narrow Phase 10 adapter/crypto seam for the module-owned integration suite.
 phase10-test-support = []
 

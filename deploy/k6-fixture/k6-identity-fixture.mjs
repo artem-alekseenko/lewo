@@ -179,7 +179,7 @@ export async function prepare(options, dependencies = {}) {
   const manifestFile = options.manifestFile ?? `${options.tokenFile}.manifest.json`;
   const users = [];
   const createdUids = [];
-  let provisioned = false;
+  let provisionAttempted = false;
   try {
     for (let index = 1; index <= options.count; index += 1) {
       const uid = `${FIXTURE_PREFIX}${runId}-${String(index).padStart(2, "0")}`;
@@ -188,8 +188,8 @@ export async function prepare(options, dependencies = {}) {
       users.push({ uid });
     }
     await writePrivate(manifestFile, `${JSON.stringify(publicManifest({ runId, projectId: env.projectId, createdAt: new Date().toISOString(), users, tokenFile: options.tokenFile }), null, 2)}\n`);
+    provisionAttempted = true;
     await hook(env.hook, "provision", manifestFile);
-    provisioned = true;
     const tokens = [];
     for (const user of users) {
       const customToken = await auth.createCustomToken(user.uid);
@@ -199,7 +199,7 @@ export async function prepare(options, dependencies = {}) {
     await grantReader(options.tokenFile, options.tokenReaderUid);
     return { manifestFile, count: tokens.length, runId };
   } catch (error) {
-    if (provisioned) await Promise.allSettled([hook(env.hook, "cleanup", manifestFile)]);
+    if (provisionAttempted) await Promise.allSettled([hook(env.hook, "cleanup", manifestFile)]);
     await Promise.allSettled([unlink(options.tokenFile), unlink(manifestFile)]);
     if (!options.keepUsers) await Promise.allSettled(createdUids.map((uid) => auth.deleteUser(uid)));
     throw error;

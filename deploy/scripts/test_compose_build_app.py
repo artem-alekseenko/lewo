@@ -11,6 +11,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = REPO_ROOT / "compose.yaml"
 DEPLOY_COMPOSE = REPO_ROOT / "deploy" / "compose.yaml"
+CONTAINERFILE = REPO_ROOT / "deploy" / "Containerfile"
 
 
 class ComposeBuildAppTests(unittest.TestCase):
@@ -43,6 +44,14 @@ class ComposeBuildAppTests(unittest.TestCase):
         self.assertIn("deploy/Containerfile", result.stdout)
         self.assertNotIn("LEWO_POSTGRES_PASSWORD", result.stdout)
         self.assertNotIn("LEWO_KEY_MATERIAL_DIR", result.stdout)
+
+    def test_production_image_excludes_nonproduction_k6_fixture(self) -> None:
+        compose = DEPLOY_COMPOSE.read_text(encoding="utf-8")
+        containerfile = CONTAINERFILE.read_text(encoding="utf-8")
+        self.assertIn("target: production", compose)
+        self.assertIn("target: k6-fixture-runtime", compose)
+        self.assertIn("FROM runtime AS k6-fixture-runtime", containerfile)
+        self.assertTrue(containerfile.rstrip().endswith("FROM runtime AS production"))
 
 
 if __name__ == "__main__":

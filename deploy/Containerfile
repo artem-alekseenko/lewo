@@ -55,15 +55,18 @@ WORKDIR /src/backend
 # Serving binary plus the explicit migrate/import one-shot binaries (ADR-0006 / T285).
 RUN cargo build --locked --release -p api_runtime \
         --bin api_runtime --bin migrate --bin import_catalogue \
+    && cargo build --locked --release -p api_runtime --features k6-fixture \
+        --bin provision_k6_identities \
     && test -x /src/backend/target/release/api_runtime \
     && test -x /src/backend/target/release/migrate \
-    && test -x /src/backend/target/release/import_catalogue
+    && test -x /src/backend/target/release/import_catalogue \
+    && test -x /src/backend/target/release/provision_k6_identities
 
 # -----------------------------------------------------------------------------
 # Stage: numeric non-root runtime. Copies only the binaries, hashed Vue assets,
 # and relies on the distroless image for CA certificates (ADR-0006).
 # -----------------------------------------------------------------------------
-FROM ${RUNTIME_IMAGE}
+FROM ${RUNTIME_IMAGE} AS runtime
 
 COPY --from=rust /src/backend/target/release/api_runtime /usr/local/bin/api_runtime
 COPY --from=rust /src/backend/target/release/migrate /app/migrate
@@ -79,3 +82,13 @@ ENV LEWO_STATIC_ASSETS_ROOT=/var/lewo/web/dist \
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/api_runtime"]
+
+# Explicit load-test-only image target. The production `runtime` target above does not
+# contain the synthetic policy fixture binary.
+FROM runtime AS k6-fixture-runtime
+
+COPY --from=rust /src/backend/target/release/provision_k6_identities /app/provision_k6_identities
+
+# Keep a plain `docker build -f deploy/Containerfile .` production-safe: the default final
+# stage contains no non-production fixture binary.
+FROM runtime AS production

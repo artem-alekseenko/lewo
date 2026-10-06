@@ -78,6 +78,8 @@ url = "2.5.8"
 default = []
 # Test-only synthetic migrator helpers for lewo_tests. Not enabled in production binaries.
 migration-test-harness = []
+# Explicit non-production k6 fixture. Production application binaries do not enable it.
+k6-fixture = ["identity_access/nonproduction-fixture-support"]
 
 [[bin]]
 name = "migrate"
@@ -90,6 +92,11 @@ path = "src/bin/import_catalogue.rs"
 [[bin]]
 name = "guided_server"
 path = "src/bin/guided_server.rs"
+
+[[bin]]
+name = "provision_k6_identities"
+path = "src/bin/provision_k6_identities.rs"
+required-features = ["k6-fixture"]
 
 [dev-dependencies]
 async-trait = { workspace = true }

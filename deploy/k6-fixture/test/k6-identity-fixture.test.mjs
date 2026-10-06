@@ -55,3 +55,32 @@ test("prepare provisions subjects before minting tokens and never stores tokens 
   await cleanup({ manifestFile }, { environment, serviceAccount: {}, auth, async hook(_hook, action) { calls.push(action); } });
   assert.ok(calls.includes("cleanup"));
 });
+
+test("prepare rolls back policy state when provisioning fails part-way", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lewo-k6-fixture-rollback-test-"));
+  const tokenFile = join(directory, "tokens.txt");
+  const manifestFile = join(directory, "manifest.json");
+  const actions = [];
+  const deleted = [];
+  const auth = {
+    async createUser() {},
+    async createCustomToken() { throw new Error("must not mint after failed policy provisioning"); },
+    async deleteUser(uid) { deleted.push(uid); },
+  };
+  await assert.rejects(
+    prepare({ count: 2, tokenFile, manifestFile, keepUsers: false, tokenReaderUid: 12345 }, {
+      environment: { projectId: "lewo-nonprod", apiKey: "unused", hook: "/trusted/hook" },
+      serviceAccount: {},
+      auth,
+      runId: "rollback",
+      async hook(_hook, action) {
+        actions.push(action);
+        if (action === "provision") throw new Error("partial provisioning failure");
+      },
+      async grantReader() {},
+    }),
+    /partial provisioning failure/,
+  );
+  assert.deepEqual(actions, ["provision", "cleanup"]);
+  assert.equal(deleted.length, 2);
+});

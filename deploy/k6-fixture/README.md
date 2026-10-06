@@ -5,18 +5,20 @@ Firebase Admin credentials to create ephemeral Firebase Auth users, exchanges a
 custom token for each identity into a Firebase ID token, and writes those tokens
 to a private token file suitable for `deploy/scripts/run-k6.sh`.
 
-It does **not** write `identity_access` tables. The required external Policy
-Principal Provisioning Boundary is an explicit executable hook:
+It does **not** write `identity_access` tables directly. The feature-gated
+non-production Policy Principal Provisioning Boundary is an explicit executable hook:
 
 ```bash
-export LEWO_K6_POLICY_PROVISION_COMMAND=/absolute/path/to/nonprod-policy-producer
+export LEWO_K6_POLICY_PROVISION_COMMAND="$PWD/deploy/k6-fixture/provision-policy-principals.sh"
 ```
 
 The hook receives `provision --input MANIFEST` and `cleanup --input MANIFEST`.
 The manifest contains the non-secret Firebase issuer and the 25 test subjects;
-it contains no bearer, custom, refresh, or service-account token. The hook must
-call the `identity_access` application port/command, set active/allowed/satisfied
-policy state, and exit zero only when all identities are ready.
+it contains no bearer, custom, refresh, or service-account token. The hook
+calls the `identity_access` application port in a separate load-profile container,
+sets active/allowed/satisfied policy state, and exits zero only when all identities
+are ready. Cleanup moves the fixture principals to a deleted/denied state through
+the same port.
 
 ## Required local configuration
 
@@ -38,7 +40,7 @@ Equivalent manual setup:
 export GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/nonprod-service-account.json
 export LEWO_FIREBASE_PROJECT_ID=your-nonprod-project
 export LEWO_K6_FIREBASE_WEB_API_KEY=your-project-web-api-key
-export LEWO_K6_POLICY_PROVISION_COMMAND=/absolute/path/to/nonprod-policy-producer
+export LEWO_K6_POLICY_PROVISION_COMMAND="$PWD/deploy/k6-fixture/provision-policy-principals.sh"
 ```
 
 Prepare tokens without exposing them in shell arguments:

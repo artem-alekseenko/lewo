@@ -103,7 +103,10 @@ impl ExternalIdentity {
     /// Construct a bounded synthetic identity for non-production tests.
     ///
     /// Production callers must obtain this value from a verified external principal.
-    #[cfg(feature = "firebase-test-support")]
+    #[cfg(any(
+        feature = "firebase-test-support",
+        feature = "nonproduction-fixture-support"
+    ))]
     pub fn synthetic_for_tests(
         issuer: String,
         subject: String,
@@ -123,7 +126,10 @@ impl ExternalIdentity {
 }
 
 /// Invalid synthetic external identity used by the non-production test seam.
-#[cfg(feature = "firebase-test-support")]
+#[cfg(any(
+    feature = "firebase-test-support",
+    feature = "nonproduction-fixture-support"
+))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("synthetic external identity is invalid")]
 pub struct SyntheticExternalIdentityError;

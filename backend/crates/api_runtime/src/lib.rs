@@ -6,5 +6,7 @@
 pub mod composition;
 pub mod config;
 pub mod http;
+#[cfg(feature = "k6-fixture")]
+pub mod k6_fixture;
 pub mod observability;
 pub mod workers;
