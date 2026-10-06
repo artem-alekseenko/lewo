@@ -3,11 +3,19 @@ import { devices, type PlaywrightTestConfig } from "@playwright/test";
 /**
  * Isolated Firefox latest-two-major launcher for T321 (authored by T243).
  *
- * Playwright has no branded Firefox `use.channel` equivalent to Chrome/Edge.
- * Both cells require `use.launchOptions.executablePath` to a real Mozilla
- * Firefox binary. Omitting it would launch Playwright's bundled Firefox, which
- * is supporting automation only (T241) and MUST NOT be recorded as CL-002
- * evidence. Playwright's test CLI does not accept `--executablePath`.
+ * Playwright has no branded Firefox product `use.channel` equivalent to
+ * Chrome's `chrome` or Edge's `msedge` that locates an installed Stable
+ * binary. Both cells therefore require `use.launchOptions.executablePath` to a
+ * real Mozilla Firefox binary. Omitting it would launch Playwright's bundled
+ * Firefox, which is supporting automation only (T241) and MUST NOT be recorded
+ * as CL-002 evidence.
+ *
+ * Playwright 1.61's default `firefox` browser type injects `-juggler-pipe`,
+ * which stock Mozilla Firefox does not speak. Each release-evidence cell sets
+ * `use.channel = "moz-firefox"` as the WebDriver BiDi protocol selector while
+ * keeping `executablePath` on the identified Stable binary. That channel is
+ * not a T241 supporting-automation project and is not an `npx playwright test`
+ * CLI flag.
  *
  * `web/playwright.config.ts` stays supporting-automation-only (T241) and MUST
  * NOT gain named Firefox release-evidence projects.
@@ -24,6 +32,12 @@ export const FIREFOX_RC_CELLS = [
 export type FirefoxRcCell = (typeof FIREFOX_RC_CELLS)[number];
 
 export const FIREFOX_RC_EVIDENCE_ROLE = "release-evidence" as const;
+
+/**
+ * Playwright WebDriver BiDi protocol selector for stock Mozilla Firefox.
+ * Not a branded product lookup and not a substitute for `executablePath`.
+ */
+export const FIREFOX_RC_BIDI_CHANNEL = "moz-firefox" as const;
 
 /**
  * Isolated from `web/tests/e2e` so T222/T240 `guided_server` suites cannot be
@@ -82,6 +96,7 @@ function cellUse(
 ): NonNullable<PlaywrightTestConfig["use"]> {
   return {
     ...desktopFirefoxWithoutUserAgent(),
+    channel: FIREFOX_RC_BIDI_CHANNEL,
     launchOptions: {
       executablePath: requiredEnv(env, executableEnvName(cell)),
     },

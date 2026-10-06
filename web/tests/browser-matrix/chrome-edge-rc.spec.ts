@@ -6,7 +6,7 @@
  * asserted via same-origin `GET /api/v1/language-profile`, never via the
  * T222 host-local PostgreSQL helper.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import {
   CATALOGUE_OPTION_IDS,
   LANGUAGE_PROFILE_MUTATIONS_PATH,
@@ -66,6 +66,49 @@ async function waitForEditing(page: Page): Promise<void> {
     "data-phase",
     "editing",
     { timeout: 15_000 },
+  );
+}
+
+type LanguageChoiceSet = {
+  nativeLanguageOptionId: string;
+  learningLanguageOptionId: string;
+  targetLanguageOptionIds: readonly string[];
+};
+
+function assertMutationLanguageChoices(
+  request: Request,
+  expected: LanguageChoiceSet,
+): void {
+  const mutation = jsonBody(request);
+  if (Object.keys(mutation).length === 0) {
+    // Firefox WebDriver BiDi does not expose captured POST bodies. The saved
+    // native/learning/target set is asserted from GET /api/v1/language-profile.
+    return;
+  }
+  expect(mutation.nativeLanguageOptionId).toBe(expected.nativeLanguageOptionId);
+  expect(mutation.learningLanguageOptionId).toBe(
+    expected.learningLanguageOptionId,
+  );
+  expect(mutation.targetLanguageOptionIds).toEqual(
+    expected.targetLanguageOptionIds,
+  );
+}
+
+function assertPersistedLanguageChoices(
+  profile: Record<string, unknown>,
+  expected: LanguageChoiceSet,
+): void {
+  expect(
+    (profile.nativeLanguage as { optionId?: string } | undefined)?.optionId,
+  ).toBe(expected.nativeLanguageOptionId);
+  expect(
+    (profile.learningLanguage as { optionId?: string } | undefined)?.optionId,
+  ).toBe(expected.learningLanguageOptionId);
+  const targets = profile.targetLanguages as
+    | readonly { optionId?: string }[]
+    | undefined;
+  expect(targets?.map((target) => target.optionId)).toEqual(
+    expected.targetLanguageOptionIds,
   );
 }
 
@@ -163,10 +206,12 @@ test.describe("RC guided flow", () => {
 
     const mutationHttp = await mutationResponse;
     expect(mutationHttp.ok()).toBe(true);
-    const mutation = jsonBody(mutationHttp.request());
-    expect(mutation.nativeLanguageOptionId).toBe(CATALOGUE_OPTION_IDS.ar);
-    expect(mutation.learningLanguageOptionId).toBe(CATALOGUE_OPTION_IDS.he);
-    expect(mutation.targetLanguageOptionIds).toEqual([CATALOGUE_OPTION_IDS.en]);
+    const guidedChoices = {
+      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.ar,
+      learningLanguageOptionId: CATALOGUE_OPTION_IDS.he,
+      targetLanguageOptionIds: [CATALOGUE_OPTION_IDS.en],
+    };
+    assertMutationLanguageChoices(mutationHttp.request(), guidedChoices);
 
     await expect(page.locator(".onboarding-view")).toHaveAttribute(
       "data-phase",
@@ -178,9 +223,7 @@ test.describe("RC guided flow", () => {
 
     const profile = await persistLanguageProfile(page, bearer);
     expect(profile.version).toBe(1);
-    expect(
-      (profile.nativeLanguage as { optionId?: string } | undefined)?.optionId,
-    ).toBe(CATALOGUE_OPTION_IDS.ar);
+    assertPersistedLanguageChoices(profile, guidedChoices);
     expect(apiPaths).toContain(SCREEN_RESOLVE_PATH);
     expect(apiPaths).toContain(LANGUAGE_PROFILE_MUTATIONS_PATH);
     expect(apiPaths).not.toContain(ONBOARDING_EVENTS_PATH);
@@ -252,10 +295,12 @@ test.describe("RC compact flow", () => {
     );
     const mutationHttp = await mutationResponse;
     expect(mutationHttp.ok()).toBe(true);
-    const mutation = jsonBody(mutationHttp.request());
-    expect(mutation.nativeLanguageOptionId).toBe(CATALOGUE_OPTION_IDS.he);
-    expect(mutation.learningLanguageOptionId).toBe(CATALOGUE_OPTION_IDS.ar);
-    expect(mutation.targetLanguageOptionIds).toEqual([CATALOGUE_OPTION_IDS.en]);
+    const compactChoices = {
+      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.he,
+      learningLanguageOptionId: CATALOGUE_OPTION_IDS.ar,
+      targetLanguageOptionIds: [CATALOGUE_OPTION_IDS.en],
+    };
+    assertMutationLanguageChoices(mutationHttp.request(), compactChoices);
 
     await expect(page.locator(".onboarding-view")).toHaveAttribute(
       "data-phase",
@@ -267,9 +312,7 @@ test.describe("RC compact flow", () => {
 
     const profile = await persistLanguageProfile(page, bearer);
     expect(profile.version).toBe(1);
-    expect(
-      (profile.nativeLanguage as { optionId?: string } | undefined)?.optionId,
-    ).toBe(CATALOGUE_OPTION_IDS.he);
+    assertPersistedLanguageChoices(profile, compactChoices);
   });
 });
 

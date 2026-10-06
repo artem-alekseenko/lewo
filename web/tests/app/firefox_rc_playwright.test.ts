@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { devices } from "@playwright/test";
 import { describe, expect, it } from "vitest";
 import {
+  FIREFOX_RC_BIDI_CHANNEL,
   FIREFOX_RC_CELLS,
   FIREFOX_RC_EVIDENCE_ROLE,
   FIREFOX_RC_SPEC,
@@ -30,9 +31,19 @@ function expectFirefoxUserAgentRejected(
   use: { userAgent?: string; channel?: string } | undefined,
 ): void {
   expect(use?.userAgent).toBeUndefined();
-  expect(use?.channel).toBeUndefined();
   expect(isPlaywrightFirefoxUserAgent(use?.userAgent)).toBe(false);
   expect(use?.userAgent).not.toBe(devices["Desktop Firefox"].userAgent);
+}
+
+function expectReleaseEvidenceBidiChannel(
+  use:
+    | { userAgent?: string; channel?: string; launchOptions?: { executablePath?: string } }
+    | undefined,
+  executablePath: string,
+): void {
+  expect(use?.channel).toBe(FIREFOX_RC_BIDI_CHANNEL);
+  expect(use?.launchOptions?.executablePath).toBe(executablePath);
+  expectFirefoxUserAgentRejected(use);
 }
 
 function envFor(
@@ -71,7 +82,7 @@ describe("isolated Firefox RC Playwright launcher", () => {
     );
   });
 
-  it("binds both cells with executablePath, no channel, and the RC origin", () => {
+  it("binds both cells with executablePath, the WebDriver BiDi channel, and the RC origin", () => {
     const current = createFirefoxRcPlaywrightConfig(
       envFor("firefox-current-stable"),
     );
@@ -85,19 +96,17 @@ describe("isolated Firefox RC Playwright launcher", () => {
         metadata: { evidenceRole: FIREFOX_RC_EVIDENCE_ROLE },
       }),
     ]);
-    expect(current.projects?.[0]?.use?.channel).toBeUndefined();
-    expect(current.projects?.[0]?.use?.launchOptions?.executablePath).toBe(
+    expectReleaseEvidenceBidiChannel(
+      current.projects?.[0]?.use,
       "/opt/firefox/current/firefox",
     );
     expect(current.projects?.[0]?.use?.defaultBrowserType).toBe("firefox");
-    expectFirefoxUserAgentRejected(current.projects?.[0]?.use);
 
     expect(previous.projects?.[0]?.name).toBe("firefox-previous-stable");
-    expect(previous.projects?.[0]?.use?.channel).toBeUndefined();
-    expect(previous.projects?.[0]?.use?.launchOptions?.executablePath).toBe(
+    expectReleaseEvidenceBidiChannel(
+      previous.projects?.[0]?.use,
       "/opt/firefox/previous/firefox",
     );
-    expectFirefoxUserAgentRejected(previous.projects?.[0]?.use);
 
     expect(current.use?.baseURL).toBe(RC_ORIGIN);
     expect(current.testDir).toBe(FIREFOX_RC_TEST_DIR);
@@ -191,6 +200,10 @@ describe("Firefox RC browser-matrix specs stay off guided_server", () => {
     join(root, "artifacts/browser/firefox-procedure.md"),
     "utf8",
   );
+  const isolatedConfig = readFileSync(
+    join(root, "web/playwright.firefox.rc.config.ts"),
+    "utf8",
+  );
 
   it("does not import or start the host-local guided_server", () => {
     for (const source of [spec, sharedJourneys, helper]) {
@@ -207,6 +220,12 @@ describe("Firefox RC browser-matrix specs stay off guided_server", () => {
     expect(sharedJourneys).toContain("compact_language_profile_selector");
     expect(sharedJourneys).toContain("continue-safe-local-fallback");
     expect(sharedJourneys).toContain("compatibility_fallback");
+    expect(sharedJourneys).toContain("function assertPersistedLanguageChoices");
+    expect(
+      sharedJourneys.match(/assertPersistedLanguageChoices\(/g)?.length,
+    ).toBeGreaterThanOrEqual(3);
+    expect(sharedJourneys).toContain("learningLanguage");
+    expect(sharedJourneys).toContain("targetLanguages");
     expect(helper).toContain("LEWO_RC_SYNTHETIC_TOKEN_GUIDED");
     expect(helper).toContain("LEWO_RC_SYNTHETIC_TOKEN_COMPACT");
     expect(helper).toContain("LEWO_RC_SYNTHETIC_TOKEN_SAFE_FALLBACK");
@@ -238,13 +257,25 @@ describe("Firefox RC browser-matrix specs stay off guided_server", () => {
       expect(command).not.toMatch(/localization\.spec\.ts/);
       expect(command).not.toMatch(/offline\.spec\.ts/);
       expect(command).not.toMatch(/--browser\s+firefox/);
+      expect(command).not.toMatch(/--channel/);
+      expect(command).not.toMatch(/--executablePath/);
     }
     expect(procedure).toMatch(/"guided"/);
     expect(procedure).toMatch(/"compact"/);
     expect(procedure).toMatch(/"safe_fallback"/);
     expect(procedure).toContain("native user agent");
+    expect(procedure).toContain('channel = "moz-firefox"');
+    expect(procedure).toContain("WebDriver BiDi");
     expect(procedure).toContain("validateFirefoxExecutionRecord");
     expect(procedure).toContain("minContains");
     expect(procedure).toContain("Playwright bundled Firefox");
+  });
+
+  it("loads the factory from the isolated config without a second channel wrapper", () => {
+    expect(isolatedConfig).toContain(
+      "export default defineConfig(createFirefoxRcPlaywrightConfig(process.env));",
+    );
+    expect(isolatedConfig).not.toContain("withStockFirefoxBidi");
+    expect(isolatedConfig).not.toMatch(/channel:\s*"moz-firefox"/);
   });
 });

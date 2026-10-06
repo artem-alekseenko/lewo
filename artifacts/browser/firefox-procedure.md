@@ -19,6 +19,7 @@ accept procedure templates alone).
 | Real Mozilla Firefox, latest two **stable** majors | Required release evidence (this procedure; T321 executes) |
 | Playwright bundled Firefox (`web/playwright.config.ts` project `firefox`) | Supporting automation only (T241). Not the real Firefox majors. |
 | Playwright `channel` omitted / default Firefox download | Supporting automation only. MUST NOT be recorded as Firefox latest-two-major evidence. |
+| Playwright `moz-firefox` without `executablePath` | Supporting/protocol-only. Not a CL-002 Stable major unless `executablePath` binds the identified Rapid Release binary. |
 | Real Google Chrome / Microsoft Edge | Out of scope here (T242 / T320). |
 | Playwright Chromium / WebKit projects | Out of scope here. WebKit is not Safari (T244). |
 | Assistive-technology matrix | Out of scope here (T245 / T323) |
@@ -26,13 +27,19 @@ accept procedure templates alone).
 T241 registers Chromium, Firefox, and WebKit as `supporting-automation-only` and MUST NOT
 gain named `firefox-current-stable` / `firefox-previous-stable` release-evidence projects.
 T321 MUST launch real Mozilla Firefox binaries through the isolated config
-`web/playwright.firefox.rc.config.ts` (`use.launchOptions.executablePath` for **both**
-slots, plus RC `baseURL` / `webServer`) without changing that supporting project list.
-Playwright does **not** provide a branded Firefox `use.channel` equivalent to Chrome's
-`chrome` or Edge's `msedge`; omitting `executablePath` launches Playwright's bundled
-Firefox, which is not a CL-002 stable major. Playwright's test CLI does not accept
-`--channel` or `--executablePath`; those are launch/configuration options on the isolated
-config, not `npx playwright test` flags.
+`web/playwright.firefox.rc.config.ts` (`use.channel = "moz-firefox"` WebDriver BiDi plus
+`use.launchOptions.executablePath` for **both** slots, plus RC `baseURL` / `webServer`)
+without changing that supporting project list.
+Playwright does **not** provide a branded Firefox product `use.channel` equivalent to
+Chrome's `chrome` or Edge's `msedge` that locates an installed Stable binary; omitting
+`executablePath` launches Playwright's bundled Firefox, which is not a CL-002 stable
+major. Playwright 1.61's default `firefox` browser type injects `-juggler-pipe`, which
+stock Mozilla Firefox does not speak, so the isolated factory sets
+`use.channel = "moz-firefox"` as the WebDriver BiDi protocol selector while
+`executablePath` still binds the identified Rapid Release binary. That channel is not
+a T241 supporting project. Playwright's test CLI does not accept `--channel` or
+`--executablePath`; those are launch/configuration options on the isolated config, not
+`npx playwright test` flags.
 
 ## Scope
 
@@ -113,8 +120,8 @@ It registers **one** release-evidence project per invocation, selected by
 
 | Cell (`LEWO_FIREFOX_CELL` and `--project`) | Launch binding |
 |---------------------------------------------|----------------|
-| `firefox-current-stable` | `use.launchOptions.executablePath = LEWO_FIREFOX_CURRENT_MAJOR_EXECUTABLE` (no `channel`) plus Playwright Desktop Firefox viewport/input defaults. **do not** set `userAgent`. The launched Firefox binary's native user agent MUST be preserved so pages and capability detection observe that Stable major, not Playwright's bundled Firefox. |
-| `firefox-previous-stable` | `use.launchOptions.executablePath = LEWO_FIREFOX_PREVIOUS_MAJOR_EXECUTABLE` (no `channel`). Same Firefox native-user-agent rule as `firefox-current-stable`. |
+| `firefox-current-stable` | `use.channel = "moz-firefox"` (WebDriver BiDi protocol selector for stock Mozilla Firefox; not a branded product lookup) plus `use.launchOptions.executablePath = LEWO_FIREFOX_CURRENT_MAJOR_EXECUTABLE` plus Playwright Desktop Firefox viewport/input defaults. **do not** set `userAgent`. The launched Firefox binary's native user agent MUST be preserved so pages and capability detection observe that Stable major, not Playwright's bundled Firefox. |
+| `firefox-previous-stable` | `use.channel = "moz-firefox"` (same WebDriver BiDi selector) plus `use.launchOptions.executablePath = LEWO_FIREFOX_PREVIOUS_MAJOR_EXECUTABLE`. Same Firefox native-user-agent rule as `firefox-current-stable`. |
 
 It also sets `use.baseURL` and `webServer.url` to `LEWO_RC_ORIGIN` and
 `webServer.command` to `LEWO_RC_WEBSERVER_COMMAND`. It rejects Vite `npm run dev` and
@@ -186,7 +193,7 @@ LEWO_FIREFOX_CELL=firefox-previous-stable \
 `npm run test:e2e:browser-matrix --prefix web` is the quickstart §9 script name; this
 task does not create that script. If that script exists at T321, it MUST still bind
 the two real Firefox slots through this isolated config (or an equivalent launcher
-that sets the same `executablePath` / RC origin fields) and MUST NOT use
+that sets the same `executablePath` / `moz-firefox` / RC origin fields) and MUST NOT use
 bundled Playwright Firefox as Firefox evidence. `npm run test:e2e --prefix web` uses
 `playwright.config.ts` and is supporting automation only.
 
