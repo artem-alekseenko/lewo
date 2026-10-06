@@ -78,12 +78,13 @@ hook, and removes the token file recorded in the fixture manifest. If cleanup
 reports a Firebase deletion failure, retain the manifest and resolve that
 failure rather than assuming the identities disappeared.
 
-The fixture creates the token file with mode `0600`, then uses `setfacl` to
-grant read access only to Linux UID `12345`, the fixed k6 Compose user. Keep
-the token file's parent directory traversable by that UID (for example, grant
-an execute-only ACL on the directory); do not relax the token file to be
-world-readable. Pass `--token-reader-uid` only when the Compose service uses a
-different fixed UID.
+The fixture creates both generated files with mode `0600`, then uses `setfacl`
+to grant read access to the exact container that consumes each one: Linux UID
+`65532` for the non-secret identity manifest and UID `12345` for the bearer
+token file. Keep their parent directory traversable by those UIDs (for example,
+grant an execute-only ACL on the directory); do not relax either file to be
+world-readable. Pass `--token-reader-uid` only when the k6 Compose service uses
+a different fixed UID.
 
 Use a Firebase project dedicated to testing. Never use real-user accounts, put
 the service-account JSON or generated token file in the repository, or invoke

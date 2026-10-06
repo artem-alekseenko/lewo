@@ -16,6 +16,7 @@ import { getAuth } from "firebase-admin/auth";
 
 export const DEFAULT_COUNT = 25;
 export const MAX_COUNT = 100;
+export const POLICY_FIXTURE_UID = 65532;
 const FIXTURE_PREFIX = "lewo-k6-";
 const GOOGLE_TOKEN_ENDPOINT = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken";
 const PROVISIONING_HOOK_ENVIRONMENT = [
@@ -213,6 +214,7 @@ export async function prepare(options, dependencies = {}) {
       users.push({ uid });
     }
     await writePrivate(manifestFile, `${JSON.stringify(publicManifest({ runId, projectId: env.projectId, createdAt: new Date().toISOString(), users, tokenFile: options.tokenFile }), null, 2)}\n`);
+    await grantReader(manifestFile, POLICY_FIXTURE_UID);
     provisionAttempted = true;
     await hook(env.hook, "provision", manifestFile);
     const tokens = [];

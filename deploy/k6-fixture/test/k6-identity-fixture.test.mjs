@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   cleanup,
   parseArgs,
+  POLICY_FIXTURE_UID,
   prepare,
   provisioningHookEnvironment,
   usage,
@@ -72,7 +73,9 @@ test("prepare provisions subjects before minting tokens and never stores tokens 
   assert.match(manifest, /lewo-k6-fixed-01/);
   assert.doesNotMatch(manifest, /id-custom/);
   assert.equal(tokens.split("\n").filter(Boolean).length, 2);
+  assert.ok(calls.includes(`acl:${POLICY_FIXTURE_UID}:${manifestFile}`));
   assert.ok(calls.includes(`acl:12345:${tokenFile}`));
+  assert.ok(calls.findIndex((item) => item === `acl:${POLICY_FIXTURE_UID}:${manifestFile}`) < calls.findIndex((item) => item.startsWith("provision:")));
   assert.ok(calls.findIndex((item) => item.startsWith("provision:")) < calls.findIndex((item) => item.startsWith("mint:")));
   await cleanup({ manifestFile }, { environment, serviceAccount: {}, auth, async hook(_hook, action) { calls.push(action); } });
   assert.ok(calls.includes("cleanup"));
