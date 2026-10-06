@@ -12,7 +12,7 @@
 - [x] T314 [P] Execute `owner_export_`, `retention_`, and `deletion_contribution_` suites from quickstart §11 and store under `artifacts/privacy/` (refs: RISK-012, quickstart §11) (depends: T279, T280, T281)
 - [x] T315 Execute backup/restore harness and store RPO/RTO evidence in `artifacts/recovery/restore-report.md` (refs: quickstart §11) (depends: T289)
 - [x] T316 [P] Execute migration rollback rehearsal and store evidence in `artifacts/recovery/rollback-report.md` (refs: FR-SCR-010, Migration Requirements) (depends: T290)
-- [ ] T317 Execute `deploy/scripts/run-k6.sh` and `deploy/scripts/parse-k6-thresholds.py`; store latency evidence in `artifacts/capacity/latency-report.md` (refs: SC-007, FR-COST-002, RISK-014, quickstart §10) (depends: T292, T293)
+- [x] T317 Execute `deploy/scripts/run-k6.sh` and `deploy/scripts/parse-k6-thresholds.py`; store latency evidence in `artifacts/capacity/latency-report.md` (refs: SC-007, FR-COST-002, RISK-014, quickstart §10) (depends: T292, T293)
 - [ ] T318 Execute `deploy/scripts/validate-feature-cost.py` and store cost evidence in `artifacts/capacity/cost-report.md` (refs: FR-COST-001, RISK-014) (depends: T295)
 - [ ] T319 Execute `deploy/scripts/verify-zero-ai-media.py` and store zero-AI/media evidence in `artifacts/capacity/zero-ai-media-report.md` (refs: FR-COST-001, scope controls) (depends: T296, T317)
 - [ ] T320 [US5] Execute and record Chrome and Edge latest-two-major real-browser results against the RC image digest in `artifacts/browser/chrome-edge-execution.md` with exact browser/version, OS/version, build/image digest, fixture version, date, pass/fail, and linked defects or approved exceptions (refs: FR-A11Y-011, CL-002, RISK-015) (depends: T242, T297, T222, T232)
@@ -24,4 +24,3 @@
 **Checkpoint**: Acceptance record links stored evidence for all quickstart areas including post-image browser/AT execution.
 
 ---
-
