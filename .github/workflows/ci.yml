@@ -65,6 +65,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   FORCE_COLOR: "1"
+  # Limit peak linker/compiler disk use on GitHub-hosted runners.
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+  CARGO_PROFILE_DEV_INCREMENTAL: "false"
 
 jobs:
   verify:
@@ -73,7 +78,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.97.1
@@ -81,7 +86,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.18.0"
           cache: npm
@@ -96,21 +101,47 @@ jobs:
         working-directory: backend
         run: cargo fmt --all -- --check
 
+      - name: Disk usage before Rust compile
+        run: df -h
+
       - name: Rust clippy
         working-directory: backend
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
+      # Name filters do not limit which integration-test binaries Cargo builds.
+      # Pin contract_ to the three lewo_tests targets that own every contract_* test.
       - name: Fixture schema validation (Rust contract_)
         working-directory: backend
-        run: cargo test --locked --workspace contract_
+        run: >-
+          cargo test --locked --package lewo_tests
+          --test contract_dependency_probes
+          --test contract_synchronization_failure_codes
+          --test contract_typespec_schema_validation
+          contract_
 
+      # architecture_* also lives in identity integration tests and api_runtime
+      # unit tests. Keep the name filter so extra --test binaries only run
+      # architecture_* cases; --lib/--bins covers unit tests without compiling
+      # the other ~60 lewo_tests binaries.
       - name: Architecture tests
         working-directory: backend
-        run: cargo test --locked --workspace architecture_
+        run: |
+          cargo test --locked --workspace --lib --bins architecture_
+          cargo test --locked --package lewo_tests \
+            --test architecture_composition_boundaries \
+            --test architecture_module_boundaries \
+            --test architecture_schema_sql_boundaries \
+            --test identity_lifecycle_and_conflict \
+            --test identity_policy_principal_port \
+            architecture_
 
       - name: Rust workspace tests
         working-directory: backend
         run: cargo test --locked --workspace --all-features
+
+      - name: Disk usage after Rust tests
+        if: always()
+        run: df -h
 
       - name: Web install
         run: npm ci --prefix web
@@ -133,7 +164,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build application image
         run: docker compose build app
@@ -142,7 +173,7 @@ jobs:
         run: bash deploy/scripts/generate-sbom.sh
 
       - name: Upload SBOM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: application-and-dependency-sboms
           path: artifacts/security/sbom/
@@ -156,13 +187,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.97.1
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.18.0"
           cache: npm
@@ -184,7 +215,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build application image
         run: docker compose build app
@@ -193,7 +224,7 @@ jobs:
         run: bash deploy/scripts/secret-scan.sh
 
       - name: Upload redacted secret-scan evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: repository-and-image-secret-scan
           path: artifacts/security/secret-scan/
@@ -208,7 +239,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build application image
         run: docker compose build app
@@ -220,14 +251,14 @@ jobs:
         run: bash deploy/scripts/image-vuln-scan.sh
 
       - name: Upload immutable image digest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: immutable-image-digest
           path: artifacts/security/image-digest.txt
           if-no-files-found: error
 
       - name: Upload redacted image-vuln-scan evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: final-image-vulnerability-scan
           path: artifacts/security/image-vuln-scan/
@@ -244,13 +275,20 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.97.1
+
+      - name: Disk usage before quickstart filters
+        run: df -h
 
       - name: Discover quickstart filter membership
         run: bash deploy/scripts/verify-quickstart-filters.sh --list
 
       - name: Run quickstart filtered suites
         run: bash deploy/scripts/verify-quickstart-filters.sh --run
+
+      - name: Disk usage after quickstart filters
+        if: always()
+        run: df -h

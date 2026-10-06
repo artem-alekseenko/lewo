@@ -48,3 +48,9 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# Integration tests in lewo_tests are many separate binaries. Full debuginfo plus
+# incremental artifacts overflow GitHub-hosted runners (`No space left on device`).
+[profile.test]
+debug = "line-tables-only"
+incremental = false

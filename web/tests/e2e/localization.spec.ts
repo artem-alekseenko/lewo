@@ -479,7 +479,9 @@ async function expectRtlTargetCountBoundaries(
   await goBackFromConfirmation(page);
   await confirmTargetSelection(page, optionIds);
   const threeCopy =
-    locale === "ar" ? await arabicFewTargetCountCopy(page) : copy[3];
+    locale === "ar"
+      ? await arabicFewTargetCountCopy(page)
+      : TARGET_COUNT_COPY.he[3];
   await expectTargetCountCopy(page, threeCopy);
 }
 
