@@ -53,6 +53,13 @@ class ComposeBuildAppTests(unittest.TestCase):
         self.assertIn("FROM runtime AS k6-fixture-runtime", containerfile)
         self.assertTrue(containerfile.rstrip().endswith("FROM runtime AS production"))
 
+    def test_runtime_pool_default_matches_capacity_scenario(self) -> None:
+        compose = DEPLOY_COMPOSE.read_text(encoding="utf-8")
+        self.assertIn(
+            "LEWO_DATABASE_MAX_CONNECTIONS: ${LEWO_DATABASE_MAX_CONNECTIONS:-25}",
+            compose,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -187,6 +187,9 @@ services:
       LEWO_DATABASE_IDENTITY_ACCESS_URL: postgres://lewo_identity_access_login:${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_LANGUAGE_PROFILE_URL: postgres://lewo_language_profile_login:${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
+      # One connection per approved concurrent onboarding session. Operators may
+      # override this after sizing PostgreSQL and the single app replica together.
+      LEWO_DATABASE_MAX_CONNECTIONS: ${LEWO_DATABASE_MAX_CONNECTIONS:-25}
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
     networks:

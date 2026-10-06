@@ -304,6 +304,8 @@ check_topology() {
   k6_block="$(require_service_block "k6")"
   app_block="$(require_service_block "app")"
   [[ -n "${app_block}" ]] || fail "compose service 'app' not found"
+  printf '%s\n' "${app_block}" | grep -Fq 'LEWO_DATABASE_MAX_CONNECTIONS: ${LEWO_DATABASE_MAX_CONNECTIONS:-25}' \
+    || fail "app database pools must support the approved ${CONCURRENT_SESSIONS} concurrent sessions"
 
   k6_image="$(printf '%s\n' "${k6_block}" | awk '
     /^    image:[[:space:]]*/ { print $2; exit }

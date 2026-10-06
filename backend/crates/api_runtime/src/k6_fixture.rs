@@ -42,6 +42,13 @@ impl FixtureAction {
             Self::Cleanup => "cleanup",
         }
     }
+
+    const fn policy_version(self) -> &'static str {
+        match self {
+            Self::Provision => "k6-fixture-v1",
+            Self::Cleanup => "k6-fixture-v1-cleanup",
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -154,7 +161,7 @@ pub async fn run_fixture(
                 required_consent,
                 adult_eligibility: AdultEligibilityDecision::Unknown,
                 adult_evidence: None,
-                policy_version: "k6-fixture-v1".to_owned(),
+                policy_version: action.policy_version().to_owned(),
                 decided_at: now,
                 valid_until,
             })
@@ -229,5 +236,13 @@ mod tests {
         );
         assert!(!rendered.contains("issuer"));
         assert!(!rendered.contains("subject"));
+    }
+
+    #[test]
+    fn cleanup_uses_superseding_policy_evidence() {
+        assert_ne!(
+            FixtureAction::Provision.policy_version(),
+            FixtureAction::Cleanup.policy_version()
+        );
     }
 }
