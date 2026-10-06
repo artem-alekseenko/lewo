@@ -94,6 +94,33 @@ describe("isolated Chrome/Edge RC Playwright launcher", () => {
     );
   });
 
+  it("lets current-stable cells use executablePath when T320 cannot bind Playwright channels", () => {
+    const chrome = createChromeEdgeRcPlaywrightConfig(
+      envFor("chrome-current-stable", {
+        LEWO_CHROME_CURRENT_MAJOR_EXECUTABLE: "/opt/chrome/current/chrome",
+      }),
+    );
+    const edge = createChromeEdgeRcPlaywrightConfig(
+      envFor("edge-current-stable", {
+        LEWO_EDGE_CURRENT_MAJOR_EXECUTABLE: "/opt/msedge/current/msedge",
+      }),
+    );
+
+    expect(chrome.projects?.[0]?.use?.channel).toBeUndefined();
+    expect(chrome.projects?.[0]?.use?.launchOptions?.executablePath).toBe(
+      "/opt/chrome/current/chrome",
+    );
+    expect(chrome.projects?.[0]?.use?.launchOptions?.args).toEqual(
+      expect.arrayContaining(["--no-sandbox", "--disable-dev-shm-usage"]),
+    );
+    expect(edge.projects?.[0]?.use?.channel).toBeUndefined();
+    expect(edge.projects?.[0]?.use?.launchOptions?.executablePath).toBe(
+      "/opt/msedge/current/msedge",
+    );
+    expect(edge.projects?.[0]?.use?.userAgent).toBeUndefined();
+    expectChromeUserAgentRejected(edge.projects?.[0]?.use);
+  });
+
   it("binds previous-stable cells with launchOptions.executablePath and no channel", () => {
     const chrome = createChromeEdgeRcPlaywrightConfig(
       envFor("chrome-previous-stable", {

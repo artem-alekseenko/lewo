@@ -154,6 +154,24 @@ describe("Chrome/Edge execution record schema and companion validator", () => {
     expect(outcome.errors.join("\n")).toMatch(/rc_image_digest must equal the top-level/);
   });
 
+  it("accepts the filled T320 execution record in artifacts/browser/chrome-edge-execution.md", () => {
+    const executionMarkdown = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../artifacts/browser/chrome-edge-execution.md",
+      ),
+      "utf8",
+    );
+    const match = /```json\n([\s\S]*?)\n```/.exec(executionMarkdown);
+    expect(match).not.toBeNull();
+    const record = JSON.parse(match?.[1] ?? "null") as Record<string, unknown>;
+    expect(record.schema_version).toBe("chrome-edge-execution/1");
+    expect(executionMarkdown).not.toMatch(/_unexecuted_/);
+    expect(validateChromeEdgeExecutionRecord(record, procedure)).toEqual({
+      valid: true,
+    });
+  });
+
   it("compiles the procedure schema with AJV independently of the digest companion check", () => {
     const schema = extractChromeEdgeExecutionRecordSchema(procedure);
     const ajv = new Ajv2020({ allErrors: true, strict: true });

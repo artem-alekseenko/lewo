@@ -64,6 +64,68 @@ function desktopContextWithoutUserAgent(): Omit<
   return neutral;
 }
 
+const HEADLESS_SANDBOX_ARGS = [
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+] as const;
+
+function optionalExecutable(env: NodeJS.Dict<string>, name: string): string | undefined {
+  const value = env[name]?.trim();
+  return value !== undefined && value.length > 0 ? value : undefined;
+}
+
+function chromeCurrentUse(
+  env: NodeJS.Dict<string>,
+  desktopChrome: (typeof devices)["Desktop Chrome"],
+): NonNullable<PlaywrightTestConfig["use"]> {
+  const executablePath = optionalExecutable(
+    env,
+    "LEWO_CHROME_CURRENT_MAJOR_EXECUTABLE",
+  );
+  if (executablePath !== undefined) {
+    return {
+      ...desktopChrome,
+      launchOptions: {
+        executablePath,
+        args: [...HEADLESS_SANDBOX_ARGS],
+      },
+    };
+  }
+  return {
+    ...desktopChrome,
+    channel: "chrome",
+    launchOptions: {
+      args: [...HEADLESS_SANDBOX_ARGS],
+    },
+  };
+}
+
+function edgeCurrentUse(
+  env: NodeJS.Dict<string>,
+  edgeDesktop: ReturnType<typeof desktopContextWithoutUserAgent>,
+): NonNullable<PlaywrightTestConfig["use"]> {
+  const executablePath = optionalExecutable(
+    env,
+    "LEWO_EDGE_CURRENT_MAJOR_EXECUTABLE",
+  );
+  if (executablePath !== undefined) {
+    return {
+      ...edgeDesktop,
+      launchOptions: {
+        executablePath,
+        args: [...HEADLESS_SANDBOX_ARGS],
+      },
+    };
+  }
+  return {
+    ...edgeDesktop,
+    channel: "msedge",
+    launchOptions: {
+      args: [...HEADLESS_SANDBOX_ARGS],
+    },
+  };
+}
+
 function cellUse(
   cell: ChromeEdgeRcCell,
   env: NodeJS.Dict<string>,
@@ -72,10 +134,7 @@ function cellUse(
   const edgeDesktop = desktopContextWithoutUserAgent();
   switch (cell) {
     case "chrome-current-stable":
-      return {
-        ...desktopChrome,
-        channel: "chrome",
-      };
+      return chromeCurrentUse(env, desktopChrome);
     case "chrome-previous-stable":
       return {
         ...desktopChrome,
@@ -84,13 +143,11 @@ function cellUse(
             env,
             "LEWO_CHROME_PREVIOUS_MAJOR_EXECUTABLE",
           ),
+          args: [...HEADLESS_SANDBOX_ARGS],
         },
       };
     case "edge-current-stable":
-      return {
-        ...edgeDesktop,
-        channel: "msedge",
-      };
+      return edgeCurrentUse(env, edgeDesktop);
     case "edge-previous-stable":
       return {
         ...edgeDesktop,
@@ -99,6 +156,7 @@ function cellUse(
             env,
             "LEWO_EDGE_PREVIOUS_MAJOR_EXECUTABLE",
           ),
+          args: [...HEADLESS_SANDBOX_ARGS],
         },
       };
   }
