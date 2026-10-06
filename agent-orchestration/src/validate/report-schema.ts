@@ -449,19 +449,16 @@ export function checkImplementationCrossFields(
         continue;
       }
       const m = mapping as Record<string, unknown>;
-      if (m.satisfaction === "blocked" || m.satisfaction === "unsatisfied") {
+      if (
+        (m.satisfaction === "blocked" ||
+          m.satisfaction === "unsatisfied" ||
+          m.satisfaction === "partial") &&
+        mappingIsRequired(m)
+      ) {
         return {
           category: "status_invariant",
           message:
-            "status completed forbids blocked/unsatisfied requirement_mapping",
-        };
-      }
-      // required absent => required (Python mapping_is_required)
-      if (m.satisfaction === "partial" && mappingIsRequired(m)) {
-        return {
-          category: "status_invariant",
-          message:
-            "status completed forbids required partial requirement_mapping",
+            "status completed forbids required partial/blocked/unsatisfied requirement_mapping",
         };
       }
     }

@@ -144,6 +144,29 @@ describe("runtime ↔ verify-agent-policies.py parity (TA006)", () => {
     );
   });
 
+  it("completed + incomplete mappings with required:false accepted", () => {
+    for (const satisfaction of [
+      "partial",
+      "blocked",
+      "unsatisfied",
+    ] as const) {
+      const report = JSON.parse(completedImplementationReport()) as {
+        requirement_mapping: Array<Record<string, unknown>>;
+      };
+      report.requirement_mapping = [
+        {
+          requirement_ref: "CONTEXT-ONLY",
+          satisfaction,
+          evidence: "Deferred or external work is outside this task.",
+          required: false,
+        },
+      ];
+      assert.deepEqual(pythonDiagnostics("implementation", report), []);
+      const bytes = new TextEncoder().encode(JSON.stringify(report));
+      assert.doesNotThrow(() => validateImplementationReportBytes(bytes));
+    }
+  });
+
   it("unknown finding rule_id rejected", () => {
     const review = JSON.parse(changesRequiredReviewResult()) as {
       findings: Array<Record<string, unknown>>;

@@ -794,28 +794,16 @@ def validate_implementation_report(
             if not isinstance(mapping, dict):
                 continue
             satisfaction = mapping.get("satisfaction")
-            if satisfaction == "blocked":
-                diagnostics.append(
-                    Diagnostic(
-                        display,
-                        "status completed forbids requirement_mapping["
-                        f"{index}] with satisfaction 'blocked'",
-                    )
-                )
-            elif satisfaction == "unsatisfied":
-                diagnostics.append(
-                    Diagnostic(
-                        display,
-                        "status completed forbids requirement_mapping["
-                        f"{index}] with satisfaction 'unsatisfied'",
-                    )
-                )
-            elif satisfaction == "partial" and mapping_is_required(mapping):
+            if satisfaction in {
+                "partial",
+                "blocked",
+                "unsatisfied",
+            } and mapping_is_required(mapping):
                 diagnostics.append(
                     Diagnostic(
                         display,
                         "status completed forbids required requirement_mapping["
-                        f"{index}] with satisfaction 'partial'",
+                        f"{index}] with satisfaction {satisfaction!r}",
                     )
                 )
 

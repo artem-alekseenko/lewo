@@ -1243,6 +1243,28 @@ describe("TA024 F — typed cross-field authority (correction pass #1)", () => {
     });
   }
 
+  it("completed permits incomplete context-only mappings", () => {
+    for (const satisfaction of [
+      "partial",
+      "blocked",
+      "unsatisfied",
+    ] as const) {
+      const issue = checkImplementationCrossFields(
+        completedBase({
+          requirement_mapping: [
+            {
+              requirement_ref: "CONTEXT-1",
+              satisfaction,
+              evidence: "Deferred or external work is not required by this task.",
+              required: false,
+            },
+          ],
+        }),
+      );
+      assert.equal(issue, undefined);
+    }
+  });
+
   it("category is branch-typed; no implementation message→category mapper remains", () => {
     const reportSchema = fs.readFileSync(
       path.join(agentOrchestrationRoot(), "src", "validate", "report-schema.ts"),
