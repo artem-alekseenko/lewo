@@ -655,7 +655,7 @@ rollout approval. Those remain later tasks.
 - [x] T329 [P] Record Firebase revocation-latency and adult-evidence privacy acceptance in `artifacts/rollout/firebase-privacy-gate.md` (refs: ADR-0004, research §14, FR-SEC-008) (depends: T067, T092, T324)
 - [x] T330 Record experiment activation gate in `artifacts/rollout/experiment-activation-gate.md` requiring contract/security/a11y/localization/instrumentation/protection evidence plus confirmed-adult reliability; failed experiment gate must not block ordinary guided onboarding (refs: FR-EXP-013..015, CL-003/004, RISK-020) (depends: T324, T325, T183)
 - [x] T331 [P] Reference Phase 2 gate evidence from `artifacts/rollout/{sqlx-pg18,jsonwebtoken,schema-validator,firebase-web-sdk}-gate.md` and the retained probe tests in `artifacts/rollout/early-dependency-gates-index.md` without reopening those decisions (refs: research §14) (depends: T016, T018, T020, T023, T030, T324)
-- [ ] T332 Publish release-candidate summary `artifacts/rollout/rc-summary.md` stating implementation complete versus gates open/closed and confirming no registration/consent/age/admin/catalogue-admin/production policy-principal producer was implemented (refs: Scope controls, quickstart Acceptance Record) (depends: T325, T326, T327, T328, T329, T330, T331)
+- [x] T332 Publish release-candidate summary `artifacts/rollout/rc-summary.md` stating implementation complete versus gates open/closed and confirming no registration/consent/age/admin/catalogue-admin/production policy-principal producer was implemented (refs: Scope controls, quickstart Acceptance Record) (depends: T325, T326, T327, T328, T329, T330, T331)
 
 **Checkpoint**: RC summary states code-complete vs gates open/closed; no out-of-scope producer implemented.
 
