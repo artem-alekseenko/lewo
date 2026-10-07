@@ -119,7 +119,7 @@ function updateCompactStatus(root: string, fragments: readonly string[]): void {
   const replacements: ReadonlyArray<[string, string]> = [
     ["Completed phases", completedPhaseLabel],
     ["Completed tasks", `${completed} / ${rows.length}`],
-    ["Active phase", activePhase === undefined ? "complete" : String(activePhase)],
+    ["Active phase", activePhase === undefined ? "none" : String(activePhase)],
     ["Next incomplete task", next],
   ];
   for (const [label, value] of replacements) {

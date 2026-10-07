@@ -115,6 +115,23 @@ describe("trusted completion tracking finalization", () => {
     assert.match(phase, /^- \[x\] T320\b/m);
   });
 
+  it("uses the canonical no-active-phase marker after the final task", () => {
+    const root = fixture({
+      baseline: ["T319"],
+      t319Checked: true,
+      t320Checked: false,
+    });
+
+    synchronize(root);
+
+    const compact = fs.readFileSync(
+      path.join(root, "specs/001-language-profile-onboarding/tasks.md"),
+      "utf8",
+    );
+    assert.match(compact, /^\| Active phase \| none \|$/m);
+    assert.match(compact, /^\| Next incomplete task \| none \|$/m);
+  });
+
   it("still rejects a mismatch for any previously completed task", () => {
     const root = fixture({
       baseline: ["T319"],
