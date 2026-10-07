@@ -96,13 +96,15 @@ accept them as trusted request-body fields.
 
 ## Access policy
 
-Require explicit configuration:
+Store access-policy state in the owned `account_policy` PostgreSQL schema as versioned,
+audited business data. Ansible, Compose environment, and release metadata MUST NOT own
+the beta cutoff, an access-mode switch, legal-document versions, or entitlements.
 
-- `LEWO_ACCOUNT_ACCESS_MODE=open_test|manual_subscription`;
-- `LEWO_OPEN_TEST_END_AT=2026-12-30T21:00:00Z` while `open_test` is active;
-- a bounded decision TTL and refresh threshold.
-
-Missing or invalid configuration returns `ProductAccessDecision::Unavailable`.
+The active open-beta record ends at the exact instant `2026-12-30T21:00:00Z`. At and
+after that instant, only an active manual entitlement can allow product access. A
+missing, conflicting, or invalid active policy returns
+`ProductAccessDecision::Unavailable`. Use database time for boundary decisions and a
+bounded decision TTL/refresh threshold of no more than five minutes.
 
 - In `open_test`, an authenticated user is `Allowed` only before the configured end
   instant. `valid_until` cannot exceed that instant.
@@ -125,10 +127,16 @@ Provide a production-safe non-interactive `account_policy_admin` binary with a d
 least-privilege database URL and these commands:
 
 ```text
+open-beta status
+open-beta set-end --ends-at RFC3339 --reason TEXT
 grant  --firebase-uid UID --starts-at RFC3339 (--ends-at RFC3339 | --indefinite) --reason TEXT
 revoke --firebase-uid UID --reason TEXT
 status --firebase-uid UID
 ```
+
+The initial audited open-beta record uses
+`--ends-at 2026-12-30T21:00:00Z`. Updating it creates a new policy revision; it never
+rewrites or deletes the previous audit record and never requires application deployment.
 
 `--ends-at` and `--indefinite` are mutually exclusive and one is required. There is no
 implicit default duration. An indefinite entitlement remains active until an audited
