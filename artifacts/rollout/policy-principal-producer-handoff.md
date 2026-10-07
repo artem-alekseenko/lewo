@@ -11,6 +11,9 @@
   Facebook, Apple, and Twitter are explicitly deferred.
 - During the bounded test period, every correctly authenticated account may receive
   product access after satisfying the required product-use policy.
+- The open beta ends at `2026-12-31T00:00:00+03:00` (Moscow time), which is the exact
+  instant `2026-12-30T21:00:00Z` in UTC. Access at that instant is no longer open-beta
+  access.
 - After the test period, product access is controlled by a manually managed paid-access
   entitlement. No payment provider, checkout, invoice, or billing implementation belongs
   to this task.
@@ -96,7 +99,7 @@ accept them as trusted request-body fields.
 Require explicit configuration:
 
 - `LEWO_ACCOUNT_ACCESS_MODE=open_test|manual_subscription`;
-- a hard UTC end instant for `open_test`;
+- `LEWO_OPEN_TEST_END_AT=2026-12-30T21:00:00Z` while `open_test` is active;
 - a bounded decision TTL and refresh threshold.
 
 Missing or invalid configuration returns `ProductAccessDecision::Unavailable`.
@@ -212,9 +215,7 @@ description.
 
 Before final production behavior, obtain explicit answers for:
 
-1. confirm that the supplied open-test boundary means
-   `2026-11-30T00:00:00Z` (UTC); timezone is the only unresolved part of this decision;
-2. exact approved legal documents, versions, controller identity, and support/privacy
+1. exact approved legal documents, versions, controller identity, and support/privacy
    contact;
-3. operator-id convention for the sole initial admin;
-4. account deletion, disablement, and reactivation UX.
+2. operator-id convention for the sole initial admin;
+3. account deletion, disablement, and reactivation UX.

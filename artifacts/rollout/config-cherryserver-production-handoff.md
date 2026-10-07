@@ -23,6 +23,8 @@ apply.
   redirect-only and must never serve the application.
 - Firebase project: `lewo-bf6da`.
 - Initial product mode: guided-only; experiment remains draft/inactive.
+- Open-beta cutoff: `2026-12-31T00:00:00+03:00` (Moscow), represented in runtime
+  configuration as the exact UTC instant `2026-12-30T21:00:00Z`.
 - Approved catalogue: version `1`, digest
   `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
 - One application replica.
