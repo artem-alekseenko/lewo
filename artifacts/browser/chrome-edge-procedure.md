@@ -148,7 +148,7 @@ principals **and** the other three RC identities still exist in the same stack
 |---------|-----|--------------------------------------|
 | Guided | `LEWO_RC_SYNTHETIC_TOKEN_GUIDED` | `POST /api/v1/onboarding/screen-documents:resolve` returns HTTP 200 whose required component is guided (`role_explanation` then `language_role_selector`). Playwright locale `ar`. |
 | Compact | `LEWO_RC_SYNTHETIC_TOKEN_COMPACT` | Same resolve path returns HTTP 200 whose required component is `compact_language_profile_selector`. Playwright locale `he`. Provision via sticky compact assignment (or equivalent RC fixture), not by fulfilling the document in Playwright. |
-| Safe fallback | `LEWO_RC_SYNTHETIC_TOKEN_SAFE_FALLBACK` | Same resolve path returns HTTP 406 `screen_compatibility_unavailable` so the client enters `compatibility_fallback`. |
+| Safe fallback | `LEWO_RC_SYNTHETIC_TOKEN_SAFE_FALLBACK` | The RC spec changes only the outgoing, contract-valid `documentSchemaVersions` capability to an unsupported version (it never fulfills a response). The same resolve path must then return a genuine HTTP 406 `screen_compatibility_unavailable` from `api_runtime`, so the client enters `compatibility_fallback`. |
 | Script/region | `LEWO_RC_SYNTHETIC_TOKEN_LOCALIZATION` | Separate unused guided principal so script/region save cannot collide with the Arabic guided completion. Locale `en`. |
 
 Tokens MUST NOT appear in logs, reports, or committed files. Persistence checks use

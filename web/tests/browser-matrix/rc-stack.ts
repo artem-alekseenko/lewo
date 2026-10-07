@@ -17,6 +17,14 @@ export const LANGUAGE_PROFILE_MUTATIONS_PATH =
   "/api/v1/language-profile/mutations";
 export const ONBOARDING_EVENTS_PATH = "/api/v1/onboarding/events";
 
+/**
+ * Valid but deliberately unsupported schema version used to exercise the real
+ * api_runtime 406 path. The RC browser test changes only the outgoing client
+ * capability declaration; it never fulfills or fabricates the server response.
+ */
+export const RC_UNSUPPORTED_DOCUMENT_SCHEMA_VERSION =
+  "rc-safe-fallback-unsupported";
+
 export const RC_SYNTHETIC_TOKEN_ENV = {
   guided: "LEWO_RC_SYNTHETIC_TOKEN_GUIDED",
   compact: "LEWO_RC_SYNTHETIC_TOKEN_COMPACT",
@@ -101,6 +109,47 @@ export function assertRcApiRequest(request: Request, rcOrigin: string): void {
     return;
   }
   expect(url.origin).toBe(new URL(rcOrigin).origin);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function withUnsupportedDocumentSchemaVersion(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!isRecord(body.capabilities)) {
+    throw new Error("screen resolve request is missing ClientCapabilities");
+  }
+  return {
+    ...body,
+    capabilities: {
+      ...body.capabilities,
+      documentSchemaVersions: [RC_UNSUPPORTED_DOCUMENT_SCHEMA_VERSION],
+    },
+  };
+}
+
+/**
+ * Simulate an older-but-contract-valid client for the safe-fallback journey.
+ * The request continues to the RC backend, whose genuine 406 response drives
+ * the production client's compatibility fallback.
+ */
+export async function installUnsupportedDocumentSchemaCapabilities(
+  page: Page,
+): Promise<void> {
+  await page.route(`**${SCREEN_RESOLVE_PATH}`, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    await route.continue({
+      postData: JSON.stringify(
+        withUnsupportedDocumentSchemaVersion(jsonBody(request)),
+      ),
+    });
+  });
 }
 
 export async function installRcSyntheticAuth(

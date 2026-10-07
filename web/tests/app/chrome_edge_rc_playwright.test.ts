@@ -12,8 +12,10 @@ import {
 } from "../../chrome-edge-rc-playwright";
 import playwrightConfig from "../../playwright.config";
 import {
+  RC_UNSUPPORTED_DOCUMENT_SCHEMA_VERSION,
   RC_SYNTHETIC_TOKEN_ENV,
   requiredRcSyntheticToken,
+  withUnsupportedDocumentSchemaVersion,
 } from "../browser-matrix/rc-stack";
 
 const RC_ORIGIN = "http://127.0.0.1:18080";
@@ -230,9 +232,30 @@ describe("Chrome/Edge RC browser-matrix specs stay off guided_server", () => {
     expect(spec).toContain("RC_SYNTHETIC_TOKEN_ENV.compact");
     expect(spec).toContain("RC_SYNTHETIC_TOKEN_ENV.safeFallback");
     expect(spec).toContain("RC_SYNTHETIC_TOKEN_ENV.localization");
+    expect(spec).toContain("installUnsupportedDocumentSchemaCapabilities(page)");
     expect(() => requiredRcSyntheticToken({}, RC_SYNTHETIC_TOKEN_ENV.guided)).toThrow(
       /LEWO_RC_SYNTHETIC_TOKEN_GUIDED/,
     );
+  });
+
+  it("keeps the resolve request intact while declaring an unsupported document schema", () => {
+    const request = {
+      operationId: "018f47dc-0000-7000-8000-000000000001",
+      capabilities: {
+        contractMajor: 1,
+        documentSchemaVersions: ["1"],
+        supportedComponents: ["role_explanation"],
+      },
+    };
+
+    expect(withUnsupportedDocumentSchemaVersion(request)).toEqual({
+      ...request,
+      capabilities: {
+        ...request.capabilities,
+        documentSchemaVersions: [RC_UNSUPPORTED_DOCUMENT_SCHEMA_VERSION],
+      },
+    });
+    expect(request.capabilities.documentSchemaVersions).toEqual(["1"]);
   });
 
   it("prescribes the RC browser-matrix spec in every cell command", () => {

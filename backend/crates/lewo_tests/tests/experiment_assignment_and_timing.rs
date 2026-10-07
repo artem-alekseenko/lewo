@@ -646,7 +646,7 @@ fn assert_assigned_document_with_bound_anchor(body: &Value) -> Result<(String, S
     );
     ensure!(
         body["experimentDelivery"]["experimentVersion"]
-            == LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION
+            == LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION.to_string()
     );
     let assignment_id = body["experimentDelivery"]["assignmentId"]
         .as_str()

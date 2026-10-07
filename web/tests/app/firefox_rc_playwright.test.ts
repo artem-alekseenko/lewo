@@ -234,6 +234,9 @@ describe("Firefox RC browser-matrix specs stay off guided_server", () => {
     expect(sharedJourneys).toContain("RC_SYNTHETIC_TOKEN_ENV.compact");
     expect(sharedJourneys).toContain("RC_SYNTHETIC_TOKEN_ENV.safeFallback");
     expect(sharedJourneys).toContain("RC_SYNTHETIC_TOKEN_ENV.localization");
+    expect(sharedJourneys).toContain(
+      "installUnsupportedDocumentSchemaCapabilities(page)",
+    );
     expect(() => requiredRcSyntheticToken({}, RC_SYNTHETIC_TOKEN_ENV.guided)).toThrow(
       /LEWO_RC_SYNTHETIC_TOKEN_GUIDED/,
     );

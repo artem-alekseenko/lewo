@@ -18,6 +18,7 @@ import {
   assertNfc,
   assertRcApiRequest,
   installRcSyntheticAuth,
+  installUnsupportedDocumentSchemaCapabilities,
   jsonBody,
   pathnameOf,
   requiredRcOrigin,
@@ -323,6 +324,7 @@ test.describe("RC safe fallback flow", () => {
     const origin = rcOrigin();
     const bearer = token(RC_SYNTHETIC_TOKEN_ENV.safeFallback);
     await installRcSyntheticAuth(page, bearer);
+    await installUnsupportedDocumentSchemaCapabilities(page);
     watchRcApi(page, origin);
 
     const resolveResponse = page.waitForResponse((response) => {

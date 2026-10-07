@@ -675,7 +675,7 @@ fn experiment_delivery_body(delivery: ExperimentDelivery) -> Result<ExperimentDe
             assigned_at,
         } => Ok(ExperimentDeliveryBody::Assigned {
             experiment_key: LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_ID,
-            experiment_version: LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION,
+            experiment_version: LANGUAGE_PROFILE_ONBOARDING_EXPERIMENT_VERSION.to_string(),
             assignment_id: format_uuid_bytes(&assignment_id.as_bytes()),
             variant: assigned_variant_token(variant),
             assigned_at: format_rfc3339_utc(assigned_at)?,
@@ -1097,7 +1097,7 @@ enum ExperimentDeliveryBody {
     #[serde(rename = "assigned", rename_all = "camelCase")]
     Assigned {
         experiment_key: &'static str,
-        experiment_version: i32,
+        experiment_version: String,
         assignment_id: String,
         variant: &'static str,
         assigned_at: String,
