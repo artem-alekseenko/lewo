@@ -46,7 +46,9 @@ type PresentationLocale = "en" | "ar" | "he";
 const LOCALIZED_DISPLAY_NAMES = {
   en: {
     ar: "Arabic",
+    fr: "French",
     he: "Hebrew",
+    it: "Italian",
     zh_hans: "Simplified Chinese",
     zh_hant: "Traditional Chinese",
     pt_br: "Portuguese (Brazil)",
@@ -54,7 +56,9 @@ const LOCALIZED_DISPLAY_NAMES = {
   },
   ar: {
     ar: "العربية",
+    fr: "الفرنسية",
     he: "العبرية",
+    it: "الإيطالية",
     zh_hans: "الصينية المبسطة",
     zh_hant: "الصينية التقليدية",
     pt_br: "البرتغالية (البرازيل)",
@@ -62,7 +66,9 @@ const LOCALIZED_DISPLAY_NAMES = {
   },
   he: {
     ar: "ערבית",
+    fr: "צרפתית",
     he: "עברית",
+    it: "איטלקית",
     zh_hans: "סינית פשוטה",
     zh_hant: "סינית מסורתית",
     pt_br: "פורטוגזית (ברזיל)",
@@ -144,7 +150,9 @@ function optionForTag(tag: string): ReviewedCatalogueOption {
 }
 
 const ARABIC = optionForTag("ar");
+const FRENCH = optionForTag("fr");
 const HEBREW = optionForTag("he");
+const ITALIAN = optionForTag("it");
 const ENGLISH = optionForTag("en");
 const ZH_HANS = optionForTag("zh-Hans");
 const ZH_HANT = optionForTag("zh-Hant");
@@ -155,7 +163,9 @@ const SR_CYRL = optionForTag("sr-Cyrl");
 const SR_LATN = optionForTag("sr-Latn");
 const REPRESENTATIVE_LABEL_OPTIONS = [
   ARABIC,
+  FRENCH,
   HEBREW,
+  ITALIAN,
   ZH_HANS,
   ZH_HANT,
   PT_BR,

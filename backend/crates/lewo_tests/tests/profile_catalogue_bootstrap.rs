@@ -41,7 +41,7 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 use tower::ServiceExt;
 use url::Url;
 
-const APPROVED_V1_DIGEST: &str = "9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383";
+const APPROVED_V1_DIGEST: &str = "600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08";
 const MIGRATE_OK: &str = r#"#!/bin/sh
 set -eu
 printf '%s\n' migrate >> "$LEWO_WRAPPER_TEST_LOG"
@@ -103,7 +103,7 @@ fn profile_postgres_catalogue_source_matches_schema() -> Result<()> {
     let parsed = parse_source_bytes(approved_source_bytes())?;
     assert_eq!(parsed.schema_version, 1);
     assert_eq!(parsed.catalogue_version, 1);
-    assert_eq!(parsed.options.len(), 12);
+    assert_eq!(parsed.options.len(), 14);
     Ok(())
 }
 
@@ -163,12 +163,12 @@ fn profile_postgres_catalogue_source_has_required_rtl_script_region_coverage() -
     }));
 
     let catalogue = approved_catalogue()?;
-    assert_eq!(catalogue.options().len(), 12);
+    assert_eq!(catalogue.options().len(), 14);
     assert!(catalogue.has_required_role_coverage());
 
     for required_tag in [
         "ru", "en", "sr", "sr-Cyrl", "sr-Latn", "ar", "he", "pt-BR", "pt-PT", "zh", "zh-Hans",
-        "zh-Hant",
+        "zh-Hant", "fr", "it",
     ] {
         assert!(
             option_by_tag(&catalogue, required_tag).is_some(),

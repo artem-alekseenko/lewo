@@ -19,11 +19,12 @@ apply.
 
 ## Fixed release inputs
 
-- Domain: `lewo.app`; do not add `www.lewo.app` until the owner decides it is needed.
+- Canonical application domain: `lewo.app`; `www.lewo.app` is certificate-covered
+  redirect-only and must never serve the application.
 - Firebase project: `lewo-bf6da`.
 - Initial product mode: guided-only; experiment remains draft/inactive.
 - Approved catalogue: version `1`, digest
-  `9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383`.
+  `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
 - One application replica.
 - PostgreSQL `18.4`.
 - Production must not include the k6/policy synthetic fixture.
@@ -217,6 +218,11 @@ OAuth popup/redirect behavior while applying clickjacking and resource policies 
 Document as an owner prerequisite that `lewo.app` must be present in Firebase Authorized
 domains. Test the final header policy in an actual browser before enforcement.
 
+The canonical application origin remains `https://lewo.app`. Because DNS already has a
+`www.lewo.app` CNAME, include `www.lewo.app` in the independent Lewo certificate and
+serve only a permanent HTTPS redirect from `www.lewo.app` to the same path/query on
+`https://lewo.app`. Do not serve the application on both hosts.
+
 ### 9. Health and catalogue readiness
 
 Replace the assumed `/healthz` behavior for Lewo with exact probes:
@@ -339,7 +345,8 @@ After a separately authorized deployment, collect evidence that:
 ## Owner inputs required after preparation
 
 1. Create `A lewo.app → 88.216.211.2` only when release timing is approved.
-2. Decide whether `www.lewo.app` is needed; default is no.
+2. Preserve the existing `www.lewo.app` CNAME and configure it as redirect-only with a
+   certificate SAN; the canonical origin remains the apex domain.
 3. Select a registry and supply a pullable immutable image reference.
 4. Add `lewo.app` to Firebase Authentication Authorized domains.
 5. Supply the production Firebase Web Config to the image build without committing

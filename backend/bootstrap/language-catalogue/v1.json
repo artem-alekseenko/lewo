@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogueVersion": 1,
-  "contentDigest": "9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383",
+  "contentDigest": "600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08",
   "options": [
     {
       "languageOptionId": "0b9e6ad5-6d4a-4f31-8c27-0e8c71a93d11",
@@ -170,6 +170,34 @@
       "requiresScriptSelection": false,
       "localizedNameKey": "language.zh_hant",
       "autonymNfc": "繁體中文"
+    },
+    {
+      "languageOptionId": "c6a70c32-ca25-4c4e-be2a-fe4da7ff6a58",
+      "languageSubtag": "fr",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "fr",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.fr",
+      "autonymNfc": "Français"
+    },
+    {
+      "languageOptionId": "cdc09ead-faca-424e-bc50-1e41e4d751d4",
+      "languageSubtag": "it",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "it",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.it",
+      "autonymNfc": "Italiano"
     }
   ]
 }

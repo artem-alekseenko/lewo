@@ -2,8 +2,8 @@
 
 **Feature**: `001-language-profile-onboarding`
 **Task**: T326
-**Date**: 2026-10-06
-**Status**: **`matched` against reviewed RC source — this catalogue gate stays `closed` on any mismatch and does not enable guided onboarding**
+**Date**: 2026-10-07
+**Status**: **reviewed source amended with French and Italian — new RC evidence pending — gate `closed`**
 
 This file records the Phase 26 rollout-gate status for the **approved active language
 catalogue**. Spec Assumptions require a versioned language catalogue as product input;
@@ -19,7 +19,7 @@ blocked until access/consent evidence is reliable.
 
 | Field | Value |
 |-------|--------|
-| Handoff / gate-record status | `matched` (reviewed RC source + T063 / T324 evidence) |
+| Handoff / gate-record status | `source_amended_rc_pending` (French and Italian added after T297; new RC required) |
 | This catalogue gate | **`closed` on any mismatch** |
 | Production guided onboarding | **not enabled by this file** (T325 remains blocking) |
 | Catalogue administration | **absent** (out of scope) |
@@ -35,7 +35,7 @@ This record itself is not a pass that enables guided onboarding.
 {
   "schema_version": "catalogue-gate/1",
   "task": "T326",
-  "handoff_status": "matched",
+  "handoff_status": "source_amended_rc_pending",
   "production_gate": "closed",
   "production_guided_onboarding": "blocked",
   "mismatch_keeps_gate_closed": true,
@@ -45,14 +45,15 @@ This record itself is not a pass that enables guided onboarding.
   "reviewed_schema_ref": "backend/bootstrap/language-catalogue/schema.json",
   "catalogue_schema_version": 1,
   "catalogue_version": 1,
-  "content_digest": "9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383",
+  "content_digest": "600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08",
   "digest_algorithm": "lewo-language-catalogue-digest-v1",
-  "option_count": 12,
+  "option_count": 14,
   "language_option_matrix": "matched",
   "catalogue_aware_readiness_in_release_evidence": true,
   "acceptance_record_ref": "artifacts/acceptance/record.md",
   "rc_image_digest_ref": "artifacts/security/image-digest.txt",
-  "rc_image_digest": "sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3",
+  "predecessor_rc_image_digest": "sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3",
+  "new_rc_required": true,
   "t063_provider": "backend/crates/lewo_tests/tests/profile_catalogue_bootstrap.rs"
 }
 ```
@@ -70,8 +71,8 @@ update, recompilation, tests, and a new artifact.
 | Source | `backend/bootstrap/language-catalogue/v1.json` |
 | `schemaVersion` | `1` |
 | `catalogueVersion` | `1` |
-| Declared `contentDigest` | `9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383` (lowercase hex SHA-256, no `sha256:` prefix; `lewo-language-catalogue-digest-v1`) |
-| T297 RC image digest | `sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3` |
+| Declared `contentDigest` | `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08` (lowercase hex SHA-256, no `sha256:` prefix; `lewo-language-catalogue-digest-v1`) |
+| Predecessor T297 RC image digest | `sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3`; it predates the French/Italian amendment and is not evidence for the amended source |
 
 T063 `profile_postgres_catalogue_source_matches_schema` and
 `profile_postgres_catalogue_source_digest_matches` require the embedded source to satisfy
@@ -109,7 +110,9 @@ Every listed option currently supports native, learning, and target roles.
 |------------|-------------------------------------|-----------------|-----------|
 | `ar` | all three | — | `rtl` |
 | `en` | all three | — | `ltr` |
+| `fr` | all three | — | `ltr` |
 | `he` | all three | — | `rtl` |
+| `it` | all three | — | `ltr` |
 | `pt-BR` | all three | region `BR` | `ltr` |
 | `pt-PT` | all three | region `PT` | `ltr` |
 | `ru` | all three | — | `ltr` |
@@ -157,7 +160,7 @@ keeps this gate **closed**:
 
 1. Exactly one valid active catalogue exists.
 2. That catalogue's `catalogueVersion` and `contentDigest` equal the bound reviewed
-   source (`1` / `9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383`).
+   source (`1` / `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`).
 3. The approved product language-option matrix covers required native, learning, and
    target roles, reviewed script/region variants, and required LTR/RTL metadata.
 4. Catalogue-aware readiness remains part of release evidence and continues to fail

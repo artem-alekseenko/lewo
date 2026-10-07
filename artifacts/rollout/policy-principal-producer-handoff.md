@@ -17,6 +17,18 @@
 - The approved language catalogue is version 1; catalogue administration is not part of
   this task.
 - The project owner is initially the only account-policy operator and rollout approver.
+- The service is adult-only (`18+`) for the first release. Do not collect date of birth;
+  registration records the user's explicit 18+ representation. Child/parent-account
+  support is outside this release.
+- A verified email is required before account-policy registration can become eligible.
+- Grant/revoke changes must reach the effective product-access decision within five
+  minutes.
+- Google and email credentials must be linkable to the same Firebase user in v1; never
+  auto-merge two independently created Firebase users merely because their email strings
+  match.
+- The canonical web origin is `https://lewo.app`. `www.lewo.app` is redirect-only because
+  a DNS CNAME already exists; it is not a second application origin.
+- Email Link completes at `https://lewo.app/auth/email-link`.
 - Adult experiment eligibility stays `Unknown`, with no adult evidence, because A/B is
   disabled. Do not invent age evidence.
 
@@ -67,7 +79,7 @@ Implement accessible web flows for:
 - Google sign-in;
 - email/password sign-up, sign-in, verification, password reset, and safe errors;
 - Email Link send and completion, with the recommended callback
-  `https://lewo.app/auth/email-link` unless the owner approves another exact URL.
+  `https://lewo.app/auth/email-link`.
 
 Add `lewo.app` to Firebase authorized domains through deployment configuration. Email
 Link uses `handleCodeInApp: true`; do not place an email address in its redirect URL.
@@ -110,10 +122,14 @@ Provide a production-safe non-interactive `account_policy_admin` binary with a d
 least-privilege database URL and these commands:
 
 ```text
-grant  --firebase-uid UID --starts-at RFC3339 --ends-at RFC3339 --reason TEXT
+grant  --firebase-uid UID --starts-at RFC3339 (--ends-at RFC3339 | --indefinite) --reason TEXT
 revoke --firebase-uid UID --reason TEXT
 status --firebase-uid UID
 ```
+
+`--ends-at` and `--indefinite` are mutually exclusive and one is required. There is no
+implicit default duration. An indefinite entitlement remains active until an audited
+revoke; it is not represented by a fabricated far-future timestamp.
 
 The CLI resolves the canonical issuer `https://securetoken.google.com/lewo-bf6da` and
 Firebase UID into a versioned keyed digest. Avoid storing or printing the UID where it is
@@ -196,14 +212,9 @@ description.
 
 Before final production behavior, obtain explicit answers for:
 
-1. open-test end date and time in UTC;
-2. maximum acceptable entitlement grant/revoke propagation delay (five minutes is a
-   reasonable initial proposal, not an approved decision);
-3. minimum user age; the existing product specification is adult-only;
-4. exact approved legal documents, versions, controller identity, and support/privacy
+1. confirm that the supplied open-test boundary means
+   `2026-11-30T00:00:00Z` (UTC); timezone is the only unresolved part of this decision;
+2. exact approved legal documents, versions, controller identity, and support/privacy
    contact;
-5. whether verified email is mandatory before policy registration (recommended: yes);
-6. default manual entitlement duration and operator-id convention;
-7. account deletion, disablement, and reactivation UX;
-8. whether provider linking is required in v1;
-9. whether `www.lewo.app` is used and the final Email Link callback URL.
+3. operator-id convention for the sole initial admin;
+4. account deletion, disablement, and reactivation UX.

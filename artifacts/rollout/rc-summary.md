@@ -3,7 +3,12 @@
 **Feature**: `001-language-profile-onboarding`
 **Task**: T332
 **Date**: 2026-10-07
-**Status**: **implementation complete — production rollout `closed` — no out-of-scope producer implemented**
+**Status**: **superseded by post-T332 source changes — new RC required — production rollout `closed`**
+
+> Amendment 2026-10-07: the reviewed catalogue gained French and Italian and the
+> implementation received browser-RC defect fixes after T332. The T297 image and this
+> historical T332 summary no longer describe a releasable build. Build and validate a
+> new immutable RC before any production gate can pass.
 
 This file is the Phase 26 release-candidate summary. It states that in-scope
 application implementation is complete, records each bound Phase 26 gate as
@@ -32,6 +37,8 @@ T325 MUST NOT be treated as a passing producer or open-onboarding claim.
   "schema_version": "rc-summary/1",
   "task": "T332",
   "implementation_complete": true,
+  "superseded_by_post_t332_source_changes": true,
+  "new_rc_required": true,
   "production_rollout": "closed",
   "production_guided_onboarding": "closed",
   "production_experiment_activation": "closed",

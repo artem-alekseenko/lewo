@@ -101,5 +101,5 @@ This one-option semantic document is the published digest test vector. The shown
 The projection is 117 bytes and its SHA-256 digest is
 `204587ff55592538e566f0862a6e631b6ff031465b0a942ddf07c4e66b68838b`.
 
-The reviewed `v1.json` projection is 1,020 bytes and its declared digest is
-`9c9c099f49e94966cc00d7cd4f5b597df9022768db78d6ac6ac4eeb9fe45c383`.
+The reviewed `v1.json` projection is 1,157 bytes and its declared digest is
+`600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
