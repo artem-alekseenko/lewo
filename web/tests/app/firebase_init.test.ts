@@ -119,11 +119,14 @@ describe("initializeFirebase", () => {
     expect(setPersistenceMock).not.toHaveBeenCalled();
   });
 
-  it("does not add sign-in UI, sign-in APIs, Vue, or explicit persistence", () => {
+  it("selects memory persistence without sign-in UI, credential APIs or local storage", () => {
     const source = firebaseInitSource();
 
     expect(source).toContain("initializeApp");
-    expect(source).toContain("getAuth");
+    expect(source).toContain("initializeAuth");
+    expect(source).toContain("persistence: inMemoryPersistence");
+    expect(source).not.toContain("indexedDBLocalPersistence");
+    expect(source).not.toContain("browserLocalPersistence");
     expect(source).not.toMatch(
       /import\s*\{[^}]*\bsetPersistence\b[^}]*\}\s*from\s*["']firebase\/auth["']/,
     );

@@ -93,6 +93,7 @@ pub fn reviewed_migrator() -> Result<Migrator, MigrationError> {
         sqlx::migrate!("../../migrations/language_profile"),
         sqlx::migrate!("../../migrations/onboarding"),
         sqlx::migrate!("../../migrations/_roles"),
+        sqlx::migrate!("../../migrations/account_policy"),
     ];
     let mut migrations = Vec::new();
     for part in parts {
@@ -310,7 +311,7 @@ mod tests {
         assert_eq!(migrator.migrations[0].version / 1000, 1);
         assert_eq!(
             migrator.migrations.last().map(|m| m.version / 1000),
-            Some(4)
+            Some(5)
         );
     }
 

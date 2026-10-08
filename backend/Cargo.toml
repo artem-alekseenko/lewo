@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/shared_kernel",
     "crates/identity_access",
+    "crates/account_policy",
     "crates/language_profile",
     "crates/onboarding",
     "crates/api_runtime",

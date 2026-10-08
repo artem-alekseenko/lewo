@@ -32,8 +32,8 @@ use tokio::net::TcpListener;
 
 use super::full_readiness::ModuleOwnedFullReadiness;
 use super::guided_application::{
-    GuidedApplicationError, assemble_guided_api_routes, attach_correlation,
-    build_guided_process_parts, layer_protected_api, load_hmac_secret,
+    GuidedApplicationError, assemble_guided_api_routes, assemble_policy_api_routes,
+    attach_correlation, build_guided_process_parts, layer_protected_api, load_hmac_secret,
 };
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
@@ -164,6 +164,7 @@ impl Application {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
+            .merge(assemble_policy_api_routes(&parts))
             .layer(middleware::from_fn_with_state(
                 Arc::clone(&parts.correlation_ids),
                 attach_correlation,
@@ -347,6 +348,7 @@ impl Application {
         self.pools.identity_access.pool().close().await;
         self.pools.language_profile.pool().close().await;
         self.pools.onboarding.pool().close().await;
+        self.pools.account_policy.pool().close().await;
         drain.flush_telemetry(telemetry).await;
         serve_result.map(|_| ()).map_err(|error| match error {
             DrainServeError::Serve => ApplicationError::Serve,

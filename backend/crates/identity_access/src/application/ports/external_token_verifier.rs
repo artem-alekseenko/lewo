@@ -78,7 +78,14 @@ fn validate_token_bytes(bytes: &[u8]) -> Result<(), SecretBearerTokenError> {
 /// authentication and issued times represented directly on the principal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerifiedTrustedClaims {
-    _sealed: (),
+    email_verified: bool,
+}
+
+impl VerifiedTrustedClaims {
+    #[must_use]
+    pub const fn email_verified(&self) -> bool {
+        self.email_verified
+    }
 }
 
 /// Fully verified external principal and bounded authentication evidence.
@@ -91,6 +98,10 @@ pub struct VerifiedExternalPrincipal {
 }
 
 impl VerifiedExternalPrincipal {
+    pub(crate) fn with_verified_email(mut self, verified: bool) -> Self {
+        self.trusted_claims.email_verified = verified;
+        self
+    }
     pub(crate) fn from_verified(
         external_identity: ExternalIdentity,
         authenticated_at: ServerInstant,

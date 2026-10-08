@@ -27,7 +27,16 @@ const MAX_PAYLOAD_SEGMENT_BYTES: usize = 12 * 1024;
 const MAX_KEY_ID_BYTES: usize = 128;
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const PROTECTED_HEADER_SECURITY_FIELDS: &[&str] = &["alg", "kid"];
-const PAYLOAD_SECURITY_FIELDS: &[&str] = &["iss", "aud", "sub", "exp", "iat", "auth_time", "nbf"];
+const PAYLOAD_SECURITY_FIELDS: &[&str] = &[
+    "iss",
+    "aud",
+    "sub",
+    "exp",
+    "iat",
+    "auth_time",
+    "nbf",
+    "email_verified",
+];
 
 pub(super) struct FirebaseJwtVerifier {
     project_id: Box<str>,
@@ -169,11 +178,14 @@ impl FirebaseJwtVerifier {
             return Err(ExternalTokenVerificationError::ExpiredCredential);
         }
 
-        Ok(VerifiedExternalPrincipal::from_verified(
-            external_identity,
-            authenticated_at,
-            issued_at,
-        ))
+        Ok(
+            VerifiedExternalPrincipal::from_verified(
+                external_identity,
+                authenticated_at,
+                issued_at,
+            )
+            .with_verified_email(claims.email_verified),
+        )
     }
 }
 
@@ -252,6 +264,8 @@ impl fmt::Debug for FirebaseJwtVerifier {
 
 #[derive(Deserialize)]
 struct FirebaseClaims {
+    #[serde(default)]
+    email_verified: bool,
     iss: String,
     aud: String,
     sub: String,

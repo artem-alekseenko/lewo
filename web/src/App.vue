@@ -9,6 +9,7 @@
 import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
 import type { OnboardingController } from "@/features/onboarding/application/onboarding_controller";
 import OnboardingView from "@/features/onboarding/interface/OnboardingView.vue";
+import AccountGate from "@/features/account/AccountGate.vue";
 
 defineProps<{
   controller?: OnboardingController;
@@ -23,11 +24,15 @@ defineProps<{
     <main class="app__main">
       <h1 class="app__title">Lewo</h1>
       <OnboardingView
+        v-if="controller || authTokenProvider"
         :controller="controller"
         :auth-token-provider="authTokenProvider"
         :fetch="fetch"
         :origin="origin"
       />
+      <AccountGate v-else v-slot="{ tokens }">
+        <OnboardingView :auth-token-provider="tokens" />
+      </AccountGate>
     </main>
   </div>
 </template>

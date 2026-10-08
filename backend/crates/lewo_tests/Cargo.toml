@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Integration-test package. No product implementation."
 
 [dependencies]
+account_policy = { path = "../account_policy" }
 test_support = { path = "../test_support" }
 shared_kernel = { path = "../shared_kernel" }
 identity_access = { path = "../identity_access", features = [

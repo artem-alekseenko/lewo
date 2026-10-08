@@ -135,15 +135,14 @@ const props = defineProps<{
   origin?: string;
 }>();
 
-const controller =
-  props.controller ??
-  createGuidedOnboardingController({
+const composition = props.controller ? undefined : createGuidedOnboardingController({
     ...(props.authTokenProvider === undefined
       ? {}
       : { authTokenProvider: props.authTokenProvider }),
     ...(props.fetch === undefined ? {} : { fetch: props.fetch }),
     ...(props.origin === undefined ? {} : { origin: props.origin }),
-  }).controller;
+  });
+const controller = props.controller ?? composition!.controller;
 
 const snapshot = shallowRef<OnboardingControllerSnapshot>(
   controller.getSnapshot(),
@@ -163,7 +162,7 @@ onMounted(() => {
   void controller.start();
 });
 
-onUnmounted(stop);
+onUnmounted(() => { stop(); void composition?.accountGuard.markPrincipalUncertain(); });
 
 function requiredInteractiveControls(
   host: HTMLElement | null,

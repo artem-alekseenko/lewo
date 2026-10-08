@@ -4,8 +4,8 @@ pub mod database;
 pub mod settings;
 
 pub use database::{
-    IdentityAccessPool, LanguageProfilePool, OnboardingPool, OwnedSchema, PoolBuildError,
-    PoolConnectivityError, SchemaScopedPoolSet,
+    AccountPolicyPool, IdentityAccessPool, LanguageProfilePool, OnboardingPool, OwnedSchema,
+    PoolBuildError, PoolConnectivityError, SchemaScopedPoolSet,
 };
 pub use settings::{
     DEFAULT_AUTH_EVENTS_PER_MINUTE, DEFAULT_AUTH_MUTATIONS_PER_MINUTE,

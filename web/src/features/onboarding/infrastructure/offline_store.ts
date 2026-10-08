@@ -142,6 +142,7 @@ interface OnboardingOfflineDb extends DBSchema {
 }
 
 const FORBIDDEN_IDENTITY_KEYS = new Set([
+  "email", "emailAddress", "consentEvidence", "adultConfirmed", "policyAcceptance",
   "productUserId",
   "firebaseUid",
   "firebaseUID",

@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use account_policy::interface::AccountPolicyRuntime;
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -152,6 +153,7 @@ impl GuidedApplication {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
+            .merge(assemble_policy_api_routes(&parts))
             .layer(middleware::from_fn_with_state(
                 Arc::clone(&parts.correlation_ids),
                 attach_correlation,
@@ -227,6 +229,7 @@ impl GuidedApplication {
         self.pools.identity_access.pool().close().await;
         self.pools.language_profile.pool().close().await;
         self.pools.onboarding.pool().close().await;
+        self.pools.account_policy.pool().close().await;
         result.map_err(|_| GuidedApplicationError::Serve)
     }
 }
@@ -245,6 +248,7 @@ pub async fn run_from_source(source: &dyn SettingsSource) -> Result<(), GuidedAp
 
 /// Shared process parts reused by full composition without duplicating route wiring.
 pub(crate) struct GuidedProcessParts {
+    pub(crate) account_policy: AccountPolicyRuntime,
     pub(crate) settings: RuntimeSettings,
     pub(crate) bind: SocketAddr,
     pub(crate) pools: SchemaScopedPoolSet,
@@ -283,7 +287,7 @@ pub(crate) fn build_guided_process_parts(
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
     let profile = ProfileRuntime::new(
         pools.language_profile.pool().clone(),
-        operation_digest_secret,
+        operation_digest_secret.clone(),
         Arc::clone(&clock),
     )
     .map_err(|error| match error {
@@ -334,9 +338,16 @@ pub(crate) fn build_guided_process_parts(
         }
     };
     let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
+    let account_policy = AccountPolicyRuntime::new(
+        pools.account_policy.pool().clone(),
+        operation_digest_secret,
+        Arc::new(identity.clone()),
+    )
+    .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
     let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
     let readiness = ReadinessHandle::new(ReadinessState::Ready);
     Ok(GuidedProcessParts {
+        account_policy,
         settings,
         bind,
         pools,
@@ -406,14 +417,42 @@ pub(crate) fn layer_protected_api(
     };
     // Request order on protected routes: bearer auth → identity/consent resolution
     // (inserts ProductUserId) → trusted proxy → GCRA → JSON decode limits.
-    with_controls(api, controls)
+    let api = with_controls(api, controls).layer(middleware::from_fn_with_state(
+        identity_state,
+        resolve_authenticated_identity,
+    ));
+    // Explicit existing synthetic test composition retains its non-production fixture.
+    let api = if parts.synthetic_policy_command.is_none() {
+        api.layer(middleware::from_fn_with_state(
+            parts.account_policy.clone(),
+            crate::http::routes::account_policy::require_policy,
+        ))
+    } else {
+        api
+    };
+    api.layer(middleware::from_fn_with_state(
+        parts.auth.clone(),
+        require_external_auth,
+    ))
+}
+
+pub(crate) fn assemble_policy_api_routes(parts: &GuidedProcessParts) -> Router {
+    crate::http::routes::account_policy::routes(parts.account_policy.clone())
         .layer(middleware::from_fn_with_state(
-            identity_state,
-            resolve_authenticated_identity,
+            crate::http::rate_limit::PolicyRateLimitState::default(),
+            crate::http::rate_limit::enforce_policy_principal_limits,
         ))
         .layer(middleware::from_fn_with_state(
             parts.auth.clone(),
             require_external_auth,
+        ))
+        .layer(middleware::from_fn_with_state(
+            GuidedRateLimitState::from_settings(&parts.settings.rate_limits),
+            crate::http::rate_limit::enforce_guided_rate_limits,
+        ))
+        .layer(middleware::from_fn_with_state(
+            TrustedProxyState::from_settings(&parts.settings.trusted_proxy),
+            crate::http::trusted_proxy::attach_abuse_scope,
         ))
 }
 

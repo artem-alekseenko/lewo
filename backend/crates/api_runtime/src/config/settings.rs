@@ -264,6 +264,7 @@ impl fmt::Debug for DatabaseConnectionSecret {
 /// Schema-scoped database runtime settings.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DatabaseSettings {
+    pub account_policy: DatabaseConnectionSecret,
     pub identity_access: DatabaseConnectionSecret,
     pub language_profile: DatabaseConnectionSecret,
     pub onboarding: DatabaseConnectionSecret,
@@ -276,6 +277,7 @@ pub struct DatabaseSettings {
 impl fmt::Debug for DatabaseSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DatabaseSettings")
+            .field("account_policy", &self.account_policy)
             .field("identity_access", &self.identity_access)
             .field("language_profile", &self.language_profile)
             .field("onboarding", &self.onboarding)
@@ -382,6 +384,7 @@ const KEY_CATALOGUE_REQUIRED: &str = "LEWO_CATALOGUE_ACTIVATION_REQUIRED";
 const KEY_DB_IDENTITY: &str = "LEWO_DATABASE_IDENTITY_ACCESS_URL";
 const KEY_DB_PROFILE: &str = "LEWO_DATABASE_LANGUAGE_PROFILE_URL";
 const KEY_DB_ONBOARDING: &str = "LEWO_DATABASE_ONBOARDING_URL";
+const KEY_DB_ACCOUNT_POLICY: &str = "LEWO_DATABASE_ACCOUNT_POLICY_URL";
 const KEY_DB_MAX_CONN: &str = "LEWO_DATABASE_MAX_CONNECTIONS";
 const KEY_DB_ACQUIRE: &str = "LEWO_DATABASE_ACQUIRE_TIMEOUT_SECS";
 const KEY_DB_IDLE: &str = "LEWO_DATABASE_IDLE_TIMEOUT_SECS";
@@ -586,8 +589,21 @@ impl RuntimeSettings {
             KEY_DB_ONBOARDING,
         )?;
         ensure_distinct_database_roles(&identity_access, &language_profile, &onboarding)?;
+        let account_policy = parse_database_url(
+            require_nonempty(source, KEY_DB_ACCOUNT_POLICY)?,
+            KEY_DB_ACCOUNT_POLICY,
+        )?;
+        for other in [&identity_access, &language_profile, &onboarding] {
+            if account_policy.role_username == other.role_username {
+                return Err(SettingsError::Invalid {
+                    setting: KEY_DB_ACCOUNT_POLICY,
+                    reason: "database runtime role usernames must be distinct",
+                });
+            }
+        }
 
         let database = DatabaseSettings {
+            account_policy,
             identity_access,
             language_profile,
             onboarding,
@@ -1147,6 +1163,10 @@ fn ensure_distinct_database_roles(
 #[cfg(test)]
 pub(crate) fn injected_map_settings_for_unit_tests() -> MapSettingsSource {
     MapSettingsSource::new()
+        .with(
+            KEY_DB_ACCOUNT_POLICY,
+            "postgres://account_policy_runtime:unit-secret@127.0.0.1/lewo",
+        )
         .with(KEY_FIREBASE_PROJECT, "demo-project")
         .with(KEY_TRUSTED_PROXY, "203.0.113.10")
         .with(KEY_DELETED_IDENTITY, "/secrets/deleted-identity.hmac")

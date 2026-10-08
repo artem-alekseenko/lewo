@@ -9,6 +9,10 @@ use api_runtime::config::settings::MapSettingsSource;
 #[must_use]
 pub fn runtime_settings_fixture() -> MapSettingsSource {
     MapSettingsSource::new()
+        .with(
+            "LEWO_DATABASE_ACCOUNT_POLICY_URL",
+            "postgres://account_policy_role:fixture-secret-d@127.0.0.1:5432/lewo",
+        )
         .with("LEWO_FIREBASE_PROJECT_ID", "demo-project")
         .with("LEWO_TRUSTED_PROXY_PEER", "203.0.113.10")
         .with(

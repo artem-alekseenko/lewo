@@ -41,7 +41,12 @@ impl ArchitectureViolation {
     }
 }
 
-const BUSINESS_CRATES: &[&str] = &["identity_access", "language_profile", "onboarding"];
+const BUSINESS_CRATES: &[&str] = &[
+    "identity_access",
+    "language_profile",
+    "onboarding",
+    "account_policy",
+];
 
 /// Locate the repository root via deterministic ancestor search.
 pub fn find_repo_root() -> Result<PathBuf> {
@@ -1553,6 +1558,7 @@ pub fn evaluate_application_sql_source(
 pub fn schema_owners() -> &'static [(&'static str, &'static str)] {
     &[
         ("identity_access", "identity_access"),
+        ("account_policy", "account_policy"),
         ("language_profile", "language_profile"),
         ("onboarding", "onboarding"),
     ]

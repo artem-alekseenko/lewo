@@ -10,8 +10,8 @@
  *
  * Scope controls: no registration, sign-in, consent, age, or account-administration
  * UI. This module does not import Vue, call sign-in/sign-up APIs, call
- * `setPersistence`, or persist tokens. Firebase SDK default Auth persistence is
- * unchanged (T023 gate).
+ * `setPersistence`, or persist tokens. Feature 004 selects memory-only persistence
+ * from first initialization; the historical default-persistence gate is superseded.
  */
 
 import {
@@ -19,7 +19,7 @@ import {
   initializeApp,
   type FirebaseApp,
 } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import { initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, type Auth } from "firebase/auth";
 import { readPublicEnv, type PublicAppConfig } from "./env";
 
 const DEFAULT_APP_NAME = "[DEFAULT]";
@@ -44,6 +44,10 @@ export function initializeFirebase(
   config: PublicAppConfig = readPublicEnv(),
 ): FirebaseRuntime {
   const app = existingDefaultApp() ?? initializeApp(config.firebase);
-  const auth = getAuth(app);
+  const auth = initializeAuth(app, {
+    persistence: inMemoryPersistence,
+    ...(typeof browserPopupRedirectResolver === "function"
+      ? { popupRedirectResolver: browserPopupRedirectResolver } : {}),
+  });
   return { app, auth };
 }

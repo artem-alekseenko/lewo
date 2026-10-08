@@ -15,6 +15,7 @@ use super::settings::{DatabaseSettings, RuntimeSettings};
 /// Compile-time allowlisted owning schemas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OwnedSchema {
+    AccountPolicy,
     IdentityAccess,
     LanguageProfile,
     Onboarding,
@@ -25,6 +26,7 @@ impl OwnedSchema {
     #[must_use]
     pub const fn schema_name(self) -> &'static str {
         match self {
+            Self::AccountPolicy => "account_policy",
             Self::IdentityAccess => "identity_access",
             Self::LanguageProfile => "language_profile",
             Self::Onboarding => "onboarding",
@@ -35,6 +37,7 @@ impl OwnedSchema {
     #[must_use]
     pub const fn search_path_statement(self) -> &'static str {
         match self {
+            Self::AccountPolicy => "SET search_path TO account_policy, pg_catalog",
             Self::IdentityAccess => "SET search_path TO identity_access, pg_catalog",
             Self::LanguageProfile => "SET search_path TO language_profile, pg_catalog",
             Self::Onboarding => "SET search_path TO onboarding, pg_catalog",
@@ -108,12 +111,14 @@ macro_rules! define_pool {
 }
 
 define_pool!(IdentityAccessPool, IdentityAccess);
+define_pool!(AccountPolicyPool, AccountPolicy);
 define_pool!(LanguageProfilePool, LanguageProfile);
 define_pool!(OnboardingPool, Onboarding);
 
 /// Bundle of the three distinct schema-scoped pool capabilities.
 #[derive(Clone)]
 pub struct SchemaScopedPoolSet {
+    pub account_policy: AccountPolicyPool,
     pub identity_access: IdentityAccessPool,
     pub language_profile: LanguageProfilePool,
     pub onboarding: OnboardingPool,
@@ -122,6 +127,7 @@ pub struct SchemaScopedPoolSet {
 impl fmt::Debug for SchemaScopedPoolSet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SchemaScopedPoolSet")
+            .field("account_policy", &self.account_policy)
             .field("identity_access", &self.identity_access)
             .field("language_profile", &self.language_profile)
             .field("onboarding", &self.onboarding)
@@ -138,6 +144,13 @@ impl SchemaScopedPoolSet {
     /// Construct all three pools lazily from database settings alone.
     pub fn from_database_settings(database: &DatabaseSettings) -> Result<Self, PoolBuildError> {
         Ok(Self {
+            account_policy: AccountPolicyPool {
+                pool: build_lazy_pool(
+                    OwnedSchema::AccountPolicy,
+                    database.account_policy.connection_url(),
+                    database,
+                )?,
+            },
             identity_access: IdentityAccessPool {
                 pool: build_lazy_pool(
                     OwnedSchema::IdentityAccess,
@@ -164,11 +177,12 @@ impl SchemaScopedPoolSet {
 
     /// Deterministic metadata for architecture / unit tests (no credentials).
     #[must_use]
-    pub fn schema_names(&self) -> [&'static str; 3] {
+    pub fn schema_names(&self) -> [&'static str; 4] {
         [
             self.identity_access.schema_name(),
             self.language_profile.schema_name(),
             self.onboarding.schema_name(),
+            self.account_policy.schema_name(),
         ]
     }
 
@@ -177,6 +191,7 @@ impl SchemaScopedPoolSet {
         ping_pool(self.identity_access.pool()).await?;
         ping_pool(self.language_profile.pool()).await?;
         ping_pool(self.onboarding.pool()).await?;
+        ping_pool(self.account_policy.pool()).await?;
         Ok(())
     }
 }

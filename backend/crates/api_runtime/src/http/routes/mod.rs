@@ -14,6 +14,7 @@ use axum::Router;
 
 use crate::http::router::with_routes;
 
+pub mod account_policy;
 pub mod language_profile;
 pub mod onboarding_events;
 pub mod onboarding_screens;

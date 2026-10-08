@@ -33,6 +33,16 @@ use crate::infrastructure::repositories::SqlxPolicyProvisioningTransaction;
 use crate::infrastructure::repositories::SqlxTombstoneRepository;
 
 const IDENTITY_AUDIT_ACTOR_KIND: &str = "guided_runtime";
+
+#[async_trait::async_trait]
+impl crate::application::ports::ProvisionPolicyPrincipal for IdentityRuntime {
+    async fn provision(
+        &self,
+        command: ProvisionPolicyPrincipalCommand,
+    ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
+        self.provisioner.provision(command).await
+    }
+}
 const IDENTITY_AUDIT_RULE_VERSION: &str = "identity-audit-v1";
 const IDENTITY_MAPPING_RULE_VERSION: &str = "identity-mapping-v1";
 const POLICY_PROVISIONING_ACTOR_KIND: &str = "policy_principal_provisioner";

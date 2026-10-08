@@ -265,6 +265,13 @@ pub async fn enforce_guided_rate_limits(
 }
 
 fn protected_authenticated_quota(method: &Method, path: &str) -> Option<AuthenticatedQuota> {
+    if path.starts_with("/api/v1/account-policy") {
+        return Some(if *method == Method::GET || path.ends_with("/sync") {
+            AuthenticatedQuota::Read
+        } else {
+            AuthenticatedQuota::Mutation
+        });
+    }
     match (method, path) {
         (&Method::GET, LANGUAGE_PROFILE_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, LANGUAGE_PROFILE_MUTATIONS_PATH) => Some(AuthenticatedQuota::Mutation),
@@ -272,6 +279,42 @@ fn protected_authenticated_quota(method: &Method, path: &str) -> Option<Authenti
         (&Method::POST, ONBOARDING_EVENTS_PATH) => Some(AuthenticatedQuota::Event),
         _ => None,
     }
+}
+
+#[derive(Clone)]
+pub struct PolicyRateLimitState {
+    reads: BoundedGcra<identity_access::application::ports::ExternalIdentity>,
+    mutations: BoundedGcra<identity_access::application::ports::ExternalIdentity>,
+}
+impl Default for PolicyRateLimitState {
+    fn default() -> Self {
+        let clock = RateLimitClock::production();
+        Self {
+            reads: BoundedGcra::new(quota_per_minute(60), clock.clone(), AUTHENTICATED_MAX_KEYS),
+            mutations: BoundedGcra::new(quota_per_minute(10), clock, AUTHENTICATED_MAX_KEYS),
+        }
+    }
+}
+pub async fn enforce_policy_principal_limits(
+    State(state): State<PolicyRateLimitState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(principal) = request
+        .extensions()
+        .get::<identity_access::application::ports::VerifiedExternalPrincipal>()
+    else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let limiter = if *request.method() == Method::GET || request.uri().path().ends_with("/sync") {
+        &state.reads
+    } else {
+        &state.mutations
+    };
+    if let Err(decision) = limiter.check(principal.external_identity().clone()) {
+        return rate_limit_exceeded_response(&request_correlation_id(&request), decision);
+    }
+    next.run(request).await
 }
 
 fn quota_per_minute(cells: u32) -> Quota {
