@@ -79,7 +79,10 @@ Test evidence is recorded separately in temporal-handoff-validation.md.
 
 After that prerequisite, use repositoryKey `lewo`, explicit target
 `refs/heads/004-registration-account-policy`, source `specs/004-registration-account-policy/tasks.md`
-at its full committed SHA and the empty baseline in this directory. Never use
+at its full committed SHA via `development:start` (fresh plan). The empty baseline
+in this directory is the feature-local completion projection, not an adoption
+claim: `development:preflight`/`development:adopt` require a nonempty legacy baseline.
+Never use
 the defaults pointing at main/001, and never enable the publisher worker.
 At this document's checkpoint no campaign had been started; live campaign status
 must be queried from Temporal, not inferred from this static document.

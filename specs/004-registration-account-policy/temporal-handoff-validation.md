@@ -65,7 +65,13 @@ persistence was preserved. No old campaign was resumed or cancelled.
 
 The intended campaign uses repository key `lewo`, explicit target ref
 `refs/heads/004-registration-account-policy`, this feature's exact committed
-`tasks.md`, empty adoption baseline and a six-phase execution window. Publisher
+`tasks.md`, native fresh-plan `development:start` and a six-phase execution window.
+Its sibling empty baseline is for completion projection, not legacy adoption. Publisher
 is not enabled. No deploy, remote push, production administration or change to
 config-cherryserver is authorized by this handoff. All production gates remain
 closed. Local test infrastructure is not production deployment evidence.
+
+The first operator preflight attempt rejected the empty baseline with
+`completedSourceTaskIds must be non-empty`: that CLI is adoption-only. No workflow
+was created. The fresh-plan start path is used instead; it proves live runtime
+freshness and binds the committed plan without claiming prior accepted tasks.
