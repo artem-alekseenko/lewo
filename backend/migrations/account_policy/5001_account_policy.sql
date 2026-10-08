@@ -1,9 +1,56 @@
--- Feature 004. Additive owned business state; no approved legal document seed.
+-- Feature 004 / T004. Additive owned business state (5xxx band).
+-- Append-only history except decision applied/superseded bookkeeping (DM-004, FM-005).
+-- No approved legal document seed (FR-012). Roles are cluster-wide NOLOGIN capabilities;
+-- LOGIN membership stays outside reviewed SQL (ADR-0001, FR-008, FR-009).
+-- search_path on NOLOGIN roles is defense-in-depth only; runtime pools fix member sessions.
+
 CREATE SCHEMA account_policy;
+COMMENT ON SCHEMA account_policy IS
+  'Owns append-only beta, documents, evidence, entitlements, decisions, and attempts.';
 REVOKE ALL ON SCHEMA account_policy FROM PUBLIC;
-CREATE ROLE lewo_account_policy_runtime NOLOGIN;
-CREATE ROLE lewo_account_policy_admin NOLOGIN;
-CREATE ROLE lewo_account_policy_migration NOLOGIN;
+REVOKE CREATE ON SCHEMA account_policy FROM PUBLIC;
+
+DO $$
+DECLARE
+    role_name text;
+    role_oid oid;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY[
+        'lewo_account_policy_runtime',
+        'lewo_account_policy_admin',
+        'lewo_account_policy_migration'
+    ]
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1
+              FROM pg_catalog.pg_roles
+             WHERE rolname = role_name
+        ) THEN
+            EXECUTE pg_catalog.format(
+                'CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+                    NOREPLICATION NOBYPASSRLS',
+                role_name
+            );
+        END IF;
+
+        SELECT oid
+          INTO role_oid
+          FROM pg_catalog.pg_roles
+         WHERE rolname = role_name;
+
+        IF EXISTS (
+            SELECT 1
+              FROM pg_catalog.pg_roles
+             WHERE oid = role_oid
+               AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole
+                    OR rolreplication OR rolbypassrls)
+        ) THEN
+            RAISE EXCEPTION '% has unsafe role attributes', role_name;
+        END IF;
+    END LOOP;
+END
+$$;
+
 GRANT lewo_account_policy_migration TO CURRENT_USER;
 GRANT USAGE ON SCHEMA account_policy TO lewo_account_policy_runtime, lewo_account_policy_admin;
 
@@ -14,6 +61,7 @@ CREATE TABLE account_policy.beta_revisions (
   reason varchar(512) NOT NULL CHECK (length(reason)>0),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- FR-005 initial open-beta cutoff; audited business data, not production approval.
 INSERT INTO account_policy.beta_revisions(ends_at,operator_id,reason)
 VALUES ((extract(epoch FROM timestamptz '2026-12-30T21:00:00Z')*1000000)::bigint,
         'migration:004','Owner-selected initial open beta cutoff; not production approval');
@@ -59,6 +107,7 @@ CREATE INDEX ON account_policy.entitlement_revisions(principal_key,revision DESC
 CREATE TABLE account_policy.decision_revisions (
   revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   principal_key text NOT NULL CHECK (principal_key ~ '^ap1:[a-f0-9]{64}$'),
+  policy_version text NOT NULL,
   product_access text NOT NULL CHECK (product_access IN ('allowed','denied','unavailable')),
   required_consent text NOT NULL CHECK (required_consent IN ('satisfied','unsatisfied','unavailable')),
   decided_at bigint NOT NULL,
@@ -66,6 +115,9 @@ CREATE TABLE account_policy.decision_revisions (
   source_version text NOT NULL DEFAULT 'account-policy-v1' CHECK(source_version='account-policy-v1'),
   applied_at timestamptz,
   superseded_at timestamptz,
+  CONSTRAINT decision_revisions_policy_version_len_chk
+    CHECK (char_length(policy_version) BETWEEN 1 AND 128),
+  CONSTRAINT decision_revisions_policy_version_key UNIQUE (policy_version),
   UNIQUE(principal_key,decided_at)
 );
 CREATE INDEX ON account_policy.decision_revisions(principal_key,revision DESC);
@@ -76,38 +128,40 @@ CREATE TABLE account_policy.application_attempts (
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
--- Audit/business history is insert-only even for admin. Migration owner retains rights.
-GRANT SELECT ON ALL TABLES IN SCHEMA account_policy TO lewo_account_policy_runtime;
-GRANT INSERT ON account_policy.evidence_events,account_policy.decision_revisions,
+-- Explicit per-table, per-verb grants. Runtime appends evidence/decisions/attempts and
+-- may stamp applied/superseded bookkeeping only. Admin appends beta/documents/entitlements.
+-- Neither role receives DELETE/TRUNCATE; migration retains ownership.
+GRANT SELECT ON account_policy.beta_revisions,
+  account_policy.documents,
+  account_policy.evidence_events,
+  account_policy.entitlement_revisions,
+  account_policy.decision_revisions,
   account_policy.application_attempts TO lewo_account_policy_runtime;
-GRANT UPDATE(applied_at,superseded_at) ON account_policy.decision_revisions TO lewo_account_policy_runtime;
-GRANT SELECT ON account_policy.beta_revisions,account_policy.documents,
-  account_policy.entitlement_revisions TO lewo_account_policy_admin;
-GRANT INSERT ON account_policy.beta_revisions,account_policy.documents,
+GRANT INSERT ON account_policy.evidence_events, account_policy.decision_revisions,
+  account_policy.application_attempts TO lewo_account_policy_runtime;
+GRANT UPDATE (applied_at, superseded_at) ON account_policy.decision_revisions
+  TO lewo_account_policy_runtime;
+GRANT SELECT, INSERT ON account_policy.beta_revisions, account_policy.documents,
   account_policy.entitlement_revisions TO lewo_account_policy_admin;
 GRANT USAGE ON SEQUENCE account_policy.beta_revisions_revision_seq,
-  account_policy.documents_revision_seq,account_policy.entitlement_revisions_revision_seq
+  account_policy.documents_revision_seq, account_policy.entitlement_revisions_revision_seq
   TO lewo_account_policy_admin;
 GRANT USAGE ON SEQUENCE account_policy.evidence_events_revision_seq,
-  account_policy.decision_revisions_revision_seq,account_policy.application_attempts_revision_seq
+  account_policy.decision_revisions_revision_seq, account_policy.application_attempts_revision_seq
+  TO lewo_account_policy_runtime;
+REVOKE UPDATE, DELETE, TRUNCATE ON account_policy.beta_revisions,
+  account_policy.documents,
+  account_policy.evidence_events,
+  account_policy.entitlement_revisions,
+  account_policy.application_attempts
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin;
+REVOKE DELETE, TRUNCATE ON account_policy.decision_revisions
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin;
+REVOKE UPDATE ON account_policy.decision_revisions FROM lewo_account_policy_admin;
+GRANT UPDATE (applied_at, superseded_at) ON account_policy.decision_revisions
   TO lewo_account_policy_runtime;
 REVOKE ALL ON ALL TABLES IN SCHEMA account_policy FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA account_policy FROM PUBLIC;
-
--- Narrow contribution for a future authorized data-rights orchestration boundary.
--- No public HTTP deletion UX is enabled by this function.
-CREATE FUNCTION account_policy.erase_principal(subject_key text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended(subject_key,4004));
-  DELETE FROM account_policy.application_attempts WHERE decision_revision IN
-    (SELECT revision FROM account_policy.decision_revisions WHERE principal_key=subject_key);
-  DELETE FROM account_policy.decision_revisions WHERE principal_key=subject_key;
-  DELETE FROM account_policy.evidence_events WHERE principal_key=subject_key;
-  DELETE FROM account_policy.entitlement_revisions WHERE principal_key=subject_key;
-END $$;
-REVOKE ALL ON FUNCTION account_policy.erase_principal(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION account_policy.erase_principal(text) TO lewo_account_policy_runtime;
 
 ALTER SCHEMA account_policy OWNER TO lewo_account_policy_migration;
 ALTER TABLE account_policy.beta_revisions OWNER TO lewo_account_policy_migration;
@@ -116,4 +170,45 @@ ALTER TABLE account_policy.evidence_events OWNER TO lewo_account_policy_migratio
 ALTER TABLE account_policy.entitlement_revisions OWNER TO lewo_account_policy_migration;
 ALTER TABLE account_policy.decision_revisions OWNER TO lewo_account_policy_migration;
 ALTER TABLE account_policy.application_attempts OWNER TO lewo_account_policy_migration;
-ALTER FUNCTION account_policy.erase_principal(text) OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.beta_revisions_revision_seq OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.documents_revision_seq OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.evidence_events_revision_seq OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.entitlement_revisions_revision_seq OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.decision_revisions_revision_seq OWNER TO lewo_account_policy_migration;
+ALTER SEQUENCE account_policy.application_attempts_revision_seq OWNER TO lewo_account_policy_migration;
+
+ALTER ROLE lewo_account_policy_runtime SET search_path TO account_policy, pg_catalog;
+ALTER ROLE lewo_account_policy_admin SET search_path TO account_policy, pg_catalog;
+ALTER ROLE lewo_account_policy_migration SET search_path TO account_policy, pg_catalog;
+
+-- Cross-schema isolation: neither prior capabilities nor this module's roles share SQL.
+REVOKE ALL ON SCHEMA account_policy FROM lewo_identity_access, lewo_language_profile,
+  lewo_onboarding, lewo_catalogue_publisher;
+REVOKE ALL ON ALL TABLES IN SCHEMA account_policy FROM lewo_identity_access,
+  lewo_language_profile, lewo_onboarding, lewo_catalogue_publisher;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA account_policy FROM lewo_identity_access,
+  lewo_language_profile, lewo_onboarding, lewo_catalogue_publisher;
+REVOKE ALL ON SCHEMA identity_access, language_profile, onboarding
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity_access
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL TABLES IN SCHEMA language_profile
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL TABLES IN SCHEMA onboarding
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity_access
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA language_profile
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA onboarding
+  FROM lewo_account_policy_runtime, lewo_account_policy_admin, lewo_account_policy_migration;
+
+DO $$
+BEGIN
+    IF pg_catalog.to_regclass('public._sqlx_migrations') IS NOT NULL THEN
+        EXECUTE 'REVOKE ALL ON TABLE public._sqlx_migrations FROM lewo_account_policy_runtime';
+        EXECUTE 'REVOKE ALL ON TABLE public._sqlx_migrations FROM lewo_account_policy_admin';
+        EXECUTE 'REVOKE ALL ON TABLE public._sqlx_migrations FROM lewo_account_policy_migration';
+    END IF;
+END
+$$;

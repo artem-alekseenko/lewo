@@ -51,6 +51,12 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
     ("onboarding", "onboarding_sessions"),
     ("onboarding", "profile_completion_projections"),
     ("onboarding", "screen_document_resolutions"),
+    ("account_policy", "application_attempts"),
+    ("account_policy", "beta_revisions"),
+    ("account_policy", "decision_revisions"),
+    ("account_policy", "documents"),
+    ("account_policy", "entitlement_revisions"),
+    ("account_policy", "evidence_events"),
 ];
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
@@ -544,7 +550,9 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
     let tables: Vec<(String, String)> = sqlx::query_as(
         "SELECT table_schema, table_name
          FROM information_schema.tables
-         WHERE table_schema IN ('identity_access', 'language_profile', 'onboarding')
+         WHERE table_schema IN (
+             'identity_access', 'language_profile', 'onboarding', 'account_policy'
+         )
          ORDER BY 1, 2",
     )
     .fetch_all(&pool)
@@ -562,15 +570,134 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
          UNION ALL SELECT COUNT(*)::bigint FROM language_profile.language_catalogue_versions
          UNION ALL SELECT COUNT(*)::bigint FROM language_profile.language_option_revisions
          UNION ALL SELECT COUNT(*)::bigint FROM onboarding.onboarding_feature_configurations
-         UNION ALL SELECT COUNT(*)::bigint FROM onboarding.experiment_configurations",
+         UNION ALL SELECT COUNT(*)::bigint FROM onboarding.experiment_configurations
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.beta_revisions
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.documents
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.evidence_events
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.entitlement_revisions
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.decision_revisions
+         UNION ALL SELECT COUNT(*)::bigint FROM account_policy.application_attempts",
     )
     .fetch_all(&pool)
     .await?;
     assert_eq!(
         seed_counts.as_slice(),
-        &[0, 0, 0, 0, 1, 1],
-        "only the reviewed onboarding feature and experiment seeds may be present after migrate"
+        &[0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0],
+        "only the reviewed onboarding seeds and the audited initial beta revision may be present after migrate"
     );
+    let beta_end: i64 = sqlx::query_scalar("SELECT ends_at FROM account_policy.beta_revisions")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(
+        beta_end, 1_798_664_400_000_000,
+        "FR-005 initial beta cutoff must be 2026-12-30T21:00:00Z as unix microseconds"
+    );
+
+    let policy_version_column: (String, String, Option<String>) = sqlx::query_as(
+        "SELECT data_type, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'account_policy'
+            AND table_name = 'decision_revisions'
+            AND column_name = 'policy_version'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        policy_version_column,
+        ("text".to_owned(), "NO".to_owned(), None),
+        "FR-007 policy_version must be bounded application-issued text with no DEFAULT"
+    );
+    let policy_version_unique: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM pg_catalog.pg_constraint
+             WHERE conrelid = 'account_policy.decision_revisions'::regclass
+               AND conname = 'decision_revisions_policy_version_key'
+               AND contype = 'u')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        policy_version_unique,
+        "FR-007 requires a unique constraint on decision_revisions.policy_version"
+    );
+    let decided_at_unique: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM pg_catalog.pg_constraint
+             WHERE conrelid = 'account_policy.decision_revisions'::regclass
+               AND contype = 'u'
+               AND pg_get_constraintdef(oid) = 'UNIQUE (principal_key, decided_at)')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        decided_at_unique,
+        "FR-007 strictly-newer decided_at uniqueness must remain on decision_revisions"
+    );
+    let policy_version_len_chk: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM pg_catalog.pg_constraint
+             WHERE conrelid = 'account_policy.decision_revisions'::regclass
+               AND conname = 'decision_revisions_policy_version_len_chk'
+               AND contype = 'c')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+        policy_version_len_chk,
+        "FR-007 policy_version must be bounded 1..128 characters"
+    );
+    let principal = format!("ap1:{}", "ab".repeat(32));
+    let valid_insert = format!(
+        "INSERT INTO account_policy.decision_revisions(
+            principal_key, policy_version, product_access, required_consent,
+            decided_at, valid_until)
+         VALUES ('{principal}', 'account-policy-v1-1', 'denied', 'unsatisfied', 1, 240000001)"
+    );
+    admin_exec(&pool, &valid_insert).await?;
+    assert!(
+        admin_exec_err(
+            &pool,
+            &format!(
+                "INSERT INTO account_policy.decision_revisions(
+                    principal_key, policy_version, product_access, required_consent,
+                    decided_at, valid_until)
+                 VALUES ('{principal}', 'account-policy-v1-1', 'denied', 'unsatisfied', 2, 240000002)"
+            )
+        )
+        .await,
+        "duplicate policy_version must be rejected independently of decided_at"
+    );
+    assert!(
+        admin_exec_err(
+            &pool,
+            &format!(
+                "INSERT INTO account_policy.decision_revisions(
+                    principal_key, policy_version, product_access, required_consent,
+                    decided_at, valid_until)
+                 VALUES ('{principal}', '', 'denied', 'unsatisfied', 3, 240000003)"
+            )
+        )
+        .await,
+        "empty policy_version must fail the bounded-length check"
+    );
+    assert!(
+        admin_exec_err(
+            &pool,
+            &format!(
+                "INSERT INTO account_policy.decision_revisions(
+                    principal_key, policy_version, product_access, required_consent,
+                    decided_at, valid_until)
+                 VALUES ('{principal}', '{oversized}', 'denied', 'unsatisfied', 4, 240000004)",
+                oversized = "v".repeat(129)
+            )
+        )
+        .await,
+        "policy_version longer than 128 characters must fail the bounded-length check"
+    );
+
     let feature_seed: (String, bool, String, String) = sqlx::query_as(
         "SELECT feature_key, enabled, default_behavior, configuration_version
            FROM onboarding.onboarding_feature_configurations",
@@ -4422,8 +4549,8 @@ async fn profile_postgres_no_cross_schema_foreign_keys() -> Result<()> {
          JOIN pg_class frel ON frel.oid = c.confrelid
          JOIN pg_namespace fnsp ON fnsp.oid = frel.relnamespace
          WHERE c.contype = 'f'
-           AND nsp.nspname IN ('identity_access', 'language_profile', 'onboarding')
-           AND fnsp.nspname IN ('identity_access', 'language_profile', 'onboarding')
+           AND nsp.nspname IN ('identity_access', 'language_profile', 'onboarding', 'account_policy')
+           AND fnsp.nspname IN ('identity_access', 'language_profile', 'onboarding', 'account_policy')
            AND nsp.nspname <> fnsp.nspname",
     )
     .fetch_one(&pool)
