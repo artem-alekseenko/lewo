@@ -1,0 +1,29 @@
+# Repository agent workflow
+
+## Temporal-first task execution
+
+When a user brings a feature, implementation plan, task list, or multi-step build
+request, do not start implementing its product tasks yourself. First propose
+execution through the local Temporal development orchestrator and explain the
+feature/branch scope. Wait for the user's choice unless they already explicitly
+requested Temporal. Direct implementation requires an explicit user preference.
+
+Before handoff, you may inspect the repository, clarify requirements, prepare
+SpecKit artifacts, validate task dependencies, and checkpoint existing work.
+Do not silently fall back to manual implementation if Temporal is unavailable:
+report the blocker and ask how to proceed. Changes to the orchestrator beyond
+normal configuration require explicit authorization.
+
+For an approved campaign, bind the exact committed plan, feature-specific target
+branch and reviewed completion baseline. Never infer completion from Markdown
+checkboxes or resume a different feature because its task numbers overlap.
+Preserve existing history; do not push, publish or deploy without separate
+authorization. Monitor execution and report verified outcomes, not just startup.
+
+This rule applies to the coordinating interactive agent. A Temporal executor
+already assigned one trusted frozen task must execute that task under `.agent/`
+policies; it must not recursively offer or launch another campaign. The same
+exception applies to the explicitly assigned reviewer role.
+
+Read-only questions, diagnosis and reviews remain read-only unless the user also
+requests changes. This policy does not authorize implementing fixes implicitly.
