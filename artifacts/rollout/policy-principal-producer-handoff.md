@@ -2,7 +2,7 @@
 
 **Status:** implementation task for a separate feature; not production approval  
 **Target origin:** `https://lewo.app`  
-**Firebase project:** `lewo-bf6da`  
+**Firebase project:** `lewo-prod`
 **Initial delivery:** guided onboarding only; A/B assignment disabled
 
 ## Product decisions already made
@@ -139,7 +139,7 @@ rewrites or deletes the previous audit record and never requires application dep
 implicit default duration. An indefinite entitlement remains active until an audited
 revoke; it is not represented by a fabricated far-future timestamp.
 
-The CLI resolves the canonical issuer `https://securetoken.google.com/lewo-bf6da` and
+The CLI resolves the canonical issuer `https://securetoken.google.com/lewo-prod` and
 Firebase UID into a versioned keyed digest. Avoid storing or printing the UID where it is
 not operationally required. Audit operator id, bounded reason, timestamps, and previous
 and new state. The CLI writes only through `account_policy` application/repository code;

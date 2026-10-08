@@ -21,8 +21,14 @@ apply.
 
 - Canonical application domain: `lewo.app`; `www.lewo.app` is certificate-covered
   redirect-only and must never serve the application.
-- Firebase project: `lewo-bf6da`.
+- Firebase project: `lewo-prod`.
 - Firebase Authentication for v1: Google and email/password; Email Link remains disabled.
+- Immutable production web-image build inputs:
+  `VITE_FIREBASE_AUTH_DOMAIN=lewo-prod.firebaseapp.com`,
+  `VITE_FIREBASE_PROJECT_ID=lewo-prod`, and
+  `VITE_FIREBASE_APP_ID=1:569797844105:web:09fdc6b7ca899c3b22ba58`.
+  Supply `VITE_FIREBASE_API_KEY` through the protected image-build environment; do not
+  commit its value to the repository or render it at container runtime.
 - Initial product mode: guided-only; experiment remains draft/inactive.
 - Approved catalogue: version `1`, digest
   `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
@@ -143,7 +149,7 @@ must never bind publicly.
 
 Render at least:
 
-- `LEWO_FIREBASE_PROJECT_ID=lewo-bf6da`;
+- `LEWO_FIREBASE_PROJECT_ID=lewo-prod`;
 - the actually observed/deterministic Nginx socket peer in `LEWO_TRUSTED_PROXY_PEER`;
 - `LEWO_OTEL_OTLP_ENDPOINT`;
 - schema-separated database URLs;
@@ -189,7 +195,10 @@ Prepare a name-only manifest for:
 - alert destination credentials.
 
 Firebase Web Config is intentionally client-visible but must be bound at immutable image
-build time, not rewritten by Ansible after the build.
+build time, not rewritten by Ansible after the build. The current v1 Auth client does not
+use `storageBucket`, `messagingSenderId`, or `measurementId`; do not initialize Firebase
+Storage, Messaging, or Analytics merely because those optional values appear in the
+Firebase Console snippet.
 
 ### 7. Nginx contract for `lewo.app`
 
@@ -219,7 +228,7 @@ the observed peer; fail closed on mismatch.
 
 Create a dedicated minimal CSP and related security headers for `lewo.app`. Inventory
 actual endpoints needed by Google and password flows for Firebase project
-`lewo-bf6da`; do not add broad wildcard Google allowlists without evidence. Preserve
+`lewo-prod`; do not add broad wildcard Google allowlists without evidence. Preserve
 OAuth popup/redirect behavior while applying clickjacking and resource policies safely.
 
 Document as an owner prerequisite that `lewo.app` must be present in Firebase Authorized
@@ -356,8 +365,9 @@ After a separately authorized deployment, collect evidence that:
    certificate SAN; the canonical origin remains the apex domain.
 3. Select a registry and supply a pullable immutable image reference.
 4. Add `lewo.app` to Firebase Authentication Authorized domains.
-5. Supply the production Firebase Web Config to the image build without committing
-   private operational secrets.
+5. Supply the production `VITE_FIREBASE_API_KEY` to the immutable image build through a
+   protected build environment. Keep the other fixed Web Config identifiers above bound
+   to the same `lewo-prod` project.
 6. Select S3-compatible object storage for PostgreSQL backups, Loki, and Tempo.
 7. Supply named secrets through Vault/GitHub Environment, never chat.
 8. Confirm whether the existing Telegram destination may receive Lewo alerts.
