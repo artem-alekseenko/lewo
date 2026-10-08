@@ -1,0 +1,13 @@
+kind: project
+entrypoint: main.tsp
+warn-as-error: true
+output-dir: "{project-root}/generated"
+emit:
+  - "@typespec/openapi3"
+options:
+  "@typespec/openapi3":
+    emitter-output-dir: "{output-dir}"
+    output-file: "account-policy.v1.openapi.yaml"
+    openapi-versions: ["3.1.0"]
+    seal-object-schemas: true
+    omit-unreachable-types: true

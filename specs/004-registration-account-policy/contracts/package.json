@@ -1,0 +1,15 @@
+{
+  "name": "@lewo/account-policy-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.18.0" },
+  "scripts": { "check": "tsp compile . --no-emit", "generate": "tsp compile ." },
+  "devDependencies": {
+    "@typespec/compiler": "1.14.0",
+    "@typespec/http": "1.14.0",
+    "@typespec/json-schema": "1.14.0",
+    "@typespec/openapi": "1.14.0",
+    "@typespec/openapi3": "1.14.0"
+  }
+}

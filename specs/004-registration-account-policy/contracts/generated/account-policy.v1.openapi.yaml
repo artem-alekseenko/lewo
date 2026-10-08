@@ -1,0 +1,717 @@
+openapi: 3.1.0
+info:
+  title: Lewo Account Policy
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/account-policy:
+    get:
+      operationId: readAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+  /api/v1/account-policy/accept:
+    post:
+      operationId: acceptAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptRequest'
+  /api/v1/account-policy/choices:
+    post:
+      operationId: updateAccountChoices
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChoicesRequest'
+  /api/v1/account-policy/sync:
+    post:
+      operationId: syncAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+  /api/v1/account-policy/withdraw:
+    post:
+      operationId: withdrawAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - invalid_request
+                      - authentication_required
+                      - operation_conflict
+                      - rate_limit_exceeded
+                      - policy_unavailable
+                required:
+                  - code
+                unevaluatedProperties:
+                  not: {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+security:
+  - BearerAuth: []
+components:
+  schemas:
+    AcceptRequest:
+      type: object
+      required:
+        - operationId
+        - documents
+        - adultConfirmed
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExactDocument'
+          minItems: 2
+          maxItems: 2
+        adultConfirmed:
+          type: boolean
+          enum:
+            - true
+      unevaluatedProperties:
+        not: {}
+    AccessState:
+      type: string
+      enum:
+        - eligible
+        - consent_required
+        - subscription_required
+        - policy_unavailable
+    ChoicesRequest:
+      type: object
+      required:
+        - operationId
+        - analytics
+        - marketing
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        analytics:
+          type: boolean
+        marketing:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+    Digest:
+      type: string
+      pattern: ^[a-f0-9]{64}$
+    Document:
+      type: object
+      required:
+        - purpose
+        - version
+        - digest
+        - locale
+        - source
+        - required
+      properties:
+        purpose:
+          type: string
+          enum:
+            - terms
+            - privacy
+        version:
+          $ref: '#/components/schemas/Version'
+        digest:
+          $ref: '#/components/schemas/Digest'
+        locale:
+          type: string
+          minLength: 2
+          maxLength: 35
+        source:
+          type: string
+          minLength: 1
+          maxLength: 512
+        required:
+          type: boolean
+          enum:
+            - true
+      unevaluatedProperties:
+        not: {}
+    ExactDocument:
+      type: object
+      required:
+        - purpose
+        - version
+        - digest
+      properties:
+        purpose:
+          type: string
+          enum:
+            - terms
+            - privacy
+        version:
+          $ref: '#/components/schemas/Version'
+        digest:
+          $ref: '#/components/schemas/Digest'
+      unevaluatedProperties:
+        not: {}
+    OperationId:
+      type: string
+      format: uuid
+    PolicyState:
+      type: object
+      required:
+        - state
+        - emailVerified
+        - documents
+        - adultConfirmed
+        - analytics
+        - marketing
+      properties:
+        state:
+          $ref: '#/components/schemas/AccessState'
+        emailVerified:
+          type: boolean
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+          maxItems: 2
+        adultConfirmed:
+          type: boolean
+        analytics:
+          type: boolean
+        marketing:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+    Purpose:
+      type: string
+      enum:
+        - terms
+        - privacy
+        - adult
+        - analytics
+        - marketing
+    Version:
+      type: string
+      minLength: 1
+      maxLength: 128
+    WithdrawalRequest:
+      type: object
+      required:
+        - operationId
+        - purpose
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        purpose:
+          $ref: '#/components/schemas/Purpose'
+      unevaluatedProperties:
+        not: {}
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+servers:
+  - url: https://lewo.app
+    description: Canonical application origin
+    variables: {}
