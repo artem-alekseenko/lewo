@@ -6,7 +6,7 @@ Sources: spec.md, plan.md, research.md, data-model.md, ADR-0001 and contracts/ma
 ## Phase 1: Setup
 
 - [x] T001 Generate pinned TypeSpec/OpenAPI and compatibility fixtures in specs/004-registration-account-policy/contracts/ (refs: FR-010, Constitution II). Read specs/004-registration-account-policy/implementation-handoff.md and this feature's normative sources; finish and verify any existing scaffold within this task's scope. (depends: none)
-- [ ] T002 Add account_policy crate and architecture ownership inventories in backend/Cargo.toml and backend/crates/test_support/src/architecture.rs (refs: FR-008). Read specs/004-registration-account-policy/implementation-handoff.md and this feature's normative sources; finish and verify any existing scaffold within this task's scope. (depends: T001)
+- [x] T002 Add account_policy crate and architecture ownership inventories in backend/Cargo.toml and backend/crates/test_support/src/architecture.rs (refs: FR-008). Read specs/004-registration-account-policy/implementation-handoff.md and this feature's normative sources; finish and verify any existing scaffold within this task's scope. (depends: T001)
 
 ## Phase 2: Foundations
 

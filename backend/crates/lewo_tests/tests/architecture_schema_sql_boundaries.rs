@@ -16,7 +16,12 @@ use test_support::architecture::{
     scan_application_file, scan_composition_file, scan_schema_ownership_file, schema_owners,
 };
 
-const DOMAIN_MODULES: &[&str] = &["identity_access", "language_profile", "onboarding"];
+const DOMAIN_MODULES: &[&str] = &[
+    "identity_access",
+    "language_profile",
+    "onboarding",
+    "account_policy",
+];
 
 /// Application files introduced after the original T040 inventory (export/deletion/
 /// cleanup services and their retention ports).
@@ -27,9 +32,12 @@ const LATE_APPLICATION_FILES: &[&str] = &[
     "ports/retention_repository.rs",
 ];
 
+/// Feature 001 late-phase surfaces; account_policy data-rights files are a later task.
+const LATE_APPLICATION_MODULES: &[&str] = &["identity_access", "language_profile", "onboarding"];
+
 fn late_application_surfaces() -> Vec<String> {
     let mut out = Vec::new();
-    for module in DOMAIN_MODULES {
+    for module in LATE_APPLICATION_MODULES {
         for file in LATE_APPLICATION_FILES {
             out.push(format!("backend/crates/{module}/src/application/{file}"));
         }
@@ -270,6 +278,10 @@ fn architecture_owning_module_extracts_known_and_unknown_crates() {
         Some("identity_access".into())
     );
     assert_eq!(
+        owning_module_from_path("backend/crates/account_policy/src/domain/mod.rs"),
+        Some("account_policy".into())
+    );
+    assert_eq!(
         owning_module_from_path("backend/crates/example_module/src/application/use_case.rs"),
         Some("example_module".into())
     );
@@ -286,10 +298,11 @@ fn architecture_owning_module_extracts_known_and_unknown_crates() {
 #[test]
 fn architecture_schema_ownership_policy_map_is_deterministic() {
     let owners = schema_owners();
-    assert_eq!(owners.len(), 3);
+    assert_eq!(owners.len(), 4);
     assert_eq!(owners[0], ("identity_access", "identity_access"));
     assert_eq!(owners[1], ("language_profile", "language_profile"));
     assert_eq!(owners[2], ("onboarding", "onboarding"));
+    assert_eq!(owners[3], ("account_policy", "account_policy"));
 }
 
 #[test]
@@ -1250,6 +1263,10 @@ fn architecture_owning_module_path_helper_recognizes_crates() {
     assert_eq!(
         owning_module_from_path("backend/crates/identity_access/src/application/mod.rs"),
         Some("identity_access".into())
+    );
+    assert_eq!(
+        owning_module_from_path("backend/crates/account_policy/src/domain/mod.rs"),
+        Some("account_policy".into())
     );
     assert_eq!(
         owning_module_from_path("backend/crates/api_runtime/src/composition/mod.rs"),

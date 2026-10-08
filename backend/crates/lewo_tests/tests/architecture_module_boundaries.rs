@@ -13,7 +13,12 @@ use test_support::architecture::{
     has_pub_mod_declaration, repo_relative, scan_domain_file,
 };
 
-const DOMAIN_MODULES: &[&str] = &["identity_access", "language_profile", "onboarding"];
+const DOMAIN_MODULES: &[&str] = &[
+    "identity_access",
+    "language_profile",
+    "onboarding",
+    "account_policy",
+];
 
 #[test]
 fn architecture_domain_repository_is_framework_free() -> Result<()> {

@@ -709,7 +709,7 @@ fn find_serde_wire_matches(source: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// Parse simple `use crate as alias;` maps for the three business crates.
+/// Parse simple `use crate as alias;` maps for the schema-owning business crates.
 fn business_crate_aliases(code: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for crate_name in BUSINESS_CRATES {
@@ -1558,9 +1558,9 @@ pub fn evaluate_application_sql_source(
 pub fn schema_owners() -> &'static [(&'static str, &'static str)] {
     &[
         ("identity_access", "identity_access"),
-        ("account_policy", "account_policy"),
         ("language_profile", "language_profile"),
         ("onboarding", "onboarding"),
+        ("account_policy", "account_policy"),
     ]
 }
 

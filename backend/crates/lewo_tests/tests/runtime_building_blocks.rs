@@ -326,7 +326,12 @@ async fn runtime_database_pools_are_typed_lazy_and_schema_fixed() -> Result<()> 
     let pools = SchemaScopedPoolSet::from_settings(&settings)?;
     assert_eq!(
         pools.schema_names(),
-        ["identity_access", "language_profile", "onboarding", "account_policy"]
+        [
+            "identity_access",
+            "language_profile",
+            "onboarding",
+            "account_policy"
+        ]
     );
     assert_eq!(
         api_runtime::config::database::IdentityAccessPool::owned_schema().schema_name(),
