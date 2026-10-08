@@ -262,6 +262,10 @@ impl fmt::Debug for FirebaseJwtVerifier {
     }
 }
 
+/// Allowlisted ID-token claims after signature verification.
+///
+/// `email` and other Firebase profile claims are intentionally absent so they
+/// cannot be retained or disclosed (FR-002). Missing `email_verified` is `false`.
 #[derive(Deserialize)]
 struct FirebaseClaims {
     #[serde(default)]

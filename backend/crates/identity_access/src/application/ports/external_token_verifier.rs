@@ -72,16 +72,18 @@ fn validate_token_bytes(bytes: &[u8]) -> Result<(), SecretBearerTokenError> {
     Ok(())
 }
 
-/// Explicitly allowlisted provider-neutral trusted claims.
+/// Explicitly allowlisted provider-neutral trusted claims (FR-002).
 ///
-/// The accepted Phase 9 design currently allowlists no additional claims beyond the
-/// authentication and issued times represented directly on the principal.
+/// The only additional signed claim retained after verification is the
+/// `email_verified` boolean. A missing claim is treated as `false`. Email
+/// addresses and other profile claims are never stored on this type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerifiedTrustedClaims {
     email_verified: bool,
 }
 
 impl VerifiedTrustedClaims {
+    /// Allowlisted verified-email boolean. Missing signed claims are `false`.
     #[must_use]
     pub const fn email_verified(&self) -> bool {
         self.email_verified
@@ -98,10 +100,14 @@ pub struct VerifiedExternalPrincipal {
 }
 
 impl VerifiedExternalPrincipal {
+    /// Record the allowlisted verified-email boolean from a signed token.
     pub(crate) fn with_verified_email(mut self, verified: bool) -> Self {
         self.trusted_claims.email_verified = verified;
         self
     }
+
+    /// Construct a verified principal. Trusted claims start unverified (`false`)
+    /// until the Firebase adapter allowlists the signed `email_verified` boolean.
     pub(crate) fn from_verified(
         external_identity: ExternalIdentity,
         authenticated_at: ServerInstant,
@@ -165,4 +171,39 @@ pub trait ExternalTokenVerifier: Send + Sync + fmt::Debug {
         &self,
         token: &SecretBearerToken,
     ) -> Result<VerifiedExternalPrincipal, ExternalTokenVerificationError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared_kernel::ServerInstant;
+
+    #[test]
+    fn missing_verified_email_claim_defaults_to_false() {
+        assert!(!VerifiedTrustedClaims::default().email_verified());
+        assert_eq!(
+            format!("{:?}", VerifiedTrustedClaims::default()),
+            "VerifiedTrustedClaims { email_verified: false }"
+        );
+    }
+
+    #[test]
+    fn verified_principal_debug_exposes_only_the_allowlisted_boolean() {
+        let identity = ExternalIdentity::from_verified(
+            "https://securetoken.google.com/test-project".to_owned(),
+            "subject-001".to_owned(),
+        )
+        .expect("bounded synthetic identity");
+        let principal = VerifiedExternalPrincipal::from_verified(
+            identity,
+            ServerInstant::from_unix_micros(1_800_000_000_000_000),
+            ServerInstant::from_unix_micros(1_800_000_000_000_000),
+        )
+        .with_verified_email(true);
+        let debug = format!("{principal:?}");
+        assert!(principal.trusted_claims().email_verified());
+        assert!(debug.contains("email_verified: true"));
+        assert!(!debug.contains("email:"));
+        assert!(!debug.contains("disclosed-email@example.invalid"));
+    }
 }

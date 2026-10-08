@@ -58,6 +58,7 @@ const MAX_PROTECTED_HEADER_SEGMENT_BYTES: usize = 4 * 1024;
 const MAX_PAYLOAD_SEGMENT_BYTES: usize = 12 * 1024;
 const ATTACKER_JKU: &str = "https://attacker.example.invalid/jwks.json";
 const ATTACKER_X5U: &str = "https://attacker.example.invalid/evil-cert.pem";
+const DISCLOSED_EMAIL: &str = "disclosed-email@example.invalid";
 
 #[derive(Clone)]
 enum FakeReply {
@@ -392,6 +393,7 @@ fn raw_claims_with_duplicate(duplicate_field: &str) -> Vec<u8> {
         ("iat", json!(NOW_SECONDS)),
         ("auth_time", json!(NOW_SECONDS - 30)),
         ("nbf", json!(NOW_SECONDS - 60)),
+        ("email_verified", json!(false)),
     ];
     let mut members = Vec::new();
     for (field, value) in fields {
@@ -524,7 +526,93 @@ async fn auth_valid_token_preserves_exact_principal_and_authentication_evidence(
         principal.authenticated_at().as_unix_micros(),
         i64::try_from(NOW_SECONDS - 30).expect("bounded auth time") * 1_000_000
     );
-    let _ = principal.trusted_claims();
+    assert!(
+        !principal.trusted_claims().email_verified(),
+        "missing email_verified claim must default to false"
+    );
+}
+
+#[tokio::test]
+async fn auth_allowlists_verified_email_boolean_without_email_disclosure() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+
+    let missing = harness
+        .verify(rs256_token(KEY_A, &base_claims()))
+        .await
+        .expect("missing email_verified defaults to false");
+    assert!(!missing.trusted_claims().email_verified());
+    assert!(
+        !format!("{missing:?}").contains(DISCLOSED_EMAIL),
+        "principal diagnostics must not invent an email address"
+    );
+
+    let verified_claims = claims_with(|claims| {
+        claims.insert("email_verified".to_owned(), json!(true));
+        claims.insert(
+            "email".to_owned(),
+            Value::String(DISCLOSED_EMAIL.to_owned()),
+        );
+        claims.insert(
+            "user_id".to_owned(),
+            Value::String("must-not-replace-subject".to_owned()),
+        );
+    });
+    let verified = harness
+        .verify(rs256_token(KEY_A, &verified_claims))
+        .await
+        .expect("signed email_verified true is allowlisted");
+    assert!(verified.trusted_claims().email_verified());
+    assert_eq!(
+        verified.external_identity().subject().as_str(),
+        "Case-Sensitive_Subject-001"
+    );
+    let verified_debug = format!("{:?} {verified:?}", harness.verifier);
+    assert!(
+        !verified_debug.contains(DISCLOSED_EMAIL),
+        "email addresses must not leak through verified principal or verifier diagnostics"
+    );
+    assert!(
+        !verified_debug.contains("must-not-replace-subject"),
+        "non-allowlisted profile claims must not be retained"
+    );
+
+    let unverified_claims = claims_with(|claims| {
+        claims.insert("email_verified".to_owned(), json!(false));
+        claims.insert(
+            "email".to_owned(),
+            Value::String(DISCLOSED_EMAIL.to_owned()),
+        );
+    });
+    let unverified = harness
+        .verify(rs256_token(KEY_A, &unverified_claims))
+        .await
+        .expect("signed email_verified false is allowlisted");
+    assert!(!unverified.trusted_claims().email_verified());
+    assert!(
+        !format!("{unverified:?}").contains(DISCLOSED_EMAIL),
+        "unverified tokens must still omit email addresses"
+    );
+}
+
+#[tokio::test]
+async fn auth_rejects_non_boolean_email_verified_claim() {
+    let harness = Harness::new(FakeReply::certificates(&[KEY_A], 3_600));
+    let claims = claims_with(|claims| {
+        claims.insert("email_verified".to_owned(), json!("true"));
+        claims.insert(
+            "email".to_owned(),
+            Value::String(DISCLOSED_EMAIL.to_owned()),
+        );
+    });
+    let error = harness
+        .verify(rs256_token(KEY_A, &claims))
+        .await
+        .expect_err("non-boolean email_verified is invalid");
+    assert_eq!(error, ExternalTokenVerificationError::InvalidCredential);
+    assert!(
+        !format!("{:?} {error:?}", harness.verifier).contains(DISCLOSED_EMAIL),
+        "invalid email_verified diagnostics must not disclose email"
+    );
 }
 
 #[tokio::test]
@@ -694,7 +782,16 @@ async fn auth_rejects_duplicate_security_sensitive_jwt_fields() {
     }
 
     let header = format!(r#"{{"alg":"RS256","typ":"JWT","kid":"{KEY_A}"}}"#);
-    for field in ["iss", "aud", "sub", "exp", "iat", "auth_time", "nbf"] {
+    for field in [
+        "iss",
+        "aud",
+        "sub",
+        "exp",
+        "iat",
+        "auth_time",
+        "nbf",
+        "email_verified",
+    ] {
         assert_error(
             harness
                 .verify(raw_signed_token(
