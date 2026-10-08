@@ -1,0 +1,47 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "Document.json",
+    "type": "object",
+    "properties": {
+        "purpose": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "terms"
+                },
+                {
+                    "type": "string",
+                    "const": "privacy"
+                }
+            ]
+        },
+        "version": {
+            "$ref": "Version.json"
+        },
+        "digest": {
+            "$ref": "Digest.json"
+        },
+        "locale": {
+            "$ref": "Locale.json"
+        },
+        "source": {
+            "$ref": "DocumentSource.json"
+        },
+        "required": {
+            "type": "boolean",
+            "const": true
+        }
+    },
+    "required": [
+        "purpose",
+        "version",
+        "digest",
+        "locale",
+        "source",
+        "required"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Current required Terms or Privacy Notice metadata. Optional choices are not documents."
+}

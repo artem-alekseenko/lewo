@@ -1,0 +1,8 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "DocumentSource.json",
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 512,
+    "description": "Safe document source reference. Never legal document body text."
+}

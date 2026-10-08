@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "AuthenticationRequiredError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "authentication_required"
+        }
+    },
+    "required": [
+        "code"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Bounded error body. No internal identifiers or sensitive failure reasons."
+}

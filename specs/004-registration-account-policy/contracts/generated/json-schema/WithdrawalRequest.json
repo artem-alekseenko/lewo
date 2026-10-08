@@ -1,0 +1,21 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/withdrawal-request.schema.json",
+    "type": "object",
+    "properties": {
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "purpose": {
+            "$ref": "Purpose.json"
+        }
+    },
+    "required": [
+        "operationId",
+        "purpose"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Withdraw previously recorded evidence or an optional choice."
+}

@@ -1,0 +1,734 @@
+openapi: 3.1.0
+info:
+  title: Lewo Account Policy
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/account-policy:
+    get:
+      operationId: readAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '401':
+          description: Access is unauthorized.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationRequiredError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationConflictError'
+        '429':
+          description: Client error
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUnavailableError'
+  /api/v1/account-policy/accept:
+    post:
+      operationId: acceptAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '401':
+          description: Access is unauthorized.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationRequiredError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationConflictError'
+        '429':
+          description: Client error
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUnavailableError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptRequest'
+  /api/v1/account-policy/choices:
+    post:
+      operationId: updateAccountChoices
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '401':
+          description: Access is unauthorized.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationRequiredError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationConflictError'
+        '429':
+          description: Client error
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUnavailableError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChoicesRequest'
+  /api/v1/account-policy/sync:
+    post:
+      operationId: syncAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '401':
+          description: Access is unauthorized.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationRequiredError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationConflictError'
+        '429':
+          description: Client error
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUnavailableError'
+  /api/v1/account-policy/withdraw:
+    post:
+      operationId: withdrawAccountPolicy
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyState'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '401':
+          description: Access is unauthorized.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationRequiredError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationConflictError'
+        '429':
+          description: Client error
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '503':
+          description: Service unavailable.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyUnavailableError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+security:
+  - BearerAuth: []
+components:
+  schemas:
+    AcceptRequest:
+      type: object
+      required:
+        - operationId
+        - documents
+        - adultConfirmed
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExactDocument'
+          minItems: 2
+          maxItems: 2
+        adultConfirmed:
+          type: boolean
+          enum:
+            - true
+      unevaluatedProperties:
+        not: {}
+      description: Accept exact required Terms and Privacy versions plus explicit 18+ representation.
+    AccessState:
+      type: string
+      enum:
+        - eligible
+        - consent_required
+        - subscription_required
+        - policy_unavailable
+      description: Public access/consent projection. Internal principal keys are never serialized.
+    AuthenticationRequiredError:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - authentication_required
+      unevaluatedProperties:
+        not: {}
+      description: Bounded error body. No internal identifiers or sensitive failure reasons.
+    ChoicesRequest:
+      type: object
+      required:
+        - operationId
+        - analytics
+        - marketing
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        analytics:
+          type: boolean
+        marketing:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+      description: Update independent optional choices. These never gate eligibility.
+    Digest:
+      type: string
+      pattern: ^[a-f0-9]{64}$
+    Document:
+      type: object
+      required:
+        - purpose
+        - version
+        - digest
+        - locale
+        - source
+        - required
+      properties:
+        purpose:
+          type: string
+          enum:
+            - terms
+            - privacy
+        version:
+          $ref: '#/components/schemas/Version'
+        digest:
+          $ref: '#/components/schemas/Digest'
+        locale:
+          $ref: '#/components/schemas/Locale'
+        source:
+          $ref: '#/components/schemas/DocumentSource'
+        required:
+          type: boolean
+          enum:
+            - true
+      unevaluatedProperties:
+        not: {}
+      description: Current required Terms or Privacy Notice metadata. Optional choices are not documents.
+    DocumentSource:
+      type: string
+      minLength: 1
+      maxLength: 512
+      description: Safe document source reference. Never legal document body text.
+    ExactDocument:
+      type: object
+      required:
+        - purpose
+        - version
+        - digest
+      properties:
+        purpose:
+          type: string
+          enum:
+            - terms
+            - privacy
+        version:
+          $ref: '#/components/schemas/Version'
+        digest:
+          $ref: '#/components/schemas/Digest'
+      unevaluatedProperties:
+        not: {}
+      description: Exact version and digest the caller claims to have accepted.
+    InvalidRequestError:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_request
+      unevaluatedProperties:
+        not: {}
+      description: Bounded error body. No internal identifiers or sensitive failure reasons.
+    Locale:
+      type: string
+      minLength: 2
+      maxLength: 35
+      description: Syntactically bounded locale; canonical BCP 47 is an application invariant.
+    OperationConflictError:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - operation_conflict
+      unevaluatedProperties:
+        not: {}
+      description: Bounded error body. No internal identifiers or sensitive failure reasons.
+    OperationId:
+      type: string
+      format: uuid
+      description: Client-generated idempotency key for one mutation attempt.
+    PolicyState:
+      type: object
+      required:
+        - state
+        - emailVerified
+        - documents
+        - adultConfirmed
+        - analytics
+        - marketing
+      properties:
+        state:
+          $ref: '#/components/schemas/AccessState'
+        emailVerified:
+          type: boolean
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+          maxItems: 2
+        adultConfirmed:
+          type: boolean
+        analytics:
+          type: boolean
+        marketing:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Public policy projection. Unknown properties are rejected and cannot supply
+        identity authority (FR-010).
+    PolicyUnavailableError:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - policy_unavailable
+      unevaluatedProperties:
+        not: {}
+      description: Bounded error body. No internal identifiers or sensitive failure reasons.
+    Purpose:
+      type: string
+      enum:
+        - terms
+        - privacy
+        - adult
+        - analytics
+        - marketing
+      description: Withdrawal and evidence purposes. Required documents use terms and privacy only.
+    RateLimitExceededError:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - rate_limit_exceeded
+      unevaluatedProperties:
+        not: {}
+      description: Bounded error body. No internal identifiers or sensitive failure reasons.
+    Version:
+      type: string
+      minLength: 1
+      maxLength: 128
+    WithdrawalRequest:
+      type: object
+      required:
+        - operationId
+        - purpose
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        purpose:
+          $ref: '#/components/schemas/Purpose'
+      unevaluatedProperties:
+        not: {}
+      description: Withdraw previously recorded evidence or an optional choice.
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+servers:
+  - url: https://lewo.app
+    description: Canonical application origin
+    variables: {}

@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "InvalidRequestError.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "type": "string",
+            "const": "invalid_request"
+        }
+    },
+    "required": [
+        "code"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Bounded error body. No internal identifiers or sensitive failure reasons."
+}

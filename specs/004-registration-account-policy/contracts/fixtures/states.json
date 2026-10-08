@@ -1,6 +1,0 @@
-[
-  {"state":"policy_unavailable","emailVerified":true,"documents":[],"adultConfirmed":false,"analytics":false,"marketing":false},
-  {"state":"consent_required","emailVerified":false,"documents":[],"adultConfirmed":false,"analytics":false,"marketing":false},
-  {"state":"subscription_required","emailVerified":true,"documents":[],"adultConfirmed":true,"analytics":false,"marketing":false},
-  {"state":"eligible","emailVerified":true,"documents":[],"adultConfirmed":true,"analytics":false,"marketing":false}
-]

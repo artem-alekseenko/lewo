@@ -1,0 +1,25 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/choices-request.schema.json",
+    "type": "object",
+    "properties": {
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "analytics": {
+            "type": "boolean"
+        },
+        "marketing": {
+            "type": "boolean"
+        }
+    },
+    "required": [
+        "operationId",
+        "analytics",
+        "marketing"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Update independent optional choices. These never gate eligibility."
+}

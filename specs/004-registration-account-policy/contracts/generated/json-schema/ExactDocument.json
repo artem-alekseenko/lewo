@@ -1,0 +1,34 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "ExactDocument.json",
+    "type": "object",
+    "properties": {
+        "purpose": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "const": "terms"
+                },
+                {
+                    "type": "string",
+                    "const": "privacy"
+                }
+            ]
+        },
+        "version": {
+            "$ref": "Version.json"
+        },
+        "digest": {
+            "$ref": "Digest.json"
+        }
+    },
+    "required": [
+        "purpose",
+        "version",
+        "digest"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Exact version and digest the caller claims to have accepted."
+}

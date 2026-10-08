@@ -1,0 +1,16 @@
+{
+  "operationId": "00000000-0000-4000-8000-000000000007",
+  "documents": [
+    {
+      "purpose": "terms",
+      "version": "test-terms-1",
+      "digest": "not-a-sha256-hex-digest"
+    },
+    {
+      "purpose": "privacy",
+      "version": "test-privacy-1",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "adultConfirmed": true
+}

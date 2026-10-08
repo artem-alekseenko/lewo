@@ -1,0 +1,9 @@
+{
+  "state": "eligible",
+  "emailVerified": true,
+  "documents": [],
+  "adultConfirmed": true,
+  "analytics": false,
+  "marketing": false,
+  "principalKey": "synthetic-digest-not-authority"
+}

@@ -1,0 +1,9 @@
+{
+  "state": "eligible",
+  "emailVerified": true,
+  "documents": [],
+  "adultConfirmed": true,
+  "analytics": false,
+  "marketing": false,
+  "firebaseUid": "synthetic-uid-not-authority"
+}

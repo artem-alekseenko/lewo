@@ -1,0 +1,8 @@
+{
+  "state": "consent_required",
+  "emailVerified": false,
+  "documents": [],
+  "adultConfirmed": false,
+  "analytics": false,
+  "marketing": false
+}

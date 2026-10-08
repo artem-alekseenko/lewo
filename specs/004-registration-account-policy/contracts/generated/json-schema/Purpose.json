@@ -1,0 +1,13 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "Purpose.json",
+    "type": "string",
+    "enum": [
+        "terms",
+        "privacy",
+        "adult",
+        "analytics",
+        "marketing"
+    ],
+    "description": "Withdrawal and evidence purposes. Required documents use terms and privacy only."
+}

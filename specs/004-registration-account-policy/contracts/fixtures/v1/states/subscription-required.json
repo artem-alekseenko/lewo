@@ -1,0 +1,25 @@
+{
+  "state": "subscription_required",
+  "emailVerified": true,
+  "documents": [
+    {
+      "purpose": "terms",
+      "version": "test-terms-1",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "locale": "en",
+      "source": "fixtures://account-policy/terms-v1",
+      "required": true
+    },
+    {
+      "purpose": "privacy",
+      "version": "test-privacy-1",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "locale": "en",
+      "source": "fixtures://account-policy/privacy-v1",
+      "required": true
+    }
+  ],
+  "adultConfirmed": true,
+  "analytics": false,
+  "marketing": false
+}

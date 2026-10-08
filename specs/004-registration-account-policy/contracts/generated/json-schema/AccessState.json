@@ -1,0 +1,12 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "AccessState.json",
+    "type": "string",
+    "enum": [
+        "eligible",
+        "consent_required",
+        "subscription_required",
+        "policy_unavailable"
+    ],
+    "description": "Public access/consent projection. Internal principal keys are never serialized."
+}

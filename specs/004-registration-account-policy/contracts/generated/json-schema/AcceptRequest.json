@@ -1,0 +1,31 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/accept-request.schema.json",
+    "type": "object",
+    "properties": {
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "documents": {
+            "type": "array",
+            "items": {
+                "$ref": "ExactDocument.json"
+            },
+            "minItems": 2,
+            "maxItems": 2
+        },
+        "adultConfirmed": {
+            "type": "boolean",
+            "const": true
+        }
+    },
+    "required": [
+        "operationId",
+        "documents",
+        "adultConfirmed"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Accept exact required Terms and Privacy versions plus explicit 18+ representation."
+}

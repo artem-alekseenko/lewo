@@ -1,0 +1,21 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/policy-api-error.schema.json",
+    "oneOf": [
+        {
+            "$ref": "InvalidRequestError.json"
+        },
+        {
+            "$ref": "AuthenticationRequiredError.json"
+        },
+        {
+            "$ref": "OperationConflictError.json"
+        },
+        {
+            "$ref": "RateLimitExceededError.json"
+        },
+        {
+            "$ref": "PolicyUnavailableError.json"
+        }
+    ]
+}

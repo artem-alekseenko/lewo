@@ -1,0 +1,41 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/policy-state.schema.json",
+    "type": "object",
+    "properties": {
+        "state": {
+            "$ref": "AccessState.json"
+        },
+        "emailVerified": {
+            "type": "boolean"
+        },
+        "documents": {
+            "type": "array",
+            "items": {
+                "$ref": "Document.json"
+            },
+            "maxItems": 2
+        },
+        "adultConfirmed": {
+            "type": "boolean"
+        },
+        "analytics": {
+            "type": "boolean"
+        },
+        "marketing": {
+            "type": "boolean"
+        }
+    },
+    "required": [
+        "state",
+        "emailVerified",
+        "documents",
+        "adultConfirmed",
+        "analytics",
+        "marketing"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Public policy projection. Unknown properties are rejected and cannot supply\nidentity authority (FR-010)."
+}

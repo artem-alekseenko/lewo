@@ -1,0 +1,17 @@
+{
+  "operationId": "00000000-0000-4000-8000-000000000004",
+  "documents": [
+    {
+      "purpose": "terms",
+      "version": "test-terms-1",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "purpose": "privacy",
+      "version": "test-privacy-1",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "adultConfirmed": true,
+  "email": "user@example.invalid"
+}

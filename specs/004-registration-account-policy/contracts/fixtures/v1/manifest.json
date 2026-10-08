@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "path": "states/policy-unavailable.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "FM-002 public state when the required registry is missing, unapproved, or conflicting."
+    },
+    {
+      "path": "states/consent-required-unverified.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Unverified email never becomes eligible (FR-002, AC-US1)."
+    },
+    {
+      "path": "states/consent-required-missing-evidence.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Verified principal still missing exact required evidence remains consent_required."
+    },
+    {
+      "path": "states/subscription-required.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Public state when beta has ended and no active entitlement exists (FR-005)."
+    },
+    {
+      "path": "states/eligible.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Eligible public projection after verified email, exact required evidence, and adult representation."
+    },
+    {
+      "path": "states/application-negative/eligible-empty-documents.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "FR-012.empty-registry-fail-closed",
+      "rationale": "Schema allows an empty document array; application must never project eligible without required registry documents."
+    },
+    {
+      "path": "states/schema-negative/unknown-state.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.access-state-closed",
+      "rationale": "AccessState is a closed four-value enum."
+    },
+    {
+      "path": "states/schema-negative/unknown-field-firebase-uid.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Unknown firebaseUid cannot supply identity authority."
+    },
+    {
+      "path": "states/schema-negative/unknown-field-email.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Email is never a public policy-state field."
+    },
+    {
+      "path": "states/schema-negative/unknown-field-principal-key.json",
+      "rootSchema": "v1/policy-state.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.no-internal-identifiers",
+      "rationale": "Internal principal digest is not part of the public wire state."
+    },
+    {
+      "path": "accept/request-valid.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Exact Terms and Privacy versions plus adultConfirmed true."
+    },
+    {
+      "path": "accept/application-negative/duplicate-terms-purpose.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "application",
+      "errorOrInvariantId": "FR-003.exact-terms-and-privacy",
+      "rationale": "Two-item array is schema-valid; application requires one terms and one privacy document."
+    },
+    {
+      "path": "accept/schema-negative/unknown-field-firebase-uid.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Unknown accept-body firebaseUid cannot supply identity authority."
+    },
+    {
+      "path": "accept/schema-negative/unknown-field-email.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Unknown accept-body email cannot supply identity authority."
+    },
+    {
+      "path": "accept/schema-negative/adult-confirmed-false.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-003.adult-representation-required",
+      "rationale": "Accept requires adultConfirmed exactly true."
+    },
+    {
+      "path": "accept/schema-negative/single-document.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-003.required-documents.minItems",
+      "rationale": "Accept requires exactly two exact documents."
+    },
+    {
+      "path": "accept/schema-negative/malformed-operation-id.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "format.uuid",
+      "rationale": "operationId must be UUID-shaped."
+    },
+    {
+      "path": "accept/schema-negative/malformed-digest.json",
+      "rootSchema": "v1/accept-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "Digest.pattern",
+      "rationale": "Document digest must be 64 lowercase hex characters."
+    },
+    {
+      "path": "choices/request-valid.json",
+      "rootSchema": "v1/choices-request.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Denying both optional choices is a valid independent update (AC-US1)."
+    },
+    {
+      "path": "choices/schema-negative/unknown-field-subject.json",
+      "rootSchema": "v1/choices-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Unknown subject field cannot supply identity authority."
+    },
+    {
+      "path": "withdraw/request-valid.json",
+      "rootSchema": "v1/withdrawal-request.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": null,
+      "rationale": "Optional analytics withdrawal is a valid purpose."
+    },
+    {
+      "path": "withdraw/schema-negative/unknown-purpose.json",
+      "rootSchema": "v1/withdrawal-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "Purpose.closed-enum",
+      "rationale": "Withdrawal purpose is a closed allowlist."
+    },
+    {
+      "path": "withdraw/schema-negative/unknown-field-issuer.json",
+      "rootSchema": "v1/withdrawal-request.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.unknown-fields-not-identity-authority",
+      "rationale": "Unknown issuer field cannot supply identity authority."
+    },
+    {
+      "path": "errors/invalid-request.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "invalid_request",
+      "rationale": "Bounded 400 error code only."
+    },
+    {
+      "path": "errors/authentication-required.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "authentication_required",
+      "rationale": "Bounded 401 error code only."
+    },
+    {
+      "path": "errors/operation-conflict.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "operation_conflict",
+      "rationale": "Bounded 409 error code only."
+    },
+    {
+      "path": "errors/rate-limit-exceeded.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "rate_limit_exceeded",
+      "rationale": "Bounded 429 error code only."
+    },
+    {
+      "path": "errors/policy-unavailable.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "valid",
+      "rejectionLayer": null,
+      "errorOrInvariantId": "policy_unavailable",
+      "rationale": "Bounded 503 infrastructure-unavailable error code; distinct from 200 state policy_unavailable."
+    },
+    {
+      "path": "errors/schema-negative/unknown-code.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.closed-error-codes",
+      "rationale": "Error codes are a closed allowlist; internal_error is not public."
+    },
+    {
+      "path": "errors/schema-negative/unknown-field-issuer.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.no-sensitive-failure-reasons",
+      "rationale": "Error bodies must not disclose issuer."
+    },
+    {
+      "path": "errors/schema-negative/unknown-field-email.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.no-sensitive-failure-reasons",
+      "rationale": "Error bodies must not disclose email."
+    },
+    {
+      "path": "errors/schema-negative/unknown-field-uid.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.no-internal-identifiers",
+      "rationale": "Error bodies must not disclose UID."
+    },
+    {
+      "path": "errors/schema-negative/internal-identifier.json",
+      "rootSchema": "v1/policy-api-error.schema.json",
+      "expected": "invalid",
+      "rejectionLayer": "schema",
+      "errorOrInvariantId": "FR-010.no-internal-identifiers",
+      "rationale": "Error bodies must not disclose ProductUser identifiers."
+    }
+  ]
+}

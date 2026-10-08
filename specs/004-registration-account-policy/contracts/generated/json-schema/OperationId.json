@@ -1,0 +1,7 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "OperationId.json",
+    "type": "string",
+    "format": "uuid",
+    "description": "Client-generated idempotency key for one mutation attempt."
+}
