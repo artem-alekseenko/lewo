@@ -22,6 +22,7 @@ apply.
 - Canonical application domain: `lewo.app`; `www.lewo.app` is certificate-covered
   redirect-only and must never serve the application.
 - Firebase project: `lewo-bf6da`.
+- Firebase Authentication for v1: Google and email/password; Email Link remains disabled.
 - Initial product mode: guided-only; experiment remains draft/inactive.
 - Approved catalogue: version `1`, digest
   `600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
@@ -217,7 +218,7 @@ the observed peer; fail closed on mismatch.
 ### 8. Firebase-compatible security headers
 
 Create a dedicated minimal CSP and related security headers for `lewo.app`. Inventory
-actual endpoints needed by Google, password, and Email Link flows for Firebase project
+actual endpoints needed by Google and password flows for Firebase project
 `lewo-bf6da`; do not add broad wildcard Google allowlists without evidence. Preserve
 OAuth popup/redirect behavior while applying clickjacking and resource policies safely.
 

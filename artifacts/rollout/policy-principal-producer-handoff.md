@@ -7,8 +7,9 @@
 
 ## Product decisions already made
 
-- Authentication methods for the first release: Google, email/password, and Email Link.
-  Facebook, Apple, and Twitter are explicitly deferred.
+- Authentication methods for the first release: Google and email/password.
+  Email Link, Facebook, Apple, and Twitter are explicitly deferred and must remain
+  disabled until separately approved.
 - During the bounded test period, every correctly authenticated account may receive
   product access after satisfying the required product-use policy.
 - The open beta ends at `2026-12-31T00:00:00+03:00` (Moscow time), which is the exact
@@ -31,7 +32,6 @@
   match.
 - The canonical web origin is `https://lewo.app`. `www.lewo.app` is redirect-only because
   a DNS CNAME already exists; it is not a second application origin.
-- Email Link completes at `https://lewo.app/auth/email-link`.
 - Adult experiment eligibility stays `Unknown`, with no adult evidence, because A/B is
   disabled. Do not invent age evidence.
 
@@ -80,12 +80,9 @@ collection, or direct writes to another module's schema.
 Implement accessible web flows for:
 
 - Google sign-in;
-- email/password sign-up, sign-in, verification, password reset, and safe errors;
-- Email Link send and completion, with the recommended callback
-  `https://lewo.app/auth/email-link`.
+- email/password sign-up, sign-in, verification, password reset, and safe errors.
 
-Add `lewo.app` to Firebase authorized domains through deployment configuration. Email
-Link uses `handleCodeInApp: true`; do not place an email address in its redirect URL.
+Add `lewo.app` to Firebase authorized domains in the Firebase project configuration.
 Preserve the provider-neutral downstream `AuthTokenProvider` boundary. Never log or
 persist passwords, bearer tokens, raw Firebase UID, or email addresses in telemetry,
 offline IndexedDB, service-worker caches, or public error envelopes.
@@ -209,7 +206,7 @@ Cover at least:
   first synchronization;
 - runtime/admin/migration role separation and module SQL-boundary checks;
 - grant/revoke/status CLI behavior without secrets or UID leakage;
-- keyboard, focus, accessible errors, Google/password/Email Link flows, and provider
+- keyboard, focus, accessible errors, Google/password flows, and provider
   account-collision behavior;
 - token, UID, email, and evidence redaction;
 - preservation of all existing identity, migration, architecture, backend, and web suites.
