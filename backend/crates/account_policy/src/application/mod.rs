@@ -1,7 +1,7 @@
 //! Application orchestration and repository ports; no SQL or HTTP framework.
 pub mod admin;
 pub mod rights;
-use crate::domain::{self, Access, Consent, Decision, Entitlement};
+use crate::domain::{self, Access, Consent, Decision, Entitlement, ExactEvidence};
 use async_trait::async_trait;
 use identity_access::application::ports::{
     AdultEligibilityDecision, PolicyLifecycle, ProductAccessDecision, ProvisionPolicyPrincipal,
@@ -118,40 +118,41 @@ impl PolicyState {
     }
 }
 
-#[derive(Default)]
-struct Evidence {
-    documents: Vec<ExactDocument>,
-    adult: bool,
-    analytics: bool,
-    marketing: bool,
+fn exact_evidence(purpose: &str, version: &str, digest: &str) -> ExactEvidence {
+    ExactEvidence {
+        purpose: purpose.to_owned(),
+        version: version.to_owned(),
+        digest: digest.to_owned(),
+    }
 }
-fn evidence(events: &[Mutation]) -> Evidence {
-    let mut result = Evidence::default();
-    for event in events {
+
+fn evidence(events: &[Mutation]) -> domain::CurrentEvidence {
+    domain::derive_evidence(events.iter().map(|event| {
         match event {
             Mutation::Accept {
                 documents,
                 adult_confirmed,
-            } => {
-                result.documents = documents.clone();
-                result.adult = *adult_confirmed;
-            }
+            } => domain::EvidenceEvent::Accept {
+                documents: documents
+                    .iter()
+                    .map(|document| {
+                        exact_evidence(&document.purpose, &document.version, &document.digest)
+                    })
+                    .collect(),
+                adult_confirmed: *adult_confirmed,
+            },
             Mutation::Choices {
                 analytics,
                 marketing,
-            } => {
-                result.analytics = *analytics;
-                result.marketing = *marketing;
-            }
-            Mutation::Withdraw { purpose } => match purpose.as_str() {
-                "adult" => result.adult = false,
-                "analytics" => result.analytics = false,
-                "marketing" => result.marketing = false,
-                _ => result.documents.retain(|doc| &doc.purpose != purpose),
+            } => domain::EvidenceEvent::Choices {
+                analytics: *analytics,
+                marketing: *marketing,
+            },
+            Mutation::Withdraw { purpose } => domain::EvidenceEvent::Withdraw {
+                purpose: purpose.clone(),
             },
         }
-    }
-    result
+    }))
 }
 
 pub struct SynchronizePolicy {
@@ -216,12 +217,13 @@ impl SynchronizePolicy {
         }
         let snapshot = session.snapshot().await?;
         let ev = evidence(&snapshot.events);
-        let satisfied = ev.adult
-            && snapshot.documents.len() == 2
-            && snapshot
-                .documents
-                .iter()
-                .all(|d| ev.documents.contains(&d.exact()));
+        let required: Vec<_> = snapshot
+            .documents
+            .iter()
+            .map(|document| exact_evidence(&document.purpose, &document.version, &document.digest))
+            .collect();
+        let satisfied =
+            domain::required_evidence_satisfied(&required, &ev.documents, ev.adult_confirmed);
         let email = principal.trusted_claims().email_verified();
         let decision = domain::decide(
             snapshot.now,
@@ -254,17 +256,12 @@ impl SynchronizePolicy {
         if !revision.applied {
             self.apply(&mut *session, principal, &revision).await?;
         }
-        let state = match (decision.access, decision.consent) {
-            (Access::Unavailable, _) | (_, Consent::Unavailable) => "policy_unavailable",
-            (Access::Denied, _) => "subscription_required",
-            (_, Consent::Unsatisfied) => "consent_required",
-            (Access::Allowed, Consent::Satisfied) => "eligible",
-        };
+        let state = domain::bounded_access_state(decision.access, decision.consent).as_str();
         Ok(PolicyState {
             state,
             email_verified: email,
             documents: snapshot.documents,
-            adult_confirmed: ev.adult,
+            adult_confirmed: ev.adult_confirmed,
             analytics: ev.analytics,
             marketing: ev.marketing,
         })
