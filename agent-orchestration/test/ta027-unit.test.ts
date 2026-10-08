@@ -689,8 +689,22 @@ describe("TA027 trusted validation authority", () => {
     );
   });
 
-  it("17b. production runDevelopmentAdoptPreflight wires live next-task named-commands and retains t100 sparse authority", async () => {
-    const repoRoot = fs.realpathSync(path.resolve(agentOrchestrationRoot(), ".."));
+  it("17b. production runDevelopmentAdoptPreflight wires a fixture frontier without reopening completed product tasks", async () => {
+    const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lewo-ta027-preflight-repo-"));
+    // Historical product 001 is complete. Use an isolated Git-bound plan, not
+    // an invented incomplete baseline in the real product repository.
+    fs.cpSync(path.resolve(agentOrchestrationRoot(), "../.agent"), path.join(repoRoot, ".agent"), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(repoRoot, PLAN_LOCATOR)), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, PLAN_LOCATOR), [
+      "## Phase 1: Fixture",
+      "- [x] T099 Accepted fixture (depends: none)",
+      "- [ ] T100 Implement `backend/crates/lewo_tests/tests/profile_audit_outbox_t100.rs` with `profile_audit_*` test functions (depends: T099)",
+      "",
+    ].join("\n"));
+    fs.writeFileSync(path.join(repoRoot, BASELINE_LOCATOR), JSON.stringify({ schemaVersion: "development-completion-baseline/1", completedSourceTaskIds: ["T099"] }));
+    runGit(repoRoot, ["init", "-b", "main"]);
+    runGit(repoRoot, ["add", "."]);
+    runGit(repoRoot, ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-m", "fixture"]);
     const head = runGit(repoRoot, ["rev-parse", "HEAD"]);
     const layout = makeDevCapabilityLayout("lewo-ta027-preflight-");
     const proof = fakeDevelopmentRuntimeFreshnessProof({
@@ -742,7 +756,7 @@ describe("TA027 trusted validation authority", () => {
       );
 
       assert.equal(result.ok, true);
-      const expectedNextKey = `t${String(result.baseline.baselineCompletedCount + 1).padStart(3, "0")}`;
+      const expectedNextKey = "t100";
       assert.equal(result.nextEligibleTask.taskKey, expectedNextKey);
       assert.equal(result.taskContext.taskKey, expectedNextKey);
       assert.equal(result.taskContext.repositoryKey, "lewo");
@@ -781,6 +795,7 @@ describe("TA027 trusted validation authority", () => {
       assert.ok(result.baseline.baselineCompletedCount > 0);
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });
+      fs.rmSync(repoRoot, { recursive: true, force: true });
     }
   });
 

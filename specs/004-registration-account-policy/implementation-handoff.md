@@ -55,9 +55,9 @@ Only local test fixtures may supply legal documents. Production gates stay close
 Feature completion requires speckit-converge and all applicable final checks;
 a later release needs a new immutable RC, not the old T297 image.
 
-## Temporal admission blocker discovered on 2026-10-08
+## Temporal admission prerequisite discovered on 2026-10-08
 
-Do not start the campaign until completion projection is feature-safe.
+Do not start the campaign until completion projection is feature-safe and tested.
 `agent-orchestration/src/workspace/completion-tracking.ts` hardcodes feature 001,
 and its prepare/measure calls carry repository/task keys but no source-plan
 authority. A new task with the same T-number can be mistaken for an old marker.
@@ -65,12 +65,21 @@ Changing only the source-plan locator or target branch does not fix this.
 Do not change repositoryKey to bypass it: that also bypasses LEWO-specific
 validation command derivation and backend family gate selection.
 
-Required separate prerequisite: bind projection to trusted plan authority, retain
+The owner authorized the separate prerequisite: bind projection to trusted plan authority, retain
 legacy compatibility, test that 004 cannot mutate 001, and verify control-plane
 unit/integration/replay behavior before freezing a new runtime identity.
+
+The correction carries frozen task authority through prepare/measure activity
+inputs (with replay-compatible patching and cache digest binding), proves the
+Git definition and projects only the selected feature's single task file and
+baseline. Legacy projection remains for its exact legacy source. Regression
+tests include feature 004/001 ID overlap, partial-write retry, proof/definition
+mismatches, symlink rejection and real WorkspaceService prepare/measure paths.
+Test evidence is recorded separately in temporal-handoff-validation.md.
 
 After that prerequisite, use repositoryKey `lewo`, explicit target
 `refs/heads/004-registration-account-policy`, source `specs/004-registration-account-policy/tasks.md`
 at its full committed SHA and the empty baseline in this directory. Never use
 the defaults pointing at main/001, and never enable the publisher worker.
-No campaign has been started by this handoff.
+At this document's checkpoint no campaign had been started; live campaign status
+must be queried from Temporal, not inferred from this static document.

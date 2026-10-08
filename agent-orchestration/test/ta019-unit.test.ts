@@ -1346,6 +1346,16 @@ describe("TA019 H — product 001 plan adoption proof", () => {
 
       const projected = projectBaselineForEligibility(baseline);
       const selection = selectEligibleTask({ plan, completed: projected });
+      const markdown = readPlanBlobAtRevision({
+        repositoryRoot: repositoryRoot!,
+        planSourceRevision: decodeTreeRevision(head),
+        sourcePlanLocator: PRODUCT_PLAN_LOCATOR,
+      });
+      assert.doesNotThrow(() => assertBaselineCheckboxConsistency({ markdown, source }));
+      if (baselineCount === plan.tasks.length) {
+        assert.equal(selection.kind, "none_eligible", "completed features must not reopen tasks");
+        return;
+      }
       assert.equal(selection.kind, "eligible");
       if (selection.kind !== "eligible") return;
 
@@ -1378,14 +1388,6 @@ describe("TA019 H — product 001 plan adoption proof", () => {
         assert.notEqual(selection.task.taskKey, later);
       }
 
-      const markdown = readPlanBlobAtRevision({
-        repositoryRoot: repositoryRoot!,
-        planSourceRevision: decodeTreeRevision(head),
-        sourcePlanLocator: PRODUCT_PLAN_LOCATOR,
-      });
-      assert.doesNotThrow(() =>
-        assertBaselineCheckboxConsistency({ markdown, source }),
-      );
     },
   );
 
@@ -1436,6 +1438,10 @@ describe("TA019 H — product 001 plan adoption proof", () => {
         plan,
         completed: projectBaselineForEligibility(baseline),
       });
+      if (baseline.tasks.length === plan.tasks.length) {
+        assert.equal(selection.kind, "none_eligible", "completed feature has no frontier");
+        return;
+      }
       assert.equal(selection.kind, "eligible");
       if (selection.kind !== "eligible") return;
       assert.equal(

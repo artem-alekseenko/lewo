@@ -11,6 +11,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { failBoundary } from "../storage/errors.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-authority.js";
+import { parseSpeckitTasksMarkdown } from "../plan/parse-speckit.js";
+import { digestTaskDefinitionV1 } from "../plan/canonicalize.js";
+import { readPlanBlobAtRevision } from "../plan/git-plan-source.js";
 
 const FEATURE = "specs/001-language-profile-onboarding";
 const TASKS_DIR = `${FEATURE}/tasks`;
@@ -56,10 +61,10 @@ function manifestFragments(root: string): string[] {
   return lines.map((line) => `${TASKS_DIR}/${line}`);
 }
 
-function parseBaseline(root: string): BaselineSource {
+function parseBaseline(root: string, relative = BASELINE): BaselineSource {
   let raw: unknown;
   try {
-    raw = JSON.parse(readUtf8(root, BASELINE));
+    raw = JSON.parse(readUtf8(root, relative));
   } catch {
     fail("baseline is not valid JSON");
   }
@@ -70,7 +75,7 @@ function parseBaseline(root: string): BaselineSource {
     typeof raw !== "object" ||
     candidate.schemaVersion !== "development-completion-baseline/1" ||
     !Array.isArray(rawIds) ||
-    !rawIds.every((id: unknown) => typeof id === "string" && /^T\d{3}$/.test(id))
+    !rawIds.every((id: unknown) => typeof id === "string" && /^T\d{3,}$/.test(id))
   ) {
     fail("baseline schema is invalid");
   }
@@ -150,8 +155,29 @@ export function synchronizeTrustedTaskCompletionTracking(input: {
   repositoryKey: string;
   worktreeAbs: string;
   taskKey: string;
+  repositoryRoot?: string;
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
 }): void {
   if (input.repositoryKey !== "lewo") return;
+  const authority = input.taskDefinitionAuthority;
+  if (authority !== undefined) {
+    if (authority.sourceRepositoryKey !== input.repositoryKey || authority.taskKey !== input.taskKey ||
+        input.repositoryRoot === undefined) fail("authority identity mismatch");
+    const repositoryRoot = input.repositoryRoot;
+    const proven = resolveExactTaskDefinitionFromAuthority(authority, {
+      resolveRepositoryRoot: (key) => {
+        if (key !== input.repositoryKey) fail("repository mismatch");
+        return repositoryRoot;
+      },
+    });
+    if (authority.sourcePlanLocator !== `${FEATURE}/tasks.generated.md`) {
+      synchronizeSingleFileFeature(input.worktreeAbs, repositoryRoot, authority, proven.canonical.sourceTaskId);
+      return;
+    }
+  }
+  // Legacy activity histories without authority keep their original projection.
+  // New campaigns supply Git-proven authority and can never fall through here
+  // for another feature, even when task numbers are identical.
   const taskId = sourceTaskId(input.taskKey);
   const fragments = manifestFragments(input.worktreeAbs);
   const baseline = parseBaseline(input.worktreeAbs);
@@ -192,4 +218,57 @@ export function synchronizeTrustedTaskCompletionTracking(input: {
   runTaskTool(input.worktreeAbs, ["scripts/tasks/generate-language-profile-onboarding-tasks.py"]);
   runTaskTool(input.worktreeAbs, ["scripts/tasks/generate-language-profile-onboarding-tasks.py", "--check"]);
   runTaskTool(input.worktreeAbs, ["scripts/tasks/verify-language-profile-onboarding-tasks.py"]);
+}
+
+function assertRegularTrackingPath(root: string, relative: string): void {
+  let current = root;
+  const segments = relative.split("/");
+  for (let i = 0; i < segments.length; i++) {
+    current = path.join(current, segments[i]!);
+    const stat = fs.lstatSync(current);
+    if (stat.isSymbolicLink() || (i === segments.length - 1 ? !stat.isFile() : !stat.isDirectory())) {
+      fail("tracking path must not traverse symlinks or non-regular files");
+    }
+  }
+}
+
+/** Single-file Speckit features: no legacy generator, manifest or status table. */
+function synchronizeSingleFileFeature(
+  root: string, repositoryRoot: string, authority: TrustedTaskExecutionAuthority, taskId: string,
+): void {
+  const locator = authority.sourcePlanLocator;
+  if (!/^specs\/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\/tasks\.md$/.test(locator) ||
+      locator.startsWith(`${FEATURE}/`)) fail("unsupported feature tracking source");
+  const baselinePath = `${path.posix.dirname(locator)}/development-baseline.json`;
+  assertRegularTrackingPath(root, locator);
+  assertRegularTrackingPath(root, baselinePath);
+  const body = readUtf8(root, locator);
+  const frozen = parseSpeckitTasksMarkdown(readPlanBlobAtRevision({
+    repositoryRoot, planSourceRevision: authority.planSourceRevision, sourcePlanLocator: locator,
+  })).tasks;
+  const current = parseSpeckitTasksMarkdown(body).tasks;
+  if (current.length !== frozen.length || current.some((task, i) =>
+    digestTaskDefinitionV1(task.canonical) !== digestTaskDefinitionV1(frozen[i]!.canonical))) {
+    fail("task definitions differ from frozen plan");
+  }
+  const baseline = parseBaseline(root, baselinePath);
+  const ids = new Set(current.map((task) => task.sourceTaskId));
+  if (baseline.completedSourceTaskIds.some((id) => !ids.has(id))) fail("baseline task absent from feature");
+  const marks = [...body.matchAll(/^- \[([ xX])\] (T\d{3,})\b/gm)];
+  const completed = new Set(baseline.completedSourceTaskIds);
+  for (const mark of marks) {
+    if (mark[2] !== taskId && (mark[1] !== " ") !== completed.has(mark[2]!)) {
+      fail("feature baseline and checkbox disagree");
+    }
+  }
+  const exact = new RegExp(`^- \\[[ xX]\\] ${taskId}\\b`, "m");
+  if (!exact.test(body)) fail("current task absent from feature");
+  const updated = body.replace(exact, `- [x] ${taskId}`);
+  // Both changes remain provisional inside the isolated worktree. Retries repair
+  // either half; only reviewed commit settlement makes the projection durable.
+  if (updated !== body) writeUtf8(root, locator, updated);
+  if (!completed.has(taskId)) {
+    baseline.completedSourceTaskIds.push(taskId);
+    writeUtf8(root, baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
+  }
 }

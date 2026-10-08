@@ -431,7 +431,12 @@ async function runFullPipeline(args: {
   ensureNotCancelled(getState());
 
   setState(setStage(getState(), "WORKSPACE_READY"));
+  // History-backed opt-in keeps pre-feature-scoping activity inputs replayable.
+  const trackingAuthority = patched("feature-scoped-completion-tracking-v1") &&
+    input.taskDefinitionAuthority !== undefined
+    ? { taskDefinitionAuthority: input.taskDefinitionAuthority } : {};
   const workspaceRef = await workspace.prepareWorkspace({
+    ...trackingAuthority,
     repositoryKey: input.repositoryKey,
     baseRevision: input.baseRevision,
     executionScopeKey: getState().executionScopeKey,
@@ -539,6 +544,7 @@ async function runFullPipeline(args: {
       noteBinding(getState, setState, execution.stage.blockerEvidence);
       setState(setStage(getState(), "MEASURE_REVISION"));
       const measurement = await workspace.measureWorkspaceRevision({
+        ...trackingAuthority,
         workspaceRef,
         executionScopeKey: getState().executionScopeKey,
         taskKey: input.taskKey,

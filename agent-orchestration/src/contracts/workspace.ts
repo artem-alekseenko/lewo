@@ -1,12 +1,14 @@
 import type { ArtifactBinding } from "./artifacts.js";
 import type { SnapshotObjectRef } from "./review.js";
 import type { ExecutionScopeKey, TreeRevision, WorkspaceRef } from "./identifiers.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 
 /**
  * Production prepareWorkspace Activity input.
  * executionScopeKey is verified against Temporal Activity context, not trusted as sole authority.
  */
 export interface PrepareWorkspaceInput {
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
   repositoryKey: string;
   baseRevision: string;
   executionScopeKey: ExecutionScopeKey;
@@ -15,6 +17,7 @@ export interface PrepareWorkspaceInput {
 }
 
 export interface MeasureWorkspaceRevisionInput {
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
   workspaceRef: WorkspaceRef;
   executionScopeKey: ExecutionScopeKey;
   taskKey: string;

@@ -809,6 +809,21 @@ and is **not** a start input field. Numeric budgets are not CLI flags.
 
 ### Development campaign plane (TA016 / TA017 / TA018 / TA019)
 
+For a new feature, first follow the repository's Temporal-first rule in
+`AGENTS.md`. Bind that feature's committed plan and explicitly set
+`LEWO_COMMIT_TARGET_REF` for **both** the runtime and operator commands. Do not
+reuse the feature 001 examples or baseline as a default task queue.
+
+New campaigns carry Git-proven task authority into workspace completion
+projection. A single-file `specs/<number>-<slug>/tasks.md` uses only its sibling
+`development-baseline.json`; provide an empty baseline for an unaccepted plan.
+Identical T-numbers in another feature do not identify the same work. Only the
+exact legacy `001-language-profile-onboarding/tasks.generated.md` binding uses
+the old fragment/generator projection. Old recorded activity inputs remain
+replay-compatible. Provisional worktree marks are not accepted completions until
+review and commit settlement succeed. Do not rename `repositoryKey` to avoid
+legacy projection: LEWO-specific validation gates are repository-bound.
+
 ```bash
 # Ordinary fresh-plan start (baseline-empty)
 npm --prefix agent-orchestration run development:start -- \

@@ -262,6 +262,8 @@ export class WorkspaceService {
         repositoryKey: input.repositoryKey,
         worktreeAbs: ownedPath,
         taskKey: input.taskKey,
+        repositoryRoot,
+        ...(input.taskDefinitionAuthority === undefined ? {} : { taskDefinitionAuthority: input.taskDefinitionAuthority }),
       });
       this.idempotencyStore.commit({
         executionScopeKey: scope,
@@ -290,6 +292,8 @@ export class WorkspaceService {
         repositoryKey: input.repositoryKey,
         worktreeAbs: ownedPath,
         taskKey: input.taskKey,
+        repositoryRoot,
+        ...(input.taskDefinitionAuthority === undefined ? {} : { taskDefinitionAuthority: input.taskDefinitionAuthority }),
       });
       this.workspaceRegistry.persist({
         workspaceRef,
@@ -316,6 +320,8 @@ export class WorkspaceService {
       repositoryKey: input.repositoryKey,
       worktreeAbs,
       taskKey: input.taskKey,
+      repositoryRoot,
+      ...(input.taskDefinitionAuthority === undefined ? {} : { taskDefinitionAuthority: input.taskDefinitionAuthority }),
     });
 
     this.workspaceRegistry.persist({
@@ -445,6 +451,8 @@ export class WorkspaceService {
       repositoryKey: this.deps.repositoryRegistry.configuredRepositoryKey,
       worktreeAbs: ownedPath,
       taskKey: input.taskKey,
+      repositoryRoot: this.deps.repositoryRegistry.configuredRepositoryRoot,
+      ...(input.taskDefinitionAuthority === undefined ? {} : { taskDefinitionAuthority: input.taskDefinitionAuthority }),
     });
 
     const treeRevision = measureTrustedTreeRevision(ownedPath);

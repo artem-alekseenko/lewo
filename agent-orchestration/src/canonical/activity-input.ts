@@ -68,6 +68,9 @@ export function canonicalizePrepareWorkspaceInput(
 ): string {
   return JSON.stringify({
     schemaVersion: "activity-input/prepare-workspace/1",
+    ...(input.taskDefinitionAuthority === undefined ? {} : {
+      taskDefinitionAuthority: canonicalizeTrustedTaskExecutionAuthority(input.taskDefinitionAuthority),
+    }),
     repositoryKey: input.repositoryKey,
     baseRevision: input.baseRevision,
     executionScopeKey: input.executionScopeKey,
@@ -87,6 +90,9 @@ export function canonicalizeMeasureWorkspaceRevisionInput(
 ): string {
   return JSON.stringify({
     schemaVersion: "activity-input/measure-workspace-revision/1",
+    ...(input.taskDefinitionAuthority === undefined ? {} : {
+      taskDefinitionAuthority: canonicalizeTrustedTaskExecutionAuthority(input.taskDefinitionAuthority),
+    }),
     workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
     executionScopeKey: input.executionScopeKey,
     taskKey: input.taskKey,

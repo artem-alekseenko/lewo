@@ -25,6 +25,17 @@ import {
 } from "./artifacts.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeReviewSnapshotRef, decodeSnapshotObjectRef } from "./review.js";
+import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
+
+function trackingAuthority(value: Record<string, unknown>, label: string) {
+  if (!("taskDefinitionAuthority" in value)) return {};
+  const authority = decodeTrustedTaskExecutionAuthority(value.taskDefinitionAuthority);
+  if (authority.taskKey !== value.taskKey ||
+      ("repositoryKey" in value && authority.sourceRepositoryKey !== value.repositoryKey)) {
+    failDecode(`${label}: completion authority identity mismatch`);
+  }
+  return { taskDefinitionAuthority: authority };
+}
 
 export function decodeCaptureTaskContinuationInput(value: unknown): CaptureTaskContinuationInput {
   const label = "CaptureTaskContinuationInput";
@@ -187,6 +198,7 @@ export function decodePrepareWorkspaceInput(
     value,
     [
       "repositoryKey",
+      ...("taskDefinitionAuthority" in value ? ["taskDefinitionAuthority"] : []),
       "baseRevision",
       "executionScopeKey",
       "taskKey",
@@ -208,6 +220,7 @@ export function decodePrepareWorkspaceInput(
   assertValidUuidV4(value.requestCorrelationId);
   return {
     repositoryKey: value.repositoryKey,
+    ...trackingAuthority(value, label),
     baseRevision: decodeBaseRevision(value.baseRevision, `${label}.baseRevision`),
     executionScopeKey: decodeExecutionScopeKey(
       value.executionScopeKey,
@@ -227,6 +240,7 @@ export function decodeMeasureWorkspaceRevisionInput(
     value,
     [
       "workspaceRef",
+      ...("taskDefinitionAuthority" in value ? ["taskDefinitionAuthority"] : []),
       "executionScopeKey",
       "taskKey",
       "requestCorrelationId",
@@ -244,6 +258,7 @@ export function decodeMeasureWorkspaceRevisionInput(
   assertValidUuidV4(value.requestCorrelationId);
   return {
     workspaceRef: decodeWorkspaceRef(value.workspaceRef, `${label}.workspaceRef`),
+    ...trackingAuthority(value, label),
     executionScopeKey: decodeExecutionScopeKey(
       value.executionScopeKey,
       `${label}.executionScopeKey`,
