@@ -127,6 +127,10 @@ describe("initializeFirebase", () => {
     expect(source).toContain("persistence: inMemoryPersistence");
     expect(source).not.toContain("indexedDBLocalPersistence");
     expect(source).not.toContain("browserLocalPersistence");
+    expect(source).not.toContain("browserSessionPersistence");
+    expect(source).not.toContain("browserPopupRedirectResolver");
+    expect(source).not.toContain("getRedirectResult");
+    expect(source).not.toContain("indexedDB");
     expect(source).not.toMatch(
       /import\s*\{[^}]*\bsetPersistence\b[^}]*\}\s*from\s*["']firebase\/auth["']/,
     );
@@ -139,5 +143,22 @@ describe("initializeFirebase", () => {
     );
     expect(source).not.toMatch(/from\s+["']vue["']/);
     expect(source).not.toMatch(/\.vue["']/);
+  });
+
+  it("keeps the Auth user in memory and does not install redirect persistence", async () => {
+    const runtime = initializeFirebase(COMPLETE_PUBLIC_CONFIG);
+    app = runtime.app;
+    const internal = runtime.auth as unknown as {
+      _initializationPromise: Promise<unknown>;
+      persistenceManager?: { persistence?: { type?: string } };
+      _popupRedirectResolver?: unknown;
+      redirectPersistenceManager?: unknown;
+    };
+
+    await internal._initializationPromise;
+
+    expect(internal.persistenceManager?.persistence?.type).toBe("NONE");
+    expect(internal._popupRedirectResolver == null).toBe(true);
+    expect(internal.redirectPersistenceManager == null).toBe(true);
   });
 });

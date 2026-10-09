@@ -1,17 +1,18 @@
 /**
- * Firebase app and Auth initialization (T192).
+ * Firebase app and memory-only Auth initialization.
  *
- * Uses T191 validated public configuration and the accepted `firebase` 12.16.0 SDK
- * (T023). Callers pass `config.firebase` straight to `initializeApp`.
+ * FR-011 / research Web: `initializeAuth` selects `inMemoryPersistence` on
+ * first initialization. This module does not install a popup/redirect
+ * resolver, so startup does not restore a redirect credential from session
+ * storage. Popup operations pass a resolver at the call site.
  *
- * FR-AUTH-011: Firebase types stay in this adapter. Provider-neutral token contracts
- * stay in `auth_token_provider.ts`. T193 composes the returned `Auth` into the
- * production token provider.
+ * FR-AUTH-011: Firebase types stay in this adapter. The provider-neutral
+ * token port stays in `auth_token_provider.ts`.
  *
- * Scope controls: no registration, sign-in, consent, age, or account-administration
- * UI. This module does not import Vue, call sign-in/sign-up APIs, call
- * `setPersistence`, or persist tokens. Feature 004 selects memory-only persistence
- * from first initialization; the historical default-persistence gate is superseded.
+ * No registration UI, no `setPersistence`, and no IndexedDB or local
+ * persistence. Missing public configuration fail-closes through
+ * {@link readPublicEnv}. A later call reuses the default app. A different
+ * persistence does not fall back to `getAuth` platform defaults.
  */
 
 import {
@@ -19,7 +20,7 @@ import {
   initializeApp,
   type FirebaseApp,
 } from "firebase/app";
-import { initializeAuth, inMemoryPersistence, browserPopupRedirectResolver, type Auth } from "firebase/auth";
+import { initializeAuth, inMemoryPersistence, type Auth } from "firebase/auth";
 import { readPublicEnv, type PublicAppConfig } from "./env";
 
 const DEFAULT_APP_NAME = "[DEFAULT]";
@@ -34,9 +35,7 @@ function existingDefaultApp(): FirebaseApp | undefined {
 }
 
 /**
- * Initialize the default Firebase app and Auth instance, or reuse them if the
- * default app already exists (Vite HMR / repeated boot).
- *
+ * Initialize the default Firebase app and a memory-only Auth instance.
  * Missing public configuration fail-closes through {@link readPublicEnv}.
  * There is no sign-in, credential exchange, or token persistence here.
  */
@@ -46,8 +45,6 @@ export function initializeFirebase(
   const app = existingDefaultApp() ?? initializeApp(config.firebase);
   const auth = initializeAuth(app, {
     persistence: inMemoryPersistence,
-    ...(typeof browserPopupRedirectResolver === "function"
-      ? { popupRedirectResolver: browserPopupRedirectResolver } : {}),
   });
   return { app, auth };
 }
