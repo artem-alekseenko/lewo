@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { ApplicationFailure } from "@temporalio/common";
+import { MockActivityEnvironment } from "@temporalio/testing";
 import { sha256AuthorizationDigest } from "../src/canonical/review-snapshot-authorization.js";
 import { DecodeError } from "../src/decode/errors.js";
 import { decodeRunReviewerInput } from "../src/decode/reviewer-activity.js";
@@ -18,12 +20,14 @@ import {
   assertCursorBackendDisabledForTa010,
   assertReviewerProviderCapabilities,
   ControllableReviewerModel,
+  createReviewerActivities,
   ensureReviewerCodexHome,
   FakeReviewerModel,
   materializeReviewSnapshotTree,
   observeTreeRevisionFromGitArchiveTar,
   ProcessReviewerModel,
   readPassiveSubjectBytes,
+  ReviewerAttemptInterruptedError,
   ReviewerService,
 } from "../src/reviewer/index.js";
 import { loadReportValidatorRuntimeConfig } from "../src/report-validator/config.js";
@@ -51,7 +55,10 @@ import {
   TA010_REPORT_TASK_ID,
   TA010_TASK_KEY,
 } from "./helpers/ta010-fixtures.js";
-import { writeWorktreeFile } from "./helpers/ta007-fixtures.js";
+import {
+  TA007_NAMESPACE,
+  writeWorktreeFile,
+} from "./helpers/ta007-fixtures.js";
 import { makeDevCapabilityLayout } from "./helpers/ta013-capabilities.js";
 
 function boundary(code?: string) {
@@ -237,11 +244,45 @@ describe("TA010 boundary hardening", () => {
         model.failure = "success";
         await assert.rejects(
           () => reviewer.runReviewer(f.runInput, reviewerHooks(f.scope)),
-          boundary("orchestration_invariant_failed"),
+          (err: unknown) =>
+            err instanceof ReviewerAttemptInterruptedError &&
+            /already claimed|duplicate reviewer spawn/.test(err.message),
         );
         assert.equal(model.physicalSpawnCount, 1);
       });
     }
+
+    it("Activity heartbeats directly and classifies a claimed reviewer attempt as recoverable", async () => {
+      const f = await prepareReviewerFixture();
+      const service = {
+        async runReviewer(): Promise<never> {
+          throw new ReviewerAttemptInterruptedError(
+            "reviewer physical attempt already claimed",
+          );
+        },
+      } as unknown as ReviewerService;
+      const activities = createReviewerActivities(service);
+      const env = new MockActivityEnvironment({
+        namespace: TA007_NAMESPACE,
+        workflowExecution: {
+          workflowId: f.workflowId,
+          runId: "reviewer-interruption-test-run",
+        },
+      });
+      const heartbeats: unknown[] = [];
+      env.on("heartbeat", (details) => heartbeats.push(details));
+
+      await assert.rejects(
+        () => env.run(activities.runReviewer, f.runInput),
+        (error: unknown) =>
+          error instanceof ApplicationFailure &&
+          error.type === "reviewer_attempt_interrupted" &&
+          error.nonRetryable,
+      );
+      assert.deepEqual(heartbeats[0], {
+        phase: "reviewer_activity_running",
+      });
+    });
   });
 
   describe("verified evidence delivery", () => {
@@ -880,7 +921,7 @@ describe("TA010 boundary hardening", () => {
       });
       await assert.rejects(
         () => reviewerRetry.runReviewer(f.runInput, reviewerHooks(f.scope)),
-        boundary("orchestration_invariant_failed"),
+        (err: unknown) => err instanceof ReviewerAttemptInterruptedError,
       );
       assert.equal(spawnCount, 0);
     });

@@ -139,6 +139,7 @@ import {
   observeTreeRevisionFromGitArchiveTar,
   reviewerLogicalArtifactIdentity,
   ControllableReviewerModel,
+  ReviewerAttemptInterruptedError,
 } from "../src/reviewer/index.js";
 import type { ReviewerProvider } from "../src/reviewer/providers/index.js";
 import { acceptedReviewResult } from "./helpers/ta006-fixtures.js";
@@ -2908,7 +2909,8 @@ describe("TA029 duplicate-spawn composition (91-94)", () => {
       model.failure = "success";
       await assert.rejects(
         () => reviewer.runReviewer(f.runInput, reviewerHooks(f.scope)),
-        boundary(),
+        (error: unknown) =>
+          error instanceof ReviewerAttemptInterruptedError,
       );
       assert.equal(model.physicalSpawnCount, 1);
       assert.equal(reviewerClaimExists(f, key), true);

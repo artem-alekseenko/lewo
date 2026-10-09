@@ -29,6 +29,7 @@ export function classifyBlockedForResume(
  * - agent_policy_unavailable
  * - agent_policy_version_mismatch
  * - executor_attempt_interrupted
+ * - reviewer_attempt_interrupted
  *
  * Terminal (never auto-resumable):
  * - orchestration_invariant_failed
@@ -70,6 +71,7 @@ export const TA019_RETRY_SAFE_DOCUMENTATION = {
       "agent_policy_unavailable",
       "agent_policy_version_mismatch",
       "executor_attempt_interrupted",
+      "reviewer_attempt_interrupted",
     ] as const,
   },
   terminal: {

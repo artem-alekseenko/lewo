@@ -33,6 +33,16 @@ export interface ReviewerAttemptClaimRecord {
 export type ReviewerAttemptJournalRecord = ReviewerAttemptClaimRecord;
 
 /**
+ * A prior Worker claimed this exact reviewer invocation but did not publish an
+ * idempotent result. This is an interrupted physical attempt, not evidence of
+ * storage corruption. The Workflow may recover in a fresh execution scope;
+ * the immutable claim still prevents a duplicate spawn in this scope.
+ */
+export class ReviewerAttemptInterruptedError extends Error {
+  override readonly name = "ReviewerAttemptInterruptedError";
+}
+
+/**
  * Durable fail-closed spawn claim so Temporal Worker processes cannot silently
  * launch uncontrolled duplicate reviewer-model processes for one reviewer key.
  *
@@ -117,9 +127,8 @@ export class FilesystemReviewerAttemptJournal {
         "reviewer attempt claim exists with different canonical input",
       );
     }
-    failBoundary(
-      "orchestration_invariant_failed",
-      "executor physical attempt already claimed; refusing duplicate reviewer spawn",
+    throw new ReviewerAttemptInterruptedError(
+      "reviewer physical attempt already claimed; refusing duplicate reviewer spawn",
     );
   }
 

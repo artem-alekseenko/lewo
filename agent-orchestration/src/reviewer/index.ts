@@ -50,7 +50,10 @@ export {
 } from "./render-protocol-diagnostic.js";
 export { buildReviewerRenderProtocolDiagnostic } from "./build-protocol-diagnostic.js";
 export { reviewerEvidenceSetsEqual } from "./evidence-equality.js";
-export { FilesystemReviewerAttemptJournal } from "./attempt-journal.js";
+export {
+  FilesystemReviewerAttemptJournal,
+  ReviewerAttemptInterruptedError,
+} from "./attempt-journal.js";
 export {
   publishReviewResultArtifact,
   reviewerLogicalArtifactIdentity,

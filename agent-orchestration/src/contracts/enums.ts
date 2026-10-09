@@ -36,7 +36,9 @@ export type WorkflowFailureCode =
   | "agent_policy_unavailable"
   | "agent_policy_version_mismatch"
   /** A prior executor process died after its anti-duplicate spawn claim. */
-  | "executor_attempt_interrupted";
+  | "executor_attempt_interrupted"
+  /** A prior reviewer process died after its anti-duplicate spawn claim. */
+  | "reviewer_attempt_interrupted";
 
 export type StartRejectionCode =
   | "unknown_orchestration_policy_version"

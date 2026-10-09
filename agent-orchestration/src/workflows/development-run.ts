@@ -901,14 +901,16 @@ async function runOneTaskCampaign(
       });
     }
     if (childResult.outcome === "failed") {
-      // A claimed executor process died before publishing an outcome.  The
-      // scope's immutable claim remains anti-duplicate evidence, while a new
-      // child correlation creates a fresh scope for one safe recovery attempt.
+      // A claimed executor or reviewer process stopped before publishing an
+      // outcome. The scope's immutable claim remains anti-duplicate evidence,
+      // while a new child correlation creates a fresh scope for one bounded
+      // recovery attempt.
       // Bound this automatic path: a second interruption pauses for operator
       // review instead of silently looping/provider-spawning forever.
       if (
         resumableCampaignEnabled &&
-        childResult.workflowFailureCode === "executor_attempt_interrupted" &&
+        (childResult.workflowFailureCode === "executor_attempt_interrupted" ||
+          childResult.workflowFailureCode === "reviewer_attempt_interrupted") &&
         !working.isTaskRetryAttempt
       ) {
         working = {
