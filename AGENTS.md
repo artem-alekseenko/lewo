@@ -17,6 +17,11 @@ normal configuration require explicit authorization.
 For an approved campaign, bind the exact committed plan, feature-specific target
 branch and reviewed completion baseline. Never infer completion from Markdown
 checkboxes or resume a different feature because its task numbers overlap.
+For a feature campaign, explicitly set `LEWO_COMMIT_TARGET_REF` to the exact
+`refs/heads/<feature-branch>` value for both runtime and adoption, then verify
+that adoption reports the feature tip as `executionBaseRevision`. Cancel the
+campaign immediately if that revision does not match; never let it fall back to
+`main`.
 Preserve existing history; do not push, publish or deploy without separate
 authorization. Monitor execution and report verified outcomes, not just startup.
 
