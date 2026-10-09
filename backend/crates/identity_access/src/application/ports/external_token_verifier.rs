@@ -121,6 +121,22 @@ impl VerifiedExternalPrincipal {
         }
     }
 
+    /// Non-production constructor for the account-policy producer tests.
+    ///
+    /// Production callers must obtain this value from token verification. The only
+    /// extra allowlisted claim is `email_verified` (FR-002).
+    #[cfg(feature = "firebase-test-support")]
+    #[must_use]
+    pub fn synthetic_for_tests(
+        external_identity: ExternalIdentity,
+        authenticated_at: ServerInstant,
+        issued_at: ServerInstant,
+        email_verified: bool,
+    ) -> Self {
+        Self::from_verified(external_identity, authenticated_at, issued_at)
+            .with_verified_email(email_verified)
+    }
+
     #[must_use]
     pub fn external_identity(&self) -> &ExternalIdentity {
         &self.external_identity
@@ -202,6 +218,26 @@ mod tests {
         .with_verified_email(true);
         let debug = format!("{principal:?}");
         assert!(principal.trusted_claims().email_verified());
+        assert!(debug.contains("email_verified: true"));
+        assert!(!debug.contains("email:"));
+        assert!(!debug.contains("disclosed-email@example.invalid"));
+    }
+
+    #[cfg(feature = "firebase-test-support")]
+    #[test]
+    fn synthetic_for_tests_sets_only_the_allowlisted_email_verified_boolean() {
+        let identity = ExternalIdentity::synthetic_for_tests(
+            "https://securetoken.google.com/test-project".to_owned(),
+            "subject-001".to_owned(),
+        )
+        .expect("bounded synthetic identity");
+        let at = ServerInstant::from_unix_micros(1_800_000_000_000_000);
+        let verified =
+            VerifiedExternalPrincipal::synthetic_for_tests(identity.clone(), at, at, true);
+        let unverified = VerifiedExternalPrincipal::synthetic_for_tests(identity, at, at, false);
+        assert!(verified.trusted_claims().email_verified());
+        assert!(!unverified.trusted_claims().email_verified());
+        let debug = format!("{verified:?}");
         assert!(debug.contains("email_verified: true"));
         assert!(!debug.contains("email:"));
         assert!(!debug.contains("disclosed-email@example.invalid"));

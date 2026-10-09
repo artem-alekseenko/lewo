@@ -11,8 +11,13 @@ pub(crate) struct Repository(pub PgPool);
 #[async_trait]
 impl crate::application::rights::PolicyDataRights for Repository {
     async fn export(&self, key: &str) -> Result<serde_json::Value, PolicyError> {
-        let output:String=sqlx::query_scalar("SELECT jsonb_build_object('evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.evidence_events e WHERE principal_key=$1),'[]'::jsonb),'entitlements',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key'-'operator_id'-'reason') FROM account_policy.entitlement_revisions e WHERE principal_key=$1),'[]'::jsonb),'decisions',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.decision_revisions e WHERE principal_key=$1),'[]'::jsonb))::text")
-            .bind(key).fetch_one(&self.0).await.map_err(unavailable)?;
+        let output: String = sqlx::query_scalar(
+            "SELECT jsonb_build_object('evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.evidence_events e WHERE principal_key=$1),'[]'::jsonb),'entitlements',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key'-'operator_id'-'reason') FROM account_policy.entitlement_revisions e WHERE principal_key=$1),'[]'::jsonb),'decisions',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.decision_revisions e WHERE principal_key=$1),'[]'::jsonb))::text",
+        )
+        .bind(key)
+        .fetch_one(&self.0)
+        .await
+        .map_err(unavailable)?;
         serde_json::from_str(&output).map_err(|_| PolicyError::Unavailable)
     }
     async fn erase(&self, key: &str) -> Result<(), PolicyError> {
@@ -30,6 +35,46 @@ struct Session {
 }
 fn unavailable(_: sqlx::Error) -> PolicyError {
     PolicyError::Unavailable
+}
+
+fn write_error(error: sqlx::Error) -> PolicyError {
+    if let sqlx::Error::Database(database) = &error
+        && database.code().as_deref() == Some("23505")
+    {
+        return PolicyError::Conflict;
+    }
+    PolicyError::Unavailable
+}
+
+fn decision_from_row(row: &sqlx::postgres::PgRow) -> Result<Revision, PolicyError> {
+    Ok(Revision {
+        id: row.try_get("revision").map_err(unavailable)?,
+        policy_version: row.try_get("policy_version").map_err(unavailable)?,
+        decided_at: row.try_get("decided_at").map_err(unavailable)?,
+        applied: row.try_get("applied").map_err(unavailable)?,
+        superseded: row.try_get("superseded").map_err(unavailable)?,
+        decision: Decision {
+            access: match row
+                .try_get::<String, _>("product_access")
+                .map_err(unavailable)?
+                .as_str()
+            {
+                "allowed" => Access::Allowed,
+                "denied" => Access::Denied,
+                _ => Access::Unavailable,
+            },
+            consent: match row
+                .try_get::<String, _>("required_consent")
+                .map_err(unavailable)?
+                .as_str()
+            {
+                "satisfied" => Consent::Satisfied,
+                "unsatisfied" => Consent::Unsatisfied,
+                _ => Consent::Unavailable,
+            },
+            valid_until: row.try_get("valid_until").map_err(unavailable)?,
+        },
+    })
 }
 
 #[async_trait]
@@ -67,8 +112,16 @@ impl PolicySession for Session {
         .fetch_optional(&mut *self.connection)
         .await
         .map_err(unavailable)?;
-        let rows=sqlx::query("SELECT DISTINCT ON (purpose) purpose,version,digest,locale,source,required,approved,applicability FROM account_policy.documents WHERE effective_at <= $1 ORDER BY purpose,effective_at DESC")
-            .bind(now).fetch_all(&mut *self.connection).await.map_err(unavailable)?;
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (purpose) purpose,version,digest,locale,source,required,approved,applicability
+               FROM account_policy.documents
+              WHERE effective_at <= $1
+              ORDER BY purpose,effective_at DESC",
+        )
+        .bind(now)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
         let mut documents = vec![];
         let mut registry_valid = rows.len() == 2;
         for row in rows {
@@ -97,11 +150,32 @@ impl PolicySession for Session {
         .fetch_one(&mut *self.connection)
         .await
         .map_err(unavailable)?;
-        let entitlement=sqlx::query("SELECT starts_at,ends_at,status FROM account_policy.entitlement_revisions WHERE principal_key=$1 ORDER BY revision DESC LIMIT 1")
-            .bind(&self.key).fetch_optional(&mut *self.connection).await.map_err(unavailable)?
-            .map(|r|Ok::<_,PolicyError>(Entitlement{starts_at:r.try_get("starts_at").map_err(unavailable)?,ends_at:r.try_get("ends_at").map_err(unavailable)?,revoked:r.try_get::<String,_>("status").map_err(unavailable)?=="revoked"})).transpose()?;
-        let payloads:Vec<String>=sqlx::query_scalar("SELECT payload::text FROM account_policy.evidence_events WHERE principal_key=$1 ORDER BY revision")
-            .bind(&self.key).fetch_all(&mut *self.connection).await.map_err(unavailable)?;
+        let entitlement = sqlx::query(
+            "SELECT starts_at,ends_at,status
+               FROM account_policy.entitlement_revisions
+              WHERE principal_key=$1
+              ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(&self.key)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(unavailable)?
+        .map(|r| {
+            Ok::<_, PolicyError>(Entitlement {
+                starts_at: r.try_get("starts_at").map_err(unavailable)?,
+                ends_at: r.try_get("ends_at").map_err(unavailable)?,
+                revoked: r.try_get::<String, _>("status").map_err(unavailable)? == "revoked",
+            })
+        })
+        .transpose()?;
+        let payloads: Vec<String> = sqlx::query_scalar(
+            "SELECT payload::text FROM account_policy.evidence_events
+              WHERE principal_key=$1 ORDER BY revision",
+        )
+        .bind(&self.key)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
         let events = payloads
             .iter()
             .map(|p| serde_json::from_str(p).map_err(|_| PolicyError::Unavailable))
@@ -116,54 +190,55 @@ impl PolicySession for Session {
             events,
         })
     }
+    async fn stored_event(&mut self, id: &str) -> Result<Option<Mutation>, PolicyError> {
+        let payload: Option<String> = sqlx::query_scalar(
+            "SELECT payload::text FROM account_policy.evidence_events
+              WHERE principal_key=$1 AND operation_id=$2::uuid",
+        )
+        .bind(&self.key)
+        .bind(id)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
+        payload
+            .map(|payload| serde_json::from_str(&payload).map_err(|_| PolicyError::Unavailable))
+            .transpose()
+    }
     async fn append_event(&mut self, id: &str, event: &Mutation) -> Result<(), PolicyError> {
         let payload = serde_json::to_string(event).map_err(|_| PolicyError::InvalidRequest)?;
-        let old:Option<String>=sqlx::query_scalar("SELECT payload::text FROM account_policy.evidence_events WHERE principal_key=$1 AND operation_id=$2::uuid")
-            .bind(&self.key).bind(id).fetch_optional(&mut *self.connection).await.map_err(unavailable)?;
-        if let Some(old) = old {
-            let old: Mutation = serde_json::from_str(&old).map_err(|_| PolicyError::Unavailable)?;
+        if let Some(old) = self.stored_event(id).await? {
             return if old == *event {
                 Ok(())
             } else {
                 Err(PolicyError::Conflict)
             };
         }
-        sqlx::query("INSERT INTO account_policy.evidence_events(principal_key,operation_id,payload) VALUES($1,$2::uuid,$3::jsonb)")
-            .bind(&self.key).bind(id).bind(payload).execute(&mut *self.connection).await.map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO account_policy.evidence_events(principal_key,operation_id,payload)
+             VALUES($1,$2::uuid,$3::jsonb)",
+        )
+        .bind(&self.key)
+        .bind(id)
+        .bind(payload)
+        .execute(&mut *self.connection)
+        .await
+        .map_err(write_error)?;
         Ok(())
     }
     async fn latest(&mut self) -> Result<Option<Revision>, PolicyError> {
-        let row=sqlx::query("SELECT revision,decided_at,valid_until,product_access,required_consent,applied_at IS NOT NULL AS applied FROM account_policy.decision_revisions WHERE principal_key=$1 ORDER BY revision DESC LIMIT 1")
-            .bind(&self.key).fetch_optional(&mut *self.connection).await.map_err(unavailable)?;
-        row.map(|r| {
-            Ok(Revision {
-                id: r.try_get("revision").map_err(unavailable)?,
-                decided_at: r.try_get("decided_at").map_err(unavailable)?,
-                applied: r.try_get("applied").map_err(unavailable)?,
-                decision: Decision {
-                    access: match r
-                        .try_get::<String, _>("product_access")
-                        .map_err(unavailable)?
-                        .as_str()
-                    {
-                        "allowed" => Access::Allowed,
-                        "denied" => Access::Denied,
-                        _ => Access::Unavailable,
-                    },
-                    consent: match r
-                        .try_get::<String, _>("required_consent")
-                        .map_err(unavailable)?
-                        .as_str()
-                    {
-                        "satisfied" => Consent::Satisfied,
-                        "unsatisfied" => Consent::Unsatisfied,
-                        _ => Consent::Unavailable,
-                    },
-                    valid_until: r.try_get("valid_until").map_err(unavailable)?,
-                },
-            })
-        })
-        .transpose()
+        let row = sqlx::query(
+            "SELECT revision,policy_version,decided_at,valid_until,product_access,required_consent,
+                    applied_at IS NOT NULL AS applied,
+                    superseded_at IS NOT NULL AS superseded
+               FROM account_policy.decision_revisions
+              WHERE principal_key=$1
+              ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(&self.key)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
+        row.map(|r| decision_from_row(&r)).transpose()
     }
     async fn append_revision(
         &mut self,
@@ -180,26 +255,70 @@ impl PolicySession for Session {
             Consent::Unsatisfied => "unsatisfied",
             Consent::Unavailable => "unavailable",
         };
-        let id=sqlx::query_scalar("INSERT INTO account_policy.decision_revisions(principal_key,product_access,required_consent,decided_at,valid_until) VALUES($1,$2,$3,$4,$5) RETURNING revision")
-            .bind(&self.key).bind(access).bind(consent).bind(now).bind(decision.valid_until).fetch_one(&mut *self.connection).await.map_err(unavailable)?;
-        Ok(Revision {
-            id,
-            decided_at: now,
-            decision,
-            applied: false,
-        })
+        // Runtime may UPDATE only applied_at/superseded_at, so unique policy_version
+        // must be issued in the same INSERT as the identity revision (FR-007).
+        let row = sqlx::query(
+            "WITH issued AS (
+               SELECT nextval('account_policy.decision_revisions_revision_seq') AS revision
+             )
+             INSERT INTO account_policy.decision_revisions(
+               revision, principal_key, policy_version, product_access, required_consent,
+               decided_at, valid_until
+             )
+             OVERRIDING SYSTEM VALUE
+             SELECT
+               revision,
+               $1,
+               'account-policy-v1-' || revision::text,
+               $2, $3, $4, $5
+             FROM issued
+             RETURNING revision, policy_version, decided_at, valid_until, product_access,
+                       required_consent, false AS applied, false AS superseded",
+        )
+        .bind(&self.key)
+        .bind(access)
+        .bind(consent)
+        .bind(now)
+        .bind(decision.valid_until)
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
+        decision_from_row(&row)
     }
     async fn attempt(&mut self, id: i64, outcome: &str) -> Result<(), PolicyError> {
         use sqlx::Acquire;
         let mut tx = self.connection.begin().await.map_err(unavailable)?;
-        sqlx::query("INSERT INTO account_policy.application_attempts(decision_revision,outcome) VALUES($1,$2)")
-            .bind(id).bind(outcome).execute(&mut *tx).await.map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO account_policy.application_attempts(decision_revision,outcome)
+             VALUES($1,$2)",
+        )
+        .bind(id)
+        .bind(outcome)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         if outcome == "applied" {
-            sqlx::query("UPDATE account_policy.decision_revisions SET applied_at=clock_timestamp() WHERE revision=$1 AND principal_key=$2")
-                .bind(id).bind(&self.key).execute(&mut *tx).await.map_err(unavailable)?;
+            sqlx::query(
+                "UPDATE account_policy.decision_revisions
+                    SET applied_at=clock_timestamp()
+                  WHERE revision=$1 AND principal_key=$2",
+            )
+            .bind(id)
+            .bind(&self.key)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         } else if outcome == "expired" {
-            sqlx::query("UPDATE account_policy.decision_revisions SET superseded_at=clock_timestamp() WHERE revision=$1 AND principal_key=$2")
-                .bind(id).bind(&self.key).execute(&mut *tx).await.map_err(unavailable)?;
+            sqlx::query(
+                "UPDATE account_policy.decision_revisions
+                    SET superseded_at=clock_timestamp()
+                  WHERE revision=$1 AND principal_key=$2",
+            )
+            .bind(id)
+            .bind(&self.key)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         }
         tx.commit().await.map_err(unavailable)
     }

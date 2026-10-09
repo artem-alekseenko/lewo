@@ -74,13 +74,16 @@ pub struct Snapshot {
 #[derive(Clone)]
 pub struct Revision {
     pub id: i64,
+    pub policy_version: String,
     pub decided_at: i64,
     pub decision: Decision,
     pub applied: bool,
+    pub superseded: bool,
 }
 #[async_trait]
 pub trait PolicySession: Send {
     async fn snapshot(&mut self) -> Result<Snapshot, PolicyError>;
+    async fn stored_event(&mut self, id: &str) -> Result<Option<Mutation>, PolicyError>;
     async fn append_event(&mut self, id: &str, event: &Mutation) -> Result<(), PolicyError>;
     async fn latest(&mut self) -> Result<Option<Revision>, PolicyError>;
     async fn append_revision(
@@ -155,6 +158,49 @@ fn evidence(events: &[Mutation]) -> domain::CurrentEvidence {
     }))
 }
 
+fn required_documents(snapshot: &Snapshot) -> Vec<ExactEvidence> {
+    snapshot
+        .documents
+        .iter()
+        .map(|document| exact_evidence(&document.purpose, &document.version, &document.digest))
+        .collect()
+}
+
+fn evaluate(
+    snapshot: &Snapshot,
+    events: &[Mutation],
+    email_verified: bool,
+) -> (domain::CurrentEvidence, Decision) {
+    let ev = evidence(events);
+    let required = required_documents(snapshot);
+    let satisfied =
+        domain::required_evidence_satisfied(&required, &ev.documents, ev.adult_confirmed);
+    let decision = domain::decide(
+        snapshot.now,
+        snapshot.beta_end,
+        snapshot.registry_valid,
+        email_verified,
+        satisfied,
+        snapshot.entitlement,
+        snapshot.next_document_change,
+    );
+    (ev, decision)
+}
+
+fn pending_obsolete(
+    snapshot: &Snapshot,
+    pending: &Revision,
+    incoming: Option<&Mutation>,
+    email_verified: bool,
+) -> bool {
+    let mut events = snapshot.events.clone();
+    if let Some(event) = incoming {
+        events.push(event.clone());
+    }
+    let (_, decision) = evaluate(snapshot, &events, email_verified);
+    decision.access != pending.decision.access || decision.consent != pending.decision.consent
+}
+
 pub struct SynchronizePolicy {
     repository: Arc<dyn PolicyRepository>,
     provisioner: Arc<dyn ProvisionPolicyPrincipal>,
@@ -177,63 +223,65 @@ impl SynchronizePolicy {
     ) -> Result<PolicyState, PolicyError> {
         let mut session = self.repository.lock(key).await?;
         let before = session.snapshot().await?;
+        let email = principal.trusted_claims().email_verified();
+        let mut incoming = None;
         if let Some((id, event)) = mutation {
             shared_kernel::AccountBindingId::try_from_canonical_uuid_text(id)
                 .map_err(|_| PolicyError::InvalidRequest)?;
-            match &event {
-                Mutation::Accept {
-                    documents,
-                    adult_confirmed,
-                } => {
-                    if !before.registry_valid
-                        || !*adult_confirmed
-                        || documents.len() != 2
-                        || before
-                            .documents
-                            .iter()
-                            .any(|d| documents.iter().filter(|v| **v == d.exact()).count() != 1)
+            if let Mutation::Withdraw { purpose } = &event
+                && !["terms", "privacy", "adult", "analytics", "marketing"]
+                    .contains(&purpose.as_str())
+            {
+                return Err(PolicyError::InvalidRequest);
+            }
+            match session.stored_event(id).await? {
+                Some(previous) if previous == event => {}
+                Some(_) => return Err(PolicyError::Conflict),
+                None => {
+                    if let Mutation::Accept {
+                        documents,
+                        adult_confirmed,
+                    } = &event
+                        && (!before.registry_valid
+                            || !*adult_confirmed
+                            || documents.len() != 2
+                            || before.documents.iter().any(|d| {
+                                documents.iter().filter(|v| **v == d.exact()).count() != 1
+                            }))
                     {
                         return Err(PolicyError::Conflict);
                     }
+                    incoming = Some((id, event));
                 }
-                Mutation::Withdraw { purpose }
-                    if !["terms", "privacy", "adult", "analytics", "marketing"]
-                        .contains(&purpose.as_str()) =>
-                {
-                    return Err(PolicyError::InvalidRequest);
-                }
-                _ => {}
             }
-            session.append_event(id, &event).await?;
         }
-        // Replay the entire previous command after a crash, never rebuild its timestamps.
-        if let Some(pending) = session.latest().await?.filter(|r| !r.applied) {
-            let now = session.snapshot().await?.now;
-            if pending.decision.valid_until <= now {
+        // Replay only a still-valid stored command. Re-evaluate the fresh snapshot
+        // and existing evidence even when there is no new mutation, so a registry
+        // or required-document change cannot resurrect an Allowed+Satisfied grant.
+        if let Some(pending) = session
+            .latest()
+            .await?
+            .filter(|r| !r.applied && !r.superseded)
+        {
+            let current = session.snapshot().await?;
+            if pending.decision.valid_until <= current.now
+                || pending_obsolete(
+                    &current,
+                    &pending,
+                    incoming.as_ref().map(|(_, event)| event),
+                    email,
+                )
+            {
                 session.attempt(pending.id, "expired").await?;
             } else {
                 self.apply(&mut *session, principal, &pending).await?;
             }
         }
+        if let Some((id, event)) = incoming {
+            session.append_event(id, &event).await?;
+        }
         let snapshot = session.snapshot().await?;
-        let ev = evidence(&snapshot.events);
-        let required: Vec<_> = snapshot
-            .documents
-            .iter()
-            .map(|document| exact_evidence(&document.purpose, &document.version, &document.digest))
-            .collect();
-        let satisfied =
-            domain::required_evidence_satisfied(&required, &ev.documents, ev.adult_confirmed);
-        let email = principal.trusted_claims().email_verified();
-        let decision = domain::decide(
-            snapshot.now,
-            snapshot.beta_end,
-            snapshot.registry_valid,
-            email,
-            satisfied,
-            snapshot.entitlement,
-            snapshot.next_document_change,
-        );
+        let (ev, decision) = evaluate(&snapshot, &snapshot.events, email);
         let prior = session.latest().await?;
         let revision = if let Some(prior) = prior.filter(|p| {
             p.applied
@@ -288,7 +336,7 @@ impl SynchronizePolicy {
             },
             adult_eligibility: AdultEligibilityDecision::Unknown,
             adult_evidence: None,
-            policy_version: format!("account-policy-v1-{}", r.id),
+            policy_version: r.policy_version.clone(),
             decided_at: ServerInstant::from_unix_micros(r.decided_at),
             valid_until: ServerInstant::from_unix_micros(r.decision.valid_until),
         };
@@ -299,5 +347,792 @@ impl SynchronizePolicy {
                 Err(PolicyError::Unavailable)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{
+        INITIAL_BETA_END_UNIX_MICROS, PURPOSE_ANALYTICS, PURPOSE_PRIVACY, PURPOSE_TERMS,
+    };
+    use identity_access::application::ports::{
+        ExternalIdentity, ProvisionPolicyPrincipalError, ProvisionPolicyPrincipalResult,
+        VerifiedExternalPrincipal,
+    };
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::{Arc, Mutex};
+
+    const KEY: &str = "ap1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const TERMS_V1: &str = "terms-v1";
+    const PRIVACY_V1: &str = "privacy-v1";
+    const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const DIGEST_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    struct PrincipalMemory {
+        events: Vec<(String, Mutation)>,
+        revisions: Vec<Revision>,
+        attempts: Vec<(i64, String)>,
+    }
+
+    struct MemoryState {
+        now: i64,
+        beta_end: Option<i64>,
+        documents: Vec<Document>,
+        registry_valid: bool,
+        next_document_change: Option<i64>,
+        entitlement: Option<Entitlement>,
+        by_key: HashMap<String, PrincipalMemory>,
+    }
+
+    struct MemoryRepo {
+        state: Arc<Mutex<MemoryState>>,
+    }
+
+    struct MemorySession {
+        state: Arc<Mutex<MemoryState>>,
+        key: String,
+    }
+
+    struct ScriptedProvisioner {
+        outcomes:
+            Mutex<VecDeque<Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError>>>,
+        commands: Mutex<Vec<ProvisionPolicyPrincipalCommand>>,
+    }
+
+    fn sample_documents() -> Vec<Document> {
+        vec![
+            Document {
+                purpose: PURPOSE_TERMS.to_owned(),
+                version: TERMS_V1.to_owned(),
+                digest: DIGEST_A.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/terms".to_owned(),
+                required: true,
+            },
+            Document {
+                purpose: PURPOSE_PRIVACY.to_owned(),
+                version: PRIVACY_V1.to_owned(),
+                digest: DIGEST_A.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/privacy".to_owned(),
+                required: true,
+            },
+        ]
+    }
+
+    fn exact_current() -> Vec<ExactDocument> {
+        sample_documents().iter().map(Document::exact).collect()
+    }
+
+    fn principal(email_verified: bool) -> VerifiedExternalPrincipal {
+        let identity = ExternalIdentity::synthetic_for_tests(
+            "https://securetoken.google.com/lewo-prod".to_owned(),
+            "subject-001".to_owned(),
+        )
+        .expect("bounded synthetic identity");
+        let at = ServerInstant::from_unix_micros(1);
+        VerifiedExternalPrincipal::synthetic_for_tests(identity, at, at, email_verified)
+    }
+
+    fn operation_id() -> String {
+        shared_kernel::AccountBindingId::generate().to_canonical_uuid_text()
+    }
+
+    fn accept_current() -> Mutation {
+        Mutation::Accept {
+            documents: exact_current(),
+            adult_confirmed: true,
+        }
+    }
+
+    impl MemoryRepo {
+        fn with_registry() -> Arc<Self> {
+            Arc::new(Self {
+                state: Arc::new(Mutex::new(MemoryState {
+                    now: INITIAL_BETA_END_UNIX_MICROS - 1_000_000_000,
+                    beta_end: Some(INITIAL_BETA_END_UNIX_MICROS),
+                    documents: sample_documents(),
+                    registry_valid: true,
+                    next_document_change: None,
+                    entitlement: None,
+                    by_key: HashMap::new(),
+                })),
+            })
+        }
+
+        fn empty_registry() -> Arc<Self> {
+            let repo = Self::with_registry();
+            {
+                let mut state = repo.state.lock().expect("memory policy lock");
+                state.documents.clear();
+                state.registry_valid = false;
+            }
+            repo
+        }
+
+        fn set_now(&self, now: i64) {
+            self.state.lock().expect("memory policy lock").now = now;
+        }
+
+        fn now(&self) -> i64 {
+            self.state.lock().expect("memory policy lock").now
+        }
+
+        fn set_documents(&self, documents: Vec<Document>) {
+            self.state.lock().expect("memory policy lock").documents = documents;
+        }
+
+        fn attempts(&self, key: &str) -> Vec<(i64, String)> {
+            self.state
+                .lock()
+                .expect("memory policy lock")
+                .by_key
+                .get(key)
+                .map(|row| row.attempts.clone())
+                .unwrap_or_default()
+        }
+
+        fn revisions(&self, key: &str) -> Vec<Revision> {
+            self.state
+                .lock()
+                .expect("memory policy lock")
+                .by_key
+                .get(key)
+                .map(|row| row.revisions.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    impl PrincipalMemory {
+        fn missing() -> Self {
+            Self {
+                events: Vec::new(),
+                revisions: Vec::new(),
+                attempts: Vec::new(),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl PolicyRepository for MemoryRepo {
+        async fn lock(&self, key: &str) -> Result<Box<dyn PolicySession>, PolicyError> {
+            Ok(Box::new(MemorySession {
+                state: Arc::clone(&self.state),
+                key: key.to_owned(),
+            }))
+        }
+    }
+
+    #[async_trait]
+    impl PolicySession for MemorySession {
+        async fn snapshot(&mut self) -> Result<Snapshot, PolicyError> {
+            let state = self.state.lock().expect("memory policy lock");
+            let principal = state.by_key.get(&self.key);
+            Ok(Snapshot {
+                now: state.now,
+                beta_end: state.beta_end,
+                documents: state.documents.clone(),
+                registry_valid: state.registry_valid,
+                next_document_change: state.next_document_change,
+                entitlement: state.entitlement,
+                events: principal
+                    .map(|row| row.events.iter().map(|(_, event)| event.clone()).collect())
+                    .unwrap_or_default(),
+            })
+        }
+
+        async fn stored_event(&mut self, id: &str) -> Result<Option<Mutation>, PolicyError> {
+            let state = self.state.lock().expect("memory policy lock");
+            Ok(state.by_key.get(&self.key).and_then(|row| {
+                row.events
+                    .iter()
+                    .find(|(stored, _)| stored == id)
+                    .map(|(_, event)| event.clone())
+            }))
+        }
+
+        async fn append_event(&mut self, id: &str, event: &Mutation) -> Result<(), PolicyError> {
+            let mut state = self.state.lock().expect("memory policy lock");
+            let principal = state
+                .by_key
+                .entry(self.key.clone())
+                .or_insert_with(PrincipalMemory::missing);
+            if let Some((_, previous)) = principal.events.iter().find(|(stored, _)| stored == id) {
+                return if previous == event {
+                    Ok(())
+                } else {
+                    Err(PolicyError::Conflict)
+                };
+            }
+            principal.events.push((id.to_owned(), event.clone()));
+            Ok(())
+        }
+
+        async fn latest(&mut self) -> Result<Option<Revision>, PolicyError> {
+            let state = self.state.lock().expect("memory policy lock");
+            Ok(state
+                .by_key
+                .get(&self.key)
+                .and_then(|row| row.revisions.last().cloned()))
+        }
+
+        async fn append_revision(
+            &mut self,
+            now: i64,
+            decision: Decision,
+        ) -> Result<Revision, PolicyError> {
+            let mut state = self.state.lock().expect("memory policy lock");
+            let principal = state
+                .by_key
+                .entry(self.key.clone())
+                .or_insert_with(PrincipalMemory::missing);
+            if principal
+                .revisions
+                .last()
+                .is_some_and(|prior| prior.decided_at == now)
+            {
+                return Err(PolicyError::Unavailable);
+            }
+            let id = principal.revisions.last().map(|row| row.id).unwrap_or(0) + 1;
+            let revision = Revision {
+                id,
+                policy_version: format!("account-policy-v1-{id}"),
+                decided_at: now,
+                decision,
+                applied: false,
+                superseded: false,
+            };
+            principal.revisions.push(revision.clone());
+            Ok(revision)
+        }
+
+        async fn attempt(&mut self, id: i64, outcome: &str) -> Result<(), PolicyError> {
+            let mut state = self.state.lock().expect("memory policy lock");
+            let principal = state
+                .by_key
+                .entry(self.key.clone())
+                .or_insert_with(PrincipalMemory::missing);
+            principal.attempts.push((id, outcome.to_owned()));
+            if let Some(revision) = principal.revisions.iter_mut().find(|row| row.id == id) {
+                if outcome == "applied" {
+                    revision.applied = true;
+                } else if outcome == "expired" {
+                    revision.superseded = true;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl ScriptedProvisioner {
+        fn new(
+            outcomes: Vec<Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError>>,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                outcomes: Mutex::new(VecDeque::from(outcomes)),
+                commands: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn commands(&self) -> Vec<ProvisionPolicyPrincipalCommand> {
+            self.commands.lock().expect("provision log").clone()
+        }
+    }
+
+    #[async_trait]
+    impl ProvisionPolicyPrincipal for ScriptedProvisioner {
+        async fn provision(
+            &self,
+            command: ProvisionPolicyPrincipalCommand,
+        ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
+            self.commands.lock().expect("provision log").push(command);
+            self.outcomes
+                .lock()
+                .expect("provision script")
+                .pop_front()
+                .unwrap_or(Ok(ProvisionPolicyPrincipalResult::Created))
+        }
+    }
+
+    fn sync(repo: Arc<MemoryRepo>, provisioner: Arc<ScriptedProvisioner>) -> SynchronizePolicy {
+        SynchronizePolicy::new(repo, provisioner)
+    }
+
+    #[tokio::test]
+    async fn persists_revision_before_port_and_reports_eligible_only_after_apply() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner =
+            ScriptedProvisioner::new(vec![Ok(ProvisionPolicyPrincipalResult::Created)]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let state = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await
+            .expect("apply");
+        assert_eq!(state.state, "eligible");
+        assert!(state.email_verified);
+        assert!(state.adult_confirmed);
+        let revisions = repo.revisions(KEY);
+        assert_eq!(revisions.len(), 1);
+        assert!(revisions[0].applied);
+        assert_eq!(revisions[0].policy_version, "account-policy-v1-1");
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].policy_version, revisions[0].policy_version);
+        assert_eq!(
+            commands[0].decided_at,
+            ServerInstant::from_unix_micros(revisions[0].decided_at)
+        );
+        assert_eq!(
+            commands[0].valid_until,
+            ServerInstant::from_unix_micros(revisions[0].decision.valid_until)
+        );
+        assert_eq!(commands[0].source_version, "account-policy-v1");
+        assert_eq!(commands[0].lifecycle, PolicyLifecycle::Active);
+        assert_eq!(
+            commands[0].adult_eligibility,
+            AdultEligibilityDecision::Unknown
+        );
+        assert!(commands[0].adult_evidence.is_none());
+        assert_eq!(
+            repo.attempts(KEY),
+            vec![(revisions[0].id, "applied".to_owned())]
+        );
+    }
+
+    #[tokio::test]
+    async fn port_failure_never_reports_eligible_and_exact_retries_stored_command() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Unchanged),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let first = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await;
+        assert!(matches!(first, Err(PolicyError::Unavailable)));
+        assert_eq!(repo.revisions(KEY).len(), 1);
+        assert!(!repo.revisions(KEY)[0].applied);
+        assert_eq!(repo.attempts(KEY), vec![(1, "retry".to_owned())]);
+
+        repo.set_now(repo.now() + 1);
+        let second = producer
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("exact retry");
+        assert_eq!(second.state, "eligible");
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0], commands[1]);
+        assert_eq!(repo.revisions(KEY).len(), 1);
+        assert!(repo.revisions(KEY)[0].applied);
+        assert_eq!(
+            repo.attempts(KEY),
+            vec![(1, "retry".to_owned()), (1, "applied".to_owned())]
+        );
+    }
+
+    #[tokio::test]
+    async fn expired_pending_revision_is_recorded_then_superseded_by_a_newer_one() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Created),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let _ = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await;
+        let pending = repo.revisions(KEY)[0].clone();
+        repo.set_now(pending.decision.valid_until);
+        let recovered = producer
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("supersede expired");
+        assert_eq!(recovered.state, "eligible");
+        let revisions = repo.revisions(KEY);
+        assert_eq!(revisions.len(), 2);
+        assert!(!revisions[0].applied);
+        assert!(revisions[1].applied);
+        assert_ne!(revisions[0].policy_version, revisions[1].policy_version);
+        assert!(revisions[1].decided_at > revisions[0].decided_at);
+        assert_eq!(
+            repo.attempts(KEY),
+            vec![
+                (pending.id, "retry".to_owned()),
+                (pending.id, "expired".to_owned()),
+                (revisions[1].id, "applied".to_owned())
+            ]
+        );
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 2);
+        assert_ne!(commands[0].policy_version, commands[1].policy_version);
+    }
+
+    #[tokio::test]
+    async fn operation_id_reuse_is_idempotent_or_conflict() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let id = operation_id();
+        producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await
+            .expect("first accept");
+        repo.set_now(repo.now() + 1);
+        let replay = producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await
+            .expect("identical retry");
+        assert_eq!(replay.state, "eligible");
+        repo.set_now(repo.now() + 1);
+        let conflict = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &id,
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_TERMS.to_owned(),
+                    },
+                )),
+            )
+            .await;
+        assert!(matches!(conflict, Err(PolicyError::Conflict)));
+    }
+
+    #[tokio::test]
+    async fn unverified_email_and_empty_registry_never_report_eligible() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let unverified = sync(Arc::clone(&repo), Arc::clone(&provisioner))
+            .execute(
+                KEY,
+                &principal(false),
+                Some((&operation_id(), accept_current())),
+            )
+            .await
+            .expect("unverified");
+        assert_eq!(unverified.state, "consent_required");
+        assert!(!unverified.email_verified);
+
+        let empty = MemoryRepo::empty_registry();
+        let missing = sync(empty, ScriptedProvisioner::new(Vec::new()))
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("empty registry");
+        assert_eq!(missing.state, "policy_unavailable");
+        assert!(missing.documents.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stale_accept_conflicts_and_optional_choices_do_not_gate_access() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let stale = Mutation::Accept {
+            documents: vec![
+                ExactDocument {
+                    purpose: PURPOSE_TERMS.to_owned(),
+                    version: TERMS_V1.to_owned(),
+                    digest: DIGEST_B.to_owned(),
+                },
+                ExactDocument {
+                    purpose: PURPOSE_PRIVACY.to_owned(),
+                    version: PRIVACY_V1.to_owned(),
+                    digest: DIGEST_A.to_owned(),
+                },
+            ],
+            adult_confirmed: true,
+        };
+        let conflict = producer
+            .execute(KEY, &principal(true), Some((&operation_id(), stale)))
+            .await;
+        assert!(matches!(conflict, Err(PolicyError::Conflict)));
+
+        producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await
+            .expect("current accept");
+        repo.set_now(repo.now() + 1);
+        let with_choices = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &operation_id(),
+                    Mutation::Choices {
+                        analytics: true,
+                        marketing: true,
+                    },
+                )),
+            )
+            .await
+            .expect("optional");
+        assert_eq!(with_choices.state, "eligible");
+        assert!(with_choices.analytics);
+        assert!(with_choices.marketing);
+    }
+
+    #[tokio::test]
+    async fn nonadvancing_clock_fails_closed_and_withdrawal_after_replay_is_not_eligible() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Created),
+            Ok(ProvisionPolicyPrincipalResult::Updated),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let _ = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await;
+        let withdraw = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &operation_id(),
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_TERMS.to_owned(),
+                    },
+                )),
+            )
+            .await;
+        assert!(matches!(withdraw, Err(PolicyError::Unavailable)));
+
+        repo.set_now(repo.now() + 1);
+        let after = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &operation_id(),
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_TERMS.to_owned(),
+                    },
+                )),
+            )
+            .await
+            .expect("withdraw after clock");
+        assert_ne!(after.state, "eligible");
+        assert_eq!(after.state, "consent_required");
+    }
+
+    #[tokio::test]
+    async fn invalid_operation_id_and_unknown_withdraw_purpose_are_rejected() {
+        let repo = MemoryRepo::with_registry();
+        let producer = sync(repo, ScriptedProvisioner::new(Vec::new()));
+        let bad_id = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some(("not-a-uuid", accept_current())),
+            )
+            .await;
+        assert!(matches!(bad_id, Err(PolicyError::InvalidRequest)));
+        let bad_purpose = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &operation_id(),
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_ANALYTICS.to_owned() + "-unknown",
+                    },
+                )),
+            )
+            .await;
+        assert!(matches!(bad_purpose, Err(PolicyError::InvalidRequest)));
+    }
+
+    fn is_eligible_command(command: &ProvisionPolicyPrincipalCommand) -> bool {
+        command.product_access == ProductAccessDecision::Allowed
+            && command.required_consent == RequiredConsentDecision::Satisfied
+    }
+
+    #[tokio::test]
+    async fn required_withdrawal_never_provisions_stale_eligible_pending_command() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Updated),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let first = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await;
+        assert!(matches!(first, Err(PolicyError::Unavailable)));
+        assert_eq!(provisioner.commands().len(), 1);
+        assert!(is_eligible_command(&provisioner.commands()[0]));
+        assert!(!repo.revisions(KEY)[0].applied);
+
+        let blocked = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &operation_id(),
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_TERMS.to_owned(),
+                    },
+                )),
+            )
+            .await;
+        assert!(matches!(blocked, Err(PolicyError::Unavailable)));
+        assert_eq!(provisioner.commands().len(), 1);
+        assert!(repo.revisions(KEY)[0].superseded);
+        assert!(!repo.revisions(KEY)[0].applied);
+
+        repo.set_now(repo.now() + 1);
+        let recovered = producer
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("fail closed");
+        assert_eq!(recovered.state, "consent_required");
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 2);
+        assert!(!commands.iter().skip(1).any(is_eligible_command));
+        assert_eq!(commands[1].product_access, ProductAccessDecision::Allowed);
+        assert_eq!(
+            commands[1].required_consent,
+            RequiredConsentDecision::Unsatisfied
+        );
+        let revisions = repo.revisions(KEY);
+        assert_eq!(revisions.len(), 2);
+        assert!(!revisions[0].applied);
+        assert!(revisions[0].superseded);
+        assert!(revisions[1].applied);
+        assert!(!is_eligible_command(&commands[1]));
+    }
+
+    #[tokio::test]
+    async fn exact_accept_retry_after_required_document_version_change_is_idempotent() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let id = operation_id();
+        producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await
+            .expect("first accept");
+        repo.set_now(repo.now() + 1);
+        repo.set_documents(vec![
+            Document {
+                purpose: PURPOSE_TERMS.to_owned(),
+                version: "terms-v2".to_owned(),
+                digest: DIGEST_B.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/terms".to_owned(),
+                required: true,
+            },
+            Document {
+                purpose: PURPOSE_PRIVACY.to_owned(),
+                version: PRIVACY_V1.to_owned(),
+                digest: DIGEST_A.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/privacy".to_owned(),
+                required: true,
+            },
+        ]);
+        let replay = producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await
+            .expect("exact retry after registry change");
+        assert_eq!(replay.state, "consent_required");
+        let conflict = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((
+                    &id,
+                    Mutation::Withdraw {
+                        purpose: PURPOSE_TERMS.to_owned(),
+                    },
+                )),
+            )
+            .await;
+        assert!(matches!(conflict, Err(PolicyError::Conflict)));
+    }
+
+    #[tokio::test]
+    async fn failed_eligible_provision_is_not_replayed_after_required_document_change() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Updated),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let id = operation_id();
+        let first = producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await;
+        assert!(matches!(first, Err(PolicyError::Unavailable)));
+        assert_eq!(provisioner.commands().len(), 1);
+        assert!(is_eligible_command(&provisioner.commands()[0]));
+        assert!(!repo.revisions(KEY)[0].applied);
+
+        repo.set_now(repo.now() + 1);
+        repo.set_documents(vec![
+            Document {
+                purpose: PURPOSE_TERMS.to_owned(),
+                version: "terms-v2".to_owned(),
+                digest: DIGEST_B.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/terms".to_owned(),
+                required: true,
+            },
+            Document {
+                purpose: PURPOSE_PRIVACY.to_owned(),
+                version: PRIVACY_V1.to_owned(),
+                digest: DIGEST_A.to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/privacy".to_owned(),
+                required: true,
+            },
+        ]);
+        let recovered = producer
+            .execute(KEY, &principal(true), Some((&id, accept_current())))
+            .await
+            .expect("fail closed after registry change");
+        assert_eq!(recovered.state, "consent_required");
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 2);
+        assert!(!commands.iter().skip(1).any(is_eligible_command));
+        assert_eq!(commands[1].product_access, ProductAccessDecision::Allowed);
+        assert_eq!(
+            commands[1].required_consent,
+            RequiredConsentDecision::Unsatisfied
+        );
+        let revisions = repo.revisions(KEY);
+        assert_eq!(revisions.len(), 2);
+        assert!(!revisions[0].applied);
+        assert!(revisions[0].superseded);
+        assert!(revisions[1].applied);
+        assert!(!is_eligible_command(&commands[1]));
     }
 }
