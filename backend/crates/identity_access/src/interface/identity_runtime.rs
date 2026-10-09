@@ -3,7 +3,8 @@
 //! Cross-crate composition can supply a prepared `identity_access` capability pool
 //! without importing this module's private infrastructure namespace. Consent and
 //! product-access gating stay inside [`ResolveProductUser`]. Policy principals are
-//! written only through [`IdentityRuntime::provision_policy_principal`].
+//! written only through [`IdentityRuntime`] as the [`ProvisionPolicyPrincipal`] port
+//! facade ([`IdentityRuntime::provision_policy_principal`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +21,8 @@ use crate::application::ports::IdentityAudit;
 use crate::application::ports::MappingRuleVersion;
 use crate::application::ports::TombstoneRepository;
 use crate::application::ports::{
-    ProvisionPolicyPrincipalCommand, ProvisionPolicyPrincipalError, ProvisionPolicyPrincipalResult,
+    ProvisionPolicyPrincipal, ProvisionPolicyPrincipalCommand, ProvisionPolicyPrincipalError,
+    ProvisionPolicyPrincipalResult,
 };
 use crate::application::resolve_product_user::ResolveProductUser;
 use crate::infrastructure::crypto::deleted_identity_digest::{
@@ -33,16 +35,6 @@ use crate::infrastructure::repositories::SqlxPolicyProvisioningTransaction;
 use crate::infrastructure::repositories::SqlxTombstoneRepository;
 
 const IDENTITY_AUDIT_ACTOR_KIND: &str = "guided_runtime";
-
-#[async_trait::async_trait]
-impl crate::application::ports::ProvisionPolicyPrincipal for IdentityRuntime {
-    async fn provision(
-        &self,
-        command: ProvisionPolicyPrincipalCommand,
-    ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
-        self.provisioner.provision(command).await
-    }
-}
 const IDENTITY_AUDIT_RULE_VERSION: &str = "identity-audit-v1";
 const IDENTITY_MAPPING_RULE_VERSION: &str = "identity-mapping-v1";
 const POLICY_PROVISIONING_ACTOR_KIND: &str = "policy_principal_provisioner";
@@ -146,7 +138,18 @@ impl IdentityRuntime {
     /// Writes only through [`PolicyPrincipalProvisioner`]. Production guided HTTP
     /// must not invent access or consent; callers are the external Policy Principal
     /// Provisioning Boundary or an explicit non-production synthetic fixture.
+    /// `account_policy` composes this facade as [`ProvisionPolicyPrincipal`].
     pub async fn provision_policy_principal(
+        &self,
+        command: ProvisionPolicyPrincipalCommand,
+    ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
+        ProvisionPolicyPrincipal::provision(self, command).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ProvisionPolicyPrincipal for IdentityRuntime {
+    async fn provision(
         &self,
         command: ProvisionPolicyPrincipalCommand,
     ) -> Result<ProvisionPolicyPrincipalResult, ProvisionPolicyPrincipalError> {
@@ -169,4 +172,15 @@ pub(crate) fn deleted_identity_digest(
     let key_ring = DeletedIdentityKeyRing::new(active, Vec::new())
         .map_err(|_| IdentityRuntimeError::InvalidConfiguration)?;
     Ok(DeletedIdentityDigest::new(key_ring, clock))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identity_runtime_is_the_provision_policy_principal_facade() {
+        fn assert_port<T: ProvisionPolicyPrincipal + Send + Sync>() {}
+        assert_port::<IdentityRuntime>();
+    }
 }
