@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use axum::Json;
 use axum::extract::{Request, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::{Method, StatusCode};
@@ -253,12 +254,19 @@ pub async fn enforce_guided_rate_limits(
     let Some(scope) = request.extensions().get::<AbuseScope>().copied() else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    let policy_surface = path.starts_with("/api/v1/account-policy");
     if let Err(decision) = state.check_pre_auth(scope) {
+        if policy_surface {
+            return policy_rate_limit_exceeded_response(decision);
+        }
         return rate_limit_exceeded_response(&correlation_id, decision);
     }
     if let Some(owner) = request.extensions().get::<ProductUserId>().copied()
         && let Err(decision) = state.check_authenticated(owner, quota)
     {
+        if policy_surface {
+            return policy_rate_limit_exceeded_response(decision);
+        }
         return rate_limit_exceeded_response(&correlation_id, decision);
     }
     next.run(request).await
@@ -295,6 +303,7 @@ impl Default for PolicyRateLimitState {
         }
     }
 }
+
 pub async fn enforce_policy_principal_limits(
     State(state): State<PolicyRateLimitState>,
     request: Request,
@@ -304,7 +313,11 @@ pub async fn enforce_policy_principal_limits(
         .extensions()
         .get::<identity_access::application::ports::VerifiedExternalPrincipal>()
     else {
-        return StatusCode::UNAUTHORIZED.into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"code": "authentication_required"})),
+        )
+            .into_response();
     };
     let limiter = if *request.method() == Method::GET || request.uri().path().ends_with("/sync") {
         &state.reads
@@ -312,7 +325,7 @@ pub async fn enforce_policy_principal_limits(
         &state.mutations
     };
     if let Err(decision) = limiter.check(principal.external_identity().clone()) {
-        return rate_limit_exceeded_response(&request_correlation_id(&request), decision);
+        return policy_rate_limit_exceeded_response(decision);
     }
     next.run(request).await
 }
@@ -352,11 +365,25 @@ fn rate_limit_exceeded_response(
         "error.rate_limit_exceeded",
         correlation_id,
     );
+    attach_retry_after(&mut response, decision);
+    response
+}
+
+fn policy_rate_limit_exceeded_response(decision: RateLimitDecision) -> Response {
+    let mut response = (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(serde_json::json!({"code": "rate_limit_exceeded"})),
+    )
+        .into_response();
+    attach_retry_after(&mut response, decision);
+    response
+}
+
+fn attach_retry_after(response: &mut Response, decision: RateLimitDecision) {
     let retry_after = decision.retry_after_seconds();
     if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
         response.headers_mut().insert(header::RETRY_AFTER, value);
     }
-    response
 }
 
 type GuidedLimiter<K> =
@@ -968,5 +995,77 @@ mod tests {
             .expect("request");
         let (status, _, _) = send(app, request, None, None).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    fn policy_preauth_app(state: GuidedRateLimitState) -> Router {
+        let controls = GuidedRouteControls {
+            trusted_proxy: TrustedProxyState::from_parts(
+                TrustedProxyPeer::Ip(TRUSTED_PEER.ip()),
+                HMAC_KEY,
+            ),
+            rate_limits: state,
+            decode_limits: crate::http::DecodeLimits::approved(),
+        };
+        with_guided_route_controls(
+            Router::new().route(
+                "/api/v1/account-policy",
+                get(|| async { StatusCode::NO_CONTENT }),
+            ),
+            controls,
+        )
+    }
+
+    #[tokio::test]
+    async fn account_policy_preauth_limit_uses_bounded_code_only() {
+        let clock = RateLimitClock::production();
+        let state = GuidedRateLimitState::from_settings_with_clock(
+            &tiny_settings(1, 60, 10),
+            clock.clone(),
+        );
+        let app = policy_preauth_app(state);
+        let accepted = HttpRequest::builder()
+            .uri("/api/v1/account-policy")
+            .body(Body::empty())
+            .expect("request");
+        let (status, _, _) = send(app.clone(), accepted, Some(TRUSTED_PEER), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let denied = HttpRequest::builder()
+            .uri("/api/v1/account-policy")
+            .body(Body::empty())
+            .expect("request");
+        let (status, body, retry_after) = send(app, denied, Some(TRUSTED_PEER), None).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        let json: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(json, serde_json::json!({"code": "rate_limit_exceeded"}));
+        assert!(!body.contains("messageId"));
+        assert!(!body.contains("correlationId"));
+        assert!(retry_after.is_some());
+    }
+
+    #[tokio::test]
+    async fn policy_principal_limiter_fails_closed_without_verified_principal() {
+        let app = Router::new()
+            .route(
+                "/api/v1/account-policy",
+                get(|| async { StatusCode::NO_CONTENT }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                PolicyRateLimitState::default(),
+                enforce_policy_principal_limits,
+            ));
+        let (status, body, _) = send(
+            app,
+            HttpRequest::builder()
+                .uri("/api/v1/account-policy")
+                .body(Body::empty())
+                .expect("request"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let json: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(json, serde_json::json!({"code": "authentication_required"}));
     }
 }

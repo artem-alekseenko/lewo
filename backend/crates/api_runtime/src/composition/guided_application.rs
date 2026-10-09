@@ -415,8 +415,10 @@ pub(crate) fn layer_protected_api(
         rate_limits: GuidedRateLimitState::from_settings(&parts.settings.rate_limits),
         decode_limits: DecodeLimits::approved(),
     };
-    // Request order on protected routes: bearer auth → identity/consent resolution
-    // (inserts ProductUserId) → trusted proxy → GCRA → JSON decode limits.
+    // Request order on protected product routes: bearer auth → policy refresh
+    // (fail closed; skipped only for explicit loopback test composition) →
+    // identity/consent resolution (inserts ProductUserId) → trusted proxy →
+    // GCRA → JSON decode limits.
     let api = with_controls(api, controls).layer(middleware::from_fn_with_state(
         identity_state,
         resolve_authenticated_identity,
@@ -437,6 +439,9 @@ pub(crate) fn layer_protected_api(
 }
 
 pub(crate) fn assemble_policy_api_routes(parts: &GuidedProcessParts) -> Router {
+    // Policy routes authenticate a verified principal and never resolve ProductUser.
+    // Outermost error surface rewrites auth/rate-limit envelopes to TypeSpec `{code}`
+    // and forces Cache-Control: no-store, including early middleware failures.
     crate::http::routes::account_policy::routes(parts.account_policy.clone())
         .layer(middleware::from_fn_with_state(
             crate::http::rate_limit::PolicyRateLimitState::default(),
@@ -453,6 +458,9 @@ pub(crate) fn assemble_policy_api_routes(parts: &GuidedProcessParts) -> Router {
         .layer(middleware::from_fn_with_state(
             TrustedProxyState::from_settings(&parts.settings.trusted_proxy),
             crate::http::trusted_proxy::attach_abuse_scope,
+        ))
+        .layer(middleware::from_fn(
+            crate::http::routes::account_policy::policy_error_surface,
         ))
 }
 
@@ -936,5 +944,40 @@ mod tests {
                 .to_string()
                 .contains("fake-id-token")
         );
+    }
+
+    #[test]
+    fn policy_routes_skip_product_user_and_refresh_before_identity() {
+        let source = include_str!("guided_application.rs");
+        let layer_fn = source
+            .split("pub(crate) fn layer_protected_api")
+            .nth(1)
+            .expect("layer_protected_api")
+            .split("pub(crate) fn assemble_policy_api_routes")
+            .next()
+            .expect("layer body");
+        let require_policy = layer_fn
+            .find("require_policy")
+            .expect("product requests refresh policy");
+        let identity = layer_fn
+            .find("resolve_authenticated_identity")
+            .expect("identity resolution");
+        assert!(
+            require_policy > identity,
+            "require_policy is layered after identity so Axum runs it first"
+        );
+
+        let assemble = source
+            .split("fn assemble_policy_api_routes")
+            .nth(1)
+            .expect("assemble_policy_api_routes")
+            .split("struct IdentityResolutionState")
+            .next()
+            .expect("assemble body");
+        assert!(assemble.contains("require_external_auth"));
+        assert!(assemble.contains("enforce_policy_principal_limits"));
+        assert!(assemble.contains("policy_error_surface"));
+        assert!(!assemble.contains("resolve_authenticated_identity"));
+        assert!(!assemble.contains("resolve_product_user"));
     }
 }
