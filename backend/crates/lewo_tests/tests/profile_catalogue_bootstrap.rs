@@ -970,7 +970,14 @@ async fn profile_postgres_catalogue_concurrent_different_versions_leave_one_acti
     )
     .fetch_all(&admin)
     .await?;
-    assert!(revision_counts.iter().all(|count| *count == 12));
+    let expected_revisions =
+        i64::try_from(version_two.options().len()).expect("catalogue option count fits i64");
+    assert!(
+        revision_counts
+            .iter()
+            .all(|count| *count == expected_revisions),
+        "each published catalogue version must keep every option revision"
+    );
     database.cleanup().await?;
     Ok(())
 }

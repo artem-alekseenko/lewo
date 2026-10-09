@@ -3,6 +3,8 @@
 //! Covers 100 same-principal synchronizations, every durable crash boundary,
 //! exact command replay, stale/conflict rejection, and the ≤300s grant/revoke
 //! bound (FR-006, FR-007, AC-US2, SC-002, SC-003; FM-005, FM-006).
+//! The five-minute capacity test measures SC-005: 25 concurrent sessions,
+//! requirements-display p95 and synchronization p99 within 2s, plus a port fault.
 
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
@@ -37,6 +39,11 @@ const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const SYNC_BUDGET: Duration = Duration::from_secs(45);
 const CONCURRENT_SYNCS: usize = 100;
+/// SC-005: 25 concurrent sessions measured across a five-minute window.
+const CAPACITY_SESSIONS: usize = 25;
+const CAPACITY_WINDOW: Duration = Duration::from_secs(300);
+const CAPACITY_PACE: Duration = Duration::from_millis(200);
+const CAPACITY_LATENCY_GATE: Duration = Duration::from_secs(2);
 const SECRET: [u8; 32] = [0x3c; 32];
 const OPERATOR: &str = "operator-fixture";
 const DIGEST_V1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1466,5 +1473,157 @@ async fn concurrent_revoke_never_applies_a_stale_grant(db: &Database) -> Result<
     assert!(port.commands().iter().all(|command| {
         command.lifecycle == PolicyLifecycle::Active && command.adult_evidence.is_none()
     }));
+    Ok(())
+}
+
+fn shows_required_documents(state: &PolicyState) -> bool {
+    let mut terms = false;
+    let mut privacy = false;
+    for document in &state.documents {
+        if document.purpose == PURPOSE_TERMS {
+            terms = true;
+        }
+        if document.purpose == PURPOSE_PRIVACY {
+            privacy = true;
+        }
+    }
+    terms && privacy
+}
+
+fn percentile(samples: &mut [Duration], percent: u8) -> Duration {
+    assert!(!samples.is_empty(), "latency sample set is empty");
+    samples.sort_unstable();
+    let rank = (usize::from(percent) * samples.len()).div_ceil(100);
+    samples[rank.saturating_sub(1)]
+}
+
+struct CapacitySamples {
+    display: Vec<Duration>,
+    sync: Vec<Duration>,
+}
+
+async fn capacity_session(
+    runtime: AccountPolicyRuntime,
+    index: usize,
+    origin: Instant,
+) -> Result<CapacitySamples> {
+    let who = principal(&format!("uid-capacity-{index}"));
+    let operation = operation_id();
+    let mutation = accept_v1();
+    let mut display = Vec::new();
+    let mut sync = Vec::new();
+    let mut accepted = false;
+    while origin.elapsed() < CAPACITY_WINDOW {
+        let started = Instant::now();
+        let displayed = runtime.synchronize(&who, None).await.map_err(db_err)?;
+        display.push(started.elapsed());
+        if !shows_required_documents(&displayed) {
+            bail!("requirements display omitted a required document");
+        }
+        let expected = if accepted {
+            "eligible"
+        } else {
+            "consent_required"
+        };
+        if displayed.state != expected {
+            bail!("requirements display state was {}", displayed.state);
+        }
+        let started = Instant::now();
+        let synced = runtime
+            .synchronize(&who, Some((&operation, mutation.clone())))
+            .await
+            .map_err(db_err)?;
+        sync.push(started.elapsed());
+        if synced.state != "eligible" || !shows_required_documents(&synced) {
+            bail!("synchronization did not finish eligible with requirements");
+        }
+        accepted = true;
+        tokio::time::sleep(CAPACITY_PACE).await;
+    }
+    Ok(CapacitySamples { display, sync })
+}
+
+async fn capacity_port_fault(runtime: AccountPolicyRuntime) -> Result<()> {
+    let who = principal("uid-capacity-fault");
+    let operation = operation_id();
+    let first = runtime
+        .synchronize(&who, Some((&operation, accept_v1())))
+        .await;
+    if !matches!(first, Err(PolicyError::Unavailable)) {
+        bail!("port fault must fail closed");
+    }
+    let recovered = runtime
+        .synchronize(&who, Some((&operation, accept_v1())))
+        .await
+        .map_err(db_err)?;
+    if recovered.state != "eligible" || !shows_required_documents(&recovered) {
+        bail!("synchronization after the port fault must recover to eligible");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn twenty_five_sessions_over_five_minutes_meet_display_and_sync_gates() -> Result<()> {
+    let env = PgEnv::start().await?;
+    let db = env.database().await?;
+    let runtime = runtime_for(&db.runtime_pool, PortScript::new([]))?;
+    let mut warmup = Vec::with_capacity(CAPACITY_SESSIONS);
+    for index in 0..CAPACITY_SESSIONS {
+        let session = runtime.clone();
+        warmup.push(tokio::spawn(async move {
+            let who = principal(&format!("uid-capacity-{index}"));
+            session.synchronize(&who, None).await.map_err(db_err)
+        }));
+    }
+    for handle in warmup {
+        let state = handle.await.context("capacity warmup panicked")??;
+        if state.state != "consent_required" || !shows_required_documents(&state) {
+            bail!("warmup requirements display was not consent_required");
+        }
+    }
+
+    let origin = Instant::now();
+    let fault = tokio::spawn(capacity_port_fault(runtime_for(
+        &db.runtime_pool,
+        PortScript::new([Script::Fail]),
+    )?));
+    let mut sessions = Vec::with_capacity(CAPACITY_SESSIONS);
+    for index in 0..CAPACITY_SESSIONS {
+        let session = runtime.clone();
+        sessions.push(tokio::spawn(capacity_session(session, index, origin)));
+    }
+    let mut display = Vec::new();
+    let mut sync = Vec::new();
+    for handle in sessions {
+        let samples = handle.await.context("capacity session panicked")??;
+        display.extend(samples.display);
+        sync.extend(samples.sync);
+    }
+    fault.await.context("capacity fault task panicked")??;
+    let elapsed = origin.elapsed();
+    if elapsed < CAPACITY_WINDOW {
+        bail!("capacity window ended before five minutes");
+    }
+    let display_p95 = percentile(&mut display, 95);
+    let sync_p99 = percentile(&mut sync, 99);
+    println!(
+        "sc-005 sessions={CAPACITY_SESSIONS} window_ms={} display_n={} display_p95_ms={} sync_n={} sync_p99_ms={} fault=recovered",
+        elapsed.as_millis(),
+        display.len(),
+        display_p95.as_millis(),
+        sync.len(),
+        sync_p99.as_millis(),
+    );
+    assert!(
+        display_p95 < CAPACITY_LATENCY_GATE,
+        "requirements display p95 {}ms exceeds 2000ms",
+        display_p95.as_millis()
+    );
+    assert!(
+        sync_p99 < CAPACITY_LATENCY_GATE,
+        "synchronization p99 {}ms exceeds 2000ms",
+        sync_p99.as_millis()
+    );
+    drop(env);
     Ok(())
 }
