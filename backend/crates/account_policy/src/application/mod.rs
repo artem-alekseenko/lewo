@@ -201,6 +201,43 @@ fn pending_obsolete(
     decision.access != pending.decision.access || decision.consent != pending.decision.consent
 }
 
+/// Closed durable-retry class for one synchronization. Never an identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyRetryClass {
+    None,
+    ExactReplay,
+    Applied,
+    ProvisionRetry,
+    Expired,
+}
+
+impl PolicyRetryClass {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::ExactReplay => "exact_replay",
+            Self::Applied => "applied",
+            Self::ProvisionRetry => "provision_retry",
+            Self::Expired => "expired",
+        }
+    }
+}
+
+pub(crate) struct PolicySyncObservation {
+    pub result: Result<PolicyState, PolicyError>,
+    pub retry: PolicyRetryClass,
+}
+
+impl PolicySyncObservation {
+    pub(crate) const fn new(
+        result: Result<PolicyState, PolicyError>,
+        retry: PolicyRetryClass,
+    ) -> Self {
+        Self { result, retry }
+    }
+}
+
 pub struct SynchronizePolicy {
     repository: Arc<dyn PolicyRepository>,
     provisioner: Arc<dyn ProvisionPolicyPrincipal>,
@@ -221,22 +258,50 @@ impl SynchronizePolicy {
         principal: &VerifiedExternalPrincipal,
         mutation: Option<(&str, Mutation)>,
     ) -> Result<PolicyState, PolicyError> {
-        let mut session = self.repository.lock(key).await?;
-        let before = session.snapshot().await?;
+        self.execute_observed(key, principal, mutation).await.result
+    }
+
+    /// Same decision path as [`Self::execute`], plus the closed retry class.
+    ///
+    /// The class is bookkeeping only. It does not carry the principal, operation
+    /// id, evidence, or provider error text.
+    pub(crate) async fn execute_observed(
+        &self,
+        key: &str,
+        principal: &VerifiedExternalPrincipal,
+        mutation: Option<(&str, Mutation)>,
+    ) -> PolicySyncObservation {
+        macro_rules! sync_try {
+            ($expr:expr, $retry:expr) => {
+                match $expr {
+                    Ok(value) => value,
+                    Err(error) => return PolicySyncObservation::new(Err(error), $retry),
+                }
+            };
+        }
+
+        let mut retry = PolicyRetryClass::None;
+        let mut session = sync_try!(self.repository.lock(key).await, retry);
+        let before = sync_try!(session.snapshot().await, retry);
         let email = principal.trusted_claims().email_verified();
         let mut incoming = None;
         if let Some((id, event)) = mutation {
-            shared_kernel::AccountBindingId::try_from_canonical_uuid_text(id)
-                .map_err(|_| PolicyError::InvalidRequest)?;
+            if shared_kernel::AccountBindingId::try_from_canonical_uuid_text(id).is_err() {
+                return PolicySyncObservation::new(Err(PolicyError::InvalidRequest), retry);
+            }
             if let Mutation::Withdraw { purpose } = &event
                 && !["terms", "privacy", "adult", "analytics", "marketing"]
                     .contains(&purpose.as_str())
             {
-                return Err(PolicyError::InvalidRequest);
+                return PolicySyncObservation::new(Err(PolicyError::InvalidRequest), retry);
             }
-            match session.stored_event(id).await? {
-                Some(previous) if previous == event => {}
-                Some(_) => return Err(PolicyError::Conflict),
+            match sync_try!(session.stored_event(id).await, retry) {
+                Some(previous) if previous == event => {
+                    retry = PolicyRetryClass::ExactReplay;
+                }
+                Some(_) => {
+                    return PolicySyncObservation::new(Err(PolicyError::Conflict), retry);
+                }
                 None => {
                     if let Mutation::Accept {
                         documents,
@@ -249,7 +314,7 @@ impl SynchronizePolicy {
                                 documents.iter().filter(|v| **v == d.exact()).count() != 1
                             }))
                     {
-                        return Err(PolicyError::Conflict);
+                        return PolicySyncObservation::new(Err(PolicyError::Conflict), retry);
                     }
                     incoming = Some((id, event));
                 }
@@ -258,12 +323,10 @@ impl SynchronizePolicy {
         // Replay only a still-valid stored command. Re-evaluate the fresh snapshot
         // and existing evidence even when there is no new mutation, so a registry
         // or required-document change cannot resurrect an Allowed+Satisfied grant.
-        if let Some(pending) = session
-            .latest()
-            .await?
-            .filter(|r| !r.applied && !r.superseded)
+        if let Some(pending) =
+            sync_try!(session.latest().await, retry).filter(|r| !r.applied && !r.superseded)
         {
-            let current = session.snapshot().await?;
+            let current = sync_try!(session.snapshot().await, retry);
             if pending.decision.valid_until <= current.now
                 || pending_obsolete(
                     &current,
@@ -272,17 +335,20 @@ impl SynchronizePolicy {
                     email,
                 )
             {
-                session.attempt(pending.id, "expired").await?;
+                sync_try!(session.attempt(pending.id, "expired").await, retry);
+                retry = PolicyRetryClass::Expired;
+            } else if let Err(error) = self.apply(&mut *session, principal, &pending).await {
+                return PolicySyncObservation::new(Err(error), PolicyRetryClass::ProvisionRetry);
             } else {
-                self.apply(&mut *session, principal, &pending).await?;
+                retry = PolicyRetryClass::Applied;
             }
         }
         if let Some((id, event)) = incoming {
-            session.append_event(id, &event).await?;
+            sync_try!(session.append_event(id, &event).await, retry);
         }
-        let snapshot = session.snapshot().await?;
+        let snapshot = sync_try!(session.snapshot().await, retry);
         let (ev, decision) = evaluate(&snapshot, &snapshot.events, email);
-        let prior = session.latest().await?;
+        let prior = sync_try!(session.latest().await, retry);
         let revision = if let Some(prior) = prior.filter(|p| {
             p.applied
                 && p.decision.access == decision.access
@@ -292,27 +358,31 @@ impl SynchronizePolicy {
         }) {
             prior
         } else {
-            if session
-                .latest()
-                .await?
+            if sync_try!(session.latest().await, retry)
                 .is_some_and(|p| p.decided_at >= snapshot.now)
             {
-                return Err(PolicyError::Unavailable);
+                return PolicySyncObservation::new(Err(PolicyError::Unavailable), retry);
             }
-            session.append_revision(snapshot.now, decision).await?
+            sync_try!(session.append_revision(snapshot.now, decision).await, retry)
         };
         if !revision.applied {
-            self.apply(&mut *session, principal, &revision).await?;
+            if let Err(error) = self.apply(&mut *session, principal, &revision).await {
+                return PolicySyncObservation::new(Err(error), PolicyRetryClass::ProvisionRetry);
+            }
+            retry = PolicyRetryClass::Applied;
         }
         let state = domain::bounded_access_state(decision.access, decision.consent).as_str();
-        Ok(PolicyState {
-            state,
-            email_verified: email,
-            documents: snapshot.documents,
-            adult_confirmed: ev.adult_confirmed,
-            analytics: ev.analytics,
-            marketing: ev.marketing,
-        })
+        PolicySyncObservation::new(
+            Ok(PolicyState {
+                state,
+                email_verified: email,
+                documents: snapshot.documents,
+                adult_confirmed: ev.adult_confirmed,
+                analytics: ev.analytics,
+                marketing: ev.marketing,
+            }),
+            retry,
+        )
     }
     async fn apply(
         &self,
@@ -1134,5 +1204,60 @@ mod tests {
         assert!(revisions[0].superseded);
         assert!(revisions[1].applied);
         assert!(!is_eligible_command(&commands[1]));
+    }
+
+    #[tokio::test]
+    async fn observed_retry_class_is_closed_and_omits_principal_material() {
+        let repo = MemoryRepo::with_registry();
+        let provisioner = ScriptedProvisioner::new(vec![
+            Err(ProvisionPolicyPrincipalError::RepositoryUnavailable),
+            Ok(ProvisionPolicyPrincipalResult::Created),
+        ]);
+        let producer = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        let id = operation_id();
+        let failed = producer
+            .execute_observed(KEY, &principal(true), Some((&id, accept_current())))
+            .await;
+        assert!(matches!(failed.result, Err(PolicyError::Unavailable)));
+        assert_eq!(failed.retry, PolicyRetryClass::ProvisionRetry);
+        let rendered = format!("{:?}", failed.retry);
+        assert!(!rendered.contains(KEY));
+        assert!(!rendered.contains("subject-001"));
+        assert!(!rendered.contains(DIGEST_A));
+
+        repo.set_now(repo.now() + 1);
+        let applied = producer.execute_observed(KEY, &principal(true), None).await;
+        assert_eq!(applied.result.expect("retry apply").state, "eligible");
+        assert_eq!(applied.retry, PolicyRetryClass::Applied);
+
+        let replay = producer
+            .execute_observed(KEY, &principal(true), Some((&id, accept_current())))
+            .await;
+        assert_eq!(replay.result.expect("exact replay").state, "eligible");
+        assert_eq!(replay.retry, PolicyRetryClass::ExactReplay);
+
+        let invalid = producer
+            .execute_observed(
+                KEY,
+                &principal(true),
+                Some(("not-a-uuid", accept_current())),
+            )
+            .await;
+        assert!(matches!(invalid.result, Err(PolicyError::InvalidRequest)));
+        assert_eq!(invalid.retry, PolicyRetryClass::None);
+        for class in [
+            PolicyRetryClass::None,
+            PolicyRetryClass::ExactReplay,
+            PolicyRetryClass::Applied,
+            PolicyRetryClass::ProvisionRetry,
+            PolicyRetryClass::Expired,
+        ] {
+            assert!(
+                class
+                    .as_str()
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_')
+            );
+        }
     }
 }

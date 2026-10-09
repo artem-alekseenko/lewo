@@ -6,7 +6,7 @@
 //! Policy principals are written only through that provision port (FR-008, ADR-0001).
 
 use crate::application::{
-    Mutation, PolicyError, PolicyState, SynchronizePolicy,
+    Mutation, PolicyError, PolicyRetryClass, PolicyState, SynchronizePolicy,
     rights::{CleanupRetention, CleanupRetentionError, PolicyDataRights},
 };
 use crate::infrastructure::{digest::PrincipalDigest, repository::Repository};
@@ -15,12 +15,122 @@ use shared_kernel::ServerClock;
 use sqlx::PgPool;
 use std::fmt;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Closed public outcome of one account-policy synchronization.
+///
+/// Metric and log codes stay on this set. Raw subjects, email, tokens, evidence,
+/// SQL text, and key material are not representable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicySyncOutcome {
+    Eligible,
+    ConsentRequired,
+    SubscriptionRequired,
+    PolicyUnavailable,
+    InvalidRequest,
+    OperationConflict,
+    SynchronizationFailure,
+}
+
+impl PolicySyncOutcome {
+    #[must_use]
+    pub fn from_result(result: &Result<PolicyState, PolicyError>) -> Self {
+        match result {
+            Ok(state) => match state.state {
+                "eligible" => Self::Eligible,
+                "consent_required" => Self::ConsentRequired,
+                "subscription_required" => Self::SubscriptionRequired,
+                "policy_unavailable" => Self::PolicyUnavailable,
+                _ => Self::SynchronizationFailure,
+            },
+            Err(PolicyError::InvalidRequest) => Self::InvalidRequest,
+            Err(PolicyError::Conflict) => Self::OperationConflict,
+            Err(PolicyError::Unavailable) => Self::SynchronizationFailure,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Eligible => "eligible",
+            Self::ConsentRequired => "consent_required",
+            Self::SubscriptionRequired => "subscription_required",
+            Self::PolicyUnavailable => "policy_unavailable",
+            Self::InvalidRequest => "invalid_request",
+            Self::OperationConflict => "operation_conflict",
+            Self::SynchronizationFailure => "synchronization_failure",
+        }
+    }
+
+    /// Code consumed by the existing consecutive-sync and failure-rate alerts.
+    ///
+    /// Public `policy_unavailable` decisions and port failures both count as sync
+    /// failures. Successful decisions and client conflicts reset the streak.
+    #[must_use]
+    pub const fn alert_result_code(self) -> &'static str {
+        match self {
+            Self::PolicyUnavailable | Self::SynchronizationFailure => "synchronization_failure",
+            other => other.as_str(),
+        }
+    }
+}
+
+/// Bounded sync observation: outcome, retry class, and latency only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicySyncSignal {
+    outcome: PolicySyncOutcome,
+    retry: PolicyRetryClass,
+    latency: Duration,
+}
+
+impl PolicySyncSignal {
+    #[must_use]
+    pub fn from_result(
+        result: &Result<PolicyState, PolicyError>,
+        retry: PolicyRetryClass,
+        latency: Duration,
+    ) -> Self {
+        Self {
+            outcome: PolicySyncOutcome::from_result(result),
+            retry,
+            latency,
+        }
+    }
+
+    #[must_use]
+    pub const fn outcome(self) -> PolicySyncOutcome {
+        self.outcome
+    }
+
+    #[must_use]
+    pub const fn retry_class(self) -> PolicyRetryClass {
+        self.retry
+    }
+
+    #[must_use]
+    pub const fn latency(self) -> Duration {
+        self.latency
+    }
+}
+
+/// Process adapter for bounded account-policy telemetry. Implementations must
+/// record only [`PolicySyncSignal`] and must not accept principal material.
+pub trait PolicyTelemetrySink: Send + Sync {
+    fn record_policy_sync(&self, signal: PolicySyncSignal);
+}
+
+struct NoopPolicyTelemetry;
+
+impl PolicyTelemetrySink for NoopPolicyTelemetry {
+    fn record_policy_sync(&self, _signal: PolicySyncSignal) {}
+}
 
 /// Account-policy facade with private adapter and digest construction.
 #[derive(Clone)]
 pub struct AccountPolicyRuntime {
     digest: PrincipalDigest,
     sync: Arc<SynchronizePolicy>,
+    telemetry: Arc<dyn PolicyTelemetrySink>,
 }
 
 impl fmt::Debug for AccountPolicyRuntime {
@@ -29,6 +139,7 @@ impl fmt::Debug for AccountPolicyRuntime {
             .debug_struct("AccountPolicyRuntime")
             .field("digest", &self.digest)
             .field("sync", &"SynchronizePolicy(REDACTED)")
+            .field("telemetry", &"PolicyTelemetrySink(REDACTED)")
             .finish()
     }
 }
@@ -51,21 +162,51 @@ impl AccountPolicyRuntime {
                 Arc::new(Repository(pool)),
                 provisioner,
             )),
+            telemetry: Arc::new(NoopPolicyTelemetry),
         })
+    }
+
+    /// Install the process telemetry sink. The sink receives a closed signal only.
+    #[must_use]
+    pub fn with_telemetry(mut self, telemetry: Arc<dyn PolicyTelemetrySink>) -> Self {
+        self.telemetry = telemetry;
+        self
     }
 
     /// Synchronize durable policy for a verified principal through owned schema and
     /// the injected provision port. Raw issuer/subject never leave the digest encoder.
+    /// Bounded outcome, retry class, and latency are recorded after the decision.
     pub async fn synchronize(
         &self,
         principal: &VerifiedExternalPrincipal,
         mutation: Option<(&str, Mutation)>,
     ) -> Result<PolicyState, PolicyError> {
+        let started = Instant::now();
         let identity = principal.external_identity();
-        let key = self
+        let key = match self
             .digest
-            .key(identity.issuer().as_str(), identity.subject().as_str())?;
-        self.sync.execute(&key, principal, mutation).await
+            .key(identity.issuer().as_str(), identity.subject().as_str())
+        {
+            Ok(key) => key,
+            Err(error) => {
+                let failure = Err(error);
+                self.record_sync(&failure, PolicyRetryClass::None, started.elapsed());
+                return Err(error);
+            }
+        };
+        let observed = self.sync.execute_observed(&key, principal, mutation).await;
+        self.record_sync(&observed.result, observed.retry, started.elapsed());
+        observed.result
+    }
+
+    fn record_sync(
+        &self,
+        result: &Result<PolicyState, PolicyError>,
+        retry: PolicyRetryClass,
+        latency: Duration,
+    ) {
+        self.telemetry
+            .record_policy_sync(PolicySyncSignal::from_result(result, retry, latency));
     }
 }
 
@@ -177,5 +318,121 @@ mod tests {
             cleanup_retention(lazy_pool(), Arc::new(FixedClock), 0).err(),
             Some(CleanupRetentionError::InvalidRetentionHorizon)
         );
+    }
+
+    fn rich_state(state: &'static str) -> PolicyState {
+        PolicyState {
+            state,
+            email_verified: true,
+            documents: vec![crate::application::Document {
+                purpose: "terms".to_owned(),
+                version: "terms-v1".to_owned(),
+                digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    .to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/terms".to_owned(),
+                required: true,
+            }],
+            adult_confirmed: true,
+            analytics: false,
+            marketing: false,
+        }
+    }
+
+    fn assert_signal_has_no_sensitive_material(rendered: &str) {
+        let lowered = rendered.to_ascii_lowercase();
+        for needle in [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "https://lewo.app/legal/terms",
+            "subject",
+            "email",
+            "token",
+            "password",
+            "fingerprint",
+            "bearer",
+            "select ",
+            "insert ",
+            "5a5a5a",
+        ] {
+            assert!(
+                !lowered.contains(needle),
+                "{needle} leaked into telemetry: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn sync_signal_is_bounded_and_drops_evidence_payloads() {
+        let eligible = PolicySyncSignal::from_result(
+            &Ok(rich_state("eligible")),
+            PolicyRetryClass::Applied,
+            Duration::from_millis(12),
+        );
+        assert_eq!(eligible.outcome(), PolicySyncOutcome::Eligible);
+        assert_eq!(eligible.outcome().as_str(), "eligible");
+        assert_eq!(eligible.outcome().alert_result_code(), "eligible");
+        assert_eq!(eligible.retry_class(), PolicyRetryClass::Applied);
+        assert_eq!(eligible.latency(), Duration::from_millis(12));
+        assert_signal_has_no_sensitive_material(&format!("{eligible:?}"));
+
+        let unavailable = PolicySyncSignal::from_result(
+            &Ok(PolicyState::unavailable()),
+            PolicyRetryClass::None,
+            Duration::ZERO,
+        );
+        assert_eq!(unavailable.outcome(), PolicySyncOutcome::PolicyUnavailable);
+        assert_eq!(
+            unavailable.outcome().alert_result_code(),
+            "synchronization_failure"
+        );
+
+        let port_down = PolicySyncSignal::from_result(
+            &Err(PolicyError::Unavailable),
+            PolicyRetryClass::ProvisionRetry,
+            Duration::from_secs(1),
+        );
+        assert_eq!(
+            port_down.outcome(),
+            PolicySyncOutcome::SynchronizationFailure
+        );
+        assert_eq!(
+            port_down.outcome().alert_result_code(),
+            "synchronization_failure"
+        );
+        assert_eq!(port_down.retry_class().as_str(), "provision_retry");
+
+        assert_eq!(
+            PolicySyncOutcome::from_result(&Err(PolicyError::InvalidRequest)).as_str(),
+            "invalid_request"
+        );
+        assert_eq!(
+            PolicySyncOutcome::from_result(&Err(PolicyError::Conflict)).alert_result_code(),
+            "operation_conflict"
+        );
+        let unknown = rich_state("internal_grant_id");
+        assert_eq!(
+            PolicySyncOutcome::from_result(&Ok(unknown)),
+            PolicySyncOutcome::SynchronizationFailure
+        );
+        assert_signal_has_no_sensitive_material(&format!(
+            "{:?}",
+            PolicySyncSignal::from_result(
+                &Ok(rich_state("consent_required")),
+                PolicyRetryClass::ExactReplay,
+                Duration::from_micros(4),
+            )
+        ));
+    }
+
+    #[tokio::test]
+    async fn runtime_debug_redacts_the_telemetry_sink() {
+        let runtime =
+            AccountPolicyRuntime::new(lazy_pool(), SECRET.to_vec(), Arc::new(ClosedProvisioner))
+                .expect("runtime")
+                .with_telemetry(Arc::new(NoopPolicyTelemetry));
+        let rendered = format!("{runtime:?}");
+        assert!(rendered.contains("PolicyTelemetrySink(REDACTED)"));
+        assert!(!rendered.contains("5a5a5a"));
+        assert!(!rendered.contains(&hex::encode(SECRET)));
     }
 }

@@ -12,6 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use account_policy::interface::PolicyTelemetrySink;
 use async_trait::async_trait;
 use axum::Router;
 use axum::middleware;
@@ -120,7 +121,13 @@ impl Application {
     /// Does not bind a socket, migrate, spawn worker tasks, or install the process
     /// tracing subscriber. Tombstone coverage is validated by [`Self::prepare`].
     pub fn from_source(source: &dyn SettingsSource) -> Result<Self, ApplicationError> {
-        let parts = build_guided_process_parts(source)?;
+        let mut parts = build_guided_process_parts(source)?;
+        let policy_telemetry: Arc<dyn PolicyTelemetrySink> =
+            Arc::new(ObservabilitySignals::process().clone());
+        parts.account_policy = parts
+            .account_policy
+            .clone()
+            .with_telemetry(policy_telemetry);
         let event_digest_secret =
             load_hmac_secret(&parts.settings.key_material.event_digest_hmac_path)?;
         let timing_anchor_secret =

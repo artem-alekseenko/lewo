@@ -29,6 +29,8 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 use tracing::Instrument;
 
+use account_policy::interface::{PolicySyncSignal, PolicyTelemetrySink};
+
 use super::alert_thresholds::{FaultAlertKind, FaultAlertMonitor};
 use crate::composition::resolve_onboarding_screen::ResolveOnboardingScreenError;
 use crate::http::error_envelope::RequestCorrelationId;
@@ -52,6 +54,7 @@ pub const ALLOWED_METRIC_LABEL_KEYS: &[&str] = &[
     "fallback",
     "timing_validation",
     "event_delivery_reason",
+    "retry_class",
 ];
 
 /// Identifier families that MUST NOT appear as metric labels (FR-OBS-003).
@@ -94,6 +97,7 @@ pub enum OperationClass {
     ProcessShutdown,
     HealthLive,
     HealthReady,
+    AccountPolicySync,
     Other,
 }
 
@@ -113,6 +117,7 @@ impl OperationClass {
             Self::ProcessShutdown => "process_shutdown",
             Self::HealthLive => "health_live",
             Self::HealthReady => "health_ready",
+            Self::AccountPolicySync => "account_policy_sync",
             Self::Other => "other",
         }
     }
@@ -126,6 +131,11 @@ impl OperationClass {
             (&Method::POST, "/api/v1/onboarding/events") => Self::OnboardingEvent,
             (&Method::GET, "/live") => Self::HealthLive,
             (&Method::GET, "/ready") => Self::HealthReady,
+            (&Method::GET | &Method::POST, "/api/v1/account-policy")
+            | (&Method::POST, "/api/v1/account-policy/sync")
+            | (&Method::POST, "/api/v1/account-policy/accept")
+            | (&Method::POST, "/api/v1/account-policy/choices")
+            | (&Method::POST, "/api/v1/account-policy/withdraw") => Self::AccountPolicySync,
             _ => Self::Other,
         }
     }
@@ -166,9 +176,14 @@ impl HttpResultClass {
 pub struct ObservabilitySignals {
     requests: Counter<u64>,
     request_duration: Histogram<f64>,
+    policy_sync_duration: Histogram<f64>,
     outcomes: Counter<u64>,
     worker_backlog: Gauge<u64>,
     alert_monitor: Arc<FaultAlertMonitor>,
+    /// Account-policy sync streak and 24-hour rate. Kept off `alert_monitor` so
+    /// policy samples cannot reset or extend the onboarding consecutive-sync
+    /// streak, and cannot enter the existing fallback/error rate denominator.
+    account_policy_alert_monitor: Arc<FaultAlertMonitor>,
 }
 
 impl std::fmt::Debug for ObservabilitySignals {
@@ -193,6 +208,10 @@ impl ObservabilitySignals {
                 .f64_histogram("lewo.http.request.duration_seconds")
                 .with_description("HTTP request duration in seconds")
                 .build(),
+            policy_sync_duration: meter
+                .f64_histogram("lewo.account_policy.sync.duration_seconds")
+                .with_description("Account-policy sync latency in seconds")
+                .build(),
             outcomes: meter
                 .u64_counter("lewo.product.outcomes")
                 .with_description("Bounded product outcomes listed in FR-OBS-002")
@@ -202,6 +221,7 @@ impl ObservabilitySignals {
                 .with_description("Worker backlog counts by closed result code")
                 .build(),
             alert_monitor: Arc::new(FaultAlertMonitor::new()),
+            account_policy_alert_monitor: Arc::new(FaultAlertMonitor::new()),
         }
     }
 
@@ -222,6 +242,15 @@ impl ObservabilitySignals {
     #[must_use]
     pub fn fault_alert_monitor(&self) -> &FaultAlertMonitor {
         &self.alert_monitor
+    }
+
+    /// Account-policy consecutive-sync and failure-rate monitor.
+    ///
+    /// Uses the same five-consecutive and >5%/20/24h thresholds as
+    /// [`Self::fault_alert_monitor`], over account-policy sync attempts only.
+    #[must_use]
+    pub fn account_policy_alert_monitor(&self) -> &FaultAlertMonitor {
+        &self.account_policy_alert_monitor
     }
 
     /// Observe a historical bounded outcome for the 24-hour fallback/error window.
@@ -253,6 +282,48 @@ impl ObservabilitySignals {
         if result_class == HttpResultClass::ServerError {
             self.dispatch_fault_observation(result_class.as_str(), SystemTime::now(), false);
         }
+    }
+
+    /// Bounded account-policy outcome, retry class, and latency.
+    ///
+    /// Labels stay on the allowlist. Alerts reuse the five-consecutive threshold
+    /// and the rate above 5% across at least 20 attempts in 24 hours, evaluated
+    /// only on [`Self::account_policy_alert_monitor`]. Correlation stays on the
+    /// active trace span and is never a metric label.
+    pub fn record_account_policy_sync(&self, signal: PolicySyncSignal) {
+        let operation_class = OperationClass::AccountPolicySync.as_str();
+        let result_code = signal.outcome().as_str();
+        let retry_class = signal.retry_class().as_str();
+        let outcome_labels = [
+            label("operation_class", operation_class),
+            label("result_code", result_code),
+            label("retry_class", retry_class),
+        ];
+        self.outcomes.add(1, &outcome_labels);
+        let latency_labels = [
+            label("operation_class", operation_class),
+            label("result_code", result_code),
+        ];
+        self.policy_sync_duration
+            .record(signal.latency().as_secs_f64(), &latency_labels);
+        let span = tracing::info_span!(
+            "account_policy.sync",
+            operation_class,
+            result_code,
+            retry_class,
+        );
+        span.in_scope(|| {
+            tracing::info!(
+                operation_class,
+                result_code,
+                retry_class,
+                "account_policy.sync"
+            );
+        });
+        self.dispatch_account_policy_observation(
+            signal.outcome().alert_result_code(),
+            SystemTime::now(),
+        );
     }
 
     pub fn record_authentication(&self, result_code: &'static str, correlation_id: &str) {
@@ -565,6 +636,14 @@ impl ObservabilitySignals {
         }
     }
 
+    /// Record one account-policy sample on its own streak and rate window.
+    fn dispatch_account_policy_observation(&self, result_code: &'static str, at: SystemTime) {
+        let fired = self.account_policy_alert_monitor.observe(result_code, at);
+        for kind in fired {
+            self.emit_fault_alert(kind);
+        }
+    }
+
     fn emit_fault_alert(&self, kind: FaultAlertKind) {
         let result_code = kind.as_str();
         let labels = [
@@ -590,6 +669,12 @@ impl ObservabilitySignals {
             label("result_code", result_code),
         ];
         self.worker_backlog.record(value, &labels);
+    }
+}
+
+impl PolicyTelemetrySink for ObservabilitySignals {
+    fn record_policy_sync(&self, signal: PolicySyncSignal) {
+        self.record_account_policy_sync(signal);
     }
 }
 
@@ -1090,14 +1175,20 @@ mod tests {
     use crate::config::MapSettingsSource;
     use crate::observability::TelemetryRuntime;
     use crate::observability::telemetry::TelemetrySettings;
+    use account_policy::application::{Document, PolicyError, PolicyRetryClass, PolicyState};
+    use account_policy::interface::{PolicySyncOutcome, PolicyTelemetrySink};
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request as HttpRequest;
     use axum::routing::get;
     use identity_access::application::AuthorizeActiveUserError;
-    use onboarding::application::IngestedOnboardingExitReason;
+    use onboarding::application::{
+        IngestedOnboardingEventId, IngestedOnboardingExitReason, IngestedSynchronizationFailureCode,
+    };
+    use onboarding::domain::screen_document::OperationId;
     use opentelemetry::metrics::MeterProvider as _;
     use serde_json::Value;
+    use shared_kernel::ServerInstant;
     use std::io::{self, Write};
     use std::sync::{Arc, Mutex};
     use tower::ServiceExt;
@@ -1242,6 +1333,18 @@ mod tests {
         assert_eq!(
             OperationClass::from_http(&Method::GET, "/unknown"),
             OperationClass::Other
+        );
+        assert_eq!(
+            OperationClass::from_http(&Method::POST, "/api/v1/account-policy/sync"),
+            OperationClass::AccountPolicySync
+        );
+        assert_eq!(
+            OperationClass::from_http(&Method::POST, "/api/v1/account-policy/accept"),
+            OperationClass::AccountPolicySync
+        );
+        assert_eq!(
+            OperationClass::from_http(&Method::GET, "/api/v1/account-policy"),
+            OperationClass::AccountPolicySync
         );
     }
 
@@ -1440,5 +1543,374 @@ mod tests {
                 .all(|code| code != "completion_associated"),
             "derived abandonment must not reuse ingest completion: {line}"
         );
+    }
+
+    fn policy_state(state: &'static str) -> PolicyState {
+        PolicyState {
+            state,
+            email_verified: true,
+            documents: vec![Document {
+                purpose: "terms".to_owned(),
+                version: "terms-v1".to_owned(),
+                digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    .to_owned(),
+                locale: "en".to_owned(),
+                source: "https://lewo.app/legal/terms".to_owned(),
+                required: true,
+            }],
+            adult_confirmed: true,
+            analytics: false,
+            marketing: false,
+        }
+    }
+
+    fn policy_signal(
+        result: &Result<PolicyState, PolicyError>,
+        retry: PolicyRetryClass,
+    ) -> PolicySyncSignal {
+        PolicySyncSignal::from_result(result, retry, Duration::from_millis(4))
+    }
+
+    fn policy_alerts(signals: &ObservabilitySignals) -> Vec<FaultAlertKind> {
+        signals.account_policy_alert_monitor().emitted_alerts()
+    }
+
+    fn product_alerts(signals: &ObservabilitySignals) -> Vec<FaultAlertKind> {
+        signals.fault_alert_monitor().emitted_alerts()
+    }
+
+    fn assert_product_monitor_untouched(signals: &ObservabilitySignals) {
+        assert!(
+            product_alerts(signals).is_empty(),
+            "account-policy samples must stay off the onboarding and screen alert monitor"
+        );
+    }
+
+    fn recorded_onboarding() -> IngestOnboardingEventOutcome {
+        IngestOnboardingEventOutcome::Recorded {
+            event_id: IngestedOnboardingEventId::from_bytes([0x21; 16]),
+            received_at: ServerInstant::from_unix_micros(1_800_000_000_000_000),
+        }
+    }
+
+    fn onboarding_sync_failed(attempt_number: u8) -> IngestedOnboardingEventBody {
+        IngestedOnboardingEventBody::SynchronizationFailed {
+            operation_id: OperationId::from_bytes([0x31; 16]),
+            result_code: IngestedSynchronizationFailureCode::ResourceNotFound,
+            retryable: true,
+            attempt_number,
+            experiment: None,
+        }
+    }
+
+    fn onboarding_started() -> IngestedOnboardingEventBody {
+        IngestedOnboardingEventBody::OnboardingStarted {
+            operation_id: OperationId::from_bytes([0x31; 16]),
+            experiment: None,
+        }
+    }
+
+    fn record_onboarding_sync_failure(signals: &ObservabilitySignals, attempt_number: u8) {
+        signals.record_onboarding_event(
+            &onboarding_sync_failed(attempt_number),
+            &recorded_onboarding(),
+            ClientPlatform::Web,
+            "1",
+            CORRELATION,
+        );
+    }
+
+    fn record_onboarding_success(signals: &ObservabilitySignals) {
+        signals.record_onboarding_event(
+            &onboarding_started(),
+            &recorded_onboarding(),
+            ClientPlatform::Web,
+            "1",
+            CORRELATION,
+        );
+    }
+
+    fn record_eligibility_fallback(signals: &ObservabilitySignals) {
+        signals.record_screen_issued(
+            ExperimentDelivery::GuidedWithoutAssignment {
+                reason: GuidedWithoutAssignmentReason::EligibilityUnknown,
+            },
+            CORRELATION,
+        );
+    }
+
+    #[test]
+    fn account_policy_four_sync_failures_do_not_alert() {
+        let (_runtime, signals) = test_signals();
+        let failure = Err(PolicyError::Unavailable);
+        for _ in 0..4 {
+            signals.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        assert!(!policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures));
+        assert!(!policy_alerts(&signals).contains(&FaultAlertKind::FallbackOrErrorRate));
+        assert_product_monitor_untouched(&signals);
+    }
+
+    #[test]
+    fn account_policy_five_consecutive_sync_failures_alert_and_success_resets() {
+        let (_runtime, signals) = test_signals();
+        let failure = Err(PolicyError::Unavailable);
+        for _ in 0..4 {
+            signals.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        let eligible = Ok(policy_state("eligible"));
+        signals.record_account_policy_sync(policy_signal(&eligible, PolicyRetryClass::Applied));
+        for _ in 0..4 {
+            signals.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        assert!(
+            !policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "a successful sync must reset the consecutive-failure streak"
+        );
+        signals
+            .record_account_policy_sync(policy_signal(&failure, PolicyRetryClass::ProvisionRetry));
+        assert!(policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures));
+        assert_product_monitor_untouched(&signals);
+    }
+
+    #[test]
+    fn account_policy_unavailable_state_counts_as_a_sync_failure() {
+        let (_runtime, signals) = test_signals();
+        let unavailable = Ok(PolicyState::unavailable());
+        for _ in 0..5 {
+            signals.record_account_policy_sync(policy_signal(&unavailable, PolicyRetryClass::None));
+        }
+        assert_eq!(
+            PolicySyncOutcome::from_result(&unavailable).alert_result_code(),
+            "synchronization_failure"
+        );
+        assert!(policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures));
+        assert_product_monitor_untouched(&signals);
+    }
+
+    #[test]
+    fn account_policy_failure_rate_uses_existing_twenty_attempt_threshold() {
+        let (_runtime, below) = test_signals();
+        let failure = Err(PolicyError::Unavailable);
+        let eligible = Ok(policy_state("eligible"));
+        below.record_account_policy_sync(policy_signal(&failure, PolicyRetryClass::ProvisionRetry));
+        for _ in 0..19 {
+            below.record_account_policy_sync(policy_signal(&eligible, PolicyRetryClass::None));
+        }
+        assert!(
+            !policy_alerts(&below).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "exactly 5% (1/20) must stay under the existing rate alert"
+        );
+        assert_product_monitor_untouched(&below);
+
+        let (_runtime, above) = test_signals();
+        for _ in 0..2 {
+            above.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        for _ in 0..18 {
+            above.record_account_policy_sync(policy_signal(
+                &eligible,
+                PolicyRetryClass::ExactReplay,
+            ));
+        }
+        assert!(
+            policy_alerts(&above).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "2/20 sync failures must raise the >5% alert"
+        );
+        assert!(
+            !policy_alerts(&above).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "two failures must not satisfy the five-consecutive alert"
+        );
+        assert_product_monitor_untouched(&above);
+    }
+
+    #[test]
+    fn onboarding_consecutive_alert_survives_preceding_eligible_policy_sync() {
+        let (_runtime, signals) = test_signals();
+        let eligible = Ok(policy_state("eligible"));
+        for attempt in 1..=5 {
+            signals.record_account_policy_sync(policy_signal(&eligible, PolicyRetryClass::Applied));
+            record_onboarding_sync_failure(&signals, attempt);
+        }
+        assert!(
+            product_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "eligible policy syncs must not reset the onboarding consecutive-sync streak"
+        );
+        assert!(
+            !policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "eligible policy syncs are not account-policy failures"
+        );
+
+        let (_runtime, isolated) = test_signals();
+        for attempt in 1..=4 {
+            record_onboarding_sync_failure(&isolated, attempt);
+        }
+        isolated.record_account_policy_sync(policy_signal(
+            &Err(PolicyError::Unavailable),
+            PolicyRetryClass::ProvisionRetry,
+        ));
+        assert!(
+            !product_alerts(&isolated).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "an account-policy failure must not extend the onboarding streak"
+        );
+        assert!(
+            !policy_alerts(&isolated).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "one policy failure must stay below the five-consecutive threshold"
+        );
+    }
+
+    #[test]
+    fn account_policy_consecutive_alert_survives_interleaved_onboarding_success() {
+        let (_runtime, signals) = test_signals();
+        let failure = Err(PolicyError::Unavailable);
+        for _ in 0..5 {
+            record_onboarding_success(&signals);
+            signals.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        assert!(
+            policy_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "onboarding successes must not reset the account-policy failure streak"
+        );
+        assert!(
+            !product_alerts(&signals).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "account-policy failures must not extend the onboarding streak"
+        );
+
+        let (_runtime, isolated) = test_signals();
+        for _ in 0..4 {
+            isolated.record_account_policy_sync(policy_signal(
+                &failure,
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        record_onboarding_sync_failure(&isolated, 1);
+        assert!(
+            !policy_alerts(&isolated).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "an onboarding synchronization failure must not extend the policy streak"
+        );
+        assert!(
+            !product_alerts(&isolated).contains(&FaultAlertKind::ConsecutiveSyncFailures),
+            "one onboarding synchronization failure stays below the threshold"
+        );
+    }
+
+    #[test]
+    fn policy_samples_do_not_dilute_or_inflate_the_existing_fallback_rate() {
+        let (_runtime, diluted) = test_signals();
+        let eligible = Ok(policy_state("eligible"));
+        for _ in 0..2 {
+            record_eligibility_fallback(&diluted);
+        }
+        for _ in 0..18 {
+            record_onboarding_success(&diluted);
+        }
+        for _ in 0..20 {
+            diluted.record_account_policy_sync(policy_signal(&eligible, PolicyRetryClass::None));
+        }
+        assert!(
+            product_alerts(&diluted).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "20 eligible policy syncs must not dilute a 2/20 fallback rate below the alert"
+        );
+        assert!(
+            !policy_alerts(&diluted).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "eligible policy syncs are not account-policy failures"
+        );
+
+        let (_runtime, inflated) = test_signals();
+        record_eligibility_fallback(&inflated);
+        for _ in 0..19 {
+            record_onboarding_success(&inflated);
+        }
+        inflated.record_account_policy_sync(policy_signal(
+            &Err(PolicyError::Unavailable),
+            PolicyRetryClass::ProvisionRetry,
+        ));
+        assert!(
+            !product_alerts(&inflated).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "a policy failure must not push the existing 1/20 rate over 5%"
+        );
+
+        let (_runtime, policy_only) = test_signals();
+        for _ in 0..40 {
+            record_onboarding_success(&policy_only);
+        }
+        for _ in 0..2 {
+            policy_only.record_account_policy_sync(policy_signal(
+                &Err(PolicyError::Unavailable),
+                PolicyRetryClass::ProvisionRetry,
+            ));
+        }
+        for _ in 0..18 {
+            policy_only.record_account_policy_sync(policy_signal(
+                &eligible,
+                PolicyRetryClass::ExactReplay,
+            ));
+        }
+        assert!(
+            policy_alerts(&policy_only).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "the policy rate denominator is account-policy sync attempts only"
+        );
+        assert!(
+            !product_alerts(&policy_only).contains(&FaultAlertKind::FallbackOrErrorRate),
+            "policy failures must stay out of the existing fallback rate"
+        );
+    }
+
+    #[test]
+    fn account_policy_sync_logs_stay_closed_and_can_inherit_correlation() {
+        let (_runtime, signals) = test_signals();
+        let buf = BufferWriter(Arc::new(Mutex::new(Vec::new())));
+        let subscriber = Registry::default().with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_ansi(false)
+                .with_span_list(true)
+                .with_writer(buf.clone()),
+        );
+        let eligible = Ok(policy_state("subscription_required"));
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!(
+                "http.request",
+                correlation_id = CORRELATION,
+                operation_class = "account_policy_sync",
+            );
+            span.in_scope(|| {
+                PolicyTelemetrySink::record_policy_sync(
+                    &signals,
+                    policy_signal(&eligible, PolicyRetryClass::ExactReplay),
+                );
+            });
+        });
+        let bytes = buf.0.lock().expect("buffer lock").clone();
+        let line = String::from_utf8(bytes).expect("utf8");
+        assert!(line.contains("account_policy.sync"), "{line}");
+        assert!(line.contains("subscription_required"), "{line}");
+        assert!(line.contains("exact_replay"), "{line}");
+        assert!(line.contains(CORRELATION), "{line}");
+        assert!(!line.contains("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+        assert!(!line.contains("https://lewo.app/legal/terms"));
+        let lowered = line.to_ascii_lowercase();
+        assert!(!lowered.contains("subject"));
+        assert!(!lowered.contains("email"));
+        assert!(!lowered.contains("token"));
+        assert!(!lowered.contains("password"));
+        assert!(!lowered.contains("fingerprint"));
+        assert!(!lowered.contains("bearer"));
+        assert!(!line.contains("label(\"correlation_id\""));
     }
 }

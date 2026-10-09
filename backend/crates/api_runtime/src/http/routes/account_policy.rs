@@ -14,6 +14,9 @@ use axum::{
 };
 use identity_access::application::ports::VerifiedExternalPrincipal;
 use serde::Deserialize;
+use tracing::Instrument;
+
+use crate::http::error_envelope::RequestCorrelationId;
 
 /// TypeSpec policy bodies are small; a tighter cap than profile mutations still
 /// admits valid accept/choices/withdraw documents.
@@ -26,9 +29,26 @@ pub fn routes(runtime: AccountPolicyRuntime) -> Router {
         .route("/api/v1/account-policy/accept", post(accept))
         .route("/api/v1/account-policy/choices", post(choices))
         .route("/api/v1/account-policy/withdraw", post(withdraw))
+        .layer(middleware::from_fn(correlate_policy_request))
         .layer(DefaultBodyLimit::max(POLICY_MAX_BODY_BYTES))
         .layer(middleware::from_fn(policy_error_surface))
         .with_state(runtime)
+}
+
+/// Parent span for policy handlers. Correlation is a log/trace field only.
+async fn correlate_policy_request(request: Request, next: Next) -> Response {
+    let correlation = request
+        .extensions()
+        .get::<RequestCorrelationId>()
+        .map(RequestCorrelationId::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let span = tracing::info_span!(
+        "account_policy.sync",
+        operation_class = "account_policy_sync",
+        correlation_id = correlation.as_str(),
+    );
+    next.run(request).instrument(span).await
 }
 
 /// Cache-Control: no-store on every policy response, and TypeSpec `{code}` bodies
@@ -238,7 +258,18 @@ pub async fn require_policy(
                 .into_response(),
         );
     };
-    match runtime.synchronize(principal, None).await {
+    let correlation = request
+        .extensions()
+        .get::<RequestCorrelationId>()
+        .map(RequestCorrelationId::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let span = tracing::info_span!(
+        "account_policy.sync",
+        operation_class = "account_policy_sync",
+        correlation_id = correlation.as_str(),
+    );
+    match runtime.synchronize(principal, None).instrument(span).await {
         Ok(state) if state.state == "eligible" => next.run(request).await,
         Ok(state) => with_no_store((StatusCode::FORBIDDEN, Json(state)).into_response()),
         Err(error) => response(Err(error)),
