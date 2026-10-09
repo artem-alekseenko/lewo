@@ -43,7 +43,17 @@
 #
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
-# quickstart §1). Do not reimplement that procedure in workflow YAML.
+# quickstart §1). The script verifies the language-profile project and then the
+# account-policy project on Node.js 24.18.0 (T023, FR-014, Constitution
+# Delivery). Do not reimplement that procedure in workflow YAML.
+#
+# T023 architecture: the architecture_* steps below include account_policy
+# module, schema, and composition boundaries. The following account-policy
+# boundary step re-invokes the assertions that name that module.
+# T023 security: secret scanning stays in the secret-scan job. The
+# account-policy security step runs source foreign-schema denial, CLI
+# redaction, and unknown-field fixture rejection. Database role isolation
+# remains in the workspace test step. Do not skip those tests here.
 #
 # Constitution XII container-first delivery is not claimed complete here:
 # the verify job does not build or scan deployable images. The sbom,
@@ -93,6 +103,7 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             specs/001-language-profile-onboarding/contracts/package-lock.json
+            specs/004-registration-account-policy/contracts/package-lock.json
 
       - name: TypeSpec regeneration, drift, and untracked generated output
         run: bash scripts/contracts/verify-generated.sh
@@ -134,6 +145,23 @@ jobs:
             --test identity_lifecycle_and_conflict \
             --test identity_policy_principal_port \
             architecture_
+
+      # T023: account_policy is in these architecture inventories. Filters are
+      # per binary so a name that exists in only one target cannot fail another.
+      - name: Account policy architecture boundaries
+        working-directory: backend
+        run: |
+          cargo test --locked --package lewo_tests --test architecture_module_boundaries -- architecture_module_namespaces_exist_for_each_domain_crate
+          cargo test --locked --package lewo_tests --test architecture_schema_sql_boundaries -- architecture_schema_ownership_policy_map_is_deterministic architecture_module_sources_respect_schema_ownership
+          cargo test --locked --package lewo_tests --test architecture_composition_boundaries -- architecture_composition_sources_forbid_infrastructure_and_sqlx_row_types
+
+      # T023: static security checks. The database privilege-matrix test stays
+      # in the workspace step below and is not filtered out here.
+      - name: Account policy security redaction and foreign-schema denial
+        working-directory: backend
+        run: |
+          cargo test --locked --package account_policy --test us2_role_isolation_restore_rights_and_cli_redaction -- account_policy_sources_do_not_query_foreign_schemas cli_capture_redacts_uid_email_token_password_and_key_material
+          cargo test --locked --package account_policy --test us1_access_consent_and_schema_fixtures -- schema_fixtures_reject_unknown_identity_fields_and_empty_eligible_registry
 
       - name: Rust workspace tests
         working-directory: backend
