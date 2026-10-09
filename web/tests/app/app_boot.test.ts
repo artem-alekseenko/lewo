@@ -6,6 +6,23 @@ import {
   FakeAuthTokenProvider,
 } from "@/app/auth/fake_auth_token_provider";
 import App from "@/App.vue";
+import { AuthenticatedApiClient } from "@/shared/contracts/api_client";
+import { createOnboardingController } from "@/features/onboarding/application/onboarding_controller";
+import { createOperationIdLifecycle } from "@/features/onboarding/application/operation_id";
+import {
+  SCREEN_RESOLVE_PATH,
+  createScreenResolveClient,
+} from "@/features/onboarding/application/resolve_screen";
+import { createSubmitProfileMutation } from "@/features/onboarding/application/submit_profile_mutation";
+import { createLanguageProfileForm } from "@/features/onboarding/domain/language_profile_form";
+import { createRendererRegistry } from "@/features/onboarding/interface/renderer/registry";
+import { ACCOUNT_POLICY_SYNC_PATH } from "@/features/account/policy_client";
+import {
+  eligiblePolicyState,
+  isAccountPolicySyncRequest,
+  readPolicyFixture,
+  requestPathname,
+} from "../account/policy_test_support";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 
@@ -41,9 +58,13 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     const main = mainSource();
 
     expect(app).toMatch(/OnboardingView/);
+    expect(app).toMatch(/AccountGate/);
     expect(app).toMatch(
       /features\/onboarding\/interface\/OnboardingView\.vue/,
     );
+    expect(app).toMatch(/features\/account\/AccountGate\.vue/);
+    expect(app).not.toMatch(/v-if="controller \|\| authTokenProvider"/);
+    expect(app).not.toMatch(/v-if="props\.controller"/);
     expect(main).toMatch(/createApp\(App\)/);
     expect(main).toMatch(/\.mount\(/);
     expect(main).toMatch(/from "\.\/App\.vue"/);
@@ -81,13 +102,18 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     );
   });
 
-  it("renders OnboardingView from the application shell", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(
-      () =>
-        new Promise<Response>(() => {
-          /* unresolved so the composed view stays in resolving */
-        }),
-    );
+  it("renders OnboardingView from the application shell only after eligible policy sync", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return new Response(JSON.stringify(eligiblePolicyState()), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Promise<Response>(() => {
+        /* unresolved so the composed view stays in resolving */
+      });
+    });
 
     const wrapper = mount(App, {
       props: {
@@ -101,15 +127,78 @@ describe("App.vue and main.ts guided boot (T216)", () => {
     });
 
     expect(wrapper.get(".app__title").text()).toBe("Lewo");
+    expect(wrapper.find(".onboarding-view").exists()).toBe(false);
+    await vi.waitFor(() => {
+      expect(wrapper.find(".onboarding-view").exists()).toBe(true);
+    });
     expect(wrapper.get(".onboarding-view").attributes("data-phase")).toBe(
       "resolving",
     );
     expect(wrapper.get(".onboarding-view__status").text()).toBe(
       "Loading onboarding.",
     );
-    await vi.waitFor(() => {
-      expect(fetchImpl).toHaveBeenCalled();
+    const paths = fetchImpl.mock.calls.map(([input]) => requestPathname(input ?? ""));
+    expect(paths[0]).toBe(ACCOUNT_POLICY_SYNC_PATH);
+    expect(paths.includes(SCREEN_RESOLVE_PATH)).toBe(true);
+    expect(paths.indexOf(SCREEN_RESOLVE_PATH)).toBeGreaterThan(
+      paths.indexOf(ACCOUNT_POLICY_SYNC_PATH),
+    );
+    wrapper.unmount();
+  });
+
+  it("does not mount an injected onboarding controller before eligible policy sync (FR-011, AC-US1)", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return new Response(
+          JSON.stringify(
+            readPolicyFixture("states/consent-required-unverified.json"),
+          ),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      throw new Error(`onboarding must not run: ${requestPathname(input ?? "")}`);
     });
+    const tokens = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const api = new AuthenticatedApiClient({
+      auth: tokens,
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    });
+    const operationIds = createOperationIdLifecycle();
+    const controller = createOnboardingController({
+      resolve: createScreenResolveClient(api),
+      submit: createSubmitProfileMutation(api, operationIds),
+      operationIds,
+      form: createLanguageProfileForm(),
+      registry: createRendererRegistry(),
+    });
+    const wrapper = mount(App, {
+      props: {
+        controller,
+        authTokenProvider: tokens,
+        fetch: fetchImpl,
+        origin: APPLICATION_ORIGIN,
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe(
+        "consent_required",
+      );
+    });
+    expect(wrapper.find(".onboarding-view").exists()).toBe(false);
+    expect(controller.getSnapshot().phase).toBe("resolving");
+    expect(
+      fetchImpl.mock.calls.some(
+        ([input]) => requestPathname(input ?? "") === SCREEN_RESOLVE_PATH,
+      ),
+    ).toBe(false);
     wrapper.unmount();
   });
 });

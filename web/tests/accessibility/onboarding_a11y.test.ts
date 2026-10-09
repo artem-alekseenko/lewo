@@ -31,6 +31,10 @@ import { LANGUAGE_PROFILE_MUTATIONS_PATH } from "@/features/onboarding/infrastru
 import { createLanguageProfileForm } from "@/features/onboarding/domain/language_profile_form";
 import { createGuidedRendererRegistry } from "@/features/onboarding/interface/renderer";
 import {
+  eligiblePolicyState,
+  isAccountPolicySyncRequest,
+} from "../account/policy_test_support";
+import {
   AT_LEAST_ONE_TARGET_INSTRUCTION_FALLBACK,
   atLeastOneSelectionInstructionId,
   nextTabTarget,
@@ -118,6 +122,9 @@ function fetchForDocument(
 ): ReturnType<typeof vi.fn<typeof fetch>> {
   const accepted = readFixture("mutations/accepted.json");
   return vi.fn<typeof fetch>(async (input, init) => {
+    if (isAccountPolicySyncRequest(input)) {
+      return jsonResponse(eligiblePolicyState());
+    }
     const url = input instanceof URL ? input : new URL(String(input));
     if (url.pathname === SCREEN_RESOLVE_PATH) {
       return jsonResponse(documentForResolve(document, init));
@@ -143,17 +150,17 @@ function mountApp(
   document.body.append(attachTo);
   return mount(App, {
     attachTo,
-    props:
-      extras.controller === undefined
-        ? {
-            authTokenProvider: new FakeAuthTokenProvider({
-              kind: "valid",
-              token: FAKE_AUTH_TOKEN,
-            }),
-            fetch: fetchImpl,
-            origin: APPLICATION_ORIGIN,
-          }
-        : { controller: extras.controller },
+    props: {
+      ...(extras.controller === undefined
+        ? {}
+        : { controller: extras.controller }),
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    },
   });
 }
 
@@ -709,6 +716,9 @@ describe("onboarding WCAG 2.2 AA automated checks (T239)", () => {
   it("meets WCAG 2.2 AA and keyboard completion for the safe local fallback (FR-A11Y-001, AC-US5-001/002)", async () => {
     const errorBody = readFixture("errors/screen-compatibility-unavailable.json");
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return jsonResponse(eligiblePolicyState());
+      }
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === ONBOARDING_EVENTS_PATH) {
         return jsonResponse(readFixture("ingestion/recorded.json"));

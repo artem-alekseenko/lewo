@@ -32,6 +32,10 @@ import { createSubmitProfileMutation } from "@/features/onboarding/application/s
 import { LANGUAGE_PROFILE_MUTATIONS_PATH } from "@/features/onboarding/infrastructure/profile_api";
 import { createLanguageProfileForm } from "@/features/onboarding/domain/language_profile_form";
 import { createRendererRegistry } from "@/features/onboarding/interface/renderer/registry";
+import {
+  eligiblePolicyState,
+  isAccountPolicySyncRequest,
+} from "../account/policy_test_support";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const ONBOARDING_EVENTS_PATH = "/api/v1/onboarding/events";
@@ -50,6 +54,10 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function eligiblePolicyResponse(): Response {
+  return jsonResponse(eligiblePolicyState());
 }
 
 function cloneRecord(value: unknown): Record<string, unknown> {
@@ -132,17 +140,17 @@ function mountRoot(
   document.body.append(attachTo);
   return mount(App, {
     attachTo,
-    props:
-      extras.controller === undefined
-        ? {
-            authTokenProvider: new FakeAuthTokenProvider({
-              kind: "valid",
-              token: FAKE_AUTH_TOKEN,
-            }),
-            fetch: fetchImpl,
-            origin: APPLICATION_ORIGIN,
-          }
-        : { controller: extras.controller },
+    props: {
+      ...(extras.controller === undefined
+        ? {}
+        : { controller: extras.controller }),
+      authTokenProvider: new FakeAuthTokenProvider({
+        kind: "valid",
+        token: FAKE_AUTH_TOKEN,
+      }),
+      fetch: fetchImpl,
+      origin: APPLICATION_ORIGIN,
+    },
   });
 }
 
@@ -163,15 +171,18 @@ describe("composed onboarding root flow (T221)", () => {
 
   it("shows loading on the composed root before the guided first-save document arrives (AC-US1-003)", async () => {
     let release: ((value: Response) => void) | undefined;
-    const fetchImpl = vi.fn<typeof fetch>(
-      () =>
-        new Promise<Response>((resolve) => {
-          release = resolve;
-        }),
-    );
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    });
     const wrapper = mountRoot(fetchImpl);
 
     expect(wrapper.get(".app__title").text()).toBe("Lewo");
+    await waitForPhase(wrapper, "resolving");
     expect(wrapper.get(".onboarding-view").attributes("data-phase")).toBe(
       "resolving",
     );
@@ -205,6 +216,9 @@ describe("composed onboarding root flow (T221)", () => {
     });
     const accepted = readFixture("mutations/accepted.json");
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
         return jsonResponse(documentForResolve(document, init));
@@ -238,12 +252,16 @@ describe("composed onboarding root flow (T221)", () => {
       "Language profile saved.",
     );
     expect(eventBodiesFromFetch(fetchImpl)).toEqual([]);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    const mutateInput = fetchImpl.mock.calls[1]?.[0];
+    const mutationCall = fetchImpl.mock.calls.find(([input]) => {
+      const url = input instanceof URL ? input : new URL(String(input));
+      return url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH;
+    });
+    expect(mutationCall).toBeDefined();
+    const mutateInput = mutationCall?.[0];
     expect(mutateInput).toBeInstanceOf(URL);
     expect((mutateInput as URL).pathname).toBe(LANGUAGE_PROFILE_MUTATIONS_PATH);
     const mutationBody = JSON.parse(
-      String(fetchImpl.mock.calls[1]?.[1]?.body),
+      String(mutationCall?.[1]?.body),
     ) as Record<string, unknown>;
     expect(parseProfileMutationRequest(mutationBody).ok).toBe(true);
     expect(mutationBody).not.toHaveProperty("observedVersion");
@@ -260,7 +278,12 @@ describe("composed onboarding root flow (T221)", () => {
     const errorBody = readFixture(
       "errors/account-access-unavailable-resolve-screen-document.json",
     );
-    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(errorBody, 409));
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
+      return jsonResponse(errorBody, 409);
+    });
     const wrapper = mountRoot(fetchImpl);
     await waitForPhase(wrapper, "terminal_failure");
     await flushPromises();
@@ -283,7 +306,10 @@ describe("composed onboarding root flow (T221)", () => {
 
   it("renders reconnect on the composed root and recovers after Try again", async () => {
     const document = firstSaveDocument();
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
       throw new TypeError("Failed to fetch");
     });
     const wrapper = mountRoot(fetchImpl);
@@ -303,6 +329,9 @@ describe("composed onboarding root flow (T221)", () => {
     );
 
     fetchImpl.mockImplementation(async (input, init) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
         return jsonResponse(documentForResolve(document, init));
@@ -320,6 +349,9 @@ describe("composed onboarding root flow (T221)", () => {
   it("renders the fixed safe local fallback on 406 compatibility failure (FR-SCR-009)", async () => {
     const errorBody = readFixture("errors/screen-compatibility-unavailable.json");
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === ONBOARDING_EVENTS_PATH) {
         return jsonResponse(readFixture("ingestion/recorded.json"));
@@ -365,6 +397,9 @@ describe("composed onboarding root flow (T221)", () => {
   it("uses the fixed safe local fallback when a required section has no independent renderer (FR-SCR-009)", async () => {
     const document = firstSaveDocument();
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return eligiblePolicyResponse();
+      }
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
         return jsonResponse(documentForResolve(document, init));
