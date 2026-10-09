@@ -206,6 +206,15 @@ function recoveryMessage(code: AuthFlowError["code"]): string {
   }
 }
 
+/**
+ * Programmatic heading and error-summary focus must paint a visible ring.
+ * `focus({ focusVisible: true })` matches `:focus-visible` in Chromium and
+ * Firefox; unknown dictionary entries are ignored where the option is absent.
+ */
+function focusVisibly(element: HTMLElement | undefined): void {
+  element?.focus({ focusVisible: true });
+}
+
 async function focusHeadingIfViewChanged(): Promise<void> {
   const next = gateView();
   if (next === focusedView) {
@@ -213,7 +222,7 @@ async function focusHeadingIfViewChanged(): Promise<void> {
   }
   focusedView = next;
   await nextTick();
-  heading.value?.focus();
+  focusVisibly(heading.value);
 }
 
 function documentHref(source: string): string | undefined {
@@ -250,7 +259,7 @@ async function announce(text: string, isError = false): Promise<void> {
   message.value = text;
   error.value = isError;
   await nextTick();
-  feedback.value?.focus();
+  focusVisibly(feedback.value);
 }
 
 async function sync(epoch = generation): Promise<void> {
@@ -355,6 +364,7 @@ function showRegistration(): void {
 }
 
 async function auth(action: AuthAction): Promise<void> {
+  const viewAtStart = gateView();
   if (
     pendingLink.value &&
     !signedIn.value &&
@@ -382,6 +392,7 @@ async function auth(action: AuthAction): Promise<void> {
   message.value = "";
   error.value = false;
   clearFieldErrors();
+  let failed = false;
   if (action === "logout") {
     generation += 1;
     clearPendingOperations();
@@ -409,6 +420,7 @@ async function auth(action: AuthAction): Promise<void> {
       await announce("Способ входа добавлен к этому аккаунту.");
     }
   } catch (caught) {
+    failed = true;
     const code = caught instanceof AuthFlowError ? caught.code : "invalid";
     if (code === "invalid") {
       markInvalidFields(action);
@@ -420,6 +432,13 @@ async function auth(action: AuthAction): Promise<void> {
     if (activeSyncEpoch !== generation) {
       busy.value = false;
     }
+  }
+  // A successful view change announces through the status live region, then
+  // returns focus to the new heading. Error summaries keep the focus taken
+  // by announce() so the invalid fields stay associated with that summary.
+  if (!failed && gateView() !== viewAtStart) {
+    focusedView = viewAtStart;
+    await focusHeadingIfViewChanged();
   }
 }
 
