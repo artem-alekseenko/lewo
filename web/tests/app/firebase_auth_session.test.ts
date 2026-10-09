@@ -341,5 +341,333 @@ describe("FirebaseAuthSession", () => {
     );
     expect(source).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
     expect(source).not.toMatch(/\bdeleteUser\b/);
+    expect(source).not.toMatch(/\bfetchSignInMethodsForEmail\b/);
+    expect(source).not.toMatch(/\blinkWithRedirect\b/);
+    expect(source).not.toMatch(/\bupdateEmail\b/);
+  });
+
+  it("clears an in-memory collision credential on logout without linking", async () => {
+    firebase.calls.credentialFromError.mockReturnValue({
+      providerId: "google.com",
+      idToken: "synthetic-collision-token",
+    });
+    firebase.calls.signInWithPopup.mockRejectedValue({
+      code: "auth/account-exists-with-different-credential",
+      message: "owner@example.com synthetic-collision-token",
+    });
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+
+    const collision = await session.act("google").then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(collision).toMatchObject({ code: "collision", message: "collision" });
+    expect(JSON.stringify(collision)).not.toContain("owner@example.com");
+    expect(JSON.stringify(collision)).not.toContain("synthetic-collision-token");
+    expect(seen.at(-1)?.pendingLink).toBe(true);
+    expect(firebase.calls.linkWithCredential).not.toHaveBeenCalled();
+
+    await session.act("logout");
+    expect(seen.at(-1)).toEqual({
+      signedIn: false,
+      emailVerified: false,
+      pendingLink: false,
+    });
+    expect(JSON.stringify(seen)).not.toContain("synthetic-collision-token");
+    expect(firebase.calls.linkWithCredential).not.toHaveBeenCalled();
+  });
+
+  it("does not retain a collision credential once logout has superseded Google sign-in", async () => {
+    let rejectPopup: (error: unknown) => void = () => {};
+    firebase.calls.signInWithPopup.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectPopup = reject;
+        }),
+    );
+    let releaseSignOut: () => void = () => {};
+    firebase.calls.signOut.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseSignOut = () => {
+            firebase.setUser(null);
+            resolve(undefined);
+          };
+        }),
+    );
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+
+    const google = session.act("google");
+    const loggingOut = session.act("logout");
+    rejectPopup({
+      code: "auth/account-exists-with-different-credential",
+      customData: { email: "owner@example.com" },
+    });
+
+    const failure = await google.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ code: "cancelled", message: "cancelled" });
+    expect(JSON.stringify(failure)).not.toContain("owner@example.com");
+    expect(seen.at(-1)?.pendingLink).toBe(false);
+    expect(firebase.calls.credentialFromError).not.toHaveBeenCalled();
+    expect(firebase.calls.linkWithCredential).not.toHaveBeenCalled();
+
+    releaseSignOut();
+    await loggingOut;
+    expect(seen.at(-1)).toEqual({
+      signedIn: false,
+      emailVerified: false,
+      pendingLink: false,
+    });
+  });
+
+  it("drops a retained collision credential after a later Google sign-in succeeds", async () => {
+    firebase.calls.credentialFromError.mockReturnValue({
+      providerId: "google.com",
+      idToken: "synthetic-collision-token",
+    });
+    firebase.calls.signInWithPopup.mockRejectedValueOnce({
+      code: "auth/account-exists-with-different-credential",
+    });
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+    await expect(session.act("google")).rejects.toMatchObject({ code: "collision" });
+    expect(seen.at(-1)?.pendingLink).toBe(true);
+
+    firebase.calls.signInWithPopup.mockImplementation(async () => {
+      firebase.setUser(user({ emailVerified: true }));
+    });
+    await session.act("google");
+    expect(seen.at(-1)).toMatchObject({
+      signedIn: true,
+      pendingLink: false,
+    });
+    expect(firebase.calls.linkWithCredential).not.toHaveBeenCalled();
+    expect(JSON.stringify(seen)).not.toContain("synthetic-collision-token");
+  });
+
+  it("links Google only through an explicit popup and keeps the credential if that popup is cancelled", async () => {
+    firebase.calls.credentialFromError.mockReturnValue({
+      providerId: "google.com",
+      idToken: "synthetic-collision-token",
+    });
+    firebase.calls.signInWithPopup.mockRejectedValue({
+      code: "auth/account-exists-with-different-credential",
+    });
+    firebase.setUser(user({ emailVerified: true }));
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+    await expect(session.act("google")).rejects.toMatchObject({ code: "collision" });
+
+    firebase.calls.linkWithPopup.mockRejectedValueOnce({
+      code: "auth/popup-closed-by-user",
+      message: "owner@example.com synthetic-collision-token",
+    });
+    const cancelled = await session.act("linkGoogle").then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(cancelled).toMatchObject({ code: "cancelled", message: "cancelled" });
+    expect(JSON.stringify(cancelled)).not.toContain("synthetic-collision-token");
+    expect(seen.at(-1)?.pendingLink).toBe(true);
+
+    firebase.calls.linkWithPopup.mockResolvedValueOnce(undefined);
+    await session.act("linkGoogle");
+    expect(firebase.calls.linkWithPopup).toHaveBeenCalledTimes(2);
+    expect(firebase.calls.linkWithPopup.mock.calls[1]?.[0]).toBe(firebase.currentUser);
+    expect(seen.at(-1)?.pendingLink).toBe(false);
+    expect(JSON.stringify(seen)).not.toContain("synthetic-collision-token");
+  });
+
+  it("links a password only for the verified signed-in email", async () => {
+    const session = new FirebaseAuthSession(authHandle());
+    firebase.setUser(user({ email: "owner@example.com", emailVerified: false }));
+    const rejected = await session
+      .act("linkPassword", "other@example.com", "secret-password")
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(rejected).toMatchObject({ code: "invalid", message: "invalid" });
+    expect(JSON.stringify(rejected)).not.toContain("other@example.com");
+    expect(JSON.stringify(rejected)).not.toContain("secret-password");
+    expect(firebase.calls.linkWithCredential).not.toHaveBeenCalled();
+
+    firebase.setUser(user({ email: "owner@example.com", emailVerified: true }));
+    await session.act("linkPassword", "other@example.com", "secret-password");
+    expect(firebase.calls.linkWithCredential).toHaveBeenCalledWith(
+      firebase.currentUser,
+      { email: "owner@example.com", password: "secret-password" },
+    );
+    expect(firebase.calls.linkWithCredential.mock.calls[0]?.[1]).not.toMatchObject({
+      email: "other@example.com",
+    });
+  });
+
+  it("drops the collision credential when explicit linking fails closed", async () => {
+    firebase.calls.credentialFromError.mockReturnValue({
+      providerId: "google.com",
+      idToken: "synthetic-collision-token",
+    });
+    firebase.calls.signInWithPopup.mockRejectedValue({
+      code: "auth/account-exists-with-different-credential",
+    });
+    firebase.setUser(user({ emailVerified: true }));
+    firebase.calls.linkWithCredential.mockRejectedValue({
+      code: "auth/invalid-credential",
+      message: "synthetic-collision-token owner@example.com",
+    });
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+    await expect(session.act("google")).rejects.toMatchObject({ code: "collision" });
+
+    const failure = await session.act("completeLink").then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ code: "invalid", message: "invalid" });
+    expect(JSON.stringify(failure)).not.toContain("synthetic-collision-token");
+    expect(JSON.stringify(failure)).not.toContain("owner@example.com");
+    expect(seen.at(-1)?.pendingLink).toBe(false);
+  });
+
+  it("maps cancellation and provider errors without echoing account material", async () => {
+    const cases = [
+      ["auth/cancelled-popup-request", "cancelled"],
+      ["auth/popup-blocked", "retry"],
+      ["auth/too-many-requests", "retry"],
+      ["auth/invalid-credential", "invalid"],
+    ] as const;
+    const session = new FirebaseAuthSession(authHandle());
+
+    for (const [firebaseCode, expected] of cases) {
+      firebase.calls.signInWithPopup.mockRejectedValueOnce({
+        code: firebaseCode,
+        message: "owner@example.com synthetic-id-token",
+      });
+      const failure = await session.act("google").then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(failure).toMatchObject({ code: expected, message: expected });
+      expect(JSON.stringify(failure)).not.toContain("owner@example.com");
+      expect(JSON.stringify(failure)).not.toContain("synthetic-id-token");
+    }
+  });
+
+  it("hides invalid reset accounts and retries network failures without the address", async () => {
+    firebase.calls.sendPasswordResetEmail.mockRejectedValueOnce({
+      code: "auth/invalid-email",
+      message: "invalid owner@example.com",
+    });
+    const session = new FirebaseAuthSession(authHandle());
+    await expect(session.act("reset", "owner@example.com")).resolves.toBeUndefined();
+
+    firebase.calls.sendPasswordResetEmail.mockRejectedValueOnce({
+      code: "auth/network-request-failed",
+      message: "owner@example.com synthetic-id-token",
+    });
+    const failure = await session.act("reset", "owner@example.com").then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ code: "retry", message: "retry" });
+    expect(JSON.stringify(failure)).not.toContain("owner@example.com");
+    expect(JSON.stringify(failure)).not.toContain("synthetic-id-token");
+  });
+
+  it("cancels a superseded sign-in without signing out the newer attempt", async () => {
+    let releaseFirst: () => void = () => {};
+    let releaseSecond: () => void = () => {};
+    let calls = 0;
+    firebase.calls.signInWithEmailAndPassword.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+        firebase.setUser(user({ email: "first@example.com", emailVerified: true }));
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      firebase.setUser(user({ email: "second@example.com", emailVerified: false }));
+    });
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+
+    const first = session.act("signIn", "first@example.com", "secret-one");
+    const second = session.act("signIn", "second@example.com", "secret-two");
+    releaseFirst();
+    const firstFailure = await first.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(firstFailure).toMatchObject({ code: "cancelled", message: "cancelled" });
+    expect(firebase.calls.signOut).not.toHaveBeenCalled();
+
+    releaseSecond();
+    await second;
+    expect(seen.at(-1)).toEqual({
+      signedIn: true,
+      emailVerified: false,
+      pendingLink: false,
+    });
+    expect(JSON.stringify(seen)).not.toContain("first@example.com");
+    expect(JSON.stringify(seen)).not.toContain("secret-one");
+    expect(JSON.stringify(seen)).not.toContain("secret-two");
+  });
+
+  it("fail-closes listeners when a stale sign-in cannot be signed out", async () => {
+    let releaseSignIn: () => void = () => {};
+    firebase.calls.signInWithEmailAndPassword.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        releaseSignIn = resolve;
+      });
+      firebase.setUser(user({ email: "owner@example.com", emailVerified: true }));
+    });
+    let signOutCalls = 0;
+    firebase.calls.signOut.mockImplementation(async () => {
+      signOutCalls += 1;
+      if (signOutCalls === 1) {
+        firebase.setUser(null);
+        return;
+      }
+      throw Object.assign(new Error("sign-out failed owner@example.com synthetic-id-token"), {
+        code: "auth/network-request-failed",
+      });
+    });
+    const seen: SessionState[] = [];
+    const session = new FirebaseAuthSession(authHandle());
+    session.subscribe((state) => seen.push(state));
+
+    const signingIn = session.act("signIn", "owner@example.com", "secret");
+    const loggingOut = session.act("logout");
+    releaseSignIn();
+
+    const failure = await signingIn.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ code: "cancelled", message: "cancelled" });
+    expect(JSON.stringify(failure)).not.toContain("owner@example.com");
+    expect(JSON.stringify(failure)).not.toContain("synthetic-id-token");
+    await loggingOut;
+    expect(seen.at(-1)).toEqual({
+      signedIn: false,
+      emailVerified: false,
+      pendingLink: false,
+    });
   });
 });

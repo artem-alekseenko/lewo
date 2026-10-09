@@ -312,6 +312,9 @@ onMounted(() => {
     }
     if (accountChanged) {
       clearFieldErrors();
+      // The sign-in and link forms share one password ref. Hide it as soon
+      // as logout or an account change leaves the view that collected it.
+      clearSecret();
     }
     terms.value = false;
     privacy.value = false;
@@ -372,6 +375,8 @@ async function auth(action: AuthAction): Promise<void> {
   }
   const proofCancel =
     action === "logout" && !signedIn.value && pendingLink.value;
+  const submittedEmail = email.value;
+  const submittedPassword = password.value;
   noteAuthFlight(1);
   busy.value = true;
   message.value = "";
@@ -384,9 +389,10 @@ async function auth(action: AuthAction): Promise<void> {
     state.value = null;
     signedIn.value = false;
     pendingLink.value = false;
+    clearSecret();
   }
   try {
-    await session.act(action, email.value, password.value);
+    await session.act(action, submittedEmail, submittedPassword);
     if (proofCancel) {
       await announce("Привязка отменена. Можно войти снова.");
     } else if (action === "logout") {
