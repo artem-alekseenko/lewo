@@ -11,8 +11,10 @@
  *    output dir RW, sealed HOME, no repository/HOME/storage-root/SSH/Docker).
  *    Cursor `--trust` and its sandbox helper write under `$HOME/.cursor`
  *    (`projects/.workspace-trusted`, `sandbox-policies`). That directory is a
- *    writable overlay in the provider state root. `cli-config.json` is
- *    re-bound read-only on top, and auth stays read-only.
+ *    writable overlay in the provider state root. Each launch copies the
+ *    sealed `cli-config.json` into that overlay as a normal file: the CLI
+ *    atomically replaces it on startup, and a read-only bind makes that
+ *    rename fail with EBUSY. The sealed source file and auth stay read-only.
  * 2. Cursor permission deny owns model-tool denial (Shell/Write/WebFetch/MCP
  *    /credential Read). Provider process network is retained for Cursor API
  *    transport and is distinct from model WebFetch/shell authority.
@@ -74,8 +76,7 @@ export interface CursorReviewerSealedHome {
   readonly sealedConfigJson: string;
   /**
    * Writable host directory bind-mounted over `homeAbs/.cursor`.
-   * Holds Cursor trust and sandbox-policy files. `cli-config.json` is not
-   * authoritative here; the sealed file is mounted read-only on top.
+   * Holds Cursor trust, sandbox-policy, and the per-launch cli-config copy.
    */
   readonly cursorStateAbs: string;
 }
@@ -361,22 +362,29 @@ export function ensureReviewerCursorHome(input: {
   ]);
   const configAbs = path.join(cursorDir, "cli-config.json");
   const authDestAbs = path.join(configDir, "auth.json");
-  // Writable store for Cursor's own `$HOME/.cursor` runtime files. A
-  // placeholder inode lets bubblewrap re-bind the sealed cli-config read-only
-  // after this directory overlays `.cursor`.
+  // Writable store for Cursor's own `$HOME/.cursor` runtime files.
+  // The sealed config is copied here on every launch. The CLI replaces that
+  // copy with an atomic rename; binding the sealed inode read-only fails
+  // that rename with EBUSY and the reviewer exits before it can review.
   const cursorStateAbs = ensureDirContained(input.providerStateRoot, [
     "reviewer-runtime",
     "cursor-dotdir-state",
   ]);
-  const configPlaceholder = path.join(cursorStateAbs, "cli-config.json");
-  if (!fs.existsSync(configPlaceholder)) {
-    fs.writeFileSync(configPlaceholder, "{}\n", { mode: 0o600 });
-  }
   const sealedConfigJson = buildSealedCursorCliConfig({
     authDestAbs,
     configAbs,
   });
   writeSealedReadonlyFile(configAbs, sealedConfigJson);
+  const configCopyAbs = path.join(cursorStateAbs, "cli-config.json");
+  try {
+    fs.chmodSync(configCopyAbs, 0o600);
+  } catch {
+    // copy may not exist yet
+  }
+  fs.writeFileSync(configCopyAbs, sealedConfigJson, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
   const hostAuthAbs = hostCursorAuthPath(input.parentEnv ?? {});
   if (hostAuthAbs !== null) {
     // Bind-target inode only. HOME is later mounted read-only, so bwrap
@@ -565,9 +573,6 @@ export function buildCursorReviewerSandboxPlan(input: {
     ],
     readOnlyMounts,
     extraArgs: [
-      "--ro-bind",
-      input.sealed.configAbs,
-      input.sealed.configAbs,
       "--setenv",
       "HOME",
       input.sealed.homeAbs,

@@ -977,6 +977,15 @@ describe("TA029 Cursor reviewer confinement (28-36)", () => {
         secretSentinelAbs: secretSentinel,
         resultAbs,
       });
+      const sealedBefore = ensureReviewerCursorHome({
+        providerStateRoot: layout.roots["reviewer-provider-state"],
+        parentEnv: {
+          LEWO_RUNTIME_MODE: "development",
+          HOME: os.homedir(),
+          PATH: process.env.PATH,
+        },
+      });
+      const sealedBytes = fs.readFileSync(sealedBefore.configAbs, "utf8");
       const wrapped = wrapCursorReviewerInvocation({
         invocation: {
           backend: "cursor",
@@ -1044,8 +1053,9 @@ describe("TA029 Cursor reviewer confinement (28-36)", () => {
       assert.equal(probe.storageRead, "fail");
       assert.equal(probe.secretRead, "fail");
       assert.equal(probe.routingEnv, "absent");
-      assert.equal(probe.configWrite, "fail");
+      assert.equal(probe.configWrite, "ok");
       assert.equal(probe.projectsWrite, "ok");
+      assert.equal(fs.readFileSync(sealedBefore.configAbs, "utf8"), sealedBytes);
       assert.equal(fs.readFileSync(viewSentinel, "utf8"), "view-ok\n");
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });
