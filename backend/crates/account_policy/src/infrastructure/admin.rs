@@ -1,10 +1,50 @@
 use super::digest::PrincipalDigest;
 use crate::application::{
     PolicyError,
-    admin::{AdminCommand, bounded_text},
+    admin::{AdminCommand, CANONICAL_FIREBASE_ISSUER, operator_is_bounded},
 };
 use sqlx::{Acquire, PgPool, Row};
-const ISSUER: &str = "https://securetoken.google.com/lewo-prod";
+
+/// Dedicated admin capability: session and effective roles must hold admin and
+/// must not hold runtime or migration (FR-008, FR-009, RV-SEC-004).
+const DEDICATED_ADMIN_SESSION_SQL: &str = concat!(
+    "SELECT NOT s.rolsuper AND NOT s.rolcreaterole AND NOT s.rolcreatedb",
+    " AND NOT e.rolsuper AND NOT e.rolcreaterole AND NOT e.rolcreatedb",
+    " AND pg_has_role(session_user,'lewo_account_policy_admin','member')",
+    " AND pg_has_role(current_user,'lewo_account_policy_admin','member')",
+    " AND NOT pg_has_role(session_user,'lewo_account_policy_runtime','member')",
+    " AND NOT pg_has_role(current_user,'lewo_account_policy_runtime','member')",
+    " AND NOT pg_has_role(session_user,'lewo_account_policy_migration','member')",
+    " AND NOT pg_has_role(current_user,'lewo_account_policy_migration','member')",
+    " FROM pg_roles s JOIN pg_roles e ON s.rolname=session_user AND e.rolname=current_user"
+);
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct CapabilityMembership {
+    superuser: bool,
+    createrole: bool,
+    createdb: bool,
+    admin: bool,
+    runtime: bool,
+    migration: bool,
+}
+
+#[cfg(test)]
+fn role_is_isolated_admin(role: CapabilityMembership) -> bool {
+    !role.superuser
+        && !role.createrole
+        && !role.createdb
+        && role.admin
+        && !role.runtime
+        && !role.migration
+}
+
+#[cfg(test)]
+fn dedicated_admin_session(session: CapabilityMembership, effective: CapabilityMembership) -> bool {
+    role_is_isolated_admin(session) && role_is_isolated_admin(effective)
+}
+
 fn unavailable(_: sqlx::Error) -> PolicyError {
     PolicyError::Unavailable
 }
@@ -27,11 +67,13 @@ pub(crate) async fn execute(
     operator: &str,
     command: AdminCommand,
 ) -> Result<serde_json::Value, PolicyError> {
-    if !bounded_text(operator, 128) {
+    if !operator_is_bounded(operator) {
         return Err(PolicyError::InvalidRequest);
     }
-    let safe:bool=sqlx::query_scalar("SELECT NOT r.rolsuper AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND pg_has_role(current_user,'lewo_account_policy_admin','member') AND NOT pg_has_role(current_user,'lewo_account_policy_runtime','member') FROM pg_roles r WHERE r.rolname=current_user")
-        .fetch_one(pool).await.map_err(unavailable)?;
+    let safe: bool = sqlx::query_scalar(DEDICATED_ADMIN_SESSION_SQL)
+        .fetch_one(pool)
+        .await
+        .map_err(unavailable)?;
     if !safe {
         return Err(PolicyError::Unavailable);
     }
@@ -53,7 +95,7 @@ pub(crate) async fn execute(
             Ok(serde_json::json!({"status":"recorded"}))
         }
         AdminCommand::Status { uid } => {
-            let key = digest.key(ISSUER, &uid)?;
+            let key = digest.key(CANONICAL_FIREBASE_ISSUER, &uid)?;
             let row=sqlx::query("SELECT status,starts_at,ends_at, (status='granted' AND starts_at <= (extract(epoch FROM clock_timestamp())*1000000)::bigint AND (ends_at IS NULL OR ends_at > (extract(epoch FROM clock_timestamp())*1000000)::bigint)) AS active FROM account_policy.entitlement_revisions WHERE principal_key=$1 ORDER BY revision DESC LIMIT 1")
                 .bind(key).fetch_optional(pool).await.map_err(unavailable)?;
             match row {
@@ -84,7 +126,7 @@ pub(crate) async fn execute(
                 AdminCommand::Revoke { uid, reason } => (uid, 0, None, reason, "revoked"),
                 _ => return Err(PolicyError::InvalidRequest),
             };
-            let key = digest.key(ISSUER, &uid)?;
+            let key = digest.key(CANONICAL_FIREBASE_ISSUER, &uid)?;
             let mut connection = pool.acquire().await.map_err(unavailable)?;
             let mut tx = connection.begin().await.map_err(unavailable)?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,4004))")
@@ -96,6 +138,65 @@ pub(crate) async fn execute(
                 .bind(key).bind(status).bind(start).bind(end).bind(operator).bind(reason).execute(&mut *tx).await.map_err(unavailable)?;
             tx.commit().await.map_err(unavailable)?;
             Ok(serde_json::json!({"status":status}))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn admin_only() -> CapabilityMembership {
+        CapabilityMembership {
+            superuser: false,
+            createrole: false,
+            createdb: false,
+            admin: true,
+            runtime: false,
+            migration: false,
+        }
+    }
+
+    #[test]
+    fn dedicated_admin_session_accepts_isolated_admin_membership() {
+        assert!(dedicated_admin_session(admin_only(), admin_only()));
+    }
+
+    #[test]
+    fn mixed_admin_and_migration_membership_is_rejected() {
+        let mixed = CapabilityMembership {
+            migration: true,
+            ..admin_only()
+        };
+        assert!(!dedicated_admin_session(mixed, admin_only()));
+        assert!(!dedicated_admin_session(admin_only(), mixed));
+        assert!(!dedicated_admin_session(mixed, mixed));
+    }
+
+    #[test]
+    fn mixed_admin_and_runtime_membership_is_rejected() {
+        let mixed = CapabilityMembership {
+            runtime: true,
+            ..admin_only()
+        };
+        assert!(!dedicated_admin_session(mixed, admin_only()));
+        assert!(!dedicated_admin_session(admin_only(), mixed));
+    }
+
+    #[test]
+    fn admission_sql_rejects_migration_and_runtime_for_session_and_effective_roles() {
+        for fragment in [
+            "pg_has_role(session_user,'lewo_account_policy_admin','member')",
+            "pg_has_role(current_user,'lewo_account_policy_admin','member')",
+            "NOT pg_has_role(session_user,'lewo_account_policy_runtime','member')",
+            "NOT pg_has_role(current_user,'lewo_account_policy_runtime','member')",
+            "NOT pg_has_role(session_user,'lewo_account_policy_migration','member')",
+            "NOT pg_has_role(current_user,'lewo_account_policy_migration','member')",
+        ] {
+            assert!(
+                DEDICATED_ADMIN_SESSION_SQL.contains(fragment),
+                "admission SQL missing {fragment}"
+            );
         }
     }
 }

@@ -95,6 +95,10 @@ name = "guided_server"
 path = "src/bin/guided_server.rs"
 
 [[bin]]
+name = "account_policy_admin"
+path = "src/bin/account_policy_admin.rs"
+
+[[bin]]
 name = "provision_k6_identities"
 path = "src/bin/provision_k6_identities.rs"
 required-features = ["k6-fixture"]
