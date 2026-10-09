@@ -6,6 +6,7 @@ version = 4
 name = "account_policy"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "hex",
  "hmac 0.12.1",
@@ -16,8 +17,10 @@ dependencies = [
  "sha2 0.10.9",
  "shared_kernel",
  "sqlx",
+ "testcontainers-modules",
  "thiserror",
  "tokio",
+ "url",
 ]
 
 [[package]]
