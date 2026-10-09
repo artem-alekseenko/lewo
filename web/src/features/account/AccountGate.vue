@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
- * Memory-only account policy gate (T011). Synchronizes after sign-in and mounts
- * onboarding only after eligible policy evidence (FR-011, AC-US1). Auth/policy
- * state stays in memory: no IndexedDB, Web Storage, or Cache API writes.
+ * Memory-only account policy gate (T011) and interactive auth (T019).
+ * Synchronizes after sign-in and mounts onboarding only after eligible policy
+ * evidence (FR-011, AC-US1). Google/password registration, verification,
+ * reset, logout, and ownership-first linking stay on the provider-neutral
+ * session (FR-001, FM-007). Verified email is necessary but insufficient
+ * (FR-002). Auth/policy state stays in memory: no IndexedDB, Web Storage,
+ * or Cache API writes.
  */
-import { nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { initializeFirebase } from "@/app/firebase_init";
 import { FirebaseAuthSession } from "@/app/auth/firebase_auth_session";
 import { FirebaseAuthTokenProvider } from "@/app/auth/firebase_auth_token_provider";
@@ -60,10 +64,14 @@ const client =
 const signedIn = ref(injectedAuth);
 const registering = ref(false);
 const busy = ref(injectedAuth);
+const authBusy = ref(false);
 const pendingLink = ref(false);
 const email = ref("");
 const password = ref("");
 const showPassword = ref(false);
+const invalidEmail = ref(false);
+const invalidPassword = ref(false);
+const invalidLinkPassword = ref(false);
 const terms = ref(false);
 const privacy = ref(false);
 const adult = ref(false);
@@ -77,7 +85,136 @@ const feedback = ref<HTMLElement>();
 
 let generation = 0;
 let stop = () => {};
+let focusedView = "";
+let activeSyncEpoch: number | null = null;
+let authInFlight = 0;
+let syncDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
 const pendingOperationIds = new Map<string, string>();
+
+/** Fail closed when a policy sync never settles, so retry is not stuck on a stall. */
+const POLICY_SYNC_DEADLINE_MS = 15_000;
+
+type GateView =
+  | "sign-in"
+  | "register"
+  | "prove-existing"
+  | "confirm-link"
+  | "account";
+
+function gateView(): GateView {
+  if (!signedIn.value && pendingLink.value) {
+    return "prove-existing";
+  }
+  if (!signedIn.value && registering.value) {
+    return "register";
+  }
+  if (!signedIn.value) {
+    return "sign-in";
+  }
+  if (pendingLink.value) {
+    return "confirm-link";
+  }
+  return "account";
+}
+
+const title = computed(() => {
+  switch (gateView()) {
+    case "prove-existing":
+      return "Подтвердите существующий аккаунт";
+    case "register":
+      return "Создать аккаунт";
+    case "sign-in":
+      return "Войти в Lewo";
+    case "confirm-link":
+      return "Подтвердите привязку Google";
+    case "account":
+      return "Ваш аккаунт";
+  }
+});
+
+const creatingPassword = computed(
+  () => registering.value && !pendingLink.value && !signedIn.value,
+);
+
+const passwordFieldId = computed(() =>
+  creatingPassword.value ? "new-password" : "current-password",
+);
+
+const passwordName = computed(() =>
+  creatingPassword.value ? "new-password" : "password",
+);
+
+function clearFieldErrors(): void {
+  invalidEmail.value = false;
+  invalidPassword.value = false;
+  invalidLinkPassword.value = false;
+}
+
+function clearSecret(): void {
+  password.value = "";
+  showPassword.value = false;
+}
+
+function fieldDescribedBy(
+  field: "email" | "password" | "linkPassword",
+): string | undefined {
+  const ids: string[] = [];
+  if (
+    (field === "email" || field === "password") &&
+    gateView() === "prove-existing"
+  ) {
+    ids.push("account-link-proof");
+  }
+  const invalid =
+    (field === "email" && invalidEmail.value) ||
+    (field === "password" && invalidPassword.value) ||
+    (field === "linkPassword" && invalidLinkPassword.value);
+  if (invalid && message.value.length > 0) {
+    ids.push("account-feedback");
+  }
+  return ids.length === 0 ? undefined : ids.join(" ");
+}
+
+function markInvalidFields(action: AuthAction): void {
+  clearFieldErrors();
+  if (action === "reset") {
+    invalidEmail.value = true;
+    return;
+  }
+  if (action === "linkPassword") {
+    invalidLinkPassword.value = true;
+    return;
+  }
+  if (action === "signIn" || action === "register") {
+    invalidEmail.value = true;
+    invalidPassword.value = true;
+  }
+}
+
+function recoveryMessage(code: AuthFlowError["code"]): string {
+  switch (code) {
+    case "collision":
+      return "Этот способ входа связан с существующим аккаунтом. Войдите паролем этого аккаунта, затем подтвердите привязку. Аккаунты не объединяются автоматически.";
+    case "cancelled":
+      return "Вход отменён. Можно повторить попытку.";
+    case "link_failed":
+      return "Этот способ входа уже используется. Привязка не выполнена. Войдите в аккаунт, которому он принадлежит, и подтвердите привязку явно.";
+    case "retry":
+      return "Действие временно недоступно. Повторите попытку позже.";
+    case "invalid":
+      return "Не удалось выполнить действие. Проверьте данные или повторите позже.";
+  }
+}
+
+async function focusHeadingIfViewChanged(): Promise<void> {
+  const next = gateView();
+  if (next === focusedView) {
+    return;
+  }
+  focusedView = next;
+  await nextTick();
+  heading.value?.focus();
+}
 
 function documentHref(source: string): string | undefined {
   return safeDocumentHref(source);
@@ -97,6 +234,18 @@ function clearPendingOperations(): void {
   pendingOperationIds.clear();
 }
 
+function noteAuthFlight(delta: 1 | -1): void {
+  authInFlight += delta;
+  authBusy.value = authInFlight > 0;
+}
+
+function clearSyncDeadline(): void {
+  if (syncDeadlineTimer !== undefined) {
+    clearTimeout(syncDeadlineTimer);
+    syncDeadlineTimer = undefined;
+  }
+}
+
 async function announce(text: string, isError = false): Promise<void> {
   message.value = text;
   error.value = isError;
@@ -105,9 +254,24 @@ async function announce(text: string, isError = false): Promise<void> {
 }
 
 async function sync(epoch = generation): Promise<void> {
+  activeSyncEpoch = epoch;
   busy.value = true;
+  clearSyncDeadline();
+  const request = client.request("sync");
+  void request.catch(() => {});
+  let rejectDeadline: (error: Error) => void = () => {};
+  const deadline = new Promise<never>((_, reject) => {
+    rejectDeadline = reject;
+  });
+  const timer = setTimeout(() => {
+    if (syncDeadlineTimer === timer) {
+      syncDeadlineTimer = undefined;
+    }
+    rejectDeadline(new Error("policy-sync-deadline"));
+  }, POLICY_SYNC_DEADLINE_MS);
+  syncDeadlineTimer = timer;
   try {
-    const result = await client.request("sync");
+    const result = await Promise.race([request, deadline]);
     if (epoch !== generation) {
       return;
     }
@@ -120,6 +284,13 @@ async function sync(epoch = generation): Promise<void> {
       await announce("Не удалось проверить доступ. Повторите попытку.", true);
     }
   } finally {
+    clearTimeout(timer);
+    if (syncDeadlineTimer === timer) {
+      syncDeadlineTimer = undefined;
+    }
+    if (activeSyncEpoch === epoch) {
+      activeSyncEpoch = null;
+    }
     if (epoch === generation) {
       busy.value = false;
     }
@@ -131,57 +302,118 @@ onMounted(() => {
     const epoch = ++generation;
     clearPendingOperations();
     state.value = null;
+    const accountChanged =
+      signedIn.value !== snapshot.signedIn ||
+      pendingLink.value !== snapshot.pendingLink;
     signedIn.value = snapshot.signedIn;
     pendingLink.value = snapshot.pendingLink;
+    if (snapshot.pendingLink && !snapshot.signedIn) {
+      registering.value = false;
+    }
+    if (accountChanged) {
+      clearFieldErrors();
+    }
     terms.value = false;
     privacy.value = false;
     adult.value = false;
     if (snapshot.signedIn) {
       void sync(epoch);
+    } else if (authInFlight === 0) {
+      // A superseded sync clears busy only for its own epoch. An automatic
+      // sign-out starts no replacement sync, so release the gate here.
+      activeSyncEpoch = null;
+      clearSyncDeadline();
+      busy.value = false;
     }
-    void nextTick(() => heading.value?.focus());
+    void focusHeadingIfViewChanged();
   });
 });
 
 onUnmounted(() => {
   generation += 1;
+  clearSyncDeadline();
   stop();
   clearPendingOperations();
-  password.value = "";
+  clearSecret();
   email.value = "";
   state.value = null;
 });
 
+function showRegistration(): void {
+  if (pendingLink.value || busy.value) {
+    return;
+  }
+  registering.value = !registering.value;
+  clearSecret();
+  clearFieldErrors();
+  message.value = "";
+  error.value = false;
+  void focusHeadingIfViewChanged();
+}
+
 async function auth(action: AuthAction): Promise<void> {
+  if (
+    pendingLink.value &&
+    !signedIn.value &&
+    (action === "register" || action === "google")
+  ) {
+    registering.value = false;
+    clearFieldErrors();
+    await announce(
+      "Сначала войдите паролем существующего аккаунта. Новый аккаунт не создаётся.",
+      true,
+    );
+    return;
+  }
+  if (action === "reset" && email.value.trim().length === 0) {
+    markInvalidFields("reset");
+    await announce("Укажите email, затем повторите восстановление пароля.", true);
+    return;
+  }
+  const proofCancel =
+    action === "logout" && !signedIn.value && pendingLink.value;
+  noteAuthFlight(1);
   busy.value = true;
   message.value = "";
+  error.value = false;
+  clearFieldErrors();
   if (action === "logout") {
     generation += 1;
     clearPendingOperations();
+    clearSyncDeadline();
     state.value = null;
     signedIn.value = false;
+    pendingLink.value = false;
   }
   try {
     await session.act(action, email.value, password.value);
-    if (action === "reset") {
+    if (proofCancel) {
+      await announce("Привязка отменена. Можно войти снова.");
+    } else if (action === "logout") {
+      await announce("Вы вышли из аккаунта.");
+    } else if (action === "reset") {
       await announce("Если адрес подходит для восстановления, письмо отправлено.");
-    }
-    if (action === "verify" || action === "register") {
+    } else if (action === "verify" || action === "register") {
       await announce("Проверьте почту, затем нажмите «Я подтвердил email».");
+    } else if (
+      action === "completeLink" ||
+      action === "linkGoogle" ||
+      action === "linkPassword"
+    ) {
+      await announce("Способ входа добавлен к этому аккаунту.");
     }
   } catch (caught) {
-    const text =
-      caught instanceof AuthFlowError && caught.code === "collision"
-        ? "Войдите в существующий аккаунт, затем подтвердите привязку Google."
-        : caught instanceof AuthFlowError && caught.code === "cancelled"
-          ? "Вход отменён. Можно повторить попытку."
-          : caught instanceof AuthFlowError && caught.code === "link_failed"
-            ? "Способ входа уже используется. Войдите в связанный с ним аккаунт."
-            : "Не удалось выполнить действие. Проверьте данные или повторите позже.";
-    await announce(text, true);
+    const code = caught instanceof AuthFlowError ? caught.code : "invalid";
+    if (code === "invalid") {
+      markInvalidFields(action);
+    }
+    await announce(recoveryMessage(code), true);
   } finally {
-    password.value = "";
-    busy.value = false;
+    noteAuthFlight(-1);
+    clearSecret();
+    if (activeSyncEpoch !== generation) {
+      busy.value = false;
+    }
   }
 }
 
@@ -253,10 +485,11 @@ async function policy(
     :data-policy-state="state?.state ?? (signedIn ? (busy ? 'checking' : 'unknown') : 'signed_out')"
   >
     <h2 id="account-title" ref="heading" class="account-gate__title" tabindex="-1">
-      {{ signedIn ? "Ваш аккаунт" : registering ? "Создать аккаунт" : "Войти в Lewo" }}
+      {{ title }}
     </h2>
     <p
       v-if="message"
+      id="account-feedback"
       ref="feedback"
       class="account-gate__feedback"
       tabindex="-1"
@@ -265,6 +498,13 @@ async function policy(
       {{ message }}
     </p>
     <template v-if="!signedIn">
+      <p
+        v-if="pendingLink"
+        id="account-link-proof"
+        class="account-gate__status"
+      >
+        Войдите паролем существующего аккаунта. Создание нового аккаунта и повторный вход через Google сейчас недоступны.
+      </p>
       <form class="account-gate__form" @submit.prevent="auth(registering ? 'register' : 'signIn')">
         <label class="account-gate__label" for="account-email">Email</label>
         <input
@@ -279,54 +519,94 @@ async function policy(
           required
           maxlength="254"
           enterkeyhint="next"
+          :aria-invalid="invalidEmail ? 'true' : undefined"
+          :aria-describedby="fieldDescribedBy('email')"
         >
-        <label class="account-gate__label" :for="registering ? 'new-password' : 'current-password'">
+        <label class="account-gate__label" :for="passwordFieldId">
           Пароль
         </label>
         <input
-          :id="registering ? 'new-password' : 'current-password'"
+          :id="passwordFieldId"
+          :key="passwordFieldId"
           v-model="password"
           class="account-gate__control"
-          name="password"
+          :name="passwordName"
           :type="showPassword ? 'text' : 'password'"
-          :autocomplete="registering ? 'new-password' : 'current-password'"
+          :autocomplete="creatingPassword ? 'new-password' : 'current-password'"
           required
           maxlength="4096"
           enterkeyhint="done"
+          :aria-invalid="invalidPassword ? 'true' : undefined"
+          :aria-describedby="fieldDescribedBy('password')"
         >
         <button
           type="button"
           class="account-gate__button"
-          :aria-pressed="showPassword"
           @click="showPassword = !showPassword"
         >
-          Показать пароль
+          {{ showPassword ? "Скрыть пароль" : "Показать пароль" }}
         </button>
         <button type="submit" class="account-gate__button" :disabled="busy">
-          {{ registering ? "Создать аккаунт" : "Войти" }}
+          {{
+            pendingLink
+              ? "Войти в существующий аккаунт"
+              : registering
+                ? "Создать аккаунт"
+                : "Войти"
+          }}
         </button>
       </form>
-      <button type="button" class="account-gate__button" :disabled="busy" @click="auth('google')">
+      <button
+        v-if="!pendingLink"
+        type="button"
+        class="account-gate__button"
+        :disabled="busy"
+        @click="auth('google')"
+      >
         Войти через Google
       </button>
       <button
         type="button"
         class="account-gate__button"
-        :disabled="busy || !email"
+        :disabled="busy"
         @click="auth('reset')"
       >
         Восстановить пароль
       </button>
       <button
+        v-if="pendingLink"
         type="button"
         class="account-gate__button"
-        @click="registering = !registering; password = ''"
+        :disabled="busy"
+        @click="auth('logout')"
+      >
+        Отменить привязку
+      </button>
+      <button
+        v-if="!pendingLink"
+        type="button"
+        class="account-gate__button"
+        :disabled="busy"
+        @click="showRegistration"
       >
         {{ registering ? "Уже есть аккаунт" : "Регистрация" }}
       </button>
     </template>
     <template v-else>
-      <button type="button" class="account-gate__button" :disabled="busy" @click="auth('logout')">
+      <div v-if="pendingLink" class="account-gate__link">
+        <p id="account-link-confirm" class="account-gate__status">
+          Вход в существующий аккаунт выполнен. Привязка Google выполняется только этой кнопкой и не объединяет аккаунты.
+        </p>
+        <button
+          type="button"
+          class="account-gate__button"
+          :disabled="busy"
+          @click="auth('completeLink')"
+        >
+          Подтвердить привязку Google к этому аккаунту
+        </button>
+      </div>
+      <button type="button" class="account-gate__button" :disabled="authBusy" @click="auth('logout')">
         Выйти
       </button>
       <button type="button" class="account-gate__button" :disabled="busy" @click="sync()">
@@ -423,15 +703,7 @@ async function policy(
       <details class="account-gate__details">
         <summary>Способы входа и обязательные условия</summary>
         <button
-          v-if="pendingLink"
-          type="button"
-          class="account-gate__button"
-          :disabled="busy"
-          @click="auth('completeLink')"
-        >
-          Подтвердить привязку Google к этому аккаунту
-        </button>
-        <button
+          v-if="!pendingLink"
           type="button"
           class="account-gate__button"
           :disabled="busy"
@@ -439,19 +711,34 @@ async function policy(
         >
           Привязать Google
         </button>
-        <form class="account-gate__form" @submit.prevent="auth('linkPassword')">
-          <label class="account-gate__label" for="link-password">
+        <form
+          v-if="!pendingLink"
+          class="account-gate__form"
+          @submit.prevent="auth('linkPassword')"
+        >
+          <label class="account-gate__label" for="new-password">
             Новый пароль для этого аккаунта
           </label>
           <input
-            id="link-password"
+            id="new-password"
             v-model="password"
             class="account-gate__control"
-            type="password"
+            name="new-password"
+            :type="showPassword ? 'text' : 'password'"
             autocomplete="new-password"
             required
             maxlength="4096"
+            enterkeyhint="done"
+            :aria-invalid="invalidLinkPassword ? 'true' : undefined"
+            :aria-describedby="fieldDescribedBy('linkPassword')"
           >
+          <button
+            type="button"
+            class="account-gate__button"
+            @click="showPassword = !showPassword"
+          >
+            {{ showPassword ? "Скрыть пароль" : "Показать пароль" }}
+          </button>
           <button type="submit" class="account-gate__button" :disabled="busy">
             Добавить вход с паролем
           </button>
@@ -500,7 +787,8 @@ async function policy(
 }
 
 .account-gate__form,
-.account-gate__choices {
+.account-gate__choices,
+.account-gate__link {
   display: grid;
   gap: var(--account-gate-gap);
 }
@@ -524,6 +812,10 @@ async function policy(
 .account-gate__status,
 .account-gate__hint {
   line-height: 1.5;
+}
+
+.account-gate__check {
+  min-block-size: 1.5rem;
 }
 
 .account-gate__feedback:focus-visible,

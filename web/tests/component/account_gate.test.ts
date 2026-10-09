@@ -38,6 +38,13 @@ function fakeSession(signedIn = true): AuthSession {
   };
 }
 
+function submitEnabledControl(control: HTMLButtonElement): void {
+  expect(control.disabled).toBe(false);
+  const form = control.form;
+  expect(form).not.toBeNull();
+  form!.requestSubmit(control);
+}
+
 function mountGate(fetchImpl: typeof fetch) {
   const tokens = new FakeAuthTokenProvider({
     kind: "valid",
@@ -59,6 +66,7 @@ function mountGate(fetchImpl: typeof fetch) {
 
 describe("AccountGate policy mounting", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -171,6 +179,275 @@ describe("AccountGate policy mounting", () => {
       ?.trigger("click");
     await flushPromises();
     expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("keeps checking status until the sign-in policy sync settles", async () => {
+    let releaseSync: (response: Response) => void = () => {};
+    const syncGate = new Promise<Response>((resolve) => {
+      releaseSync = resolve;
+    });
+    const listeners = new Set<(state: SessionState) => void>();
+    const session: AuthSession = {
+      subscribe(listener) {
+        listeners.add(listener);
+        listener({ signedIn: false, emailVerified: false, pendingLink: false });
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      async act() {
+        for (const listener of listeners) {
+          listener({ signedIn: true, emailVerified: false, pendingLink: false });
+        }
+      },
+    };
+    const tokens = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return syncGate;
+      }
+      throw new Error(`unexpected path ${requestPathname(input)}`);
+    });
+    const wrapper = mount(AccountGate, {
+      props: {
+        session,
+        tokens,
+        client: new PolicyClient(tokens, fetchImpl, APPLICATION_ORIGIN),
+        fetch: fetchImpl,
+        origin: APPLICATION_ORIGIN,
+      },
+    });
+    await flushPromises();
+    expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe(
+      "signed_out",
+    );
+    const submit = wrapper.get('button[type="submit"]');
+    expect(submit.attributes("disabled")).toBeUndefined();
+    expect(submit.text()).toBe("Войти");
+    await wrapper.get("#account-email").setValue("user@example.test");
+    await wrapper.get("#current-password").setValue("long-enough-password");
+    submitEnabledControl(submit.element as HTMLButtonElement);
+    await flushPromises();
+    const gate = wrapper.get(".account-gate");
+    expect(gate.attributes("data-policy-state")).toBe("checking");
+    expect(gate.attributes("data-signed-in")).toBe("true");
+    expect(gate.attributes("aria-busy")).toBe("true");
+    expect(wrapper.text()).toContain("Проверяем доступ.");
+    expect(wrapper.text()).not.toContain("Доступ пока недоступен");
+    const logoutDuringSync = wrapper
+      .findAll(".account-gate__button")
+      .find((button) => button.text() === "Выйти");
+    expect(logoutDuringSync).toBeDefined();
+    expect(logoutDuringSync?.attributes("disabled")).toBeUndefined();
+    releaseSync(jsonResponse(readPolicyFixture("states/consent-required-unverified.json")));
+    await flushPromises();
+    expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe(
+      "consent_required",
+    );
+    expect(wrapper.get(".account-gate").attributes("aria-busy")).toBe("false");
+    wrapper.unmount();
+  });
+
+  it("re-enables sign-in when the session signs out while policy sync is still pending", async () => {
+    let releaseSync: (response: Response) => void = () => {};
+    const syncGate = new Promise<Response>((resolve) => {
+      releaseSync = resolve;
+    });
+    const listeners = new Set<(state: SessionState) => void>();
+    const session: AuthSession = {
+      subscribe(listener) {
+        listeners.add(listener);
+        listener({ signedIn: false, emailVerified: false, pendingLink: false });
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      async act() {
+        for (const listener of listeners) {
+          listener({ signedIn: true, emailVerified: false, pendingLink: false });
+        }
+      },
+    };
+    const tokens = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAccountPolicySyncRequest(input)) {
+        return syncGate;
+      }
+      throw new Error(`unexpected path ${requestPathname(input)}`);
+    });
+    const wrapper = mount(AccountGate, {
+      props: {
+        session,
+        tokens,
+        client: new PolicyClient(tokens, fetchImpl, APPLICATION_ORIGIN),
+        fetch: fetchImpl,
+        origin: APPLICATION_ORIGIN,
+      },
+    });
+    await flushPromises();
+    const submit = wrapper.get('button[type="submit"]');
+    expect(submit.attributes("disabled")).toBeUndefined();
+    await wrapper.get("#account-email").setValue("user@example.test");
+    await wrapper.get("#current-password").setValue("long-enough-password");
+    submitEnabledControl(submit.element as HTMLButtonElement);
+    await flushPromises();
+    expect(wrapper.get(".account-gate").attributes("aria-busy")).toBe("true");
+    for (const listener of listeners) {
+      listener({ signedIn: false, emailVerified: false, pendingLink: false });
+    }
+    await flushPromises();
+    const signedOut = wrapper.get(".account-gate");
+    expect(signedOut.attributes("data-signed-in")).toBe("false");
+    expect(signedOut.attributes("data-policy-state")).toBe("signed_out");
+    expect(signedOut.attributes("aria-busy")).toBe("false");
+    const recovered = wrapper.get('button[type="submit"]');
+    expect(recovered.text()).toBe("Войти");
+    expect(recovered.attributes("disabled")).toBeUndefined();
+    releaseSync(jsonResponse(eligiblePolicyState()));
+    await flushPromises();
+    const afterStaleSync = wrapper.get(".account-gate");
+    expect(afterStaleSync.attributes("data-signed-in")).toBe("false");
+    expect(afterStaleSync.attributes("data-policy-state")).toBe("signed_out");
+    expect(afterStaleSync.attributes("aria-busy")).toBe("false");
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.text()).not.toContain("Проверяем доступ.");
+    wrapper.unmount();
+  });
+
+  it("signs out during a pending policy sync and ignores the stale result", async () => {
+    let releaseSync: (response: Response) => void = () => {};
+    const syncGate = new Promise<Response>((resolve) => {
+      releaseSync = resolve;
+    });
+    let syncCount = 0;
+    const listeners = new Set<(state: SessionState) => void>();
+    const session: AuthSession = {
+      subscribe(listener) {
+        listeners.add(listener);
+        listener({ signedIn: false, emailVerified: false, pendingLink: false });
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      async act(action) {
+        const nextSignedIn = action !== "logout";
+        for (const listener of listeners) {
+          listener({
+            signedIn: nextSignedIn,
+            emailVerified: nextSignedIn,
+            pendingLink: false,
+          });
+        }
+      },
+    };
+    const tokens = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (!isAccountPolicySyncRequest(input)) {
+        throw new Error(`unexpected path ${requestPathname(input)}`);
+      }
+      syncCount += 1;
+      if (syncCount === 1) {
+        return jsonResponse(eligiblePolicyState());
+      }
+      return syncGate;
+    });
+    const wrapper = mount(AccountGate, {
+      props: {
+        session,
+        tokens,
+        client: new PolicyClient(tokens, fetchImpl, APPLICATION_ORIGIN),
+        fetch: fetchImpl,
+        origin: APPLICATION_ORIGIN,
+      },
+      slots: {
+        default: `<div class="onboarding-probe" data-onboarding="mounted" />`,
+      },
+    });
+    await flushPromises();
+    await wrapper.get("#account-email").setValue("user@example.test");
+    await wrapper.get("#current-password").setValue("long-enough-password");
+    submitEnabledControl(
+      wrapper.get('button[type="submit"]').element as HTMLButtonElement,
+    );
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(wrapper.find(".onboarding-probe").exists()).toBe(true);
+    });
+    expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe(
+      "eligible",
+    );
+    const retry = wrapper
+      .findAll(".account-gate__button")
+      .find((button) => button.text() === "Проверить доступ");
+    expect(retry).toBeDefined();
+    expect(retry?.attributes("disabled")).toBeUndefined();
+    await retry?.trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(true);
+    expect(wrapper.get(".account-gate").attributes("aria-busy")).toBe("true");
+    const logout = wrapper
+      .findAll(".account-gate__button")
+      .find((button) => button.text() === "Выйти");
+    expect(logout).toBeDefined();
+    expect((logout?.element as HTMLButtonElement).disabled).toBe(false);
+    await logout?.trigger("click");
+    await flushPromises();
+    const signedOut = wrapper.get(".account-gate");
+    expect(signedOut.attributes("data-signed-in")).toBe("false");
+    expect(signedOut.attributes("data-policy-state")).toBe("signed_out");
+    expect(signedOut.attributes("aria-busy")).toBe("false");
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Проверяем доступ.");
+    const recovered = wrapper.get('button[type="submit"]');
+    expect(recovered.text()).toBe("Войти");
+    expect(recovered.attributes("disabled")).toBeUndefined();
+    releaseSync(jsonResponse(eligiblePolicyState()));
+    await flushPromises();
+    const afterStaleSync = wrapper.get(".account-gate");
+    expect(afterStaleSync.attributes("data-signed-in")).toBe("false");
+    expect(afterStaleSync.attributes("data-policy-state")).toBe("signed_out");
+    expect(afterStaleSync.attributes("aria-busy")).toBe("false");
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("fails a stalled policy sync closed so access can be retried", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const wrapper = mountGate(fetchImpl);
+    await flushPromises();
+    expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe(
+      "checking",
+    );
+    expect(wrapper.get(".account-gate").attributes("aria-busy")).toBe("true");
+    const logout = wrapper
+      .findAll(".account-gate__button")
+      .find((button) => button.text() === "Выйти");
+    expect(logout?.attributes("disabled")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await flushPromises();
+    const gate = wrapper.get(".account-gate");
+    expect(gate.attributes("data-signed-in")).toBe("true");
+    expect(gate.attributes("aria-busy")).toBe("false");
+    expect(gate.attributes("data-policy-state")).toBe("unknown");
+    expect(wrapper.text()).toContain("Не удалось проверить доступ. Повторите попытку.");
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    const retry = wrapper
+      .findAll(".account-gate__button")
+      .find((button) => button.text() === "Проверить доступ");
+    expect(retry).toBeDefined();
+    expect(retry?.attributes("disabled")).toBeUndefined();
     wrapper.unmount();
   });
 });
