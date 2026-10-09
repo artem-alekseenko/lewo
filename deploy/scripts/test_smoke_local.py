@@ -63,6 +63,8 @@ class SmokeLocalEnvTests(unittest.TestCase):
         self.assertNotIn("lewoLocalSmokeProfile1", combined)
         self.assertNotIn("lewoLocalSmokeOnboarding1", combined)
         self.assertNotIn("lewoLocalSmokeCatalogue1", combined)
+        self.assertNotIn("lewoLocalSmokeAccountPolicy1", combined)
+        self.assertNotIn("lewoLocalSmokeAccountAdmin1", combined)
         key_line = [line for line in result.stdout.splitlines() if line.startswith("keydir=")]
         self.assertEqual(len(key_line), 1)
         key_dir = Path(key_line[0].split("=", 1)[1])

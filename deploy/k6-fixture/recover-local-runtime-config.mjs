@@ -110,6 +110,8 @@ const keyMaterialDirectory =
 
 const settings = new Map([
   ["LEWO_POSTGRES_PASSWORD", requireValue(postgresEnvironment, "POSTGRES_PASSWORD")],
+  ["LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD", requireValue(roleEnvironment, "LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD")],
+  ["LEWO_ACCOUNT_POLICY_PASSWORD", requireValue(roleEnvironment, "LEWO_ACCOUNT_POLICY_PASSWORD")],
   ["LEWO_IDENTITY_ACCESS_PASSWORD", requireValue(roleEnvironment, "LEWO_IDENTITY_ACCESS_PASSWORD")],
   ["LEWO_LANGUAGE_PROFILE_PASSWORD", requireValue(roleEnvironment, "LEWO_LANGUAGE_PROFILE_PASSWORD")],
   ["LEWO_ONBOARDING_PASSWORD", requireValue(roleEnvironment, "LEWO_ONBOARDING_PASSWORD")],

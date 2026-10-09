@@ -36,6 +36,10 @@ test("provisioning hook receives only its explicit Compose environment", () => {
   const environment = provisioningHookEnvironment({
     PATH: "/bin",
     LEWO_POSTGRES_PASSWORD: "database-secret",
+    LEWO_ACCOUNT_POLICY_PASSWORD: "runtime-role-secret",
+    LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD: "admin-role-secret",
+    LEWO_DATABASE_ACCOUNT_POLICY_ADMIN_URL: "postgres://admin-must-not-forward",
+    LEWO_ACCOUNT_POLICY_OPERATOR_ID: "operator-must-not-forward",
     VITE_FIREBASE_API_KEY: "public-web-key",
     GOOGLE_APPLICATION_CREDENTIALS: "/private/service-account.json",
     LEWO_K6_FIREBASE_WEB_API_KEY: "firebase-exchange-key",
@@ -43,6 +47,8 @@ test("provisioning hook receives only its explicit Compose environment", () => {
   assert.deepEqual(environment, {
     PATH: "/bin",
     LEWO_K6_PROVISION_INPUT: "/tmp/manifest.json",
+    LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD: "admin-role-secret",
+    LEWO_ACCOUNT_POLICY_PASSWORD: "runtime-role-secret",
     LEWO_POSTGRES_PASSWORD: "database-secret",
     VITE_FIREBASE_API_KEY: "public-web-key",
   });

@@ -1,9 +1,10 @@
 # Local Compose topology for language-profile onboarding (ADR-0006, T285, quickstart §2).
 #
 # Same application image serves API + hashed Vue assets and is reused for the
-# explicit migrate and catalogue-import one-shots. PostgreSQL 18.4 and the local
-# OTLP collector stay on the private Compose network; only the app listener is
-# published on loopback for local validation.
+# explicit migrate and catalogue-import one-shots. The account_policy_admin
+# binary is in that image and is started only with the admin profile.
+# PostgreSQL 18.4 and the local OTLP collector stay on the private Compose
+# network; only the app listener is published on loopback for local validation.
 #
 # The migrate one-shot invokes `/app/migrate`, which applies the compile-time
 # reviewed ledger including onboarding feature seed 3004
@@ -19,6 +20,8 @@
 #   LEWO_LANGUAGE_PROFILE_PASSWORD
 #   LEWO_ONBOARDING_PASSWORD
 #   LEWO_CATALOGUE_PUBLISH_PASSWORD
+#   LEWO_ACCOUNT_POLICY_PASSWORD
+#   LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD
 #   LEWO_FIREBASE_PROJECT_ID
 #   LEWO_TRUSTED_PROXY_PEER
 #   LEWO_KEY_MATERIAL_DIR
@@ -41,6 +44,13 @@
 #   docker compose -f deploy/compose.yaml --profile recovery run --rm restore-test
 # Off-host backup restore bind-mounts host ciphertext, independent checksum,
 # key, and report directory as documented in compose.recovery.yaml.
+#
+# Account-policy admin (FR-009) is not started by default. The app and the load
+# profile policy-fixture receive only the runtime LOGIN URL. They never receive
+# LEWO_DATABASE_ACCOUNT_POLICY_ADMIN_URL. Export LEWO_ACCOUNT_POLICY_OPERATOR_ID
+# before invoking the admin profile:
+#   docker compose -f deploy/compose.yaml --profile admin run --rm \
+#     account-policy-admin open-beta status
 #
 # Load profile (T292, quickstart §10) is the k6 one-shot against this topology and
 # is not started by default. Prefer the wrapper; the equivalent Compose command is:
@@ -134,6 +144,8 @@ services:
       LEWO_LANGUAGE_PROFILE_PASSWORD: ${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}
       LEWO_ONBOARDING_PASSWORD: ${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}
       LEWO_CATALOGUE_PUBLISH_PASSWORD: ${LEWO_CATALOGUE_PUBLISH_PASSWORD:?LEWO_CATALOGUE_PUBLISH_PASSWORD is required}
+      LEWO_ACCOUNT_POLICY_PASSWORD: ${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}
+      LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD: ${LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD:?LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD is required}
     volumes:
       - ./postgres/grant-local-logins.sh:/grant-local-logins.sh:ro
     entrypoint: ["/bin/sh", "/grant-local-logins.sh"]
@@ -143,6 +155,27 @@ services:
       postgres:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+
+  account-policy-admin:
+    <<: *app-image
+    profiles: ["admin"]
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/account_policy_admin"]
+    environment:
+      LEWO_DATABASE_ACCOUNT_POLICY_ADMIN_URL: postgres://lewo_account_policy_admin_login:${LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD:?LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD is required}@postgres:5432/lewo
+      LEWO_ACCOUNT_POLICY_OPERATOR_ID: ${LEWO_ACCOUNT_POLICY_OPERATOR_ID:-}
+      LEWO_KEY_OPERATION_DIGEST_HMAC_PATH: /run/lewo/keys/operation-digest.hmac
+    volumes:
+      - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
+    networks:
+      - lewo
+    depends_on:
+      login-roles:
         condition: service_completed_successfully
 
   catalogue-import:
@@ -187,6 +220,7 @@ services:
       LEWO_DATABASE_IDENTITY_ACCESS_URL: postgres://lewo_identity_access_login:${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_LANGUAGE_PROFILE_URL: postgres://lewo_language_profile_login:${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_ACCOUNT_POLICY_URL: postgres://lewo_account_policy_runtime_login:${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}@postgres:5432/lewo
       # One connection per approved concurrent onboarding session. Operators may
       # override this after sizing PostgreSQL and the single app replica together.
       LEWO_DATABASE_MAX_CONNECTIONS: ${LEWO_DATABASE_MAX_CONNECTIONS:-25}
@@ -264,6 +298,7 @@ services:
       LEWO_DATABASE_IDENTITY_ACCESS_URL: postgres://lewo_identity_access_login:${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_LANGUAGE_PROFILE_URL: postgres://lewo_language_profile_login:${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_ACCOUNT_POLICY_URL: postgres://lewo_account_policy_runtime_login:${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}@postgres:5432/lewo
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
       - ${LEWO_K6_POLICY_MANIFEST_FILE:-./k6/placeholders/absent}:/run/lewo/k6/identities.json:ro

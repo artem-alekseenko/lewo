@@ -52,14 +52,17 @@ COPY rust-toolchain.toml /src/rust-toolchain.toml
 COPY backend /src/backend
 
 WORKDIR /src/backend
-# Serving binary plus the explicit migrate/import one-shot binaries (ADR-0006 / T285).
+# Serving binary, migrate/import one-shots, and the non-interactive account-policy
+# admin binary (FR-009). The admin binary is built without the k6-fixture feature.
+# Database URLs stay runtime environment, never build-args (FR-008, FR-015).
 RUN cargo build --locked --release -p api_runtime \
-        --bin api_runtime --bin migrate --bin import_catalogue \
+        --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin \
     && cargo build --locked --release -p api_runtime --features k6-fixture \
         --bin provision_k6_identities \
     && test -x /src/backend/target/release/api_runtime \
     && test -x /src/backend/target/release/migrate \
     && test -x /src/backend/target/release/import_catalogue \
+    && test -x /src/backend/target/release/account_policy_admin \
     && test -x /src/backend/target/release/provision_k6_identities
 
 # -----------------------------------------------------------------------------
@@ -71,6 +74,7 @@ FROM ${RUNTIME_IMAGE} AS runtime
 COPY --from=rust /src/backend/target/release/api_runtime /usr/local/bin/api_runtime
 COPY --from=rust /src/backend/target/release/migrate /app/migrate
 COPY --from=rust /src/backend/target/release/import_catalogue /app/import_catalogue
+COPY --from=rust /src/backend/target/release/account_policy_admin /app/account_policy_admin
 COPY --from=web /src/web/dist /var/lewo/web/dist
 
 # Same-origin serving: Axum serves /api/v1 plus the compiled Vue shell (T044).

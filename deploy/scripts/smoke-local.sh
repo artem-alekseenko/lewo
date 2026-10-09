@@ -197,6 +197,8 @@ prepare_local_runtime_env() {
   export LEWO_LANGUAGE_PROFILE_PASSWORD="${LEWO_LANGUAGE_PROFILE_PASSWORD:-lewoLocalSmokeProfile1}"
   export LEWO_ONBOARDING_PASSWORD="${LEWO_ONBOARDING_PASSWORD:-lewoLocalSmokeOnboarding1}"
   export LEWO_CATALOGUE_PUBLISH_PASSWORD="${LEWO_CATALOGUE_PUBLISH_PASSWORD:-lewoLocalSmokeCatalogue1}"
+  export LEWO_ACCOUNT_POLICY_PASSWORD="${LEWO_ACCOUNT_POLICY_PASSWORD:-lewoLocalSmokeAccountPolicy1}"
+  export LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD="${LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD:-lewoLocalSmokeAccountAdmin1}"
 
   if [[ -z "${LEWO_KEY_MATERIAL_DIR:-}" ]]; then
     local key_dir
