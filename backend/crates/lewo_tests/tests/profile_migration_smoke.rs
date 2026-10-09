@@ -4259,21 +4259,47 @@ async fn profile_postgres_schema_scoped_pool_search_path() -> Result<()> {
         &logins.onboarding_login,
         &logins.onboarding_pw,
     )?;
+    let suffix = unique_suffix();
+    let account_policy_login = format!("account_policy_login_{suffix}");
+    let account_policy_pw = format!("pw_ap_{suffix}");
+    admin_exec(
+        &admin,
+        &format!(
+            "CREATE ROLE {account_policy_login} LOGIN PASSWORD '{account_policy_pw}' IN ROLE lewo_account_policy_runtime"
+        ),
+    )
+    .await?;
+    admin_exec(
+        &admin,
+        &format!(
+            "GRANT CONNECT ON DATABASE \"{}\" TO {account_policy_login}",
+            db.name()
+        ),
+    )
+    .await?;
+    let account_policy_url = role_url(
+        &db.database_url(),
+        &account_policy_login,
+        &account_policy_pw,
+    )?;
 
     let mut source: MapSettingsSource = test_support::runtime_settings_fixture();
     source = source
         .with("LEWO_DATABASE_IDENTITY_ACCESS_URL", identity_url)
         .with("LEWO_DATABASE_LANGUAGE_PROFILE_URL", profile_url)
-        .with("LEWO_DATABASE_ONBOARDING_URL", onboarding_url);
+        .with("LEWO_DATABASE_ONBOARDING_URL", onboarding_url)
+        .with("LEWO_DATABASE_ACCOUNT_POLICY_URL", account_policy_url);
 
     let settings = RuntimeSettings::load(&source).map_err(|err| anyhow::anyhow!("{err}"))?;
     let pools =
         SchemaScopedPoolSet::from_settings(&settings).map_err(|err| anyhow::anyhow!("{err}"))?;
+    pools.ping().await.map_err(|err| anyhow::anyhow!("{err}"))?;
 
     for (pool, schema) in [
         (pools.identity_access.pool(), OwnedSchema::IdentityAccess),
         (pools.language_profile.pool(), OwnedSchema::LanguageProfile),
         (pools.onboarding.pool(), OwnedSchema::Onboarding),
+        (pools.account_policy.pool(), OwnedSchema::AccountPolicy),
     ] {
         let observed: String = sqlx::query_scalar("SHOW search_path")
             .fetch_one(pool)

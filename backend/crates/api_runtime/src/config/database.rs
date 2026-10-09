@@ -1,6 +1,6 @@
-//! Schema-scoped SQLx pool capabilities (T042).
+//! Schema-scoped SQLx pool capabilities (T042 / T009).
 //!
-//! Three distinct typed pools map to fixed compile-time schema names. Construction is
+//! Four distinct typed pools map to fixed compile-time schema names. Construction is
 //! lazy (`connect_lazy`) so unit tests never require a live PostgreSQL instance.
 //! Schema identifiers are never accepted from request data or free-form configuration.
 
@@ -115,7 +115,7 @@ define_pool!(AccountPolicyPool, AccountPolicy);
 define_pool!(LanguageProfilePool, LanguageProfile);
 define_pool!(OnboardingPool, Onboarding);
 
-/// Bundle of the three distinct schema-scoped pool capabilities.
+/// Bundle of the four distinct schema-scoped pool capabilities.
 #[derive(Clone)]
 pub struct SchemaScopedPoolSet {
     pub account_policy: AccountPolicyPool,
@@ -136,12 +136,12 @@ impl fmt::Debug for SchemaScopedPoolSet {
 }
 
 impl SchemaScopedPoolSet {
-    /// Construct all three pools lazily from validated settings.
+    /// Construct all four pools lazily from validated settings.
     pub fn from_settings(settings: &RuntimeSettings) -> Result<Self, PoolBuildError> {
         Self::from_database_settings(&settings.database)
     }
 
-    /// Construct all three pools lazily from database settings alone.
+    /// Construct all four pools lazily from database settings alone.
     pub fn from_database_settings(database: &DatabaseSettings) -> Result<Self, PoolBuildError> {
         Ok(Self {
             account_policy: AccountPolicyPool {
@@ -258,6 +258,26 @@ mod tests {
         );
         let pools = SchemaScopedPoolSet::from_settings(&settings).expect("pools");
         assert_eq!(pools.identity_access.schema_name(), "identity_access");
+        assert_eq!(pools.account_policy.schema_name(), "account_policy");
         assert!(pools.identity_access.is_lazy());
+        assert!(pools.account_policy.is_lazy());
+        assert_eq!(
+            pools.schema_names(),
+            [
+                "identity_access",
+                "language_profile",
+                "onboarding",
+                "account_policy"
+            ]
+        );
+        assert_eq!(
+            OwnedSchema::AccountPolicy.search_path_statement(),
+            "SET search_path TO account_policy, pg_catalog"
+        );
+        let debug = format!("{pools:?}");
+        assert!(debug.contains("AccountPolicyPool"));
+        assert!(debug.contains("REDACTED"));
+        assert!(!debug.contains("unit-secret"));
+        assert!(!debug.contains("postgres://"));
     }
 }

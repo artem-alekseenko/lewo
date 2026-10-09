@@ -1,11 +1,12 @@
 //! Reviewed-migration runner (Phase 7 / T051).
 //!
-//! Compile-time embeds the four reviewed migration directories into one globally ordered
+//! Compile-time embeds the five reviewed migration directories into one globally ordered
 //! SQLx ledger; rejects duplicate migration versions; uses migration locking; preserves
 //! SQLx checksum enforcement; returns credential-redacted errors. Does not discover
 //! migrations from the runtime filesystem. Never starts HTTP, workers, static assets,
 //! telemetry, Firebase, or catalogue import. Migration-owner credentials stay outside
-//! ordinary [`crate::config::settings::RuntimeSettings`].
+//! ordinary [`crate::config::settings::RuntimeSettings`]. Legal document rows are not
+//! seeded; an empty registry remains fail-closed (FR-012).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -83,7 +84,7 @@ pub enum MigrationError {
     MigrationVersionMismatch,
 }
 
-/// Compile-time embedded reviewed migrator (identity → profile → onboarding → roles).
+/// Compile-time embedded reviewed migrator (identity → profile → onboarding → roles → account_policy).
 ///
 /// Returns [`MigrationError::DuplicateMigrationVersion`] when the embedded set is invalid
 /// rather than panicking.
@@ -333,6 +334,35 @@ mod tests {
         );
         let unique: BTreeSet<i64> = versions.iter().copied().collect();
         assert_eq!(unique.len(), versions.len());
+    }
+
+    #[test]
+    fn reviewed_account_policy_migration_is_embedded_without_legal_document_seed() {
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let versions: Vec<i64> = migrator.migrations.iter().map(|m| m.version).collect();
+        assert!(
+            versions.contains(&5001),
+            "reviewed ledger must include account_policy 5001: {versions:?}"
+        );
+        let migration = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 5001)
+            .expect("account_policy 5001");
+        let sql = migration.sql.as_str().to_ascii_lowercase();
+        assert!(sql.contains("create schema account_policy"));
+        assert!(sql.contains("insert into account_policy.beta_revisions"));
+        assert!(
+            !sql.contains("insert into account_policy.documents"),
+            "FR-012 forbids seeding approved legal texts"
+        );
+        assert!(
+            sql.contains("https://lewo[.]app/legal/"),
+            "FR-015 document sources stay on canonical https://lewo.app"
+        );
+        assert!(!sql.contains("www.lewo.app"));
+        assert!(!sql.contains("service-account"));
+        assert!(!sql.contains("firebase_web"));
     }
 
     #[test]

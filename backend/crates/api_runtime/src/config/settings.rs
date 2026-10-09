@@ -594,6 +594,12 @@ impl RuntimeSettings {
             KEY_DB_ACCOUNT_POLICY,
         )?;
         for other in [&identity_access, &language_profile, &onboarding] {
+            if account_policy.url == other.url {
+                return Err(SettingsError::Invalid {
+                    setting: KEY_DB_ACCOUNT_POLICY,
+                    reason: "database connection URLs must be distinct",
+                });
+            }
             if account_policy.role_username == other.role_username {
                 return Err(SettingsError::Invalid {
                     setting: KEY_DB_ACCOUNT_POLICY,
@@ -1186,4 +1192,111 @@ pub(crate) fn injected_map_settings_for_unit_tests() -> MapSettingsSource {
             "postgres://onboarding_role:unit-test-secret-c@127.0.0.1:5432/lewo",
         )
         .with(KEY_STATIC_ROOT, "/var/lewo/web/dist")
+}
+
+#[cfg(test)]
+mod fourth_runtime_pool_tests {
+    use super::*;
+
+    fn source_without_account_policy_url() -> MapSettingsSource {
+        MapSettingsSource::new()
+            .with(KEY_FIREBASE_PROJECT, "demo-project")
+            .with(KEY_TRUSTED_PROXY, "203.0.113.10")
+            .with(KEY_DELETED_IDENTITY, "/secrets/deleted-identity.hmac")
+            .with(KEY_OPERATION_DIGEST, "/secrets/operation-digest.hmac")
+            .with(KEY_EVENT_DIGEST, "/secrets/event-digest.hmac")
+            .with(KEY_TIMING_ANCHOR, "/secrets/timing-anchor.hmac")
+            .with(
+                KEY_DB_IDENTITY,
+                "postgres://identity_role:unit-test-secret-a@127.0.0.1:5432/lewo",
+            )
+            .with(
+                KEY_DB_PROFILE,
+                "postgres://profile_role:unit-test-secret-b@127.0.0.1:5432/lewo",
+            )
+            .with(
+                KEY_DB_ONBOARDING,
+                "postgres://onboarding_role:unit-test-secret-c@127.0.0.1:5432/lewo",
+            )
+            .with(KEY_STATIC_ROOT, "/var/lewo/web/dist")
+    }
+
+    #[test]
+    fn missing_account_policy_database_url_fails_closed() {
+        let err = RuntimeSettings::load(&source_without_account_policy_url())
+            .expect_err("fourth pool URL is required");
+        assert_eq!(err, SettingsError::Missing(KEY_DB_ACCOUNT_POLICY));
+        let msg = err.to_string();
+        assert!(!msg.contains("postgres://"));
+        assert!(!msg.contains("unit-test-secret"));
+    }
+
+    #[test]
+    fn empty_account_policy_database_url_fails_closed() {
+        let mut source = injected_map_settings_for_unit_tests();
+        source.insert(KEY_DB_ACCOUNT_POLICY, "   ");
+        let err = RuntimeSettings::load(&source).expect_err("empty fourth pool URL");
+        assert_eq!(
+            err,
+            SettingsError::Invalid {
+                setting: KEY_DB_ACCOUNT_POLICY,
+                reason: "must not be empty",
+            }
+        );
+    }
+
+    #[test]
+    fn account_policy_runtime_role_must_be_distinct() {
+        let mut source = injected_map_settings_for_unit_tests();
+        source.insert(
+            KEY_DB_ACCOUNT_POLICY,
+            "postgres://identity_role:other-secret@127.0.0.1:5432/lewo",
+        );
+        let err = RuntimeSettings::load(&source).expect_err("duplicate fourth role");
+        assert_eq!(
+            err,
+            SettingsError::Invalid {
+                setting: KEY_DB_ACCOUNT_POLICY,
+                reason: "database runtime role usernames must be distinct",
+            }
+        );
+        let msg = err.to_string();
+        assert!(!msg.contains("identity_role"));
+        assert!(!msg.contains("other-secret"));
+        assert!(!msg.contains("postgres://"));
+    }
+
+    #[test]
+    fn account_policy_connection_url_must_be_distinct() {
+        let mut source = injected_map_settings_for_unit_tests();
+        source.insert(
+            KEY_DB_ACCOUNT_POLICY,
+            "postgres://identity_role:unit-test-secret-a@127.0.0.1:5432/lewo",
+        );
+        let err = RuntimeSettings::load(&source).expect_err("duplicate fourth URL");
+        assert_eq!(
+            err,
+            SettingsError::Invalid {
+                setting: KEY_DB_ACCOUNT_POLICY,
+                reason: "database connection URLs must be distinct",
+            }
+        );
+        let msg = err.to_string();
+        assert!(!msg.contains("unit-test-secret-a"));
+        assert!(!msg.contains("postgres://"));
+    }
+
+    #[test]
+    fn loaded_settings_keep_four_redacted_database_capabilities() {
+        let settings =
+            RuntimeSettings::load(&injected_map_settings_for_unit_tests()).expect("settings");
+        let debug = format!("{:?}", settings.database);
+        assert!(debug.contains("account_policy"));
+        assert!(debug.contains("REDACTED"));
+        assert!(!debug.contains("unit-secret"));
+        assert!(!debug.contains("account_policy_runtime"));
+        assert!(!debug.contains("postgres://"));
+        assert!(!debug.contains("authDomain"));
+        assert!(!debug.contains("service-account"));
+    }
 }

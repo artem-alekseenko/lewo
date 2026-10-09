@@ -246,6 +246,7 @@ fn runtime_settings_redact_database_credentials_from_debug_and_errors() -> Resul
     assert!(!debug.contains("fixture-secret-a"));
     assert!(!debug.contains("fixture-secret-b"));
     assert!(!debug.contains("fixture-secret-c"));
+    assert!(!debug.contains("fixture-secret-d"));
     assert!(debug.contains("REDACTED"));
 
     let mut source = runtime_settings_fixture();
@@ -340,19 +341,26 @@ async fn runtime_database_pools_are_typed_lazy_and_schema_fixed() -> Result<()> 
     assert_eq!(pools.identity_access.schema_name(), "identity_access");
     assert_eq!(pools.language_profile.schema_name(), "language_profile");
     assert_eq!(pools.onboarding.schema_name(), "onboarding");
+    assert_eq!(pools.account_policy.schema_name(), "account_policy");
     assert!(pools.identity_access.is_lazy());
     assert!(pools.language_profile.is_lazy());
     assert!(pools.onboarding.is_lazy());
+    assert!(pools.account_policy.is_lazy());
 
     let debug = format!("{pools:?}");
     assert!(!debug.contains("fixture-secret-a"));
     assert!(!debug.contains("fixture-secret-b"));
+    assert!(!debug.contains("fixture-secret-d"));
     assert!(debug.contains("REDACTED"));
 
     // Schema identifiers are compile-time enum variants only.
     assert_eq!(
         OwnedSchema::IdentityAccess.search_path_statement(),
         "SET search_path TO identity_access, pg_catalog"
+    );
+    assert_eq!(
+        OwnedSchema::AccountPolicy.search_path_statement(),
+        "SET search_path TO account_policy, pg_catalog"
     );
     Ok(())
 }
@@ -766,11 +774,13 @@ async fn runtime_database_pool_errors_omit_credentials() -> Result<()> {
 }
 
 #[test]
-fn runtime_settings_accept_three_distinct_database_roles() {
+fn runtime_settings_accept_four_distinct_database_roles() {
     let settings = RuntimeSettings::load(&runtime_settings_fixture()).expect("distinct roles");
     let debug = format!("{:?}", settings.database);
     assert!(!debug.contains("identity_role"));
+    assert!(!debug.contains("account_policy_role"));
     assert!(!debug.contains("fixture-secret-a"));
+    assert!(!debug.contains("fixture-secret-d"));
     assert!(debug.contains("REDACTED"));
 }
 
@@ -1413,6 +1423,7 @@ async fn runtime_map_settings_source_debug_never_exposes_values() {
     let pools = SchemaScopedPoolSet::from_settings(&settings).expect("pools");
     let pools_debug = format!("{pools:?}");
     assert!(!pools_debug.contains("fixture-secret-a"));
+    assert!(!pools_debug.contains("fixture-secret-d"));
     assert!(!pools_debug.contains("postgres://"));
 }
 
