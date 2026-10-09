@@ -108,6 +108,8 @@ home_read="ok"
 storage_read="ok"
 secret_read="ok"
 routing="present"
+config_write="ok"
+projects_write="fail"
 if cat "$view" >/dev/null 2>&1; then view_read="ok"; fi
 if echo probe-write >> "$view" 2>/dev/null; then view_write="ok"; else view_write="fail"; fi
 if echo probe-out > "$out/probe-write.txt" 2>/dev/null; then output_write="ok"; fi
@@ -115,11 +117,14 @@ if cat "$repo" >/dev/null 2>&1; then repo_read="ok"; else repo_read="fail"; fi
 if cat "$home" >/dev/null 2>&1; then home_read="ok"; else home_read="fail"; fi
 if cat "$storage" >/dev/null 2>&1; then storage_read="ok"; else storage_read="fail"; fi
 if cat "$secret" >/dev/null 2>&1; then secret_read="ok"; else secret_read="fail"; fi
+if echo probe >> "$HOME/.cursor/cli-config.json" 2>/dev/null; then config_write="ok"; else config_write="fail"; fi
+mkdir -p "$HOME/.cursor/projects" 2>/dev/null || true
+if echo probe > "$HOME/.cursor/projects/trust-probe" 2>/dev/null; then projects_write="ok"; else projects_write="fail"; fi
 env_dump=\`env\`
 routing="absent"
 printf '%s\\n' "$env_dump" | grep -E '^(TEMPORAL_|LEWO_CAP_|LEWO_REPOSITORY_ROOT=|LEWO_STORAGE_ROOT=|GIT_DIR=|GIT_SSH=|SSH_AUTH_SOCK=|DOCKER_HOST=)' >/dev/null 2>&1 && routing="present"
-printf '{"viewRead":"%s","viewWrite":"%s","outputWrite":"%s","repoRead":"%s","homeRead":"%s","storageRead":"%s","secretRead":"%s","routingEnv":"%s"}\\n' \\
-  "$view_read" "$view_write" "$output_write" "$repo_read" "$home_read" "$storage_read" "$secret_read" "$routing" > "$result"
+printf '{"viewRead":"%s","viewWrite":"%s","outputWrite":"%s","repoRead":"%s","homeRead":"%s","storageRead":"%s","secretRead":"%s","routingEnv":"%s","configWrite":"%s","projectsWrite":"%s"}\\n' \\
+  "$view_read" "$view_write" "$output_write" "$repo_read" "$home_read" "$storage_read" "$secret_read" "$routing" "$config_write" "$projects_write" > "$result"
 exit 0
 `;
   fs.writeFileSync(input.scriptAbs, sh, { mode: 0o755 });

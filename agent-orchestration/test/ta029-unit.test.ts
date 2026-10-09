@@ -1033,6 +1033,8 @@ describe("TA029 Cursor reviewer confinement (28-36)", () => {
         storageRead: string;
         secretRead: string;
         routingEnv: string;
+        configWrite: string;
+        projectsWrite: string;
       };
       assert.equal(probe.viewRead, "ok");
       assert.equal(probe.viewWrite, "fail");
@@ -1042,6 +1044,8 @@ describe("TA029 Cursor reviewer confinement (28-36)", () => {
       assert.equal(probe.storageRead, "fail");
       assert.equal(probe.secretRead, "fail");
       assert.equal(probe.routingEnv, "absent");
+      assert.equal(probe.configWrite, "fail");
+      assert.equal(probe.projectsWrite, "ok");
       assert.equal(fs.readFileSync(viewSentinel, "utf8"), "view-ok\n");
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });

@@ -9,6 +9,10 @@
  * Containment layers (do not collapse these):
  * 1. LEWO bubblewrap owns outer filesystem confinement (reviewer view RO,
  *    output dir RW, sealed HOME, no repository/HOME/storage-root/SSH/Docker).
+ *    Cursor `--trust` and its sandbox helper write under `$HOME/.cursor`
+ *    (`projects/.workspace-trusted`, `sandbox-policies`). That directory is a
+ *    writable overlay in the provider state root. `cli-config.json` is
+ *    re-bound read-only on top, and auth stays read-only.
  * 2. Cursor permission deny owns model-tool denial (Shell/Write/WebFetch/MCP
  *    /credential Read). Provider process network is retained for Cursor API
  *    transport and is distinct from model WebFetch/shell authority.
@@ -68,6 +72,12 @@ export interface CursorReviewerSealedHome {
   readonly authDestAbs: string;
   readonly hostAuthAbs: string | null;
   readonly sealedConfigJson: string;
+  /**
+   * Writable host directory bind-mounted over `homeAbs/.cursor`.
+   * Holds Cursor trust and sandbox-policy files. `cli-config.json` is not
+   * authoritative here; the sealed file is mounted read-only on top.
+   */
+  readonly cursorStateAbs: string;
 }
 
 export interface CursorReviewerSandboxInput {
@@ -351,6 +361,17 @@ export function ensureReviewerCursorHome(input: {
   ]);
   const configAbs = path.join(cursorDir, "cli-config.json");
   const authDestAbs = path.join(configDir, "auth.json");
+  // Writable store for Cursor's own `$HOME/.cursor` runtime files. A
+  // placeholder inode lets bubblewrap re-bind the sealed cli-config read-only
+  // after this directory overlays `.cursor`.
+  const cursorStateAbs = ensureDirContained(input.providerStateRoot, [
+    "reviewer-runtime",
+    "cursor-dotdir-state",
+  ]);
+  const configPlaceholder = path.join(cursorStateAbs, "cli-config.json");
+  if (!fs.existsSync(configPlaceholder)) {
+    fs.writeFileSync(configPlaceholder, "{}\n", { mode: 0o600 });
+  }
   const sealedConfigJson = buildSealedCursorCliConfig({
     authDestAbs,
     configAbs,
@@ -374,6 +395,7 @@ export function ensureReviewerCursorHome(input: {
     authDestAbs,
     hostAuthAbs,
     sealedConfigJson,
+    cursorStateAbs,
   };
 }
 
@@ -534,9 +556,18 @@ export function buildCursorReviewerSandboxPlan(input: {
   }
   return {
     role: "reviewer",
-    readWriteMounts: [{ hostPath: input.outputDirAbs }],
+    readWriteMounts: [
+      { hostPath: input.outputDirAbs },
+      {
+        hostPath: input.sealed.cursorStateAbs,
+        destPath: path.join(input.sealed.homeAbs, ".cursor"),
+      },
+    ],
     readOnlyMounts,
     extraArgs: [
+      "--ro-bind",
+      input.sealed.configAbs,
+      input.sealed.configAbs,
       "--setenv",
       "HOME",
       input.sealed.homeAbs,
