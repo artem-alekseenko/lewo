@@ -344,6 +344,10 @@ mod tests {
             versions.contains(&5001),
             "reviewed ledger must include account_policy 5001: {versions:?}"
         );
+        assert!(
+            versions.contains(&5002),
+            "reviewed ledger must include account_policy 5002: {versions:?}"
+        );
         let migration = migrator
             .migrations
             .iter()
@@ -363,6 +367,20 @@ mod tests {
         assert!(!sql.contains("www.lewo.app"));
         assert!(!sql.contains("service-account"));
         assert!(!sql.contains("firebase_web"));
+        let rights = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 5002)
+            .expect("account_policy 5002");
+        let rights_sql = rights.sql.as_str().to_ascii_lowercase();
+        assert!(rights_sql.contains("erase_principal"));
+        assert!(rights_sql.contains("expire_security_audit"));
+        assert!(rights_sql.contains("delete from account_policy.evidence_events"));
+        assert!(
+            !rights_sql.contains("insert into account_policy.documents"),
+            "FR-012 forbids seeding approved legal texts"
+        );
+        assert!(!rights_sql.contains("expire_evidence"));
     }
 
     #[test]

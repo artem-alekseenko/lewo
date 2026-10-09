@@ -1,33 +1,73 @@
 use crate::application::{
     Document, Mutation, PolicyError, PolicyRepository, PolicySession, Revision, Snapshot,
+    rights::{
+        PolicyOwnerRightsRepository, PolicyRetentionRepository, PolicyRightsRepositoryError,
+        RetentionBatchOutcome,
+    },
 };
 use crate::domain::{Access, Consent, Decision, Entitlement};
 use async_trait::async_trait;
+use serde_json::Value;
+use shared_kernel::ServerInstant;
 use sqlx::{PgPool, Postgres, Row, pool::PoolConnection};
 
 #[derive(Clone)]
 pub(crate) struct Repository(pub PgPool);
 
+const LOAD_OWNED_EXPORT_SQL: &str = "SELECT jsonb_build_object('evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.evidence_events e WHERE principal_key=$1),'[]'::jsonb),'entitlements',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key'-'operator_id'-'reason') FROM account_policy.entitlement_revisions e WHERE principal_key=$1),'[]'::jsonb),'decisions',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.decision_revisions e WHERE principal_key=$1),'[]'::jsonb))::text";
+const ERASE_OWNED_SQL: &str = "SELECT account_policy.erase_principal($1)";
+const EXPIRE_SECURITY_AUDIT_SQL: &str = "SELECT account_policy.expire_security_audit($1, $2)";
+
 #[async_trait]
-impl crate::application::rights::PolicyDataRights for Repository {
-    async fn export(&self, key: &str) -> Result<serde_json::Value, PolicyError> {
-        let output: String = sqlx::query_scalar(
-            "SELECT jsonb_build_object('evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.evidence_events e WHERE principal_key=$1),'[]'::jsonb),'entitlements',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key'-'operator_id'-'reason') FROM account_policy.entitlement_revisions e WHERE principal_key=$1),'[]'::jsonb),'decisions',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.decision_revisions e WHERE principal_key=$1),'[]'::jsonb))::text",
-        )
-        .bind(key)
-        .fetch_one(&self.0)
-        .await
-        .map_err(unavailable)?;
-        serde_json::from_str(&output).map_err(|_| PolicyError::Unavailable)
-    }
-    async fn erase(&self, key: &str) -> Result<(), PolicyError> {
-        sqlx::query("SELECT account_policy.erase_principal($1)")
-            .bind(key)
-            .execute(&self.0)
+impl PolicyOwnerRightsRepository for Repository {
+    async fn load_owned_export(
+        &self,
+        principal_key: &str,
+    ) -> Result<Value, PolicyRightsRepositoryError> {
+        let output: String = sqlx::query_scalar(LOAD_OWNED_EXPORT_SQL)
+            .bind(principal_key)
+            .fetch_one(&self.0)
             .await
-            .map_err(unavailable)?;
-        Ok(())
+            .map_err(rights_unavailable)?;
+        serde_json::from_str(&output).map_err(|_| PolicyRightsRepositoryError::CorruptStoredState)
     }
+
+    async fn erase_owned(&self, principal_key: &str) -> Result<u64, PolicyRightsRepositoryError> {
+        let removed: i64 = sqlx::query_scalar(ERASE_OWNED_SQL)
+            .bind(principal_key)
+            .fetch_one(&self.0)
+            .await
+            .map_err(rights_unavailable)?;
+        u64::try_from(removed).map_err(|_| PolicyRightsRepositoryError::CorruptStoredState)
+    }
+}
+
+#[async_trait]
+impl PolicyRetentionRepository for Repository {
+    async fn expire_security_audits(
+        &self,
+        occurred_at_cutoff: ServerInstant,
+        batch_limit: u32,
+    ) -> Result<RetentionBatchOutcome, PolicyRightsRepositoryError> {
+        if batch_limit == 0 {
+            return Err(PolicyRightsRepositoryError::InvalidBatchLimit);
+        }
+        let limit = i32::try_from(batch_limit)
+            .map_err(|_| PolicyRightsRepositoryError::InvalidBatchLimit)?;
+        let removed: i64 = sqlx::query_scalar(EXPIRE_SECURITY_AUDIT_SQL)
+            .bind(occurred_at_cutoff.as_unix_micros())
+            .bind(limit)
+            .fetch_one(&self.0)
+            .await
+            .map_err(rights_unavailable)?;
+        Ok(RetentionBatchOutcome::new(u64::try_from(removed).map_err(
+            |_| PolicyRightsRepositoryError::CorruptStoredState,
+        )?))
+    }
+}
+
+fn rights_unavailable(_: sqlx::Error) -> PolicyRightsRepositoryError {
+    PolicyRightsRepositoryError::Unavailable
 }
 struct Session {
     connection: PoolConnection<Postgres>,

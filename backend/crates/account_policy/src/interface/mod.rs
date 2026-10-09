@@ -5,9 +5,13 @@
 //! this module's private infrastructure namespace. Secrets and SQL remain private.
 //! Policy principals are written only through that provision port (FR-008, ADR-0001).
 
-use crate::application::{Mutation, PolicyError, PolicyState, SynchronizePolicy};
+use crate::application::{
+    Mutation, PolicyError, PolicyState, SynchronizePolicy,
+    rights::{CleanupRetention, CleanupRetentionError, PolicyDataRights},
+};
 use crate::infrastructure::{digest::PrincipalDigest, repository::Repository};
 use identity_access::application::ports::{ProvisionPolicyPrincipal, VerifiedExternalPrincipal};
+use shared_kernel::ServerClock;
 use sqlx::PgPool;
 use std::fmt;
 use std::sync::Arc;
@@ -65,9 +69,23 @@ impl AccountPolicyRuntime {
     }
 }
 
-/// Construct the module contribution for authorized platform data-rights orchestration.
-pub fn data_rights(pool: PgPool) -> Arc<dyn crate::application::rights::PolicyDataRights> {
-    Arc::new(Repository(pool))
+/// Construct owner export/deletion for authorized platform data-rights orchestration.
+#[must_use]
+pub fn data_rights(pool: PgPool) -> PolicyDataRights {
+    PolicyDataRights::new(Arc::new(Repository(pool)))
+}
+
+/// Construct time-based security-audit cleanup. Evidence is never expired here.
+pub fn cleanup_retention(
+    pool: PgPool,
+    clock: Arc<dyn ServerClock + Send + Sync>,
+    security_audit_retention_micros: i64,
+) -> Result<CleanupRetention, CleanupRetentionError> {
+    CleanupRetention::new(
+        Arc::new(Repository(pool)),
+        clock,
+        security_audit_retention_micros,
+    )
 }
 
 pub async fn administer(
@@ -132,5 +150,32 @@ mod tests {
         let rendered = format!("{error:?} {error}");
         let secret_text = std::str::from_utf8(&secret).expect("ascii secret");
         assert!(!rendered.contains(secret_text));
+    }
+
+    struct FixedClock;
+
+    impl ServerClock for FixedClock {
+        fn now(&self) -> shared_kernel::ServerInstant {
+            shared_kernel::ServerInstant::from_unix_micros(1)
+        }
+    }
+
+    #[tokio::test]
+    async fn rights_constructors_redact_store_identity_and_reject_invalid_horizon() {
+        let rights = data_rights(lazy_pool());
+        let cleanup = cleanup_retention(
+            lazy_pool(),
+            Arc::new(FixedClock),
+            crate::application::rights::DEFAULT_SECURITY_AUDIT_RETENTION_MICROS,
+        )
+        .expect("cleanup");
+        let rendered = format!("{rights:?} {cleanup:?}");
+        assert!(rendered.contains("REDACTED"));
+        assert!(!rendered.contains("postgres://"));
+        assert!(!rendered.contains("fixture-secret"));
+        assert_eq!(
+            cleanup_retention(lazy_pool(), Arc::new(FixedClock), 0).err(),
+            Some(CleanupRetentionError::InvalidRetentionHorizon)
+        );
     }
 }
