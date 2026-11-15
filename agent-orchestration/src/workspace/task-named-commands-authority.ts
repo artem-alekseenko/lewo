@@ -13,7 +13,9 @@
  *
  *   `backend/crates/lewo_tests/tests/<target>.rs` with `<filter>*` test functions
  *
- *   (validation: cargo-test:<target>[:<filter>]; tasks-generated-check; tasks-verify;
+ *   (validation: cargo-test:<target>[:<filter>];
+ *                cargo-package-test:<package>:<target>[:<filter>];
+ *                cargo-package-filter:<package>:<filter>; tasks-generated-check; tasks-verify;
  *                docker-compose-build-app; record-image-digest; smoke-local-up)
  *
  * The latter is an explicit declarative validation contract. It is useful for
@@ -30,7 +32,7 @@ import { failBoundary } from "../storage/errors.js";
 const LEWO_BACKEND_MANIFEST_PATH = "backend/Cargo.toml" as const;
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION =
-  "task-named-commands/lewo-declarative-test-v3" as const;
+  "task-named-commands/lewo-declarative-test-v4" as const;
 
 const DECLARED_LEWO_INTEGRATION_TEST =
   /`backend\/crates\/lewo_tests\/tests\/([a-z][a-z0-9_]*)\.rs`\s+with\s+`([a-z][a-z0-9_]*)\*`\s+test functions/;
@@ -39,6 +41,8 @@ const VALIDATION_DECLARATION = /\(validation:\s*([^)]*)\)/g;
 const SAFE_CARGO_TEST_TARGET = /^[a-z][a-z0-9_]*$/;
 const SAFE_CARGO_TEST_FILTER = /^[a-z][a-z0-9_]*$/;
 const MAX_DECLARED_VALIDATION_COMMANDS = 16;
+// Closed package list: task text cannot select arbitrary Cargo packages or argv.
+const DECLARABLE_TEST_PACKAGES = new Set(["lewo_tests", "account_policy", "api_runtime"]);
 
 /**
  * Closed semantic profiles for legacy/frozen tasks authored before the
@@ -119,6 +123,20 @@ export function deriveTrustedTaskNamedCommands(input: {
       const taskToolCommand = TASK_TOOL_COMMANDS[entry];
       if (taskToolCommand !== undefined) {
         commands.push(taskToolCommand);
+        continue;
+      }
+      const packageTest = /^cargo-package-test:([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)(?::([a-z][a-z0-9_]*))?$/.exec(entry);
+      const packageFilter = /^cargo-package-filter:([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(entry);
+      if (packageTest !== null || packageFilter !== null) {
+        const match = packageTest ?? packageFilter!;
+        const packageName = match[1]!;
+        if (!DECLARABLE_TEST_PACKAGES.has(packageName)) {
+          failBoundary("orchestration_invariant_failed", "unsupported declared Cargo test package");
+        }
+        const selector = packageTest !== null
+          ? ` --test ${packageTest[2]}${packageTest[3] === undefined ? "" : ` ${packageTest[3]}`}`
+          : ` ${packageFilter![2]}`;
+        commands.push(`cargo test --locked --manifest-path ${LEWO_BACKEND_MANIFEST_PATH} -p ${packageName}${selector} -- --nocapture`);
         continue;
       }
       const cargoMatch = /^cargo-test:([a-z][a-z0-9_]*)(?::([a-z][a-z0-9_]*))?$/.exec(entry);

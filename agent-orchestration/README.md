@@ -824,6 +824,13 @@ replay-compatible. Provisional worktree marks are not accepted completions until
 review and commit settlement succeed. Do not rename `repositoryKey` to avoid
 legacy projection: LEWO-specific validation gates are repository-bound.
 
+For trusted focused Cargo checks, a frozen task may declare, for example,
+`(validation: cargo-package-test:account_policy:isolated_document_origin; cargo-package-filter:api_runtime:isolated_document_origin)`.
+The package allowlist is `account_policy`, `api_runtime`, and `lewo_tests`;
+test targets and filters are constrained identifiers, not shell commands. The
+legacy `cargo-test:<target>[:<filter>]` still selects the `lewo_tests` package.
+An executor's own test history alone is not trusted validation evidence.
+
 ```bash
 # Ordinary fresh-plan start (baseline-empty)
 npm --prefix agent-orchestration run development:start -- \

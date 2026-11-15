@@ -165,9 +165,9 @@ describe("TA027 trusted validation authority", () => {
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v3",
+      "task-named-commands/lewo-declarative-test-v4",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v3/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v4/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
   });
 
@@ -237,6 +237,31 @@ describe("TA027 trusted validation authority", () => {
         }),
       boundary(),
     );
+  });
+
+  it("derives bounded package tests from frozen task declarations", () => {
+    const definition = {
+      schemaVersion: "task-definition/speckit-v1" as const,
+      taskKey: "t999",
+      sourceTaskId: "T999",
+      parallelizable: false,
+      story: null,
+      instruction: "test (validation: cargo-package-test:account_policy:isolated_document_origin; cargo-package-filter:api_runtime:isolated_document_origin; cargo-package-test:lewo_tests:auth_jwt_trust_matrix:issuer_mismatch_stays_invalid) (depends: none)",
+      dependsOn: [],
+    };
+    const commands = deriveTrustedTaskNamedCommands({ repositoryKey: "lewo", definition });
+    assert.deepEqual(commands, [
+      "cargo test --locked --manifest-path backend/Cargo.toml -p account_policy --test isolated_document_origin -- --nocapture",
+      "cargo test --locked --manifest-path backend/Cargo.toml -p api_runtime isolated_document_origin -- --nocapture",
+      "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test auth_jwt_trust_matrix issuer_mismatch_stays_invalid -- --nocapture",
+    ]);
+    for (const command of commands) assert.equal(parseCargoCommandIdentity(command).kind, "resolved");
+    for (const entry of ["cargo-package-test:other:target", "cargo-package-test:account_policy:target;echo", "cargo-package-filter:api_runtime:../bad"]) {
+      assert.throws(() => deriveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        definition: { ...definition, instruction: `test (validation: ${entry}) (depends: none)` },
+      }), boundary());
+    }
   });
 
   it("accepts only bounded cargo test thread-count passthrough", () => {
