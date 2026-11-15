@@ -2393,6 +2393,76 @@ async fn auth_errors_and_debug_output_never_echo_sensitive_markers() -> Result<(
     Ok(())
 }
 
+fn verifier_for(project_id: &str) -> Arc<FirebaseVerifierHandle> {
+    let issuer = format!("https://securetoken.google.com/{project_id}");
+    let source = Arc::new(FakeCertificateSource::new(FakeReply::certificates(
+        &[KEY_A],
+        3_600,
+    )));
+    let clock = Arc::new(ControllableClock::new(NOW_MICROS));
+    let settings = FirebaseVerifierSettings::new(
+        project_id.to_owned(),
+        issuer,
+        FIREBASE_CERTIFICATES_URL.to_owned(),
+    )
+    .expect("project settings");
+    let jitter = Arc::new(FixedCertificateRefreshJitter::new(0).expect("jitter"));
+    build_firebase_verifier_with_dependencies(settings, source, clock, jitter).expect("verifier")
+}
+
+fn token_for(iss_project: &str, aud_project: &str) -> String {
+    rs256_token(
+        KEY_A,
+        &json!({
+            "iss": format!("https://securetoken.google.com/{iss_project}"),
+            "aud": aud_project,
+            "sub": "synthetic-subject",
+            "exp": NOW_SECONDS + 3_600,
+            "iat": NOW_SECONDS,
+            "auth_time": NOW_SECONDS - 30,
+            "nbf": NOW_SECONDS - 60
+        }),
+    )
+}
+
+async fn verify_project_token(
+    verifier: &FirebaseVerifierHandle,
+    token: String,
+) -> Result<VerifiedExternalPrincipal, ExternalTokenVerificationError> {
+    let secret = SecretBearerToken::new(token)
+        .map_err(|_| ExternalTokenVerificationError::InvalidCredential)?;
+    verifier.verify(&secret).await
+}
+
+#[tokio::test]
+async fn issuer_mismatch_stays_invalid() {
+    let production = verifier_for("lewo-prod");
+    let isolated = verifier_for("lewo-test");
+    verify_project_token(&production, token_for("lewo-prod", "lewo-prod"))
+        .await
+        .expect("matching production token");
+    verify_project_token(&isolated, token_for("lewo-test", "lewo-test"))
+        .await
+        .expect("matching isolated token");
+    for (verifier, iss_project, aud_project) in [
+        (&production, "lewo-test", "lewo-prod"),
+        (&production, "lewo-prod", "lewo-test"),
+        (&production, "lewo-test", "lewo-test"),
+        (&isolated, "lewo-prod", "lewo-test"),
+        (&isolated, "lewo-test", "lewo-prod"),
+        (&isolated, "lewo-prod", "lewo-prod"),
+    ] {
+        let error = verify_project_token(verifier, token_for(iss_project, aud_project))
+            .await
+            .expect_err("cross-project token");
+        assert!(matches!(
+            error,
+            ExternalTokenVerificationError::InvalidCredential
+        ));
+        assert!(!error.to_string().contains("synthetic-subject"));
+    }
+}
+
 #[test]
 fn auth_module_boundaries_remain_provider_neutral() -> Result<()> {
     let repo = test_support::FixtureLoader::from_repo_root()?

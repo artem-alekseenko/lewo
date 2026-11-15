@@ -1,7 +1,7 @@
 use super::digest::PrincipalDigest;
 use crate::application::{
     PolicyError,
-    admin::{AdminCommand, CANONICAL_FIREBASE_ISSUER, operator_is_bounded},
+    admin::{AdminCommand, operator_is_bounded},
 };
 use sqlx::{Acquire, PgPool, Row};
 
@@ -65,6 +65,7 @@ pub(crate) async fn execute(
     pool: &PgPool,
     secret: Vec<u8>,
     operator: &str,
+    admin_issuer: &str,
     command: AdminCommand,
 ) -> Result<serde_json::Value, PolicyError> {
     if !operator_is_bounded(operator) {
@@ -95,7 +96,7 @@ pub(crate) async fn execute(
             Ok(serde_json::json!({"status":"recorded"}))
         }
         AdminCommand::Status { uid } => {
-            let key = digest.key(CANONICAL_FIREBASE_ISSUER, &uid)?;
+            let key = digest.key(admin_issuer, &uid)?;
             let row=sqlx::query("SELECT status,starts_at,ends_at, (status='granted' AND starts_at <= (extract(epoch FROM clock_timestamp())*1000000)::bigint AND (ends_at IS NULL OR ends_at > (extract(epoch FROM clock_timestamp())*1000000)::bigint)) AS active FROM account_policy.entitlement_revisions WHERE principal_key=$1 ORDER BY revision DESC LIMIT 1")
                 .bind(key).fetch_optional(pool).await.map_err(unavailable)?;
             match row {
@@ -126,7 +127,7 @@ pub(crate) async fn execute(
                 AdminCommand::Revoke { uid, reason } => (uid, 0, None, reason, "revoked"),
                 _ => return Err(PolicyError::InvalidRequest),
             };
-            let key = digest.key(CANONICAL_FIREBASE_ISSUER, &uid)?;
+            let key = digest.key(admin_issuer, &uid)?;
             let mut connection = pool.acquire().await.map_err(unavailable)?;
             let mut tx = connection.begin().await.map_err(unavailable)?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,4004))")

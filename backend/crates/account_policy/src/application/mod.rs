@@ -1,5 +1,6 @@
 //! Application orchestration and repository ports; no SQL or HTTP framework.
 pub mod admin;
+pub mod document_origin;
 pub mod rights;
 use crate::domain::{self, Access, Consent, Decision, Entitlement, ExactEvidence};
 use async_trait::async_trait;

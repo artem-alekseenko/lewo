@@ -16,6 +16,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use account_policy::application::document_origin::{
+    DOCUMENT_ORIGIN_CONTEXT_ENV, DocumentOriginInputs, document_origin_binding,
+};
 use account_policy::interface::AccountPolicyRuntime;
 use axum::Router;
 use axum::extract::{Request, State};
@@ -106,6 +109,8 @@ pub enum GuidedApplicationError {
     OnboardingInvalid,
     #[error("firebase verifier configuration is invalid")]
     FirebaseInvalid,
+    #[error("document origin binding is invalid")]
+    DocumentOriginInvalid,
     #[error("guided test auth composition is invalid")]
     TestAuthInvalid,
     #[error("failed to bind the guided HTTP listener")]
@@ -313,6 +318,18 @@ pub(crate) fn build_guided_process_parts(
         settings.firebase_trust.certificates_url.as_str().to_owned(),
     )
     .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
+    let origin_context = source.get(DOCUMENT_ORIGIN_CONTEXT_ENV);
+    // Isolated binding requires this variable to be absent. Empty and
+    // whitespace-only values are present, so they must not be collapsed to None
+    // the way the production verifier treats a blank composition.
+    let raw_guided_auth = source.get(AUTH_COMPOSITION_KEY);
+    let document_origin = document_origin_binding(DocumentOriginInputs {
+        context: origin_context.as_deref(),
+        project_id: Some(settings.firebase_trust.project_id.as_str()),
+        issuer: Some(settings.firebase_trust.issuer_url.as_str()),
+        guided_auth_composition: raw_guided_auth.as_deref(),
+    })
+    .map_err(|_| GuidedApplicationError::DocumentOriginInvalid)?;
     let firebase = build_firebase_verifier(firebase_settings, Arc::clone(&clock))
         .map_err(|_| GuidedApplicationError::FirebaseInvalid)?;
     let firebase_signing_keys: Arc<dyn FirebaseSigningKeyReadiness> =
@@ -338,10 +355,11 @@ pub(crate) fn build_guided_process_parts(
         }
     };
     let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
-    let account_policy = AccountPolicyRuntime::new(
+    let account_policy = AccountPolicyRuntime::with_document_origin(
         pools.account_policy.pool().clone(),
         operation_digest_secret,
         Arc::new(identity.clone()),
+        document_origin,
     )
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
     let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
@@ -916,6 +934,79 @@ mod tests {
             }
             other => panic!("expected explicit test composition, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn isolated_document_origin_refuses_mismatched_startup_pair() {
+        let (source, dir) = guided_settings_source();
+        let mismatched = source
+            .clone()
+            .with(DOCUMENT_ORIGIN_CONTEXT_ENV, "lewo-test");
+        let error = GuidedApplication::from_source(&mismatched).expect_err("mismatched pair");
+        assert!(matches!(
+            error,
+            GuidedApplicationError::DocumentOriginInvalid
+        ));
+        assert!(!error.to_string().contains("test.lewo.app"));
+        assert!(!error.to_string().contains("demo-project"));
+
+        let guided = source
+            .clone()
+            .with(DOCUMENT_ORIGIN_CONTEXT_ENV, "lewo-test")
+            .with("LEWO_FIREBASE_PROJECT_ID", "lewo-test")
+            .with(AUTH_COMPOSITION_KEY, TEST_AUTH_COMPOSITION)
+            .with(TEST_BEARER_KEY, "fake-id-token")
+            .with(TEST_ISSUER_KEY, "https://securetoken.google.com/lewo-test")
+            .with(TEST_SUBJECT_KEY, "synthetic-subject");
+        let guided_error = GuidedApplication::from_source(&guided).expect_err("guided pair");
+        assert!(matches!(
+            guided_error,
+            GuidedApplicationError::DocumentOriginInvalid
+        ));
+
+        let isolated = source
+            .with(DOCUMENT_ORIGIN_CONTEXT_ENV, "lewo-test")
+            .with("LEWO_FIREBASE_PROJECT_ID", "lewo-test");
+        GuidedApplication::from_source(&isolated).expect("exact isolated pair assembles");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn isolated_document_origin_refuses_blank_guided_auth() {
+        let (source, dir) = guided_settings_source();
+        let isolated = source
+            .clone()
+            .with(DOCUMENT_ORIGIN_CONTEXT_ENV, "lewo-test")
+            .with("LEWO_FIREBASE_PROJECT_ID", "lewo-test");
+        for raw in ["", " ", "\t", " \t "] {
+            let present = isolated.clone().with(AUTH_COMPOSITION_KEY, raw);
+            let error = GuidedApplication::from_source(&present)
+                .expect_err("present blank guided auth is not unset");
+            assert!(matches!(
+                error,
+                GuidedApplicationError::DocumentOriginInvalid
+            ));
+            let display = error.to_string();
+            assert!(!display.contains("test.lewo.app"));
+            assert!(!display.contains("LEWO_GUIDED_AUTH_COMPOSITION"));
+            assert!(!display.contains("fake-id-token"));
+        }
+
+        for raw in ["", " "] {
+            let production = source.clone().with(AUTH_COMPOSITION_KEY, raw);
+            let application = GuidedApplication::from_source(&production)
+                .expect("blank guided auth stays production when the context is unset");
+            assert!(!application.schedules_synthetic_policy_provision());
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn project_id_lewo_test_without_context_still_assembles() {
+        let (source, dir) = guided_settings_source();
+        let source = source.with("LEWO_FIREBASE_PROJECT_ID", "lewo-test");
+        GuidedApplication::from_source(&source).expect("production origin stays active");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

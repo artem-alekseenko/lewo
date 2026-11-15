@@ -2,7 +2,12 @@
 use account_policy::application::{
     PolicyError,
     admin::{operator_is_bounded, parse},
+    document_origin::{
+        DOCUMENT_ORIGIN_CONTEXT_ENV, DocumentOriginBinding, DocumentOriginInputs,
+        document_origin_binding,
+    },
 };
+use account_policy::interface::administer_with_binding;
 use sqlx::{
     ConnectOptions,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -20,6 +25,7 @@ async fn main() {
 }
 async fn run() -> Result<serde_json::Value, PolicyError> {
     let command = parse(&std::env::args().skip(1).collect::<Vec<_>>())?;
+    let binding = document_origin_from_env()?;
     let url = required_env("LEWO_DATABASE_ACCOUNT_POLICY_ADMIN_URL")?;
     let operator = required_env("LEWO_ACCOUNT_POLICY_OPERATOR_ID")?;
     if !operator_is_bounded(&operator) {
@@ -38,13 +44,28 @@ async fn run() -> Result<serde_json::Value, PolicyError> {
         .connect_with(options)
         .await
         .map_err(|_| PolicyError::Unavailable)?;
-    let result = account_policy::interface::administer(&pool, secret, &operator, command).await;
+    let result = administer_with_binding(&pool, secret, &operator, binding, command).await;
     pool.close().await;
     result
 }
 
 fn required_env(name: &'static str) -> Result<String, PolicyError> {
     std::env::var(name).map_err(|_| PolicyError::Unavailable)
+}
+
+/// Production admin keeps the canonical issuer when the context is unset.
+/// Isolated admin derives its issuer from the exact pair, never from argv.
+fn document_origin_from_env() -> Result<DocumentOriginBinding, PolicyError> {
+    let context = std::env::var(DOCUMENT_ORIGIN_CONTEXT_ENV).ok();
+    let project_id = std::env::var("LEWO_FIREBASE_PROJECT_ID").ok();
+    let issuer = std::env::var("LEWO_FIREBASE_ISSUER_URL").ok();
+    let guided = std::env::var("LEWO_GUIDED_AUTH_COMPOSITION").ok();
+    document_origin_binding(DocumentOriginInputs {
+        context: context.as_deref(),
+        project_id: project_id.as_deref(),
+        issuer: issuer.as_deref(),
+        guided_auth_composition: guided.as_deref(),
+    })
 }
 
 #[cfg(test)]
@@ -60,5 +81,34 @@ mod tests {
         assert!(!text.contains("private-uid"));
         assert!(!text.contains("postgres://"));
         assert!(!text.contains("secret-token"));
+    }
+
+    #[test]
+    fn admin_binding_is_not_taken_from_argv() {
+        let source = include_str!("account_policy_admin.rs");
+        let production = source
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source");
+        assert!(production.contains("document_origin_binding"));
+        assert!(!production.contains("--issuer"));
+        let subject = "synthetic-subject";
+        let error = parse(&[
+            "status".into(),
+            "--firebase-uid".into(),
+            subject.into(),
+            "--issuer".into(),
+            "https://securetoken.google.com/lewo-test".into(),
+        ])
+        .expect_err("issuer flag");
+        let rendered = format!("{error:?} {error}");
+        assert!(matches!(error, PolicyError::InvalidRequest));
+        assert!(!rendered.contains(subject));
+        assert!(!rendered.contains("securetoken"));
+        let status =
+            parse(&["status".into(), "--firebase-uid".into(), subject.into()]).expect("status");
+        let debug = format!("{status:?}");
+        assert!(debug.contains("REDACTED"));
+        assert!(!debug.contains(subject));
     }
 }

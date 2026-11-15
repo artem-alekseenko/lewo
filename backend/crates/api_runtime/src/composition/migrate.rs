@@ -384,6 +384,29 @@ mod tests {
     }
 
     #[test]
+    fn migration_5003_allows_test_origin_without_seed_or_approval() {
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let migration = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 5003)
+            .expect("account_policy 5003");
+        let sql = migration.sql.as_str();
+        assert!(sql.contains(r"^https://lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"));
+        assert!(sql.contains(r"^https://test[.]lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"));
+        let lower = sql.to_ascii_lowercase();
+        assert!(
+            !lower.contains("insert into account_policy.documents"),
+            "5003 must not seed documents"
+        );
+        assert!(!lower.contains("update"));
+        assert!(!lower.contains("delete"));
+        assert!(!sql.contains("www."));
+        assert!(!lower.contains("approved"));
+        assert!(!lower.contains("service-account"));
+    }
+
+    #[test]
     fn migration_version_mismatch_error_is_bounded() {
         let msg = MigrationError::MigrationVersionMismatch.to_string();
         assert!(msg.contains("do not match"));

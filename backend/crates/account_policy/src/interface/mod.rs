@@ -7,6 +7,7 @@
 
 use crate::application::{
     Mutation, PolicyError, PolicyRetryClass, PolicyState, SynchronizePolicy,
+    document_origin::DocumentOriginBinding,
     rights::{CleanupRetention, CleanupRetentionError, PolicyDataRights},
 };
 use crate::infrastructure::{digest::PrincipalDigest, repository::Repository};
@@ -156,10 +157,27 @@ impl AccountPolicyRuntime {
         secret: Vec<u8>,
         provisioner: Arc<dyn ProvisionPolicyPrincipal>,
     ) -> Result<Self, PolicyError> {
+        Self::with_document_origin(
+            pool,
+            secret,
+            provisioner,
+            DocumentOriginBinding::production(),
+        )
+    }
+
+    /// Same facade as [`Self::new`], selecting documents with `binding`'s source pattern.
+    ///
+    /// The binding is process configuration. Request fields are not accepted here.
+    pub fn with_document_origin(
+        pool: PgPool,
+        secret: Vec<u8>,
+        provisioner: Arc<dyn ProvisionPolicyPrincipal>,
+        binding: DocumentOriginBinding,
+    ) -> Result<Self, PolicyError> {
         Ok(Self {
             digest: PrincipalDigest::new(secret)?,
             sync: Arc::new(SynchronizePolicy::new(
-                Arc::new(Repository(pool)),
+                Arc::new(Repository::new(pool, binding.source_pattern())),
                 provisioner,
             )),
             telemetry: Arc::new(NoopPolicyTelemetry),
@@ -213,7 +231,7 @@ impl AccountPolicyRuntime {
 /// Construct owner export/deletion for authorized platform data-rights orchestration.
 #[must_use]
 pub fn data_rights(pool: PgPool) -> PolicyDataRights {
-    PolicyDataRights::new(Arc::new(Repository(pool)))
+    PolicyDataRights::new(Arc::new(Repository::production(pool)))
 }
 
 /// Construct time-based security-audit cleanup. Evidence is never expired here.
@@ -223,7 +241,7 @@ pub fn cleanup_retention(
     security_audit_retention_micros: i64,
 ) -> Result<CleanupRetention, CleanupRetentionError> {
     CleanupRetention::new(
-        Arc::new(Repository(pool)),
+        Arc::new(Repository::production(pool)),
         clock,
         security_audit_retention_micros,
     )
@@ -235,7 +253,26 @@ pub async fn administer(
     operator: &str,
     command: crate::application::admin::AdminCommand,
 ) -> Result<serde_json::Value, PolicyError> {
-    crate::infrastructure::admin::execute(pool, secret, operator, command).await
+    administer_with_binding(
+        pool,
+        secret,
+        operator,
+        DocumentOriginBinding::production(),
+        command,
+    )
+    .await
+}
+
+/// Admin digest issuer comes only from `binding`, never from argv or a request.
+pub async fn administer_with_binding(
+    pool: &PgPool,
+    secret: Vec<u8>,
+    operator: &str,
+    binding: DocumentOriginBinding,
+    command: crate::application::admin::AdminCommand,
+) -> Result<serde_json::Value, PolicyError> {
+    crate::infrastructure::admin::execute(pool, secret, operator, binding.admin_issuer(), command)
+        .await
 }
 
 #[cfg(test)]

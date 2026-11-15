@@ -12,7 +12,26 @@ use shared_kernel::ServerInstant;
 use sqlx::{PgPool, Postgres, Row, pool::PoolConnection};
 
 #[derive(Clone)]
-pub(crate) struct Repository(pub PgPool);
+pub(crate) struct Repository {
+    pool: PgPool,
+    source_pattern: &'static str,
+}
+
+impl Repository {
+    pub(crate) fn new(pool: PgPool, source_pattern: &'static str) -> Self {
+        Self {
+            pool,
+            source_pattern,
+        }
+    }
+
+    pub(crate) fn production(pool: PgPool) -> Self {
+        Self::new(
+            pool,
+            crate::application::document_origin::PRODUCTION_SOURCE_PATTERN,
+        )
+    }
+}
 
 const LOAD_OWNED_EXPORT_SQL: &str = "SELECT jsonb_build_object('evidence',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.evidence_events e WHERE principal_key=$1),'[]'::jsonb),'entitlements',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key'-'operator_id'-'reason') FROM account_policy.entitlement_revisions e WHERE principal_key=$1),'[]'::jsonb),'decisions',COALESCE((SELECT jsonb_agg(to_jsonb(e)-'principal_key') FROM account_policy.decision_revisions e WHERE principal_key=$1),'[]'::jsonb))::text";
 const ERASE_OWNED_SQL: &str = "SELECT account_policy.erase_principal($1)";
@@ -26,7 +45,7 @@ impl PolicyOwnerRightsRepository for Repository {
     ) -> Result<Value, PolicyRightsRepositoryError> {
         let output: String = sqlx::query_scalar(LOAD_OWNED_EXPORT_SQL)
             .bind(principal_key)
-            .fetch_one(&self.0)
+            .fetch_one(&self.pool)
             .await
             .map_err(rights_unavailable)?;
         serde_json::from_str(&output).map_err(|_| PolicyRightsRepositoryError::CorruptStoredState)
@@ -35,7 +54,7 @@ impl PolicyOwnerRightsRepository for Repository {
     async fn erase_owned(&self, principal_key: &str) -> Result<u64, PolicyRightsRepositoryError> {
         let removed: i64 = sqlx::query_scalar(ERASE_OWNED_SQL)
             .bind(principal_key)
-            .fetch_one(&self.0)
+            .fetch_one(&self.pool)
             .await
             .map_err(rights_unavailable)?;
         u64::try_from(removed).map_err(|_| PolicyRightsRepositoryError::CorruptStoredState)
@@ -57,7 +76,7 @@ impl PolicyRetentionRepository for Repository {
         let removed: i64 = sqlx::query_scalar(EXPIRE_SECURITY_AUDIT_SQL)
             .bind(occurred_at_cutoff.as_unix_micros())
             .bind(limit)
-            .fetch_one(&self.0)
+            .fetch_one(&self.pool)
             .await
             .map_err(rights_unavailable)?;
         Ok(RetentionBatchOutcome::new(u64::try_from(removed).map_err(
@@ -72,6 +91,7 @@ fn rights_unavailable(_: sqlx::Error) -> PolicyRightsRepositoryError {
 struct Session {
     connection: PoolConnection<Postgres>,
     key: String,
+    source_pattern: &'static str,
 }
 fn unavailable(_: sqlx::Error) -> PolicyError {
     PolicyError::Unavailable
@@ -120,7 +140,7 @@ fn decision_from_row(row: &sqlx::postgres::PgRow) -> Result<Revision, PolicyErro
 #[async_trait]
 impl PolicyRepository for Repository {
     async fn lock(&self, key: &str) -> Result<Box<dyn PolicySession>, PolicyError> {
-        let mut connection = self.0.acquire().await.map_err(unavailable)?;
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
         // Closing (also on cancellation) releases all session locks; never return them to pool.
         connection.close_on_drop();
         sqlx::query("SET statement_timeout = '5s'")
@@ -135,6 +155,7 @@ impl PolicyRepository for Repository {
         Ok(Box::new(Session {
             connection,
             key: key.to_owned(),
+            source_pattern: self.source_pattern,
         }))
     }
 }
@@ -156,9 +177,11 @@ impl PolicySession for Session {
             "SELECT DISTINCT ON (purpose) purpose,version,digest,locale,source,required,approved,applicability
                FROM account_policy.documents
               WHERE effective_at <= $1
+                AND source ~ $2
               ORDER BY purpose,effective_at DESC",
         )
         .bind(now)
+        .bind(self.source_pattern)
         .fetch_all(&mut *self.connection)
         .await
         .map_err(unavailable)?;
@@ -184,9 +207,10 @@ impl PolicySession for Session {
             documents.clear();
         }
         let next_document_change: Option<i64> = sqlx::query_scalar(
-            "SELECT min(effective_at) FROM account_policy.documents WHERE effective_at > $1",
+            "SELECT min(effective_at) FROM account_policy.documents WHERE effective_at > $1 AND source ~ $2",
         )
         .bind(now)
+        .bind(self.source_pattern)
         .fetch_one(&mut *self.connection)
         .await
         .map_err(unavailable)?;
