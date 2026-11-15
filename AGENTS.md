@@ -25,6 +25,16 @@ campaign immediately if that revision does not match; never let it fall back to
 Preserve existing history; do not push, publish or deploy without separate
 authorization. Monitor execution and report verified outcomes, not just startup.
 
+Before every new Temporal campaign or restart, show the user the expected
+executor and reviewer backend, model and reasoning effort, and ask whether to
+keep or change them. Wait for an explicit choice for that launch; authorization
+to use Temporal alone is not model selection. Read the actual configured profile
+and runtime status, rather than guessing. If the user chooses a change, stop the
+runtime safely, update the role profile, restart and verify it before starting
+the campaign. Do not change models in an already-running campaign implicitly;
+its runtime identity and model profile are frozen. Report any failure to inspect
+or change the profile instead of silently selecting a substitute.
+
 This rule applies to the coordinating interactive agent. A Temporal executor
 already assigned one trusted frozen task must execute that task under `.agent/`
 policies; it must not recursively offer or launch another campaign. The same
