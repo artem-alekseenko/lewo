@@ -22,18 +22,10 @@ optional choice does not block access.
 
 ## Retention and deletion
 
-The intended account retention period is one year from last activity. On a verified
-deletion request sent to the contact above, the intended target is deletion from
-active systems within three business days, subject to lawful exceptions and the
-capabilities of external providers. Backups are intended to expire within 90 days;
-until then deleted data should remain beyond ordinary use and deletion should be
-reapplied before restored systems return to service. Application logs are intended
-to be retained for six months.
-
-These are owner decisions, not verified operational guarantees. In particular,
-current infrastructure records specify 60-day application logs and a different
-active deletion period. Implementation, provider handling, backup lifecycle and
-restore procedures must be reconciled and tested before publication.
+You can request account deletion by emailing the contact above. We aim to process
+verified requests promptly. Some information may remain in backups for a limited
+period or be retained where required by law. Retention periods and deletion
+procedures will be confirmed before publication.
 
 ## Your choices and requests
 
