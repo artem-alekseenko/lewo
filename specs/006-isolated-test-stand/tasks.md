@@ -4,7 +4,7 @@ Feature 006 builds on committed feature 004 and the development-only drafts in f
 
 ## Phase 1: Isolated test origin
 
-- [ ] T001 Inspect the exact legal-source, Firebase issuer, registry, migration and frontend trust boundaries; design a nonproduction-only test.lewo.app document origin and lewo-test binding that cannot weaken lewo-prod, in specs/006-isolated-test-stand/design.md. Include threat model, isolated data, approved-as-test-only fixtures and precise tests. (depends: none)
+- [x] T001 Inspect the exact legal-source, Firebase issuer, registry, migration and frontend trust boundaries; design a nonproduction-only test.lewo.app document origin and lewo-test binding that cannot weaken lewo-prod, in specs/006-isolated-test-stand/design.md. Include threat model, isolated data, approved-as-test-only fixtures and precise tests. (depends: none)
 - [ ] T002 Implement the reviewed backend registry/source boundary with additive migrations and tests: production remains lewo.app only; test.lewo.app is accepted only for an explicit isolated lewo-test context that cannot be activated by request input. Do not seed or mark production documents approved. (depends: T001)
 - [ ] T003 Implement accessible clearly marked test-only draft document delivery and safe frontend links tied to the explicit test context, retaining the production origin allowlist and exact version acceptance. Run modern-web-guidance first and add focused tests. (depends: T002)
 - [ ] T004 Add isolated integration tests covering test and production origin separation, verified email, consent, issuer mismatch, no bare-token access and no production approval; verify backend architecture and web tests using pinned toolchains. (depends: T003)
