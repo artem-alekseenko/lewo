@@ -9,7 +9,7 @@ single phase; keep every result independently reviewed and tested.
 
 ## Phase 1: Reliable verification authority
 
-- [ ] T001 Design the versioned verification contract, trusted catalog authority, all-task preflight, safe amendments and unchanged-review loop detection in specs/007-verification-contracts/design.md. Trace current T003 failure and compatibility with frozen campaigns; identify safety invariants and executable test cases. (depends: none)
+- [x] T001 Design the versioned verification contract, trusted catalog authority, all-task preflight, safe amendments and unchanged-review loop detection in specs/007-verification-contracts/design.md. Trace current T003 failure and compatibility with frozen campaigns; identify safety invariants and executable test cases. (depends: none)
 - [ ] T002 Implement strict versioned structured task verification contracts and deterministic immutable catalog binding, including safe bounded Cargo and web/contract/browser check identities; reject arbitrary shell, untrusted authority and unsafe parameters. Add decoding, adversarial and backward-compatibility tests. (depends: T001)
 - [ ] T003 Implement all-task admission preflight for explicit required evidence and catalog capability, including missing/unsupported checks and web toolchains, failing before model execution with actionable diagnostics; add unit and integration tests. (depends: T002)
 - [ ] T004 Implement snapshot-bound independent validation evidence with exact contract, environment and command identity and explicit nonzero test-discovery proof for applicable test types; ensure executor self-report and untrusted scripts cannot become authority. Add tampering, zero-test, toolchain and legacy replay tests. (depends: T003)
