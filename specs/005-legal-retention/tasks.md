@@ -1,0 +1,12 @@
+# Tasks: legal drafts and retention follow-up
+
+Feature 005 is based on feature 004; do not reopen or mark complete any task in features 001 or 004. Read specs/004-registration-account-policy/owner-retention-decisions.md, drafts, spec.md, threat-privacy.md, and AGENTS.md before work. Preserve fail-closed access, no production deployment, no edits to config-cherryserver, no Firebase Console, Vault, DNS, TLS or remote pushes. Node 24.18.0 for web; pinned Rust. Draft legal documents must not be represented as final approved production documents.
+
+## Phase 1: Requirements and implementation
+
+- [ ] T001 Document the current deletion, last-activity, Firebase and backup restore boundaries, identify concrete gaps against owner-retention-decisions.md, and design safe implementation and local verification in specs/005-legal-retention/design.md; explicitly identify provider operations and unresolved external gates. (depends: none)
+- [ ] T002 Expose clearly identified development-only draft Terms and Privacy Notice with accessible links and exact versions in the local web application; keep production legal registry fail-closed and verified-principal policy gating intact. Use modern-web-guidance before frontend work, and add relevant keyboard and policy tests. (depends: T001)
+- [ ] T003 Implement and test safe one-year inactivity eligibility and verified-request deletion workflow for active owned data with a three-working-day operational target, handling identity verification, idempotency and provider gaps without false completion claims. Preserve schema ownership and fail-closed behavior; record limitations. (depends: T002)
+- [ ] T004 Implement and test local restore safeguards that reapply deletion before serving restored data, preserve bounded deletion evidence, and document 90-day backup expiry and external-provider constraints without claiming unverified production behavior. (depends: T003)
+- [ ] T005 Reconcile six-month log retention requirements with local code and documentation without modifying config-cherryserver; record required infrastructure changes and verify redaction, retention and existing architecture contracts. (depends: T004)
+- [ ] T006 Run applicable backend, web, contract, accessibility and architecture checks with pinned toolchains; document results, remaining gates, owner inputs and exact steps for a new immutable RC and later deployment in specs/005-legal-retention/validation.md. Do not merge, push, deploy or alter production. (depends: T005)
