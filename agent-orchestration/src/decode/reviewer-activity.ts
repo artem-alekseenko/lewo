@@ -1,6 +1,6 @@
 import type { RunReviewerInput } from "../contracts/review.js";
 import { assertValidTaskKey, assertValidUuidV4 } from "../pure/keys.js";
-import { decodeExecutionScopeKey } from "./artifacts.js";
+import { decodeArtifactBinding, decodeExecutionScopeKey } from "./artifacts.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import {
   decodeReviewSnapshotRef,
@@ -31,6 +31,11 @@ const RUN_REVIEWER_INPUT_KEYS = [
   "renderAttempt",
 ] as const;
 
+const RUN_REVIEWER_OPTIONAL_KEYS = [
+  "finalReviewRound",
+  "priorReviewResult",
+] as const;
+
 /**
  * Exact runtime decoder for RunReviewerInput.
  * Rejects unknown fields (including authority-injection keys), bare ArtifactRef
@@ -41,7 +46,11 @@ export function decodeRunReviewerInput(
   label = "RunReviewerInput",
 ): RunReviewerInput {
   assertObject(value, label);
-  assertExactKeys(value, RUN_REVIEWER_INPUT_KEYS, label);
+  const optionalKeys = RUN_REVIEWER_OPTIONAL_KEYS.filter((key) => key in value);
+  assertExactKeys(value, [...RUN_REVIEWER_INPUT_KEYS, ...optionalKeys], label);
+  if ("finalReviewRound" in value && value.finalReviewRound !== true) {
+    failDecode(`${label}.finalReviewRound: must be true when present`);
+  }
 
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
@@ -107,5 +116,14 @@ export function decodeRunReviewerInput(
       value.renderAttempt,
       `${label}.renderAttempt`,
     ),
+    ...(value.finalReviewRound === true ? { finalReviewRound: true as const } : {}),
+    ...("priorReviewResult" in value
+      ? {
+          priorReviewResult: decodeArtifactBinding(
+            value.priorReviewResult,
+            `${label}.priorReviewResult`,
+          ),
+        }
+      : {}),
   };
 }

@@ -27,7 +27,11 @@ import { ensureDirContained, resolveContainedPath } from "../storage/safe-path.j
 import { FilesystemReviewerAttemptJournal } from "./attempt-journal.js";
 import type { ReviewerRuntimeConfig } from "./config.js";
 import { reviewerEvidenceSetsEqual } from "./evidence-equality.js";
-import { buildReviewerInstruction } from "./instruction.js";
+import {
+  buildReviewerInstruction,
+  parsePriorFindings,
+  type PriorReviewFindings,
+} from "./instruction.js";
 import {
   createReviewerProvider,
   type ReviewerProvider,
@@ -195,7 +199,9 @@ export class ReviewerService {
         archiveBytes: preModel.snapshotBytes,
         verifiedEvidence: preModel.verifiedEvidence,
       });
-      const instruction = buildReviewerInstruction(input);
+      const instruction = buildReviewerInstruction(input, {
+        priorFindings: this.loadPriorReviewFindings(input, scope),
+      });
       // Collision-free host capture identity: opaque hash of the complete
       // reviewer physical activity key (scope + logical + digests + render).
       const outputStem = hashToSafeFileStem(key);
@@ -328,6 +334,28 @@ export class ReviewerService {
         });
       }
       throw error;
+    }
+  }
+
+  /** Prior-round findings are guidance only; an unreadable prior review must not stop the review. */
+  private loadPriorReviewFindings(
+    input: RunReviewerInput,
+    trustedScope: ExecutionScopeKey,
+  ): PriorReviewFindings {
+    if (input.priorReviewResult === undefined) {
+      return { kind: "none" };
+    }
+    try {
+      const bytes = this.artifactStore.read({
+        executionScopeKey: trustedScope,
+        ref: input.priorReviewResult.ref,
+      });
+      if (sha256ArtifactDigest(bytes) !== input.priorReviewResult.digest) {
+        return { kind: "unavailable" };
+      }
+      return { kind: "loaded", findings: parsePriorFindings(bytes) };
+    } catch {
+      return { kind: "unavailable" };
     }
   }
 

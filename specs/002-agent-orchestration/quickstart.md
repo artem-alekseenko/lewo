@@ -203,7 +203,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --repository-key <canonical-key> --task-key <canonical-key> \
   --base-revision <sha> \
   --request-correlation-id <uuid-v4> \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 ```
 
@@ -276,7 +276,7 @@ Returns a typed cancellation result when cancellation completes.
 ```bash
 npm --prefix agent-orchestration run workflow:rerun -- \
   --repository-key <key> --task-key <key> \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 ```
 

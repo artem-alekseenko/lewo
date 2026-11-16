@@ -36,8 +36,25 @@ export function buildCanonicalAcceptedReviewResultExample(input: {
     policy_version: input.policyVersion,
     verdict: "accepted",
     summary:
-      "Assigned-task review accepted: required evidence commands passed, no blocking findings, scope stayed inside the assigned task.",
-    findings: [],
+      "Assigned-task review accepted: required evidence commands passed, no blocking findings, scope stayed inside the assigned task; one non-blocking follow-up recorded.",
+    findings: [
+      {
+        id: "F001",
+        rule_id: "RV-REVIEW-017",
+        severity: "medium",
+        category: "maintainability",
+        blocking: false,
+        file: "src/example-module.ts",
+        line_start: 30,
+        line_end: 34,
+        problem:
+          "Synthetic non-blocking follow-up: an edge case outside the task acceptance criteria is not handled.",
+        evidence:
+          "Synthetic evidence pointer only — replace with real subject/evidence references.",
+        required_fix:
+          "Handle the edge case in a later task if it becomes relevant.",
+      },
+    ],
     scope_violations: [],
     commands_reviewed: [
       {
@@ -234,7 +251,7 @@ export function buildReviewerResultProtocolDescription(input: {
     '  severity: "critical" | "high" | "medium" | "low" | "info"',
     '  category: "correctness" | "security" | "contract" | "migration" |',
     '            "testing" | "scope" | "process" | "maintainability" | "other"',
-    "  blocking: boolean (critical/high/medium ⇒ blocking true; low/info ⇒ false)",
+    "  blocking: boolean (critical/high ⇒ blocking true; medium/low/info ⇒ false)",
     "  file / line_start / line_end: string|null / integer|null / integer|null",
     '  INVALID: "findings": ["prose"]',
     "",

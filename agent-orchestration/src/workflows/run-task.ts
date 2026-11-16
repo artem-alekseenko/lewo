@@ -503,6 +503,7 @@ async function runFullPipeline(args: {
 
   let pendingCorrection: CorrectionTrigger | undefined;
   let hasReachedReview = false;
+  let priorReviewResult: ArtifactBinding | undefined;
 
   for (;;) {
     ensureNotCancelled(getState());
@@ -697,10 +698,14 @@ async function runFullPipeline(args: {
         hasReachedReview = v;
       },
       recordInvocation,
+      priorReviewResult,
     });
 
     if (reviewOutcome.kind === "continue_correction") {
       pendingCorrection = reviewOutcome.trigger;
+      if (reviewOutcome.trigger.kind === "changes_required") {
+        priorReviewResult = reviewOutcome.trigger.reviewResult;
+      }
       continue;
     }
     if (reviewOutcome.result.outcome === "blocked" && reviewOutcome.result.kind === "correction_limit") {
@@ -827,6 +832,7 @@ async function assembleValidateAndReview(args: {
   hasReachedReview: boolean;
   setHasReachedReview: (v: boolean) => void;
   recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
+  priorReviewResult: ArtifactBinding | undefined;
 }): Promise<
   | { kind: "terminal"; result: RunTaskResult }
   | { kind: "continue_correction"; trigger: CorrectionTrigger }
@@ -844,6 +850,7 @@ async function assembleValidateAndReview(args: {
     hasReachedReview,
     setHasReachedReview,
     recordInvocation,
+    priorReviewResult,
   } = args;
 
   setState(setStage(getState(), "IMPLEMENTATION_ASSEMBLING"));
@@ -925,6 +932,10 @@ async function assembleValidateAndReview(args: {
         requestCorrelationId: input.requestCorrelationId,
         logicalReviewAttempt: getState().logicalReviewAttempt,
         renderAttempt: getState().reviewerRenderAttempt,
+        ...(getState().correctionAttempts >= policy.maxCorrectionAttempts
+          ? { finalReviewRound: true as const }
+          : {}),
+        ...(priorReviewResult !== undefined ? { priorReviewResult } : {}),
       });
     } catch (error) {
       recordInvocation(undefined);

@@ -58,7 +58,7 @@ export type PipelineScenario =
   /** One changes_required correction on every product task, not just the first. */
   | "every_task_one_changes_required"
   | "failed_domain_then_accept"
-  | "four_corrections_then_accept"
+  | "corrections_to_limit_then_accept"
   | "corrections_to_current_limit"
   | "executor_invalid_then_valid"
   | "executor_invalid_to_current_limit"
@@ -88,6 +88,8 @@ export interface FakePipelineCounters {
   validationCalls: number;
   assembleCalls: number;
   measureCalls: number;
+  /** Per reviewer call: whether it was a final round and carried a prior review. */
+  reviewRounds: { final: boolean; hasPrior: boolean }[];
 }
 
 export interface FakePipelineControl {
@@ -128,6 +130,7 @@ export function createTa011FakeActivities(
     validationCalls: 0,
     assembleCalls: 0,
     measureCalls: 0,
+    reviewRounds: [],
   };
 
   const invocationUsage = (): ModelInvocationResourceUsageV1 =>
@@ -143,8 +146,8 @@ export function createTa011FakeActivities(
     scenario === "one_changes_required" ||
     scenario === "every_task_one_changes_required"
       ? 1
-      : scenario === "four_corrections_then_accept"
-        ? 4
+      : scenario === "corrections_to_limit_then_accept"
+        ? currentPolicy.maxCorrectionAttempts
         : scenario === "corrections_to_current_limit"
           ? currentPolicy.maxCorrectionAttempts + 1
           : 0;
@@ -664,6 +667,10 @@ export function createTa011FakeActivities(
 
   const reviewerActivities = {
     async runReviewer(input: RunReviewerInput): Promise<ReviewCandidateEnvelope> {
+      counters.reviewRounds.push({
+        final: input.finalReviewRound === true,
+        hasPrior: input.priorReviewResult !== undefined,
+      });
       return {
         review: binding(
           `raw-review-${input.logicalReviewAttempt}-${input.renderAttempt}`,

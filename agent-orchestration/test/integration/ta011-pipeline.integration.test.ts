@@ -172,7 +172,7 @@ const SCENARIO_CORRELATION: Record<PipelineScenario, string> = {
   one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
   every_task_one_changes_required: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
   failed_domain_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
-  four_corrections_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15",
+  corrections_to_limit_then_accept: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15",
   corrections_to_current_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22",
   executor_invalid_then_valid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5",
   executor_invalid_to_current_limit: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23",
@@ -523,17 +523,23 @@ describe("TA030 correction passes under the current policy", () => {
     await env.teardown();
   });
 
-  it("PASS-2. four changes_required then accept uses the extra complete pass", async () => {
+  it("PASS-2. changes_required up to the limit then accept uses every admitted correction", async () => {
+    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
     const { result, counters } = await runScenario({
       env,
-      scenario: "four_corrections_then_accept",
+      scenario: "corrections_to_limit_then_accept",
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
     });
     assert.equal(result.outcome, "ready_for_commit");
-    assert.equal(counters.correctionSpawns, 4);
+    assert.equal(counters.correctionSpawns, limit);
     if (result.outcome === "ready_for_commit") {
-      assert.equal(result.attempts, 4);
+      assert.equal(result.attempts, limit);
     }
+    // Every re-review sees the prior round; only the last review is final.
+    assert.deepEqual(
+      counters.reviewRounds,
+      Array.from({ length: limit + 1 }, (_, i) => ({ final: i === limit, hasPrior: i > 0 })),
+    );
   });
 
   it("PASS-3/PASS-4. current correction limit still blocks the next cycle", async () => {
@@ -555,32 +561,34 @@ describe("TA030 correction passes under the current policy", () => {
   it("PASS-5/PASS-8. extra pass physical invocations are counted", async () => {
     const extra = await runScenario({
       env,
-      scenario: "four_corrections_then_accept",
+      scenario: "corrections_to_limit_then_accept",
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       taskKey: "task-four-corrections-pass5",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
     });
+    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
     assert.ok(extra.result.resourceUsage);
-    // 1 initial executor + 4 corrections + 5 reviewer (initial + 4 CR reviews)
+    // 1 initial executor + `limit` corrections + `limit + 1` reviews
     assert.equal(extra.counters.executorSpawns, 1);
-    assert.equal(extra.counters.correctionSpawns, 4);
+    assert.equal(extra.counters.correctionSpawns, limit);
     assert.equal(
       extra.result.resourceUsage?.providerInvocationAttempts,
-      1 + 4 + 5,
+      1 + limit + (limit + 1),
     );
   });
 
   it("PASS-6. trusted token totals include the extra round", async () => {
     const { result } = await runScenario({
       env,
-      scenario: "four_corrections_then_accept",
+      scenario: "corrections_to_limit_then_accept",
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       trustedTokensPerInvocation: 100,
       taskKey: "task-four-corrections-pass6",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa19",
     });
+    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
     assert.equal(result.resourceUsage?.tokenAccounting, "trusted");
-    assert.equal(result.resourceUsage?.totalTokens, 100 * (1 + 4 + 5));
+    assert.equal(result.resourceUsage?.totalTokens, 100 * (1 + limit + (limit + 1)));
   });
 });
 

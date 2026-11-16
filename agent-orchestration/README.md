@@ -515,11 +515,13 @@ the current Node/client (and re-prove TA026 runtime freshness) before new
 campaigns observe it. Existing campaigns stay frozen until `set-policy` /
 `sync-defaults` against that updated client. Workflow never reads the constants
 file. Policy Update never auto-resumes.
-Current orchestration policy `1.4.0` permits ten complete executor/reviewer
-passes (one initial pass plus nine corrections) and up to seven executor and
-review render attempts. Official new-start clients and native current Workflow
-histories require `1.4.0`; historical `1.0.0` through `1.3.0` remain only
-replay-compatible. A fresh direct Temporal `workflow.start` is not replay and
+Current orchestration policy `2.0.0` permits four complete executor/reviewer
+passes (one initial pass plus three corrections) and up to three executor and
+review render attempts. Reviews block only for hard reasons
+(`.agent/policies/review.md`); each re-review receives the prior round's
+findings, and the review after the last admitted correction is a final round
+in which only hard reasons may block. Official new-start clients require
+`2.0.0`; historical `1.0.0` through `1.4.0` remain only replay-compatible. A fresh direct Temporal `workflow.start` is not replay and
 cannot select a historical policy. Caps and threshold do not change TA026
 identity; a control-plane source change does.
 
@@ -793,7 +795,7 @@ npm --prefix agent-orchestration run workflow:start -- \
   --task-key demo-task \
   --base-revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --request-correlation-id 01234567-89ab-4cde-8901-23456789abcd \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 
 npm --prefix agent-orchestration run workflow:query -- \
@@ -813,6 +815,24 @@ For a new feature, first follow the repository's Temporal-first rule in
 `AGENTS.md`. Bind that feature's committed plan and explicitly set
 `LEWO_COMMIT_TARGET_REF` for **both** the runtime and operator commands. Do not
 reuse the feature 001 examples or baseline as a default task queue.
+
+Normal path for a feature branch (`specs/<branch>/tasks.md` plus optional
+`development-baseline.json`), run from that branch with a clean tree:
+
+```bash
+npm --prefix agent-orchestration run -s development:go -- 006-isolated-test-stand
+npm --prefix agent-orchestration run -s development:watch -- <workflowId>
+```
+
+`development:go` sets `LEWO_COMMIT_TARGET_REF=refs/heads/<branch>`, warns about
+oversized task lines, restarts a stale runtime in the background (log under
+`$LEWO_STORAGE_ROOT/runtime/`), runs preflight, adopts or starts the campaign
+with policy `2.0.0` and cancels it if `executionBaseRevision` is not the branch
+tip. `development:watch` prints one line per stage change and a summary of each
+review, appends non-blocking findings of accepted reviews to
+`$LEWO_STORAGE_ROOT/followups/<branch>.md`, and on a task stop exports the
+continuation snapshot as branch `wip/<branch>/<task>-<scope>`. It exits 0 when
+the campaign closes and 2 when it pauses.
 
 New campaigns carry Git-proven task authority into workspace completion
 projection. A single-file `specs/<number>-<slug>/tasks.md` uses only its sibling
@@ -839,7 +859,7 @@ npm --prefix agent-orchestration run development:start -- \
   --repository-key lewo \
   --plan-source-revision <FULL_COMMIT_SHA> \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 
 # Adopt existing product plan with human-reviewed legacy baseline (TA019)
@@ -862,7 +882,7 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 
 # Optional bounded execution window: stop after 10 successful autonomous
@@ -874,7 +894,7 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0 \
   --max-tasks-per-run 10
 
@@ -886,7 +906,7 @@ npm --prefix agent-orchestration run development:adopt -- \
   --plan-source-revision "$HEAD" \
   --source-plan-locator specs/001-language-profile-onboarding/tasks.generated.md \
   --baseline-source-locator specs/001-language-profile-onboarding/development-baseline.json \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0 \
   --max-phases-per-run 3
 
@@ -1061,7 +1081,7 @@ After a closed prior `RunTaskWorkflow` execution for the same logical task:
 npm --prefix agent-orchestration run workflow:rerun -- \
   --repository-key demo-repo \
   --task-key demo-task \
-  --orchestration-policy-version 1.4.0 \
+  --orchestration-policy-version 2.0.0 \
   --policy-version 1.0.0
 ```
 

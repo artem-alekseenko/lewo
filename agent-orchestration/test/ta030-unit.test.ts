@@ -35,6 +35,7 @@ import {
   ORCHESTRATION_POLICY_V1_2,
   ORCHESTRATION_POLICY_V1_3,
   ORCHESTRATION_POLICY_V1_4,
+  ORCHESTRATION_POLICY_V2,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   isCurrentOrchestrationPolicyVersion,
@@ -271,7 +272,15 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
     assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts + 2);
     assert.equal(ORCHESTRATION_POLICY_V1_4.maxReviewRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts + 2);
     assert.equal(resolveOrchestrationPolicy("1.4.0"), ORCHESTRATION_POLICY_V1_4);
-    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "1.4.0");
+    assert.equal(isCurrentOrchestrationPolicyVersion("1.4.0"), false);
+    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.4.0"), true);
+  });
+
+  it("policy 2.0.0 is the current bounded review policy", () => {
+    assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "2.0.0");
+    assert.equal(resolveOrchestrationPolicy("2.0.0"), ORCHESTRATION_POLICY_V2);
+    assert.equal(ORCHESTRATION_POLICY_V2.maxCorrectionAttempts, 3);
+    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V2), 4);
   });
 
   it("policy 1.3.0 adds two attempts to every task execution/review bound", () => {

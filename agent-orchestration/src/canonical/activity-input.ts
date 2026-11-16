@@ -331,7 +331,7 @@ export function digestAssembleImplementationReportInput(
 }
 
 export function canonicalizeRunReviewerInput(input: RunReviewerInput): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     schemaVersion: "activity-input/run-reviewer/1",
     implementation: canonicalizeValidatedImplementationReport(
       input.implementation,
@@ -343,7 +343,14 @@ export function canonicalizeRunReviewerInput(input: RunReviewerInput): string {
     requestCorrelationId: input.requestCorrelationId,
     logicalReviewAttempt: input.logicalReviewAttempt,
     renderAttempt: input.renderAttempt,
-  });
+  };
+  if (input.finalReviewRound === true) {
+    body.finalReviewRound = true;
+  }
+  if (input.priorReviewResult !== undefined) {
+    body.priorReviewResult = canonicalizeArtifactBinding(input.priorReviewResult);
+  }
+  return JSON.stringify(body);
 }
 
 export function digestRunReviewerInput(

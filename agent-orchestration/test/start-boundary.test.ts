@@ -53,7 +53,7 @@ describe("AgentPolicyVersion pre-start rejection", () => {
       () =>
         decodeRunTaskInput({
           ...BASE_INPUT,
-          orchestrationPolicyVersion: "2.0.0",
+          orchestrationPolicyVersion: "9.9.9",
         }),
       (error: unknown) =>
         error instanceof StartRejectionError &&

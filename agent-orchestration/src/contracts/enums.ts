@@ -47,7 +47,13 @@ export type StartRejectionCode =
   | "invalid_task_key"
   | "correlation_id_reused";
 
-export type OrchestrationPolicyVersion = "1.0.0" | "1.1.0" | "1.2.0" | "1.3.0" | "1.4.0";
+export type OrchestrationPolicyVersion =
+  | "1.0.0"
+  | "1.1.0"
+  | "1.2.0"
+  | "1.3.0"
+  | "1.4.0"
+  | "2.0.0";
 
 /**
  * Supported / current start-authority AgentPolicyVersion corresponding to the
@@ -133,9 +139,21 @@ export const ORCHESTRATION_POLICY_V1_4: OrchestrationPolicyV1 = {
   maxReviewRenderAttempts: 7,
 };
 
-/** Current start-authority and native-Workflow-history orchestration policy (TA030). */
+/**
+ * Bounded review policy. Reviews block only for hard reasons, and the review
+ * after the last admitted correction is a final round in which only hard
+ * reasons may block. A larger budget never made heuristic findings converge.
+ */
+export const ORCHESTRATION_POLICY_V2: OrchestrationPolicyV1 = {
+  version: "2.0.0",
+  maxCorrectionAttempts: 3,
+  maxExecutorRenderAttempts: 3,
+  maxReviewRenderAttempts: 3,
+};
+
+/** Current start-authority and native-Workflow-history orchestration policy. */
 export const SUPPORTED_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
-  "1.4.0";
+  "2.0.0";
 
 /** Replay/legacy campaigns that froze 1.0.0 before the extra pass. */
 export const LEGACY_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
@@ -146,7 +164,7 @@ export const LEGACY_ORCHESTRATION_POLICY_VERSION: OrchestrationPolicyVersion =
  * and Event History. Not new-start authority.
  */
 export const REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
-  ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"];
+  ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "2.0.0"];
 
 /** @deprecated Use {@link REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS}. */
 export const ACCEPTED_ORCHESTRATION_POLICY_VERSIONS: readonly OrchestrationPolicyVersion[] =
@@ -170,7 +188,8 @@ export function isReplayCompatibleOrchestrationPolicyVersion(
     value === "1.1.0" ||
     value === "1.2.0" ||
     value === "1.3.0" ||
-    value === "1.4.0"
+    value === "1.4.0" ||
+    value === "2.0.0"
   );
 }
 
@@ -187,6 +206,7 @@ export function isAcceptedOrchestrationPolicyVersion(
 export function resolveOrchestrationPolicy(
   version: OrchestrationPolicyVersion,
 ): OrchestrationPolicyV1 {
+  if (version === "2.0.0") return ORCHESTRATION_POLICY_V2;
   if (version === "1.4.0") return ORCHESTRATION_POLICY_V1_4;
   if (version === "1.3.0") return ORCHESTRATION_POLICY_V1_3;
   if (version === "1.2.0") return ORCHESTRATION_POLICY_V1_2;

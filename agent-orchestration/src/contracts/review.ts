@@ -84,6 +84,10 @@ export interface RunReviewerInput {
   requestCorrelationId: string;
   logicalReviewAttempt: number;
   renderAttempt: number;
+  /** Present only when no further correction can be admitted after this review. */
+  finalReviewRound?: true;
+  /** Review result of the previous round of the same task; absent on the first review. */
+  priorReviewResult?: ArtifactBinding;
 }
 
 export interface ReviewCandidateEnvelope {
