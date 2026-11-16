@@ -16,24 +16,38 @@ as part of producing the review result.
 
 | Severity | Blocking | Allowed use |
 | --- | --- | --- |
-| `critical` | yes (`blocking: true`) | Correctness, security, data-loss, contract break, migration hazard |
-| `high` | yes (`blocking: true`) | Acceptance-criteria miss, authz failure, serious regression |
-| `medium` | yes (`blocking: true`) | Material maintainability/invariant breach, incomplete required evidence |
+| `critical` | yes (`blocking: true`) | Data loss, credential leakage, production-boundary weakening, command injection |
+| `high` | yes (`blocking: true`) | One of the hard blocking reasons below |
+| `medium` | no (`blocking: false`) | Real defect or gap outside the hard reasons; recorded as a follow-up |
 | `low` | no (`blocking: false`) | Non-blocking maintainability notes that still cite a rule |
 | `info` | no (`blocking: false`) | Contextual observations that do not require changes |
-
-Correctness, security, contract, migration, data-loss, and acceptance-criteria
-violations MUST NOT be classified as `low` or `info`.
 
 Severity/blocking matrix (mandatory):
 
 ```text
 critical → blocking true
 high     → blocking true
-medium   → blocking true
+medium   → blocking false
 low      → blocking false
 info     → blocking false
 ```
+
+### Hard blocking reasons
+
+Only these justify `critical` or `high` (and therefore `changes_required`):
+
+1. A required validator gate failed or its evidence is missing.
+2. An acceptance criterion written in the assigned task text is clearly not
+   met. Quote the criterion in `evidence`.
+3. Data loss, credential leakage, weakening of the production boundary
+   (`lewo.app`, `lewo-prod`), or command injection.
+4. Test weakening or guard removal (RV-REVIEW-005, RV-REVIEW-006).
+5. Material scope creep (RV-REVIEW-004).
+
+Everything else — hypothetical edge cases, heuristics that could be more
+general, design preferences, additional hardening — is at most `medium`
+(non-blocking) or a `residual_risks` entry. Non-blocking findings are recorded
+as follow-ups after acceptance; they never start another correction cycle.
 
 ## Normative rules
 
@@ -75,7 +89,7 @@ as `scope_violations` and prevent `accepted`.
 
 Assertion deletion, ignored/skipped failure concealment, filter narrowing that
 hides regressions, or replacement of negative cases with weaker checks MUST be
-filed as findings with severity at least `medium`.
+filed as findings with severity at least `high`.
 
 **Evidence**: Finding with `rule_id` referencing testing/implementation rules and
 diff evidence.
@@ -147,11 +161,13 @@ against the review itself.
 ### RV-REVIEW-012 — Re-review covers old findings and new regressions
 
 On a subsequent review of the same task, the reviewer MUST verify each prior
-blocking finding is resolved and MUST scan the new diff for regressions.
+blocking finding is resolved and MUST check the changes made by the correction
+for regressions. Code that the correction did not change was already reviewed:
+new findings against it may block only for hard reasons 3 and 4.
 
 **Evidence**: Summary references prior finding IDs and regression check outcome.
-**Blocking**: yes → `changes_required` if old blocking items remain or new ones
-appear.
+**Blocking**: yes → `changes_required` if a prior blocking item remains or the
+correction introduced a regression that meets a hard blocking reason.
 
 ### RV-REVIEW-013 — Accepted forbids blocking findings and scope violations
 
@@ -167,8 +183,8 @@ a required reviewed command is not `passed`.
 
 Findings MUST follow the severity/blocking matrix:
 
-- `critical`, `high`, `medium` → `blocking: true`
-- `low`, `info` → `blocking: false`
+- `critical`, `high` → `blocking: true`
+- `medium`, `low`, `info` → `blocking: false`
 
 **Evidence**: Schema/verifier invariants on each finding.
 **Blocking**: yes → verifier failure.
@@ -207,6 +223,45 @@ external/prerequisite/environment/normative blocker → blocked
 **Evidence**: Non-empty `external_blockers` with valid fields and known
 `rule_id` values.
 **Blocking**: yes → verifier failure / incorrect verdict.
+
+### RV-REVIEW-017 — Proportionality
+
+A fix that would require general machinery for hypothetical inputs the task does
+not need (natural-language comparison, exhaustive path semantics, adversarial
+inputs from the repository owner) is not a blocking finding. Record it as a
+`medium` finding or a `residual_risks` entry.
+
+**Evidence**: Severity of edge-case findings is `medium` or lower.
+**Blocking**: no.
+
+### RV-REVIEW-018 — Acceptance criteria come from the task text
+
+Acceptance criteria are the assigned task line in `tasks.md` and documents that
+line explicitly names as acceptance sources. Specs, designs, plans and other
+tasks are context: they explain intent but do not add acceptance criteria.
+
+**Evidence**: Blocking findings quote the task text they rely on.
+**Blocking**: a blocking finding without a task-text basis is invalid.
+
+### RV-REVIEW-019 — Do not demand what the executor cannot change
+
+The executor cannot add validator gates, change frozen campaign authority,
+alter the model profile or fix the environment. A missing gate or other
+orchestrator limitation is a `residual_risks` entry whose description starts
+with `gate_gap:` or `orchestrator_gap:`, never `changes_required`.
+
+**Evidence**: Such gaps appear in `residual_risks`.
+**Blocking**: no.
+
+### RV-REVIEW-020 — Final review round
+
+When the review instruction states that this is the final round, only hard
+blocking reasons may produce `changes_required`. Every other finding MUST be
+non-blocking and the verdict MUST be `accepted` when no hard reason applies.
+
+**Evidence**: Final-round verdict follows the hard blocking reasons only.
+**Blocking**: filing a non-hard finding as blocking in the final round is a
+review defect.
 
 ## Blocking conditions
 

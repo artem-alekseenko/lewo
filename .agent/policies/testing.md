@@ -23,6 +23,16 @@ Required commands are the union of:
 Optional broader suites MAY be run for confidence but MUST NOT replace a more
 specific required gate named by the task or checkpoint.
 
+### Validator authority (orchestrated runs)
+
+In Temporal runs the validator, not the executor, selects and executes the
+required gates: the task's `(validation: …)` checks plus every gate of each
+touched area (`web/` → web typecheck, unit and build; `backend/` → Cargo
+family; `agent-orchestration/` → orchestrator unit tests; always
+`git diff --check`). The validator report is the required command evidence.
+Executor-run commands are descriptive only. A gate the reviewer believes is
+missing is a `gate_gap:` residual risk (RV-REVIEW-019), not a correction.
+
 ### Example repository gates (not a universal matrix)
 
 | When the task touches… | Example authoritative commands |
@@ -41,7 +51,8 @@ specific required gate named by the task or checkpoint.
 The executor MUST derive the required command set using the selection mechanism
 above and list each required command in the implementation report.
 
-**Evidence**: `commands` includes every required gate with status.
+**Evidence**: `commands` includes every required gate with status. In
+orchestrated runs the validator report satisfies this rule.
 **Blocking**: yes → `changes_required` if omitted while runnable; `blocked` if
 environment prevents a required gate.
 
@@ -86,7 +97,8 @@ according to the touched scope and task/phase requirements. Unused gates for
 untouched subsystems are not required solely by this policy.
 
 **Evidence**: Commands match edited families per selection mechanism.
-**Blocking**: yes → `changes_required` when a scope-required gate is missing.
+**Blocking**: yes → `changes_required` when a selected gate failed. A gate that
+the validator did not select is a `gate_gap:` residual risk, not blocking.
 
 ### RV-TEST-007 — Environment failure is not a green test
 

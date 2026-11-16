@@ -104,7 +104,7 @@
           {
             "if": {
               "properties": {
-                "severity": { "enum": ["critical", "high", "medium"] }
+                "severity": { "enum": ["critical", "high"] }
               },
               "required": ["severity"]
             },
@@ -115,7 +115,7 @@
           {
             "if": {
               "properties": {
-                "severity": { "enum": ["low", "info"] }
+                "severity": { "enum": ["medium", "low", "info"] }
               },
               "required": ["severity"]
             },
