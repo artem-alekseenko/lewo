@@ -15,7 +15,7 @@
  *
  *   (validation: cargo-test:<target>[:<filter>];
  *                cargo-package-test:<package>:<target>[:<filter>];
- *                cargo-package-filter:<package>:<filter>; tasks-generated-check; tasks-verify;
+ *                cargo-package-filter:<package>:<filter>; ao-test-unit; tasks-generated-check; tasks-verify;
  *                docker-compose-build-app; record-image-digest; smoke-local-up)
  *
  * The latter is an explicit declarative validation contract. It is useful for
@@ -32,7 +32,7 @@ import { failBoundary } from "../storage/errors.js";
 const LEWO_BACKEND_MANIFEST_PATH = "backend/Cargo.toml" as const;
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION =
-  "task-named-commands/lewo-declarative-test-v4" as const;
+  "task-named-commands/lewo-declarative-test-v5" as const;
 
 const DECLARED_LEWO_INTEGRATION_TEST =
   /`backend\/crates\/lewo_tests\/tests\/([a-z][a-z0-9_]*)\.rs`\s+with\s+`([a-z][a-z0-9_]*)\*`\s+test functions/;
@@ -66,6 +66,7 @@ const TASK_VALIDATION_PROFILES: ReadonlyArray<{
 ]);
 
 const TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
+  "ao-test-unit": "npm --prefix agent-orchestration run test:unit",
   "tasks-generated-check":
     "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
   "tasks-verify":
@@ -120,7 +121,9 @@ export function deriveTrustedTaskNamedCommands(input: {
       );
     }
     for (const entry of entries) {
-      const taskToolCommand = TASK_TOOL_COMMANDS[entry];
+      const taskToolCommand = Object.hasOwn(TASK_TOOL_COMMANDS, entry)
+        ? TASK_TOOL_COMMANDS[entry]
+        : undefined;
       if (taskToolCommand !== undefined) {
         commands.push(taskToolCommand);
         continue;

@@ -165,9 +165,9 @@ describe("TA027 trusted validation authority", () => {
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v4",
+      "task-named-commands/lewo-declarative-test-v5",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v4/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v5/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
   });
 
@@ -237,6 +237,23 @@ describe("TA027 trusted validation authority", () => {
         }),
       boundary(),
     );
+  });
+
+  it("authorizes only the fixed orchestrator unit gate", () => {
+    const definition = {
+      schemaVersion: "task-definition/speckit-v1" as const,
+      taskKey: "t999", sourceTaskId: "T999", parallelizable: false,
+      story: null, instruction: "tests (validation: ao-test-unit) (depends: none)", dependsOn: [],
+    };
+    const commands = deriveTrustedTaskNamedCommands({ repositoryKey: "lewo", definition });
+    assert.deepEqual(commands, ["npm --prefix agent-orchestration run test:unit"]);
+    assert.deepEqual(selectLewo({ taskNamedCommands: commands, changedPaths: [] }).unresolvedRequired, []);
+    for (const invalid of ["constructor", "toString", "ao-test-unit; rm-rf", "ao-test-unit:evil"]) {
+      assert.throws(() => deriveTrustedTaskNamedCommands({
+        repositoryKey: "lewo",
+        definition: { ...definition, instruction: `tests (validation: ${invalid}) (depends: none)` },
+      }), boundary());
+    }
   });
 
   it("derives bounded package tests from frozen task declarations", () => {

@@ -830,6 +830,8 @@ The package allowlist is `account_policy`, `api_runtime`, and `lewo_tests`;
 test targets and filters are constrained identifiers, not shell commands. The
 legacy `cargo-test:<target>[:<filter>]` still selects the `lewo_tests` package.
 An executor's own test history alone is not trusted validation evidence.
+The fixed declaration `ao-test-unit` selects the existing orchestrator unit
+suite gate; arbitrary npm script names remain unauthorized by task text.
 
 ```bash
 # Ordinary fresh-plan start (baseline-empty)
