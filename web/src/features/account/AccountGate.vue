@@ -21,6 +21,7 @@ import {
 import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
 import {
   PolicyClient,
+  isIsolatedDocumentBuild,
   safeDocumentHref,
   type PolicyAction,
   type PolicyState,
@@ -227,6 +228,10 @@ async function focusHeadingIfViewChanged(): Promise<void> {
 
 function documentHref(source: string): string | undefined {
   return safeDocumentHref(source);
+}
+
+function documentMarkerId(purpose: string): string {
+  return `account-document-marker-${purpose}`;
 }
 
 function operationIdFor(key: string): string {
@@ -670,16 +675,26 @@ async function policy(
       >
         <ul class="account-gate__documents">
           <li v-for="document in state.documents" :key="document.purpose">
-            <a
-              v-if="documentHref(document.source)"
-              class="account-gate__document-link"
-              :href="documentHref(document.source)"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {{ document.purpose === "terms" ? "Условия использования" : "Уведомление о конфиденциальности" }}
-              — {{ document.version }}
-            </a>
+            <template v-if="documentHref(document.source)">
+              <a
+                class="account-gate__document-link"
+                :href="documentHref(document.source)"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-describedby="isIsolatedDocumentBuild() ? documentMarkerId(document.purpose) : undefined"
+              >
+                {{ document.purpose === "terms" ? "Условия использования" : "Уведомление о конфиденциальности" }}
+                — {{ document.version }}
+              </a>
+              <p
+                v-if="isIsolatedDocumentBuild()"
+                :id="documentMarkerId(document.purpose)"
+                class="account-gate__document-marker"
+                lang="en"
+              >
+                Non-production test draft, not an approved production legal text.
+              </p>
+            </template>
             <span v-else class="account-gate__document-text">
               {{ document.purpose === "terms" ? "Условия использования" : "Уведомление о конфиденциальности" }}
               — {{ document.version }}
@@ -835,8 +850,14 @@ async function policy(
 .account-gate__label,
 .account-gate__check,
 .account-gate__status,
-.account-gate__hint {
+.account-gate__hint,
+.account-gate__document-marker {
   line-height: 1.5;
+}
+
+.account-gate__document-marker {
+  margin-block: 0;
+  margin-inline: 0;
 }
 
 .account-gate__check {

@@ -157,13 +157,25 @@ function legalHrefForVitePair(
 }
 
 export function safeDocumentHref(source: string): string | undefined {
+  const pattern = activeLegalHrefPattern();
+  return pattern !== undefined && pattern.test(source) ? source : undefined;
+}
+
+/**
+ * True only for the isolated Vite pair that selects `ISOLATED_LEGAL_HREF`.
+ * A production or mismatched pair is false, so the test-draft marker stays off.
+ */
+export function isIsolatedDocumentBuild(): boolean {
+  return activeLegalHrefPattern() === ISOLATED_LEGAL_HREF;
+}
+
+function activeLegalHrefPattern(): RegExp | undefined {
   // Static `import.meta.env.VITE_*` access so Vite inlines the pair at build time.
   // Dynamic `import.meta.env[key]` is not replaced in production bundles.
-  const pattern = legalHrefForVitePair(
+  return legalHrefForVitePair(
     import.meta.env.VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT,
     import.meta.env.VITE_FIREBASE_PROJECT_ID,
   );
-  return pattern !== undefined && pattern.test(source) ? source : undefined;
 }
 
 function parseDocument(value: unknown): PolicyDocument {
