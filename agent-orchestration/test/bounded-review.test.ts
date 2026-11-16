@@ -82,6 +82,7 @@ describe("bounded review: reviewer instruction", () => {
     assert.match(text, /BLOCKING THRESHOLD/);
     assert.match(text, /ACCEPTANCE SOURCES/);
     assert.match(text, /gate_gap:/);
+    assert.match(text, /ORCHESTRATOR COMPLETION MARKS/);
     assert.doesNotMatch(text, /FINAL REVIEW ROUND/);
     assert.doesNotMatch(text, /RE-REVIEW AFTER CORRECTION/);
   });
