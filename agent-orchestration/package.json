@@ -61,6 +61,8 @@
     "development:models": "node dist/client/development-models-main.js",
     "development:budget": "node dist/client/development-budget-main.js",
     "development:publish": "node dist/client/development-publish-main.js",
+    "development:go": "bash scripts/development-go.sh",
+    "development:watch": "node dist/client/development-watch-main.js",
     "report:validate": "node dist/cli/report-validate.js",
     "replay:fixtures:generate:ta016": "npm run build && npm exec -- tsc -p tsconfig.test.json && node scripts/generate-ta016-replay-fixture.cjs",
     "replay:fixtures:generate:ta017": "npm run build && npm exec -- tsc -p tsconfig.test.json && node scripts/generate-ta017-replay-fixture.cjs",
