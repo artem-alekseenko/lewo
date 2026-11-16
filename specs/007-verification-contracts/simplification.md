@@ -48,6 +48,6 @@ not retroactively reject this bootstrap campaign or alter its frozen authority;
 prove the next feature 006 plan against the implemented admission checks before
 starting it. Existing named checks remain the evidence authority for this run.
 
-Reviewer scope is this document. Do not require the intentionally deferred
-adversarial runner guarantees as acceptance criteria. Genuine auth, data loss,
+This document is context for reviewers, not an acceptance source (RV-REVIEW-018).
+Do not require the intentionally deferred adversarial runner guarantees. Genuine auth, data loss,
 credential leakage, command injection and production-boundary defects still block.
