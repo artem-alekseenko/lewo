@@ -7,6 +7,8 @@ pub mod decode_limits;
 pub mod error_envelope;
 pub mod error_map;
 pub mod health;
+#[cfg(test)]
+mod isolated_draft_built_assets;
 pub mod rate_limit;
 pub mod router;
 pub mod routes;
