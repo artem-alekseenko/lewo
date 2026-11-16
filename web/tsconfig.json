@@ -34,6 +34,7 @@
     "playwright.chrome-edge.rc.config.ts",
     "safari-execution-record.ts",
     "vite-playwright-origin.ts",
-    "hashed-static-shell-service-worker.ts"
+    "hashed-static-shell-service-worker.ts",
+    "isolated-draft-document-plugin.ts"
   ]
 }
