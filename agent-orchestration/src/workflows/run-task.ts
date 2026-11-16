@@ -31,6 +31,7 @@ import type { ExecutionStageResult } from "../contracts/stages.js";
 import type { TrustedTaskContext } from "../contracts/task-context.js";
 import type { ValidatedCompletedImplementationReport } from "../contracts/validation.js";
 import { decodeRunTaskWorkflowInput } from "../decode/input.js";
+import { verificationAuthorityFields } from "../plan/verification-authority.js";
 import {
   admitCorrection,
   canRetryExecutorRender,
@@ -418,6 +419,9 @@ async function runFullPipeline(args: {
     args;
 
   setState(setStage(getState(), "CONTEXT_LOADED"));
+  const frozenVerificationAuthority = verificationAuthorityFields(
+    input.verificationAuthority,
+  );
   const taskContext = await workspace.loadTaskContext({
     repositoryKey: input.repositoryKey,
     taskKey: input.taskKey,
@@ -427,6 +431,7 @@ async function runFullPipeline(args: {
     ...(input.taskDefinitionAuthority !== undefined
       ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
       : {}),
+    ...frozenVerificationAuthority,
   });
   ensureNotCancelled(getState());
 
@@ -591,6 +596,7 @@ async function runFullPipeline(args: {
         executionDraft: execution.stage.executionDraft,
         workspaceChange: execution.stage.workspaceChange,
         taskNamedCommands: [...taskContext.taskNamedCommands],
+        ...frozenVerificationAuthority,
       };
       let validationResult;
       if (restoredValidation !== undefined) {
@@ -608,6 +614,7 @@ async function runFullPipeline(args: {
           executionDraft: execution.stage.executionDraft,
           workspaceChange: execution.stage.workspaceChange,
           taskNamedCommands: [...taskContext.taskNamedCommands],
+          ...frozenVerificationAuthority,
         });
         const restored = await workspace.restoreTaskContinuation({
           workspaceRef,

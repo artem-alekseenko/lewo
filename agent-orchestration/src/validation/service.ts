@@ -191,6 +191,9 @@ export class ValidationService {
       repositoryKey: this.config.capabilities.repository.repositoryKey,
       changedPaths: live.paths,
       taskNamedCommands: input.taskNamedCommands,
+      ...(input.verificationAuthority !== undefined
+        ? { verificationAuthority: input.verificationAuthority }
+        : {}),
     });
     if (selection.unresolvedRequired.length !== 0 || selection.gates.length !== source.gates.length ||
         source.gates.some((gate, index) => {
@@ -304,6 +307,9 @@ export class ValidationService {
       repositoryKey: this.config.capabilities.repository.repositoryKey,
       changedPaths: live.paths,
       taskNamedCommands: input.taskNamedCommands,
+      ...(input.verificationAuthority !== undefined
+        ? { verificationAuthority: input.verificationAuthority }
+        : {}),
     });
 
     const credentialSecrets = collectValidationCredentialSecrets(

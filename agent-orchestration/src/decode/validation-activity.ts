@@ -20,15 +20,23 @@ import { decodeTreeRevision, decodeValidationStageResult } from "./stages.js";
 import { decodeImplementationReportCandidateEnvelope } from "./candidates.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTaskNamedCommands } from "./task-named-commands.js";
+import {
+  isOrdinaryChecksVerificationAuthority,
+  type OrdinaryChecksVerificationAuthority,
+} from "../plan/verification-authority.js";
 
 export function decodeImportContinuationValidationInput(value: unknown): ImportContinuationValidationInput {
   const label = "ImportContinuationValidationInput";
   assertObject(value, label);
-  assertExactKeys(value, [
+  const continuationKeys = [
     "workspaceRef", "executionScopeKey", "requestCorrelationId",
     "sourceExecutionScopeKey", "draftTreeRevision", "validatedTreeRevision",
     "sourceValidationResult", "executionDraft", "workspaceChange", "taskNamedCommands",
-  ], label);
+  ];
+  if ("verificationAuthority" in value) {
+    continuationKeys.push("verificationAuthority");
+  }
+  assertExactKeys(value, continuationKeys, label);
   if (typeof value.requestCorrelationId !== "string") failDecode(`${label}: invalid correlation`);
   assertValidUuidV4(value.requestCorrelationId);
   return {
@@ -42,6 +50,7 @@ export function decodeImportContinuationValidationInput(value: unknown): ImportC
     executionDraft: decodeArtifactBinding(value.executionDraft),
     workspaceChange: decodeArtifactBinding(value.workspaceChange),
     taskNamedCommands: decodeTaskNamedCommands(value.taskNamedCommands, `${label}.taskNamedCommands`),
+    ...decodeOptionalVerificationAuthority(value, label),
   };
 }
 
@@ -86,20 +95,20 @@ export function decodeRunValidationInput(
   label = "RunValidationInput",
 ): RunValidationInput {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "workspaceRef",
-      "executionScopeKey",
-      "taskKey",
-      "requestCorrelationId",
-      "logicalImplementationAttempt",
-      "executionDraft",
-      "workspaceChange",
-      "taskNamedCommands",
-    ],
-    label,
-  );
+  const validationKeys = [
+    "workspaceRef",
+    "executionScopeKey",
+    "taskKey",
+    "requestCorrelationId",
+    "logicalImplementationAttempt",
+    "executionDraft",
+    "workspaceChange",
+    "taskNamedCommands",
+  ];
+  if ("verificationAuthority" in value) {
+    validationKeys.push("verificationAuthority");
+  }
+  assertExactKeys(value, validationKeys, label);
   rejectBannedAuthorityFields(value, label);
 
   if (typeof value.taskKey !== "string") {
@@ -138,7 +147,25 @@ export function decodeRunValidationInput(
       value.taskNamedCommands,
       `${label}.taskNamedCommands`,
     ),
+    ...decodeOptionalVerificationAuthority(value, label),
   };
+}
+
+function decodeOptionalVerificationAuthority(
+  value: Record<string, unknown>,
+  label: string,
+): { verificationAuthority: OrdinaryChecksVerificationAuthority } | Record<string, never> {
+  if (!("verificationAuthority" in value)) {
+    return {};
+  }
+  const authority =
+    typeof value.verificationAuthority === "string"
+      ? value.verificationAuthority
+      : undefined;
+  if (!isOrdinaryChecksVerificationAuthority(authority)) {
+    failDecode(`${label}.verificationAuthority: unsupported`);
+  }
+  return { verificationAuthority: authority };
 }
 
 function decodeOptionalArtifactBinding(

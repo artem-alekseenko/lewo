@@ -11,6 +11,7 @@ import {
 } from "../contracts/enums.js";
 import { StartRejectionError } from "../contracts/start-rejection.js";
 import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
+import { isOrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 import { decodeExecutionScopeKey } from "./artifacts.js";
 import { assertObject, failDecode } from "./errors.js";
 import { decodeTreeRevision } from "./stages.js";
@@ -229,6 +230,23 @@ function decodeRunTaskInputCore(
   assertValidTaskKey(value.taskKey);
   assertValidUuidV4(value.requestCorrelationId);
 
+  let verificationAuthority: RunTaskInput["verificationAuthority"];
+  if ("verificationAuthority" in value) {
+    if (!options.allowAuthority) {
+      failDecode(
+        `${label}: verificationAuthority is forbidden on ordinary RunTask start`,
+      );
+    }
+    const authority =
+      typeof value.verificationAuthority === "string"
+        ? value.verificationAuthority
+        : undefined;
+    if (!isOrdinaryChecksVerificationAuthority(authority)) {
+      failDecode(`${label}.verificationAuthority: unsupported`);
+    }
+    verificationAuthority = authority;
+  }
+
   const base: RunTaskInput = {
     repositoryKey: value.repositoryKey,
     taskKey: value.taskKey,
@@ -249,6 +267,9 @@ function decodeRunTaskInputCore(
         value.taskDefinitionAuthority,
         `${label}.taskDefinitionAuthority`,
       ),
+      ...(verificationAuthority !== undefined
+        ? { verificationAuthority }
+        : {}),
     };
     if ("recoveryContext" in value && value.recoveryContext !== undefined) {
       decoded.recoveryContext = decodeTaskRecoveryContext(
@@ -259,5 +280,8 @@ function decodeRunTaskInputCore(
     return decoded;
   }
 
-  return base;
+  if (verificationAuthority === undefined) {
+    return base;
+  }
+  return { ...base, verificationAuthority };
 }

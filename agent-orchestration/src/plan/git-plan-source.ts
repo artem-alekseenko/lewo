@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { decodeTreeRevision } from "../decode/stages.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
+import { isSafeRepoRelativePath } from "../validation/gates-path.js";
 import { PLAN_MAX_SOURCE_FILE_BYTES } from "./bounds.js";
 import { failPlan } from "./errors.js";
 import { assertValidSourcePlanLocator } from "./locator.js";
@@ -232,4 +233,83 @@ export function readPlanBlobAtRevision(input: {
       "plan blob is not valid UTF-8",
     );
   }
+}
+
+const FULL_REVISION = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * Object kind of one repo-relative path at an exact commit.
+ * `file` is a regular blob (100644 or 100755). A tree, symlink, submodule,
+ * missing path, or unreadable object is not a file. The working tree is
+ * not consulted. Lookup failure fails closed as `directory`.
+ */
+export type FrozenRepoPathKind = "file" | "directory" | "missing";
+
+export function readFrozenRepoPathKind(input: {
+  repositoryRoot: string;
+  planSourceRevision: string;
+  repoPath: string;
+}): FrozenRepoPathKind {
+  if (
+    !FULL_REVISION.test(input.planSourceRevision) ||
+    !isSafeRepoRelativePath(input.repoPath)
+  ) {
+    return "directory";
+  }
+  let repoReal: string;
+  try {
+    repoReal = fs.realpathSync(input.repositoryRoot);
+  } catch {
+    return "directory";
+  }
+  const listed = runGitTrusted(
+    [
+      "--literal-pathspecs",
+      "ls-tree",
+      "-z",
+      input.planSourceRevision,
+      "--",
+      input.repoPath,
+    ],
+    { cwd: repoReal, encoding: "buffer", trimOutput: false },
+  );
+  if (listed.error || listed.status !== 0) {
+    return "directory";
+  }
+  return parseFrozenLsTreeKind(listed.stdout as Buffer, input.repoPath);
+}
+
+function parseFrozenLsTreeKind(stdout: Buffer, repoPath: string): FrozenRepoPathKind {
+  if (stdout.length === 0) {
+    return "missing";
+  }
+  const records = stdout
+    .toString("utf8")
+    .split("\0")
+    .filter((record) => record.length > 0);
+  if (records.length !== 1) {
+    return "directory";
+  }
+  const record = records[0]!;
+  const tab = record.indexOf("\t");
+  if (tab === -1) {
+    return "directory";
+  }
+  const listedPath = record.slice(tab + 1);
+  if (listedPath !== repoPath) {
+    return "directory";
+  }
+  const meta = record.slice(0, tab);
+  const space = meta.indexOf(" ");
+  if (space === -1) {
+    return "directory";
+  }
+  const mode = meta.slice(0, space);
+  const rest = meta.slice(space + 1);
+  const typeSpace = rest.indexOf(" ");
+  const type = typeSpace === -1 ? rest : rest.slice(0, typeSpace);
+  if ((mode === "100644" || mode === "100755") && type === "blob") {
+    return "file";
+  }
+  return "directory";
 }

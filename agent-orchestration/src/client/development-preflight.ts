@@ -43,9 +43,7 @@ import {
 } from "../runtime/task-queues.js";
 import { isOrchestrationBoundaryError } from "../storage/errors.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
-import {
-  TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
-} from "../workspace/task-named-commands-authority.js";
+import { taskNamedCommandsAuthoritySource } from "../workspace/task-named-commands-authority.js";
 import { resolveRequiredCommandIdentity } from "../validation/gates.js";
 import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
 import type { DevelopmentPreflightAdoptCliRequest } from "./development-run-cli.js";
@@ -448,6 +446,9 @@ export async function runDevelopmentAdoptPreflight(
       taskKey: selected.taskKey,
       agentPolicyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       taskDefinitionAuthority: authority,
+      ...(plan.verificationAuthority !== undefined
+        ? { verificationAuthority: plan.verificationAuthority }
+        : {}),
     });
   } catch (error) {
     fail(
@@ -533,7 +534,9 @@ export async function runDevelopmentAdoptPreflight(
       taskKey: taskContext.taskKey,
       reportTaskId: taskContext.reportTaskId,
       taskNamedCommands: [...taskContext.taskNamedCommands],
-      taskNamedCommandsAuthority: TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
+      taskNamedCommandsAuthority: taskNamedCommandsAuthoritySource(
+        plan.verificationAuthority,
+      ),
     },
     reviewer: {
       backend: reviewerConfig.backend,

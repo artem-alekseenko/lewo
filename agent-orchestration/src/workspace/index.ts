@@ -36,7 +36,15 @@ export {
 export { GitBoundTaskContextProvider } from "./git-bound-task-context-provider.js";
 export {
   deriveTrustedTaskNamedCommands,
+  collectPlanDeclaredCheckFailures,
   TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
   TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
 } from "./task-named-commands-authority.js";
+export type { PlanDeclaredCheckFailure } from "./task-named-commands-authority.js";
+export {
+  admitBoundPlanDeclaredChecks,
+  assertPlanDeclaredChecksAdmit,
+  formatPlanDeclaredCheckAdmission,
+  PlanDeclaredCheckAdmissionError,
+} from "./plan-declared-check-admission.js";
 export { FilesystemWorkspaceRegistry } from "./workspace-registry.js";

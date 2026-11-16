@@ -34,6 +34,7 @@ import { decodeValidationResultArtifactV1 } from "../src/decode/validation-resul
 import { isOrchestrationBoundaryError } from "../src/storage/errors.js";
 import {
   deriveTrustedTaskNamedCommands,
+  ORDINARY_CHECKS_TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
   TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
   TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
 } from "../src/workspace/task-named-commands-authority.js";
@@ -809,7 +810,7 @@ describe("TA027 trusted validation authority", () => {
       assert.equal(result.taskContext.repositoryKey, "lewo");
       assert.equal(
         result.taskContext.taskNamedCommandsAuthority,
-        TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
+        ORDINARY_CHECKS_TASK_NAMED_COMMANDS_AUTHORITY_SOURCE,
       );
       const expectedCmds = commandsForTaskFixture(expectedNextKey);
       assert.deepEqual(result.taskContext.taskNamedCommands, expectedCmds);
@@ -828,8 +829,7 @@ describe("TA027 trusted validation authority", () => {
         ),
       );
       // Prove values came from production result construction — not a local
-      // reconstruct. Authority string is the production constant embedded by
-      // runDevelopmentAdoptPreflight.
+      // reconstruct. New adopt preflight freezes ordinary-checks authority.
       assert.equal(
         Object.prototype.hasOwnProperty.call(result.taskContext, "taskNamedCommands"),
         true,

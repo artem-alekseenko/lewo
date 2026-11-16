@@ -81,6 +81,7 @@ import { decodeRunTaskResult } from "../decode/results.js";
 import type { RunTaskResult } from "../contracts/results.js";
 import { decodeSetDevelopmentRunBudgetCapInput } from "../decode/campaign-resource-budget.js";
 import { selectEligibleTask } from "../plan/eligibility.js";
+import { verificationAuthorityFields } from "../plan/verification-authority.js";
 import { deriveExecutionScopeKey } from "../pure/execution-scope.js";
 import { buildCommitWorkflowId } from "../pure/commit-workflow-id.js";
 import {
@@ -686,6 +687,7 @@ async function runOneTaskCampaign(
       orchestrationPolicyVersion: working.orchestrationPolicyVersion,
       policyVersion: working.policyVersion,
       taskDefinitionAuthority: authority,
+      ...verificationAuthorityFields(working.plan.verificationAuthority),
       ...(working.recoveryContext !== undefined
         ? { recoveryContext: working.recoveryContext }
         : {}),

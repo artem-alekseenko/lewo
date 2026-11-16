@@ -8,6 +8,7 @@
 import type { TrustedPlanSnapshot } from "../plan/types.js";
 import type { TrustedDevelopmentCompletionBaselineV1 } from "../contracts/development-completion-baseline.js";
 import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
+import { ORDINARY_CHECKS_VERIFICATION_AUTHORITY } from "../plan/verification-authority.js";
 import {
   readPlanBlobAtRevision,
   resolveExactPlanSourceRevision,
@@ -53,6 +54,7 @@ export function bindAdoptedCampaignAuthority(
       repositoryKey: request.repositoryKey,
       planSourceRevision: request.planSourceRevision,
       sourcePlanLocator: request.sourcePlanLocator,
+      verificationAuthority: ORDINARY_CHECKS_VERIFICATION_AUTHORITY,
     },
     registry,
   );

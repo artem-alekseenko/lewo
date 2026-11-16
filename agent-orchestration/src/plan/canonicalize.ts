@@ -25,6 +25,10 @@ import {
   TASK_PLAN_SCHEMA_VERSION_V2,
   trustedPlanHasPhaseAuthority,
 } from "./phase.js";
+import {
+  isOrdinaryChecksVerificationAuthority,
+  TASK_PLAN_SCHEMA_VERSION_V3,
+} from "./verification-authority.js";
 import type {
   CanonicalTaskDefinitionV1,
   TrustedPlanSnapshot,
@@ -74,24 +78,32 @@ export function digestTaskDefinitionV1(
  *
  * `task-plan/v1` — legacy/pre-TA028 rows (no phaseKey).
  * `task-plan/v2` — TA028-native rows (phaseKey required on every task).
- * Mixed presence fails closed.
+ * `task-plan/v3` — same task rows plus a frozen ordinary-checks authority.
+ * Mixed phase presence fails closed. Omitting verificationAuthority keeps
+ * the v1/v2 preimage byte-identical.
  */
 export function canonicalizeTrustedPlanSnapshotBody(input: {
   sourceRepositoryKey: string;
   planSourceRevision: string;
   sourcePlanLocator: string;
   tasks: readonly TrustedPlanTask[];
+  verificationAuthority?: string;
 }): string {
   const phaseAware = trustedPlanHasPhaseAuthority(input.tasks);
-  const schemaVersion = phaseAware
+  const legacySchemaVersion = phaseAware
     ? TASK_PLAN_SCHEMA_VERSION_V2
     : TASK_PLAN_SCHEMA_VERSION;
-  return JSON.stringify({
-    schemaVersion,
-    sourceRepositoryKey: input.sourceRepositoryKey,
-    planSourceRevision: input.planSourceRevision,
-    sourcePlanLocator: input.sourcePlanLocator,
-    tasks: input.tasks.map((task) => {
+  const schemaVersion =
+    input.verificationAuthority === undefined
+      ? legacySchemaVersion
+      : TASK_PLAN_SCHEMA_VERSION_V3;
+  if (
+    input.verificationAuthority !== undefined &&
+    !isOrdinaryChecksVerificationAuthority(input.verificationAuthority)
+  ) {
+    failPlan("invalid_bind_request", "unsupported verification authority");
+  }
+  const tasks = input.tasks.map((task) => {
       const row: {
         taskKey: string;
         definitionDigest: string;
@@ -108,8 +120,25 @@ export function canonicalizeTrustedPlanSnapshotBody(input: {
         row.phaseKey = decodeTrustedPhaseKey(task.phaseKey, "phaseKey");
       }
       return row;
-    }),
-  });
+    });
+  const body: {
+    schemaVersion: string;
+    verificationAuthority?: string;
+    sourceRepositoryKey: string;
+    planSourceRevision: string;
+    sourcePlanLocator: string;
+    tasks: typeof tasks;
+  } = {
+    schemaVersion,
+    sourceRepositoryKey: input.sourceRepositoryKey,
+    planSourceRevision: input.planSourceRevision,
+    sourcePlanLocator: input.sourcePlanLocator,
+    tasks,
+  };
+  if (input.verificationAuthority !== undefined) {
+    body.verificationAuthority = input.verificationAuthority;
+  }
+  return JSON.stringify(body);
 }
 
 export function digestTrustedPlanSnapshotBody(input: {
@@ -117,6 +146,7 @@ export function digestTrustedPlanSnapshotBody(input: {
   planSourceRevision: string;
   sourcePlanLocator: string;
   tasks: readonly TrustedPlanTask[];
+  verificationAuthority?: string;
 }): { planDigest: TaskPlanDigest; canonicalUtf8: string } {
   const canonicalUtf8 = canonicalizeTrustedPlanSnapshotBody(input);
   // Workflow-safe UTF-8 byte length (no Node Buffer) — digest bytes unchanged.
@@ -139,7 +169,15 @@ export function digestTrustedPlanSnapshotBody(input: {
 export function computePlanDigest(
   snapshot: Omit<TrustedPlanSnapshot, "planDigest">,
 ): TaskPlanDigest {
-  return digestTrustedPlanSnapshotBody(snapshot).planDigest;
+  return digestTrustedPlanSnapshotBody({
+    sourceRepositoryKey: snapshot.sourceRepositoryKey,
+    planSourceRevision: snapshot.planSourceRevision,
+    sourcePlanLocator: snapshot.sourcePlanLocator,
+    tasks: snapshot.tasks,
+    ...(snapshot.verificationAuthority !== undefined
+      ? { verificationAuthority: snapshot.verificationAuthority }
+      : {}),
+  }).planDigest;
 }
 
 /**
@@ -170,6 +208,9 @@ export function assertTrustedPlanSnapshotIntegrity(
       planSourceRevision: plan.planSourceRevision,
       sourcePlanLocator: plan.sourcePlanLocator,
       tasks: plan.tasks,
+      ...(plan.verificationAuthority !== undefined
+        ? { verificationAuthority: plan.verificationAuthority }
+        : {}),
     });
   } catch (error) {
     // Bounds/shape failures while recomputing still mean the snapshot cannot

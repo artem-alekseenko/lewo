@@ -160,6 +160,9 @@ export class WorkspaceService {
       ...(input.taskDefinitionAuthority !== undefined
         ? { taskDefinitionAuthority: input.taskDefinitionAuthority }
         : {}),
+      ...(input.verificationAuthority !== undefined
+        ? { verificationAuthority: input.verificationAuthority }
+        : {}),
     });
     // Same trust boundary as cache reuse — normalize before identity/commit.
     let normalized: TrustedTaskContext;

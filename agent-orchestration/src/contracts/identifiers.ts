@@ -7,6 +7,7 @@ import type {
   OrchestrationPolicyVersion,
 } from "./enums.js";
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import type { OrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 import type { ArtifactBinding } from "./artifacts.js";
 import type { SnapshotObjectRef } from "./review.js";
 
@@ -86,6 +87,11 @@ export interface RunTaskInput {
   policyVersion: AgentPolicyVersion;
   /** Compact frozen-definition authority from DevelopmentRunWorkflow. */
   taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+  /**
+   * Campaign-frozen ordinary-checks authority copied from the bound plan.
+   * Absent on legacy campaigns and forbidden on ordinary RunTask starts.
+   */
+  verificationAuthority?: OrdinaryChecksVerificationAuthority;
   /** Campaign-only context from the immediately preceding retry scope. */
   recoveryContext?: TaskRecoveryContext;
 }

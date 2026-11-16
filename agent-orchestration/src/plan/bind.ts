@@ -10,6 +10,11 @@ import { failPlan } from "./errors.js";
 import { readPlanBlobAtRevision, resolveExactPlanSourceRevision } from "./git-plan-source.js";
 import { assertValidSourcePlanLocator } from "./locator.js";
 import { parseSpeckitTasksMarkdown } from "./parse-speckit.js";
+import { assertPlanDeclaredChecksAdmit } from "../workspace/plan-declared-check-admission.js";
+import {
+  isOrdinaryChecksVerificationAuthority,
+  type OrdinaryChecksVerificationAuthority,
+} from "./verification-authority.js";
 import type {
   BindTrustedPlanRequest,
   TrustedPlanSnapshot,
@@ -69,6 +74,25 @@ export function bindTrustedPlan(
   });
 
   const parsed = parseSpeckitTasksMarkdown(markdown);
+  // Ordinary-checks campaigns admit every frozen task declaration before a
+  // model can start. Legacy binds omit verificationAuthority and keep the
+  // previous plan, including campaigns that already froze that snapshot.
+  let verificationAuthority: OrdinaryChecksVerificationAuthority | undefined;
+  if (request.verificationAuthority !== undefined) {
+    if (!isOrdinaryChecksVerificationAuthority(request.verificationAuthority)) {
+      failPlan("invalid_bind_request", "unsupported verification authority");
+    }
+    verificationAuthority = request.verificationAuthority;
+    assertPlanDeclaredChecksAdmit({
+      repositoryKey: request.repositoryKey,
+      definitions: parsed.tasks.map((task) => task.canonical),
+      verificationAuthority,
+      frozenScopeRepository: {
+        repositoryRoot,
+        planSourceRevision,
+      },
+    });
+  }
   const tasks: TrustedPlanTask[] = parsed.tasks.map((task) => ({
     taskKey: task.taskKey,
     definitionDigest: digestTaskDefinitionV1(task.canonical),
@@ -82,6 +106,7 @@ export function bindTrustedPlan(
     planSourceRevision,
     sourcePlanLocator: request.sourcePlanLocator,
     tasks,
+    ...(verificationAuthority !== undefined ? { verificationAuthority } : {}),
   });
 
   return {
@@ -90,6 +115,7 @@ export function bindTrustedPlan(
     planSourceRevision,
     sourcePlanLocator: request.sourcePlanLocator,
     tasks,
+    ...(verificationAuthority !== undefined ? { verificationAuthority } : {}),
   };
 }
 

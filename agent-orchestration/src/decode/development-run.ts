@@ -75,6 +75,7 @@ import {
   decodeTaskPlanDigest,
 } from "./digests.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
+import { isOrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 import {
   decodeBlockedResult,
   decodeCancelledResult,
@@ -160,17 +161,17 @@ export function decodeTrustedPlanSnapshot(
   label = "TrustedPlanSnapshot",
 ): TrustedPlanSnapshot {
   assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "planDigest",
-      "sourceRepositoryKey",
-      "planSourceRevision",
-      "sourcePlanLocator",
-      "tasks",
-    ],
-    label,
-  );
+  const planKeys = [
+    "planDigest",
+    "sourceRepositoryKey",
+    "planSourceRevision",
+    "sourcePlanLocator",
+    "tasks",
+  ];
+  if ("verificationAuthority" in value) {
+    planKeys.push("verificationAuthority");
+  }
+  assertExactKeys(value, planKeys, label);
   if (typeof value.sourceRepositoryKey !== "string") {
     failDecode(`${label}.sourceRepositoryKey: must be string`);
   }
@@ -194,7 +195,7 @@ export function decodeTrustedPlanSnapshot(
       `${label}.tasks: mixed or invalid phase membership is not allowed`,
     );
   }
-  const plan: TrustedPlanSnapshot = {
+  const planBase = {
     planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
     sourceRepositoryKey: value.sourceRepositoryKey,
     planSourceRevision: decodeTreeRevision(
@@ -204,6 +205,17 @@ export function decodeTrustedPlanSnapshot(
     sourcePlanLocator: value.sourcePlanLocator,
     tasks,
   };
+  let plan: TrustedPlanSnapshot = planBase;
+  if ("verificationAuthority" in value) {
+    const authority =
+      typeof value.verificationAuthority === "string"
+        ? value.verificationAuthority
+        : undefined;
+    if (!isOrdinaryChecksVerificationAuthority(authority)) {
+      failDecode(`${label}.verificationAuthority: unsupported`);
+    }
+    plan = { ...planBase, verificationAuthority: authority };
+  }
   try {
     assertTrustedPlanSnapshotIntegrity(plan);
   } catch {

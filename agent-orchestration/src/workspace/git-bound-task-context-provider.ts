@@ -25,6 +25,7 @@ import { decodeAgentReportTaskId } from "../pure/keys.js";
 import { failBoundary } from "../storage/errors.js";
 import type { ConfigRepositoryRegistry } from "./repository-registry.js";
 import { deriveTrustedTaskNamedCommands } from "./task-named-commands-authority.js";
+import type { OrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 
 export interface GitBoundTaskContextProviderDeps {
   readonly repositoryRegistry: ConfigRepositoryRegistry;
@@ -42,6 +43,7 @@ export class GitBoundTaskContextProvider implements TaskContextProvider {
     taskKey: string;
     agentPolicyVersion: AgentPolicyVersion;
     taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+    verificationAuthority?: OrdinaryChecksVerificationAuthority;
   }): TrustedTaskContext {
     if (input.taskDefinitionAuthority === undefined) {
       failBoundary(
@@ -119,6 +121,9 @@ export class GitBoundTaskContextProvider implements TaskContextProvider {
       ...deriveTrustedTaskNamedCommands({
         repositoryKey: input.repositoryKey,
         definition: resolved.canonical,
+        ...(input.verificationAuthority !== undefined
+          ? { verificationAuthority: input.verificationAuthority }
+          : {}),
       }),
     ];
 

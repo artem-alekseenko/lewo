@@ -16,6 +16,7 @@ import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import { decodeExecutionScopeKey } from "./artifacts.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeTaskNamedCommands } from "./task-named-commands.js";
+import { isOrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 
 function decodeAgentPolicyVersion(
   value: unknown,
@@ -41,10 +42,13 @@ export function decodeLoadTaskContextInput(
     "requestCorrelationId",
     "agentPolicyVersion",
   ];
-  const allowedKeys =
-    "taskDefinitionAuthority" in value
-      ? [...requiredKeys, "taskDefinitionAuthority"]
-      : requiredKeys;
+  const allowedKeys = [...requiredKeys];
+  if ("taskDefinitionAuthority" in value) {
+    allowedKeys.push("taskDefinitionAuthority");
+  }
+  if ("verificationAuthority" in value) {
+    allowedKeys.push("verificationAuthority");
+  }
   assertExactKeys(value, allowedKeys, label);
   if (typeof value.repositoryKey !== "string") {
     failDecode(`${label}.repositoryKey: must be string`);
@@ -105,6 +109,17 @@ export function decodeLoadTaskContextInput(
       );
     }
     decoded.taskDefinitionAuthority = authority;
+  }
+
+  if ("verificationAuthority" in value) {
+    const authority =
+      typeof value.verificationAuthority === "string"
+        ? value.verificationAuthority
+        : undefined;
+    if (!isOrdinaryChecksVerificationAuthority(authority)) {
+      failDecode(`${label}.verificationAuthority: unsupported`);
+    }
+    decoded.verificationAuthority = authority;
   }
 
   return decoded;

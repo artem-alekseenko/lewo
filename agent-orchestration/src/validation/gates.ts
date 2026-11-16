@@ -12,6 +12,13 @@
  *
  * TA027: backend Rust path family selects scope-appropriate Cargo gates against
  * the nested `backend/Cargo.toml` workspace via `--manifest-path` (no shell `cd`).
+ *
+ * Ordinary web checks are fixed command identities (typecheck, unit, build,
+ * browser). Relevant ones are selected from changed paths only when the
+ * campaign froze ordinary-checks verification authority. That same authority
+ * selects the orchestrator unit suite for orchestrator paths. Legacy
+ * campaigns keep typecheck-only orchestrator selection and no web path
+ * family. No script-name parameter and no shell.
  */
 
 import fs from "node:fs";
@@ -23,6 +30,7 @@ import {
   parseCargoCommandIdentity,
 } from "./cargo-grammar.js";
 import { isSafeRepoRelativePath } from "./gates-path.js";
+import { isOrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 
 export { isSafeRepoRelativePath } from "./gates-path.js";
 
@@ -59,6 +67,12 @@ export interface GateSelectionInput {
    * orchestration/task context (not agent-authored).
    */
   taskNamedCommands: readonly string[];
+  /**
+   * Campaign-frozen verification authority. Omit for legacy campaigns.
+   * Ordinary-checks authority selects web path gates and the orchestrator
+   * unit suite. Any other string fails closed.
+   */
+  verificationAuthority?: string | undefined;
   /** When true, skip git diff --check (documentation-only / empty textual diff). */
   documentationOnly?: boolean | undefined;
 }
@@ -67,6 +81,19 @@ export interface GateSelectionResult {
   gates: ValidationGate[];
   unresolvedRequired: readonly UnresolvedRequiredGate[];
 }
+
+/** Fixed ordinary web checks. Tokens are argv; none is a shell string. */
+export const WEB_TYPECHECK_COMMAND = "npm --prefix web run typecheck";
+export const WEB_UNIT_COMMAND = "npm --prefix web run test:unit";
+export const WEB_BUILD_COMMAND = "npm --prefix web run build";
+export const WEB_BROWSER_COMMAND = "npm --prefix web run test:e2e";
+
+const WEB_COMMANDS_IN_ORDER = [
+  WEB_TYPECHECK_COMMAND,
+  WEB_UNIT_COMMAND,
+  WEB_BUILD_COMMAND,
+  WEB_BROWSER_COMMAND,
+] as const;
 
 /** Closed catalog of well-known deterministic gates. */
 const GATE_CATALOG: Readonly<
@@ -109,6 +136,26 @@ const GATE_CATALOG: Readonly<
     id: "ao-test-unit",
     argv: ["npm", "--prefix", "agent-orchestration", "run", "test:unit"],
     selectionReason: "agent-orchestration unit family gate",
+  },
+  [WEB_TYPECHECK_COMMAND]: {
+    id: "web-typecheck",
+    argv: ["npm", "--prefix", "web", "run", "typecheck"],
+    selectionReason: "fixed ordinary web typecheck",
+  },
+  [WEB_UNIT_COMMAND]: {
+    id: "web-test-unit",
+    argv: ["npm", "--prefix", "web", "run", "test:unit"],
+    selectionReason: "fixed ordinary web unit",
+  },
+  [WEB_BUILD_COMMAND]: {
+    id: "web-build",
+    argv: ["npm", "--prefix", "web", "run", "build"],
+    selectionReason: "fixed ordinary web build",
+  },
+  [WEB_BROWSER_COMMAND]: {
+    id: "web-browser",
+    argv: ["npm", "--prefix", "web", "run", "test:e2e"],
+    selectionReason: "fixed ordinary web browser",
   },
   "bash scripts/contracts/verify-generated.sh": {
     id: "contracts-verify-generated",
@@ -466,6 +513,19 @@ export function selectRequiredGates(
     });
   };
 
+  if (
+    input.verificationAuthority !== undefined &&
+    !isOrdinaryChecksVerificationAuthority(input.verificationAuthority)
+  ) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "unsupported verification authority",
+    );
+  }
+  const ordinaryChecks = isOrdinaryChecksVerificationAuthority(
+    input.verificationAuthority,
+  );
+
   for (const named of input.taskNamedCommands) {
     // Task-named / checkpoint / quickstart commands are authoritative required
     // identities — unsupported ones fail closed.
@@ -493,6 +553,23 @@ export function selectRequiredGates(
   );
   if (touchesAgentOrchestration) {
     addIdentity("npm --prefix agent-orchestration run typecheck");
+    if (ordinaryChecks) {
+      addIdentity("npm --prefix agent-orchestration run test:unit", {
+        selectionReason:
+          "agent-orchestration unit family gate for orchestrator changes",
+      });
+    }
+  }
+
+  // LEWO web package identities are repository-bound, same as backend Cargo.
+  // A foreign repositoryKey must not gain these npm scripts from a web/ path.
+  // Legacy campaigns do not gain the path family at all.
+  if (ordinaryChecks && input.repositoryKey === "lewo") {
+    for (const webCommand of relevantWebCommandIdentities(paths)) {
+      addIdentity(webCommand, {
+        selectionReason: "LEWO web path-family gate (fixed ordinary web check)",
+      });
+    }
   }
 
   const touchesContracts = paths.some(
@@ -551,6 +628,105 @@ export function selectRequiredGates(
   }
 
   return { gates: ordered, unresolvedRequired: unresolved };
+}
+
+function isWebTreePath(repoPath: string): boolean {
+  return repoPath === "web" || repoPath.startsWith("web/");
+}
+
+function isWebBrowserPath(repoPath: string): boolean {
+  return (
+    repoPath === "web/playwright.config.ts" ||
+    repoPath === "web/vite-playwright-origin.ts" ||
+    repoPath === "web/tests/e2e" ||
+    repoPath.startsWith("web/tests/e2e/")
+  );
+}
+
+/**
+ * Inputs to `npm --prefix web run build` (`vue-tsc --noEmit && vite build`).
+ * Production source under `web/src` is part of the Vite bundle. The other
+ * direct inputs are the package pins, Vite config, the build-time worker
+ * plugin, the HTML entry, the tsconfig `vue-tsc` reads, and public assets.
+ * Documentation, unit tests, and browser tests are not build inputs.
+ */
+function isWebBuildPath(repoPath: string): boolean {
+  return (
+    repoPath === "web/src" ||
+    repoPath.startsWith("web/src/") ||
+    repoPath === "web/package.json" ||
+    repoPath === "web/package-lock.json" ||
+    repoPath === "web/vite.config.ts" ||
+    repoPath === "web/hashed-static-shell-service-worker.ts" ||
+    repoPath === "web/index.html" ||
+    repoPath === "web/tsconfig.json" ||
+    repoPath.startsWith("web/tsconfig.") ||
+    repoPath === "web/public" ||
+    repoPath.startsWith("web/public/")
+  );
+}
+
+function isWebUnitPath(repoPath: string): boolean {
+  if (!isWebTreePath(repoPath) || isWebBrowserPath(repoPath)) {
+    return false;
+  }
+  if (repoPath === "web/public" || repoPath.startsWith("web/public/")) {
+    return false;
+  }
+  if (
+    repoPath === "web" ||
+    repoPath === "web/src" ||
+    repoPath.startsWith("web/src/") ||
+    repoPath === "web/tests" ||
+    repoPath.startsWith("web/tests/") ||
+    repoPath === "web/package.json" ||
+    repoPath === "web/package-lock.json" ||
+    repoPath === "web/vite.config.ts" ||
+    repoPath === "web/index.html" ||
+    repoPath === "web/tsconfig.json" ||
+    repoPath.startsWith("web/tsconfig.")
+  ) {
+    return true;
+  }
+  return /^web\/.*\.(?:ts|tsx|vue|js|mjs|css)$/.test(repoPath);
+}
+
+function isWebTypecheckPath(repoPath: string): boolean {
+  if (!isWebTreePath(repoPath)) {
+    return false;
+  }
+  if (isWebUnitPath(repoPath) || isWebBrowserPath(repoPath)) {
+    return true;
+  }
+  return /^web\/.*\.(?:ts|tsx|vue|js|mjs)$/.test(repoPath);
+}
+
+/**
+ * Fixed web checks implied by changed paths. Documentation and unrelated
+ * files under `web/` do not select a web gate. Browser paths do not stand
+ * in for the unit gate. Production source and other direct build inputs
+ * select the production build gate.
+ */
+export function relevantWebCommandIdentities(
+  paths: readonly string[],
+): readonly string[] {
+  const selected = new Set<string>();
+  for (const raw of paths) {
+    const repoPath = raw.replace(/\\/g, "/");
+    if (isWebTypecheckPath(repoPath)) {
+      selected.add(WEB_TYPECHECK_COMMAND);
+    }
+    if (isWebUnitPath(repoPath)) {
+      selected.add(WEB_UNIT_COMMAND);
+    }
+    if (isWebBuildPath(repoPath)) {
+      selected.add(WEB_BUILD_COMMAND);
+    }
+    if (isWebBrowserPath(repoPath)) {
+      selected.add(WEB_BROWSER_COMMAND);
+    }
+  }
+  return WEB_COMMANDS_IN_ORDER.filter((command) => selected.has(command));
 }
 
 /**

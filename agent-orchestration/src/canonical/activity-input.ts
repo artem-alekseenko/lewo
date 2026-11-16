@@ -261,6 +261,9 @@ export function canonicalizeLoadTaskContextInput(
       input.taskDefinitionAuthority,
     );
   }
+  if (input.verificationAuthority !== undefined) {
+    body.verificationAuthority = input.verificationAuthority;
+  }
   return JSON.stringify(body);
 }
 
@@ -273,7 +276,7 @@ export function digestLoadTaskContextInput(
 export function canonicalizeRunValidationInput(
   input: RunValidationInput,
 ): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     schemaVersion: "activity-input/run-validation/1",
     workspaceRef: canonicalizeWorkspaceRef(input.workspaceRef),
     executionScopeKey: input.executionScopeKey,
@@ -283,7 +286,11 @@ export function canonicalizeRunValidationInput(
     executionDraft: canonicalizeArtifactBinding(input.executionDraft),
     workspaceChange: canonicalizeArtifactBinding(input.workspaceChange),
     taskNamedCommands: [...input.taskNamedCommands],
-  });
+  };
+  if (input.verificationAuthority !== undefined) {
+    body.verificationAuthority = input.verificationAuthority;
+  }
+  return JSON.stringify(body);
 }
 
 export function digestRunValidationInput(

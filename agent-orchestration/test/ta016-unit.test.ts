@@ -47,6 +47,7 @@ import {
   type TrustedPlanSnapshot,
   type TrustedTaskExecutionAuthority,
 } from "../src/plan/index.js";
+import { ORDINARY_CHECKS_VERIFICATION_AUTHORITY } from "../src/plan/verification-authority.js";
 import { ConfigRepositoryRegistry } from "../src/workspace/repository-registry.js";
 import {
   decodeDevelopmentRunInput,
@@ -474,6 +475,7 @@ describe("TA016 D/R — executionBaseRevision independent of planSourceRevision"
         repositoryKey: REPO_KEY,
         planSourceRevision,
         sourcePlanLocator: PLAN_LOCATOR,
+        verificationAuthority: ORDINARY_CHECKS_VERIFICATION_AUTHORITY,
       },
       registry,
     );

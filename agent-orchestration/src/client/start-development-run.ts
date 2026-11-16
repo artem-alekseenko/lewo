@@ -28,6 +28,7 @@ import {
 import type { CampaignResourceBudgetPolicyV1 } from "../contracts/campaign-resource-budget.js";
 import { DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS } from "../config/development-budget-defaults.js";
 import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
+import { ORDINARY_CHECKS_VERIFICATION_AUTHORITY } from "../plan/verification-authority.js";
 import { buildDevelopmentRunWorkflowId } from "../pure/development-run-workflow-id.js";
 import type { TemporalRuntimeConfig } from "../runtime/config.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
@@ -335,6 +336,7 @@ export async function startDevelopmentRunWorkflow(
       repositoryKey: request.repositoryKey,
       planSourceRevision: request.planSourceRevision,
       sourcePlanLocator: request.sourcePlanLocator,
+      verificationAuthority: ORDINARY_CHECKS_VERIFICATION_AUTHORITY,
     },
     registry,
   );

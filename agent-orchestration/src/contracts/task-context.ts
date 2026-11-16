@@ -4,6 +4,7 @@ import type {
   ExecutionScopeKey,
 } from "./identifiers.js";
 import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
+import type { OrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 
 /**
  * Trusted task-context Activity input.
@@ -23,6 +24,8 @@ export interface LoadTaskContextInput {
   agentPolicyVersion: AgentPolicyVersion;
   /** Compact frozen-definition authority (required for production GitBound provider). */
   taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+  /** Campaign-frozen ordinary-checks authority. Absent on legacy campaigns. */
+  verificationAuthority?: OrdinaryChecksVerificationAuthority;
 }
 
 /**
@@ -47,5 +50,6 @@ export interface TaskContextProvider {
     taskKey: string;
     agentPolicyVersion: AgentPolicyVersion;
     taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
+    verificationAuthority?: OrdinaryChecksVerificationAuthority;
   }): TrustedTaskContext;
 }

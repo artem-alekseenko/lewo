@@ -9,6 +9,7 @@ import type { ImplementationSourceProvenance } from "./sources.js";
 import type { ValidationStageResult } from "./stages.js";
 import type { ImplementationReportCandidateEnvelope } from "./candidates.js";
 import type { TreeRevision } from "./identifiers.js";
+import type { OrdinaryChecksVerificationAuthority } from "../plan/verification-authority.js";
 
 export interface ImportContinuationValidationInput {
   workspaceRef: WorkspaceRef;
@@ -21,6 +22,8 @@ export interface ImportContinuationValidationInput {
   executionDraft: ArtifactBinding;
   workspaceChange: ArtifactBinding;
   taskNamedCommands: readonly string[];
+  /** Campaign-frozen ordinary-checks authority. Absent on legacy campaigns. */
+  verificationAuthority?: OrdinaryChecksVerificationAuthority;
 }
 
 /**
@@ -43,6 +46,8 @@ export interface RunValidationInput {
    * Exact argv identity strings; never filesystem authority.
    */
   taskNamedCommands: readonly string[];
+  /** Campaign-frozen ordinary-checks authority. Absent on legacy campaigns. */
+  verificationAuthority?: OrdinaryChecksVerificationAuthority;
 }
 
 /**

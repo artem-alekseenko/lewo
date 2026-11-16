@@ -8,6 +8,7 @@ import type {
   TaskPlanDigest,
 } from "../contracts/digests.js";
 import type { TreeRevision } from "../contracts/identifiers.js";
+import type { OrdinaryChecksVerificationAuthority } from "./verification-authority.js";
 
 /**
  * Compact task row inside {@link TrustedPlanSnapshot}.
@@ -40,6 +41,12 @@ export interface TrustedPlanSnapshot {
   /** Repo-relative logical locator of the Speckit plan file. */
   readonly sourcePlanLocator: string;
   readonly tasks: readonly TrustedPlanTask[];
+  /**
+   * Frozen verification authority. Absent on legacy campaigns, which keep the
+   * previous admission and path-gate behavior. Present only when the campaign
+   * opted into ordinary-checks authority at bind time.
+   */
+  readonly verificationAuthority?: OrdinaryChecksVerificationAuthority;
 }
 
 /**
@@ -52,6 +59,11 @@ export interface BindTrustedPlanRequest {
   readonly planSourceRevision: string;
   /** Repository-relative Speckit plan locator (e.g. tasks.md path). */
   readonly sourcePlanLocator: string;
+  /**
+   * Opt-in verification authority for a new campaign. Omit to bind the legacy
+   * authority used by campaigns that already froze a plan snapshot.
+   */
+  readonly verificationAuthority?: OrdinaryChecksVerificationAuthority;
 }
 
 /**
