@@ -24,6 +24,9 @@ implementable and testable after foundational work.
 - **[Story]**: The user story label, such as `[US1]`.
 - Every description MUST include an exact file path.
 - Every task MUST cite a requirement, risk, contract, plan decision, or ADR in its description.
+- Every task is one concern (about 1–6 files, roughly ≤300 changed lines of non-test
+  code), states 1–3 checkable acceptance criteria and declares `(validation: …)`.
+  Split rather than combine; see the Task Size rules in the speckit-tasks skill.
 
 ## Path Conventions
 

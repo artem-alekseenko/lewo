@@ -1,5 +1,9 @@
 # Repository agent workflow
 
+The owner works alone and wants an uninterrupted product flow. Spend effort on
+the product, not on coordinating agents. Infrastructure problems get a short,
+bounded fix or an escape hatch, never a multi-hour investigation loop.
+
 ## Temporal-first task execution
 
 When a user brings a feature, implementation plan, task list, or multi-step build
@@ -10,32 +14,70 @@ requested Temporal. Direct implementation requires an explicit user preference.
 
 Before handoff, you may inspect the repository, clarify requirements, prepare
 SpecKit artifacts, validate task dependencies, and checkpoint existing work.
-Do not silently fall back to manual implementation if Temporal is unavailable:
-report the blocker and ask how to proceed. Changes to the orchestrator beyond
-normal configuration require explicit authorization.
 
-For an approved campaign, bind the exact committed plan, feature-specific target
-branch and reviewed completion baseline. Never infer completion from Markdown
-checkboxes or resume a different feature because its task numbers overlap.
-For a feature campaign, explicitly set `LEWO_COMMIT_TARGET_REF` to the exact
-`refs/heads/<feature-branch>` value for both runtime and adoption, then verify
-that adoption reports the feature tip as `executionBaseRevision`. Cancel the
-campaign immediately if that revision does not match; never let it fall back to
-`main`.
+## Task size
+
+Plans executed through Temporal consist of small tasks. Each task is one
+concern (about 1–6 files, roughly ≤300 changed lines of non-test code), states
+1–3 checkable acceptance criteria in its own text and declares its checks with
+`(validation: …)`. Do not use `(scope: …)` declarations. Split design, backend,
+frontend, tests and documentation into separate tasks; when in doubt, split.
+Avoid open-ended goals ("harden", "detect any", "prevent all"). Before starting
+a campaign, split any unfinished task that does not meet these rules.
+
+## Starting and monitoring a campaign
+
+Start a feature campaign with one command from the feature branch with a clean
+tree:
+
+```bash
+npm --prefix agent-orchestration run -s development:go -- <feature-branch>
+```
+
+It sets `LEWO_COMMIT_TARGET_REF=refs/heads/<feature-branch>`, restarts a stale
+runtime, runs preflight, adopts the feature's committed plan and baseline and
+cancels the campaign if `executionBaseRevision` is not the feature tip. Never
+infer completion from Markdown checkboxes or resume a different feature because
+its task numbers overlap.
+
+Monitor with `development:watch -- <workflowId>` running in the background and
+report on its output (task accepted, campaign paused or completed). Do not poll
+Temporal repeatedly with model reasoning. On a pause, watch saves unaccepted
+work as a `wip/<feature>/<task>-…` branch; report the stop reason in two or
+three sentences. Resume after a pause with a clear, already-fixed cause without
+asking again. Non-blocking review findings are collected outside the repository
+in `$LEWO_STORAGE_ROOT/followups/<feature>.md`.
+
+## Models
+
+Use the configured model profile (`development:models -- show`) and state it
+when starting a campaign. Ask the owner only before the first campaign after a
+profile change, when the owner asks for a change, or when a configured backend
+is unavailable. Restarting the runtime after an orchestrator fix needs no new
+question. Never change models inside a running campaign and never silently
+substitute a model.
+
+## Orchestrator problems and escape hatch
+
+Small, direct fixes to the orchestrator (`agent-orchestration/`, `.agent/`) are
+allowed when Temporal blocks product work for an infrastructure reason. Keep
+them to small commits with focused tests, without SpecKit features, without
+running them through Temporal and within about one hour of agent time. Stop the
+runtime first; do not edit the root checkout while a commit is being applied.
+
+If a product task is blocked for infrastructure reasons for more than about an
+hour, implement that product task directly with its local checks, then tell the
+owner what was done and why. Do not start new infrastructure features (new
+contracts, catalogs, loop detectors, security layers) without the owner asking.
+
+## Boundaries
+
 Preserve existing history; do not push, publish or deploy without separate
-authorization. Monitor execution and report verified outcomes, not just startup.
+authorization. Do not touch production (`lewo.app`, `lewo-prod`) or
+`config-cherryserver`. Never throttle CPU, lower priority, set affinity or
+quotas, including in tests.
 
-Before every new Temporal campaign or restart, show the user the expected
-executor and reviewer backend, model and reasoning effort, and ask whether to
-keep or change them. Wait for an explicit choice for that launch; authorization
-to use Temporal alone is not model selection. Read the actual configured profile
-and runtime status, rather than guessing. If the user chooses a change, stop the
-runtime safely, update the role profile, restart and verify it before starting
-the campaign. Do not change models in an already-running campaign implicitly;
-its runtime identity and model profile are frozen. Report any failure to inspect
-or change the profile instead of silently selecting a substitute.
-
-This rule applies to the coordinating interactive agent. A Temporal executor
+This document applies to the coordinating interactive agent. A Temporal executor
 already assigned one trusted frozen task must execute that task under `.agent/`
 policies; it must not recursively offer or launch another campaign. The same
 exception applies to the explicitly assigned reviewer role.

@@ -181,6 +181,28 @@ Every task MUST strictly follow this format:
 - ❌ WRONG: `- [ ] [US1] Create User model` (missing Task ID)
 - ❌ WRONG: `- [ ] T001 [US1] Create model` (missing file path)
 
+### Task Size (REQUIRED for Temporal execution)
+
+Each task is executed, reviewed and committed on its own by agents. Large tasks
+produce huge diffs that reviewers cannot converge on. Every task MUST:
+
+- address one concern (one behavior, one module boundary or one UI element),
+  touching about 1–6 files and roughly ≤300 changed lines of non-test code;
+- state 1–3 checkable acceptance criteria in its own text — what is observable
+  when it is done (a test passes, an endpoint returns X, a page shows Y);
+- declare its checks explicitly with `(validation: …)` using known identities
+  (`web-typecheck`, `web-test-unit`, `web-build`, `web-browser`, `ao-test-unit`,
+  `cargo-package-test:<pkg>:<target>`, `cargo-package-filter:<pkg>:<filter>`);
+  do not use `(scope: …)` declarations;
+- avoid open-ended verbs ("harden", "make robust", "prevent all", "detect any").
+  A task whose correctness depends on heuristics over unbounded inputs must be
+  narrowed to the concrete cases the feature needs.
+
+Split instead of combining: design → backend change → frontend change → tests
+→ documentation are separate tasks. When in doubt, make two tasks. Keep the task
+line under ~450 characters excluding the `(validation: …)` and `(depends: …)`
+suffixes.
+
 ### Task Organization
 
 1. **From User Stories (spec.md)** - PRIMARY ORGANIZATION:
