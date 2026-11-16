@@ -291,3 +291,186 @@ removed with `$work`. `lewo-isolated-test-stand:local` remains
 with user `65532:65532`. The production local image id was still
 `sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3`.
 No `docker push` was run.
+
+## Part 2 (T012). Operator steps, closed gates, unresolved issues
+
+Written 2026-11-17. This part is the operator procedure for a later,
+separately authorized placement of the isolated stand. T012 did not run it.
+No image was pushed. Nothing was deployed. DNS, certificates, and Firebase
+Console were left unchanged. `config-cherryserver` was not edited. Production
+`lewo.app` and `lewo-prod` were not contacted. Part 1's local image, empty
+registry, and cleanup remain the only execution record.
+
+Normative inputs for these steps are
+`specs/006-isolated-test-stand/design.md` (isolated data, threat model TM-12
+and TM-14, and the closed binding), `deploy/compose.yaml` (loopback
+`127.0.0.1:8080:8080`), `deploy/PROXY_BOUNDS.md`, ADR-0006, and
+`artifacts/rollout/config-cherryserver-production-handoff.md` as a preparation
+description only. That handoff does not authorize an apply.
+
+### VPS port isolation
+
+The operator performs these checks before any later start, and stops if one
+of them fails. T012 did not open a host session.
+
+1. Keep the existing public listeners limited to the host reverse proxy on
+   ports 80 and 443. PostgreSQL `5432`, OTLP `4317`/`4318`, and the
+   application port stay unreachable from off the host. ADR-0006 and the
+   production handoff require that those service ports are never public.
+   Confirm with a host-local socket listing and an off-host probe. Record
+   the listing. A public answer on `5432`, an OTLP port, or the application
+   port is a failed check.
+2. Leave the production application bind as it already is. In this
+   repository `deploy/compose.yaml` publishes `127.0.0.1:8080:8080`. The
+   production handoff records `last.international` on `127.0.0.1:4000` and
+   forbids a public application port. The isolated stand does not bind
+   either of those host ports and does not publish `0.0.0.0`.
+3. Give the isolated app its own Docker network and its own volume. Do not
+   attach it to the production compose project, and do not mount
+   `lewo-language-profile-onboarding_postgres-data`. Part 1 already showed
+   that volume name beside a disposable volume and then removed only the
+   disposable one.
+4. Inside the container the process may keep `LEWO_HTTP_BIND_ADDR=0.0.0.0:8080`
+   (`deploy/Containerfile`). On the host, publish that port only as loopback,
+   on a port the operator writes into inventory. This part does not assign
+   that integer. It must be a port other than 4000 and other than 8080.
+5. Set `LEWO_TRUSTED_PROXY_PEER` to the socket peer the host proxy actually
+   presents. `deploy/PROXY_BOUNDS.md` and handoff section 7 forbid assuming
+   that peer is `127.0.0.1` when the proxy reaches a container through a
+   bridge. A mismatch fails closed. The proxy strips inbound `Forwarded`
+   and `X-Forwarded-For` and writes one RFC 7239 `Forwarded` element.
+6. Keep SSH, the firewall, Grafana, `last.international`, and every existing
+   certificate lineage. Do not reuse an existing port, volume, Docker
+   subnet, certificate, or app directory (handoff section 1).
+7. Point the stand at a new database URL and four new HMAC files, mode
+   `0600`, that are not the production paths (design isolated data, TM-12).
+   Leave `LEWO_GUIDED_AUTH_COMPOSITION` unset. A present value, including a
+   blank, fails closed
+   (`backend/crates/account_policy/src/application/document_origin.rs`).
+8. If a check would share the production listener, volume, database, HMAC
+   path, or a public service port, do not start the stand.
+
+### HTTPS for `test.lewo.app` and rollback
+
+HTTPS steps, still not run:
+
+1. The origin is `https://test.lewo.app`. `www.test.lewo.app` is not an
+   application origin and is not a legal source (design). Serve the
+   application on `test.lewo.app` only.
+2. Issue an independent certificate lineage for `test.lewo.app`. Do not add
+   that name to the `lewo.app` certificate or to the `last.international`
+   lineage. Use HTTP-only ACME bootstrap. Do not reload a TLS server that
+   points at certificate files which are not on disk yet (handoff section 2,
+   applied to this origin).
+3. Create DNS for `test.lewo.app` only under a separate owner approval.
+   This part does not choose an address and does not create a record.
+4. Put authorized domain `test.lewo.app` on Firebase project `lewo-test`
+   only. Adding `test.lewo.app` to `lewo-prod` is outside the design and is
+   not required. This part did not open Firebase Console.
+5. A later image is a new immutable pullable reference
+   `registry/name@sha256:<64 lowercase hex>`, built with
+   `VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT=lewo-test`,
+   `VITE_FIREBASE_PROJECT_ID=lewo-test`, the `lewo-test` auth domain, and
+   the `lewo-test` app id. Supply `VITE_FIREBASE_API_KEY` only through a
+   protected build environment. Do not build on the VPS. Part 1's tag
+   `lewo-isolated-test-stand:local`
+   (`sha256:de12ba36a4280e54aec2e400bb1219e93d092917a3bf074273ea7f3d2532b72a`)
+   has no registry host in `RepoDigests`. It is not that reference. Do not
+   push it. Handoff section 3 keeps deployment disabled until a pullable
+   digest exists.
+6. Start the process only with the isolated pair: context `lewo-test`,
+   project id `lewo-test`, and issuer
+   `https://securetoken.google.com/lewo-test` when an issuer URL is set.
+   Leave `LEWO_GUIDED_AUTH_COMPOSITION` unset. Any other combination refuses
+   to start and does not fall back to `lewo.app` (design closed binding).
+   The production process keeps context unset or `lewo-prod` and does not
+   receive `lewo-test`.
+7. Use the stand's own database and own HMAC files. Mount no
+   service-account JSON. Do not enable the k6 or policy-fixture profiles.
+   Migrations insert no document row. A later approved-as-test-only insert
+   uses the test origin and the design attribution. That insert is not
+   production legal approval.
+8. When a proxy product is accepted, apply `deploy/PROXY_BOUNDS.md`: body
+   ceiling 64 KiB, a finite header cap that still accepts a 16 KiB bearer,
+   and finite connection bounds. The server name is `test.lewo.app`.
+
+Rollback steps, still not run. The current tree needs none of them, because
+no stand is on a host:
+
+1. Record the isolated digest and the production digest before changing
+   either. The production local image recorded in part 1 is
+   `sha256:10a35ca109ef0e93514c0d5780e1204f3417afd14c4e96252defbabc8daf58e3`.
+   Leave that digest in place. The isolated tag does not replace it.
+2. Remove the `test.lewo.app` proxy server by restoring the previous proxy
+   configuration in one switch. Leave `lewo.app`, `www.lewo.app`,
+   `last.international`, and Grafana as they were.
+3. Stop the isolated app. Do not run `docker compose down -v`. Do not delete
+   `lewo-language-profile-onboarding_postgres-data`.
+4. Return the isolated app to a previous isolated digest only when that
+   digest can still read the isolated database (ADR-0006 reversal). When it
+   cannot, pause writes on that isolated database and use a forward fix or
+   a reviewed restore of that database alone. Do not restore the isolated
+   database over the production database.
+5. Remove the isolated loopback publication. Repeat the port check in the
+   previous section. The production app's existing bind stays, including
+   the `127.0.0.1:8080` publication in `deploy/compose.yaml` when that file
+   is the topology in use.
+6. Delete stand secret files on the host without printing them. They stay
+   out of git, logs, and this record.
+7. Write down the result: production digest unchanged, production context
+   unset or `lewo-prod`, and no `test.lewo.app` row selected by a
+   production-context process.
+
+### Closed production gates
+
+Every gate below stays **closed**. This record is not a pass.
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Production `lewo.app` / `lewo-prod` configuration | closed | Not changed. The production binding remains the `lewo.app` pattern. |
+| Image push | closed | Part 1 ran no `docker push`. `RepoDigests` names no registry host. |
+| VPS deployment | closed | Not performed. No host session in this part. |
+| `config-cherryserver` | closed | Not edited. |
+| DNS for `test.lewo.app` | closed | No record created. |
+| TLS certificate for `test.lewo.app` | closed | No issuance. No new lineage rendered. |
+| Firebase Console and authorized domains | closed | Console not opened. `test.lewo.app` was not added to `lewo-prod`. |
+| Public application, PostgreSQL, or OTLP ports | closed | No host publish. Part 1 `HostConfig.PortBindings` was `{}`. |
+| Shared production database or HMAC paths | closed | Part 1 used a disposable volume and mode-`0600` files outside the repo, then removed them. |
+| Production legal approval | closed | Part 1 registry counts were zero document rows. Test drafts are not that approval. |
+| Email Link, analytics, billing, A/B | closed | Design TM-14. Those surfaces stay off. |
+| `www.lewo.app` redirect-only hosting | closed | Not changed. |
+| T327 TLS proxy and telemetry-sink acceptance | closed | `artifacts/rollout/ansible-sinks-gate.md` remains pending, gate closed, products unselected. |
+| k6 or policy-fixture on a stand deployment | closed | Not included in a host deployment. |
+
+### Unresolved issues
+
+These stay open. This part does not close them and does not invent the
+missing owner values.
+
+1. There is no pullable `registry/name@sha256:<64 lowercase hex>` reference.
+   Part 1's image is a local engine tag. Deployment stays disabled until a
+   reference of that form exists (handoff section 3).
+2. The TLS terminator product is unselected in
+   `artifacts/rollout/ansible-sinks-gate.md`. The production handoff names
+   Nginx as the preparation target for `lewo.app`. This part does not
+   reconcile those two documents.
+3. The isolated loopback port, Docker subnet, certificate lineage name, and
+   `LEWO_TRUSTED_PROXY_PEER` are unassigned. They must stay off `127.0.0.1:8080`,
+   `127.0.0.1:4000`, the production volume, and every existing certificate.
+4. DNS for `test.lewo.app` has no record and no address from this part.
+5. The real `lewo-test` web config (API key, auth domain, app id) and the
+   authorized domain were not read from Firebase Console. Part 1's Vite
+   values are synthetic client identifiers for the local image.
+6. Stand database passwords and the four HMAC files are not in Vault. Part 1
+   created disposable local files and removed them.
+7. Approved production legal text, controller, and contact remain the closed
+   feature 004 gates in `specs/004-registration-account-policy/validation.md`.
+   The test drafts do not approve those texts.
+8. Placement of the stand on the existing production VPS is not authorized
+   here. The port rules apply only after a later owner authorization names
+   that host.
+9. Numeric connection caps in the production handoff are hypotheses.
+   `deploy/PROXY_BOUNDS.md` requires a finite cap and does not set the
+   integer.
+10. `www.test.lewo.app` remains neither an application origin nor a legal
+    source. Email Link, analytics, billing, and A/B remain off.
