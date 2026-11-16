@@ -161,3 +161,57 @@ describe("PolicyClient", () => {
     );
   });
 });
+
+describe("legal document href allowlist", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("production_href_allowlist_unchanged", () => {
+    vi.unstubAllEnvs();
+    expect(safeDocumentHref("https://lewo.app/legal/terms-v1")).toBe(
+      "https://lewo.app/legal/terms-v1",
+    );
+    expect(safeDocumentHref("https://test.lewo.app/legal/terms")).toBeUndefined();
+    expect(safeDocumentHref("https://evil.example/legal/terms")).toBeUndefined();
+    expect(safeDocumentHref("fixtures://account-policy/terms-v1")).toBeUndefined();
+
+    vi.stubEnv("VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT", "lewo-prod");
+    vi.stubEnv("VITE_FIREBASE_PROJECT_ID", "lewo-prod");
+    expect(safeDocumentHref("https://lewo.app/legal/terms-v1")).toBe(
+      "https://lewo.app/legal/terms-v1",
+    );
+    expect(safeDocumentHref("https://test.lewo.app/legal/terms")).toBeUndefined();
+
+    vi.unstubAllEnvs();
+    vi.stubEnv("VITE_FIREBASE_PROJECT_ID", "lewo-test");
+    expect(safeDocumentHref("https://lewo.app/legal/terms-v1")).toBe(
+      "https://lewo.app/legal/terms-v1",
+    );
+    expect(safeDocumentHref("https://test.lewo.app/legal/terms")).toBeUndefined();
+  });
+
+  it("isolated_href_allowlist_is_test_origin_only", () => {
+    vi.stubEnv("VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT", "lewo-test");
+    vi.stubEnv("VITE_FIREBASE_PROJECT_ID", "lewo-test");
+    expect(safeDocumentHref("https://test.lewo.app/legal/terms")).toBe(
+      "https://test.lewo.app/legal/terms",
+    );
+    expect(safeDocumentHref("https://lewo.app/legal/terms")).toBeUndefined();
+  });
+
+  it("mismatched_vite_pair_links_nothing", () => {
+    const mismatchedPairs = [
+      ["lewo-test", "lewo-prod"],
+      ["lewo-prod", "lewo-test"],
+      ["lewo-prod", "demo-project"],
+    ] as const;
+    for (const [context, projectId] of mismatchedPairs) {
+      vi.stubEnv("VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT", context);
+      vi.stubEnv("VITE_FIREBASE_PROJECT_ID", projectId);
+      expect(safeDocumentHref("https://lewo.app/legal/terms")).toBeUndefined();
+      expect(safeDocumentHref("https://lewo.app/legal/terms-v1")).toBeUndefined();
+      expect(safeDocumentHref("https://test.lewo.app/legal/terms")).toBeUndefined();
+    }
+  });
+});

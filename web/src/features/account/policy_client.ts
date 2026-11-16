@@ -59,6 +59,11 @@ const DOCUMENT_KEYS = new Set([
 ]);
 
 const LEGAL_HREF = /^https:\/\/lewo\.app\/legal\/[a-zA-Z0-9/_.-]+$/;
+const ISOLATED_LEGAL_HREF = /^https:\/\/test\.lewo\.app\/legal\/[a-zA-Z0-9/_.-]+$/;
+const PRODUCTION_DOCUMENT_ORIGIN_CONTEXT = "lewo-prod";
+const PRODUCTION_FIREBASE_PROJECT_ID = "lewo-prod";
+const ISOLATED_DOCUMENT_ORIGIN_CONTEXT = "lewo-test";
+const ISOLATED_FIREBASE_PROJECT_ID = "lewo-test";
 const DIGEST = /^[a-f0-9]{64}$/;
 const POLICY_ACTIONS = {
   sync: ACCOUNT_POLICY_SYNC_PATH,
@@ -118,8 +123,47 @@ function isBoundedDocumentSource(source: string): boolean {
   return name === "https" || name === "fixtures";
 }
 
+/**
+ * Active legal-document allowlist for one inlined Vite pair.
+ *
+ * Isolated only when both values are exactly `lewo-test`. An unset context
+ * keeps `LEGAL_HREF`; the project id does not select the origin. An explicit
+ * `lewo-prod` context keeps `LEGAL_HREF` only when the project id is unset or
+ * exactly `lewo-prod`. Any other explicit pair matches nothing and does not
+ * fall back to the production pattern. Comparison is exact: values are not
+ * trimmed or case-folded.
+ */
+function legalHrefForVitePair(
+  documentOriginContext: unknown,
+  firebaseProjectId: unknown,
+): RegExp | undefined {
+  if (
+    documentOriginContext === ISOLATED_DOCUMENT_ORIGIN_CONTEXT &&
+    firebaseProjectId === ISOLATED_FIREBASE_PROJECT_ID
+  ) {
+    return ISOLATED_LEGAL_HREF;
+  }
+  if (documentOriginContext === undefined) {
+    return LEGAL_HREF;
+  }
+  if (
+    documentOriginContext === PRODUCTION_DOCUMENT_ORIGIN_CONTEXT &&
+    (firebaseProjectId === undefined ||
+      firebaseProjectId === PRODUCTION_FIREBASE_PROJECT_ID)
+  ) {
+    return LEGAL_HREF;
+  }
+  return undefined;
+}
+
 export function safeDocumentHref(source: string): string | undefined {
-  return LEGAL_HREF.test(source) ? source : undefined;
+  // Static `import.meta.env.VITE_*` access so Vite inlines the pair at build time.
+  // Dynamic `import.meta.env[key]` is not replaced in production bundles.
+  const pattern = legalHrefForVitePair(
+    import.meta.env.VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT,
+    import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  );
+  return pattern !== undefined && pattern.test(source) ? source : undefined;
 }
 
 function parseDocument(value: unknown): PolicyDocument {
