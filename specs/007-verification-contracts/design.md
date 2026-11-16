@@ -1,5 +1,9 @@
 # Verification contracts
 
+**Scope update 2026-11-16:** `simplification.md` supersedes conflicting requirements
+below for unaccepted tasks. This accepted original design is retained as history;
+its adversarial runner analysis and authenticated discovery protocol are deferred.
+
 Status: T001 design. This document is the implementation contract for versioned
 task verification, trusted catalog authority, all-task admission preflight,
 safe amendments, and unchanged-review loop detection. T002 implements contract

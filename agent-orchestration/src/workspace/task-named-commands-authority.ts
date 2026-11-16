@@ -32,7 +32,7 @@ import { failBoundary } from "../storage/errors.js";
 const LEWO_BACKEND_MANIFEST_PATH = "backend/Cargo.toml" as const;
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION =
-  "task-named-commands/lewo-declarative-test-v5" as const;
+  "task-named-commands/lewo-declarative-test-v6" as const;
 
 const DECLARED_LEWO_INTEGRATION_TEST =
   /`backend\/crates\/lewo_tests\/tests\/([a-z][a-z0-9_]*)\.rs`\s+with\s+`([a-z][a-z0-9_]*)\*`\s+test functions/;
@@ -67,6 +67,7 @@ const TASK_VALIDATION_PROFILES: ReadonlyArray<{
 
 const TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
   "ao-test-unit": "npm --prefix agent-orchestration run test:unit",
+  "ao-check": "npm --prefix agent-orchestration run check",
   "tasks-generated-check":
     "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
   "tasks-verify":

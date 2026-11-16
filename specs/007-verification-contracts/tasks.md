@@ -5,15 +5,17 @@ Read specs/007-verification-contracts/spec.md, AGENTS.md and the existing
 orchestrator task authority, validation, continuation and replay designs. Do not
 reopen old feature tasks, alter historical execution records, or deploy/push.
 The feature 006 T003 paused snapshot must remain recoverable. This plan uses a
-single phase; keep every result independently reviewed and tested.
+single phase; keep every result independently reviewed and tested. For all pending
+tasks, read simplification.md FIRST: it supersedes conflicting spec/design text.
+Do not import the previous unaccepted T002 static-scanner snapshot. No new agent
+architecture feature or extra security-analysis project is authorized by this plan.
 
 ## Phase 1: Reliable verification authority
 
 - [x] T001 Design the versioned verification contract, trusted catalog authority, all-task preflight, safe amendments and unchanged-review loop detection in specs/007-verification-contracts/design.md. Trace current T003 failure and compatibility with frozen campaigns; identify safety invariants and executable test cases. (depends: none)
-- [ ] T002 Implement strict versioned structured task verification contracts and deterministic immutable catalog binding, including safe bounded Cargo and web/contract/browser check identities; reject arbitrary shell, untrusted authority and unsafe parameters. Add decoding, adversarial and backward-compatibility tests. Prior unaccepted work is in specs/007-verification-contracts/t002-unaccepted-recovery.patch.b64; decode, inspect, and apply it, then independently verify and fix it. It is not accepted evidence. (validation: ao-test-unit) (depends: T001)
-- [ ] T003 Implement all-task admission preflight for explicit required evidence and catalog capability, including missing/unsupported checks and web toolchains, failing before model execution with actionable diagnostics; add unit and integration tests. (depends: T002)
-- [ ] T004 Implement snapshot-bound independent validation evidence with exact contract, environment and command identity and explicit nonzero test-discovery proof for applicable test types; ensure executor self-report and untrusted scripts cannot become authority. Add tampering, zero-test, toolchain and legacy replay tests. (depends: T003)
-- [ ] T005 Implement typed missing-check requests and a safe versioned amendment path or explicit actionable operator pause, with catalog-only authorization, retained continuation and fresh evidence binding. Test malicious requests, replay and crash recovery. (depends: T004)
-- [ ] T006 Implement bounded detection and diagnosis of repeated blocking findings with unchanged snapshot/evidence, preserving genuine code or evidence progress and current Temporal history replay; test continuation and no unnecessary model loops. (depends: T005)
-- [ ] T007 Exercise end-to-end the feature 006 T003-like web-plus-Rust scenario, independent validation, reviewer evidence, missing-check pause/amendment and loop breaker, plus orchestrator unit, integration and Temporal replay gates. Record real commands and results in specs/007-verification-contracts/validation.md. (depends: T006)
-- [ ] T008 Document operator migration from paused feature 006, model confirmation, safe preservation and re-validation of its T003 snapshot, catalog administration and rollout limits; leave existing production/deployment gates closed. (depends: T007)
+- [ ] T002 Fix check selection using the existing task declarations and gate resolver: add fixed ordinary web check identities, automatically select relevant web checks by changed paths, include orchestrator unit tests for orchestrator changes, and validate declared checks across the complete plan before any model starts. Use the frozen Git task definition as the versioned check manifest; no new catalog framework, JS/configuration analyzer or custom sandbox. Keep parameter bounds and no arbitrary shell; add regression tests for the missing web/unit gate cases and unknown mandatory checks. (validation: ao-test-unit) (depends: T001)
+- [ ] T003 Reuse existing snapshot-bound validator reports, add honest ordinary zero/unknown-test diagnostics where practical, and prevent correction loops: missing verification becomes a typed actionable pause with continuation, and repeated blocking findings with unchanged code/evidence stop boundedly. Keep old replay compatibility; no hot check authority mutation, authenticated discovery protocol or runner source analysis. Add targeted workflow and evidence regression tests. (validation: ao-test-unit) (depends: T002)
+- [ ] T004 Verify end-to-end the feature 006-like web-plus-Cargo evidence flow and bounded missing-check/repetition behavior, run full orchestrator checks and document exact return to the retained feature 006 T003 snapshot in validation.md. Record real commands, trust-model limits, deferred original requirements and closed production gates. Do not deploy or launch another campaign. (validation: ao-check) (depends: T003)
+
+Original pending T005-T008 are superseded by this reduced scope, not completed.
+Their original definitions and every prior snapshot remain in Git/Temporal history.

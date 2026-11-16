@@ -1,5 +1,8 @@
 # Verification contracts for Temporal campaigns
 
+**Scope update 2026-11-16:** `simplification.md` supersedes conflicting requirements
+below for unaccepted tasks. The following original scope is historical context.
+
 Goal: prevent repeated correction loops caused by required tests being absent from
 trusted validation, while retaining independent validation and review. T003 of
 feature 006 is paused with an unaccepted continuation snapshot; preserve it and

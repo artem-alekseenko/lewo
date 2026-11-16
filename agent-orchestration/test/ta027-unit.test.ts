@@ -165,9 +165,9 @@ describe("TA027 trusted validation authority", () => {
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
-      "task-named-commands/lewo-declarative-test-v5",
+      "task-named-commands/lewo-declarative-test-v6",
     );
-    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v5/);
+    assert.match(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /declarative-test-v6/);
     assert.doesNotMatch(TASK_NAMED_COMMANDS_AUTHORITY_SOURCE, /empty-v1/);
   });
 
@@ -248,6 +248,11 @@ describe("TA027 trusted validation authority", () => {
     const commands = deriveTrustedTaskNamedCommands({ repositoryKey: "lewo", definition });
     assert.deepEqual(commands, ["npm --prefix agent-orchestration run test:unit"]);
     assert.deepEqual(selectLewo({ taskNamedCommands: commands, changedPaths: [] }).unresolvedRequired, []);
+    const fullCheck = deriveTrustedTaskNamedCommands({ repositoryKey: "lewo", definition: {
+      ...definition, instruction: "tests (validation: ao-check) (depends: none)",
+    } });
+    assert.deepEqual(fullCheck, ["npm --prefix agent-orchestration run check"]);
+    assert.deepEqual(selectLewo({ taskNamedCommands: fullCheck, changedPaths: [] }).unresolvedRequired, []);
     for (const invalid of ["constructor", "toString", "ao-test-unit; rm-rf", "ao-test-unit:evil"]) {
       assert.throws(() => deriveTrustedTaskNamedCommands({
         repositoryKey: "lewo",
