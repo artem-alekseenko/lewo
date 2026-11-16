@@ -7,6 +7,12 @@
 # Vite inlines public Firebase web config at build time (FR-AUTH-011). Those
 # values are client-visible identifiers, not runtime secrets. Database URLs,
 # HMAC key material, and other secrets MUST NOT be passed as build-args.
+#
+# VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT is an optional public build selector.
+# Omit it, or leave it empty, and the web stage unsets it before Vite runs so
+# the production legal allowlist stays active and no test drafts are emitted.
+# Isolated drafts are emitted only when that value and VITE_FIREBASE_PROJECT_ID
+# are both exactly lewo-test.
 
 ARG NODE_IMAGE=node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
 ARG RUST_IMAGE=rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
@@ -30,6 +36,9 @@ ARG VITE_FIREBASE_API_KEY
 ARG VITE_FIREBASE_AUTH_DOMAIN
 ARG VITE_FIREBASE_PROJECT_ID
 ARG VITE_FIREBASE_APP_ID
+# Optional. Not an ENV, so an omitted or empty value is not persisted.
+# The RUN script unsets it when empty before Vite inlines import.meta.env.
+ARG VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT
 ENV VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY} \
     VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN} \
     VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID} \
@@ -40,6 +49,9 @@ RUN set -eu; \
     test -n "${VITE_FIREBASE_AUTH_DOMAIN}"; \
     test -n "${VITE_FIREBASE_PROJECT_ID}"; \
     test -n "${VITE_FIREBASE_APP_ID}"; \
+    if [ -z "${VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT:-}" ]; then \
+      unset VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT; \
+    fi; \
     npm run build
 
 # -----------------------------------------------------------------------------

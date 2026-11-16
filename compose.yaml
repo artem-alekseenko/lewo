@@ -5,7 +5,8 @@
 # must parse without runtime database passwords, HMAC paths, or other secrets.
 # Vite values inlined here are public client identifiers (FR-AUTH-011), not
 # runtime secrets; operators may override them. The Containerfile still
-# fail-closes on empty build-args.
+# fail-closes on empty Firebase build-args. VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT
+# is optional: empty keeps the production legal allowlist.
 
 name: lewo-language-profile-onboarding
 
@@ -20,3 +21,4 @@ services:
         VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-lewo-local-smoke.firebaseapp.com}
         VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-lewo-local-smoke}
         VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-1:0:web:lewolocalsmoke}
+        VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ${VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT:-}
