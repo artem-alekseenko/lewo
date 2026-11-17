@@ -1,0 +1,185 @@
+---
+- name: Keep isolated paths on the stand directory
+  ansible.builtin.assert:
+    that:
+      - lewo_isolated_root == "/srv/apps/lewo-isolated-test"
+      - lewo_isolated_deploy == "/srv/apps/lewo-isolated-test/deploy"
+      - lewo_isolated_secrets == "/srv/apps/lewo-isolated-test/secrets"
+      - lewo_isolated_keys == "/srv/apps/lewo-isolated-test/secrets/keys"
+      - lewo_key_owner == "65532"
+      - not (lewo_isolated_root is match("^/srv/apps/lewo(/|$)"))
+      - not (lewo_isolated_secrets is match("^/srv/apps/lewo(/|$)"))
+      - not (lewo_isolated_keys is match("^/srv/apps/lewo(/|$)"))
+    fail_msg: "production path is refused"
+
+- name: Resolve the invoking operator
+  ansible.builtin.set_fact:
+    lewo_operator_uid: "{{ lookup('env', 'SUDO_UID') | default(ansible_user_uid | string, true) }}"
+    lewo_operator_gid: "{{ lookup('env', 'SUDO_GID') | default(ansible_user_gid | string, true) }}"
+
+- name: Require an operator account that is not the container uid
+  ansible.builtin.assert:
+    that:
+      - lewo_operator_uid is match("^[1-9][0-9]*$")
+      - lewo_operator_gid is match("^[0-9]+$")
+      - lewo_operator_uid != "0"
+      - lewo_operator_uid != lewo_key_owner
+    fail_msg: "calling account cannot be determined"
+
+- name: Stat the isolated application directory
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_root }}"
+    follow: false
+  register: lewo_root_stat
+
+- name: Refuse a symlinked application directory
+  ansible.builtin.assert:
+    that:
+      - not lewo_root_stat.stat.exists or (lewo_root_stat.stat.isdir | default(false) and not (lewo_root_stat.stat.islnk | default(false)))
+    fail_msg: "path is not confined to the isolated secret directory"
+
+- name: Create the isolated application directory when it is absent
+  when: not lewo_root_stat.stat.exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ lewo_isolated_root }}"
+    state: directory
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0755"
+
+- name: Stat the supplied deploy directory
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_deploy }}"
+    follow: false
+  register: lewo_deploy_stat
+
+- name: Refuse a symlinked deploy directory
+  ansible.builtin.assert:
+    that:
+      - not lewo_deploy_stat.stat.exists or (lewo_deploy_stat.stat.isdir | default(false) and not (lewo_deploy_stat.stat.islnk | default(false)))
+    fail_msg: "supplied compose resource is missing"
+
+- name: Create the deploy directory when it is absent
+  when: not lewo_deploy_stat.stat.exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ lewo_isolated_deploy }}"
+    state: directory
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0755"
+
+- name: Stat supplied Compose resources
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ lewo_isolated_compose }}"
+    - "{{ lewo_isolated_otel }}"
+    - "{{ lewo_isolated_grant }}"
+  register: lewo_supplied
+
+- name: Require supplied Compose resources already on the host
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+    fail_msg: "supplied compose resource is missing; a repository checkout is not used to fetch it"
+  loop: "{{ lewo_supplied.results }}"
+
+- name: Read the supplied compose file
+  ansible.builtin.slurp:
+    src: "{{ lewo_isolated_compose }}"
+  register: lewo_compose_slurp
+
+- name: Require the supplied compose file to be the isolated stand
+  vars:
+    lewo_compose_text: "{{ lewo_compose_slurp.content | b64decode }}"
+  ansible.builtin.assert:
+    that:
+      - "'name: lewo-isolated-test-stand' in lewo_compose_text"
+      - "'lewo-isolated-test-stand-postgres-data' in lewo_compose_text"
+      - "'172.31.206.0/24' in lewo_compose_text"
+      - "'127.0.0.1:18080:8080' in lewo_compose_text"
+      - "'LEWO_DOCUMENT_ORIGIN_CONTEXT: lewo-test' in lewo_compose_text"
+      - "'65532:65532' in lewo_compose_text"
+      - "'/run/lewo/keys:ro' in lewo_compose_text"
+      - "'lewo-language-profile-onboarding' not in lewo_compose_text"
+      - "'LEWO_GUIDED_AUTH_COMPOSITION' not in lewo_compose_text"
+      - "'LEWO_DATABASE_ACCOUNT_POLICY_ADMIN_URL' not in lewo_compose_text"
+      - lewo_compose_text is not search("(?m)^[ \\t]*build:")
+    fail_msg: "supplied compose resource is not the isolated stand"
+
+- name: Stat the secret directory
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_secrets }}"
+    follow: false
+  register: lewo_secrets_stat
+
+- name: Refuse a symlinked secret directory
+  ansible.builtin.assert:
+    that:
+      - not lewo_secrets_stat.stat.exists or (lewo_secrets_stat.stat.isdir | default(false) and not (lewo_secrets_stat.stat.islnk | default(false)))
+    fail_msg: "path is not confined to the isolated secret directory"
+
+- name: Create the secret directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ lewo_isolated_secrets }}"
+    state: directory
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0700"
+
+- name: Read the secret directory ACL
+  become: true
+  ansible.builtin.command:
+    argv:
+      - getfacl
+      - -n
+      - -c
+      - --
+      - "{{ lewo_isolated_secrets }}"
+  register: lewo_secret_acl
+  changed_when: false
+
+- name: Drop a named ACL from the secret directory
+  when: (lewo_secret_acl.stdout | trim) != "user::rwx\ngroup::---\nother::---"
+  become: true
+  ansible.builtin.command:
+    argv:
+      - chacl
+      - -B
+      - "{{ lewo_isolated_secrets }}"
+
+- name: Require an owner-only secret directory
+  become: true
+  ansible.builtin.command:
+    argv:
+      - getfacl
+      - -n
+      - -c
+      - --
+      - "{{ lewo_isolated_secrets }}"
+  register: lewo_secret_acl_final
+  changed_when: false
+
+- name: Fail closed unless the secret directory ACL is owner-only
+  ansible.builtin.assert:
+    that:
+      - (lewo_secret_acl_final.stdout | trim) == "user::rwx\ngroup::---\nother::---"
+    fail_msg: "secret directory acl"
+
+- name: Provision separate database passwords and HMAC keys
+  become: true
+  ansible.builtin.command:
+    argv:
+      - "{{ role_path }}/files/provision-secrets.sh"
+  environment:
+    LEWO_KEY_MATERIAL_DIR: "{{ lewo_isolated_keys }}"
+    SUDO_UID: "{{ lewo_operator_uid }}"
+    SUDO_GID: "{{ lewo_operator_gid }}"
+  register: lewo_provision
+  changed_when: "'provision_changed=1' in lewo_provision.stdout"

@@ -1,0 +1,10 @@
+---
+# Fixed isolated paths. Extra-vars that retarget them fail the path assert.
+lewo_isolated_root: /srv/apps/lewo-isolated-test
+lewo_isolated_deploy: /srv/apps/lewo-isolated-test/deploy
+lewo_isolated_compose: /srv/apps/lewo-isolated-test/deploy/isolated-test/compose.yaml
+lewo_isolated_otel: /srv/apps/lewo-isolated-test/deploy/otel/otel-collector.yaml
+lewo_isolated_grant: /srv/apps/lewo-isolated-test/deploy/postgres/grant-local-logins.sh
+lewo_isolated_secrets: /srv/apps/lewo-isolated-test/secrets
+lewo_isolated_keys: /srv/apps/lewo-isolated-test/secrets/keys
+lewo_key_owner: "65532"
