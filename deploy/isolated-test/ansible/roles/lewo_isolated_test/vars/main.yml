@@ -8,3 +8,9 @@ lewo_isolated_grant: /srv/apps/lewo-isolated-test/deploy/postgres/grant-local-lo
 lewo_isolated_secrets: /srv/apps/lewo-isolated-test/secrets
 lewo_isolated_keys: /srv/apps/lewo-isolated-test/secrets/keys
 lewo_key_owner: "65532"
+lewo_isolated_image_name: ghcr.io/artem-alekseenko/lewo-isolated-test-stand
+lewo_isolated_nginx_available: /etc/nginx/sites-available/test.lewo.app.conf
+lewo_isolated_nginx_enabled: /etc/nginx/sites-enabled/test.lewo.app.conf
+lewo_isolated_nginx_rollback: /srv/apps/lewo-isolated-test/deploy/nginx-rollback/test.lewo.app.conf
+lewo_isolated_certificate: /etc/letsencrypt/live/test.lewo.app/fullchain.pem
+lewo_isolated_certificate_key: /etc/letsencrypt/live/test.lewo.app/privkey.pem

@@ -1,0 +1,10 @@
+---
+# Paste this item into both standalone publication when-lists in
+# config-cherryserver ansible/roles/certbot/tasks/main.yml:
+# "Publish HTTP bootstrap for standalone certificate names" and
+# "Present issued standalone certificates in nginx".
+# Keep the existing lewo.app exclusion. Do not clear publish_standalone_tls.
+- not (
+    (lewo_isolated_release_enabled | default(false) | bool)
+    and certbot_certificate.cert_name == 'test.lewo.app'
+  )

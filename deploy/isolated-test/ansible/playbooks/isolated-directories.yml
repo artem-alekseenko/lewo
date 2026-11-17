@@ -4,7 +4,7 @@
 # localhost only: this playbook does not open SSH.
 # A repository checkout is not required. Files already present under
 # /srv/apps/lewo-isolated-test/deploy are left in place.
-# Image pull, Compose startup, and nginx are not this playbook.
+# Image pull, Compose startup, and nginx are isolated-release.yml.
 
 - name: Prepare isolated test-stand directories and secrets
   hosts: localhost

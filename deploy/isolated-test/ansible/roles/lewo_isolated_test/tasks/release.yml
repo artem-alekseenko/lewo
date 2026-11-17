@@ -1,0 +1,387 @@
+---
+- name: Read the isolated image digest
+  ansible.builtin.set_fact:
+    lewo_isolated_image_digest: "{{ lookup('env', 'LEWO_ISOLATED_IMAGE_DIGEST') | trim }}"
+
+- name: Refuse a digest, image name, or site that cannot be published
+  vars:
+    lewo_site_text: "{{ lookup('file', role_path + '/files/test.lewo.app.conf') }}"
+  ansible.builtin.assert:
+    that:
+      - lewo_isolated_image_name == "ghcr.io/artem-alekseenko/lewo-isolated-test-stand"
+      - lewo_isolated_nginx_available == "/etc/nginx/sites-available/test.lewo.app.conf"
+      - lewo_isolated_nginx_enabled == "/etc/nginx/sites-enabled/test.lewo.app.conf"
+      - lewo_isolated_nginx_rollback == "/srv/apps/lewo-isolated-test/deploy/nginx-rollback/test.lewo.app.conf"
+      - lewo_isolated_certificate == "/etc/letsencrypt/live/test.lewo.app/fullchain.pem"
+      - lewo_isolated_certificate_key == "/etc/letsencrypt/live/test.lewo.app/privkey.pem"
+      - lewo_isolated_image_digest is match("^[0-9a-f]{64}$")
+      - "'location ^~ /.well-known/acme-challenge/' in lewo_site_text"
+      - "'root /var/www/certbot;' in lewo_site_text"
+      - "'listen 443 ssl;' in lewo_site_text"
+      - "'listen [::]:443 ssl;' in lewo_site_text"
+      - "'listen 443 quic;' in lewo_site_text"
+      - "'listen [::]:443 quic;' in lewo_site_text"
+      - lewo_site_text is not search("(?m)^[ \\t]*listen[^\\n]*reuseport")
+      - "'return 503' not in lewo_site_text"
+      - "'127.0.0.1:18080' in lewo_site_text"
+      - "'server_name test.lewo.app;' in lewo_site_text"
+      - "'server_name lewo.app;' not in lewo_site_text"
+      - "'www.lewo.app' not in lewo_site_text"
+      - "'last.international' not in lewo_site_text"
+      - "'www.test.lewo.app' not in lewo_site_text"
+      - "'test.lewo.app.nft' not in lewo_site_text"
+    fail_msg: "isolated site"
+
+- name: Record the private image reference
+  ansible.builtin.set_fact:
+    lewo_isolated_image_ref: "{{ lewo_isolated_image_name }}@sha256:{{ lewo_isolated_image_digest }}"
+
+- name: Read the registry login from the operator environment
+  ansible.builtin.set_fact:
+    lewo_ghcr_username: "{{ lookup('env', 'LEWO_GHCR_USERNAME') }}"
+    lewo_ghcr_token: "{{ lookup('env', 'LEWO_GHCR_TOKEN') }}"
+  no_log: true
+
+- name: Require a registry login without storing it in the stand
+  ansible.builtin.assert:
+    that:
+      - lewo_ghcr_username | length > 0
+      - lewo_ghcr_token | length > 0
+    fail_msg: "registry credential"
+  no_log: true
+
+- name: Log in to GHCR without writing the credential into the stand
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - login
+      - ghcr.io
+      - --username
+      - "{{ lewo_ghcr_username }}"
+      - --password-stdin
+    stdin: "{{ lewo_ghcr_token }}"
+    stdin_add_newline: false
+
+- name: Refuse a registry config inside the isolated secret directory
+  become: true
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_secrets }}/.docker"
+  register: lewo_docker_in_secrets
+
+- name: Fail closed when a registry config is inside the secret directory
+  ansible.builtin.assert:
+    that:
+      - not lewo_docker_in_secrets.stat.exists
+    fail_msg: "registry credential"
+
+- name: Pull the private GHCR digest
+  become: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - pull
+      - "{{ lewo_isolated_image_ref }}"
+
+- name: Inspect the pulled image
+  become: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - inspect
+      - "{{ lewo_isolated_image_ref }}"
+  register: lewo_image_inspect
+  changed_when: false
+
+- name: Require the pulled digest and the unprivileged image user
+  vars:
+    lewo_image: "{{ (lewo_image_inspect.stdout | from_json)[0] }}"
+  ansible.builtin.assert:
+    that:
+      - lewo_isolated_image_ref in (lewo_image.RepoDigests | default([], true))
+      - lewo_image.Config.User == "65532:65532"
+      - (lewo_image.Config.Env | default([], true) | join('\n')) is not search("LEWO_DATABASE_")
+      - (lewo_image.Config.Env | default([], true) | join('\n')) is not search("[.]hmac")
+    fail_msg: "pulled image"
+
+- name: Start postgres and wait until it is healthy
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - up
+      - -d
+      - --wait
+      - postgres
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Run migrate
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - oneshot
+      - migrate
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Read migrate logs
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - logs
+      - --no-log-prefix
+      - migrate
+  register: lewo_migrate_logs
+  changed_when: false
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Require migrate ok
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - "'migrate ok' in lewo_migrate_logs.stdout"
+    fail_msg: "migrate did not complete"
+
+- name: Run login-roles
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - oneshot
+      - login-roles
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Run catalogue-import
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - oneshot
+      - catalogue-import
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Start the collector
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - up
+      - -d
+      - otel-collector
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Check the host before starting the app
+  become: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/check-before-app.sh"
+  register: lewo_pre_app
+  changed_when: false
+  failed_when: false
+
+- name: Stop the isolated app when the pre-app check fails
+  when: lewo_pre_app.rc != 0
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - stop
+      - app
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Refuse to start the app when the pre-app check fails
+  when: lewo_pre_app.rc != 0
+  ansible.builtin.fail:
+    msg: "pre-app check failed; app was not started"
+
+- name: Start the app
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - up
+      - -d
+      - app
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Read isolated liveness and readiness directly
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/direct-health.sh"
+  register: lewo_health
+  changed_when: false
+  failed_when: false
+
+- name: Stop the isolated app when direct health is not HTTP 200
+  when: lewo_health.rc != 0
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - stop
+      - app
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Refuse nginx when direct health is not HTTP 200
+  when: lewo_health.rc != 0
+  ansible.builtin.fail:
+    msg: "direct health did not return HTTP 200; nginx was not changed"
+
+- name: Stat the test certificate
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_certificate }}"
+    follow: true
+  register: lewo_cert_fullchain
+
+- name: Stat the test certificate key
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_certificate_key }}"
+    follow: true
+  register: lewo_cert_key
+
+- name: Stop the isolated app when the test certificate is absent
+  when: >-
+    not (lewo_cert_fullchain.stat.exists | default(false))
+    or not (lewo_cert_key.stat.exists | default(false))
+    or not (lewo_cert_fullchain.stat.isreg | default(false))
+    or not (lewo_cert_key.stat.isreg | default(false))
+  become: true
+  no_log: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/compose-step.sh"
+      - stop
+      - app
+  environment:
+    LEWO_ISOLATED_IMAGE_DIGEST: "{{ lewo_isolated_image_digest }}"
+
+- name: Refuse TLS publication when the test certificate is absent
+  when: >-
+    not (lewo_cert_fullchain.stat.exists | default(false))
+    or not (lewo_cert_key.stat.exists | default(false))
+    or not (lewo_cert_fullchain.stat.isreg | default(false))
+    or not (lewo_cert_key.stat.isreg | default(false))
+  ansible.builtin.fail:
+    msg: "certificate file is absent; nginx was not reloaded"
+
+- name: Stat the published test site
+  ansible.builtin.stat:
+    path: "{{ lewo_isolated_nginx_available }}"
+    follow: false
+  register: lewo_nginx_current
+
+- name: Refuse a symlinked test site
+  ansible.builtin.assert:
+    that:
+      - not lewo_nginx_current.stat.exists or (lewo_nginx_current.stat.isreg | default(false) and not (lewo_nginx_current.stat.islnk | default(false)))
+    fail_msg: "test site is not a regular file"
+
+- name: Ensure the rollback directory exists
+  when: lewo_nginx_current.stat.exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ lewo_isolated_nginx_rollback | dirname }}"
+    state: directory
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0755"
+
+- name: Save the current test site for rollback
+  when: lewo_nginx_current.stat.exists
+  become: true
+  ansible.builtin.copy:
+    src: "{{ lewo_isolated_nginx_available }}"
+    dest: "{{ lewo_isolated_nginx_rollback }}"
+    remote_src: true
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0644"
+
+- name: Install the test site on the shared listeners
+  become: true
+  ansible.builtin.copy:
+    src: test.lewo.app.conf
+    dest: "{{ lewo_isolated_nginx_available }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable the test site
+  become: true
+  ansible.builtin.file:
+    src: "{{ lewo_isolated_nginx_available }}"
+    dest: "{{ lewo_isolated_nginx_enabled }}"
+    state: link
+
+- name: Validate nginx and reload only when the test passes
+  become: true
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ role_path }}/files/nginx-reload.sh"
+  register: lewo_nginx_reload
+  changed_when: lewo_nginx_reload.rc == 0
+  failed_when: false
+
+- name: Restore the previous test site when nginx was not reloaded
+  when:
+    - lewo_nginx_reload.rc != 0
+    - lewo_nginx_current.stat.exists
+  become: true
+  ansible.builtin.copy:
+    src: "{{ lewo_isolated_nginx_rollback }}"
+    dest: "{{ lewo_isolated_nginx_available }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Remove an unpublished test site when nginx was not reloaded
+  when:
+    - lewo_nginx_reload.rc != 0
+    - not lewo_nginx_current.stat.exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ lewo_isolated_nginx_enabled }}"
+    - "{{ lewo_isolated_nginx_available }}"
+
+- name: Stop when nginx was not reloaded
+  when: lewo_nginx_reload.rc != 0
+  ansible.builtin.fail:
+    msg: "nginx -t failed; not reloading"

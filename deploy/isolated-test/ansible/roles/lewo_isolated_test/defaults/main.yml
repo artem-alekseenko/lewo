@@ -1,0 +1,5 @@
+---
+# The directories playbook leaves this false. The release playbook and the
+# operator group_vars set it true. Certbot uses the same name so it does
+# not render the placeholder site over the published test site.
+lewo_isolated_release_enabled: false

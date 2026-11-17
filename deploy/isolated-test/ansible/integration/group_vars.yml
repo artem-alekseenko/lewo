@@ -1,0 +1,5 @@
+---
+# Copy into the web group_vars of config-cherryserver.
+# While this is true, the certbot skip must be present. Certbot then
+# leaves the published test site in place, including its HTTP ACME path.
+lewo_isolated_release_enabled: true

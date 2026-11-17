@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# Acceptance checks for the isolated release role.
+# No registry, Docker daemon, or nginx master is contacted.
+set -euo pipefail
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
+role=$root/deploy/isolated-test/ansible/roles/lewo_isolated_test
+release=$role/tasks/release.yml
+playbook=$root/deploy/isolated-test/ansible/playbooks/isolated-release.yml
+directories=$root/deploy/isolated-test/ansible/playbooks/isolated-directories.yml
+site=$role/files/test.lewo.app.conf
+tls=$root/deploy/isolated-test/nginx/test.lewo.app.conf
+skip=$root/deploy/isolated-test/ansible/integration/certbot-standalone-skip.yml
+group_vars=$root/deploy/isolated-test/ansible/integration/group_vars.yml
+readme=$root/deploy/isolated-test/ansible/README.md
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "isolated release test failed: $1" >&2
+  exit 1
+}
+
+grep -q 'hosts: localhost' "$playbook" || fail "playbook host"
+grep -q 'connection: local' "$playbook" || fail "playbook connection"
+grep -q 'lewo_isolated_release_enabled: true' "$playbook" || fail "release flag"
+if grep -q 'lewo_isolated_release_enabled: true' "$directories"; then
+  fail "directories playbook publishes the release"
+fi
+if grep -n -E 'delegate_to:|ansible\.builtin\.(get_url|uri|git):|setfacl|compose[[:space:]]+down' \
+  "$playbook" "$release"; then
+  fail "remote fetch or volume deletion"
+fi
+if grep -q 'nft' "$site"; then
+  fail "firewall load"
+fi
+
+python3 - "$release" <<'PY' || fail "task order"
+import sys
+path = sys.argv[1]
+names = []
+for line in open(path, encoding="utf-8"):
+    if line.startswith("- name: "):
+        names.append(line[len("- name: "):].rstrip("\n"))
+required = [
+    "Read the isolated image digest",
+    "Refuse a digest, image name, or site that cannot be published",
+    "Record the private image reference",
+    "Log in to GHCR without writing the credential into the stand",
+    "Pull the private GHCR digest",
+    "Require the pulled digest and the unprivileged image user",
+    "Start postgres and wait until it is healthy",
+    "Run migrate",
+    "Require migrate ok",
+    "Run login-roles",
+    "Run catalogue-import",
+    "Start the collector",
+    "Check the host before starting the app",
+    "Refuse to start the app when the pre-app check fails",
+    "Start the app",
+    "Read isolated liveness and readiness directly",
+    "Refuse nginx when direct health is not HTTP 200",
+    "Refuse TLS publication when the test certificate is absent",
+    "Install the test site on the shared listeners",
+    "Validate nginx and reload only when the test passes",
+    "Restore the previous test site when nginx was not reloaded",
+    "Stop when nginx was not reloaded",
+]
+cursor = 0
+for name in required:
+    while cursor < len(names) and names[cursor] != name:
+        cursor += 1
+    if cursor == len(names):
+        raise SystemExit(name)
+    cursor += 1
+text = open(path, encoding="utf-8").read()
+reload_at = text.index("Validate nginx and reload only when the test passes")
+tail = text[reload_at:]
+if "failed_when: false" not in tail.split("- name: ", 1)[0] and "failed_when: false" not in text[reload_at:text.index("Restore the previous test site")]:
+    raise SystemExit("reload task must record a failed test")
+if "nginx -s reload" in text or "state: reloaded" in text:
+    raise SystemExit("reload is not behind the configuration test")
+PY
+
+python3 - "$release" <<'PY' || fail "one-shot stops running dependencies"
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+if re.search(r"abort-on-container-exit|exit-code-from", text):
+    raise SystemExit("abort stops running dependencies")
+
+def command_argv(task_name):
+    at = text.index(f"- name: {task_name}\n")
+    nxt = text.find("\n- name: ", at + 1)
+    block = text[at:] if nxt < 0 else text[at:nxt]
+    if "argv:" not in block:
+        raise SystemExit(f"missing argv for {task_name}")
+    argv = []
+    seen = False
+    for line in block.splitlines():
+        if line.strip() == "argv:":
+            seen = True
+            continue
+        if not seen:
+            continue
+        match = re.match(r"^\s+- (.+)$", line)
+        if not match:
+            break
+        argv.append(match.group(1).strip().strip("'\""))
+    return argv
+
+def tail(task_name, count):
+    argv = command_argv(task_name)
+    if len(argv) < count:
+        raise SystemExit(task_name)
+    return argv[-count:]
+
+expected = {
+    "Start postgres and wait until it is healthy": ["up", "-d", "--wait", "postgres"],
+    "Run migrate": ["oneshot", "migrate"],
+    "Run login-roles": ["oneshot", "login-roles"],
+    "Run catalogue-import": ["oneshot", "catalogue-import"],
+    "Start the collector": ["up", "-d", "otel-collector"],
+    "Start the app": ["up", "-d", "app"],
+}
+for task_name, want in expected.items():
+    got = tail(task_name, len(want))
+    if got != want:
+        raise SystemExit(f"{task_name}: {got}")
+PY
+
+python3 - "$site" "$tls" <<'PY' || fail "shared listener template drifted"
+import pathlib, sys
+site = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+tls = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+if not site.endswith(tls):
+    raise SystemExit("drift")
+PY
+listen=$(grep -E '^[[:space:]]*listen ' "$site")
+expected=$(cat <<'EOF'
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    listen 443 quic;
+    listen [::]:443 quic;
+EOF
+)
+[[ "$listen" == "$expected" ]] || {
+  printf '%s\n' "$listen" >&2
+  fail "listen lines"
+}
+grep -q 'location ^~ /.well-known/acme-challenge/' "$site" || fail "acme path"
+grep -q 'root /var/www/certbot;' "$site" || fail "acme root"
+if grep -q 'return 503' "$site"; then
+  fail "placeholder status"
+fi
+grep -q 'server 127.0.0.1:18080' "$site" || fail "upstream"
+if grep -E '^[[:space:]]*listen .*reuseport' "$site"; then
+  fail "duplicate reuseport"
+fi
+
+grep -q "cert_name == 'test.lewo.app'" "$skip" || fail "certbot skip"
+grep -q 'lewo_isolated_release_enabled' "$skip" || fail "certbot flag"
+if grep -q 'publish_standalone_tls: false' "$skip" "$group_vars"; then
+  fail "clearing standalone publication also drops ACME bootstrap"
+fi
+grep -q 'lewo_isolated_release_enabled: true' "$group_vars" || fail "group vars"
+grep -q 'nginx -t' "$readme" || fail "readme test before reload"
+grep -q 'do not reload' "$readme" || fail "readme failed test"
+grep -q 'acme-challenge' "$readme" || fail "readme acme"
+grep -q 'down -v' "$readme" || fail "readme volume"
+grep -q 'test.lewo.app.nft' "$readme" || fail "readme firewall"
+
+ansible-playbook --syntax-check "$playbook" >/dev/null
+ansible-playbook --syntax-check "$directories" >/dev/null
+
+expect_fail() {
+  local needle=$1
+  shift
+  local err=$tmp/err status
+  set +e
+  "$@" >"$tmp/out" 2>"$err"
+  status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected failure ($needle)"
+  grep -q "$needle" "$err" || {
+    cat "$err" >&2
+    fail "missing failure text ($needle)"
+  }
+}
+
+digest=$(printf 'a%.0s' {1..64})
+expect_fail "image digest" bash -c '
+  source "$1"
+  LEWO_ISOLATED_IMAGE_DIGEST=latest
+  refuse_digest
+' bash "$role/files/compose-step.sh"
+expect_fail "image digest" bash -c '
+  source "$1"
+  LEWO_ISOLATED_IMAGE_DIGEST=sha256:'"$digest"'
+  refuse_digest
+' bash "$role/files/compose-step.sh"
+expect_fail "image digest" bash -c '
+  source "$1"
+  LEWO_ISOLATED_IMAGE_DIGEST='"${digest%a}"'
+  refuse_digest
+' bash "$role/files/compose-step.sh"
+bash -c '
+  source "$1"
+  LEWO_ISOLATED_IMAGE_DIGEST='"$digest"'
+  refuse_digest
+  echo digest-ok
+' bash "$role/files/compose-step.sh" | grep -q digest-ok || fail "lowercase digest"
+
+step=$role/files/compose-step.sh
+if grep -n -E 'abort-on-container-exit|exit-code-from' "$step"; then
+  fail "one-shot abort stops running dependencies"
+fi
+grep -q -- '--no-deps' "$step" || fail "one-shot starts dependencies"
+grep -q 'finish_oneshot "$code"' "$step" || fail "one-shot exit status was discarded"
+
+expect_fail "one-shot exit" bash -c '
+  source "$1"
+  finish_oneshot "exited"
+' bash "$step"
+expect_fail "one-shot service" bash -c '
+  source "$1"
+  run_oneshot postgres
+' bash "$step"
+expect_fail "one-shot service" bash -c '
+  source "$1"
+  run_oneshot app
+' bash "$step"
+expect_fail "one-shot service" bash -c '
+  source "$1"
+  run_oneshot otel-collector
+' bash "$step"
+expect_fail "one-shot service" bash -c '
+  source "$1"
+  run_oneshot migrate extra
+' bash "$step"
+
+cat >"$tmp/docker" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${LEWO_DOCKER_LOG:?}"
+if [ "$1" = wait ]; then
+  printf '%s\n' "${LEWO_ONESHOT_STATUS:?}"
+  exit 0
+fi
+if [ "$1" = compose ]; then
+  saw_ps=0
+  for arg in "$@"; do
+    case $arg in
+      --abort-on-container-exit|--exit-code-from)
+        printf '%s\n' stopped > "${LEWO_POSTGRES_STATE:?}"
+        ;;
+      ps) saw_ps=1 ;;
+    esac
+  done
+  if [ "$saw_ps" -eq 1 ]; then
+    if [ "${LEWO_ONESHOT_PS:-one}" = multi ]; then
+      printf '%s\n' abc123 def456
+    else
+      printf '%s\n' "${LEWO_ONESHOT_CID:?}"
+    fi
+  fi
+  exit 0
+fi
+exit 1
+EOF
+chmod 755 "$tmp/docker"
+
+run_fake_oneshot() {
+  local service=$1 status=$2 ps_mode=${3:-one}
+  : >"$tmp/docker-log"
+  printf '%s\n' running >"$tmp/pg-state"
+  env PATH="$tmp:$PATH" \
+    LEWO_DOCKER_LOG="$tmp/docker-log" \
+    LEWO_POSTGRES_STATE="$tmp/pg-state" \
+    LEWO_ONESHOT_STATUS="$status" \
+    LEWO_ONESHOT_CID=abc123 \
+    LEWO_ONESHOT_PS="$ps_mode" \
+    bash -c 'source "$1"; run_oneshot "$2"' bash "$step" "$service"
+}
+
+run_fake_oneshot migrate 0
+grep -q -F 'up -d --no-deps --force-recreate migrate' "$tmp/docker-log" \
+  || fail "migrate did not run without dependencies"
+[[ "$(cat "$tmp/pg-state")" == running ]] || fail "migrate stopped postgres"
+if grep -E 'abort-on-container-exit|exit-code-from|compose (stop|down|kill|rm)' "$tmp/docker-log"; then
+  fail "migrate command stops another container"
+fi
+
+run_fake_oneshot catalogue-import 0
+grep -q -F 'up -d --no-deps --force-recreate catalogue-import' "$tmp/docker-log" \
+  || fail "catalogue-import did not run without dependencies"
+[[ "$(cat "$tmp/pg-state")" == running ]] || fail "catalogue-import stopped postgres"
+
+set +e
+run_fake_oneshot login-roles 7
+status=$?
+set -e
+[[ "$status" -eq 7 ]] || fail "one-shot exit status was discarded"
+[[ "$(cat "$tmp/pg-state")" == running ]] || fail "failed one-shot stopped postgres"
+
+expect_fail "one-shot container" env PATH="$tmp:$PATH" \
+  LEWO_DOCKER_LOG="$tmp/docker-log" \
+  LEWO_POSTGRES_STATE="$tmp/pg-state" \
+  LEWO_ONESHOT_STATUS=0 \
+  LEWO_ONESHOT_CID=abc123 \
+  LEWO_ONESHOT_PS=multi \
+  bash -c 'source "$1"; run_oneshot migrate' bash "$step"
+[[ "$(cat "$tmp/pg-state")" == running ]] || fail "ambiguous one-shot stopped postgres"
+
+if [[ ! -e /srv/apps/lewo-isolated-test/deploy/isolated-test/compose.yaml ]]; then
+  expect_fail "supplied compose resource is missing" \
+    env LEWO_ISOLATED_IMAGE_DIGEST="$digest" \
+    bash "$role/files/compose-step.sh" up
+fi
+
+cat >"$tmp/nginx" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${LEWO_NGINX_LOG:?}"
+if [ "$1" = "-t" ]; then
+  exit "${LEWO_NGINX_TEST_STATUS:?}"
+fi
+if [ "$1" = "-s" ]; then
+  echo reload >> "${LEWO_NGINX_LOG:?}"
+fi
+exit 0
+EOF
+chmod 755 "$tmp/nginx"
+
+run_nginx() {
+  env PATH="$tmp:$PATH" LEWO_NGINX_LOG="$tmp/nginx-log" LEWO_NGINX_TEST_STATUS="$1" \
+    bash "$role/files/nginx-reload.sh"
+}
+
+: >"$tmp/nginx-log"
+expect_fail "nginx -t failed; not reloading" run_nginx 1
+if grep -q reload "$tmp/nginx-log"; then
+  fail "failed configuration test reloaded nginx"
+fi
+grep -q -- '-t' "$tmp/nginx-log" || fail "configuration test was not run"
+
+: >"$tmp/nginx-log"
+run_nginx 0 | grep -q 'nginx reloaded' || fail "successful test did not reload"
+grep -q reload "$tmp/nginx-log" || fail "reload marker"
+# The test line is recorded before the reload line.
+awk 'NR==1 && $1 != "-t" { exit 1 }' "$tmp/nginx-log" || fail "reload ran before the test"
+
+cat >"$tmp/curl" <<'EOF'
+#!/bin/sh
+last=
+for arg in "$@"; do
+  last=$arg
+done
+printf '%s\n' "$*" >> "${LEWO_CURL_LOG:?}"
+case $last in
+  */live) printf '%s' "${LIVE_CODE:-200}" ;;
+  */ready) printf '%s' "${READY_CODE:-200}" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod 755 "$tmp/curl"
+
+run_health() {
+  env PATH="$tmp:$PATH" LEWO_CURL_LOG="$tmp/curl-log" LIVE_CODE="$1" READY_CODE="$2" \
+    bash "$role/files/direct-health.sh"
+}
+
+: >"$tmp/curl-log"
+expect_fail "direct health" run_health 302 200
+if grep -q /ready "$tmp/curl-log"; then
+  fail "readiness ran after liveness was not HTTP 200"
+fi
+if grep -q -- '--location' "$tmp/curl-log" || grep -q ' -L ' "$tmp/curl-log"; then
+  fail "redirect was followed"
+fi
+
+: >"$tmp/curl-log"
+run_health 200 200 | grep -q 'direct health ok' || fail "direct health"
+grep -q /live "$tmp/curl-log" || fail "liveness"
+grep -q /ready "$tmp/curl-log" || fail "readiness"
+
+echo "isolated release checks passed"

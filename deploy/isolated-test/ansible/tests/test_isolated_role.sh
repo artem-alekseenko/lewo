@@ -22,8 +22,10 @@ grep -q 'connection: local' "$playbook" || fail "playbook connection"
 if grep -n 'git' "$playbook" "$role"/tasks/*.yml "$role"/vars/*.yml; then
   fail "role yaml must not invoke git"
 fi
+# The release tasks install the nginx site. Directory preparation stays
+# free of fetch, copy, and template.
 if grep -n -E 'delegate_to:|ansible\.builtin\.(get_url|uri|copy|template|git):|setfacl' \
-  "$playbook" "$role"/tasks/*.yml "$role"/vars/*.yml; then
+  "$playbook" "$role"/tasks/main.yml "$role"/vars/*.yml; then
   fail "remote fetch or named ACL grant"
 fi
 if grep -n 'require_cmd git' "$script"; then

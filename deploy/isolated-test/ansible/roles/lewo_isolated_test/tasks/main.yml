@@ -183,3 +183,7 @@
     SUDO_GID: "{{ lewo_operator_gid }}"
   register: lewo_provision
   changed_when: "'provision_changed=1' in lewo_provision.stdout"
+
+- name: Publish the private digest, Compose stack, and test site
+  when: lewo_isolated_release_enabled | default(false) | bool
+  ansible.builtin.import_tasks: release.yml
