@@ -17,17 +17,40 @@ fail() {
   exit 1
 }
 
-grep -q 'hosts: localhost' "$playbook" || fail "playbook host"
-grep -q 'connection: local' "$playbook" || fail "playbook connection"
+grep -q 'hosts: web' "$playbook" || fail "playbook host"
+grep -q 'connection: ssh' "$playbook" || fail "playbook connection"
+if grep -q 'hosts: localhost' "$playbook" || grep -q 'connection: local' "$playbook"; then
+  fail "playbook host"
+fi
 if grep -n 'git' "$playbook" "$role"/tasks/*.yml "$role"/vars/*.yml; then
   fail "role yaml must not invoke git"
 fi
-# The release tasks install the nginx site. Directory preparation stays
-# free of fetch, copy, and template.
-if grep -n -E 'delegate_to:|ansible\.builtin\.(get_url|uri|copy|template|git):|setfacl' \
+# Preparation may copy only the provisioner from the controller.
+# Fetch, template, and a repository module stay forbidden.
+if grep -n -E 'delegate_to:|ansible\.builtin\.(get_url|uri|template|git):|setfacl|remote_src:[[:space:]]*(true|yes)' \
   "$playbook" "$role"/tasks/main.yml "$role"/vars/*.yml; then
   fail "remote fetch or named ACL grant"
 fi
+if grep -n 'ansible.builtin.copy:' "$playbook" "$role"/vars/*.yml; then
+  fail "playbook copies files"
+fi
+copies=$(grep -c 'ansible.builtin.copy:' "$role/tasks/main.yml" || true)
+[[ "$copies" -eq 1 ]] || fail "provisioner copy"
+grep -q 'src: provision-secrets.sh' "$role/tasks/main.yml" || fail "provisioner source"
+grep -q 'remote_src: false' "$role/tasks/main.yml" || fail "provisioner source"
+grep -F -q 'dest: "{{ lewo_isolated_deploy }}/provision-secrets.sh"' "$role/tasks/main.yml" || fail "provisioner dest"
+if grep -F -q '{{ role_path }}/files/provision-secrets.sh' "$role/tasks/main.yml"; then
+  fail "provisioner still runs from the controller role path"
+fi
+grep -F -q '{{ lewo_isolated_deploy }}/provision-secrets.sh' "$role/tasks/main.yml" || fail "remote provisioner"
+if grep -n -E 'src: .*(compose\.yaml|otel-collector|grant-local)' "$role/tasks/main.yml"; then
+  fail "compose resources are copied"
+fi
+if grep -F -q "lookup('env', 'SUDO_UID')" "$role/tasks/main.yml"; then
+  fail "controller identity"
+fi
+grep -q '/usr/bin/id' "$role/tasks/main.yml" || fail "remote identity"
+grep -q 'become: false' "$role/tasks/main.yml" || fail "remote identity"
 if grep -n 'require_cmd git' "$script"; then
   fail "provisioning script requires git"
 fi

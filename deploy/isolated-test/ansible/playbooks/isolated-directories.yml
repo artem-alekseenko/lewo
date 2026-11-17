@@ -1,15 +1,16 @@
 ---
 # Prepare isolated directories, check supplied Compose resources, and
 # provision separate database passwords and HMAC keys.
-# localhost only: this playbook does not open SSH.
-# A repository checkout is not required. Files already present under
-# /srv/apps/lewo-isolated-test/deploy are left in place.
+# config-cherryserver inventory group web, over SSH.
+# The controller copies the provisioner into the isolated deploy
+# directory and runs that copy. A repository checkout is not used.
+# Files already present under /srv/apps/lewo-isolated-test/deploy stay.
 # Image pull, Compose startup, and nginx are isolated-release.yml.
 
 - name: Prepare isolated test-stand directories and secrets
-  hosts: localhost
-  connection: local
+  hosts: web
+  connection: ssh
   become: false
-  gather_facts: true
+  gather_facts: false
   roles:
     - role: ../roles/lewo_isolated_test

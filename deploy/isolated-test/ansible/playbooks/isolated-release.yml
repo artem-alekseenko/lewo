@@ -1,16 +1,16 @@
 ---
 # Pull one private GHCR digest, start Compose in dependency order, and
 # publish the test.lewo.app site on the existing shared TCP and QUIC
-# listeners. localhost only: this playbook does not open SSH.
+# listeners. config-cherryserver inventory group web, over SSH.
 # Run the directories playbook first. Secrets and the supplied Compose
 # files must already be on the host.
 # nginx is tested before reload. A failed test does not reload.
 
 - name: Publish the isolated test stand
-  hosts: localhost
-  connection: local
+  hosts: web
+  connection: ssh
   become: false
-  gather_facts: true
+  gather_facts: false
   vars:
     lewo_isolated_release_enabled: true
   roles:

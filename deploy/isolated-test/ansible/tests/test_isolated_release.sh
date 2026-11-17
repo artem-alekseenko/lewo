@@ -21,8 +21,11 @@ fail() {
   exit 1
 }
 
-grep -q 'hosts: localhost' "$playbook" || fail "playbook host"
-grep -q 'connection: local' "$playbook" || fail "playbook connection"
+grep -q 'hosts: web' "$playbook" || fail "playbook host"
+grep -q 'connection: ssh' "$playbook" || fail "playbook connection"
+if grep -q 'hosts: localhost' "$playbook" || grep -q 'connection: local' "$playbook"; then
+  fail "playbook host"
+fi
 grep -q 'lewo_isolated_release_enabled: true' "$playbook" || fail "release flag"
 if grep -q 'lewo_isolated_release_enabled: true' "$directories"; then
   fail "directories playbook publishes the release"

@@ -17,8 +17,13 @@ host session.
    skip is what stops certificate automation from writing the `503` site
    back over `test.lewo.app` while the release flag is true.
 4. Run `playbooks/isolated-directories.yml`, then
-   `playbooks/isolated-release.yml`, on localhost after certbot in the
-   same host. The release playbook does not open SSH.
+   `playbooks/isolated-release.yml`, against the config-cherryserver
+   inventory group `web` over SSH, after certbot on that host. The
+   directories tasks read the remote login uid and gid with `id`, copy
+   `provision-secrets.sh` from the controller into
+   `/srv/apps/lewo-isolated-test/deploy`, and execute that copy. They
+   do not check out a repository on the host. Compose files already in
+   that directory and existing secret bytes stay in place.
 5. Provide `LEWO_ISOLATED_IMAGE_DIGEST` (64 lowercase hex characters, no
    `sha256:` prefix), `LEWO_GHCR_USERNAME`, and `LEWO_GHCR_TOKEN` in the
    operator environment. The token is passed to `docker login ghcr.io

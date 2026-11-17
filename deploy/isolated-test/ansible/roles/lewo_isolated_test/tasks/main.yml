@@ -12,10 +12,28 @@
       - not (lewo_isolated_keys is match("^/srv/apps/lewo(/|$)"))
     fail_msg: "production path is refused"
 
-- name: Resolve the invoking operator
+- name: Gather the remote operator uid
+  become: false
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/id
+      - -u
+  register: lewo_remote_operator_uid
+  changed_when: false
+
+- name: Gather the remote operator gid
+  become: false
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/id
+      - -g
+  register: lewo_remote_operator_gid
+  changed_when: false
+
+- name: Record the remote operator identity
   ansible.builtin.set_fact:
-    lewo_operator_uid: "{{ lookup('env', 'SUDO_UID') | default(ansible_user_uid | string, true) }}"
-    lewo_operator_gid: "{{ lookup('env', 'SUDO_GID') | default(ansible_user_gid | string, true) }}"
+    lewo_operator_uid: "{{ lewo_remote_operator_uid.stdout | trim }}"
+    lewo_operator_gid: "{{ lewo_remote_operator_gid.stdout | trim }}"
 
 - name: Require an operator account that is not the container uid
   ansible.builtin.assert:
@@ -172,11 +190,21 @@
       - (lewo_secret_acl_final.stdout | trim) == "user::rwx\ngroup::---\nother::---"
     fail_msg: "secret directory acl"
 
+- name: Copy the provisioner from the controller to the isolated host
+  become: true
+  ansible.builtin.copy:
+    src: provision-secrets.sh
+    dest: "{{ lewo_isolated_deploy }}/provision-secrets.sh"
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0700"
+    remote_src: false
+
 - name: Provision separate database passwords and HMAC keys
   become: true
   ansible.builtin.command:
     argv:
-      - "{{ role_path }}/files/provision-secrets.sh"
+      - "{{ lewo_isolated_deploy }}/provision-secrets.sh"
   environment:
     LEWO_KEY_MATERIAL_DIR: "{{ lewo_isolated_keys }}"
     SUDO_UID: "{{ lewo_operator_uid }}"
