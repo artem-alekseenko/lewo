@@ -1,11 +1,12 @@
 # Isolated test-stand deployment
 
-Status: T013 design. This document is the implementation contract for a
-separate non-production deployment of the existing Compose topology. It does
-not deploy, push an image, edit `config-cherryserver`, open Firebase Console,
-or create DNS. T014–T019 add the Compose file, nginx template, secret and
-startup automation, local tests, and runbook. This design does not add those
-files.
+Status: T013 design, corrected by T020 so HMAC files stay mode `0600`.
+This document is the implementation contract for a separate non-production
+deployment of the existing Compose topology. It does not deploy, push an
+image, edit `config-cherryserver`, open Firebase Console, or create DNS.
+T014–T019 add the Compose file, nginx template, secret and startup
+automation, local tests, and runbook. This design does not add those files.
+T020 changes only the HMAC ownership and mode rules below.
 
 Normative inputs are `specs/006-isolated-test-stand/design.md` (closed
 binding, isolated data, TM-12, TM-14), `specs/006-isolated-test-stand/validation.md`
@@ -34,7 +35,8 @@ network, host port, or image reference for this stand is not this design.
 | Image | `ghcr.io/artem-alekseenko/lewo-isolated-test-stand@sha256:` plus 64 lowercase hex digits | local tags, `latest`, `main`, and the production image |
 | App directory | `/srv/apps/lewo-isolated-test` | `/srv/apps/lewo` |
 | Secret directory | `/srv/apps/lewo-isolated-test/secrets` mode `0700`, operator-owned, no named ACL | any path under `/srv/apps/lewo` or inside this git repository |
-| HMAC key directory | `/srv/apps/lewo-isolated-test/secrets/keys`, operator-owned, ACL `user:65532:--x`, `stat` mode `0710` | the parent secret directory as a mount, and any production key path |
+| HMAC key directory | `/srv/apps/lewo-isolated-test/secrets/keys`, owner `65532:65532`, mode `0700`, no named ACL | the parent secret directory as a mount, mode `0710`, and any production key path |
+| HMAC files | the four names in the secret section, owner `65532:65532`, mode `0600`, no named ACL | mode `0640` or `0644`, a named ACL, and any production key path |
 | Public name | `test.lewo.app` | `lewo.app`, `www.lewo.app`, `last.international` |
 | Certificate lineage | `test.lewo.app` | `lewo.app`, `last.international` |
 
@@ -91,8 +93,8 @@ and the collector image
 `otel/opentelemetry-collector:0.158.0@sha256:5b97e6e3550ec6e48a71dba6f6304d349a293af8df4ee1f51da67be94fce2ecd`.
 App, migrate, and catalogue-import use the one GHCR digest, run as
 `65532:65532`, with a read-only root and `/tmp` tmpfs. The app user reads
-HMAC files through the secret-section ACL on that host UID. The operator
-account is not UID `65532`. The collector stays
+HMAC files because those host files are owned by `65532:65532` at mode
+`0600`. The operator account is not UID `65532`. The collector stays
 `10001:10001`, read-only, with the reviewed
 `deploy/otel/otel-collector.yaml` mounted read-only. That file's debug
 exporter is the existing local sink. It is not a production monitoring
@@ -179,24 +181,24 @@ variable. It does not fall back to `lewo.app`.
 
 Secret files live only under `/srv/apps/lewo-isolated-test/secrets`. The
 directory is mode `0700` and is owned by the operator account that starts
-Compose. It has no named-user and no named-group ACL. Nothing in this tree
-is committed. Logs, Compose config output, and reports do not print file
-contents.
+Compose. It has no named-user ACL, no named-group ACL, and no default ACL.
+Nothing in this tree is committed. Logs, Compose config output, and reports
+do not print file contents.
 
 That operator is a normal account. It is not UID `65532`, and the stand
 does not require it to be. Docker user-namespace remapping is not used:
 container UID `65532` is host UID `65532`. A daemon `userns-remap`, rootless
-Docker, or any other user namespace fails closed, because the ACL below
-names host UID `65532`. Files are not chowned to `65532`. A non-root
-operator cannot chown them, and a mode-`0600` file owned by `65532` would
-not be readable by the operator who must stat it on rerun.
+Docker, or any other user namespace fails closed, because HMAC ownership
+below is host UID `65532`. The app process stays `65532:65532`. It is not
+started as root so that it can read its keys.
 
 Database passwords, one URL-safe hex value each (`openssl rand -hex 24`,
 48 hex characters), stay in the parent secret directory as mode-`0600` env
 files. Compose reads them on the host as the operator. They are not
 bind-mounted. Each file is owned by that operator and has no named-user and
 no named-group ACL. An ACL that lets UID `65532` read a password file fails
-closed.
+closed. A chown of a password file to `65532` fails closed for the same
+reason. The HMAC ownership step does not manage password files.
 
 - `LEWO_POSTGRES_PASSWORD` for `lewo_migrate`
 - `LEWO_IDENTITY_ACCESS_PASSWORD`
@@ -220,83 +222,127 @@ mount the parent secret directory. The parent holds the password env files,
 and mounting it would put those names on the container filesystem. The app
 and a later admin one-shot run as `65532:65532` and are the only consumers
 of this mount. `migrate`, `login-roles`, `catalogue-import`, `postgres`,
-and `otel-collector` do not receive the mount and do not receive an ACL
-entry.
+and `otel-collector` do not receive the mount.
 
-The key directory is owned by the operator, with this ACL, no default ACL,
-and no other named user or named group. Compare it with `getfacl -n -c`:
+`validation.md` part 2 requires these four HMAC files to be mode `0600`.
+The container reads them because it owns them, which keeps that mode. The
+key directory and the four files are owned by numeric `65532:65532`. The
+directory is mode `0700`. Each file is mode `0600`. There is no named-user
+ACL, no named-group ACL, and no default ACL. `stat` reports those bits
+directly. It is not an ACL mask. Other users, including the operator group,
+cannot read the bytes. `chmod 0644` fails the stand because it grants other
+read. `chmod 0640` fails the stand because it grants group read and is the
+mode a named-user ACL mask would record. Owner UID `65532` covers both the
+app and the later admin one-shot. No other UID is granted access. The
+read-only mount is a second barrier: mode `0600` grants write only to that
+owner, and the mount still rejects a write.
+
+A named-user ACL is not used. On Linux, `user:65532:r--` stores its mask in
+the group permission bits, so `stat` reports mode `0640` while `group::`
+stays `---`. That is a broader recorded mode than part 2's `0600`.
+`chmod 0600` after `setfacl` then clears the effective named-user rights,
+so the file matches `0600` and the container cannot read it. The
+`deploy/k6-fixture/README.md` sequence (mode `0600`, then `setfacl`) is not
+applied to these HMAC files or to the key directory. Password env files
+stay at `stat` mode `0600` with no ACL because the container never opens
+them.
+
+`getfacl -n -c` on the key directory is exactly these three lines:
 
 ```text
 user::rwx
-user:65532:--x
 group::---
-mask::--x
 other::---
 ```
 
-`stat` reports mode `0710` because Linux stores the ACL mask in the group
-permission bits. The owning-group class stays `group::---`, so the
-operator's group cannot traverse. UID `65532` can traverse to a known
-filename and cannot list or write. `chmod 0700` on this directory is a
-failure: it clears the mask and removes that execute grant.
-
-Each HMAC file is owned by the operator, with this ACL and no other named
-user or named group. Compare it with `getfacl -n -c`:
+`getfacl -n -c` on each HMAC file is exactly these three lines:
 
 ```text
 user::rw-
-user:65532:r--
 group::---
-mask::r--
 other::---
 ```
 
-`stat` reports mode `0640` for the same mask reason. That is not a group
-grant. Members of the owning group cannot read the bytes. Other users
-cannot read them. `chmod 0600` is a failure: the named-user entry may
-remain, but its effective rights become `---`. `chmod 0644` is a failure
-because it grants other read. One effective `user:65532:r--` entry covers
-both the app and the later admin one-shot. No other UID is granted access.
-The read-only mount is a second barrier: the ACL does not grant write, and
-the mount would still reject a write if a later ACL were wrong.
+Any other line, including `user:65532:`, a named `group:` entry, `mask::`,
+or `default:`, fails the check. `stat` owner and group are both `65532`.
+Startup verifies this with `stat` and `getfacl -n -c` before `app` starts.
+That verification is the mechanism: ownership and mode `0600`, not an ACL.
 
-This is the same restricted-access pattern as `deploy/k6-fixture/README.md`:
-create the file owner-only, then `setfacl` for the consuming container UID,
-and do not leave the file world-readable. Part 2's "mode `0600`" describes
-that owner-only starting point for files that were not mounted into UID
-`65532`. On this stand the mounted HMAC files keep the ACL above. Password
-env files stay at `stat` mode `0600` with no ACL, which is the part 2 mode,
-because the container never opens them.
+The operator account cannot chown to `65532` and cannot read a mode-`0600`
+file owned by `65532`. A privileged host step running as root does that
+chown and the rerun read. The step is not the `app` service, not a
+privileged container, and not a setuid helper. The invoking operator is the
+account that starts Compose. When this step runs as root, that identity is
+the calling account, such as `SUDO_UID`, not UID 0. If the calling account
+cannot be determined, the step fails closed. It does not chown the parent
+secret directory or a password file to root or to `65532`. Before it
+creates, chowns, chmods, or reads, it resolves the realpath and requires
+the path to stay under `/srv/apps/lewo-isolated-test/secrets`. It does not
+print file contents. It does not copy bytes into the operator home, the
+repository, a log, or a file whose mode is broader than `0600`. If root is
+unavailable, the step fails closed. It does not fall back to mode `0644`,
+to `setfacl`, or to chowning the HMAC files back to the operator so an
+unprivileged read can succeed.
 
-First creation writes a missing HMAC file as the operator with `stat` mode
-`0600`, then sets the file ACL. After that ACL, `stat` mode is `0640`. A
-rerun that finds every required file already present, owned by the
-operator, with the ACL above, non-empty, and in range, leaves the bytes
-unchanged. If those bytes are valid and only the ACL is missing or
-different, the rerun restores the ACL above and still does not rewrite
-bytes. A rerun does not rotate a password or an HMAC, and it does not
-`chmod` an HMAC file back to `0600`. Creation fails closed, without writing
-a partial set into a rejected directory, when any of the following is true:
+First creation runs in that privileged step, and only after the parent
+secret directory has passed its checks. A missing key directory is created
+as `65532:65532` with `stat` mode `0700` and no ACL. A missing HMAC file is
+written as 32 bytes, mode `0600`, owned by `65532:65532`. The step does not
+call `setfacl`. `stat` mode after creation is `0600`. If a later check in
+the same invocation fails, the step removes only HMAC files it created in
+that invocation. It does not delete HMAC files that were already present.
+
+A rerun does not rotate a password or an HMAC. It does not call `setfacl`,
+and it does not restore a named ACL. Mode `0600` with no named ACL is the
+required state. The conflicting pair, restore `user:65532:r--` and also
+refuse to `chmod` the file back to `0600`, is withdrawn. Restoring that
+ACL records mode `0640`. Refusing `chmod 0600` then makes part 2's mode
+unreachable. There is no ACL to put back.
+
+When every required HMAC file is already a regular file owned by
+`65532:65532`, `stat` mode `0600`, with the `getfacl -n -c` text above, and
+32 to 64 bytes, the rerun leaves the bytes, the owner, and the mode
+unchanged. Root is what reads those bytes. The unprivileged operator is not
+expected to open them.
+
+When those bytes are in range but the owner is not `65532:65532`, `stat`
+mode is not `0600`, or a named or default ACL is present, the same
+privileged rerun fixes metadata only. It removes the named and default ACL,
+chowns to `65532:65532`, and sets mode `0600` on each HMAC file and mode
+`0700` on the key directory. It still does not rewrite bytes. A missing
+ACL is not added. `chmod 0600` on an HMAC file is this repair. `chmod 0640`
+and `chmod 0644` are not used to grant the container access.
+
+Creation and rerun fail closed, without writing a partial set into a
+rejected directory and without rotating bytes that already exist, when any
+of the following is true:
 
 - the secret directory is missing, not absolute, `stat` mode other than
-  `0700`, not owned by the invoking operator, or has a named-user or
-  named-group ACL;
-- the key directory is missing, not absolute, not owned by the invoking
-  operator, or its `getfacl -n -c` output is not the directory ACL above;
+  `0700`, not owned by the invoking operator, or has a named-user,
+  named-group, or default ACL;
+- the key directory is not absolute, or after the privileged create or
+  metadata repair its owner is not `65532:65532`, its `stat` mode is not
+  `0700`, or its `getfacl -n -c` output is not the directory text above;
 - either directory is `/srv/apps/lewo`, any path under it, the git worktree,
   or a path whose realpath escapes `/srv/apps/lewo-isolated-test/secrets`;
 - `LEWO_KEY_MATERIAL_DIR` is not exactly
   `/srv/apps/lewo-isolated-test/secrets/keys`, or the key directory contains
-  any name other than the four HMAC files;
-- an HMAC file's `getfacl -n -c` output is not the file ACL above, including a
-  present `user:65532:r--` line whose effective rights are `---`;
+  any name other than the four HMAC files (checked before a new HMAC file
+  is written);
+- an HMAC file is missing its required owner, mode, or exact `getfacl`
+  text, and the privileged step cannot repair that metadata;
 - a password env file is inside the key directory, is not `stat` mode
-  `0600`, or has a named-user or named-group ACL;
-- `setfacl` or `getfacl` is unavailable, or the filesystem rejects the ACL;
+  `0600`, has a named-user or named-group ACL, or is owned by UID `65532`;
+- root is unavailable when a create or a metadata repair needs it, or the
+  filesystem rejects the chown or mode `0600`;
+- `getfacl` is unavailable, so the three-line ownership check cannot be
+  verified;
 - Docker reports a user namespace (`userns-remap`, rootless, or any other
   remap), so container UID `65532` would not be host UID `65532`;
 - a file is empty, a symlink, or not a regular file;
-- an HMAC file is shorter than 32 bytes or longer than 64 bytes;
+- an HMAC file is shorter than 32 bytes or longer than 64 bytes (those
+  bytes are left unchanged; the failure is not a reason to chown the file
+  into acceptance);
 - a password value is empty, contains a URL-unsafe character, or is reused
   for a second role;
 - the GHCR credential would be written into the secret directory, the
@@ -306,7 +352,8 @@ a partial set into a rejected directory, when any of the following is true:
 No Firebase API key, registry token, database password, or HMAC byte is
 placed in git. The four HMAC files are not the production key paths. Part 1
 created disposable files under `/tmp` and removed them. Those files are not
-reused.
+reused. Part 1 recorded HMAC files at mode `0600`. This section keeps that
+mode.
 
 ## Proxy
 
@@ -378,13 +425,18 @@ Compose order, then a direct health check, then nginx:
 7. `catalogue-import` completed successfully.
 8. `otel-collector` started. It is not a health gate for product requests.
 9. Confirm the host Docker daemon has no user namespace, so the upcoming
-   container UID `65532` is host UID `65532`. Confirm `getfacl -n -c` on
-   `LEWO_KEY_MATERIAL_DIR` and on each of the four HMAC files matches the
-   secret section, including effective `r--` for UID `65532`, and that no
-   password env file grants UID `65532`. Any mismatch stops the sequence
-   before `app` starts. Do not `chmod` the HMAC files or the key directory,
-   and do not chown them to `65532`, to make the check pass. `chmod 0600`
-   clears the mask. `chmod 0644` grants other read.
+   container UID `65532` is host UID `65532`. As root, confirm the key
+   directory is owned by `65532:65532`, `stat` mode `0700`, and
+   `getfacl -n -c` is the three-line directory text in the secret section.
+   Confirm each of the four HMAC files is owned by `65532:65532`, `stat`
+   mode `0600`, and `getfacl -n -c` is the three-line file text in the
+   secret section. Confirm no password env file is owned by `65532` or
+   grants it an ACL. Any mismatch stops the sequence before `app` starts.
+   Do not `setfacl`, do not `chmod` an HMAC file to `0640` or `0644`, and
+   do not chown the HMAC files to the operator to make the check pass.
+   Mode `0600` is required. The operator account is not UID `65532`, so
+   this read is the privileged host step, not an unprivileged `stat` of
+   the bytes.
 10. `app` started. The process runs as `65532:65532` and opens the four
     HMAC paths through the read-only bind. Unreadable key material does not
     publish a listener.
@@ -418,7 +470,8 @@ confirm the production digest is untouched.
 
 On failure before step 12, do not reload nginx. Stop the isolated `app`.
 Leave the isolated volume and the isolated secret files in place. Do not
-strip the HMAC ACL, chown the files, or `chmod` them.
+add an ACL, chown the HMAC files away from `65532`, or `chmod` them off
+`0600`.
 
 On failure after step 12:
 
@@ -437,9 +490,10 @@ On failure after step 12:
    `127.0.0.1:18080`. Ports `8080` and `4000` stay whatever they already
    were for other services.
 
-Digest rollback keeps the isolated secrets and the isolated volume, including
-the HMAC ACL. A password or HMAC rotation is not part of rollback, and
-neither is an ownership change or a `chmod`. Deleting the secret files is a
+Digest rollback keeps the isolated secrets and the isolated volume,
+including HMAC ownership `65532:65532` and mode `0600`. A password or HMAC
+rotation is not part of rollback, and neither is an ownership change, an
+ACL, or a `chmod`. Deleting the secret files is a
 separate retirement of the stand, done without printing them, and still
 does not delete the production volume. Volume removal is not a rollback
 step.
@@ -491,13 +545,17 @@ here so that authorization has a closed list.
     present and finite.
 13. Secret-provisioning instructions reject `/srv/apps/lewo` and the git
     worktree, and they preserve existing secret bytes on rerun. They keep
-    password env files in the parent secret directory, unmounted, at `stat`
-    mode `0600`, with no named-user ACL. They require `getfacl -n -c` to match
-    the secret section: effective `user:65532:--x` on `secrets/keys` (`stat`
-    mode `0710`) and effective `user:65532:r--` on each HMAC file (`stat`
-    mode `0640`, owning group `---`). They do not `chmod 0600` those HMAC
-    files, do not `chmod 0644` them, do not chown them to `65532`, and do
-    not require the operator UID to be `65532`.
+    password env files in the parent secret directory, unmounted, owned by
+    the operator, at `stat` mode `0600`, with no named ACL and not owned
+    by UID `65532`. They require `secrets/keys` to be owned by
+    `65532:65532` at `stat` mode `0700`, and each HMAC file to be owned by
+    `65532:65532` at `stat` mode `0600`. `getfacl -n -c` on those paths is
+    the three-line text in the secret section, with no named user, named
+    group, mask, or default entry. They do not `setfacl` those paths, do
+    not `chmod` an HMAC file to `0640` or `0644`, and do not chown an HMAC
+    file to the operator. They do not require the operator UID to be
+    `65532`. Root performs the chown and the rerun read. A rerun does not
+    restore a named ACL. Mode `0600` is required.
 14. The only HMAC volume source is `LEWO_KEY_MATERIAL_DIR`
     (`/srv/apps/lewo-isolated-test/secrets/keys`), read-only, at
     `/run/lewo/keys`, on `app` and on a later admin one-shot if that
@@ -506,7 +564,7 @@ here so that authorization has a closed list.
 
 ### Operator checks
 
-These are not run by T013.
+These are not run by T013 or T020.
 
 1. `docker volume ls` shows the isolated volume as a different name from
    `lewo-language-profile-onboarding_postgres-data`, and no isolated
@@ -524,20 +582,24 @@ These are not run by T013.
    config has no database URL and no HMAC path.
 6. Secret realpath is under `/srv/apps/lewo-isolated-test/secrets` and is
    not a production key directory. `LEWO_KEY_MATERIAL_DIR` realpath is
-   `/srv/apps/lewo-isolated-test/secrets/keys`. `getfacl -n -c` matches the
-   secret section. HMAC `stat` mode `0640` and key-directory `stat` mode
-   `0710` are the ACL mask, and `stat` mode `0600` on an HMAC file is a
-   failure. Docker info shows no user namespace. Password env files are
-   outside that mount, stay `stat` mode `0600`, and do not grant UID
-   `65532`.
+   `/srv/apps/lewo-isolated-test/secrets/keys`. That directory is owned by
+   `65532:65532`, `stat` mode `0700`, and `getfacl -n -c` is the secret
+   section's directory text. Each HMAC file is owned by `65532:65532`,
+   `stat` mode `0600`, and has no named ACL. `stat` mode `0640` or `0644`
+   on an HMAC file is a failure. `stat` mode `0600` is required. Docker
+   info shows no user namespace. Password env files are outside that mount,
+   stay operator-owned `stat` mode `0600`, and do not grant UID `65532` by
+   ACL or by ownership. The operator reads HMAC metadata through the
+   privileged host step.
 7. `config-cherryserver` is not modified by the stand automation.
 8. Production context stays unset or `lewo-prod`. `test.lewo.app` is not
    added to Firebase project `lewo-prod`.
 
 ## Out of scope for T013
 
-T013 adds this design only. It does not add `deploy/isolated-test/`, does
-not add tests, does not mark a later task complete, and does not deploy.
+T013 adds this design only. T020 corrects HMAC ownership and mode `0600`
+in this document only. Neither task adds `deploy/isolated-test/`, adds
+tests, marks a later task complete, or deploys.
 Closed production gates in `validation.md` part 2 stay closed. The real
 `lewo-test` web config values, DNS, and the certificate files remain owner
 inputs supplied outside this repository. The production TLS product in T327
