@@ -133,6 +133,19 @@ export function hashedStaticShellCacheKey(request: Request): Request {
   return new Request(request.url, { method: "GET" });
 }
 
+/**
+ * `fetch` is a Web IDL operation on the worker global. Calling it as a
+ * method of the dependency object sets that object as the receiver and
+ * throws TypeError: Illegal invocation, so a cache miss never loads.
+ * Invoke the same function with the worker global as its receiver.
+ */
+function invokeNetworkFetch(
+  fetchImpl: typeof fetch,
+  request: Request,
+): Promise<Response> {
+  return fetchImpl.call(globalThis, request);
+}
+
 export function shouldStoreHashedStaticShellResponse(
   request: Request,
   response: Response,
@@ -169,7 +182,7 @@ export async function respondWithHashedStaticShell(
   deps: HashedStaticShellFetchDeps,
 ): Promise<Response> {
   if (!isHashedStaticShellRequest(request, deps.origin)) {
-    return deps.fetch(request);
+    return invokeNetworkFetch(deps.fetch, request);
   }
   const cache = await deps.cacheStorage.open(HASHED_STATIC_SHELL_CACHE_NAME);
   const cacheKey = hashedStaticShellCacheKey(request);
@@ -177,7 +190,7 @@ export async function respondWithHashedStaticShell(
   if (cached !== undefined) {
     return cached;
   }
-  const response = await deps.fetch(request);
+  const response = await invokeNetworkFetch(deps.fetch, request);
   if (shouldStoreHashedStaticShellResponse(request, response, deps.origin)) {
     await cache.put(cacheKey, response.clone());
   }

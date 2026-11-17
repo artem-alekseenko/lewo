@@ -308,4 +308,91 @@ describe("hashed static shell service worker (T229)", () => {
     expect(source).not.toMatch(/\b(localStorage|sessionStorage)\b/);
     expect(source).not.toMatch(/cache\.put\([^)]*Authorization/);
   });
+
+  it("loads hashed JS and CSS after activation when the cache misses", async () => {
+    const cacheStorage = createMemoryCacheStorage();
+    await cacheStorage.open("user-language-profile");
+    const listeners = new Map<string, Array<(event: Event) => void>>();
+    const scope: HashedStaticShellWorkerScope = {
+      location: { origin: PAGE_ORIGIN },
+      caches: cacheStorage,
+      clients: { claim: async () => undefined },
+      skipWaiting: async () => undefined,
+      addEventListener(type, listener) {
+        const existing = listeners.get(type) ?? [];
+        existing.push(listener);
+        listeners.set(type, existing);
+      },
+    };
+    const networkUrls: string[] = [];
+    const fetchImpl: typeof fetch = function receiverCheckedFetch(
+      this: unknown,
+      input: RequestInfo | URL,
+    ) {
+      if (this !== globalThis) {
+        throw new TypeError("Illegal invocation");
+      }
+      const url = input instanceof Request ? input.url : String(input);
+      networkUrls.push(url);
+      const css = url.endsWith(".css");
+      return Promise.resolve(
+        new Response(css ? "hashed-css" : "hashed-js", {
+          status: 200,
+          headers: {
+            "Content-Type": css ? "text/css" : "text/javascript",
+          },
+        }),
+      );
+    };
+    attachHashedStaticShellServiceWorker(scope, fetchImpl);
+
+    const pending: Promise<unknown>[] = [];
+    const activate = {
+      waitUntil(promise: Promise<unknown>) {
+        pending.push(promise);
+      },
+    } as unknown as Event;
+    for (const listener of listeners.get("activate") ?? []) {
+      listener(activate);
+    }
+    await Promise.all(pending);
+
+    function dispatchFetch(request: Request): Promise<Response> {
+      let captured: Response | Promise<Response> | undefined;
+      const event = {
+        request,
+        respondWith(response: Response | Promise<Response>) {
+          captured = response;
+        },
+      } as unknown as Event;
+      for (const listener of listeners.get("fetch") ?? []) {
+        listener(event);
+      }
+      if (captured === undefined) {
+        throw new Error("hashed shell fetch was not answered");
+      }
+      return Promise.resolve(captured);
+    }
+
+    const jsRequest = new Request(HASHED_JS, {
+      headers: { Cookie: "session=user-data" },
+    });
+    const js = await dispatchFetch(jsRequest);
+    const css = await dispatchFetch(new Request(HASHED_CSS));
+    expect(await js.text()).toBe("hashed-js");
+    expect(await css.text()).toBe("hashed-css");
+    expect(networkUrls).toEqual([HASHED_JS, HASHED_CSS]);
+
+    const cachedJs = await dispatchFetch(new Request(HASHED_JS));
+    expect(await cachedJs.text()).toBe("hashed-js");
+    expect(networkUrls).toEqual([HASHED_JS, HASHED_CSS]);
+
+    const shell = cacheStorage.buckets.get(HASHED_STATIC_SHELL_CACHE_NAME);
+    expect(shell?.has(HASHED_JS)).toBe(true);
+    expect(shell?.has(HASHED_CSS)).toBe(true);
+    expect(hashedStaticShellCacheKey(jsRequest).headers.has("Cookie")).toBe(
+      false,
+    );
+    expect(await cacheStorage.keys()).toContain("user-language-profile");
+  });
 });
