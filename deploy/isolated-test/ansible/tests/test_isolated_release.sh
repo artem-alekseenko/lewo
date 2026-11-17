@@ -162,6 +162,45 @@ if grep -E '^[[:space:]]*listen .*reuseport' "$site"; then
   fail "duplicate reuseport"
 fi
 
+python3 - "$site" "$tls" <<'PY' || fail "http3 advertisement"
+import pathlib, re, sys
+site = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+tls = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+alt_svc = re.compile(
+    r"""(?m)^[ \t]*add_header Alt-Svc 'h3=":443"; ma=86400';$"""
+)
+http2 = re.compile(r"(?m)^[ \t]*http2 on;$")
+quic = re.compile(r"(?m)^[ \t]*listen (?:\[::\]:)?443 quic;$")
+
+def problems(text):
+    found = []
+    if not http2.search(text):
+        found.append("http2")
+    if not alt_svc.search(text):
+        found.append("alt-svc")
+    if len(quic.findall(text)) < 1:
+        found.append("quic")
+    if re.search(r"(?m)^[ \t]*listen[^\n]*\bquic\b[^\n]*\bhttp2\b", text):
+        found.append("http2-on-quic")
+    if re.search(r"""h3=":(?!443")\d+""", text):
+        found.append("alt-svc-port")
+    return found
+
+for label, text in (("site", site), ("template", tls)):
+    found = problems(text)
+    if found:
+        raise SystemExit(f"{label}: {','.join(found)}")
+if "test.lewo.app.nft" in site:
+    raise SystemExit("firewall")
+
+# Main failure path: a missing HTTP/2 flag or a different Alt-Svc port
+# does not advertise this site's existing QUIC listener.
+if problems(site.replace("http2 on;\n", "", 1)) != ["http2"]:
+    raise SystemExit("missing http2 was accepted")
+if "alt-svc-port" not in problems(site.replace('h3=":443"', 'h3=":8443"', 1)):
+    raise SystemExit("foreign quic port was accepted")
+PY
+
 grep -q "cert_name == 'test.lewo.app'" "$skip" || fail "certbot skip"
 grep -q 'lewo_isolated_release_enabled' "$skip" || fail "certbot flag"
 if grep -q 'publish_standalone_tls: false' "$skip" "$group_vars"; then
