@@ -1,0 +1,180 @@
+# Isolated non-production Compose stand.
+# Contract: specs/006-isolated-test-stand/deployment-design.md (T013, T020).
+#
+# One private GHCR digest is pulled. This file does not build an image.
+# PostgreSQL data, the bridge network, and the published app port are
+# distinct from any other Compose project. PostgreSQL and the collector
+# stay on the isolated network with expose only.
+#
+# Required host environment (nothing in this tree is a secret file):
+#   LEWO_ISOLATED_IMAGE_DIGEST
+#     64 lowercase hex digits, without a sha256: prefix
+#   LEWO_POSTGRES_PASSWORD
+#   LEWO_IDENTITY_ACCESS_PASSWORD
+#   LEWO_LANGUAGE_PROFILE_PASSWORD
+#   LEWO_ONBOARDING_PASSWORD
+#   LEWO_CATALOGUE_PUBLISH_PASSWORD
+#   LEWO_ACCOUNT_POLICY_PASSWORD
+#   LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD
+#   LEWO_KEY_MATERIAL_DIR
+#     exactly /srv/apps/lewo-isolated-test/secrets/keys
+#
+# Passwords are URL-safe hex. Compose interpolates them on the host.
+# They are not volume sources. The HMAC directory is mounted read-only
+# at /run/lewo/keys on app only.
+
+name: lewo-isolated-test-stand
+
+x-isolated-image: &isolated-image
+  image: "ghcr.io/artem-alekseenko/lewo-isolated-test-stand@sha256:${LEWO_ISOLATED_IMAGE_DIGEST:?LEWO_ISOLATED_IMAGE_DIGEST is required}"
+
+services:
+  postgres:
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lewo_migrate
+      POSTGRES_DB: lewo
+      POSTGRES_PASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+    # PostgreSQL 18 stores data under /var/lib/postgresql.
+    volumes:
+      - lewo-isolated-test-stand-postgres-data:/var/lib/postgresql
+    networks:
+      - lewo-isolated-test-stand
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lewo_migrate -d lewo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.158.0@sha256:5b97e6e3550ec6e48a71dba6f6304d349a293af8df4ee1f51da67be94fce2ecd
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - lewo-isolated-test-stand
+    expose:
+      - "4318"
+
+  migrate:
+    <<: *isolated-image
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/migrate"]
+    environment:
+      LEWO_DATABASE_MIGRATION_URL: postgres://lewo_migrate:${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}@postgres:5432/lewo
+    networks:
+      - lewo-isolated-test-stand
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  login-roles:
+    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: lewo_migrate
+      PGDATABASE: lewo
+      PGPASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
+      LEWO_IDENTITY_ACCESS_PASSWORD: ${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}
+      LEWO_LANGUAGE_PROFILE_PASSWORD: ${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}
+      LEWO_ONBOARDING_PASSWORD: ${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}
+      LEWO_CATALOGUE_PUBLISH_PASSWORD: ${LEWO_CATALOGUE_PUBLISH_PASSWORD:?LEWO_CATALOGUE_PUBLISH_PASSWORD is required}
+      LEWO_ACCOUNT_POLICY_PASSWORD: ${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}
+      LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD: ${LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD:?LEWO_ACCOUNT_POLICY_ADMIN_PASSWORD is required}
+    volumes:
+      - ../postgres/grant-local-logins.sh:/grant-local-logins.sh:ro
+    entrypoint: ["/bin/sh", "/grant-local-logins.sh"]
+    networks:
+      - lewo-isolated-test-stand
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  catalogue-import:
+    <<: *isolated-image
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/import_catalogue"]
+    environment:
+      LEWO_DATABASE_CATALOGUE_PUBLISH_URL: postgres://lewo_catalogue_publisher_login:${LEWO_CATALOGUE_PUBLISH_PASSWORD:?LEWO_CATALOGUE_PUBLISH_PASSWORD is required}@postgres:5432/lewo
+    networks:
+      - lewo-isolated-test-stand
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      login-roles:
+        condition: service_completed_successfully
+
+  app:
+    <<: *isolated-image
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    environment:
+      LEWO_HTTP_BIND_ADDR: 0.0.0.0:8080
+      LEWO_STATIC_ASSETS_ROOT: /var/lewo/web/dist
+      LEWO_OTEL_OTLP_ENDPOINT: http://otel-collector:4318
+      LEWO_DOCUMENT_ORIGIN_CONTEXT: lewo-test
+      LEWO_FIREBASE_PROJECT_ID: lewo-test
+      LEWO_FIREBASE_ISSUER_URL: https://securetoken.google.com/lewo-test
+      LEWO_TRUSTED_PROXY_PEER: 172.31.206.1
+      LEWO_KEY_DELETED_IDENTITY_HMAC_PATH: /run/lewo/keys/deleted-identity.hmac
+      LEWO_KEY_OPERATION_DIGEST_HMAC_PATH: /run/lewo/keys/operation-digest.hmac
+      LEWO_KEY_EVENT_DIGEST_HMAC_PATH: /run/lewo/keys/event-digest.hmac
+      LEWO_KEY_TIMING_ANCHOR_HMAC_PATH: /run/lewo/keys/timing-anchor.hmac
+      LEWO_DATABASE_IDENTITY_ACCESS_URL: postgres://lewo_identity_access_login:${LEWO_IDENTITY_ACCESS_PASSWORD:?LEWO_IDENTITY_ACCESS_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_LANGUAGE_PROFILE_URL: postgres://lewo_language_profile_login:${LEWO_LANGUAGE_PROFILE_PASSWORD:?LEWO_LANGUAGE_PROFILE_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_ACCOUNT_POLICY_URL: postgres://lewo_account_policy_runtime_login:${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}@postgres:5432/lewo
+      LEWO_DATABASE_MAX_CONNECTIONS: "25"
+    volumes:
+      - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
+    networks:
+      - lewo-isolated-test-stand
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      catalogue-import:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
+
+networks:
+  lewo-isolated-test-stand:
+    name: lewo-isolated-test-stand
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.206.0/24
+          gateway: 172.31.206.1
+
+volumes:
+  lewo-isolated-test-stand-postgres-data:
+    name: lewo-isolated-test-stand-postgres-data
