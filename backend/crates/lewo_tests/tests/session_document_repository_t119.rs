@@ -264,6 +264,47 @@ async fn session_document_repository_finalizes_issued_with_binding_atomically() 
 }
 
 #[tokio::test]
+async fn session_document_repository_issued_cache_window_is_at_most_24_hours() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("onboarding_repo_window")
+        .await?;
+    migrate(&db).await?;
+    let pool = db.connect_pool().await?;
+    let repository = SqlxSessionDocumentRepository::new(pool.clone());
+    let (session_id, owner, correlation) = open_session(&repository, 0x36).await?;
+    let document_id = insert_draft(&repository, session_id, owner, correlation, 0x46, 0x56).await?;
+
+    let stored = repository
+        .finalize_issued(issued(document_id, binding(0x64)))
+        .await
+        .context("finalize_issued must succeed from one database timestamp")?;
+    assert_eq!(stored.resolution_state(), ResolutionState::Issued);
+    assert_eq!(stored.account_binding_id(), Some(binding(0x64)));
+
+    let cache_window_within_24_hours: bool = sqlx::query_scalar(
+        "SELECT issued_at IS NOT NULL
+            AND expires_at IS NOT NULL
+            AND expires_at > issued_at
+            AND expires_at <= issued_at + INTERVAL '24 hours'
+           FROM onboarding.screen_document_resolutions
+          WHERE document_id = $1::uuid
+            AND resolution_state = 'issued'",
+    )
+    .bind(uuid_text(&document_id))
+    .fetch_one(&pool)
+    .await
+    .context("read issued cache window")?;
+    assert!(
+        cache_window_within_24_hours,
+        "issued cache window must be positive and no longer than 24 hours"
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn session_document_repository_finalizes_issued_through_onboarding_runtime_role() -> Result<()>
 {
     let env = PostgresTestEnv::start().await?;

@@ -567,6 +567,10 @@ impl SqlxSessionDocumentRepository {
     }
 
     /// Set the binding in the same UPDATE that transitions `draft` → `issued`.
+    ///
+    /// `issued_at` and `expires_at` are calculated from one `clock_timestamp()`
+    /// value. Two calls can differ by microseconds and violate the 24-hour
+    /// cache-window check, which finalization maps to an unavailable response.
     pub(crate) async fn finalize_issued(
         &self,
         issued: IssuedFinalization,
@@ -582,8 +586,8 @@ impl SqlxSessionDocumentRepository {
                     direction = $7,
                     required_component_manifest = $8::jsonb,
                     document_digest = $9,
-                    issued_at = clock_timestamp(),
-                    expires_at = clock_timestamp() + INTERVAL '24 hours',
+                    issued_at = clock.issued_at,
+                    expires_at = clock.issued_at + INTERVAL '24 hours',
                     assignment_id = $10::uuid,
                     experiment_version = $11,
                     variant = $12,
@@ -591,6 +595,7 @@ impl SqlxSessionDocumentRepository {
                     timing_anchor_key_id = $14,
                     timing_anchor_at = CASE WHEN $15::bigint IS NULL THEN NULL
                          ELSE TIMESTAMPTZ 'epoch' + $15 * INTERVAL '1 microsecond' END
+               FROM (SELECT pg_catalog.clock_timestamp() AS issued_at) AS clock
               WHERE document_id = $1::uuid
                 AND resolution_state = 'draft'
                 AND account_binding_id IS NULL",
