@@ -36,17 +36,17 @@
   ansible.builtin.set_fact:
     lewo_isolated_image_ref: "{{ lewo_isolated_image_name }}@sha256:{{ lewo_isolated_image_digest }}"
 
-- name: Read the registry login from the operator environment
+- name: Read the registry username from the operator environment
   ansible.builtin.set_fact:
     lewo_ghcr_username: "{{ lookup('env', 'LEWO_GHCR_USERNAME') }}"
-    lewo_ghcr_token: "{{ lookup('env', 'LEWO_GHCR_TOKEN') }}"
   no_log: true
 
 - name: Require a registry login without storing it in the stand
   ansible.builtin.assert:
     that:
       - lewo_ghcr_username | length > 0
-      - lewo_ghcr_token | length > 0
+      - vault_lewo_test_registry_password is defined
+      - (vault_lewo_test_registry_password | default('', true) | length) > 0
     fail_msg: "registry credential"
   no_log: true
 
@@ -61,7 +61,7 @@
       - --username
       - "{{ lewo_ghcr_username }}"
       - --password-stdin
-    stdin: "{{ lewo_ghcr_token }}"
+    stdin: "{{ vault_lewo_test_registry_password }}"
     stdin_add_newline: false
 
 - name: Refuse a registry config inside the isolated secret directory
@@ -106,13 +106,28 @@
       - (lewo_image.Config.Env | default([], true) | join('\n')) is not search("[.]hmac")
     fail_msg: "pulled image"
 
+- name: Copy release helper scripts onto the isolated host
+  become: true
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ lewo_isolated_deploy }}/{{ item }}"
+    owner: "{{ lewo_operator_uid }}"
+    group: "{{ lewo_operator_gid }}"
+    mode: "0700"
+    remote_src: false
+  loop:
+    - compose-step.sh
+    - check-before-app.sh
+    - direct-health.sh
+    - nginx-reload.sh
+
 - name: Start postgres and wait until it is healthy
   become: true
   no_log: true
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - up
       - -d
       - --wait
@@ -126,7 +141,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - oneshot
       - migrate
   environment:
@@ -138,7 +153,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - logs
       - --no-log-prefix
       - migrate
@@ -160,7 +175,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - oneshot
       - login-roles
   environment:
@@ -172,7 +187,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - oneshot
       - catalogue-import
   environment:
@@ -184,7 +199,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - up
       - -d
       - otel-collector
@@ -196,7 +211,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/check-before-app.sh"
+      - "{{ lewo_isolated_deploy }}/check-before-app.sh"
   register: lewo_pre_app
   changed_when: false
   failed_when: false
@@ -208,7 +223,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - stop
       - app
   environment:
@@ -225,7 +240,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - up
       - -d
       - app
@@ -236,7 +251,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/direct-health.sh"
+      - "{{ lewo_isolated_deploy }}/direct-health.sh"
   register: lewo_health
   changed_when: false
   failed_when: false
@@ -248,7 +263,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - stop
       - app
   environment:
@@ -282,7 +297,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/compose-step.sh"
+      - "{{ lewo_isolated_deploy }}/compose-step.sh"
       - stop
       - app
   environment:
@@ -351,7 +366,7 @@
   ansible.builtin.command:
     argv:
       - bash
-      - "{{ role_path }}/files/nginx-reload.sh"
+      - "{{ lewo_isolated_deploy }}/nginx-reload.sh"
   register: lewo_nginx_reload
   changed_when: lewo_nginx_reload.rc == 0
   failed_when: false

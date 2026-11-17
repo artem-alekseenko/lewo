@@ -3,7 +3,11 @@
 # publish the test.lewo.app site on the existing shared TCP and QUIC
 # listeners. config-cherryserver inventory group web, over SSH.
 # Run the directories playbook first. Secrets and the supplied Compose
-# files must already be on the host.
+# files must already be on the host. Release helper scripts are copied
+# onto that host and executed there.
+# The GHCR password is the encrypted inventory variable
+# vault_lewo_test_registry_password. Decrypt it with Ansible Vault when
+# applying the playbook. It is not stored in this repository.
 # nginx is tested before reload. A failed test does not reload.
 
 - name: Publish the isolated test stand

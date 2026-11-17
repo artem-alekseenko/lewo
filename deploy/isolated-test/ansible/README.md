@@ -23,12 +23,22 @@ host session.
    `provision-secrets.sh` from the controller into
    `/srv/apps/lewo-isolated-test/deploy`, and execute that copy. They
    do not check out a repository on the host. Compose files already in
-   that directory and existing secret bytes stay in place.
+   that directory and existing secret bytes stay in place. The release
+   tasks copy `compose-step.sh`, `check-before-app.sh`,
+   `direct-health.sh`, and `nginx-reload.sh` into that same directory
+   and execute those copies.
 5. Provide `LEWO_ISOLATED_IMAGE_DIGEST` (64 lowercase hex characters, no
-   `sha256:` prefix), `LEWO_GHCR_USERNAME`, and `LEWO_GHCR_TOKEN` in the
-   operator environment. The token is passed to `docker login ghcr.io
-   --password-stdin` and is not written under
-   `/srv/apps/lewo-isolated-test/secrets`.
+   `sha256:` prefix) and `LEWO_GHCR_USERNAME` in the operator
+   environment. Define `vault_lewo_test_registry_password` in the
+   config-cherryserver inventory for group `web`, and encrypt that
+   variable with Ansible Vault. Do not put the password in this
+   repository or in `integration/group_vars.yml`. Apply the playbook
+   with the Vault password available to Ansible (`--ask-vault-pass` or
+   a vault password file kept outside the repository). The release task
+   passes `vault_lewo_test_registry_password` to `docker login ghcr.io
+   --password-stdin`. The password is not written under
+   `/srv/apps/lewo-isolated-test/secrets`. An empty or missing password
+   stops the release before login.
 6. The published file is `/etc/nginx/sites-available/test.lewo.app.conf`.
    It keeps `location ^~ /.well-known/acme-challenge/` on port 80 at
    `/var/www/certbot`, then the shared listeners `443 ssl`, `[::]:443

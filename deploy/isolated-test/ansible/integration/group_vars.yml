@@ -3,3 +3,8 @@
 # While this is true, the certbot skip must be present. Certbot then
 # leaves the published test site in place, including its HTTP ACME path.
 lewo_isolated_release_enabled: true
+
+# The GHCR password is not this file. Define the encrypted inventory
+# variable vault_lewo_test_registry_password with Ansible Vault in the
+# config-cherryserver inventory for group web. Do not write the password
+# here.

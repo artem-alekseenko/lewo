@@ -174,6 +174,69 @@ grep -q 'acme-challenge' "$readme" || fail "readme acme"
 grep -q 'down -v' "$readme" || fail "readme volume"
 grep -q 'test.lewo.app.nft' "$readme" || fail "readme firewall"
 
+helpers=(compose-step.sh check-before-app.sh direct-health.sh nginx-reload.sh)
+for helper in "${helpers[@]}"; do
+  grep -F -q -e "- ${helper}" "$release" || fail "helper copy ${helper}"
+  grep -F -q "{{ lewo_isolated_deploy }}/${helper}" "$release" || fail "remote helper ${helper}"
+  if grep -F -q "{{ role_path }}/files/${helper}" "$release"; then
+    fail "helper still runs from the controller role path"
+  fi
+done
+grep -F -q 'remote_src: false' "$release" || fail "helper source"
+if grep -F -q 'LEWO_GHCR_TOKEN' "$release" "$readme"; then
+  fail "registry token from the operator environment"
+fi
+if grep -F -q 'lewo_ghcr_token' "$release"; then
+  fail "registry token fact"
+fi
+grep -F -q 'vault_lewo_test_registry_password is defined' "$release" || fail "missing registry password"
+grep -F -q "(vault_lewo_test_registry_password | default('', true) | length) > 0" "$release" || fail "empty registry password"
+grep -F -q 'stdin: "{{ vault_lewo_test_registry_password }}"' "$release" || fail "vault password stdin"
+grep -F -q 'vault_lewo_test_registry_password' "$readme" || fail "readme vault variable"
+grep -F -q 'Ansible Vault' "$readme" || fail "readme vault"
+grep -F -q 'inventory' "$readme" || fail "readme inventory"
+grep -F -q 'vault_lewo_test_registry_password' "$group_vars" || fail "inventory vault variable"
+if grep -E '^[[:space:]]*vault_lewo_test_registry_password:' "$group_vars" "$release" "$readme" "$playbook"; then
+  fail "plaintext registry password"
+fi
+
+python3 - "$release" <<'PY' || fail "remote helpers and registry password"
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for line in text.splitlines():
+    if "role_path" in line and "test.lewo.app.conf" not in line:
+        raise SystemExit(line)
+copy_at = text.index("- name: Copy release helper scripts onto the isolated host\n")
+start_at = text.index("- name: Start postgres and wait until it is healthy\n")
+if copy_at > start_at:
+    raise SystemExit("helpers run before they are copied")
+before = text[:copy_at]
+for helper in ("compose-step.sh", "check-before-app.sh", "direct-health.sh", "nginx-reload.sh"):
+    if f"/{helper}" in before:
+        raise SystemExit(f"{helper} executed before copy")
+login_at = text.index("- name: Log in to GHCR without writing the credential into the stand\n")
+login_next = text.index("\n- name: ", login_at + 1)
+login = text[login_at:login_next]
+if "no_log: true" not in login:
+    raise SystemExit("login task logs the password")
+if "--password-stdin" not in login:
+    raise SystemExit("password on the command line")
+argv, stdin = login.split("stdin:", 1)
+if "vault_lewo_test_registry_password" in argv:
+    raise SystemExit("password in argv")
+if "vault_lewo_test_registry_password" not in stdin:
+    raise SystemExit("stdin is not the vault variable")
+require_at = text.index("- name: Require a registry login without storing it in the stand\n")
+require_next = text.index("\n- name: ", require_at + 1)
+require = text[require_at:require_next]
+if "vault_lewo_test_registry_password is defined" not in require:
+    raise SystemExit("undefined password is not refused")
+if "length) > 0" not in require:
+    raise SystemExit("empty password is not refused")
+if require_at > login_at:
+    raise SystemExit("login runs before the password check")
+PY
+
 ansible-playbook --syntax-check "$playbook" >/dev/null
 ansible-playbook --syntax-check "$directories" >/dev/null
 
