@@ -1,0 +1,23 @@
+# New-connection rate for the dedicated test.lewo.app listener.
+# Own table. Do not flush or replace any other firewall table.
+#
+# The address must be the same address as the nginx listen directive in
+# test.lewo.app.conf. It is not 0.0.0.0. It must not be the production
+# address 88.216.211.2. 192.0.2.1 is the RFC 5737 stand-in until the
+# operator replaces both files together.
+#
+# ct state new is the handshake SYN. A client that sends no bytes, and a
+# client that closes before HTTP headers are complete, still consumes this
+# rate. Excess SYNs are dropped before nginx accept. 2/second is 120 per
+# minute, the ADR-0004 pre-auth restart burst deploy/PROXY_BOUNDS.md covers
+# with a proxy connection limit. The burst is 256, the same finite
+# accepted-connection cap, so one fill of that cap is allowed and further
+# new connections follow the rate. This is the isolated test.lewo.app
+# configuration, not acceptance of a production connection rate.
+
+table inet lewo_isolated_test {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        ip daddr 192.0.2.1 tcp dport 443 ct state new limit rate over 2/second burst 256 packets drop
+    }
+}
