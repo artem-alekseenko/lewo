@@ -115,6 +115,16 @@ pub fn analysis_cutoff_at(now: ServerInstant) -> ServerInstant {
     ServerInstant::from_unix_micros(aligned)
 }
 
+/// First cutoff after the 24-hour grain that contains `now`.
+/// The snapshot for the current grain cannot change before this instant.
+#[must_use]
+fn next_analysis_cutoff(now: ServerInstant) -> ServerInstant {
+    let next = analysis_cutoff_at(now)
+        .as_unix_micros()
+        .saturating_add(ANALYSIS_CUTOFF_GRAIN_MICROS);
+    ServerInstant::from_unix_micros(next)
+}
+
 fn map_outbox_watermark(watermark: ProfileOutboxWatermark) -> ExperimentOutboxWatermark {
     ExperimentOutboxWatermark::new(
         watermark.eligible_count(),
@@ -162,6 +172,11 @@ impl ExperimentAnalysisWorker {
     }
 
     /// Drain analysis cycles until [`ExperimentAnalysisWorkerStop::request_stop`]. Does not spawn.
+    ///
+    /// A `safety_stopped` decision invokes delivery stop inside the tick that found it.
+    /// `AlreadyPersisted` and a successful `SafetyStopped` then wait for the next 24-hour grain.
+    /// A failed stop, and any cutoff that is not yet persistable, keeps the short idle poll.
+    /// `Persisted` is followed by one immediate tick, which observes the stored snapshot.
     pub async fn run_until_stopped(&self, stop: &ExperimentAnalysisWorkerStop) {
         loop {
             if stop.is_stop_requested() {
@@ -169,9 +184,11 @@ impl ExperimentAnalysisWorker {
             }
             let tick = self.tick(stop).await;
             match tick {
-                ExperimentAnalysisWorkerTick::Persisted
-                | ExperimentAnalysisWorkerTick::SafetyStopped
-                | ExperimentAnalysisWorkerTick::AlreadyPersisted => {}
+                ExperimentAnalysisWorkerTick::Persisted => {}
+                ExperimentAnalysisWorkerTick::AlreadyPersisted
+                | ExperimentAnalysisWorkerTick::SafetyStopped => {
+                    self.wait_until_next_cutoff(stop).await;
+                }
                 ExperimentAnalysisWorkerTick::WaitingForMatureWindows
                 | ExperimentAnalysisWorkerTick::PendingOutboxBacklog
                 | ExperimentAnalysisWorkerTick::OutboxUnavailable
@@ -184,6 +201,21 @@ impl ExperimentAnalysisWorker {
                     }
                     tokio::time::sleep(self.idle_poll_interval).await;
                 }
+            }
+        }
+    }
+
+    /// Park until the next analysis grain, waking at the idle interval so stop stays within drain.
+    async fn wait_until_next_cutoff(&self, stop: &ExperimentAnalysisWorkerStop) {
+        let next = next_analysis_cutoff(self.clock.now());
+        loop {
+            if stop.is_stop_requested() || self.clock.now() >= next {
+                return;
+            }
+            if self.idle_poll_interval.is_zero() {
+                tokio::task::yield_now().await;
+            } else {
+                tokio::time::sleep(self.idle_poll_interval).await;
             }
         }
     }
@@ -377,6 +409,7 @@ impl ExperimentAnalysisWorker {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::future::Future;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
@@ -595,6 +628,7 @@ mod tests {
     struct FakeSnapshots {
         by_cutoff: Arc<Mutex<HashMap<i64, ExperimentReport>>>,
         persist_calls: Arc<Mutex<u32>>,
+        load_calls: Arc<Mutex<u32>>,
         persist_error: Arc<Mutex<Option<ExperimentAnalysisSnapshotRepositoryError>>>,
         load_error: Arc<Mutex<Option<ExperimentAnalysisSnapshotRepositoryError>>>,
     }
@@ -604,6 +638,7 @@ mod tests {
             Self {
                 by_cutoff: Arc::new(Mutex::new(HashMap::new())),
                 persist_calls: Arc::new(Mutex::new(0)),
+                load_calls: Arc::new(Mutex::new(0)),
                 persist_error: Arc::new(Mutex::new(None)),
                 load_error: Arc::new(Mutex::new(None)),
             }
@@ -642,6 +677,7 @@ mod tests {
             &self,
             analysis_cutoff: ServerInstant,
         ) -> Result<Option<ExperimentReport>, ExperimentAnalysisSnapshotRepositoryError> {
+            *self.load_calls.lock().expect("load calls") += 1;
             if let Some(error) = *self.load_error.lock().expect("load error") {
                 return Err(error);
             }
@@ -706,6 +742,13 @@ mod tests {
                 ))),
             }
         }
+
+        fn unavailable() -> Self {
+            Self {
+                persist_calls: Arc::new(Mutex::new(0)),
+                outcome: Arc::new(Mutex::new(Err(StopExperimentDeliveryError::Unavailable))),
+            }
+        }
     }
 
     #[async_trait]
@@ -748,6 +791,22 @@ mod tests {
         FakeStop,
         RecordingSignals,
     ) {
+        worker_bundle_with_idle(store, facts, snapshots, stop, signals, Duration::ZERO)
+    }
+
+    fn worker_bundle_with_idle(
+        store: FakeOutboxStore,
+        facts: FakeFacts,
+        snapshots: FakeSnapshots,
+        stop: FakeStop,
+        signals: RecordingSignals,
+        idle_poll_interval: Duration,
+    ) -> (
+        ExperimentAnalysisWorker,
+        FakeSnapshots,
+        FakeStop,
+        RecordingSignals,
+    ) {
         let snapshots_clone = snapshots.clone();
         let stop_clone = stop.clone();
         let signals_clone = signals.clone();
@@ -760,7 +819,7 @@ mod tests {
                 now: ServerInstant::from_unix_micros(NOW_MICROS),
             }),
             Arc::new(signals),
-            Duration::ZERO,
+            idle_poll_interval,
         );
         (worker, snapshots_clone, stop_clone, signals_clone)
     }
@@ -789,6 +848,12 @@ mod tests {
         let later = analysis_cutoff_at(ServerInstant::from_unix_micros(NOW_MICROS + 1_000));
         assert_eq!(first, later);
         assert_eq!(first, cutoff());
+        let next = next_analysis_cutoff(ServerInstant::from_unix_micros(NOW_MICROS));
+        assert_eq!(
+            next.as_unix_micros() - first.as_unix_micros(),
+            ANALYSIS_CUTOFF_GRAIN_MICROS
+        );
+        assert!(next > ServerInstant::from_unix_micros(NOW_MICROS));
     }
 
     #[tokio::test]
@@ -992,6 +1057,140 @@ mod tests {
         worker.run_until_stopped(&halt).await;
         assert_eq!(*snapshots.persist_calls.lock().expect("persist"), 0);
         assert_eq!(*stop.persist_calls.lock().expect("stop"), 0);
+    }
+
+    fn remember_snapshot(snapshots: &FakeSnapshots, facts: ExperimentAnalysisFacts) {
+        let decided = decide_experiment(
+            OUTCOME_RULE_VERSION,
+            &facts
+                .analysis_input(cutoff(), ExperimentOutboxWatermark::drained())
+                .expect("input"),
+        )
+        .expect("snapshot");
+        snapshots
+            .by_cutoff
+            .lock()
+            .expect("snapshots")
+            .insert(cutoff().as_unix_micros(), report_from_engine(&decided));
+    }
+
+    fn already_persisted_signals(signals: &RecordingSignals) -> usize {
+        signals
+            .snapshot()
+            .iter()
+            .filter(|signal| {
+                matches!(
+                    signal,
+                    ExperimentAnalysisWorkerSignal::AlreadyPersisted { .. }
+                )
+            })
+            .count()
+    }
+
+    async fn settle_then_stop(
+        halt: &ExperimentAnalysisWorkerStop,
+        ready: impl Future<Output = ()>,
+    ) {
+        tokio::time::timeout(Duration::from_secs(2), ready)
+            .await
+            .expect("settled tick");
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        halt.request_stop();
+    }
+
+    #[tokio::test]
+    async fn experiment_analysis_run_until_stopped_waits_for_the_next_cutoff_when_already_persisted()
+     {
+        let snapshots = FakeSnapshots::new();
+        remember_snapshot(&snapshots, winner_facts());
+        let signals = RecordingSignals::new();
+        let (worker, snapshots, stop, signals) = worker_bundle_with_idle(
+            FakeOutboxStore::drained(),
+            FakeFacts::ready(winner_facts()),
+            snapshots,
+            FakeStop::stopped(),
+            signals,
+            Duration::from_millis(20),
+        );
+        let halt = ExperimentAnalysisWorkerStop::new();
+        let halt_for_run = halt.clone();
+        let run = tokio::spawn(async move { worker.run_until_stopped(&halt_for_run).await });
+        settle_then_stop(&halt, async {
+            while already_persisted_signals(&signals) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert_eq!(already_persisted_signals(&signals), 1);
+        assert_eq!(*snapshots.load_calls.lock().expect("loads"), 1);
+        assert_eq!(*stop.persist_calls.lock().expect("stop"), 0);
+        tokio::time::timeout(Duration::from_secs(2), run)
+            .await
+            .expect("run joined")
+            .expect("run task");
+    }
+
+    #[tokio::test]
+    async fn experiment_analysis_run_until_stopped_does_not_repeat_a_successful_safety_stop() {
+        let snapshots = FakeSnapshots::new();
+        remember_snapshot(&snapshots, protection_facts());
+        let signals = RecordingSignals::new();
+        let (worker, snapshots, stop, _) = worker_bundle_with_idle(
+            FakeOutboxStore::drained(),
+            FakeFacts::ready(protection_facts()),
+            snapshots,
+            FakeStop::already_inactive(),
+            signals,
+            Duration::from_millis(20),
+        );
+        let halt = ExperimentAnalysisWorkerStop::new();
+        let halt_for_run = halt.clone();
+        let run = tokio::spawn(async move { worker.run_until_stopped(&halt_for_run).await });
+        let stop_calls = stop.persist_calls.clone();
+        settle_then_stop(&halt, async {
+            while *stop_calls.lock().expect("stop") == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert_eq!(*stop.persist_calls.lock().expect("stop"), 1);
+        assert_eq!(*snapshots.load_calls.lock().expect("loads"), 1);
+        tokio::time::timeout(Duration::from_secs(2), run)
+            .await
+            .expect("run joined")
+            .expect("run task");
+    }
+
+    #[tokio::test]
+    async fn experiment_analysis_run_until_stopped_retries_unavailable_safety_stop() {
+        let snapshots = FakeSnapshots::new();
+        remember_snapshot(&snapshots, protection_facts());
+        let signals = RecordingSignals::new();
+        let (worker, _, stop, _) = worker_bundle_with_idle(
+            FakeOutboxStore::drained(),
+            FakeFacts::ready(protection_facts()),
+            snapshots,
+            FakeStop::unavailable(),
+            signals,
+            Duration::from_millis(20),
+        );
+        let halt = ExperimentAnalysisWorkerStop::new();
+        let halt_for_run = halt.clone();
+        let run = tokio::spawn(async move { worker.run_until_stopped(&halt_for_run).await });
+        let stop_calls = stop.persist_calls.clone();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while *stop_calls.lock().expect("stop") < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("unavailable stop is retried");
+        halt.request_stop();
+        tokio::time::timeout(Duration::from_secs(2), run)
+            .await
+            .expect("run joined")
+            .expect("run task");
+        assert!(*stop.persist_calls.lock().expect("stop") >= 2);
     }
 
     #[test]
