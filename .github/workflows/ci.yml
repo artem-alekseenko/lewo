@@ -87,6 +87,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
+      # The workspace links many Rust test binaries. Reclaim the unused Android SDK space.
+      - name: Free disk space for Rust builds
+        run: sudo rm -rf -- /usr/local/lib/android/sdk
+
       - name: Check out repository
         uses: actions/checkout@v7
 
