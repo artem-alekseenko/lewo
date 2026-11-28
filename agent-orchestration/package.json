@@ -5,6 +5,9 @@
   "description": "Developer-platform Temporal orchestration package for Learning Words agent workflow (RunTaskWorkflow through ReadyForCommit, explicit CommitTaskWorkflow, report validation CLI, local Temporal stack)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "imports": {
+    "#commitlint-config": "./commitlint.config.cjs"
+  },
   "engines": {
     "node": ">=26.5.0 <27",
     "npm": ">=11.17.0 <12"
@@ -23,6 +26,8 @@
   },
   "packageManager": "npm@11.17.0",
   "scripts": {
+    "commitlint": "commitlint --strict",
+    "hooks:install": "sh scripts/install-hooks.sh",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:types": "tsc -p tsconfig.type-tests.json --noEmit",
@@ -76,6 +81,8 @@
     "temporal:ensure-namespace": "node scripts/temporal-stack.cjs ensure-namespace"
   },
   "dependencies": {
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
     "@noble/hashes": "1.8.0",
     "@temporalio/activity": "1.21.1",
     "@temporalio/client": "1.21.1",

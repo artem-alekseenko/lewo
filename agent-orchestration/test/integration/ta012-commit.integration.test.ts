@@ -238,6 +238,7 @@ describe("TA012 CommitTaskWorkflow integration", () => {
     assert.equal(meta.tree, prepared.acceptedRevision);
     assert.equal(meta.parents.length, 1);
     assert.equal(meta.parents[0], prepared.baseRevision);
+    assert.match(meta.message, /^chore\(agent\): apply accepted task changes \(LEWO-RUN-111111111111\)\n/);
   });
 
   it("Workflow decoder rejects forbidden/malformed input before Activity", async () => {

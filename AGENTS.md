@@ -77,6 +77,22 @@ authorization. Do not touch production (`lewo.app`, `lewo-prod`) or
 `config-cherryserver`. Never throttle CPU, lower priority, set affinity or
 quotas, including in tests.
 
+## Commit messages
+
+Use `type(scope): describe the change (Task-ID)` for every authored commit.
+Use a Conventional Commits type, a kebab-case component and a concise imperative
+description. Keep the header within 100 characters. Give each SpecKit feature
+a unique specification number and combine it with the task number in commit
+messages. Example `fix(service-worker): load assets on cache miss (LEWO-006-T028)`.
+Use the existing tracker key for external tasks, for example `(PROJ-123)`.
+Omit the suffix for work without a task.
+
+Install the Git hook in a clone with `npm --prefix agent-orchestration ci`
+followed by `npm --prefix agent-orchestration run hooks:install`. To check a
+message directly, pipe it to `npm --prefix agent-orchestration run -s commitlint`.
+See [the Git policy](.agent/policies/git.md#rv-git-006--commit-message-follows-repository-convention)
+for Temporal and CI details.
+
 This document applies to the coordinating interactive agent. A Temporal executor
 already assigned one trusted frozen task must execute that task under `.agent/`
 policies; it must not recursively offer or launch another campaign. The same

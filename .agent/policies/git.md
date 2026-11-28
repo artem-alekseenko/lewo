@@ -56,8 +56,23 @@ the accepted task scope and MUST exclude foreign dirty-tree files.
 
 ### RV-GIT-006 — Commit message follows repository convention
 
-Commit messages MUST follow the repository's existing style (concise why-focused
-messages observable from recent history) and MUST NOT include secret material.
+Commit messages MUST follow the [repository convention](../../AGENTS.md#commit-messages)
+and MUST NOT include secret material.
+
+Temporal reads the task description from the frozen Git plan and keeps the
+existing provenance trailers. Begin task instructions with a concise description
+of the change, followed by details and validation. For plan files outside the
+numbered SpecKit layout, Temporal uses `LEWO-PLAN-<12 hex digits>-T028` from
+the plan digest. Standalone Temporal runs use `LEWO-RUN-<12 hex digits>` from
+the source run ID. A saved continuation snapshot uses `chore(agent): save
+unaccepted task snapshot (Task-ID)`.
+
+The local `commit-msg` hook, CI for incoming PR and default-branch commits, and
+the Temporal commit worker use the same commitlint configuration. Git-generated
+merge messages are exempt. A GitHub squash commit may have a trailing `(#123)`
+after the task ID. The worker preserves the message format of activity
+inputs already scheduled before this convention so replay and retries keep the
+same commit identity.
 
 **Evidence**: Message text in commit stage notes.
 **Blocking**: yes → `changes_required`.
@@ -106,7 +121,7 @@ MUST be `false`, and `commit_sha` MUST be omitted/null.
 
 ## Relationship to existing sources
 
-- Repository git history conventions (observe `git log`)
+- Repository [commit message conventions](../../AGENTS.md#commit-messages)
 - Task workflow docs: regenerate/verify before claiming task aggregate updates
 - Future orchestrator may add an explicit commit stage; it is not implemented by
   this package alone

@@ -297,6 +297,8 @@ export interface DevelopmentRunPhaseBoundary {
 export interface DevelopmentRunStatus {
   readonly stage: DevelopmentRunStage;
   readonly planDigest: TaskPlanDigest;
+  /** Absent in status payloads from workers compiled before commit conventions. */
+  readonly sourcePlanLocator?: string;
   readonly activeTaskKey: string | null;
   readonly sourceRunTaskWorkflowId: string | null;
   readonly sourceRunTaskFirstExecutionRunId: string | null;

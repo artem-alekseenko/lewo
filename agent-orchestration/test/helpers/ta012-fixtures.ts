@@ -117,13 +117,23 @@ export function prepareReadyForCommitFixture(options?: {
   worktreeFileRelativePath?: string;
   worktreeFileContents?: string;
   skipCleanup?: boolean;
+  frozenPlan?: { locator: string; contents: string; taskKey: string };
 }): Ta012PreparedCommit {
-  const { repoRoot, headCommit } = makeGitRepo();
+  const { repoRoot, headCommit: initialCommit } = makeGitRepo();
+  const frozenPlan = options?.frozenPlan;
+  let headCommit = initialCommit;
+  if (frozenPlan !== undefined) {
+    writeWorktreeFile(repoRoot, frozenPlan.locator, frozenPlan.contents);
+    runGit(repoRoot, ["add", "--", frozenPlan.locator]);
+    runGit(repoRoot, ["commit", "-m", "docs(plan): define the commit test task"]);
+    headCommit = gitRevParse(repoRoot, "HEAD");
+  }
+  const taskKey = frozenPlan?.taskKey ?? TA012_TASK_KEY;
   const { storageRoot, layout, service: workspaceService } =
     makeWorkspaceService(repoRoot);
 
   const correlation = options?.correlation ?? newCorrelationId();
-  const sourceWorkflowId = buildWorkflowId(TA012_REPO_KEY, TA012_TASK_KEY);
+  const sourceWorkflowId = buildWorkflowId(TA012_REPO_KEY, taskKey);
   const scope = scopeFor({
     workflowId: sourceWorkflowId,
     requestCorrelationId: correlation,
@@ -137,7 +147,7 @@ export function prepareReadyForCommitFixture(options?: {
     repositoryKey: TA012_REPO_KEY,
     baseRevision: headCommit,
     executionScopeKey: scope,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     requestCorrelationId: correlation,
   });
 
@@ -156,7 +166,7 @@ export function prepareReadyForCommitFixture(options?: {
   const measurement = workspaceService.measureWorkspaceRevision({
     workspaceRef,
     executionScopeKey: scope,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     requestCorrelationId: correlation,
     logicalImplementationAttempt: 0,
   });
@@ -170,7 +180,7 @@ export function prepareReadyForCommitFixture(options?: {
       JSON.stringify({
         schemaVersion: "validation-result/1",
         status: "passed",
-        taskKey: TA012_TASK_KEY,
+        taskKey,
       }),
     ),
   });
@@ -181,7 +191,7 @@ export function prepareReadyForCommitFixture(options?: {
       JSON.stringify({
         schemaVersion: "implementation-report/1",
         status: "completed",
-        taskKey: TA012_TASK_KEY,
+        taskKey,
         reportTaskId: TA012_REPORT_TASK_ID,
       }),
     ),
@@ -199,7 +209,7 @@ export function prepareReadyForCommitFixture(options?: {
     status: "completed",
     report,
     executionScopeKey: scope,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     reportTaskId: TA012_REPORT_TASK_ID,
     requestCorrelationId: correlation,
     logicalImplementationAttempt: 0,
@@ -215,7 +225,7 @@ export function prepareReadyForCommitFixture(options?: {
     treeRevision: acceptedRevision,
     implementationReport: report,
     executionScopeKey: scope,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     requestCorrelationId: correlation,
     logicalReviewAttempt: 0,
   });
@@ -227,7 +237,7 @@ export function prepareReadyForCommitFixture(options?: {
       JSON.stringify({
         schemaVersion: "review-result/1",
         verdict: "accepted",
-        taskKey: TA012_TASK_KEY,
+        taskKey,
       }),
     ),
   });
@@ -243,7 +253,7 @@ export function prepareReadyForCommitFixture(options?: {
     reviewedSnapshotContentDigest:
       reviewSnapshotRef.authorization.objectRef.contentDigest,
     reviewedSnapshotAuthorizationDigest: reviewSnapshotRef.authorizationDigest,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     requestCorrelationId: correlation,
     logicalReviewAttempt: 0,
     renderAttempt: 0,
@@ -263,7 +273,7 @@ export function prepareReadyForCommitFixture(options?: {
   const readyForCommit: ReadyForCommitResult = {
     outcome: "ready_for_commit",
     executionScopeKey: scope,
-    taskKey: TA012_TASK_KEY,
+    taskKey,
     requestCorrelationId: correlation,
     attempts: 0,
     implementation,

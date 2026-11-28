@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+package_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../agent-orchestration" && pwd)
+case "$1" in
+  /*) message_file=$1 ;;
+  *) message_file=$PWD/$1 ;;
+esac
+
+if [ ! -f "$package_dir/node_modules/@commitlint/cli/cli.js" ]; then
+  printf '%s\n' 'Install commitlint with npm --prefix agent-orchestration ci.' >&2
+  exit 1
+fi
+exec node "$package_dir/node_modules/@commitlint/cli/cli.js" \
+  --config "$package_dir/commitlint.config.cjs" --strict --edit "$message_file"

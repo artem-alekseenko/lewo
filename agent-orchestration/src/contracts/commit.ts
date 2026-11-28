@@ -3,6 +3,7 @@ import type { CheckoutSynchronizationOutcome } from "./checkout-sync.js";
 import type { AuthorizationDigest } from "./digests.js";
 import type { ExecutionScopeKey, TreeRevision } from "./identifiers.js";
 import type { ReadyForCommitResult } from "./results.js";
+import type { TrustedTaskExecutionAuthority } from "../plan/execution-authority.js";
 
 export type {
   CheckoutCoherenceProofResult,
@@ -44,18 +45,19 @@ export interface CommitTaskInput {
   sourceWorkflowId: string;
   sourceFirstExecutionRunId: string;
   readyForCommit: ReadyForCommitResult;
+  /** Supplied by the DevelopmentRun parent for a frozen plan task. */
+  taskDefinitionAuthority?: TrustedTaskExecutionAuthority;
 }
 
 /**
  * Workflow → commitAcceptedRevision Activity input.
  * Adds deterministic commit timestamp derived from Workflow start time.
  */
-export interface CommitAcceptedRevisionInput {
-  sourceWorkflowId: string;
-  sourceFirstExecutionRunId: string;
-  readyForCommit: ReadyForCommitResult;
+export interface CommitAcceptedRevisionInput extends CommitTaskInput {
   /** Unix seconds; timezone fixed +0000 by trusted commit plumbing. */
   commitTimestampUnixSeconds: number;
+  /** Absent on Activities already scheduled before the message-format rollout. */
+  commitMessageFormat?: "conventional/1";
 }
 
 /**

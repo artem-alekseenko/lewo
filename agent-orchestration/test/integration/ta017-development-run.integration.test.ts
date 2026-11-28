@@ -35,6 +35,7 @@ import { startRunTaskWorkflow } from "../../src/client/start.js";
 import { createPlanActivities } from "../../src/plan/activities.js";
 import { bindTrustedPlan } from "../../src/plan/bind.js";
 import type { DevelopmentRunResult } from "../../src/contracts/development-run.js";
+import { decodeCommitAcceptedRevisionInput } from "../../src/decode/commit.js";
 import { buildCommitWorkflowId } from "../../src/pure/commit-workflow-id.js";
 import { buildDevelopmentRunWorkflowId } from "../../src/pure/development-run-workflow-id.js";
 import { buildWorkflowId } from "../../src/pure/workflow-id.js";
@@ -442,6 +443,21 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
     assert.equal(chain.runTaskChildren, 1);
     assert.equal(chain.commitChildren, 1);
     assert.equal(chain.runIds.length, 1, "single-task campaign never Continue-As-New's");
+
+    const commitHistory = await harness.env.client.workflow
+      .getHandle(result.completed[0]!.commitWorkflowId)
+      .fetchHistory();
+    const commitScheduled = commitHistory.events?.find((event) =>
+      event.activityTaskScheduledEventAttributes?.activityType?.name === "commitAcceptedRevision",
+    )?.activityTaskScheduledEventAttributes;
+    assert.ok(commitScheduled);
+    const commitInput = decodeCommitAcceptedRevisionInput(
+      fromPayloadsAtIndex(defaultPayloadConverter, 0, commitScheduled.input?.payloads),
+    );
+    assert.equal(commitInput.commitMessageFormat, "conventional/1");
+    assert.equal(commitInput.taskDefinitionAuthority?.sourcePlanLocator, PLAN_LOCATOR);
+    assert.equal(commitInput.taskDefinitionAuthority?.planSourceRevision, planRev);
+    assert.equal(commitInput.taskDefinitionAuthority?.taskKey, "t001");
 
     const desc = await harness.env.client.workflow
       .getHandle(started.workflowId)
