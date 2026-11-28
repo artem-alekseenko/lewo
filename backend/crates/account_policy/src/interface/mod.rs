@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rights_constructors_redact_store_identity_and_reject_invalid_horizon() {
+    async fn rights_constructors_redact_store_details_and_reject_invalid_horizon() {
         let rights = data_rights(lazy_pool());
         let cleanup = cleanup_retention(
             lazy_pool(),

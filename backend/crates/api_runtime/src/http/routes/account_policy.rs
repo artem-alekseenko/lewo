@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn accept_rejects_unknown_identity_fields() {
+    fn accept_rejects_client_supplied_firebase_uid() {
         let body = r#"{
             "operationId":"00000000-0000-4000-8000-000000000001",
             "documents":[

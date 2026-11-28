@@ -739,7 +739,7 @@ fn accept_has_exact_terms_and_privacy(body: &AcceptFixture) -> bool {
 }
 
 #[test]
-fn schema_fixtures_reject_unknown_identity_fields_and_empty_eligible_registry() {
+fn schema_fixtures_reject_external_identifiers_and_empty_eligible_registry() {
     let manifest: Manifest =
         serde_json::from_value(read_fixture("manifest.json")).expect("manifest");
     assert!(!manifest.fixtures.is_empty());

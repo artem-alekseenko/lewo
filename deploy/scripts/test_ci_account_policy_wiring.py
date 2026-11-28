@@ -72,7 +72,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
             self.workflow,
         )
         self.assertIn(
-            "cargo test --locked --package account_policy --test us1_access_consent_and_schema_fixtures -- schema_fixtures_reject_unknown_identity_fields_and_empty_eligible_registry",
+            "cargo test --locked --package account_policy --test us1_access_consent_and_schema_fixtures -- schema_fixtures_reject_external_identifiers_and_empty_eligible_registry",
             self.workflow,
         )
         self.assertIn("cargo test --locked --workspace --all-features", self.workflow)

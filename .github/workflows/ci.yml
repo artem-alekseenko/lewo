@@ -189,7 +189,7 @@ jobs:
         working-directory: backend
         run: |
           cargo test --locked --package account_policy --test us2_role_isolation_restore_rights_and_cli_redaction -- account_policy_sources_do_not_query_foreign_schemas cli_capture_redacts_uid_email_token_password_and_key_material
-          cargo test --locked --package account_policy --test us1_access_consent_and_schema_fixtures -- schema_fixtures_reject_unknown_identity_fields_and_empty_eligible_registry
+          cargo test --locked --package account_policy --test us1_access_consent_and_schema_fixtures -- schema_fixtures_reject_external_identifiers_and_empty_eligible_registry
 
       # The api_runtime workspace tests invoke Vite to build the draft pages.
       - name: Web install

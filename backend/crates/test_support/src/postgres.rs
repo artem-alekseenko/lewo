@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::core::error::TestcontainersError;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
 use tokio::time::timeout;
@@ -37,25 +38,16 @@ impl PostgresTestEnv {
     /// Does not hard-code a platform-specific Docker binary path and does not reuse
     /// developer probe containers.
     ///
-    /// Retries once when the published port is allocated but the admin database is not
-    /// connectable within [`READY_TIMEOUT`]. That failure mode appears under concurrent
-    /// Testcontainers load on Docker Desktop/WSL and is not a product regression.
+    /// Retries once when Docker reports no published port or the admin database is
+    /// not connectable within [`READY_TIMEOUT`].
     pub async fn start() -> Result<Self> {
         match Self::start_once().await {
-            Ok(env) => Ok(env),
-            Err(first_error) => {
-                let message = format!("{first_error:#}");
-                if message.contains("not ready within") {
-                    Self::start_once().await.with_context(|| {
-                        format!(
-                            "PostgreSQL testcontainer retry after readiness failure also failed \
-                             (first error: {message})"
-                        )
-                    })
-                } else {
-                    Err(first_error)
-                }
+            Err(first_error) if retryable_start_error(&first_error) => {
+                Self::start_once().await.with_context(|| {
+                    format!("PostgreSQL testcontainer startup retry failed (first error: {first_error:#})")
+                })
             }
+            result => result,
         }
     }
 
@@ -205,6 +197,13 @@ impl PostgresTestEnv {
     }
 }
 
+fn retryable_start_error(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<TestcontainersError>(),
+        Some(TestcontainersError::PortNotExposed { .. })
+    ) || format!("{error:#}").contains("not ready within")
+}
+
 /// Isolated database created inside a [`PostgresTestEnv`].
 ///
 /// Call [`Self::cleanup`] for deterministic database removal. Dropping
@@ -307,4 +306,24 @@ fn unique_suffix() -> String {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     format!("{nanos:x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_retries_for_missing_published_port_and_readiness_timeout() {
+        let missing_port = TestcontainersError::PortNotExposed {
+            id: "test-container".into(),
+            port: 5432.into(),
+        };
+        assert!(retryable_start_error(&missing_port.into()));
+        assert!(retryable_start_error(&anyhow::anyhow!(
+            "PostgreSQL not ready within 90s"
+        )));
+        assert!(!retryable_start_error(&anyhow::anyhow!(
+            "failed to start PostgreSQL testcontainer: Docker permission denied"
+        )));
+    }
 }
