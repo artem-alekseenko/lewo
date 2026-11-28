@@ -470,7 +470,10 @@ async function runOneTaskCampaign(
     taskBatch: toCampaignTaskBatchStatus(ctx.taskBatch),
   };
 
-  setHandler(getDevelopmentRunStatus, () => toStatus(state));
+  setHandler(getDevelopmentRunStatus, () => ({
+    ...toStatus(state),
+    sourcePlanLocator: working.plan.sourcePlanLocator,
+  }));
 
   if (resumableCampaignEnabled) {
     setHandler(requestDevelopmentRunPause, () => {
@@ -1012,6 +1015,7 @@ async function runOneTaskCampaign(
           sourceWorkflowId: childHandle.workflowId,
           sourceFirstExecutionRunId: firstExecutionRunId,
           readyForCommit: childResult,
+          ...(patched("campaign-commit-task-definition-v1") ? { taskDefinitionAuthority: authority } : {}),
         };
 
         let commitHandle: Awaited<ReturnType<typeof startChild>>;

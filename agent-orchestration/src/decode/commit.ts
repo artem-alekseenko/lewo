@@ -13,6 +13,7 @@ import type { CheckoutSynchronizationFailureCode } from "../contracts/checkout-s
 import { CHECKOUT_SYNCHRONIZATION_FAILURE_CODES } from "../contracts/checkout-sync.js";
 import { decodeArtifactBinding, decodeExecutionScopeKey } from "./artifacts.js";
 import { decodeAuthorizationDigest } from "./digests.js";
+import { decodeTrustedTaskExecutionAuthority } from "./development-run.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 import { decodeReadyForCommitResult } from "./results.js";
 import { decodeTreeRevision } from "./stages.js";
@@ -127,54 +128,9 @@ export function decodeCommitTaskInput(
   }
   assertExactKeys(
     value,
-    ["sourceWorkflowId", "sourceFirstExecutionRunId", "readyForCommit"],
-    label,
-  );
-  const sourceWorkflowId = decodeNonEmptyString(
-    value.sourceWorkflowId,
-    `${label}.sourceWorkflowId`,
-  );
-  const sourceFirstExecutionRunId = decodeNonEmptyString(
-    value.sourceFirstExecutionRunId,
-    `${label}.sourceFirstExecutionRunId`,
-  );
-  try {
-    assertValidTemporalRunId(sourceFirstExecutionRunId);
-  } catch {
-    failDecode(
-      `${label}.sourceFirstExecutionRunId: must be a lowercase Temporal run UUID`,
-    );
-  }
-  return {
-    sourceWorkflowId,
-    sourceFirstExecutionRunId,
-    readyForCommit: decodeReadyForCommitResult(
-      value.readyForCommit,
-      `${label}.readyForCommit`,
-    ),
-  };
-}
-
-/**
- * Strict decoder for Workflow → commitAcceptedRevision Activity input.
- */
-export function decodeCommitAcceptedRevisionInput(
-  value: unknown,
-  label = "CommitAcceptedRevisionInput",
-): CommitAcceptedRevisionInput {
-  assertObject(value, label);
-  for (const banned of FORBIDDEN_COMMIT_TASK_INPUT_KEYS) {
-    if (banned in value) {
-      failDecode(`${label}: forbidden field ${banned}`);
-    }
-  }
-  assertExactKeys(
-    value,
     [
-      "sourceWorkflowId",
-      "sourceFirstExecutionRunId",
-      "readyForCommit",
-      "commitTimestampUnixSeconds",
+      "sourceWorkflowId", "sourceFirstExecutionRunId", "readyForCommit",
+      ...("taskDefinitionAuthority" in value ? ["taskDefinitionAuthority"] : []),
     ],
     label,
   );
@@ -200,10 +156,37 @@ export function decodeCommitAcceptedRevisionInput(
       value.readyForCommit,
       `${label}.readyForCommit`,
     ),
+    ...("taskDefinitionAuthority" in value ? {
+      taskDefinitionAuthority: decodeTrustedTaskExecutionAuthority(
+        value.taskDefinitionAuthority, `${label}.taskDefinitionAuthority`,
+      ),
+    } : {}),
+  };
+}
+
+/**
+ * Strict decoder for Workflow → commitAcceptedRevision Activity input.
+ */
+export function decodeCommitAcceptedRevisionInput(
+  value: unknown,
+  label = "CommitAcceptedRevisionInput",
+): CommitAcceptedRevisionInput {
+  assertObject(value, label);
+  const { commitMessageFormat, commitTimestampUnixSeconds, ...workflowInput } = value;
+  if ("commitMessageFormat" in value && commitMessageFormat !== "conventional/1") {
+    failDecode(`${label}.commitMessageFormat: unsupported`);
+  }
+  const taskInput = decodeCommitTaskInput(workflowInput, label);
+  if (taskInput.taskDefinitionAuthority !== undefined && commitMessageFormat === undefined) {
+    failDecode(`${label}: taskDefinitionAuthority requires commitMessageFormat`);
+  }
+  return {
+    ...taskInput,
     commitTimestampUnixSeconds: decodeUnixSeconds(
-      value.commitTimestampUnixSeconds,
+      commitTimestampUnixSeconds,
       `${label}.commitTimestampUnixSeconds`,
     ),
+    ...(commitMessageFormat === "conventional/1" ? { commitMessageFormat } : {}),
   };
 }
 

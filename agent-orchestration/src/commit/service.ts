@@ -14,6 +14,9 @@ import { decodeCommittedResult } from "../decode/commit.js";
 import { DecodeError } from "../decode/errors.js";
 import { commitActivityKey } from "../pure/activity-keys.js";
 import { buildCommitExecutionAuthority } from "../pure/commit-authority.js";
+import { campaignCommitHeader, standaloneCommitTaskId } from "../pure/commit-message.js";
+import { isPlanAuthorityError } from "../plan/errors.js";
+import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-authority.js";
 import { reverifyReadyForCommitProvenance } from "../pure/commit-provenance.js";
 import { deriveWorkspaceRefId } from "../storage/opaque-id.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
@@ -45,6 +48,7 @@ import {
   synchronizeCheckedOutTarget,
 } from "./checkout-sync.js";
 import { observeTreeRevisionFromGitArchiveTar } from "../reviewer/snapshot-observe.js";
+import { lintCommitMessage } from "./lint-message.js";
 
 export interface CommitServiceDeps {
   config: CommitRuntimeConfig;
@@ -152,7 +156,7 @@ export class CommitService {
       acceptedRevision: ready.acceptedRevision,
     });
 
-    const authority = this.buildAuthority(ready);
+    const authority = this.buildAuthority(input);
     const canonicalInputDigest = digestCommitAcceptedRevisionInvocation({
       input,
       authority,
@@ -262,9 +266,9 @@ export class CommitService {
     });
   }
 
-  private buildAuthority(
-    ready: ReadyForCommitResult,
-  ): CommitExecutionAuthorityV1 {
+  private buildAuthority(input: CommitAcceptedRevisionInput): CommitExecutionAuthorityV1 {
+    const ready = input.readyForCommit;
+    const header = input.commitMessageFormat === undefined ? undefined : this.buildHeader(input);
     const base = buildCommitExecutionAuthority({
       repositoryKey: this.config.capabilities.repository.repositoryKey,
       targetRef: this.config.targetRef,
@@ -275,6 +279,7 @@ export class CommitService {
       taskKey: ready.taskKey,
       executionScopeKey: ready.executionScopeKey,
       acceptedRevision: ready.acceptedRevision,
+      ...(header === undefined ? {} : { header }),
     });
     if (this.hooks.rewriteTrustedCommitMessage === undefined) {
       return base;
@@ -285,6 +290,31 @@ export class CommitService {
         base.trustedCommitMessage,
       ),
     };
+  }
+
+  private buildHeader(input: CommitAcceptedRevisionInput): string {
+    const { taskKey } = input.readyForCommit;
+    const definition = input.taskDefinitionAuthority;
+    if (definition === undefined) {
+      const id = standaloneCommitTaskId(input.sourceFirstExecutionRunId);
+      return `chore(agent): apply accepted task changes (${id})`;
+    }
+
+    const repository = this.config.capabilities.repository;
+    if (definition.taskKey !== taskKey || definition.sourceRepositoryKey !== repository.repositoryKey) {
+      failCommit("commit_authorization_invalid", "commit task definition does not match the accepted task or repository");
+    }
+    try {
+      const resolved = resolveExactTaskDefinitionFromAuthority(definition, {
+        resolveRepositoryRoot: () => repository.repositoryRoot,
+      });
+      return campaignCommitHeader({ ...definition, instruction: resolved.canonical.instruction });
+    } catch (error) {
+      if (isPlanAuthorityError(error)) {
+        failCommit("commit_authorization_invalid", `cannot prove commit task definition: ${error.code}`);
+      }
+      throw error;
+    }
   }
 
   private performCommit(
@@ -524,6 +554,9 @@ export class CommitService {
 
     // Use the exact authority values that entered the idempotency digest.
     const message = authority.trustedCommitMessage;
+    if (input.commitMessageFormat !== undefined) {
+      lintCommitMessage(message);
+    }
     const expectedAuthor = formatIdentityLine(
       authority.authorName,
       authority.authorEmail,

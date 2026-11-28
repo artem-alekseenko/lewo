@@ -420,6 +420,10 @@ function commitAcceptedRevisionInputShape(
     sourceWorkflowId: input.sourceWorkflowId,
     sourceFirstExecutionRunId: input.sourceFirstExecutionRunId,
     commitTimestampUnixSeconds: input.commitTimestampUnixSeconds,
+    ...(input.commitMessageFormat === undefined ? {} : { commitMessageFormat: input.commitMessageFormat }),
+    ...(input.taskDefinitionAuthority === undefined ? {} : {
+      taskDefinitionAuthority: canonicalizeTrustedTaskExecutionAuthority(input.taskDefinitionAuthority),
+    }),
     readyForCommit: {
       outcome: input.readyForCommit.outcome,
       executionScopeKey: input.readyForCommit.executionScopeKey,

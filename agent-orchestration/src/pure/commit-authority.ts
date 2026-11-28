@@ -16,6 +16,7 @@ export function buildCommitExecutionAuthority(input: {
   taskKey: string;
   executionScopeKey: string;
   acceptedRevision: string;
+  header?: string;
   /**
    * Optional precomputed / test-injected message. Production leaves unset so
    * `buildTrustedCommitMessage` is the sole message authority.
@@ -28,6 +29,7 @@ export function buildCommitExecutionAuthority(input: {
       taskKey: input.taskKey,
       executionScopeKey: input.executionScopeKey,
       acceptedRevision: input.acceptedRevision,
+      ...(input.header === undefined ? {} : { header: input.header }),
     });
   return {
     schemaVersion: "commit-execution-authority/1",

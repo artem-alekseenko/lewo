@@ -12,6 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createTemporalClient } from "./connection.js";
 import { queryDevelopmentRunExecutionView } from "./development-run-query.js";
+import type { DevelopmentRunStatus } from "../contracts/development-run.js";
+import { lintCommitMessage } from "../commit/lint-message.js";
+import { campaignCommitTaskId } from "../pure/commit-message.js";
 import {
   exportSnapshotToBranch,
   followUpEntry,
@@ -64,7 +67,12 @@ function followUpsFile(storageRoot: string): string {
   return path.join(storageRoot, "followups", `${currentFeature()}.md`);
 }
 
-function exportStoppedTask(task: StoppedTask, taskKey: string, storageRoot: string): void {
+function exportStoppedTask(
+  task: StoppedTask,
+  taskKey: string,
+  plan: Pick<DevelopmentRunStatus, "sourcePlanLocator" | "planDigest">,
+  storageRoot: string,
+): void {
   const snapshot = task.continuationScope?.snapshot;
   const base = task.continuationScope?.sourceBaseRevision;
   if (snapshot?.objectId === undefined || snapshot.treeRevision === undefined ||
@@ -74,13 +82,20 @@ function exportStoppedTask(task: StoppedTask, taskKey: string, storageRoot: stri
   }
   const repositoryRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   const branch = wipBranchName(currentFeature(), taskKey, task.executionScopeKey);
+  const id = campaignCommitTaskId({ ...plan, taskKey });
+  const message = [
+    `chore(agent): save unaccepted task snapshot (${id})`,
+    "",
+    `LEWO-Snapshot: ${snapshot.objectId}`,
+  ].join("\n");
+  lintCommitMessage(message);
   exportSnapshotToBranch({
     repositoryRoot,
     snapshotTarPath: path.join(storageRoot, "cap", "snapshot-objects", "snapshots", "objects", snapshot.objectId),
     baseRevision: base,
     expectedTreeRevision: snapshot.treeRevision,
     branch,
-    message: `wip: unaccepted ${taskKey} snapshot ${snapshot.objectId}\n\nUnreviewed task snapshot exported by development:watch. Not an accepted result.`,
+    message,
   });
   process.stdout.write(`unaccepted work saved as branch ${branch}\n`);
 }
@@ -159,7 +174,7 @@ async function main(): Promise<void> {
             process.stdout.write(
               `task ${status.activeTaskKey} stopped: outcome=${result.outcome} kind=${result.kind ?? "-"} code=${result.workflowBlockCode ?? result.workflowFailureCode ?? "-"}\n`,
             );
-            exportStoppedTask(result, status.activeTaskKey, storageRoot);
+            exportStoppedTask(result, status.activeTaskKey, status, storageRoot);
           } catch (error) {
             process.stdout.write(`could not read stopped task: ${error instanceof Error ? error.message : String(error)}\n`);
           }

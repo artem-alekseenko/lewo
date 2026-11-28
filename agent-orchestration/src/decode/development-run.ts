@@ -911,6 +911,7 @@ export function decodeDevelopmentRunStatus(
   const baseKeys = [
     "stage",
     "planDigest",
+    ...("sourcePlanLocator" in value ? ["sourcePlanLocator"] : []),
     "activeTaskKey",
     "sourceRunTaskWorkflowId",
     "sourceRunTaskFirstExecutionRunId",
@@ -962,6 +963,10 @@ export function decodeDevelopmentRunStatus(
       ]
     : baseKeys;
   assertExactKeys(value, statusKeys, label);
+  const sourcePlanLocator = value.sourcePlanLocator;
+  if ("sourcePlanLocator" in value && (typeof sourcePlanLocator !== "string" || sourcePlanLocator.length === 0)) {
+    failDecode(`${label}.sourcePlanLocator: must be a non-empty string`);
+  }
   if (typeof value.stage !== "string" || !DEVELOPMENT_RUN_STAGES.has(value.stage)) {
     failDecode(`${label}.stage: unknown`);
   }
@@ -1158,6 +1163,7 @@ export function decodeDevelopmentRunStatus(
   return {
     stage: value.stage as DevelopmentRunStatus["stage"],
     planDigest: decodeTaskPlanDigest(value.planDigest, `${label}.planDigest`),
+    ...(typeof sourcePlanLocator === "string" ? { sourcePlanLocator } : {}),
     activeTaskKey,
     sourceRunTaskWorkflowId,
     sourceRunTaskFirstExecutionRunId,
