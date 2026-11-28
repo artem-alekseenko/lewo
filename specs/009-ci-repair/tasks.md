@@ -2,26 +2,26 @@
 
 The evidence and acceptance checks are in [spec.md](spec.md), [research.md](research.md), and [quickstart.md](quickstart.md). Keep production, external repositories, publication, and deployment outside the campaign. Use advisory, compatibility, and image inventory evidence. Preserve all active security gates and test coverage. If upstream resolution is unavailable, report the precise blocker and retain the gate failure. Apply the repository's normal-speed CPU policy to every check.
 
-## US1 — Clean identity builds
+## Phase 1: Clean identity builds (US1)
 
 - [ ] T001 [US1] In `backend/crates/identity_access/src/infrastructure/`, gate the test-only repository and digest helpers and their imports. Check zero baseline warnings with default features disabled and with `firebase-test-support`. Check the all-feature build and preserve the test-support API. (refs: FR-001) (validation: cargo-fmt-check; cargo-check; cargo-clippy) (depends: none)
 
-## US3 — Quickstart suites are discoverable
+## Phase 2: Quickstart suites are discoverable (US3)
 
 - [ ] T002 [US3] Resolve the three `auth_` and `owner_export_` collisions in `backend/crates/api_runtime/src/http/rate_limit.rs`, `backend/crates/lewo_tests/tests/isolated_stand_auth.rs`, and `backend/crates/account_policy/src/application/rights.rs`. Preserve their assertions and intended membership. Check that quickstart discovery reports no collisions for these two prefixes. (refs: FR-003) (validation: cargo-fmt-check; cargo-check) (depends: T001)
 - [ ] T003 [US3] Resolve the three `identity_` collisions in the account-policy interface and fixture suite and the api_runtime account-policy route tests. Update the affected selector in `.github/workflows/ci.yml`. Preserve assertions and gate behavior. Run quickstart `--list` and `--run` successfully. (refs: FR-003) (validation: cargo-fmt-check; cargo-package-test:account_policy:us1_access_consent_and_schema_fixtures) (depends: T002)
 
-## US2 — Rust dependency checks pass
+## Phase 3: Rust dependency checks pass (US2)
 
 - [ ] T004 [US2] Update the seven compatible transitive packages listed in `research.md` in `backend/Cargo.lock`, using targeted Cargo updates. Verify the affected copies are fixed for those packages and the locked workspace checks. Preserve exact direct pins and existing policy. (refs: FR-002) (validation: cargo-check) (depends: T003)
 - [ ] T005 [US2] Resolve the `sqlx-sqlite → libsqlite3-sys` finding in `backend/Cargo.toml` and `backend/Cargo.lock` through a supported parent or feature change. Keep required PostgreSQL features. If the gated SQLx pin changes, keep the probe and reviewed gate evidence aligned. Verify the affected copy is resolved and the existing migration smoke test passes. (refs: FR-002) (validation: cargo-check; cargo-test:profile_migration_smoke:profile_postgres_migration_versions_are_globally_unique_and_ordered) (depends: T004)
 - [ ] T006 [US2] Resolve the `jsonwebtoken → elliptic-curve → crypto-bigint` finding in `backend/Cargo.toml` and `backend/Cargo.lock` through a supported parent or feature change. Preserve JWT algorithms and trust checks and align the probe and gate evidence if the direct pin changes. Verify the affected copy, JWT trust test, and existing advisory policy. (refs: FR-002) (validation: cargo-check; cargo-test:auth_jwt_trust_matrix:issuer_mismatch_stays_invalid) (depends: T005)
 
-## US4 — Local application image passes its scan
+## Phase 4: Local application image passes its scan (US4)
 
 - [ ] T007 [US4] Refresh the runtime image pin in `deploy/Containerfile` to a supported digest that remedies the seven baseline Debian findings. Preserve the non-root user and entry points. Build locally, record the immutable image digest, and verify the final-image scanner reports no unexcepted findings. (refs: FR-004) (validation: docker-compose-build-app; record-image-digest) (depends: T006)
 
-## Campaign verification
+## Phase 5: Campaign verification
 
 - [ ] T008 Run the final dependency, quickstart, and local image verification in `specs/009-ci-repair/quickstart.md`. Record actual outcomes and the tested digest in `specs/009-ci-repair/verification.md`. Confirm the focused Rust checks, advisory and filter gates, and local non-root image smoke and scan. (refs: SC-001; SC-002; SC-003; SC-004) (validation: cargo-clippy; docker-compose-build-app; record-image-digest) (depends: T007)
 
