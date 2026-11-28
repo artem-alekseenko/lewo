@@ -226,7 +226,7 @@ fn spawn_process(config: &ProcessConfig) -> Result<Child> {
     let mut command = Command::new(executable);
     command
         .arg("--exact")
-        .arg("isolated_stand_auth_requires_verified_email_and_exact_consent")
+        .arg("auth_isolated_stand_requires_verified_email_and_exact_consent")
         .env(PROCESS_FLAG, "1")
         .env("LEWO_DOCUMENT_ORIGIN_CONTEXT", ISOLATED_CONTEXT)
         .env("LEWO_FIREBASE_PROJECT_ID", ISOLATED_PROJECT)
@@ -649,7 +649,7 @@ async fn run_stand_process() -> Result<()> {
 }
 
 #[tokio::test]
-async fn isolated_stand_auth_requires_verified_email_and_exact_consent() -> Result<()> {
+async fn auth_isolated_stand_requires_verified_email_and_exact_consent() -> Result<()> {
     if std::env::var_os(PROCESS_FLAG).is_some() {
         return run_stand_process().await;
     }

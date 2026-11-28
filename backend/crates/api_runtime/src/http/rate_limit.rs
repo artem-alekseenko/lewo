@@ -1016,7 +1016,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn account_policy_preauth_limit_uses_bounded_code_only() {
+    async fn account_policy_pre_authentication_limit_uses_bounded_code_only() {
         let clock = RateLimitClock::production();
         let state = GuidedRateLimitState::from_settings_with_clock(
             &tiny_settings(1, 60, 10),

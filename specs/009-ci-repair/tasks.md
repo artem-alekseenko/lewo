@@ -8,7 +8,7 @@ The evidence and acceptance checks are in [spec.md](spec.md), [research.md](rese
 
 ## Phase 2: Quickstart suites are discoverable (US3)
 
-- [ ] T002 [US3] Resolve `auth_` and `owner_export_` collisions under `backend/crates/` in `api_runtime/src/http/rate_limit.rs`, `lewo_tests/tests/isolated_stand_auth.rs`, and `account_policy/src/application/rights.rs`. Use only the product diff from `wip/009-ci-repair/t002-cysshmgd` as a draft. Preserve assertions and intended membership. Verify discovery reports neither collision. (refs: FR-003) (validation: cargo-fmt-check; cargo-check) (depends: T001)
+- [x] T002 [US3] Resolve `auth_` and `owner_export_` collisions under `backend/crates/` in `api_runtime/src/http/rate_limit.rs`, `lewo_tests/tests/isolated_stand_auth.rs`, and `account_policy/src/application/rights.rs`. Use only the product diff from `wip/009-ci-repair/t002-cysshmgd` as a draft. Preserve assertions and intended membership. Verify discovery reports neither collision. (refs: FR-003) (validation: cargo-fmt-check; cargo-check) (depends: T001)
 - [ ] T003 [US3] Resolve the three `identity_` collisions in the account-policy interface and fixture suite and the api_runtime account-policy route tests. Update the affected selector in `.github/workflows/ci.yml`. Preserve assertions and gate behavior. Run quickstart `--list` and `--run` successfully. (refs: FR-003) (validation: cargo-fmt-check; cargo-package-test:account_policy:us1_access_consent_and_schema_fixtures) (depends: T002)
 
 ## Phase 3: Rust dependency checks pass (US2)

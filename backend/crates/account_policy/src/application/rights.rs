@@ -544,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_owner_export_is_empty_and_non_enumerating() {
+    fn owner_export_for_unknown_owner_is_empty_and_non_enumerating() {
         let empty = json!({
             "evidence": [],
             "entitlements": [],
