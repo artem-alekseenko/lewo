@@ -87,6 +87,7 @@ export const WEB_TYPECHECK_COMMAND = "npm --prefix web run typecheck";
 export const WEB_UNIT_COMMAND = "npm --prefix web run test:unit";
 export const WEB_BUILD_COMMAND = "npm --prefix web run build";
 export const WEB_BROWSER_COMMAND = "npm --prefix web run test:e2e";
+export const QUICKSTART_RUN_COMMAND = "bash deploy/scripts/verify-quickstart-filters.sh --run";
 
 const WEB_COMMANDS_IN_ORDER = [
   WEB_TYPECHECK_COMMAND,
@@ -161,6 +162,11 @@ const GATE_CATALOG: Readonly<
     id: "contracts-verify-generated",
     argv: ["bash", "scripts/contracts/verify-generated.sh"],
     selectionReason: "TypeSpec/contracts family gate (testing.md)",
+  },
+  [QUICKSTART_RUN_COMMAND]: {
+    id: "quickstart-run",
+    argv: ["bash", "deploy/scripts/verify-quickstart-filters.sh", "--run"],
+    selectionReason: "Quickstart filter discovery and integration tests with Docker",
   },
   "docker compose build app": {
     id: "docker-compose-build-app",

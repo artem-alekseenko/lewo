@@ -23,7 +23,7 @@
  * identities web-typecheck, web-test-unit, web-build, and web-browser, the
  * fixed orchestrator identity ao-typecheck, and the fixed Cargo family
  * identities cargo-fmt-check, cargo-check, cargo-clippy, and
- * cargo-workspace-test. Those Cargo identities have no parameters. Legacy
+ * cargo-workspace-test, plus quickstart-run. Those identities have no parameters. Legacy
  * campaigns do not accept any of these ordinary-checks identities.
  *
  * Those campaigns may also freeze a bounded `(scope: path; path)` declaration.
@@ -56,6 +56,7 @@ import { isOrdinaryChecksVerificationAuthority } from "../plan/verification-auth
 import { LEWO_BACKEND_RUST_FAMILY_COMMANDS } from "../validation/cargo-grammar.js";
 import {
   isSafeRepoRelativePath,
+  QUICKSTART_RUN_COMMAND,
   resolveRequiredCommandIdentity,
   selectRequiredGates,
   WEB_BROWSER_COMMAND,
@@ -148,6 +149,7 @@ const ORDINARY_CHECKS_TASK_TOOL_COMMANDS: Readonly<Record<string, string>> =
     "cargo-check": CARGO_CHECK_COMMAND,
     "cargo-clippy": CARGO_CLIPPY_COMMAND,
     "cargo-workspace-test": CARGO_WORKSPACE_TEST_COMMAND,
+    "quickstart-run": QUICKSTART_RUN_COMMAND,
   });
 
 /**

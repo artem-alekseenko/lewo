@@ -79,6 +79,29 @@ function assertArgvHasNoShell(command: string): void {
   assert.notEqual(resolved.gate.argv[0], "bash");
 }
 
+it("selects the fixed quickstart integration command from a frozen task", () => {
+  const commands = deriveTrustedTaskNamedCommands({
+    repositoryKey: "lewo",
+    ...ORDINARY,
+    definition: definition("t003", "T003", "Verify the filters (validation: quickstart-run)"),
+  });
+  const selection = selectRequiredGates({
+    repositoryKey: "lewo",
+    ...ORDINARY,
+    changedPaths: [],
+    taskNamedCommands: commands,
+  });
+
+  assert.deepEqual(selection.unresolvedRequired, []);
+  assert.deepEqual(selection.gates.find(({ id }) => id === "quickstart-run")?.argv, [
+    "bash", "deploy/scripts/verify-quickstart-filters.sh", "--run",
+  ]);
+  assert.equal(
+    resolveRequiredCommandIdentity("bash deploy/scripts/verify-quickstart-filters.sh --run extra").kind,
+    "unresolved",
+  );
+});
+
 function runGit(cwd: string, args: string[]): string {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
