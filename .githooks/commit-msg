@@ -11,5 +11,17 @@ if [ ! -f "$package_dir/node_modules/@commitlint/cli/cli.js" ]; then
   printf '%s\n' 'Install commitlint with npm --prefix agent-orchestration ci.' >&2
   exit 1
 fi
-exec node "$package_dir/node_modules/@commitlint/cli/cli.js" \
+
+# Git clients can invoke hooks without the interactive shell's nvm PATH.
+node_version=$(cat "$package_dir/.nvmrc")
+nvm_dir=${NVM_DIR:-${HOME:-}/.nvm}
+node_dir=${LEWO_NODE_DIR:-$nvm_dir/versions/node/v${node_version#v}/bin}
+if [ -x "$node_dir/node" ]; then
+  commitlint_node=$node_dir/node
+elif ! commitlint_node=$(command -v node); then
+  printf 'Install Node.js %s or set LEWO_NODE_DIR to its bin directory.\n' "$node_version" >&2
+  exit 1
+fi
+
+exec "$commitlint_node" "$package_dir/node_modules/@commitlint/cli/cli.js" \
   --config "$package_dir/commitlint.config.cjs" --strict --edit "$message_file"
