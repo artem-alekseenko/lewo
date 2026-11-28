@@ -36,6 +36,7 @@ pub const DELETED_IDENTITY_DIGEST_BYTES: usize = 32;
 const MINIMUM_HMAC_KEY_BYTES: usize = 32;
 const MAXIMUM_HMAC_KEY_BYTES: usize = 64;
 const MAXIMUM_KEY_ID_CHARS: usize = 64;
+#[cfg(feature = "phase10-test-support")]
 const MAXIMUM_PURPOSE_CHARS: usize = 64;
 const MAXIMUM_RETAINED_KEYS: usize = 31;
 
@@ -47,6 +48,7 @@ const MAXIMUM_RETAINED_KEYS: usize = 31;
 pub struct DigestKeyPurpose(Box<str>);
 
 impl DigestKeyPurpose {
+    #[cfg(feature = "phase10-test-support")]
     pub fn new(value: String) -> Result<Self, DeletedIdentityDigestError> {
         if value.is_empty()
             || value.chars().count() > MAXIMUM_PURPOSE_CHARS
@@ -137,6 +139,7 @@ impl DigestKeyMaterial {
     ///
     /// This constructor is intended for configuration containing a persisted
     /// expected key ID. Reusing an old ID with different bytes is rejected.
+    #[cfg(feature = "phase10-test-support")]
     pub fn from_expected_key_id(
         expected_key_id: DigestKeyId,
         purpose: DigestKeyPurpose,
@@ -220,6 +223,7 @@ pub struct RetainedDeletedIdentityKey {
 }
 
 impl RetainedDeletedIdentityKey {
+    #[cfg(feature = "phase10-test-support")]
     pub fn new(
         material: DigestKeyMaterial,
         verify_until: ServerInstant,
@@ -236,6 +240,7 @@ impl RetainedDeletedIdentityKey {
         self.material.key_id()
     }
 
+    #[cfg(feature = "phase10-test-support")]
     #[must_use]
     pub const fn verify_until(&self) -> ServerInstant {
         self.verify_until
@@ -348,6 +353,7 @@ impl DeletedIdentityDigestCandidate {
         &self.digest
     }
 
+    #[cfg(feature = "phase10-test-support")]
     #[must_use]
     pub fn key_id(&self) -> &DigestKeyId {
         &self.key_id

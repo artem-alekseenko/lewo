@@ -21,6 +21,7 @@ use crate::application::ports::mapping_repository::{
 };
 use crate::application::ports::policy_repository::{PolicyPrincipalId, PolicyRepositoryError};
 use crate::application::ports::tombstone_repository::TombstoneRepositoryError;
+#[cfg(feature = "phase10-test-support")]
 use crate::domain::mapping_conflict::MappingConflictKind;
 use crate::infrastructure::crypto::deleted_identity_digest::DeletedIdentityDigest;
 

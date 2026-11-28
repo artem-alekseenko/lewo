@@ -19,10 +19,12 @@ pub use identity_audit_repository::SqlxIdentityAuditRepository;
 #[cfg(feature = "phase10-test-support")]
 pub use identity_resolution_unit_of_work::IdentityResolutionTestHooks;
 pub use identity_resolution_unit_of_work::SqlxIdentityResolutionUnitOfWork;
+#[cfg(feature = "phase10-test-support")]
 pub use mapping_repository::SqlxMappingRepository;
 #[cfg(feature = "phase10-test-support")]
 pub use policy_provisioning_transaction::PolicyProvisioningTestHooks;
 pub use policy_provisioning_transaction::SqlxPolicyProvisioningTransaction;
+#[cfg(feature = "phase10-test-support")]
 pub use policy_repository::SqlxPolicyRepository;
 pub use retention_repository::SqlxIdentityRetentionRepository;
 pub use tombstone_repository::SqlxTombstoneRepository;

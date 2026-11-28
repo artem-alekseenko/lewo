@@ -4,7 +4,7 @@ The evidence and acceptance checks are in [spec.md](spec.md), [research.md](rese
 
 ## Phase 1: Clean identity builds (US1)
 
-- [ ] T001 [US1] Gate test-only repository and digest helpers and their imports in `backend/crates/identity_access/src/infrastructure/`. Use only the product diff from `wip/009-ci-repair/t001-ekoomwdx` as an unaccepted draft. Check zero baseline warnings with default features disabled and with `firebase-test-support`. Check the all-feature build and preserve the test-support API. (refs: FR-001) (validation: cargo-fmt-check; cargo-check; cargo-clippy) (depends: none)
+- [x] T001 [US1] Gate test-only repository and digest helpers and their imports in `backend/crates/identity_access/src/infrastructure/`. Use only the product diff from `wip/009-ci-repair/t001-ekoomwdx` as an unaccepted draft. Check zero baseline warnings with default features disabled and with `firebase-test-support`. Check the all-feature build and preserve the test-support API. (refs: FR-001) (validation: cargo-fmt-check; cargo-check; cargo-clippy) (depends: none)
 
 ## Phase 2: Quickstart suites are discoverable (US3)
 

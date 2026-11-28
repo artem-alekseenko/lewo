@@ -1,13 +1,18 @@
 //! SQLx adapter for policy principals and complete account-policy state.
 
+#[cfg(feature = "phase10-test-support")]
 use async_trait::async_trait;
+#[cfg(feature = "phase10-test-support")]
+use sqlx::PgPool;
 use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, PgPool, Row};
+use sqlx::{PgConnection, Row};
 
+#[cfg(feature = "phase10-test-support")]
 use crate::application::ports::ExternalIdentity;
+#[cfg(feature = "phase10-test-support")]
+use crate::application::ports::policy_repository::PolicyRepository;
 use crate::application::ports::policy_repository::{
-    PolicyPrincipalId, PolicyPrincipalSnapshot, PolicyRepository, PolicyRepositoryError,
-    PolicyRepositoryWriteResult,
+    PolicyPrincipalId, PolicyPrincipalSnapshot, PolicyRepositoryError, PolicyRepositoryWriteResult,
 };
 use crate::application::ports::provision_policy_principal::{
     AdultEligibilityDecision, AdultPolicyEvidence, PolicyLifecycle, ProductAccessDecision,
@@ -33,11 +38,13 @@ pub(crate) struct PolicyRowLockCoordination {
 }
 
 /// PostgreSQL implementation of the policy repository port.
+#[cfg(feature = "phase10-test-support")]
 #[derive(Clone)]
 pub struct SqlxPolicyRepository {
     pool: PgPool,
 }
 
+#[cfg(feature = "phase10-test-support")]
 impl SqlxPolicyRepository {
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
@@ -45,6 +52,7 @@ impl SqlxPolicyRepository {
     }
 }
 
+#[cfg(feature = "phase10-test-support")]
 #[async_trait]
 impl PolicyRepository for SqlxPolicyRepository {
     async fn find_by_external_identity(

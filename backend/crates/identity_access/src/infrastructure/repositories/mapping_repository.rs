@@ -1,26 +1,37 @@
 //! SQLx ProductUser/mapping adapter with deterministic concurrency-loser resolution.
 
+#[cfg(feature = "phase10-test-support")]
 use std::sync::Arc;
 
+#[cfg(feature = "phase10-test-support")]
 use async_trait::async_trait;
-use shared_kernel::{ProductUserId, ServerClock};
-use sqlx::{PgConnection, PgPool, Row};
+use shared_kernel::ProductUserId;
+#[cfg(feature = "phase10-test-support")]
+use shared_kernel::ServerClock;
+#[cfg(feature = "phase10-test-support")]
+use sqlx::PgPool;
+use sqlx::{PgConnection, Row};
 
+use crate::application::ports::mapping_repository::MappingRepositoryError;
+#[cfg(feature = "phase10-test-support")]
 use crate::application::ports::mapping_repository::{
-    MappingCreateOutcome, MappingRepository, MappingRepositoryError, MappingResolution,
-    MappingRuleVersion,
+    MappingCreateOutcome, MappingRepository, MappingResolution, MappingRuleVersion,
 };
 use crate::application::ports::policy_repository::PolicyPrincipalId;
 
-use super::{generate_uuid_v4, parse_uuid_text, uuid_text};
+#[cfg(feature = "phase10-test-support")]
+use super::generate_uuid_v4;
+use super::{parse_uuid_text, uuid_text};
 
 /// PostgreSQL mapping repository.
+#[cfg(feature = "phase10-test-support")]
 #[derive(Clone)]
 pub struct SqlxMappingRepository {
     pool: PgPool,
     clock: Arc<dyn ServerClock + Send + Sync>,
 }
 
+#[cfg(feature = "phase10-test-support")]
 impl SqlxMappingRepository {
     #[must_use]
     pub fn new(pool: PgPool, clock: Arc<dyn ServerClock + Send + Sync>) -> Self {
@@ -28,6 +39,7 @@ impl SqlxMappingRepository {
     }
 }
 
+#[cfg(feature = "phase10-test-support")]
 #[async_trait]
 impl MappingRepository for SqlxMappingRepository {
     async fn find_by_policy_principal(
