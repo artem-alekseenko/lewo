@@ -42,18 +42,21 @@ export const MODEL_RUNTIME_BACKENDS: readonly ModelRuntimeBackend[] = [
 ] as const;
 
 /**
- * Cursor catalog effort suffixes proven from `agent models` (2026.08.25-3e8eec8):
- * low | medium | high | xhigh. Fast variants are a separate catalog id suffix
- * and are not selected by this effort enum.
+ * Cursor catalog suffixes for explicit effort and speed selections. Each
+ * selection still requires an exact model ID in the installed Cursor catalog.
  */
-export type CursorReasoningEffort = "low" | "medium" | "high" | "xhigh";
-
-export const CURSOR_REASONING_EFFORTS: readonly CursorReasoningEffort[] = [
+export const CURSOR_REASONING_EFFORTS = [
   "low",
   "medium",
   "high",
   "xhigh",
+  "low-fast",
+  "medium-fast",
+  "high-fast",
+  "xhigh-fast",
 ] as const;
+
+export type CursorReasoningEffort = (typeof CURSOR_REASONING_EFFORTS)[number];
 
 /**
  * Codex `-c model_reasoning_effort=` values. `high` is the currently proven

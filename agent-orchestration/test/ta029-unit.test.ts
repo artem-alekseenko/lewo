@@ -503,6 +503,41 @@ describe("TA029 Cursor reviewer invocation", () => {
 });
 
 describe("TA029 capability discovery", () => {
+  it("pins a Fast profile to the exact Cursor catalog entry", () => {
+    const profile = decodeModelRuntimeProfile({
+      ...TA029_TARGET_PROFILE_JSON,
+      roles: {
+        ...TA029_TARGET_PROFILE_JSON.roles,
+        reviewer: {
+          backend: "cursor",
+          model: "grok-4.7",
+          reasoningEffort: "high-fast",
+        },
+      },
+    });
+    const catalog = {
+      ...ta029CursorCatalog(),
+      entries: parseCursorModelsList(
+        "grok-4.7-high - Grok 4.7 High\ngrok-4.7-high-fast - Grok 4.7 High Fast",
+      ),
+    };
+    const selection = profile.roles.reviewer;
+    assert.equal(
+      resolveCursorInvocationModel({ selection, catalog }),
+      "grok-4.7-high-fast",
+    );
+    assert.throws(
+      () => resolveCursorInvocationModel({
+        selection,
+        catalog: {
+          ...catalog,
+          entries: catalog.entries.filter(({ id }) => id === "grok-4.7-high"),
+        },
+      }),
+      /missing grok-4\.7-high-fast/,
+    );
+  });
+
   it("13. installed Cursor catalog parse is fail-closed", () => {
     const entries = parseCursorModelsList(TA029_AGENT_MODELS_SAMPLE);
     const ids = entries.map((e) => e.id);
