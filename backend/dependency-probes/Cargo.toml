@@ -28,7 +28,7 @@ path = "src/bin/json_schema_draft2020.rs"
 
 [dependencies]
 # Exact gated versions (research §1 / §14). Supporting deps remain lockfile-pinned.
-sqlx = { version = "=0.9.0", default-features = false, features = [
+sqlx = { version = "=0.9.1", default-features = false, features = [
     "runtime-tokio",
     "postgres",
     "migrate",
@@ -36,7 +36,7 @@ sqlx = { version = "=0.9.0", default-features = false, features = [
     "derive",
 ] }
 tokio = { version = "1.51.4", features = ["rt-multi-thread", "macros"] }
-jsonwebtoken = { version = "=10.4.0", default-features = false, features = [
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = [
     "rust_crypto",
     "use_pem",
 ] }

@@ -260,7 +260,8 @@ fn experiment_assignment_wrong_purpose_key_cannot_join_timing_anchor_ring() -> R
     let header = decode_header(issued.token())?;
     let mut claims = unsigned_claims_json(issued.token());
     claims["pur"] = Value::String("profile-operation-digest".to_owned());
-    let forged = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(&secret(0x19)))?;
+    let key = EncodingKey::from_secret(&secret(0x19))?;
+    let forged = jsonwebtoken::encode(&header, &claims, &key)?;
     assert_eq!(
         digest.verify(&forged, &request.bindings()),
         Err(TimingAnchorError::WrongPurpose)
@@ -278,7 +279,8 @@ fn experiment_assignment_wrong_key_id_fails_closed() -> Result<()> {
     let mut header = decode_header(issued.token())?;
     header.kid = Some(canonical_unknown_key_id());
     let claims = unsigned_claims_json(issued.token());
-    let forged = jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(&secret(0x1a)))?;
+    let key = EncodingKey::from_secret(&secret(0x1a))?;
+    let forged = jsonwebtoken::encode(&header, &claims, &key)?;
     assert_eq!(
         original.verify(&forged, &request.bindings()),
         Err(TimingAnchorError::UnknownKey)

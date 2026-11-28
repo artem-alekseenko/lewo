@@ -744,12 +744,8 @@ async fn auth_rejects_algorithm_and_key_identifier_matrix() {
 
     let mut hs_header = Header::new(Algorithm::HS256);
     hs_header.kid = Some(KEY_A.to_owned());
-    let hs_token = encode(
-        &hs_header,
-        &base_claims(),
-        &EncodingKey::from_secret(b"synthetic-hmac-secret"),
-    )
-    .expect("HS256 token");
+    let hs_key = EncodingKey::from_secret(b"synthetic-hmac-secret").expect("fixture key");
+    let hs_token = encode(&hs_header, &base_claims(), &hs_key).expect("HS256 token");
     assert_error(
         harness.verify(hs_token).await,
         ExternalTokenVerificationError::InvalidCredential,

@@ -809,8 +809,8 @@ fn reencoded_token(token: &str, secret: &[u8], mutate: impl FnOnce(&mut Value)) 
     let header = decode_header(token).context("decode timing-anchor header")?;
     let mut claims = decode_jwt_payload(token)?;
     mutate(&mut claims);
-    jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(secret))
-        .context("re-encode timing-anchor token")
+    let key = EncodingKey::from_secret(secret).context("timing-anchor fixture key")?;
+    jsonwebtoken::encode(&header, &claims, &key).context("re-encode timing-anchor token")
 }
 
 fn authenticated_request(

@@ -20,14 +20,14 @@ publish = false
 
 [workspace.dependencies]
 # Accepted Phase 2 gate pins (see artifacts/rollout/*-gate.md). Exact versions.
-sqlx = { version = "=0.9.0", default-features = false, features = [
+sqlx = { version = "=0.9.1", default-features = false, features = [
     "runtime-tokio",
     "postgres",
     "migrate",
     "macros",
     "derive",
 ] }
-jsonwebtoken = { version = "=10.4.0", default-features = false, features = [
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = [
     "rust_crypto",
     "use_pem",
 ] }

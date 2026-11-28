@@ -8,13 +8,7 @@ all-features = true
 version = 2
 yanked = "deny"
 unmaintained = "workspace"
-ignore = [
-    # Transitive via jsonwebtoken 10.4.0 → rsa 0.9.x. No safe upgrade yet.
-    # Accepted for this gate: production Firebase verification uses public-key
-    # verify paths; probe signing uses disposable local test keys only.
-    # Track upstream RSA constant-time migration / jsonwebtoken crypto swap.
-    { id = "RUSTSEC-2023-0071", reason = "jsonwebtoken 10.4.0 still depends on rsa 0.9; no safe upgrade; accepted for public-key verify + disposable probe keys (see jsonwebtoken-gate.md)" },
-]
+ignore = []
 
 [licenses]
 version = 2

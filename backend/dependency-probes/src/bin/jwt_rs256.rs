@@ -44,7 +44,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    println!("candidate_jsonwebtoken=10.4.0");
+    println!("candidate_jsonwebtoken=12.0.0");
     println!("features=rust_crypto,use_pem (default-features=false)");
 
     let encoding_key = EncodingKey::from_rsa_pem(PRIVATE_PKCS8_PEM.as_bytes())
@@ -133,7 +133,7 @@ fn run() -> Result<()> {
     )?;
 
     // Wrong algorithm (HS256 token against RS256 validation)
-    let hs_key = EncodingKey::from_secret(b"probe-hmac-secret-key-material!!");
+    let hs_key = EncodingKey::from_secret(b"probe-hmac-secret-key-material!!")?;
     let hs_token = encode(&Header::new(Algorithm::HS256), &good, &hs_key)?;
     expect_err(
         "wrong_algorithm",

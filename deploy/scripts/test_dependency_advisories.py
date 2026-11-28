@@ -212,6 +212,18 @@ class DependencyAdvisoriesUnitTests(unittest.TestCase):
             DA.run_static(self.repo)
         self.assertIn("rsa", str(ctx.exception))
 
+    def test_fixed_jwt_pin_allows_removing_the_exception(self) -> None:
+        deny = DENY_TOML[: DENY_TOML.index("ignore = [")] + "ignore = []\n"
+        self._write_repo(
+            deny=deny,
+            prod_lock=LOCKFILE.replace("10.4.0", "12.0.0").replace("0.9.10", "0.10.0"),
+            probe_lock=PROBE_LOCKFILE.replace("10.4.0", "12.0.0").replace("0.9.10", "0.10.0"),
+            prod_manifest=PROD_MANIFEST.replace("10.4.0", "12.0.0"),
+            probe_manifest=PROBE_MANIFEST.replace("10.4.0", "12.0.0"),
+            jwt_gate="Selected version: `jsonwebtoken` 12.0.0\n",
+        )
+        self.assertFalse(DA.run_static(self.repo))
+
     def test_firebase_manifest_drift_fails(self) -> None:
         lock = json.loads(PACKAGE_LOCK)
         lock["packages"]["node_modules/firebase"]["version"] = "12.0.0"

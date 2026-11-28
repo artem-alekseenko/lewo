@@ -34,7 +34,7 @@ async fn run() -> Result<()> {
     let database_url = env::var("DATABASE_URL")
         .unwrap_or_else(|_| "postgres://probe:probe@127.0.0.1:55432/probe".to_owned());
 
-    println!("candidate_sqlx=0.9.0");
+    println!("candidate_sqlx=0.9.1");
     println!("database_url_host_port={}", redact_url(&database_url));
 
     let pool = PgPoolOptions::new()

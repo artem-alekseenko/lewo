@@ -766,7 +766,8 @@ impl TimingAnchor {
         let mut header = Header::new(Algorithm::HS256);
         header.typ = Some(TOKEN_TYP.to_owned());
         header.kid = Some(self.key_ring.active.key_id().as_str().to_owned());
-        let encoding_key = EncodingKey::from_secret(&self.key_ring.active.material.secret);
+        let encoding_key = EncodingKey::from_secret(&self.key_ring.active.material.secret)
+            .map_err(|_| TimingAnchorError::InvalidConfiguration)?;
         let token = encode_compact(&header, &claims, &encoding_key)?;
         if token.len() > MAXIMUM_TOKEN_BYTES {
             return Err(TimingAnchorError::InvalidConfiguration);
@@ -836,7 +837,8 @@ impl TimingAnchor {
         validation.set_required_spec_claims(&["iss", "aud", "exp", "iat"]);
         validation.set_issuer(&[ISSUER]);
         validation.set_audience(&[AUDIENCE]);
-        let decoding_key = DecodingKey::from_secret(&material.secret);
+        let decoding_key = DecodingKey::from_secret(&material.secret)
+            .map_err(|_| TimingAnchorError::InvalidConfiguration)?;
         let token_data = decode::<TimingAnchorClaims>(token, &decoding_key, &validation)
             .map_err(|_| TimingAnchorError::MalformedToken)?;
         token_data.claims.into_verified(key_id, expected)
@@ -1677,9 +1679,8 @@ mod tests {
         let header = decode_header(issued.token()).expect("header");
         let mut claims = unsigned_claims(issued.token());
         claims.pur = "profile-operation-digest".to_owned();
-        let forged =
-            jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(&secret(0x18)))
-                .expect("forge");
+        let key = EncodingKey::from_secret(&secret(0x18)).expect("fixture key");
+        let forged = jsonwebtoken::encode(&header, &claims, &key).expect("forge");
         assert_eq!(
             digest.verify(&forged, &request.bindings()),
             Err(TimingAnchorError::WrongPurpose)
@@ -1695,9 +1696,8 @@ mod tests {
         let mut header = decode_header(issued.token()).expect("header");
         header.kid = Some(canonical_unknown_key_id());
         let claims = unsigned_claims(issued.token());
-        let forged =
-            jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(&secret(0x19)))
-                .expect("forge");
+        let key = EncodingKey::from_secret(&secret(0x19)).expect("fixture key");
+        let forged = jsonwebtoken::encode(&header, &claims, &key).expect("forge");
         assert_eq!(
             digest.verify(&forged, &request.bindings()),
             Err(TimingAnchorError::UnknownKey)
@@ -1753,9 +1753,8 @@ mod tests {
         let mut header = decode_header(issued.token()).expect("header");
         header.typ = Some("JWT".to_owned());
         let claims = unsigned_claims(issued.token());
-        let forged =
-            jsonwebtoken::encode(&header, &claims, &EncodingKey::from_secret(&secret(0x1c)))
-                .expect("forge");
+        let key = EncodingKey::from_secret(&secret(0x1c)).expect("fixture key");
+        let forged = jsonwebtoken::encode(&header, &claims, &key).expect("forge");
         assert_eq!(
             digest.verify(&forged, &request.bindings()),
             Err(TimingAnchorError::WrongType)

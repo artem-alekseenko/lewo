@@ -266,14 +266,14 @@ def check_exception_policy(
         fail(f"missing [advisories] in {deny_path}")
     if advisories.get("unused-ignored-advisory") != "deny":
         fail(f"{deny_path} must set unused-ignored-advisory = \"deny\"")
+    active = exception_is_active(deny, deny_path)
+    if active is None:
+        return False
     if jwt_gate_version != EXCEPTION_VIA_VERSION:
         fail(
             "gate-record disagreement: jsonwebtoken-gate.md version "
             f"{jwt_gate_version} does not match exception via {EXCEPTION_VIA_VERSION}"
         )
-    active = exception_is_active(deny, deny_path)
-    if active is None:
-        return False
     reason = active["reason"].lower()
     for token in (
         EXCEPTION_CRATE,

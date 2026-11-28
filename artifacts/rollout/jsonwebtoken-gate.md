@@ -1,5 +1,18 @@
 # jsonwebtoken Dependency Gate
 
+## Current decision for 009-ci-repair
+
+**Selected version: `jsonwebtoken` 12.0.0** with `default-features = false`,
+`rust_crypto`, and `use_pem`.
+
+The RustCrypto backend now resolves `rsa 0.10.0` and `crypto-bigint 0.7.11`.
+The former exception for `RUSTSEC-2023-0071` is removed from both advisory
+policies. The locked `jwt_rs256` probe passed with the new pin, including the
+RS256 PEM and X.509 paths, claim validation, and malformed-input cases. HS256
+callers handle the fallible key constructors without changing the algorithms.
+
+## Historical decision for 10.4.0
+
 **Feature**: `001-language-profile-onboarding`
 **Task**: T017 / T018
 **Date**: 2026-07-20 (updated)

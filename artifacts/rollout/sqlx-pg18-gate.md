@@ -2,8 +2,8 @@
 
 **Feature**: `001-language-profile-onboarding`
 **Task**: T015 / T016
-**Date**: 2026-07-20 (updated)
-**Status**: **Accepted — SQLx 0.9.0**
+**Date**: 2026-11-28 (revalidated for 009-ci-repair)
+**Status**: **Accepted — SQLx 0.9.1**
 
 ## Environment
 
@@ -13,7 +13,7 @@
 | Container image | `postgres:18.4` |
 | Image digest | `sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a` |
 | Default URL | `postgres://probe:probe@127.0.0.1:55432/probe` |
-| SQLx candidate | **=0.9.0** (exact requirement) |
+| SQLx candidate | **=0.9.1** (exact requirement) |
 | Probe workspace | `backend/dependency-probes/` (excluded from production workspace) |
 
 ## Clean database creation / reset
@@ -91,10 +91,11 @@ Overall: `sqlx_pg18: PASS`
 
 ## Decision
 
-**Selected version: `sqlx` =0.9.0**
+**Selected version: `sqlx` =0.9.1**
 
 Clean-database prepare + clean compilation + runtime + compile-time macros all passed.
 No SQLx offline metadata is checked into the repository. Fallback 0.8.6 was not used.
+The 009 upgrade preserves the PostgreSQL feature set and permits `libsqlite3-sys 0.39.0` in both lockfiles, resolving `RUSTSEC-2026-0459`.
 
 ## Deviations
 
