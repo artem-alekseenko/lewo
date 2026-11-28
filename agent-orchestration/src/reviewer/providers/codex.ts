@@ -25,7 +25,7 @@ import { buildChildEnvironment } from "./types.js";
  * Intentionally does NOT pass legacy `--sandbox read-only`, which permits
  * reading the entire host filesystem.
  *
- *   CODEX_HOME=<sealed> codex exec --color never --ephemeral
+ *   CODEX_HOME=<sealed> codex exec --json --color never --ephemeral
  *     --skip-git-repo-check -c default_permissions="lewo-reviewer"
  *     -C <reviewer-view> -o <output> -- <prompt>
  */
@@ -50,6 +50,7 @@ export class CodexReviewerProvider implements ReviewerProvider {
 
     const args: string[] = [
       "exec",
+      "--json",
       "--color",
       "never",
       "--ephemeral",

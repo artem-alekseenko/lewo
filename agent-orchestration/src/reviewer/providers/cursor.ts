@@ -22,7 +22,7 @@ const REVIEWER_FORBIDDEN_CURSOR_FLAGS = [
  * Cursor Agent CLI reviewer adapter (TA029).
  *
  * Non-interactive review argv:
- *   agent --print --output-format text --mode ask --trust
+ *   agent --print --output-format json --mode ask --trust
  *         --model <catalog-id> --workspace <reviewer-view> -- <prompt>
  *
  * Catalog-proven Grok 4.6 high pin: `--model cursor-grok-4.6-high`.
@@ -55,7 +55,7 @@ export class CursorReviewerProvider implements ReviewerProvider {
     const args: string[] = [
       "--print",
       "--output-format",
-      "text",
+      "json",
       "--mode",
       "ask",
       "--trust",

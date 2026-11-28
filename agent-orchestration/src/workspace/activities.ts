@@ -18,6 +18,8 @@ import {
 import { rethrowKnownBoundaryAsNonRetryable } from "../runtime/activity-failure.js";
 import { failBoundary } from "../storage/errors.js";
 import { requireTrustedActivityScope } from "./activity-context.js";
+import { Context } from "@temporalio/activity";
+import type { LoadTaskContextInput } from "../contracts/task-context.js";
 import type { WorkspaceService } from "./service.js";
 
 function decodeActivityInputOrFail<T>(fn: () => T): T {
@@ -47,7 +49,10 @@ function runBoundaryGuarded<T>(fn: () => T): T {
  * Each Activity decodes the unknown Temporal payload, then verifies trusted
  * Temporal scope, then calls the service.
  */
-export function createWorkspaceActivities(service: WorkspaceService): {
+export function createWorkspaceActivities(
+  service: WorkspaceService,
+  preflight?: (input: LoadTaskContextInput, task: TrustedTaskContext, signal: AbortSignal) => Promise<void>,
+): {
   loadTaskContext: (input: unknown) => Promise<TrustedTaskContext>;
   prepareWorkspace: (input: unknown) => Promise<WorkspaceRef>;
   captureTaskContinuation: (input: unknown) => Promise<import("../contracts/review.js").SnapshotObjectRef>;
@@ -70,7 +75,18 @@ export function createWorkspaceActivities(service: WorkspaceService): {
         requestCorrelationId: decoded.requestCorrelationId,
         claimedExecutionScopeKey: decoded.executionScopeKey,
       });
-      return runBoundaryGuarded(() => service.loadTaskContext(decoded));
+      const task = runBoundaryGuarded(() => service.loadTaskContext(decoded));
+      if (preflight !== undefined) {
+        const activity = Context.current();
+        activity.heartbeat({ phase: "task_environment_preflight" });
+        const timer = setInterval(() => activity.heartbeat({ phase: "task_environment_preflight" }), 5_000);
+        try {
+          await preflight(decoded, task, activity.cancellationSignal);
+        } finally {
+          clearInterval(timer);
+        }
+      }
+      return task;
     },
 
     async prepareWorkspace(input: unknown): Promise<WorkspaceRef> {

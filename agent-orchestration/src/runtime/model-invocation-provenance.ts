@@ -15,13 +15,7 @@ import {
   type ModelRuntimeProfileDigest,
 } from "../contracts/model-runtime-profile.js";
 import { decodeModelInvocationProvenance } from "../decode/model-runtime-profile.js";
-import { unavailableInvocationUsage } from "../pure/resource-usage.js";
-import { extractTrustedTokenUsageFromStructuredMetadata } from "./model-invocation-resource-usage.js";
-import {
-  MODEL_INVOCATION_RESOURCE_USAGE_SCHEMA_VERSION,
-  PHYSICAL_PROVIDER_INVOCATION_ATTEMPT,
-  type ModelInvocationResourceUsageV1,
-} from "../contracts/resource-usage.js";
+import { measuredInvocationUsage } from "./model-invocation-resource-usage.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import { decodeExecutionScopeKey } from "../decode/artifacts.js";
 import { assertValidTaskKey } from "../pure/keys.js";
@@ -465,18 +459,8 @@ export function persistPreparedModelInvocationProvenance(input: {
     stderrText: input.stderrText,
     structuredMetadata: input.structuredMetadata ?? null,
   });
-  const tokenUsage = extractTrustedTokenUsageFromStructuredMetadata({
-    backend: input.prepared.backend,
-    structuredMetadata: input.structuredMetadata ?? null,
-  });
-  const resourceUsage: ModelInvocationResourceUsageV1 =
-    tokenUsage.status === "trusted"
-      ? {
-          schemaVersion: MODEL_INVOCATION_RESOURCE_USAGE_SCHEMA_VERSION,
-          providerInvocationAttempts: PHYSICAL_PROVIDER_INVOCATION_ATTEMPT,
-          tokenUsage,
-        }
-      : unavailableInvocationUsage();
+  const resourceUsage = measuredInvocationUsage(input.prepared.backend, input.structuredMetadata);
+  const { tokenUsage } = resourceUsage;
   const record: ModelInvocationProvenance = {
     schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
     taskKey: input.prepared.taskKey,
@@ -494,7 +478,9 @@ export function persistPreparedModelInvocationProvenance(input: {
     runtimeProfileDigest: input.prepared.runtimeProfileDigest,
     outcome: input.outcome,
     backendInvocationId: observed.backendInvocationId,
-    usage: { inputTokens: null, outputTokens: null },
+    usage: tokenUsage.status === "trusted"
+      ? { inputTokens: tokenUsage.inputTokens ?? null, outputTokens: tokenUsage.outputTokens ?? null }
+      : { inputTokens: null, outputTokens: null },
     resourceUsage,
   };
   try {

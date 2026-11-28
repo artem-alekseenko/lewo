@@ -28,6 +28,7 @@ export function classifyBlockedForResume(
  * - review_revision_mismatch
  * - agent_policy_unavailable
  * - agent_policy_version_mismatch
+ * - task_environment_unavailable
  * - executor_attempt_interrupted
  * - reviewer_attempt_interrupted
  *
@@ -70,6 +71,7 @@ export const TA019_RETRY_SAFE_DOCUMENTATION = {
       "review_revision_mismatch",
       "agent_policy_unavailable",
       "agent_policy_version_mismatch",
+      "task_environment_unavailable",
       "executor_attempt_interrupted",
       "reviewer_attempt_interrupted",
     ] as const,

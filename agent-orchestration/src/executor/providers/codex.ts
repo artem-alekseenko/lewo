@@ -6,7 +6,7 @@ import { failBoundary } from "../../storage/errors.js";
  * Codex CLI adapter (discovered: codex-cli 0.146.0).
  *
  * Non-interactive invocation:
- *   codex exec --color never --sandbox workspace-write [-m MODEL] -C <workspace> -- <prompt>
+ *   codex exec --json --color never --sandbox workspace-write [-m MODEL] -C <workspace> -- <prompt>
  *
  * `-C` tells Codex its working root; spawn `cwd` is the same owned worktree.
  * Prompt is a single argv element (not a shell string).
@@ -23,6 +23,7 @@ export class CodexAgentExecutor implements AgentExecutor {
     }
     const args: string[] = [
       "exec",
+      "--json",
       "--color",
       "never",
       "--sandbox",

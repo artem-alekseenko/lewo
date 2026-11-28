@@ -6,6 +6,8 @@ import {
   type AgentProcessResult,
 } from "../executor/process.js";
 import { failBoundary } from "../storage/errors.js";
+import { ReviewerAttemptInterruptedError } from "./attempt-journal.js";
+import { readCursorPrintResult } from "../runtime/model-invocation-resource-usage.js";
 import type { ReviewerRuntimeConfig } from "./config.js";
 import type { ReviewerProvider } from "./providers/index.js";
 import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
@@ -340,6 +342,21 @@ function extractReviewResultBytesLenient(input: {
     } catch {
       // fall through to stdout
     }
+    const lines = new TextDecoder().decode(input.stdout).split("\n").reverse();
+    for (const line of lines) {
+      try {
+        const event = JSON.parse(line);
+        if (event?.type === "item.completed" && event.item?.type === "agent_message" &&
+            typeof event.item.text === "string") {
+          return new TextEncoder().encode(event.item.text);
+        }
+      } catch {
+        // A bounded capture may end in a partial event.
+      }
+    }
+  } else {
+    const result = readCursorPrintResult(input.stdout)?.result;
+    if (typeof result === "string") return new TextEncoder().encode(result);
   }
   return input.stdout;
 }
@@ -385,7 +402,7 @@ function failedProcessResult(
 }
 
 /**
- * Map a reviewer process settlement to the existing typed orchestration error.
+ * Map a reviewer process settlement to its typed orchestration outcome.
  * Callers MUST persist provenance first.
  */
 export function classifyReviewerProcessSettlement(
@@ -398,10 +415,7 @@ export function classifyReviewerProcessSettlement(
     );
   }
   if (result.terminationReason === "timeout") {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "reviewer provider process timed out",
-    );
+    throw new ReviewerAttemptInterruptedError("reviewer provider process timed out");
   }
   if (result.terminationReason === "cancelled") {
     throw new CancelledFailure("reviewer activity cancelled");

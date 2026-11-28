@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import { CancelledFailure } from "@temporalio/activity";
 import type { ProviderInvocation } from "./providers/types.js";
 import { failBoundary } from "../storage/errors.js";
+import { collectCodexTurnUsage, readCursorTokenUsage, type ProviderTokenUsage } from "../runtime/model-invocation-resource-usage.js";
 
 export type ProcessTerminationReason =
   | "exit"
@@ -28,6 +29,7 @@ export interface AgentProcessResult {
    * Async ENOENT/`error` before `spawn` leaves this false.
    */
   spawned: boolean;
+  tokenUsage?: ProviderTokenUsage;
 }
 
 export interface RunAgentProcessOptions {
@@ -114,7 +116,11 @@ export async function settleAgentProcess(
 
   const stdout = createBoundedCollector(options.maxStdoutBytes);
   const stderr = createBoundedCollector(options.maxStderrBytes);
-  child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+  const usage = options.invocation.backend === "codex" ? collectCodexTurnUsage() : undefined;
+  child.stdout.on("data", (chunk: Buffer) => {
+    stdout.push(chunk);
+    usage?.push(chunk);
+  });
   child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
 
   let terminationReason: ProcessTerminationReason = "exit";
@@ -223,15 +229,22 @@ export async function settleAgentProcess(
       terminationReason = "exit";
     }
 
+    const capturedStdout = stdout.finish();
+    const tokenUsage = options.invocation.backend === "codex"
+      ? usage?.finish()
+      : !capturedStdout.truncated && terminationReason === "exit" && code === 0
+        ? readCursorTokenUsage(capturedStdout.bytes)
+        : undefined;
     return {
       exitCode: code,
       signal,
-      stdout: stdout.finish(),
+      stdout: capturedStdout,
       stderr: stderr.finish(),
       terminationReason,
       // Only the spawn event proves a real OS child; pid alone is insufficient
       // because async ENOENT can still assign a transient ChildProcess.
       spawned: physicalSpawnOccurred,
+      ...(tokenUsage === undefined ? {} : { tokenUsage }),
     };
   } finally {
     clearTimeout(timeoutTimer);

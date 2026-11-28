@@ -1,35 +1,8 @@
 /**
- * Static, no-inference resource-accounting capability for intended backends.
- *
- * Capability MUST NOT spend model tokens. Discovery uses:
- * - installed CLI help (`agent --help`, `codex exec --help`);
- * - static adapter definitions proven by tests;
- * - retained historical session artifacts (read-only).
- *
- * Intended mixed runtime profile (TA030):
- *   executor = Cursor / grok-4.6 / high
- *   reviewer = Codex / gpt-5.6-terra / high
- *
- * Evidence (2026-09-01, no inference):
- *
- * Cursor CLI:
- *   Executor uses `--print --output-format json` for an untrusted final
- *   outcome fallback; Cursor reviewer still uses text. Neither channel has
- *   proven backend-owned per-invocation total-token metadata.
- *   → tokenAccounting = unsupported
- *
- * Codex CLI 0.151.0:
- *   Historical TUI session JSONL contains backend-owned `token_count` events
- *   with `info.total_token_usage.total_tokens`. The accepted reviewer path
- *   uses `codex exec --ephemeral` (no session persist) and does not enable
- *   `--json` JSONL stdout. Help documents `--json` as "Print events to stdout
- *   as JSONL" but does not specify a token-usage schema for exec.
- *   Per-invocation usage at the accepted headless interface is therefore
- *   unproven without inference.
- *   → tokenAccounting = unsupported
- *
- * Physical invocation accounting remains trusted via TA029 attempt journals
- * and model-invocation provenance for both backends.
+ * Budget capability for intended backends. Provider-spawn counts come from
+ * the attempt journals. Successful headless JSON results provide usage for
+ * audit. The cap requires coverage of interrupted calls too, where neither
+ * CLI guarantees a terminal usage event.
  */
 
 import type { ModelRuntimeBackend } from "../contracts/model-runtime-profile.js";
@@ -51,7 +24,7 @@ export const CURSOR_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCap
     providerInvocationAccounting: "trusted",
     tokenAccounting: "unsupported",
     evidence:
-      "Cursor executor JSON final outcome is untrusted; reviewer uses text; per-invocation token metadata unproven",
+      "Cursor headless JSON reports terminal usage; interrupted calls can lack usage",
   };
 
 export const CODEX_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCapability =
@@ -60,7 +33,7 @@ export const CODEX_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCapa
     providerInvocationAccounting: "trusted",
     tokenAccounting: "unsupported",
     evidence:
-      "codex exec --ephemeral has no session persist; --json token schema unproven at exec interface; historical TUI token_count is not the accepted per-invocation channel",
+      "codex exec --json reports terminal usage; interrupted calls can lack usage",
   };
 
 export function resourceAccountingCapabilityForBackend(

@@ -233,10 +233,11 @@ describe("TA010 boundary hardening", () => {
         const { f, model, reviewer, key } = await withControllable(failure);
         await assert.rejects(
           () => reviewer.runReviewer(f.runInput, reviewerHooks(f.scope)),
-          (err: unknown) =>
-            failure === "cancelled"
-              ? err instanceof Error && err.name === "CancelledFailure"
-              : boundary("orchestration_invariant_failed")(err),
+          (err: unknown) => {
+            if (failure === "cancelled") return err instanceof Error && err.name === "CancelledFailure";
+            if (failure === "timeout") return err instanceof ReviewerAttemptInterruptedError;
+            return boundary("orchestration_invariant_failed")(err);
+          },
         );
         assert.equal(model.physicalSpawnCount, 1);
         assert.equal(reviewerClaimExists(f, key), true);

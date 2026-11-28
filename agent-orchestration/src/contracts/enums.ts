@@ -35,6 +35,7 @@ export type WorkflowFailureCode =
   | "correlation_id_reused"
   | "agent_policy_unavailable"
   | "agent_policy_version_mismatch"
+  | "task_environment_unavailable"
   /** A prior executor process died after its anti-duplicate spawn claim. */
   | "executor_attempt_interrupted"
   /** A prior reviewer process died after its anti-duplicate spawn claim. */

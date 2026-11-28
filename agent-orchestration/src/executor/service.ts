@@ -75,7 +75,7 @@ import {
   publishDraftReadyResult,
 } from "./result-publish.js";
 import { observeWorkspaceChange } from "./worktree-observe.js";
-import { unavailableInvocationUsage } from "../pure/resource-usage.js";
+import { measuredInvocationUsage } from "../runtime/model-invocation-resource-usage.js";
 
 export interface ExecutorServiceDeps {
   config: ExecutorRuntimeConfig;
@@ -480,9 +480,13 @@ export class ExecutorService {
           outcome: mapAgentProcessSettlementToProvenanceOutcome(result),
           stdoutText: Buffer.from(result.stdout.bytes).toString("utf8"),
           stderrText: Buffer.from(result.stderr.bytes).toString("utf8"),
+          structuredMetadata: result.tokenUsage,
         }),
       });
       spawned = processResult.spawned;
+      const measuredUsage = processResult.tokenUsage === undefined ? {} : {
+        resourceUsage: measuredInvocationUsage(invocation.backend, processResult.tokenUsage),
+      };
 
       if (processResult.terminationReason === "cancelled") {
         throw new CancelledFailure("executor activity cancelled");
@@ -560,6 +564,7 @@ export class ExecutorService {
         const result: ExecutionStageResult = {
           kind: "render_invalid",
           protocolDiagnostic,
+          ...measuredUsage,
         };
         const committed = this.idempotencyStore.commit({
           executionScopeKey: input.scope,
@@ -613,7 +618,7 @@ export class ExecutorService {
         idempotencyKey: input.key,
         activityName: input.activityName,
         canonicalInputDigest: input.canonicalInputDigest,
-        output: result,
+        output: { ...result, ...measuredUsage },
       });
       return this.reverifyCachedOutput(committed, input.scope);
     } catch (error) {
@@ -693,8 +698,8 @@ export class ExecutorService {
       output: {
         kind: "render_invalid",
         // The physical invocation occurred even though no trusted outcome was
-        // accepted; budget accounting must not be bypassed by this soft retry.
-        resourceUsage: unavailableInvocationUsage(),
+        // accepted; keep its usage in the task and invocation statistics.
+        resourceUsage: measuredInvocationUsage(this.config.backend, input.processResult.tokenUsage),
       },
     });
     return this.reverifyCachedOutput(committed, input.scope);

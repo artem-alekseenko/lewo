@@ -35,6 +35,8 @@ import { GitBoundTaskContextProvider } from "../workspace/git-bound-task-context
 import { ConfigRepositoryRegistry } from "../workspace/repository-registry.js";
 import { WorkspaceService } from "../workspace/service.js";
 import { createPlanActivities } from "../plan/activities.js";
+import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-authority.js";
+import { preflightTaskEnvironment } from "../workspace/task-environment-preflight.js";
 import { createExecutorActivities } from "../executor/activities.js";
 import { loadExecutorRuntimeConfig } from "../executor/config.js";
 import { ExecutorService } from "../executor/service.js";
@@ -108,7 +110,19 @@ async function runWorkspaceWorker(): Promise<void> {
     taskContextProvider,
   });
   const activities = {
-    ...createWorkspaceActivities(service),
+    ...createWorkspaceActivities(service, async (input, task, cancellationSignal) => {
+      if (input.repositoryKey !== "lewo" || input.taskDefinitionAuthority === undefined) return;
+      const resolveRepositoryRoot = (key: string) => repositoryRegistry.resolve(key);
+      const definition = resolveExactTaskDefinitionFromAuthority(input.taskDefinitionAuthority, {
+        resolveRepositoryRoot,
+      });
+      await preflightTaskEnvironment({
+        repositoryRoot: resolveRepositoryRoot(input.repositoryKey),
+        instruction: definition.canonical.instruction,
+        taskNamedCommands: task.taskNamedCommands,
+        cancellationSignal,
+      });
+    }),
     ...createPlanActivities(repositoryRegistry),
   };
   const { connection, address, namespace, mode } = await connectTemporal();

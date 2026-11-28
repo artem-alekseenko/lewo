@@ -681,6 +681,7 @@ describe("TA019 D — resume classification matrix", () => {
       "agent_policy_version_mismatch",
       "executor_attempt_interrupted",
       "reviewer_attempt_interrupted",
+      "task_environment_unavailable",
     ];
     const terminal: readonly WorkflowFailureCode[] = [
       "orchestration_invariant_failed",
@@ -698,7 +699,7 @@ describe("TA019 D — resume classification matrix", () => {
     }
 
     // The matrix is exhaustive over the closed WorkflowFailureCode union.
-    assert.equal(retrySafe.length + terminal.length, 11);
+    assert.equal(retrySafe.length + terminal.length, 12);
     assert.deepEqual(
       [...TA019_RETRY_SAFE_DOCUMENTATION.retrySafe.runTaskFailed].sort(),
       [...retrySafe].sort(),

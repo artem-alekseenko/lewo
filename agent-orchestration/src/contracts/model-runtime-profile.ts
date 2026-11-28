@@ -199,4 +199,8 @@ export interface HistoricalModelInvocationAuditRow {
   readonly effortStatus: HistoricalAuditEvidenceStatus;
   readonly tokenAccounting?: "trusted" | "unavailable";
   readonly totalTokens?: number | null;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cachedInputTokens?: number;
+  readonly reasoningTokens?: number;
 }

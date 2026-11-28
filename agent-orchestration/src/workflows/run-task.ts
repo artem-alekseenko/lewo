@@ -1167,6 +1167,7 @@ function extractBoundaryFailureCode(
     "correlation_id_reused",
     "agent_policy_unavailable",
     "agent_policy_version_mismatch",
+    "task_environment_unavailable",
     "executor_attempt_interrupted",
     "reviewer_attempt_interrupted",
   ];

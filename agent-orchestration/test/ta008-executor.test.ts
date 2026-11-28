@@ -215,8 +215,9 @@ describe("TA008 executor config + provider invocation", () => {
       parentEnv: { PATH: "/usr/bin", HOME: "/home/test" },
     });
     assert.equal(codex.executable, "codex");
-    assert.deepEqual(codex.args.slice(0, 6), [
+    assert.deepEqual(codex.args.slice(0, 7), [
       "exec",
+      "--json",
       "--color",
       "never",
       "--sandbox",

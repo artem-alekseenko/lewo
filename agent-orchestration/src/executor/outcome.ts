@@ -14,6 +14,7 @@ import type {
   ExecutorProtocolFailureClass,
 } from "../contracts/executor-protocol.js";
 import type { BoundedStreamCapture } from "./process.js";
+import { readCursorPrintResult } from "../runtime/model-invocation-resource-usage.js";
 
 const OUTCOME_MAX_BYTES = 512 * 1024;
 
@@ -113,27 +114,8 @@ export function readCursorFinalOutcome(
   if (stdout.truncated || stdout.bytes.byteLength > OUTCOME_MAX_BYTES) {
     return null;
   }
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(stdout.bytes),
-    ) as unknown;
-  } catch {
-    return null;
-  }
-  if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
-    return null;
-  }
-  const record = envelope as Record<string, unknown>;
-  const cursorResult = record.result;
-  if (
-    record.type !== "result" ||
-    record.subtype !== "success" ||
-    record.is_error !== false ||
-    typeof cursorResult !== "string"
-  ) {
-    return null;
-  }
+  const cursorResult = readCursorPrintResult(stdout.bytes)?.result;
+  if (typeof cursorResult !== "string") return null;
   try {
     const parsed = JSON.parse(cursorResult) as unknown;
     return decodeAgentOutcome(parsed);

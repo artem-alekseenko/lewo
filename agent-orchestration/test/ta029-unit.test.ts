@@ -2724,7 +2724,7 @@ describe("TA029 reviewer failed-invocation provenance (85-90)", () => {
     }
   });
 
-  it("87. reviewer timeout: provenance timeout, no trusted review artifact", async () => {
+  it("87. reviewer timeout retains provenance and permits recovery in a new scope", async () => {
     const ctx = await withProcessReviewer({
       settlement: fakeSettlement({
         terminationReason: "timeout",
@@ -2736,7 +2736,8 @@ describe("TA029 reviewer failed-invocation provenance (85-90)", () => {
       await assert.rejects(
         () =>
           ctx.reviewer.runReviewer(ctx.f.runInput, reviewerHooks(ctx.f.scope)),
-        boundary(),
+        (error: unknown) => error instanceof ReviewerAttemptInterruptedError &&
+          error.message === "reviewer provider process timed out",
       );
       assert.equal(ctx.physicalSpawns(), 1);
       const found = ctx.store.lookup({
@@ -2943,7 +2944,7 @@ describe("TA029 duplicate-spawn composition (91-94)", () => {
     try {
       await assert.rejects(
         () => reviewer.runReviewer(f.runInput, reviewerHooks(f.scope)),
-        boundary(),
+        ReviewerAttemptInterruptedError,
       );
       assert.equal(model.physicalSpawnCount, 1);
       const found = store.lookup({

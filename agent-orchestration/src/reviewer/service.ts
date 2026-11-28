@@ -8,6 +8,7 @@ import {
 } from "../canonical/review-snapshot-authorization.js";
 import { DecodeError } from "../decode/errors.js";
 import { decodeReviewCandidateEnvelope } from "../decode/review.js";
+import { measuredInvocationUsage } from "../runtime/model-invocation-resource-usage.js";
 import {
   classifyTerminalFailure,
   type TerminalFailureSignals,
@@ -267,6 +268,7 @@ export class ReviewerService {
           stderrText: Buffer.from(
             result.processResult.stderr.bytes,
           ).toString("utf8"),
+          structuredMetadata: result.processResult.tokenUsage,
         }),
       });
       provenancePersisted = this.provenanceMode === "required";
@@ -308,6 +310,9 @@ export class ReviewerService {
         sourceRequestCorrelationId: input.requestCorrelationId,
         logicalReviewAttempt: input.logicalReviewAttempt,
         renderAttempt: input.renderAttempt,
+        ...(modelResult.processResult.tokenUsage === undefined ? {} : {
+          resourceUsage: measuredInvocationUsage(this.config.backend, modelResult.processResult.tokenUsage),
+        }),
       };
 
       // Re-verify published binding before commit.

@@ -491,6 +491,15 @@ updates an existing complete profile only. Changing models requires runtime
 stopped → `development:models init|set` → new runtime → preflight → campaign.
 `audit --task-key` reads durable provenance for any canonical task; T100–T104
 are only the no-argument forensic default.
+Each new provider invocation records token usage from the Codex JSONL terminal
+event or the Cursor headless JSON terminal result when available. Missing
+terminal usage is recorded as `unavailable`.
+
+The trusted workspace worker checks Docker before Docker-backed gates and
+verifies the Rust workspace lockfile resolves offline before Rust compilation
+and test gates. For dependency upgrades, a frozen task can add
+`(cargo-prefetch: quinn-proto@0.11.19 rustls@0.23.46)` to prefetch exact registry
+releases and check their offline resolution before the first provider call.
 
 **TA030 campaign resource budget (accepted):**
 continuation caps for trusted provider invocation attempts and (when proven)
@@ -500,8 +509,8 @@ for capability analysis:
 - executor = Cursor / grok-4.6 / high
 - reviewer = Codex / gpt-5.6-terra / high
 
-Invocation-only budgets are usable. `maxTotalTokens` currently fails closed
-because neither accepted headless interface proves per-invocation totals.
+Invocation-only budgets are usable. `maxTotalTokens` still fails closed for
+these backends because interrupted calls may not return terminal usage.
 Hard cap and continuation safety threshold are different things. Default
 continuation threshold is 80% (`DEFAULT_CAMPAIGN_RESOURCE_BUDGET_STOP_THRESHOLD_BPS
 = 8000`). The current task is never killed because the threshold was crossed;

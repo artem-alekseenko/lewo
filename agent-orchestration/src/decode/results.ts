@@ -38,6 +38,9 @@ const WORKFLOW_FAILURE_CODES = new Set<WorkflowFailureCode>([
   "correlation_id_reused",
   "agent_policy_unavailable",
   "agent_policy_version_mismatch",
+  "task_environment_unavailable",
+  "executor_attempt_interrupted",
+  "reviewer_attempt_interrupted",
 ]);
 
 function decodeAttempts(value: unknown, label: string): number {
