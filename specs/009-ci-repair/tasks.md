@@ -9,7 +9,7 @@ The evidence and acceptance checks are in [spec.md](spec.md), [research.md](rese
 ## Phase 2: Quickstart suites are discoverable (US3)
 
 - [x] T002 [US3] Resolve `auth_` and `owner_export_` collisions under `backend/crates/` in `api_runtime/src/http/rate_limit.rs`, `lewo_tests/tests/isolated_stand_auth.rs`, and `account_policy/src/application/rights.rs`. Use only the product diff from `wip/009-ci-repair/t002-cysshmgd` as a draft. Preserve assertions and intended membership. Verify discovery reports neither collision. (refs: FR-003) (validation: cargo-fmt-check; cargo-check) (depends: T001)
-- [ ] T003 [US3] Resolve the three `identity_` collisions in the account-policy interface and fixture suite and the api_runtime account-policy route tests. Update the affected selector in `.github/workflows/ci.yml`. Preserve assertions and gate behavior. Run quickstart `--list` and `--run` successfully. (refs: FR-003) (validation: cargo-fmt-check; cargo-package-test:account_policy:us1_access_consent_and_schema_fixtures) (depends: T002)
+- [ ] T003 [US3] Resolve `identity_` collisions in the account-policy interface and fixture suite and the api_runtime account-policy route tests. Match the selector in `.github/workflows/ci.yml` and its wiring test. Reuse the product diff from `wip/009-ci-repair/t003-bn2xylji` and preserve assertions. The trusted `quickstart-run` gate checks discovery and filtered execution with Docker. (refs: FR-003) (validation: cargo-fmt-check; cargo-package-test:account_policy:us1_access_consent_and_schema_fixtures; quickstart-run) (depends: T002)
 
 ## Phase 3: Rust dependency checks pass (US2)
 
@@ -23,7 +23,7 @@ The evidence and acceptance checks are in [spec.md](spec.md), [research.md](rese
 
 ## Phase 5: Campaign verification
 
-- [ ] T008 Run the final dependency, quickstart, and local image verification in `specs/009-ci-repair/quickstart.md`. Record actual outcomes and the tested digest in `specs/009-ci-repair/verification.md`. Confirm the focused Rust checks, advisory and filter gates, and local non-root image smoke and scan. (refs: SC-001; SC-002; SC-003; SC-004) (validation: cargo-clippy; docker-compose-build-app; record-image-digest) (depends: T007)
+- [ ] T008 Run the final dependency, quickstart, and local image verification in `specs/009-ci-repair/quickstart.md`. Record actual outcomes and the tested digest in `specs/009-ci-repair/verification.md`. Confirm the Rust checks, advisory and filter gates, and local non-root image smoke and scan. Use the trusted `quickstart-run` gate for Docker-backed filtered execution. (refs: SC-001; SC-002; SC-003; SC-004) (validation: cargo-clippy; quickstart-run; docker-compose-build-app; record-image-digest) (depends: T007)
 
 ## Dependencies and execution order
 
