@@ -176,5 +176,7 @@ networks:
           gateway: 172.31.206.1
 
 volumes:
+  # PostgreSQL 19 data restored from the PostgreSQL 18 volume.
   lewo-isolated-test-stand-postgres-data:
-    name: lewo-isolated-test-stand-postgres-data
+    name: lewo-isolated-test-stand-postgres-data-pg19
+    external: true
