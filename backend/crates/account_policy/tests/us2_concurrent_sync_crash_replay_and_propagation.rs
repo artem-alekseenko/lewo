@@ -56,6 +56,11 @@ const PRIVACY_V1: &str = "privacy-v1";
 const MAX_PROPAGATION_MICROS: i64 = 300_000_000;
 const _: () = assert!(domain::MAX_VALIDITY_MICROS <= MAX_PROPAGATION_MICROS);
 
+/// Serializes the tests in this file. The 100 same-principal syncs queue on one
+/// advisory lock under the runtime's 5s statement timeout, so concurrent
+/// capacity load would turn the queue tail into `Unavailable`.
+static HEAVY_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct PgEnv {
     /// Owns the PostgreSQL container for the whole test.
     container: ContainerAsync<Postgres>,
@@ -861,6 +866,7 @@ async fn sync_one(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn concurrent_sync_every_crash_boundary_exact_replay_and_propagation() -> Result<()> {
+    let _serial = HEAVY_TEST_LOCK.lock().await;
     let env = PgEnv::start().await?;
     let db = env.database().await?;
     assert_constraint_bounds_propagation(&db.super_pool).await?;
@@ -1564,6 +1570,7 @@ async fn capacity_port_fault(runtime: AccountPolicyRuntime) -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn twenty_five_sessions_over_five_minutes_meet_display_and_sync_gates() -> Result<()> {
+    let _serial = HEAVY_TEST_LOCK.lock().await;
     let env = PgEnv::start().await?;
     let db = env.database().await?;
     let runtime = runtime_for(&db.runtime_pool, PortScript::new([]))?;
