@@ -30,7 +30,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    println!("candidate_jsonschema=0.48.1");
+    println!("candidate_jsonschema=0.63.2");
     println!("draft=2020-12");
     println!(
         "id_policy=exact-$id + exact-filename first; unique basename alias only when explicitly recorded"

@@ -2,16 +2,16 @@
 
 **Feature**: `001-language-profile-onboarding`
 **Task**: T021 / T022 / T023
-**Date**: 2026-07-20 (updated)
-**Status**: **Accepted — firebase 12.16.0**
+**Date**: 2026-11-29 (revalidated after the dependency upgrade)
+**Status**: **Accepted — firebase 13.4.0**
 
 ## Candidate
 
 | Item | Value |
 |------|-------|
 | Package | `firebase` |
-| Version | **12.16.0** (exact pin in `web/package.json` + lockfile) |
-| Node | 24.18.0 LTS |
+| Version | **13.4.0** (exact pin in `web/package.json` + lockfile) |
+| Node | 24.22.3 LTS |
 | Probe | `web/tests/contract/firebase_token_probe.test.ts` |
 
 ## Exact commands
@@ -47,22 +47,16 @@ This gate states only that:
 
 ## Decision
 
-**Selected version: `firebase` 12.16.0**
+**Selected version: `firebase` 13.4.0**
 Keep the exact version and `web/package-lock.json` pinned. No replacement.
 
-## Authoritative web toolchain pins (aligned)
+The probe passed 5/5 and `npm run build` succeeded with the 13.4.0 pin.
+The previously accepted version was 12.16.0.
 
-| Package | Version |
-|---------|---------|
-| `@playwright/test` | 1.61.1 |
-| `@vitejs/plugin-vue` | 6.0.8 |
-| `@vue/test-utils` | 2.4.11 |
-| `axe-core` | 4.12.1 |
-| `vitest` | 4.1.10 |
-| `vue-tsc` | 3.3.7 |
-| `vite` | 8.1.5 |
-| `vue` | 3.5.40 |
-| `typescript` | 6.0.3 |
+## Web toolchain pins
+
+`web/package.json` and `web/package-lock.json` are the only source of web toolchain
+versions. This gate records only the accepted `firebase` version.
 
 Playwright browsers were not installed and e2e tests were not executed in this phase.
 
@@ -85,7 +79,7 @@ This scaffold is **not** the Vue application shell, onboarding UI, registration/
 or production auth integration.
 
 Phase 2 web dependency changes aligned direct devDependency pins with the approved
-`research.md` §1 baseline (see table below).
+`research.md` §1 baseline. Current pins live in `web/package.json`.
 
 ## Probe scope limits (T022)
 
