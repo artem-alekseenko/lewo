@@ -74,8 +74,11 @@ contracts, catalogs, loop detectors, security layers) without the owner asking.
 
 Preserve existing history; do not push, publish or deploy without separate
 authorization. Do not touch production (`lewo.app`, `lewo-prod`) or
-`config-cherryserver`. Never throttle CPU, lower priority, set affinity or
-quotas, including in tests.
+`config-cherryserver`. A production release happens only through
+`config-cherryserver`'s `lewo-release.yml` with
+`-e lewo_release_approved=true` after explicit owner approval; see
+[the production image release](deploy/ansible/production-image-release.md).
+Never throttle CPU, lower priority, set affinity or quotas, including in tests.
 
 ## Commit messages
 
