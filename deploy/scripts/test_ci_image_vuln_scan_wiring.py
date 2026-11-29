@@ -75,6 +75,22 @@ class CiImageVulnScanWiringTests(unittest.TestCase):
         self.assertNotIn("image-vuln-scan.sh", secret_job)
         self.assertNotIn("record-image-digest.sh", secret_job)
 
+    def test_image_vuln_job_uploads_available_evidence_when_scan_fails(self) -> None:
+        vuln_job = job_block(self.text, "image-vuln-scan")
+        digest_upload, report_upload = vuln_job.split(
+            "      - name: Upload redacted image-vuln-scan evidence", 1
+        )
+        digest_upload = digest_upload.split("      - name: Upload immutable image digest", 1)[1]
+        self.assertIn("!cancelled() && steps.record-image-digest.outcome == 'success'", digest_upload)
+        self.assertIn("!cancelled() &&", report_upload)
+        self.assertIn("steps.scan-image.outcome == 'success' ||", report_upload)
+        self.assertRegex(
+            report_upload,
+            r"steps\.scan-image\.outcome == 'failure' &&\s+"
+            r"hashFiles\('artifacts/security/image-vuln-scan/image\.json'\) != ''",
+        )
+        self.assertIn("path: artifacts/security/image-vuln-scan/image.json", report_upload)
+
     def test_t298_t300_t301_t303_steps_remain(self) -> None:
         for command in T298_RUNS:
             with self.subTest(command=command):

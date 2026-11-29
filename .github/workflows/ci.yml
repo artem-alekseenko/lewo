@@ -302,12 +302,15 @@ jobs:
         run: docker compose build app
 
       - name: Record immutable image digest
+        id: record-image-digest
         run: bash deploy/scripts/record-image-digest.sh
 
       - name: Scan final application image for vulnerabilities
+        id: scan-image
         run: bash deploy/scripts/image-vuln-scan.sh
 
       - name: Upload immutable image digest
+        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: immutable-image-digest
@@ -315,10 +318,16 @@ jobs:
           if-no-files-found: error
 
       - name: Upload redacted image-vuln-scan evidence
+        # Findings fail the scan after the script writes its redacted report.
+        if: >-
+          ${{ !cancelled() &&
+              (steps.scan-image.outcome == 'success' ||
+               (steps.scan-image.outcome == 'failure' &&
+                hashFiles('artifacts/security/image-vuln-scan/image.json') != '')) }}
         uses: actions/upload-artifact@v7
         with:
           name: final-image-vulnerability-scan
-          path: artifacts/security/image-vuln-scan/
+          path: artifacts/security/image-vuln-scan/image.json
           if-no-files-found: error
 
   # T306: invoke the T028 quickstart filter utility once with `--list`,
