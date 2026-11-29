@@ -27,7 +27,7 @@ keys, identity data, or backups.
 
 - Docker Engine with Docker Compose v2.
 - Python 3, used by the smoke script to probe `/live` and `/ready`.
-- Node.js 24.18.0 and npm, only for the Vue dev server below.
+- Node.js 24.22.3 and npm, only for the Vue dev server below.
   The version is pinned in `web/package.json`.
 
 Rust on the host is not required for this start. The image build uses the

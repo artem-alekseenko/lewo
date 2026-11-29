@@ -10,7 +10,7 @@ import (
 )
 
 // TestProductionConfigLoadAndValidate exercises the exact Ansible-rendered
-// Temporal production config against go.temporal.io/server@v1.31.2 config.Load
+// Temporal production config against go.temporal.io/server@v1.32.2 config.Load
 // + Validate. No password may appear in the config body (passwordCommand only).
 func TestProductionConfigLoadAndValidate(t *testing.T) {
 	candidates := []string{

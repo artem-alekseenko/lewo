@@ -5,18 +5,18 @@
 name = "lewo_dependency_probes"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.100.1"
 publish = false
 license = "UNLICENSED"
 description = "Standalone pre-implementation dependency probes; never a production dependency."
 
 [[bin]]
-name = "sqlx_pg18_prepare"
-path = "src/bin/sqlx_pg18_prepare.rs"
+name = "sqlx_pg19_prepare"
+path = "src/bin/sqlx_pg19_prepare.rs"
 
 [[bin]]
-name = "sqlx_pg18"
-path = "src/bin/sqlx_pg18.rs"
+name = "sqlx_pg19"
+path = "src/bin/sqlx_pg19.rs"
 
 [[bin]]
 name = "jwt_rs256"
@@ -35,13 +35,13 @@ sqlx = { version = "=0.9.1", default-features = false, features = [
     "macros",
     "derive",
 ] }
-tokio = { version = "1.51.4", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = [
     "rust_crypto",
     "use_pem",
 ] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.145"
-jsonschema = "=0.48.1"
-base64 = "0.22.1"
-anyhow = "1.0.99"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+jsonschema = "=0.63.2"
+base64 = "0.23.1"
+anyhow = "1.0.105"

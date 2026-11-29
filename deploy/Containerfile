@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Multi-stage non-root application image (ADR-0006, Constitution XII).
 # Build from the repository root:
@@ -14,12 +14,12 @@
 # Isolated drafts are emitted only when that value and VITE_FIREBASE_PROJECT_ID
 # are both exactly lewo-test.
 
-ARG NODE_IMAGE=node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
-ARG RUST_IMAGE=rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
-ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 
 # -----------------------------------------------------------------------------
-# Stage: hashed Vue production assets (Node 24.18.0 LTS).
+# Stage: hashed Vue production assets (Node 24.22.3 LTS).
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web
 
@@ -55,7 +55,7 @@ RUN set -eu; \
     npm run build
 
 # -----------------------------------------------------------------------------
-# Stage: api_runtime binary (Rust 1.97.1, edition 2024).
+# Stage: api_runtime binary (Rust 1.100.1 via rust-toolchain.toml, edition 2024).
 # -----------------------------------------------------------------------------
 FROM ${RUST_IMAGE} AS rust
 

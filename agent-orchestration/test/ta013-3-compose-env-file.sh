@@ -12,7 +12,7 @@ trap cleanup EXIT
 
 IMAGE_A="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 IMAGE_B="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-ADMIN="temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2"
+ADMIN="temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
 
 # Ensure shell env does not leak image authority.
 unset LEWO_TEMPORAL_SERVER_IMAGE_REF LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE || true

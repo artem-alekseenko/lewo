@@ -42,8 +42,8 @@ use language_profile::interface::profile_runtime::{ProfileRuntime, ProfileRuntim
 use onboarding::application::ports::TimingAnchorIssuer;
 use onboarding::interface::onboarding_runtime::{OnboardingRuntime, OnboardingRuntimeError};
 use onboarding::interface::timing_anchor::timing_anchor_issuer_from_secret;
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 use shared_kernel::{ServerClock, ServerInstant};
 use thiserror::Error;
 use tokio::net::TcpListener;
@@ -732,7 +732,9 @@ impl CorrelationIdProvider for UuidCorrelationProvider {
 
 fn generate_uuid_v4_text() -> String {
     let mut bytes = [0_u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS randomness unavailable");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     format!(

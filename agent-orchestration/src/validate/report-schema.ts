@@ -3,7 +3,7 @@ import Ajv2020, {
   type ErrorObject,
   type ValidateFunction,
 } from "ajv/dist/2020.js";
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type {
   ImplementationReportProtocolDecoderCategory,
   ImplementationReportProtocolInspection,

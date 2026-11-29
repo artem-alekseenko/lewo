@@ -30,13 +30,13 @@ x-isolated-image: &isolated-image
 
 services:
   postgres:
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
     environment:
       POSTGRES_USER: lewo_migrate
       POSTGRES_DB: lewo
       POSTGRES_PASSWORD: ${LEWO_POSTGRES_PASSWORD:?LEWO_POSTGRES_PASSWORD is required}
-    # PostgreSQL 18 stores data under /var/lib/postgresql.
+    # PostgreSQL 18+ stores data under /var/lib/postgresql.
     volumes:
       - lewo-isolated-test-stand-postgres-data:/var/lib/postgresql
     networks:
@@ -51,7 +51,7 @@ services:
       start_period: 10s
 
   otel-collector:
-    image: otel/opentelemetry-collector:0.158.0@sha256:5b97e6e3550ec6e48a71dba6f6304d349a293af8df4ee1f51da67be94fce2ecd
+    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
     restart: unless-stopped
     user: "10001:10001"
     read_only: true
@@ -82,7 +82,7 @@ services:
         condition: service_healthy
 
   login-roles:
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: "no"
     environment:
       PGHOST: postgres

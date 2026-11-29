@@ -118,7 +118,7 @@ later CI/acceptance tasks after every referenced suite exists.
 Rust functions in `tests/contract_dependency_probes.rs` use the `contract_` prefix and
 invoke the standalone Phase 2 probes:
 
-- SQLx PostgreSQL 18.4 probe
+- SQLx PostgreSQL 19.0 probe
 - JWT RS256 probe
 - JSON Schema Draft 2020-12 probe
 

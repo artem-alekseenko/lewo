@@ -44,7 +44,7 @@
 # Drift and unexpected untracked generated files are enforced only by
 # `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
 # quickstart §1). The script verifies the language-profile project and then the
-# account-policy project on Node.js 24.18.0 (T023, FR-014, Constitution
+# account-policy project on Node.js 24.22.3 (T023, FR-014, Constitution
 # Delivery). Do not reimplement that procedure in workflow YAML.
 #
 # T023 architecture: the architecture_* steps below include account_policy
@@ -119,14 +119,14 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.97.1
+        uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
 
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.18.0"
+          node-version: "24.22.3"
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
@@ -247,12 +247,12 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.97.1
+        uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.18.0"
+          node-version: "24.22.3"
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -344,7 +344,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.97.1
+        uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Disk usage before quickstart filters
         run: df -h

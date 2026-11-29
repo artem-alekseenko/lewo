@@ -21,8 +21,8 @@ IV = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(IV)
 
 PINNED_TRIVY = (
-    "aquasec/trivy:0.67.2@"
-    "sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08"
+    "aquasec/trivy:0.76.2@"
+    "sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 )
 VALID_ID = "sha256:" + ("ab" * 32)
 NONROOT = "65532:65532"

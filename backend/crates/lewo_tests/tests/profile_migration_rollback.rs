@@ -24,7 +24,7 @@ use url::Url;
 const REHEARSAL_SCRIPT: &str = "deploy/scripts/migration-rollback-rehearsal.sh";
 const TOPOLOGY_TIMEOUT: Duration = Duration::from_secs(60);
 const REHEARSAL_TIMEOUT: Duration = Duration::from_secs(600);
-const REQUIRED_POSTGRES_MAJOR: u32 = 18;
+const REQUIRED_POSTGRES_MAJOR: u32 = 19;
 const REQUIRED_CONTRACT_MAJOR: u32 = 1;
 const TOPOLOGY_MARKER: &str = "topology-only checks complete";
 const PRESERVE_MARKER: &str =
@@ -193,7 +193,7 @@ async fn profile_postgres_rollback_rehearsal_preserves_accepted_versions_operati
 
     let env = PostgresTestEnv::start()
         .await
-        .context("start isolated PostgreSQL 18.4 for rollback rehearsal")?;
+        .context("start isolated PostgreSQL 19.0 for rollback rehearsal")?;
     let db = env
         .create_isolated_database("rollback_rehearsal")
         .await

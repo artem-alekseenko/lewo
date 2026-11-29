@@ -25,7 +25,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+npm run generate\b")
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+tsp compile\b")
         self.assertIn(ACCOUNT_POLICY_LOCK, self.workflow)
-        self.assertIn('node-version: "24.18.0"', self.workflow)
+        self.assertIn('node-version: "24.22.3"', self.workflow)
         self.assertIn(
             "specs/001-language-profile-onboarding/contracts",
             self.verifier,
@@ -36,12 +36,12 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         )
         self.assertIn("openapi/lewo-onboarding.v1.openapi.yaml", self.verifier)
         self.assertIn("openapi/account-policy.v1.openapi.yaml", self.verifier)
-        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v24.18.0"', self.verifier)
+        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v24.22.3"', self.verifier)
         self.assertIn(
             'versions/node/${ACCOUNT_POLICY_NODE_VERSION}/bin',
             self.verifier,
         )
-        self.assertIn('[[ "${node_version}" == "v24.18.0" ]]', self.verifier)
+        self.assertIn('[[ "${node_version}" == "v24.22.3" ]]', self.verifier)
         self.assertIn("npm_config_engine_strict=true", self.verifier)
 
     def test_architecture_boundaries_are_explicit_ci_steps(self) -> None:

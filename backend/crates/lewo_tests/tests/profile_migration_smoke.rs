@@ -1,6 +1,6 @@
 //! Phase 7 PostgreSQL migration and role acceptance suite (`profile_postgres_*`).
 //!
-//! PostgreSQL 18.4. Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
+//! PostgreSQL 19.0. Covers reviewed-migration ledger mechanics plus the Phase 7 defect corrections:
 //! irreversible catalogue publication, composite session/document/assignment/event/exposure
 //! FKs, counted-exposure-to-counted-event binding, start/exit session requirements,
 //! language_sets / onboarding append-only UPDATE denial with account-deletion DELETE

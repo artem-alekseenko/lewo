@@ -47,7 +47,7 @@ TEMPORAL_CTR="${LEWO_TEMPORAL_CONTAINER_NAME:-${LEWO_TEMPORAL_COMPOSE_PROJECT}-t
 acquire_lock temporal-upgrade "temporal-upgrade.sh"
 trap 'release_lock' EXIT
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 
 if [[ -z "$OBSERVED_CURRENT" ]]; then

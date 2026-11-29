@@ -10,7 +10,7 @@ name: lewo-agent-orchestration-prod
 
 services:
   postgres:
-    image: postgres:16.9-alpine@sha256:b441677c946de564fe88ae4245ba80fe84a69485b22bf560e9c7c3710cd5e21d
+    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     restart: unless-stopped
     environment:
       POSTGRES_DB: temporal
@@ -19,7 +19,8 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - temporal-postgres:/var/lib/postgresql/data
+      # Mount the parent so PostgreSQL 19 uses its versioned PGDATA directory.
+      - temporal-postgres:/var/lib/postgresql
     # No public host port — Compose network only.
     networks:
       - temporal-internal

@@ -32,9 +32,9 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use url::Url;
 
-/// Same PostgreSQL 18.4 pin as `test_support::postgres::PG_IMAGE_TAG`.
+/// Same PostgreSQL 19.0 pin as `test_support::postgres::PG_IMAGE_TAG`.
 const PG_IMAGE_TAG: &str =
-    "18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a";
+    "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e";
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const SYNC_BUDGET: Duration = Duration::from_secs(45);
@@ -338,7 +338,7 @@ impl PgEnv {
             .with_cmd(["-c", "fsync=off", "-c", "max_connections=300"]);
         let container = tokio::time::timeout(READY_TIMEOUT, image.start())
             .await
-            .context("timed out starting PostgreSQL 18.4")?
+            .context("timed out starting PostgreSQL 19.0")?
             .map_err(db_err)?;
         let host = container.get_host().await.map_err(db_err)?.to_string();
         let port = container.get_host_port_ipv4(5432).await.map_err(db_err)?;
@@ -379,10 +379,10 @@ impl PgEnv {
                     .await
                 {
                     Ok(version) => {
-                        if version.contains("PostgreSQL 18.4") {
+                        if version.contains("PostgreSQL 19.0") {
                             return Ok(());
                         }
-                        bail!("expected PostgreSQL 18.4");
+                        bail!("expected PostgreSQL 19.0");
                     }
                     Err(error) => last = redact(&error.to_string()),
                 },
@@ -390,7 +390,7 @@ impl PgEnv {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        bail!("PostgreSQL 18.4 was not ready: {last}");
+        bail!("PostgreSQL 19.0 was not ready: {last}");
     }
 
     async fn database(&self) -> Result<Database> {

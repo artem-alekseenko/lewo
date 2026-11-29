@@ -23,12 +23,14 @@ WORKDIR="$(mktemp -d /tmp/lewo-smoke.XXXXXX)"
 PROJECT="lewo-ta0132-smoke-$$"
 HOST_PORT=17233
 PROBE_BIN="$WORKDIR/lewo-temporal-probe"
-IMAGE_TAG="lewo-temporal-server:1.31.2-smoke"
+IMAGE_TAG="lewo-temporal-server:1.32.2-smoke"
 
 cleanup() {
-  docker compose -p "$PROJECT" -f "$WORKDIR/temporal/docker-compose.yml" down -v --remove-orphans >/dev/null 2>&1 || true
+  "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$WORKDIR"
 }
+COMPOSE=(docker compose --env-file "$WORKDIR/temporal/runtime-images.env"
+  -p "$PROJECT" -f "$WORKDIR/temporal/docker-compose.yml")
 trap cleanup EXIT
 
 mkdir -p "$WORKDIR/tls/server" \
@@ -82,8 +84,8 @@ fi
 
 echo "==> build custom Temporal image + Go probe"
 docker build -t "$IMAGE_TAG" \
-  --build-arg GOLANG_IMAGE=golang:1.26.4@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609 \
-  --build-arg RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35 \
+  --build-arg GOLANG_IMAGE=golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 \
+  --build-arg RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 \
   "$ROOT/temporal-server"
 IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
 case "$IMAGE_ID" in
@@ -97,7 +99,7 @@ echo "immutable image identity: $IMAGE_ID"
 
 (
   cd "$ROOT/temporal-server"
-  GOTOOLCHAIN=go1.26.4 go build -o "$PROBE_BIN" ./cmd/lewo-temporal-probe
+  go build -o "$PROBE_BIN" ./cmd/lewo-temporal-probe
 )
 
 echo "==> authoritative Ansible render (production templates)"
@@ -122,11 +124,11 @@ if grep -q '^name:' "$WORKDIR/temporal/docker-compose.yml"; then
   sed -i "1s/^name:.*/name: $PROJECT/" "$WORKDIR/temporal/docker-compose.yml"
 fi
 
-COMPOSE=(docker compose -p "$PROJECT" -f "$WORKDIR/temporal/docker-compose.yml")
 cd "$WORKDIR/temporal"
 
-# Prove rendered Compose uses immutable Id and not stock server / hardcoded 999:999
-grep -q "$IMAGE_ID" docker-compose.yml || { echo "FAIL: rendered compose missing image Id"; exit 1; }
+# Prove image authority contains the built immutable Id.
+grep -Fxq "LEWO_TEMPORAL_SERVER_IMAGE_REF=$IMAGE_ID" runtime-images.env \
+  || { echo "FAIL: rendered environment missing image Id"; exit 1; }
 if grep -Eq '^\s*image:\s*temporalio/server\b' docker-compose.yml; then
   echo "FAIL: stock temporalio/server present"
   exit 1

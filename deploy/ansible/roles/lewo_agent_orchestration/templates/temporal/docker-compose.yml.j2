@@ -19,7 +19,8 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - temporal-postgres:/var/lib/postgresql/data
+      # Mount the parent so PostgreSQL 19 uses its versioned PGDATA directory.
+      - temporal-postgres:/var/lib/postgresql
     # No public host port — Compose network only.
     networks:
       - temporal-internal

@@ -27,7 +27,7 @@ use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
 use url::Url;
 
 const PG_IMAGE_TAG: &str =
-    "18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a";
+    "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e";
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const SECRET: [u8; 32] = [0x3c; 32];
@@ -109,15 +109,15 @@ impl PgEnv {
                     .fetch_one(&pool)
                     .await
                 {
-                    Ok(version) if version.contains("PostgreSQL 18.4") => return Ok(()),
-                    Ok(_) => bail!("expected PostgreSQL 18.4"),
+                    Ok(version) if version.contains("PostgreSQL 19.0") => return Ok(()),
+                    Ok(_) => bail!("expected PostgreSQL 19.0"),
                     Err(error) => last = redact(&error.to_string()),
                 },
                 Err(error) => last = redact(&format!("{error:#}")),
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        bail!("PostgreSQL 18.4 was not ready: {last}");
+        bail!("PostgreSQL 19.0 was not ready: {last}");
     }
 
     async fn database(&self) -> Result<PgPool> {

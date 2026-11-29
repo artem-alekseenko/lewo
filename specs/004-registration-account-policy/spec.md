@@ -108,7 +108,7 @@ labelled inputs, announced errors and zero sensitive offline persistence.
   Chromium and Firefox/Edge where available; Safari/WebKit/external screen reader remain
   documented follow-ups, not implementation blockers under this instruction.
 - **FR-014**: Preserve existing backend/web/architecture tests; add redaction, isolation,
-  concurrency, fault, migration, contract and browser tests on Rust pin and Node 24.18.0.
+  concurrency, fault, migration, contract and browser tests on Rust pin and Node 24.22.3.
 - **FR-015**: Preserve canonical `https://lewo.app`; www redirect-only; immutable build
   binds Firebase authDomain/projectId/appId from user instruction, protected API key.
   No extra Firebase products/config fields, runtime web config or service-account JSON.

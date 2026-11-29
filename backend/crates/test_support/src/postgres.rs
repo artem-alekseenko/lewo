@@ -1,4 +1,4 @@
-//! PostgreSQL 18.4 Testcontainers helpers with RAII cleanup.
+//! PostgreSQL 19.0 Testcontainers helpers with RAII cleanup.
 
 use std::time::Duration;
 
@@ -13,13 +13,13 @@ use tokio::time::timeout;
 use url::Url;
 
 /// Accepted Phase 7 PostgreSQL image pin. `ImageExt::with_tag` renders this as
-/// `postgres:18.4@sha256:...`, so both the reviewed release and immutable manifest apply.
+/// `postgres:19.0@sha256:...`, so both the reviewed release and immutable manifest apply.
 pub const PG_IMAGE_TAG: &str =
-    "18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a";
+    "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e";
 const READY_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Running PostgreSQL 18.4 test environment.
+/// Running PostgreSQL 19.0 test environment.
 ///
 /// Dropping this value stops the container (no leftover containers after success).
 pub struct PostgresTestEnv {
@@ -32,7 +32,7 @@ pub struct PostgresTestEnv {
 }
 
 impl PostgresTestEnv {
-    /// Start an isolated PostgreSQL 18.4 container via Docker.
+    /// Start an isolated PostgreSQL 19.0 container via Docker.
     ///
     /// Uses the standard Docker environment (`DOCKER_HOST`, CLI on `PATH`, etc.).
     /// Does not hard-code a platform-specific Docker binary path and does not reuse
@@ -190,8 +190,8 @@ impl PostgresTestEnv {
             .fetch_one(&pool)
             .await
             .context("SELECT version()")?;
-        if !version.contains("PostgreSQL 18.4") {
-            bail!("expected PostgreSQL 18.4 image tag `{PG_IMAGE_TAG}`, got version: {version}");
+        if !version.contains("PostgreSQL 19.0") {
+            bail!("expected PostgreSQL 19.0 image tag `{PG_IMAGE_TAG}`, got version: {version}");
         }
         Ok(())
     }

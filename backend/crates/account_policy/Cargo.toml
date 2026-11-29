@@ -18,14 +18,14 @@ thiserror.workspace = true
 rand.workspace = true
 shared_kernel = { path = "../shared_kernel" }
 identity_access = { path = "../identity_access" }
-tokio = { version = "1.51.4", features = ["sync", "time", "rt", "macros"] }
+tokio = { version = "1.54.1", features = ["sync", "time", "rt", "macros"] }
 
 [dev-dependencies]
 identity_access = { path = "../identity_access", features = ["firebase-test-support"] }
-anyhow = "1.0.99"
+anyhow = "1.0.105"
 testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }
-tokio = { version = "1.51.4", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
-url = "2.5.8"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+url = "2.5.9"
 
 [lints]
 workspace = true

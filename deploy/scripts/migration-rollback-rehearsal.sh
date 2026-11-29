@@ -47,8 +47,8 @@ REHEARSAL_SCRIPT="${REPO_ROOT}/deploy/scripts/migration-rollback-rehearsal.sh"
 CONTRACT_SERVICE="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/v1/service.tsp"
 CONTRACT_MAIN="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/main.tsp"
 CONTRACT_V2_DIR="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/v2"
-PG_IMAGE_PIN="postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a"
-PG_MAJOR_REQUIRED=18
+PG_IMAGE_PIN="postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+PG_MAJOR_REQUIRED=19
 CONTRACT_MAJOR_REQUIRED=1
 
 OWNER="11111111-1111-4111-8111-111111111111"
@@ -227,7 +227,7 @@ check_topology() {
     || fail "compose migrate one-shot must invoke /app/migrate"
   printf '%s\n' "${migrate_block}" | grep -Eq "postgres:" \
     || fail "compose migrate one-shot must depend on postgres"
-  pass "compose migrate one-shot and PostgreSQL 18.4 pin are present"
+  pass "compose migrate one-shot and PostgreSQL 19.0 pin are present"
 
   grep -Fq 'dirname "${LEWO_ROLLBACK_REPORT_PATH}"' "${REHEARSAL_SCRIPT}" \
     || fail "optional report emission must require LEWO_ROLLBACK_REPORT_PATH"

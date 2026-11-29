@@ -1,3 +1,4 @@
+import type { RetryPolicy } from "@temporalio/workflow";
 import { NON_RETRYABLE_BOUNDARY_FAILURE_TYPES } from "../pure/activity-failure-types.js";
 import { TASK_QUEUES } from "./task-queues.js";
 
@@ -12,13 +13,7 @@ export const PUBLISH_REMOTE_REVISION_START_TO_CLOSE_TIMEOUT = "10m" as const;
 export function publishRemoteRevisionActivityOptions(): {
   taskQueue: typeof TASK_QUEUES.publisher;
   startToCloseTimeout: typeof PUBLISH_REMOTE_REVISION_START_TO_CLOSE_TIMEOUT;
-  retry: {
-    initialInterval: string;
-    backoffCoefficient: number;
-    maximumInterval: string;
-    maximumAttempts: number;
-    nonRetryableErrorTypes: string[];
-  };
+  retry: RetryPolicy;
 } {
   return {
     taskQueue: TASK_QUEUES.publisher,

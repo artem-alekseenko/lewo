@@ -3,7 +3,7 @@
 //! Does not duplicate dependency-probe private keys into new locations.
 
 use crate::fixtures::{FixtureLoader, probe_fixtures_root};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;

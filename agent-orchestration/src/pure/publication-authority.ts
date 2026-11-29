@@ -1,4 +1,4 @@
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { TaskPlanDigest } from "../contracts/digests.js";
 import type {
   PublicationMode,

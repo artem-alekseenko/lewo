@@ -60,7 +60,7 @@ evidence.
 
 Prefer a local `trivy` binary. Otherwise run the digest-pinned image:
 
-`aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08`
+`aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb`
 
 Secret scanning uses `--scanners secret` only (vulnerability scanning is
 `deploy/scripts/image-vuln-scan.sh`). Local Trivy is invoked with a sanitized environment
@@ -172,7 +172,7 @@ logs, stderr summaries, or published evidence.
 
 Prefer a local `trivy` binary. Otherwise run the digest-pinned image:
 
-`aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08`
+`aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb`
 
 Vulnerability scanning uses `--scanners vuln` only (secret scanning is
 `deploy/scripts/secret-scan.sh`). The application image is saved to a tar

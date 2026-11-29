@@ -30,7 +30,7 @@ OPERATION_ID="rollback-$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM"
 GATE_DIR="${STATE_DIR}/attempts/${OPERATION_ID}"
 mkdir -p "$STATE_DIR" "${STATE_DIR}/attempts"
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 
 write_rollback() {

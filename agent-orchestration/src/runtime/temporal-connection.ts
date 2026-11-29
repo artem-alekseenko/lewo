@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { TLSConfig } from "@temporalio/common/lib/internal-non-workflow";
+import type { TLSConfig } from "@temporalio/client";
 import { failBoundary } from "../storage/errors.js";
 import { loadRuntimeMode, type LewoRuntimeMode } from "./mode.js";
 

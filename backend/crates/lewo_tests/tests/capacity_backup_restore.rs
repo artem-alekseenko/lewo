@@ -1,7 +1,7 @@
 //! T289 backup/restore RPO/RTO integration (`retention_*`).
 //!
 //! Executes the exact command `deploy/scripts/restore-test.sh` against an isolated
-//! PostgreSQL 18.4 database after reviewed migrations (fixture family
+//! PostgreSQL 19.0 database after reviewed migrations (fixture family
 //! `migration/rollback-restore`) and asserts the script's measurement hooks for
 //! RPO ≤ 24h and RTO ≤ 4h (quickstart §11, ADR-0006).
 
@@ -20,7 +20,7 @@ const RESTORE_SCRIPT: &str = "deploy/scripts/restore-test.sh";
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
 const RPO_MAX_SECONDS: u64 = 24 * 60 * 60;
 const RTO_MAX_SECONDS: u64 = 4 * 60 * 60;
-const REQUIRED_POSTGRES_MAJOR: u32 = 18;
+const REQUIRED_POSTGRES_MAJOR: u32 = 19;
 const PASS_MARKER: &str = "RPO<=24h and RTO<=4h measurement hooks";
 const REPORT_SCHEMA: &str = "lewo-language-profile-restore-test/v1";
 
@@ -148,7 +148,7 @@ async fn retention_backup_restore_rpo_rto_hooks() -> Result<()> {
 
     let env = PostgresTestEnv::start()
         .await
-        .context("start isolated PostgreSQL 18.4 for backup/restore")?;
+        .context("start isolated PostgreSQL 19.0 for backup/restore")?;
     let db = env
         .create_isolated_database("restore_rpo_rto")
         .await

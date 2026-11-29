@@ -4,7 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const EXPECTED_VERSION = "1.21.1";
+const EXPECTED_VERSION = "1.27.0";
 const REQUIRED_PACKAGES = [
   "@temporalio/activity",
   "@temporalio/client",

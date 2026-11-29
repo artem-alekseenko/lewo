@@ -2,7 +2,7 @@
 
 `github.com/artem-alekseenko/lewo/agent-orchestration/temporal-server` is a
 small wrapper around the exact Temporal Server module
-`go.temporal.io/server@v1.31.2`. It does not fork or patch Temporal.
+`go.temporal.io/server@v1.32.2`. It does not fork or patch Temporal.
 
 The frontend requires mTLS. The ClaimMapper derives a LEWO identity from the
 client certificate CommonName, and the Authorizer applies a minimal API
@@ -11,7 +11,7 @@ allowlist for that identity and `LEWO_TEMPORAL_NAMESPACE`.
 With ClaimMapper + Authorizer enabled, production config starts
 `internal-frontend` and uses internode TLS so history/matching/system-worker
 traffic does not hit the external frontend ClaimMapper path
-(Temporal v1.31.2 recommended topology).
+(Temporal v1.32.2 recommended topology).
 
 | Certificate CN | Permission |
 | --- | --- |
@@ -36,7 +36,7 @@ export TEMPORAL_SERVER_CONFIG_FILE_PATH=/etc/temporal/config/production.yaml
 go run ./cmd/lewo-temporal-server
 ```
 
-The canonical config env key for `go.temporal.io/server@v1.31.2` is
+The canonical config env key for `go.temporal.io/server@v1.32.2` is
 `TEMPORAL_SERVER_CONFIG_FILE_PATH` (`config.EnvKeyConfigFile`). Do not use
 `TEMPORAL_CONFIG_FILE` / `TEMPORAL_CONFIG_PATH`.
 
@@ -50,15 +50,15 @@ Build from digest-pinned bases (golang 1.26.4 + distroless nonroot UID/GID
 **65532**):
 
 ```sh
-docker build -t lewo-temporal-server:1.31.2 .
+docker build -t lewo-temporal-server:1.32.2 .
 ```
 
 Production Compose must use this custom `lewo-temporal-server` image (ideally
 digest-pinned after controlled build). It must not run stock
 `temporalio/server` (noopAuthorizer).
 
-- Wrapper dependency: `go.temporal.io/server@v1.31.2`
-- Admin tools: `temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2`
+- Wrapper dependency: `go.temporal.io/server@v1.32.2`
+- Admin tools: `temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754`
 - Runtime identity: `65532:65532` (distroless nonroot)
 
 ## Verification

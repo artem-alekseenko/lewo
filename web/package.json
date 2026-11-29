@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": "24.18.0"
+    "node": "24.22.3"
   },
   "scripts": {
     "dev": "vite",
@@ -23,29 +23,33 @@
   "dependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "firebase": "12.16.0",
-    "idb": "8.0.3",
+    "firebase": "13.4.0",
+    "idb": "8.0.4",
     "vue": "3.5.46",
     "vue-i18n": "11.4.24"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1",
-    "@vitejs/plugin-vue": "6.0.8",
-    "@vue/test-utils": "2.4.11",
-    "axe-core": "4.12.1",
-    "jsdom": "26.1.0",
+    "@playwright/test": "1.65.1",
+    "@vitejs/plugin-vue": "6.0.11",
+    "@vue/test-utils": "2.6.0",
+    "axe-core": "4.14.1",
+    "jsdom": "31.0.1",
     "typescript": "6.0.3",
-    "vite": "8.1.5",
-    "vitest": "4.1.10",
-    "vue-tsc": "3.3.7"
+    "vite": "8.4.0",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.3.14"
   },
   "allowScripts": {
-    "@firebase/util@1.15.1": true,
-    "protobufjs@7.6.5": true
+    "@firebase/util@1.15.3": true,
+    "protobufjs@7.6.6": true
   },
   "overrides": {
     "@firebase/firestore": {
-      "@grpc/grpc-js": "1.13.7"
+      "@grpc/grpc-js": "1.14.7"
+    },
+    "js-beautify": {
+      "editorconfig": "4.0.1",
+      "glob": "14.0.6"
     }
   }
 }

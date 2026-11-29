@@ -11,7 +11,7 @@ description = "Test-only helpers. Production crates must not depend on this pack
 api_runtime = { path = "../api_runtime" }
 shared_kernel = { path = "../shared_kernel" }
 sqlx = { workspace = true }
-tokio = { version = "1.51.4", features = [
+tokio = { version = "1.54.1", features = [
     "rt-multi-thread",
     "macros",
     "process",
@@ -20,18 +20,18 @@ tokio = { version = "1.51.4", features = [
     "io-util",
 ] }
 testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }
-reqwest = { version = "0.13.4", default-features = false, features = [
+reqwest = { version = "0.13.5", default-features = false, features = [
     "rustls",
     "json",
 ] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.145"
-anyhow = "1.0.99"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+anyhow = "1.0.105"
 hmac = { workspace = true }
 sha2 = { workspace = true }
 hex = "0.4.3"
-thiserror = "2.0.19"
-url = "2.5.8"
+thiserror = "2.0.21"
+url = "2.5.9"
 
 [lints]
 workspace = true

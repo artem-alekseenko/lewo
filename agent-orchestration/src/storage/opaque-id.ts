@@ -1,4 +1,4 @@
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { ArtifactRef } from "../contracts/identifiers.js";
 import { decodeArtifactRef } from "../decode/artifacts.js";
 

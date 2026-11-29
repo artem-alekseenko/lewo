@@ -6,7 +6,7 @@
  * calls. Never reads control-plane default constants.
  */
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import {
   CAMPAIGN_RESOURCE_BUDGET_BASIS_POINTS,
   CAMPAIGN_RESOURCE_BUDGET_DIGEST_PREFIX,

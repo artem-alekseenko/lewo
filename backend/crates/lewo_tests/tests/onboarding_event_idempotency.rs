@@ -621,7 +621,7 @@ fn parse_uuid_bytes(value: &str) -> Result<[u8; 16]> {
         .collect();
     ensure!(compact.len() == 32, "uuid must be 32 hex digits");
     let mut bytes = [0_u8; 16];
-    for (index, chunk) in compact.as_bytes().chunks_exact(2).enumerate() {
+    for (index, chunk) in compact.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         bytes[index] = u8::from_str_radix(std::str::from_utf8(chunk)?, 16)?;
     }
     Ok(bytes)

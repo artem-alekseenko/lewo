@@ -52,7 +52,7 @@ for f in "$GOLDEN"/*.history.json; do
 done
 shopt -u nullglob
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 COMPOSE_FILE="${LEWO_TEMPORAL_COMPOSE}"
 NAMESPACE="${LEWO_TEMPORAL_NAMESPACE:-lewo-agent-production}"
@@ -87,8 +87,8 @@ export NODE_PATH="${PKG}/node_modules${NODE_PATH:+:$NODE_PATH}"
 cd "$PKG"
 if [[ -f package.json ]]; then
   if [[ ! -f dist/workflows/index.js && ! -f dist/workflows/run-task.js ]]; then
-    if [[ -x "${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/npm" ]]; then
-      "${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/npm" run build
+    if [[ -x "${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/npm" ]]; then
+      "${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/npm" run build
     else
       npm run build
     fi

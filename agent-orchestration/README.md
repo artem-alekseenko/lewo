@@ -23,7 +23,7 @@ production remains a supported secondary profile and is not deleted.
   install/restart (`deploy/ansible/.../capability_map_validate.py`)
 - Independent systemd Worker identities + BindPaths/ReadWritePaths matrix
 - Custom Temporal Server wrapper (`agent-orchestration/temporal-server`) pins
-  `go.temporal.io/server@v1.31.2` with ClaimMapper + Authorizer (stock
+  `go.temporal.io/server@v1.32.2` with ClaimMapper + Authorizer (stock
   `noopAuthorizer` forbidden)
 - Production Compose: dedicated Temporal PostgreSQL, localhost frontend,
   explicit admin-tools schema (no auto-setup), UI disabled by default
@@ -205,8 +205,8 @@ separate explicit operator action after review.
 
 | Tool | Baseline |
 |------|----------|
-| Node.js | `>=26.5.0 <27` (intentionally selected orchestration runtime; see `.nvmrc`) |
-| npm | `>=11.17.0 <12` (`packageManager` pin `npm@11.17.0`) |
+| Node.js | `>=26.5.0 <27` (`.nvmrc` and deployment pin `26.13.1`) |
+| npm | `>=11.17.0 <12` (`packageManager` pin `npm@11.20.0`) |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
 | Temporal CLI (`temporal`) | required to regenerate replay fixtures |
@@ -271,10 +271,10 @@ UI + named volume). This repository does **not** vendor upstream `latest`.
 
 | Component | Pin |
 |-----------|-----|
-| Image | `temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e` |
-| Temporal CLI (in image) | `1.8.2` |
-| Temporal Server | `1.31.2` |
-| Temporal UI (bundled) | `2.50.1` |
+| Image | `temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225` |
+| Temporal CLI (in image) | `1.10.1` |
+| Temporal Server | `1.32.2` |
+| Temporal UI (bundled) | `2.56.4` |
 
 ### Endpoints (loopback only)
 
@@ -1057,7 +1057,7 @@ network, or publication credentials. Replay:
 `remote-publication-ta018-happy.history.json`. Publication uses only the final
 `executionBaseRevision` — not baseline details.
 
-Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.21.1` spelling:
+Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.27.0` spelling:
 
 - `workflowIdConflictPolicy: "FAIL"` — second start while running is rejected
 - `workflowIdReusePolicy: "REJECT_DUPLICATE"` — start after a closed/terminal
@@ -1129,13 +1129,13 @@ cancellation-only path.
 
 | Package | Pin |
 |---------|-----|
-| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.21.1` |
-| `@noble/hashes` | exact `1.8.0` (Workflow-safe SHA-256 for ExecutionScopeKey / digests) |
+| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.27.0` |
+| `@noble/hashes` | exact `2.4.0` (Workflow-safe SHA-256 for ExecutionScopeKey / digests) |
 | `ajv` | exact `8.20.0` (Draft 2020-12 runtime validation of committed `.agent` schemas) |
 
 ### SDK pin invariant
 
-All direct `@temporalio/*` dependencies must share one exact version (`1.21.1`).
+All direct `@temporalio/*` dependencies must share one exact version (`1.27.0`).
 Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
 `scripts/verify-temporal-sdk-pins.cjs`. The deprecated `temporalio` meta-package
 is forbidden.

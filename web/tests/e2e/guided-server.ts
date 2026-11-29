@@ -4,7 +4,7 @@
  *
  * The binary loads process environment (HMAC material, schema-scoped pools,
  * trusted-proxy, Firebase project). This helper provisions a disposable
- * PostgreSQL 18.4 container and reviewed migrations so `/live` can answer.
+ * PostgreSQL 19.0 container and reviewed migrations so `/live` can answer.
  * It does not log connection secrets.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -26,9 +26,9 @@ export const GUIDED_SERVER_COMMAND = [
   "guided_server",
 ] as const;
 
-/** Same PostgreSQL 18.4 pin as `test_support::postgres::PG_IMAGE_TAG`. */
+/** Same PostgreSQL 19.0 pin as `test_support::postgres::PG_IMAGE_TAG`. */
 const PG_IMAGE =
-  "postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a";
+  "postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e";
 
 const HMAC_BYTES = 32;
 const LIVE_TIMEOUT_MS = 180_000;
@@ -478,7 +478,13 @@ export async function startGuidedServer(): Promise<GuidedServerHandle> {
         "-v",
         "ON_ERROR_STOP=1",
         "-c",
-        "CREATE ROLE lewo_e2e_identity LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_identity_access; CREATE ROLE lewo_e2e_profile LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_language_profile; CREATE ROLE lewo_e2e_onboarding LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_onboarding; CREATE ROLE lewo_e2e_catalogue LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_catalogue_publisher; GRANT CONNECT ON DATABASE lewo TO lewo_e2e_identity; GRANT CONNECT ON DATABASE lewo TO lewo_e2e_profile; GRANT CONNECT ON DATABASE lewo TO lewo_e2e_onboarding; GRANT CONNECT ON DATABASE lewo TO lewo_e2e_catalogue;",
+        `CREATE ROLE lewo_e2e_identity LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_identity_access;
+         CREATE ROLE lewo_e2e_profile LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_language_profile;
+         CREATE ROLE lewo_e2e_onboarding LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_onboarding;
+         CREATE ROLE lewo_e2e_catalogue LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_catalogue_publisher;
+         CREATE ROLE lewo_e2e_account_policy LOGIN PASSWORD 'lewo_e2e' IN ROLE lewo_account_policy_runtime;
+         GRANT CONNECT ON DATABASE lewo TO lewo_e2e_identity, lewo_e2e_profile,
+           lewo_e2e_onboarding, lewo_e2e_catalogue, lewo_e2e_account_policy;`,
       ],
       { timeoutMs: 15_000 },
     );
@@ -512,6 +518,7 @@ export async function startGuidedServer(): Promise<GuidedServerHandle> {
       LEWO_DATABASE_IDENTITY_ACCESS_URL: identityUrl,
       LEWO_DATABASE_LANGUAGE_PROFILE_URL: profileUrl,
       LEWO_DATABASE_ONBOARDING_URL: onboardingUrl,
+      LEWO_DATABASE_ACCOUNT_POLICY_URL: databaseUrl("lewo_e2e_account_policy", port),
       LEWO_STATIC_ASSETS_ROOT: assets,
       LEWO_HTTP_BIND_ADDR: "127.0.0.1:8080",
       LEWO_GUIDED_AUTH_COMPOSITION: GUIDED_TEST_AUTH_COMPOSITION,

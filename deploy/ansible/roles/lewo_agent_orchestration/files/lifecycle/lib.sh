@@ -47,7 +47,7 @@ read_secret_file() {
 }
 
 lifecycle_cli() {
-  local node_bin="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+  local node_bin="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
   local cli="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
   [[ -x "$node_bin" && -f "$cli" ]] || return 1
   "$node_bin" "$cli" "$@"
@@ -174,7 +174,7 @@ sha256_file() {
 # Exit 0 = at least one matching poller; non-zero = unavailable / fail closed.
 task_queue_has_matching_poller() {
   local describe_out="$1"
-  local node_bin="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+  local node_bin="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
   local cli="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
   if [[ -x "$node_bin" && -f "$cli" ]]; then
     printf '%s' "$describe_out" | "$node_bin" "$cli" parse-poller-presence

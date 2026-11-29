@@ -18,11 +18,11 @@ const PROJECT_NAME = "lewo-agent-orchestration";
 const SERVICE = "temporal";
 
 const IMAGE_PIN =
-  "temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e";
-const EXPECTED_IMAGE_TAG = "temporalio/temporal:1.8.2";
+  "temporalio/temporal:1.10.1@sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225";
+const EXPECTED_IMAGE_TAG = "temporalio/temporal:1.10.1";
 const EXPECTED_DIGEST =
-  "sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e";
-const EXPECTED_SERVER_VERSION = "1.31.2";
+  "sha256:b228dadf9cdb6c7c02a1394b89dd76f827aac9760e458fce42f0899a10141225";
+const EXPECTED_SERVER_VERSION = "1.32.2";
 const VOLUME_KEY = "temporal-persistence";
 /** Project-owned Docker volume name; reset may delete only this volume. */
 const EXPECTED_VOLUME_NAME = `${PROJECT_NAME}_${VOLUME_KEY}`;
@@ -191,7 +191,7 @@ function validateConfigModel(config) {
   if (!image.includes(EXPECTED_IMAGE_TAG) || !image.includes(EXPECTED_DIGEST)) {
     fail(`image must include exact tag and full digest: ${IMAGE_PIN}`);
   }
-  if (image.includes(":latest") || /temporalio\/temporal@sha256:/.test(image) && !image.includes(":1.8.2@")) {
+  if (image.includes(":latest") || /temporalio\/temporal@sha256:/.test(image) && !image.includes(":1.10.1@")) {
     fail(`refusing floating or digest-only image reference: ${image}`);
   }
 

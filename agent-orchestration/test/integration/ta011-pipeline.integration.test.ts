@@ -29,7 +29,7 @@ import {
 async function runScenario(input: {
   env: TestWorkflowEnvironment;
   scenario: PipelineScenario;
-  cancelAfterMs?: number;
+  cancelWhenPaused?: boolean;
   orchestrationPolicyVersion?: string;
   trustedTokensPerInvocation?: number;
   taskKey?: string;
@@ -132,10 +132,9 @@ async function runScenario(input: {
 
     const handle = input.env.client.workflow.getHandle(started.workflowId);
 
-    if (input.cancelAfterMs !== undefined) {
-      setTimeout(() => {
-        void handle.signal(requestCancellation);
-      }, input.cancelAfterMs);
+    if (input.cancelWhenPaused) {
+      await fakes.control.waitUntilPaused();
+      await handle.signal(requestCancellation);
     }
 
     if (input.onStarted !== undefined) {
@@ -333,7 +332,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "cancel_during_executor",
-      cancelAfterMs: 200,
+      cancelWhenPaused: true,
     });
     assert.equal(result.outcome, "cancelled");
     assert.equal(counters.cleanupCalls, 1);
@@ -344,7 +343,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "cancel_during_validation",
-      cancelAfterMs: 300,
+      cancelWhenPaused: true,
     });
     assert.equal(result.outcome, "cancelled");
     assert.equal(counters.cleanupCalls, 1);
@@ -461,7 +460,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "cleanup_fails_after_cancel",
-      cancelAfterMs: 200,
+      cancelWhenPaused: true,
     });
     assert.equal(result.outcome, "cancelled");
     if (result.outcome === "cancelled") {
@@ -483,7 +482,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     const { result, counters } = await runScenario({
       env,
       scenario: "cancellation_auth_cleanup_fails",
-      cancelAfterMs: 200,
+      cancelWhenPaused: true,
     });
     assert.equal(result.outcome, "cancelled");
     if (result.outcome === "cancelled") {

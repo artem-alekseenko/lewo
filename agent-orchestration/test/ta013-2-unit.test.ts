@@ -152,10 +152,10 @@ describe("TA013.2 authoritative Ansible render", () => {
 describe("TA013.2 production deployment fixtures", () => {
   it("pins exact Node / Temporal / PostgreSQL versions without latest", () => {
     const pins = JSON.parse(readFixture("pins.json")) as Record<string, string>;
-    assert.equal(pins["node_version"], "26.5.0");
-    assert.equal(pins["temporal_server_version"], "1.31.2");
-    assert.match(String(pins["temporal_admin_tools_image"]), /1\.31\.2@sha256:/);
-    assert.match(String(pins["postgres_image"]), /16\.9-alpine@sha256:/);
+    assert.equal(pins["node_version"], "26.13.1");
+    assert.equal(pins["temporal_server_version"], "1.32.2");
+    assert.match(String(pins["temporal_admin_tools_image"]), /1\.32\.2@sha256:/);
+    assert.match(String(pins["postgres_image"]), /19\.0-alpine@sha256:/);
     assert.match(String(pins["temporal_server_golang_image"]), /sha256:/);
     assert.match(String(pins["temporal_server_runtime_image"]), /sha256:/);
     assert.equal(Number(pins["temporal_container_uid"]), 65532);

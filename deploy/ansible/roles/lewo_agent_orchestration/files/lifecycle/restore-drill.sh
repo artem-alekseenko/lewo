@@ -8,6 +8,10 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "${SCRIPT_DIR}/lib.sh"
+
 REPORT_UNEXECUTED() {
   echo "Postgres recovery drill: UNEXECUTED ($1)"
   echo "Temporal recovery drill: UNEXECUTED"
@@ -28,7 +32,7 @@ command -v docker >/dev/null 2>&1 || REPORT_UNEXECUTED "docker unavailable"
 command -v git >/dev/null 2>&1 || REPORT_UNEXECUTED "git unavailable"
 docker info >/dev/null 2>&1 || REPORT_UNEXECUTED "docker daemon unavailable"
 
-PG_IMAGE="postgres:16.9-alpine"
+PG_IMAGE="postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
 ADMIN_TOOLS="${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:-}"
 if [[ -z "$ADMIN_TOOLS" && -f "${LEWO_TEMPORAL_RUNTIME_IMAGES_ENV:-/var/lib/lewo-agent-orchestration/temporal/runtime-images.env}" ]]; then
   # shellcheck disable=SC1090
@@ -36,7 +40,7 @@ if [[ -z "$ADMIN_TOOLS" && -f "${LEWO_TEMPORAL_RUNTIME_IMAGES_ENV:-/var/lib/lewo
   ADMIN_TOOLS="${LEWO_TEMPORAL_ADMIN_TOOLS_IMAGE:-}"
 fi
 if [[ -z "$ADMIN_TOOLS" ]]; then
-  ADMIN_TOOLS="${LEWO_DRILL_ADMIN_TOOLS_IMAGE:-temporalio/admin-tools:1.31.2@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
+  ADMIN_TOOLS="${LEWO_DRILL_ADMIN_TOOLS_IMAGE:-temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754}"
 fi
 if [[ ! "$ADMIN_TOOLS" =~ @sha256:[0-9a-f]{64}$ ]] && [[ ! "$ADMIN_TOOLS" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   REPORT_UNEXECUTED "digest-pinned admin-tools image required"
@@ -75,7 +79,7 @@ init_temporal_source() {
     -e POSTGRES_PASSWORD=drill \
     -e POSTGRES_USER=temporal \
     -e POSTGRES_DB=postgres \
-    -v "$SRC_VOL":/var/lib/postgresql/data \
+    -v "$SRC_VOL":/var/lib/postgresql \
     "$PG_IMAGE" >/dev/null
   wait_pg "$SRC_CTR" || { echo "FAIL: source postgres not ready"; exit 1; }
 
@@ -141,15 +145,6 @@ export RESTIC_PASSWORD="drill-only-not-for-production"
 mkdir -p "$RESTIC_REPOSITORY"
 restic init >/dev/null
 
-for cap in artifacts.workspace artifacts.executor artifacts.validation artifacts.reviewer \
-  idempotency.workspace idempotency.executor idempotency.validation idempotency.reviewer idempotency.commit \
-  idempotency.publisher \
-  workspaces workspace-registry workspace-cleanup snapshot-authorizations snapshot-objects \
-  executor-attempts reviewer-attempts reviewer-views reviewer-provider-state; do
-  mkdir -p "$STAGE/filesystem/cap/${cap}"
-  printf '%s\n' "cap-${cap}" >"$STAGE/filesystem/cap/${cap}/.lewo-capability-present"
-done
-
 # Deterministic Git setup — never depend on init.defaultBranch.
 mkdir -p "${WORK}/gitrepo"
 git -C "${WORK}/gitrepo" init -b main -q
@@ -167,6 +162,14 @@ cp -a "$STAGE/git/repository.tar" "$STAGE/git/git-dir.tar"
 ROOT="$ROOT" STAGE="$STAGE" node <<'NODE'
 const fs = require("fs");
 const path = require("path");
+const { requiredCapabilityMemberPrefixes } = require(
+  process.env.ROOT + "/agent-orchestration/dist/lifecycle/backup-manifest.js"
+);
+for (const prefix of requiredCapabilityMemberPrefixes()) {
+  const directory = path.join(process.env.STAGE, prefix);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, ".lewo-capability-present"), "cap-" + path.basename(directory) + "\n");
+}
 const {
   emptyScopeRetentionLedger,
 } = require(process.env.ROOT + "/agent-orchestration/dist/lifecycle/scope-retention-authority.js");
@@ -183,9 +186,9 @@ NODE
 cat >"$STAGE/deployment/meta.json" <<'EOF'
 {
   "applicationReleaseSha": "abcdef1",
-  "temporalServerVersion": "1.31.2",
+  "temporalServerVersion": "1.32.2",
   "temporalServerImageRef": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "postgresImage": "postgres:16.9-alpine",
+  "postgresImage": "postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f",
   "temporalNamespace": "lewo-agent-production",
   "repositoryKey": "default",
   "commitTargetRef": "refs/heads/main",
@@ -225,9 +228,9 @@ const manifest = buildBackupManifest({
   createdAtUtc: "2026-08-07T00:00:00.000Z",
   backupId: "drill",
   applicationReleaseSha: "abcdef1",
-  temporalServerVersion: "1.31.2",
+  temporalServerVersion: "1.32.2",
   temporalServerImageRef: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  postgresImage: "postgres:16.9-alpine",
+  postgresImage: "postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f",
   temporalNamespace: "lewo-agent-production",
   repositoryKey: "default",
   commitTargetRef: "refs/heads/main",
@@ -315,7 +318,7 @@ docker run -d --name "$DST_CTR" --network "$NET" \
   -e POSTGRES_PASSWORD=drill \
   -e POSTGRES_USER=temporal \
   -e POSTGRES_DB=postgres \
-  -v "$DST_VOL":/var/lib/postgresql/data \
+  -v "$DST_VOL":/var/lib/postgresql \
   "$PG_IMAGE" >/dev/null
 wait_pg "$DST_CTR" || { echo "FAIL: destination postgres not ready"; exit 1; }
 

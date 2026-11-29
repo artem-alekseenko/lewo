@@ -1,10 +1,10 @@
-//! Runtime-only SQLx schema preparation for the PostgreSQL 18.4 probe.
+//! Runtime-only SQLx schema preparation for the PostgreSQL 19.0 probe.
 //!
 //! Exact command:
-//! `cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18_prepare`
+//! `cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg19_prepare`
 //!
 //! This binary MUST NOT use `query!`, `query_as!`, or other compile-time database macros.
-//! It prepares a fresh (or existing) probe database so `sqlx_pg18` can compile its macros.
+//! It prepares a fresh (or existing) probe database so `sqlx_pg19` can compile its macros.
 
 use anyhow::{Context, Result, bail};
 use sqlx::postgres::PgPoolOptions;
@@ -20,11 +20,11 @@ fn main() -> ExitCode {
         .block_on(run())
     {
         Ok(()) => {
-            println!("sqlx_pg18_prepare: PASS");
+            println!("sqlx_pg19_prepare: PASS");
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("sqlx_pg18_prepare: FAIL: {err:#}");
+            eprintln!("sqlx_pg19_prepare: FAIL: {err:#}");
             ExitCode::FAILURE
         }
     }
@@ -50,8 +50,8 @@ async fn run() -> Result<()> {
         .await
         .context("select version")?;
     println!("postgresql_version={}", version.0);
-    if !version.0.contains("PostgreSQL 18.4") {
-        bail!("expected PostgreSQL 18.4, got: {}", version.0);
+    if !version.0.contains("PostgreSQL 19.0") {
+        bail!("expected PostgreSQL 19.0, got: {}", version.0);
     }
     pass("postgresql_18_4");
 

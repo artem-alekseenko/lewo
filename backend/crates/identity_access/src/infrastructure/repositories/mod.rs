@@ -1,7 +1,7 @@
 //! SQLx repositories owned exclusively by the `identity_access` schema.
 
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 
 pub mod deletion_repository;
 pub mod export_repository;
@@ -31,7 +31,9 @@ pub use tombstone_repository::SqlxTombstoneRepository;
 
 fn generate_uuid_v4() -> [u8; 16] {
     let mut bytes = [0_u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS randomness unavailable");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     bytes

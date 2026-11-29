@@ -42,7 +42,7 @@ async fn reset_regression_target(target_dir: &Path) -> Result<()> {
 }
 
 #[tokio::test]
-async fn contract_dependency_probe_sqlx_pg18_clean_bootstrap() -> Result<()> {
+async fn contract_dependency_probe_sqlx_pg19_clean_bootstrap() -> Result<()> {
     let _probe_cargo_guard = PROBE_CARGO_LOCK.lock().await;
 
     let root = repo_root()?;
@@ -52,7 +52,7 @@ async fn contract_dependency_probe_sqlx_pg18_clean_bootstrap() -> Result<()> {
 
     let env = PostgresTestEnv::start()
         .await
-        .context("start isolated PostgreSQL 18.4 for SQLx probe")?;
+        .context("start isolated PostgreSQL 19.0 for SQLx probe")?;
     let db = env
         .create_isolated_database("sqlx_probe")
         .await
@@ -79,15 +79,15 @@ async fn contract_dependency_probe_sqlx_pg18_clean_bootstrap() -> Result<()> {
             "--manifest-path",
             manifest_str,
             "--bin",
-            "sqlx_pg18_prepare",
+            "sqlx_pg19_prepare",
         ],
         &envs,
         Some(&root),
         PROBE_TIMEOUT,
     )
     .await
-    .context("invoke sqlx_pg18_prepare")?;
-    require_pass(prepare, "sqlx_pg18_prepare: PASS").map_err(anyhow::Error::from)?;
+    .context("invoke sqlx_pg19_prepare")?;
+    require_pass(prepare, "sqlx_pg19_prepare: PASS").map_err(anyhow::Error::from)?;
 
     let probe = run_bounded_command(
         cargo_bin(),
@@ -97,15 +97,15 @@ async fn contract_dependency_probe_sqlx_pg18_clean_bootstrap() -> Result<()> {
             "--manifest-path",
             manifest_str,
             "--bin",
-            "sqlx_pg18",
+            "sqlx_pg19",
         ],
         &envs,
         Some(&root),
         PROBE_TIMEOUT,
     )
     .await
-    .context("invoke sqlx_pg18")?;
-    require_pass(probe, "sqlx_pg18: PASS").map_err(anyhow::Error::from)?;
+    .context("invoke sqlx_pg19")?;
+    require_pass(probe, "sqlx_pg19: PASS").map_err(anyhow::Error::from)?;
 
     db.cleanup().await.context("cleanup isolated database")?;
     // `env` drop stops the testcontainer; no leftover container after success.

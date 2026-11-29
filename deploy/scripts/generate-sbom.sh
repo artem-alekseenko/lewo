@@ -19,8 +19,8 @@ IMAGE="${LEWO_APP_IMAGE:-lewo-language-profile-onboarding:local}"
 OUTPUT_DIR="${REPO_ROOT}/artifacts/security/sbom"
 CARGO_LOCK="${REPO_ROOT}/backend/Cargo.lock"
 NPM_LOCK="${REPO_ROOT}/web/package-lock.json"
-# Multi-arch index digest for anchore/syft:v1.51.1 (ADR-0006 pin).
-DEFAULT_SYFT_IMAGE="anchore/syft:v1.51.1@sha256:95fe0835e5bebc6f8b1f8acef68d47d63d594ef4c0f25c097ff853b23cbac74c"
+# Multi-arch index digest for anchore/syft:v1.57.2 (ADR-0006 pin).
+DEFAULT_SYFT_IMAGE="anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a"
 SYFT_IMAGE="${LEWO_SYFT_IMAGE:-${DEFAULT_SYFT_IMAGE}}"
 
 APP_SBOM_NAME="application-image.cdx.json"

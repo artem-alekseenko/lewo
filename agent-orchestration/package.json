@@ -24,14 +24,14 @@
       "onFail": "error"
     }
   },
-  "packageManager": "npm@11.17.0",
+  "packageManager": "npm@11.20.0",
   "scripts": {
     "commitlint": "commitlint --strict",
     "hooks:install": "sh scripts/install-hooks.sh",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:types": "tsc -p tsconfig.type-tests.json --noEmit",
-    "test:unit": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "test:unit": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
     "test:integration": "npm run build && tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/integration/*.test.js",
     "test:replay": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/replay/*.test.js",
     "test": "npm run test:unit && npm run test:integration && npm run test:replay",
@@ -81,18 +81,18 @@
     "temporal:ensure-namespace": "node scripts/temporal-stack.cjs ensure-namespace"
   },
   "dependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
-    "@noble/hashes": "1.8.0",
-    "@temporalio/activity": "1.21.1",
-    "@temporalio/client": "1.21.1",
-    "@temporalio/worker": "1.21.1",
-    "@temporalio/workflow": "1.21.1",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@noble/hashes": "2.4.0",
+    "@temporalio/activity": "1.27.0",
+    "@temporalio/client": "1.27.0",
+    "@temporalio/worker": "1.27.0",
+    "@temporalio/workflow": "1.27.0",
     "ajv": "8.20.0"
   },
   "devDependencies": {
-    "@temporalio/testing": "1.21.1",
-    "@types/node": "26.1.2",
-    "typescript": "6.0.3"
+    "@temporalio/testing": "1.27.0",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
   }
 }

@@ -1,4 +1,4 @@
-import { proxyActivities } from "@temporalio/workflow";
+import { proxyActivities, type RetryPolicy } from "@temporalio/workflow";
 import type { CommitActivities } from "../commit/activities.js";
 import type { ExecutorActivities } from "../executor/activities.js";
 import type { PlanActivities } from "../plan/activities.js";
@@ -10,7 +10,7 @@ import { NON_RETRYABLE_BOUNDARY_FAILURE_TYPES } from "../pure/activity-failure-t
 import { MODEL_ACTIVITY_START_TO_CLOSE_TIMEOUT } from "../pure/model-activity-timeouts.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 
-const DEFAULT_RETRY = {
+const DEFAULT_RETRY: RetryPolicy = {
   initialInterval: "1s",
   backoffCoefficient: 2,
   maximumInterval: "30s",

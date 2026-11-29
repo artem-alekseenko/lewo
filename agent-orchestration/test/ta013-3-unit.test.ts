@@ -1390,7 +1390,7 @@ describe("TA013.3 ansible fixtures / scripts present", () => {
       );
     }
     const pins = fs.readFileSync(path.join(ANSIBLE_ROLE, "vars/pins.yml"), "utf8");
-    assert.match(pins, /restic_version:\s*"0\.18\.1"/);
+    assert.match(pins, /restic_version:\s*"0\.20\.0"/);
     assert.doesNotMatch(pins, /restic_version:\s*["']?latest["']?/i);
   });
 

@@ -660,10 +660,7 @@ fn match_at(hay: &[u8], idx: usize, needle: &[u8]) -> bool {
         return false;
     }
     let after = idx + needle.len();
-    if after < hay.len() && is_ident_byte(hay[after]) {
-        return false;
-    }
-    true
+    after >= hay.len() || !is_ident_byte(hay[after])
 }
 
 fn find_matches(source: &str, needles: &[&str]) -> Vec<(usize, String)> {

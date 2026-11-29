@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 
 /// Opaque product-generated user identifier.
 ///
@@ -41,7 +41,9 @@ impl AccountBindingId {
     #[must_use]
     pub fn generate() -> Self {
         let mut bytes = [0_u8; 16];
-        OsRng.fill_bytes(&mut bytes);
+        SysRng
+            .try_fill_bytes(&mut bytes)
+            .expect("OS randomness unavailable");
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         Self(bytes)

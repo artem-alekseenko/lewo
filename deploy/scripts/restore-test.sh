@@ -2,7 +2,7 @@
 # Isolated encrypted PostgreSQL restore drill (T288, quickstart §11, ADR-0006).
 #
 # Restores a daily-style encrypted pg_dump into an isolated non-production
-# database, verifies checksum + PostgreSQL major 18, runs integrity and
+# database, verifies checksum + PostgreSQL major 19, runs integrity and
 # owner-isolation checks, and emits RPO≤24h / RTO≤4h measurement hooks.
 # RTO is the elapsed time through restore, required verification, and any
 # cleanup needed before the isolated target is considered recovered.
@@ -34,7 +34,7 @@ Environment:
   LEWO_RESTORE_KEY_FILE                 Optional AES key file (ephemeral if unset)
   LEWO_RESTORE_REPORT_PATH              Optional machine-readable report path
   LEWO_RESTORE_REPORT_DIR               Compose: writable host report directory
-  LEWO_RESTORE_DOCKER_NETWORK           Docker network when matching PostgreSQL 18
+  LEWO_RESTORE_DOCKER_NETWORK           Docker network when matching PostgreSQL 19
                                         client tools are absent
 
 A supplied backup fails closed unless an independently produced checksum sidecar
@@ -54,8 +54,8 @@ fi
 COMPOSE_FILE="${REPO_ROOT}/deploy/compose.yaml"
 RECOVERY_FILE="${REPO_ROOT}/deploy/compose.recovery.yaml"
 RESTORE_SCRIPT="${REPO_ROOT}/deploy/scripts/restore-test.sh"
-PG_IMAGE_PIN="postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a"
-PG_MAJOR_REQUIRED=18
+PG_IMAGE_PIN="postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+PG_MAJOR_REQUIRED=19
 RPO_MAX_SECONDS=$((24 * 60 * 60))
 RTO_MAX_SECONDS=$((4 * 60 * 60))
 OWNER_A_BINDING="11111111-1111-4111-8111-111111111111"
@@ -161,10 +161,10 @@ check_topology() {
   [[ "${primary_image}" == "${PG_IMAGE_PIN}" ]] \
     || fail "primary postgres image pin mismatch"
   [[ "${recovery_pg_image}" == "${PG_IMAGE_PIN}" ]] \
-    || fail "postgres-recovery must use the same PostgreSQL 18.4 digest as compose.yaml"
+    || fail "postgres-recovery must use the same PostgreSQL 19.0 digest as compose.yaml"
   [[ "${restore_image}" == "${PG_IMAGE_PIN}" ]] \
-    || fail "restore-test must use the same PostgreSQL 18.4 digest as compose.yaml"
-  pass "PostgreSQL 18.4 image pin is shared by primary and recovery services"
+    || fail "restore-test must use the same PostgreSQL 19.0 digest as compose.yaml"
+  pass "PostgreSQL 19.0 image pin is shared by primary and recovery services"
 
   assert_profile_recovery "${RECOVERY_FILE}" "postgres-recovery"
   assert_profile_recovery "${RECOVERY_FILE}" "restore-test"
@@ -275,7 +275,7 @@ pg_client_major() {
 }
 
 # pg_dump/pg_restore abort when the host client is older than the server
-# (GitHub-hosted ubuntu-24.04 ships 16.x; the reviewed pin is PostgreSQL 18.4).
+# (GitHub-hosted ubuntu-24.04 ships 16.x; the reviewed pin is PostgreSQL 19.0).
 host_pg_bin_usable() {
   local bin="$1"
   command -v "${bin}" >/dev/null 2>&1 || return 1

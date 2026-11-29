@@ -17,9 +17,9 @@ use axum::http::header::HeaderName;
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use hmac::{Hmac, Mac};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use hmac::{Hmac, KeyInit, Mac};
+use rand::TryRng;
+use rand::rngs::SysRng;
 use sha2::Sha256;
 use thiserror::Error;
 
@@ -48,7 +48,9 @@ impl TrustedProxyState {
     #[must_use]
     pub fn new(peer: TrustedProxyPeer) -> Self {
         let mut hmac_key = [0_u8; 32];
-        OsRng.fill_bytes(&mut hmac_key);
+        SysRng
+            .try_fill_bytes(&mut hmac_key)
+            .expect("OS randomness unavailable");
         Self { peer, hmac_key }
     }
 

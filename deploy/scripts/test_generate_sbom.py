@@ -13,8 +13,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("generate-sbom.sh")
 VALID_ID = "sha256:" + ("ab" * 32)
 PINNED_SYFT = (
-    "anchore/syft:v1.51.1@"
-    "sha256:95fe0835e5bebc6f8b1f8acef68d47d63d594ef4c0f25c097ff853b23cbac74c"
+    "anchore/syft:v1.57.2@"
+    "sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a"
 )
 MIN_CDX = (
     '{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,'

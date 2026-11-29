@@ -3,7 +3,7 @@
 # Same application image serves API + hashed Vue assets and is reused for the
 # explicit migrate and catalogue-import one-shots. The account_policy_admin
 # binary is in that image and is started only with the admin profile.
-# PostgreSQL 18.4 and the local OTLP collector stay on the private Compose
+# PostgreSQL 19.0 and the local OTLP collector stay on the private Compose
 # network; only the app listener is published on loopback for local validation.
 #
 # The migrate one-shot invokes `/app/migrate`, which applies the compile-time
@@ -83,7 +83,7 @@ x-app-image: &app-image
 
 services:
   postgres:
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
     environment:
       POSTGRES_USER: lewo_migrate
@@ -105,7 +105,7 @@ services:
       start_period: 10s
 
   otel-collector:
-    image: otel/opentelemetry-collector:0.158.0@sha256:5b97e6e3550ec6e48a71dba6f6304d349a293af8df4ee1f51da67be94fce2ecd
+    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
     restart: unless-stopped
     user: "10001:10001"
     read_only: true
@@ -136,7 +136,7 @@ services:
         condition: service_healthy
 
   login-roles:
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: "no"
     environment:
       PGHOST: postgres
@@ -245,7 +245,7 @@ services:
 
   k6:
     profiles: ["load"]
-    image: grafana/k6:2.1.0@sha256:65c920dc067d5e2e00befbf982af6ad6ad0117034e8b1c65817c7975c52d4669
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
     restart: "no"
     user: "12345:12345"
     read_only: true

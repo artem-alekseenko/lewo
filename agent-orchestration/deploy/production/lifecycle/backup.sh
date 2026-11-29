@@ -169,7 +169,7 @@ if [[ -z "$SERVER_IMAGE_REF" && -f "$RUNTIME_ENV" ]]; then
   SERVER_IMAGE_REF="${LEWO_TEMPORAL_SERVER_IMAGE_REF:-}"
 fi
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.5.0}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 
 cat >"$STAGE/deployment/meta.json" <<EOF

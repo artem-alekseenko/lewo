@@ -1,4 +1,4 @@
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import { brandExecutionScopeKey } from "../decode/artifacts.js";
 import {

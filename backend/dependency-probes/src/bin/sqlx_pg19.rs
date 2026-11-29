@@ -1,14 +1,14 @@
-//! Standalone SQLx / PostgreSQL 18.4 dependency probe.
+//! Standalone SQLx / PostgreSQL 19.0 dependency probe.
 //!
 //! Clean bootstrap (runtime prepare, then macro probe):
 //! ```bash
 //! export DATABASE_URL='postgres://probe:probe@127.0.0.1:55432/probe'
-//! cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18_prepare
-//! cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg18
+//! cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg19_prepare
+//! cargo run --locked --manifest-path backend/dependency-probes/Cargo.toml --bin sqlx_pg19
 //! ```
 //!
 //! Compile-time `query!` / `query_as!` macros require `DATABASE_URL` at compile time and
-//! the probe schema prepared by `sqlx_pg18_prepare` on that database.
+//! the probe schema prepared by `sqlx_pg19_prepare` on that database.
 
 use anyhow::{Context, Result, bail};
 use sqlx::postgres::{PgPoolOptions, PgRow};
@@ -43,11 +43,11 @@ fn main() -> ExitCode {
         .block_on(run())
     {
         Ok(()) => {
-            println!("sqlx_pg18: PASS");
+            println!("sqlx_pg19: PASS");
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("sqlx_pg18: FAIL: {err:#}");
+            eprintln!("sqlx_pg19: FAIL: {err:#}");
             ExitCode::FAILURE
         }
     }
@@ -72,8 +72,8 @@ async fn run() -> Result<()> {
         .await
         .context("select version")?;
     println!("postgresql_version={version}");
-    if !version.contains("PostgreSQL 18.4") {
-        bail!("expected PostgreSQL 18.4, got: {version}");
+    if !version.contains("PostgreSQL 19.0") {
+        bail!("expected PostgreSQL 19.0, got: {version}");
     }
     pass("postgresql_18_4");
 
@@ -250,7 +250,7 @@ async fn exercise_locking(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
-/// Compile-time macro coverage: `query!` and `query_as!` against PostgreSQL 18.4.
+/// Compile-time macro coverage: `query!` and `query_as!` against PostgreSQL 19.0.
 async fn exercise_compile_time_macros(pool: &PgPool) -> Result<()> {
     // Seed a dedicated row for macro queries (typed parameters + returned columns).
     let label = "macro_row";

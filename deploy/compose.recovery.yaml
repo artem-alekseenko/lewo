@@ -9,7 +9,7 @@
 # Restores into postgres-recovery (separate volume from the local app database).
 # Production off-host backup credentials, encryption keys, and Ansible restore
 # automation stay outside this repository. This file supplies the same pinned
-# PostgreSQL 18.4 major and a local encrypted pg_dump restore harness.
+# PostgreSQL 19.0 major and a local encrypted pg_dump restore harness.
 #
 # Required environment:
 #   LEWO_POSTGRES_PASSWORD
@@ -48,7 +48,7 @@
 services:
   postgres-recovery:
     profiles: ["recovery"]
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: "no"
     environment:
       POSTGRES_USER: lewo_migrate
@@ -69,7 +69,7 @@ services:
 
   restore-test:
     profiles: ["recovery"]
-    image: postgres:18.4@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: "no"
     user: "999:999"
     read_only: true

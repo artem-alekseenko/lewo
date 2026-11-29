@@ -1,31 +1,31 @@
 ---
-node_version: "26.5.0"
-node_dist_url: "https://nodejs.org/dist/v26.5.0/node-v26.5.0-linux-x64.tar.xz"
-node_sha256: "9f619528f1db5ddc41dccf54211066fb42228d69a156733c69cb9d6cc92e358c"
-node_arm64_dist_url: "https://nodejs.org/dist/v26.5.0/node-v26.5.0-linux-arm64.tar.xz"
-node_arm64_sha256: "036df0b49662ebb350eb56f1cac603699b1e9ed1e2603ee129fefda473479030"
-temporal_server_version: "1.31.2"
+node_version: "26.13.1"
+node_dist_url: "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz"
+node_sha256: "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864"
+node_arm64_dist_url: "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-arm64.tar.xz"
+node_arm64_sha256: "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd"
+temporal_server_version: "1.32.2"
 # Mutable tag is only a local build alias. Live deploy NEVER uses the tag.
 # Host-local immutable model: temporal_server_image_ref MUST be the Docker image
 # Id (sha256:…) from `docker image inspect --format '{{.Id}}'` after build.
 # Do not invent repo@<Id> unless Docker reported that exact RepoDigest.
 # temporal_server_image_ref is intentionally NOT defaulted here — inventory,
 # post-build set_fact, or the render playbook placeholder must supply it.
-temporal_server_image: "lewo-temporal-server:1.31.2"
-temporal_server_golang_image: "golang:1.26.4@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609"
-temporal_server_runtime_image: "gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35"
+temporal_server_image: "lewo-temporal-server:1.32.2"
+temporal_server_golang_image: "golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666"
+temporal_server_runtime_image: "gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
 # Distroless nonroot numeric identity — TLS keys for Temporal MUST use this UID/GID.
 temporal_container_uid: 65532
 temporal_container_gid: 65532
-temporal_admin_tools_image: "temporalio/admin-tools:1.31.2@sha256:7e5820112475b3490f011b28d86ca9fd8348f1640b8dd04c62adb906e6b28cb2"
-postgres_image: "postgres:16.9-alpine@sha256:b441677c946de564fe88ae4245ba80fe84a69485b22bf560e9c7c3710cd5e21d"
+temporal_admin_tools_image: "temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+postgres_image: "postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
 lewo_temporal_host_port: 7233
 lewo_temporal_password_command: /usr/local/bin/lewo-read-secret
 lewo_temporal_password_file: /run/secrets/postgres_password
 
 # restic (TA013.3) — exact pin; no latest; no self-update in production.
-restic_version: "0.18.1"
-restic_dist_url: "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2"
-restic_sha256: "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d"
-restic_arm64_dist_url: "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_arm64.bz2"
-restic_arm64_sha256: "87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45"
+restic_version: "0.20.0"
+restic_dist_url: "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2"
+restic_sha256: "0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7"
+restic_arm64_dist_url: "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_arm64.bz2"
+restic_arm64_sha256: "1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef"

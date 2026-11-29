@@ -189,7 +189,7 @@ expect_stand_outside_checkout "/usr/bin:/bin" "$script"
 
 [[ -f /usr/bin/getfacl && -f /usr/bin/chacl && -f /lib/x86_64-linux-gnu/libacl.so.1 ]] \
   || fail "host acl tools"
-docker image inspect golang:1.26.4 >/dev/null
+docker image inspect golang:1.27.4 >/dev/null
 
 cat >"$tmp/inside.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -427,7 +427,7 @@ docker run --rm --network none \
   -v /usr/bin/getfacl:/usr/local/bin/getfacl:ro \
   -v /usr/bin/chacl:/usr/local/bin/chacl:ro \
   -v /lib/x86_64-linux-gnu/libacl.so.1:/lib/x86_64-linux-gnu/libacl.so.1:ro \
-  golang:1.26.4 \
+  golang:1.27.4 \
   bash /opt/inside.sh >"$tmp/docker-out"
 grep -q 'inside-ok' "$tmp/docker-out" || {
   cat "$tmp/docker-out" >&2

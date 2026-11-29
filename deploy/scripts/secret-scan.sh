@@ -20,8 +20,8 @@ IMAGE="${LEWO_APP_IMAGE:-lewo-language-profile-onboarding:local}"
 POLICY="${REPO_ROOT}/deploy/SECURITY_SCAN_POLICY.md"
 PY="${SCRIPT_DIR}/secret_scan.py"
 OUTPUT_DIR="${REPO_ROOT}/artifacts/security/secret-scan"
-# Multi-arch index digest for aquasec/trivy:0.67.2 (ADR-0006 pin).
-DEFAULT_TRIVY_IMAGE="aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08"
+# Multi-arch index digest for aquasec/trivy:0.76.2 (ADR-0006 pin).
+DEFAULT_TRIVY_IMAGE="aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 TRIVY_IMAGE="${LEWO_TRIVY_IMAGE:-${DEFAULT_TRIVY_IMAGE}}"
 
 REPO_JSON_NAME="repository.json"
