@@ -22,28 +22,6 @@ operator evidence.
 
 ### PostgreSQL 19 migration
 
-The Temporal Compose configuration mounts the PostgreSQL volume at
-`/var/lib/postgresql`. If it contains a PostgreSQL 16 cluster, the PostgreSQL 19
-entrypoint detects the old data and stops. A new PostgreSQL 19 cluster uses
-`/var/lib/postgresql/19/docker`.
-
-For an existing installation, quiesce writers and make a verified backup before
-changing either image. Keep the old volume and release configuration available
-for rollback. Restore the `temporal` and `temporal_visibility` databases and any
-required global roles into a separate PostgreSQL 19 volume, using the existing
-Temporal database role as the owner. Then run the Temporal schema step for the
-target server version and verify server health, namespace access, and workflow
-visibility before resuming writes. Rollback after resuming writes requires
-reconciling changes made on the new cluster.
-
-The app and isolated-test Compose files also use PostgreSQL 19. Move their
-existing PostgreSQL 18 databases to separate PostgreSQL 19 volumes with the same
-backup and restore approach. Include the app's global database roles and
-privileges. Verify the app's migrations and recovery checks before accepting
-writes against the new databases.
-
-### PostgreSQL 19 migration
-
 For the deployed LEWO application, follow the [PostgreSQL 19 server upgrade runbook](postgresql-19-server-upgrade.md).
 
 The Temporal Compose configuration mounts the PostgreSQL volume at
@@ -60,11 +38,9 @@ target server version and verify server health, namespace access, and workflow
 visibility before resuming writes. Rollback after resuming writes requires
 reconciling changes made on the new cluster.
 
-The app and isolated-test Compose files also use PostgreSQL 19. Move their
-existing PostgreSQL 18 databases to separate PostgreSQL 19 volumes with the same
-backup and restore approach. Include the app's global database roles and
-privileges. Verify the app's migrations and recovery checks before accepting
-writes against the new databases.
+The app and isolated-test Compose files also use PostgreSQL 19. Production
+started on PostgreSQL 19, and the isolated stand was moved from PostgreSQL 18
+to its own PostgreSQL 19 volume on 2026-11-29 by that runbook.
 
 Secrets: restic repository/password and dead-man credentials are operator/Vault **files** (`RESTIC_*_FILE`, dead-man credential path). Never argv/env values. `lewo_backup_enabled=false` (default) fails closed for live backup.
 
