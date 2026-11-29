@@ -39,7 +39,15 @@ host session.
    --password-stdin`. The password is not written under
    `/srv/apps/lewo-isolated-test/secrets`. An empty or missing password
    stops the release before login.
-6. The published file is `/etc/nginx/sites-available/test.lewo.app.conf`.
+6. `compose.yaml` mounts PostgreSQL data from the external volume
+   `lewo-isolated-test-stand-postgres-data-pg19` and refuses to start
+   when it is missing. On a new host, create it once before the first
+   release with `sudo docker volume create
+   lewo-isolated-test-stand-postgres-data-pg19`. On an existing stand,
+   do not recreate it: it holds the stand data restored from
+   PostgreSQL 18. A later major upgrade moves the data into a new volume
+   by [the PostgreSQL upgrade procedure](../../ansible/postgresql-19-server-upgrade.md).
+7. The published file is `/etc/nginx/sites-available/test.lewo.app.conf`.
    It keeps `location ^~ /.well-known/acme-challenge/` on port 80 at
    `/var/www/certbot`, then the shared listeners `443 ssl`, `[::]:443
    ssl`, `443 quic`, and `[::]:443 quic` without a second `reuseport`.
