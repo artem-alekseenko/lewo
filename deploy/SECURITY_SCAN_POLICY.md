@@ -194,6 +194,31 @@ is upgraded or the finding is gone. Do not add blanket CVE wildcards.
   "schema_version": 1,
   "scan": "image-vulnerability",
   "fail_severities": ["CRITICAL", "HIGH", "UNKNOWN"],
-  "exceptions": []
+  "exceptions": [
+    {
+      "vulnerability_id": "CVE-2026-107494",
+      "pkg_name": "libssl3t64",
+      "installed_version": "3.5.9-1~deb13u1",
+      "reason": "Distroless base package, Debian fix_deferred. OpenSSL QUIC DoS; no application binary links libssl and the image serves no QUIC."
+    },
+    {
+      "vulnerability_id": "CVE-2026-124709",
+      "pkg_name": "libssl3t64",
+      "installed_version": "3.5.9-1~deb13u1",
+      "reason": "Distroless base package, Debian fix_deferred. OpenSSL QUIC stream leak; no application binary links libssl and the image serves no QUIC."
+    },
+    {
+      "vulnerability_id": "CVE-2026-121758",
+      "pkg_name": "libc6",
+      "installed_version": "2.41-12+deb13u5",
+      "reason": "Distroless base package without a Debian fix. glibc iconv ISO-2022-CN-EXT conversion; application binaries do not call iconv."
+    },
+    {
+      "vulnerability_id": "CVE-2026-124024",
+      "pkg_name": "libc6",
+      "installed_version": "2.41-12+deb13u5",
+      "reason": "Distroless base package without a Debian fix. glibc iconv IBM1390/IBM1399 conversion; application binaries do not call iconv."
+    }
+  ]
 }
 ```
