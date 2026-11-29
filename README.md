@@ -11,6 +11,9 @@ bash deploy/scripts/smoke-local.sh --up
 `docker compose build app` writes `lewo-language-profile-onboarding:local`.
 `--up` does not rebuild that image. It removes the local PostgreSQL volume,
 then runs `docker compose -f deploy/compose.yaml up -d` and probes health.
+Compose pins PostgreSQL 19; a plain `docker compose up` on a volume left by
+PostgreSQL 18 starts an empty cluster beside the old data, so remove
+`lewo-language-profile-onboarding_postgres-data` first or use `--up`.
 Reuse an existing image only when it was built from the same tree. An older
 image applies an older migration ledger, and `login-roles` then fails because
 the current script expects capability roles from that ledger, including
