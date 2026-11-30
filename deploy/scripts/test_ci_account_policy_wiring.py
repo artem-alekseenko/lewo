@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+IMAGE_WORKFLOW = CI_WORKFLOW.with_name("check-image.yml")
 VERIFY_GENERATED = REPO_ROOT / "scripts" / "contracts" / "verify-generated.sh"
 
 ACCOUNT_POLICY_LOCK = (
@@ -63,9 +64,10 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         )
 
     def test_security_checks_stay_in_authoritative_commands(self) -> None:
+        image_workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(
-            self.workflow,
-            r"(?m)^\s+run:\s+bash deploy/scripts/secret-scan\.sh\s*$",
+            image_workflow,
+            r"(?m)^\s+bash deploy/scripts/secret-scan\.sh\s*$",
         )
         self.assertIn(
             "cargo test --locked --package account_policy --test us2_role_isolation_restore_rights_and_cli_redaction -- account_policy_sources_do_not_query_foreign_schemas cli_capture_redacts_uid_email_token_password_and_key_material",
