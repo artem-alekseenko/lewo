@@ -62,9 +62,9 @@ const tokens =
 const client =
   props.client ?? new PolicyClient(tokens, props.fetch, props.origin);
 
-const signedIn = ref(injectedAuth);
+const signedIn = ref<boolean | null>(null);
 const registering = ref(false);
-const busy = ref(injectedAuth);
+const busy = ref(false);
 const authBusy = ref(false);
 const pendingLink = ref(false);
 const email = ref("");
@@ -96,6 +96,7 @@ const pendingOperationIds = new Map<string, string>();
 const POLICY_SYNC_DEADLINE_MS = 15_000;
 
 type GateView =
+  | "loading"
   | "sign-in"
   | "register"
   | "prove-existing"
@@ -103,6 +104,9 @@ type GateView =
   | "account";
 
 function gateView(): GateView {
+  if (signedIn.value === null) {
+    return "loading";
+  }
   if (!signedIn.value && pendingLink.value) {
     return "prove-existing";
   }
@@ -128,6 +132,7 @@ const title = computed(() => {
       return "Войти в Lewo";
     case "confirm-link":
       return "Подтвердите привязку Google";
+    case "loading":
     case "account":
       return "Ваш аккаунт";
   }
@@ -511,8 +516,8 @@ async function policy(
     lang="ru"
     aria-labelledby="account-title"
     :aria-busy="busy"
-    :data-signed-in="signedIn ? 'true' : 'false'"
-    :data-policy-state="state?.state ?? (signedIn ? (busy ? 'checking' : 'unknown') : 'signed_out')"
+    :data-signed-in="signedIn?.toString()"
+    :data-policy-state="signedIn === null ? undefined : (state?.state ?? (signedIn ? (busy ? 'checking' : 'unknown') : 'signed_out'))"
   >
     <h2 id="account-title" ref="heading" class="account-gate__title" tabindex="-1">
       {{ title }}
@@ -527,7 +532,14 @@ async function policy(
     >
       {{ message }}
     </p>
-    <template v-if="!signedIn">
+    <p
+      v-if="signedIn === null || (signedIn && busy && state === null)"
+      class="account-gate__status"
+      role="status"
+    >
+      Проверяем доступ.
+    </p>
+    <template v-if="signedIn === false">
       <p
         v-if="pendingLink"
         id="account-link-proof"
@@ -622,7 +634,7 @@ async function policy(
         {{ registering ? "Уже есть аккаунт" : "Регистрация" }}
       </button>
     </template>
-    <template v-else>
+    <template v-else-if="signedIn">
       <div v-if="pendingLink" class="account-gate__link">
         <p id="account-link-confirm" class="account-gate__status">
           Вход в существующий аккаунт выполнен. Привязка Google выполняется только этой кнопкой и не объединяет аккаунты.
@@ -642,9 +654,6 @@ async function policy(
       <button type="button" class="account-gate__button" :disabled="busy" @click="sync()">
         Проверить доступ
       </button>
-      <p v-if="busy && state === null" class="account-gate__status" role="status">
-        Проверяем доступ.
-      </p>
       <template v-if="state !== null && !state.emailVerified">
         <p class="account-gate__status">Для доступа необходимо подтвердить email.</p>
         <button type="button" class="account-gate__button" :disabled="busy" @click="auth('verify')">

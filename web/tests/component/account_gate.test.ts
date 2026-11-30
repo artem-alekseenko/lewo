@@ -38,6 +38,25 @@ function fakeSession(signedIn = true): AuthSession {
   };
 }
 
+function delayedSession() {
+  let listener: ((state: SessionState) => void) | undefined;
+  const session: AuthSession = {
+    subscribe(onSnapshot) {
+      listener = onSnapshot;
+      return () => {
+        listener = undefined;
+      };
+    },
+    async act() {},
+  };
+  return {
+    session,
+    resolve(signedIn: boolean) {
+      listener?.({ signedIn, emailVerified: signedIn, pendingLink: false });
+    },
+  };
+}
+
 function submitEnabledControl(control: HTMLButtonElement): void {
   expect(control.disabled).toBe(false);
   const form = control.form;
@@ -45,14 +64,19 @@ function submitEnabledControl(control: HTMLButtonElement): void {
   form!.requestSubmit(control);
 }
 
-function mountGate(fetchImpl: typeof fetch) {
+function mountGate(
+  fetchImpl: typeof fetch,
+  session = fakeSession(true),
+  attachTo?: HTMLElement,
+) {
   const tokens = new FakeAuthTokenProvider({
     kind: "valid",
     token: FAKE_AUTH_TOKEN,
   });
   return mount(AccountGate, {
+    attachTo,
     props: {
-      session: fakeSession(true),
+      session,
       tokens,
       client: new PolicyClient(tokens, fetchImpl, APPLICATION_ORIGIN),
       fetch: fetchImpl,
@@ -68,6 +92,64 @@ describe("AccountGate policy mounting", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("shows loading until an anonymous snapshot enables and focuses sign-in", async () => {
+    const auth = delayedSession();
+    const fetchImpl = vi.fn<typeof fetch>();
+    const wrapper = mountGate(fetchImpl, auth.session, document.body);
+    try {
+      await flushPromises();
+      const heading = wrapper.get("#account-title");
+      expect(wrapper.get(".account-gate").attributes("aria-labelledby")).toBe(heading.attributes("id"));
+      expect(wrapper.get('[role="status"]').text()).toBe("Проверяем доступ.");
+      expect(wrapper.find("form").exists()).toBe(false);
+      expect(wrapper.find("button").exists()).toBe(false);
+      expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+      expect(document.activeElement).not.toBe(heading.element);
+
+      auth.resolve(false);
+      await flushPromises();
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+      expect(heading.text()).toBe("Войти в Lewo");
+      expect(document.activeElement).toBe(heading.element);
+      expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("synchronizes policy after a delayed signed-in snapshot before mounting onboarding", async () => {
+    const auth = delayedSession();
+    let releaseSync: (response: Response) => void = () => {};
+    const syncGate = new Promise<Response>((resolve) => {
+      releaseSync = resolve;
+    });
+    const fetchImpl = vi.fn<typeof fetch>(() => syncGate);
+    const wrapper = mountGate(fetchImpl, auth.session, document.body);
+    try {
+      await flushPromises();
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(wrapper.get(".account-gate").attributes("data-signed-in")).toBeUndefined();
+      expect(wrapper.find("form").exists()).toBe(false);
+      expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+
+      auth.resolve(true);
+      await flushPromises();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(isAccountPolicySyncRequest(fetchImpl.mock.calls[0]?.[0] ?? "")).toBe(true);
+      expect(wrapper.get(".account-gate").attributes("data-policy-state")).toBe("checking");
+      expect(wrapper.find("#account-email").exists()).toBe(false);
+      expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+      expect(document.activeElement).toBe(wrapper.get("#account-title").element);
+
+      releaseSync(jsonResponse(eligiblePolicyState()));
+      await flushPromises();
+      expect(wrapper.find(".onboarding-probe").exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("does not mount onboarding before eligible synchronization (AC-US1, FR-011)", async () => {
