@@ -3,7 +3,7 @@ import type { Readable } from "node:stream";
 import { CancelledFailure } from "@temporalio/activity";
 import type { ProviderInvocation } from "./providers/types.js";
 import { failBoundary } from "../storage/errors.js";
-import { collectCodexTurnUsage, readCursorTokenUsage, type ProviderTokenUsage } from "../runtime/model-invocation-resource-usage.js";
+import { collectCodexTurnUsage, collectCursorReviewOutput, readCursorTokenUsage, type ProviderTokenUsage } from "../runtime/model-invocation-resource-usage.js";
 
 export type ProcessTerminationReason =
   | "exit"
@@ -30,6 +30,7 @@ export interface AgentProcessResult {
    */
   spawned: boolean;
   tokenUsage?: ProviderTokenUsage;
+  cursorReviewMessage?: Uint8Array;
 }
 
 export interface RunAgentProcessOptions {
@@ -37,6 +38,7 @@ export interface RunAgentProcessOptions {
   timeoutMs: number;
   maxStdoutBytes: number;
   maxStderrBytes: number;
+  captureCursorReview?: boolean;
   cancellationSignal?: AbortSignal | undefined;
   /** Called periodically so Temporal can deliver cancellation. */
   onHeartbeat?: ((details: { phase: string }) => void) | undefined;
@@ -117,9 +119,13 @@ export async function settleAgentProcess(
   const stdout = createBoundedCollector(options.maxStdoutBytes);
   const stderr = createBoundedCollector(options.maxStderrBytes);
   const usage = options.invocation.backend === "codex" ? collectCodexTurnUsage() : undefined;
+  const cursorReview = options.captureCursorReview
+    ? collectCursorReviewOutput(options.maxStdoutBytes)
+    : undefined;
   child.stdout.on("data", (chunk: Buffer) => {
     stdout.push(chunk);
     usage?.push(chunk);
+    cursorReview?.push(chunk);
   });
   child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
 
@@ -230,11 +236,16 @@ export async function settleAgentProcess(
     }
 
     const capturedStdout = stdout.finish();
+    const cursorReviewOutput = terminationReason === "exit" && code === 0
+      ? cursorReview?.finish()
+      : undefined;
     const tokenUsage = options.invocation.backend === "codex"
       ? usage?.finish()
-      : !capturedStdout.truncated && terminationReason === "exit" && code === 0
-        ? readCursorTokenUsage(capturedStdout.bytes)
-        : undefined;
+      : cursorReview !== undefined
+        ? cursorReviewOutput?.usage
+        : !capturedStdout.truncated && terminationReason === "exit" && code === 0
+          ? readCursorTokenUsage(capturedStdout.bytes)
+          : undefined;
     return {
       exitCode: code,
       signal,
@@ -245,6 +256,7 @@ export async function settleAgentProcess(
       // because async ENOENT can still assign a transient ChildProcess.
       spawned: physicalSpawnOccurred,
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
+      ...(cursorReviewOutput === undefined ? {} : { cursorReviewMessage: cursorReviewOutput.message }),
     };
   } finally {
     clearTimeout(timeoutTimer);

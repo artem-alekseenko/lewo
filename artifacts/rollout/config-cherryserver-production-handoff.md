@@ -231,6 +231,13 @@ actual endpoints needed by Google and password flows for Firebase project
 `lewo-prod`; do not add broad wildcard Google allowlists without evidence. Preserve
 OAuth popup/redirect behavior while applying clickjacking and resource policies safely.
 
+For the Google sign-in popup, set `script-src 'self' https://apis.google.com` in the
+existing Nginx CSP for `lewo.app`. Firebase Auth loads `/js/api.js` from that origin,
+then GAPI loads the `gapi.iframes` module from a separate path on the same origin.
+An isolated Chromium check using the deployed policy reproduced the script block.
+With `https://apis.google.com` added to `script-src`, both scripts returned HTTP 200
+and `gapi.iframes.getContext` became available.
+
 Document as an owner prerequisite that `lewo.app` must be present in Firebase Authorized
 domains. Test the final header policy in an actual browser before enforcement.
 

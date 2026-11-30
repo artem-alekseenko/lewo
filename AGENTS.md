@@ -59,6 +59,12 @@ substitute a model.
 
 ## Orchestrator problems and escape hatch
 
+Record development orchestration incidents in `$LEWO_STORAGE_ROOT/incidents/`
+(default `~/.local/share/lewo-agent-orchestration/incidents/`). Follow that
+directory's README. Include the workflow and task, symptoms, verified cause,
+each recovery attempt and its result, and the fix and verification if resolved.
+Record measured time and token usage when available. Keep resolved incidents.
+
 Small, direct fixes to the orchestrator (`agent-orchestration/`, `.agent/`) are
 allowed when Temporal blocks product work for an infrastructure reason. Keep
 them to small commits with focused tests, without SpecKit features, without

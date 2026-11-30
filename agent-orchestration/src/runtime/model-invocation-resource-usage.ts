@@ -99,6 +99,78 @@ export function readCursorPrintResult(bytes: Uint8Array): Record<string, unknown
     ? result : undefined;
 }
 
+/** Collect the final Cursor message and usage without storing earlier tool output. */
+export function collectCursorReviewOutput(maxEventBytes: number) {
+  let line = "";
+  let oversized = false;
+  let lastMessage: string | undefined;
+  let result: { message: Uint8Array; usage: ProviderTokenUsage | undefined } | undefined;
+
+  function finishLine(): void {
+    if (!oversized && line.length === 0) return;
+    result = undefined;
+    let event: Record<string, unknown>;
+    const bytes = Buffer.from(line, "latin1");
+    try {
+      const value: unknown = oversized ? null : JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        lastMessage = undefined;
+        return;
+      }
+      event = value as Record<string, unknown>;
+    } catch {
+      lastMessage = undefined;
+      return;
+    }
+
+    if (event.type === "assistant") {
+      const message = event.message as { content?: unknown } | undefined;
+      lastMessage = Array.isArray(message?.content)
+        ? message.content.flatMap((part: unknown) => {
+            if (typeof part === "object" && part !== null && "type" in part &&
+                part.type === "text" && "text" in part && typeof part.text === "string") {
+              return [part.text];
+            }
+            return [];
+          }).join("")
+        : undefined;
+    } else if (event.type === "tool_call" || event.type === "user") {
+      lastMessage = undefined;
+    } else if (event.type === "result") {
+      if (readCursorPrintResult(bytes) !== undefined) {
+        result = {
+          message: new TextEncoder().encode(lastMessage ?? ""),
+          usage: readCursorTokenUsage(bytes),
+        };
+      }
+      lastMessage = undefined;
+    }
+  }
+
+  return {
+    push(chunk: Buffer): void {
+      // Latin-1 preserves byte boundaries until each full JSON line is decoded.
+      const fragments = chunk.toString("latin1").split("\n");
+      for (const [index, fragment] of fragments.entries()) {
+        if (!oversized && line.length + fragment.length <= maxEventBytes) {
+          line += fragment;
+        } else {
+          oversized = true;
+        }
+        if (index < fragments.length - 1) {
+          finishLine();
+          line = "";
+          oversized = false;
+        }
+      }
+    },
+    finish() {
+      finishLine();
+      return result;
+    },
+  };
+}
+
 export function readCursorTokenUsage(bytes: Uint8Array): ProviderTokenUsage | undefined {
   const value = readCursorPrintResult(bytes)?.usage;
   if (typeof value !== "object" || value === null) return undefined;

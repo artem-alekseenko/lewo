@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { ApplicationFailure } from "@temporalio/common";
+import { MockActivityEnvironment } from "@temporalio/testing";
 import type { ArtifactBinding } from "../src/contracts/artifacts.js";
 import type { AssembleImplementationReportInput } from "../src/contracts/validation-activity.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
@@ -240,6 +242,22 @@ describe("TA009 runValidation", () => {
       }),
     }).runValidation(baseRunValidationInput(f)), (e: unknown) => e instanceof ExecutorProcessTimeoutError);
     if (fs.existsSync(pidFile)) { await waitUntilPidGone(Number(fs.readFileSync(pidFile, "utf8")), 10000); fs.rmSync(pidFile, { force: true }); }
+  });
+  it("reports a gate timeout as a recoverable task stop without retrying the Activity", async () => {
+    const fixture = await prepareValidationWorkspace();
+    const validation = service(fixture, {
+      selectGates: selectFixedGates([GIT_DIFF_CHECK_GATE]),
+      runProcess: async () => { throw new ExecutorProcessTimeoutError("gate timed out"); },
+    });
+    const env = new MockActivityEnvironment({
+      namespace: TA009_NAMESPACE,
+      workflowExecution: { workflowId: fixture.prepared.workflowId, runId: "validation-timeout" },
+    });
+    await assert.rejects(
+      () => env.run(createValidationActivities(validation).runValidation, baseRunValidationInput(fixture)),
+      (error: unknown) => error instanceof ApplicationFailure &&
+        error.type === "task_environment_unavailable" && error.nonRetryable === true,
+    );
   });
   it("40-boundary. setsid descendants are outside TA009 timeout coverage", () => { /* TA013 container/cgroup control owns deliberately detached process groups. */ assert.ok(true); });
 });

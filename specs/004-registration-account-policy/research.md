@@ -27,11 +27,22 @@ operation-digest material; same encoder in CLI. No email identity or foreign sch
 
 ## Web research
 
-Decision: initializeAuth with inMemoryPersistence from first initialization; Google popup
-avoids redirect credential persistence. App gate controls OnboardingView mounting and
-marks prior account partition uncertain on logout/switch. Generation fencing discards
-stale asynchronous replies. Preserve AuthTokenProvider downstream.
-Collision credentials remain only in memory; existing-provider sign-in then explicit
+The [feature 010 Firebase persistence decision](../010-firebase-tab-session/spec.md)
+supersedes this feature's memory-only Firebase Auth decision. `initializeAuth` uses
+`browserSessionPersistence` to keep Firebase-managed session state in `sessionStorage`.
+Sign-in survives a reload in the same tab, a fresh independent tab starts signed out,
+and reloading after explicit sign-out stays signed out. Google sign-in still uses a
+popup to avoid redirect credential persistence.
+
+Application-managed credentials, client-side account-policy state, and in-progress
+provider linking state (including pending collision credentials) remain memory-only.
+Sensitive auth and policy data stay out of IndexedDB and service-worker caches.
+The app gate waits for the first Auth snapshot and synchronizes policy before
+mounting OnboardingView for an eligible account. When OnboardingView unmounts on
+logout or account switch, it marks the prior account partition uncertain. Generation
+fencing discards stale asynchronous replies. Preserve AuthTokenProvider downstream.
+
+To link after a collision, sign in with the existing provider and explicitly call
 linkWithCredential. credential-already-in-use never merges/deletes accounts. Firebase
 may auto-link authoritative Google email; internal identity still exact issuer/subject.
 Sources: https://firebase.google.com/docs/auth/web/account-linking,

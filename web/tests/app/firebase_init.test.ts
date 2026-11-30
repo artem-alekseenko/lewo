@@ -119,18 +119,19 @@ describe("initializeFirebase", () => {
     expect(setPersistenceMock).not.toHaveBeenCalled();
   });
 
-  it("selects memory persistence without sign-in UI, credential APIs or local storage", () => {
+  it("configures only Firebase session persistence without direct storage access", () => {
     const source = firebaseInitSource();
 
     expect(source).toContain("initializeApp");
-    expect(source).toContain("initializeAuth");
-    expect(source).toContain("persistence: inMemoryPersistence");
+    // Firebase's Node export aliases browserSessionPersistence to inMemoryPersistence.
+    expect(source).toMatch(
+      /initializeAuth\(app,\s*\{\s*persistence:\s*browserSessionPersistence,?\s*\}\s*\)/,
+    );
     expect(source).not.toContain("indexedDBLocalPersistence");
     expect(source).not.toContain("browserLocalPersistence");
-    expect(source).not.toContain("browserSessionPersistence");
     expect(source).not.toContain("browserPopupRedirectResolver");
     expect(source).not.toContain("getRedirectResult");
-    expect(source).not.toContain("indexedDB");
+    expect(source).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
     expect(source).not.toMatch(
       /import\s*\{[^}]*\bsetPersistence\b[^}]*\}\s*from\s*["']firebase\/auth["']/,
     );
@@ -145,19 +146,17 @@ describe("initializeFirebase", () => {
     expect(source).not.toMatch(/\.vue["']/);
   });
 
-  it("keeps the Auth user in memory and does not install redirect persistence", async () => {
+  it("leaves redirect persistence uninitialized", async () => {
     const runtime = initializeFirebase(COMPLETE_PUBLIC_CONFIG);
     app = runtime.app;
     const internal = runtime.auth as unknown as {
       _initializationPromise: Promise<unknown>;
-      persistenceManager?: { persistence?: { type?: string } };
       _popupRedirectResolver?: unknown;
       redirectPersistenceManager?: unknown;
     };
 
     await internal._initializationPromise;
 
-    expect(internal.persistenceManager?.persistence?.type).toBe("NONE");
     expect(internal._popupRedirectResolver == null).toBe(true);
     expect(internal.redirectPersistenceManager == null).toBe(true);
   });
