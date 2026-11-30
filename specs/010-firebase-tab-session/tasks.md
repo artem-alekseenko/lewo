@@ -13,5 +13,5 @@ Use [the feature requirements](spec.md) for the expected session lifecycle and d
 
 ## Phase 3: Verify and document the session lifecycle
 
-- [ ] T004 Add a Playwright regression test using the real browser SDK and synthetic Firebase and policy HTTP responses. Verify sign-in survives reload in the same tab, an independent tab starts signed out, and sign-out survives reload. Use the existing password form as the deterministic way to exercise the shared SDK persistence. (validation: web-typecheck; web-test-unit; web-browser) (depends: T003)
+- [ ] T004 Restore `web/playwright.config.ts` and `web/tests/e2e/firebase-tab-session.spec.ts` from Git commit `e8f819c380e8130cb2868247af33c6673161a63f`. Use only those two files from the saved draft. Verify that the real Firebase browser SDK restores sign-in after reload, an independent tab starts signed out, and sign-out survives reload. (validation: web-typecheck; web-test-unit; web-browser-firebase-session) (depends: T003)
 - [ ] T005 Link the superseding Firebase persistence decision from the Web research in feature 004. Clarify in that note that account-policy and in-progress linking state remain memory-only. Check the note against the implemented behavior and the feature 010 requirements. (validation: web-test-unit) (depends: T004)
