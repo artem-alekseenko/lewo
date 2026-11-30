@@ -42,7 +42,14 @@ export default defineConfig({
   webServer: {
     command: "npm run dev",
     url: VITE_PLAYWRIGHT_ORIGIN,
-    reuseExistingServer: !process.env.CI,
+    // The Firebase session regression needs this server's synthetic project.
+    reuseExistingServer: false,
+    env: {
+      VITE_FIREBASE_API_KEY: "playwright-tab-session-key",
+      VITE_FIREBASE_AUTH_DOMAIN: "firebase-tab-session.example.test",
+      VITE_FIREBASE_PROJECT_ID: "firebase-tab-session",
+      VITE_FIREBASE_APP_ID: "1:0:web:tab-session",
+    },
   },
   projects: [
     {
