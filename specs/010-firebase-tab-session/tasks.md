@@ -2,7 +2,12 @@
 
 Use [the feature requirements](spec.md) for the expected session lifecycle and data boundaries. Keep all checks at normal CPU speed. Keep production, external repositories, publication, and deployment outside the campaign.
 
+## Phase 1: Restore the tab session
+
 - [ ] T001 Configure `web/src/app/firebase_init.ts` with Firebase `browserSessionPersistence` at initialization and update its existing focused test. Verify reuse of the same Auth instance and that initialization selects session storage exclusively. Preserve the existing popup call sites and absence of persistence for application-managed credentials. (validation: web-typecheck; web-test-unit; web-build) (depends: none)
 - [ ] T002 Show the existing localized loading state in `AccountGate.vue` until the first Auth session snapshot. Verify that the sign-in form is hidden while pending, that an anonymous snapshot shows sign-in, and that a signed-in snapshot triggers normal policy sync before onboarding. Cover the delayed snapshot behavior in the component suite and preserve focus and accessibility. (validation: web-typecheck; web-test-unit; web-build) (depends: T001)
+
+## Phase 2: Verify and document the session lifecycle
+
 - [ ] T003 Add a Playwright regression test using the real browser SDK and synthetic Firebase and policy HTTP responses. Verify sign-in survives reload in the same tab, an independent tab starts signed out, and sign-out survives reload. Use the existing password form as the deterministic way to exercise the shared SDK persistence. (validation: web-typecheck; web-test-unit; web-browser) (depends: T002)
 - [ ] T004 Link the superseding Firebase persistence decision from the Web research in feature 004. Clarify in that note that account-policy and in-progress linking state remain memory-only. Check the note against the implemented behavior and the feature 010 requirements. (validation: web-test-unit) (depends: T003)
