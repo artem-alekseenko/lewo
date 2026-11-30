@@ -7,7 +7,6 @@ import {
 } from "../executor/process.js";
 import { failBoundary } from "../storage/errors.js";
 import { ReviewerAttemptInterruptedError } from "./attempt-journal.js";
-import { readCursorPrintResult } from "../runtime/model-invocation-resource-usage.js";
 import type { ReviewerRuntimeConfig } from "./config.js";
 import type { ReviewerProvider } from "./providers/index.js";
 import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
@@ -122,6 +121,7 @@ export class ProcessReviewerModel {
       timeoutMs: this.config.processTimeoutMs,
       maxStdoutBytes: this.config.maxStdoutBytes,
       maxStderrBytes: this.config.maxStderrBytes,
+      captureCursorReview: rawInvocation.backend === "cursor",
       onSpawned: () => {
         spawned = true;
         try {
@@ -138,14 +138,16 @@ export class ProcessReviewerModel {
         : {}),
     });
 
-    const reviewResultBytes =
-      processResult.terminationReason === "exit" && processResult.exitCode === 0
-        ? extractReviewResultBytesLenient({
-            backend: rawInvocation.backend,
-            outputLastMessagePath,
-            stdout: processResult.stdout.bytes,
-          })
-        : new Uint8Array();
+    let reviewResultBytes: Uint8Array = new Uint8Array();
+    if (processResult.terminationReason === "exit" && processResult.exitCode === 0) {
+      if (rawInvocation.backend === "cursor") {
+        reviewResultBytes = processResult.cursorReviewMessage?.byteLength
+          ? processResult.cursorReviewMessage
+          : new TextEncoder().encode("Cursor stream has no final assistant message");
+      } else {
+        reviewResultBytes = extractCodexReviewResultBytes(outputLastMessagePath, processResult.stdout.bytes);
+      }
+    }
 
     return {
       reviewResultBytes,
@@ -328,52 +330,26 @@ export type ReviewerModel = {
   run(input: ReviewerModelRunInput): Promise<ReviewerModelRawResult>;
 };
 
-function extractReviewResultBytesLenient(input: {
-  backend: "codex" | "cursor";
-  outputLastMessagePath: string;
-  stdout: Uint8Array;
-}): Uint8Array {
-  if (input.backend === "codex") {
+function extractCodexReviewResultBytes(outputLastMessagePath: string, stdout: Uint8Array): Uint8Array {
+  try {
+    const text = fs.readFileSync(outputLastMessagePath);
+    if (text.byteLength > 0) return new Uint8Array(text);
+  } catch {
+    // Fall through to stdout.
+  }
+  const lines = new TextDecoder().decode(stdout).split("\n").reverse();
+  for (const line of lines) {
     try {
-      const text = fs.readFileSync(input.outputLastMessagePath);
-      if (text.byteLength > 0) {
-        return new Uint8Array(text);
+      const event = JSON.parse(line);
+      if (event?.type === "item.completed" && event.item?.type === "agent_message" &&
+          typeof event.item.text === "string") {
+        return new TextEncoder().encode(event.item.text);
       }
     } catch {
-      // fall through to stdout
+      // A bounded capture may end in a partial event.
     }
-    const lines = new TextDecoder().decode(input.stdout).split("\n").reverse();
-    for (const line of lines) {
-      try {
-        const event = JSON.parse(line);
-        if (event?.type === "item.completed" && event.item?.type === "agent_message" &&
-            typeof event.item.text === "string") {
-          return new TextEncoder().encode(event.item.text);
-        }
-      } catch {
-        // A bounded capture may end in a partial event.
-      }
-    }
-  } else {
-    const result = readCursorPrintResult(input.stdout)?.result;
-    if (typeof result === "string") return new TextEncoder().encode(result);
   }
-  return input.stdout;
-}
-
-function extractReviewResultBytes(input: {
-  backend: "codex" | "cursor";
-  outputLastMessagePath: string;
-  stdout: Uint8Array;
-}): Uint8Array {
-  const bytes = extractReviewResultBytesLenient(input);
-  if (bytes.byteLength === 0) {
-    failBoundary(
-      "orchestration_invariant_failed",
-      "reviewer model produced empty review result",
-    );
-  }
-  return bytes;
+  return stdout;
 }
 
 function failedProcessResult(

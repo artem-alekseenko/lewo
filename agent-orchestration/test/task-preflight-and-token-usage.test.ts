@@ -15,7 +15,7 @@ test("preflight only accepts exact Cargo registry candidates", () => {
   assert.throws(() => cargoCandidatesForTask("(cargo-prefetch: rustls@0.23.46) (cargo-prefetch: url@2.5.9)"));
 });
 
-function processFixture(backend: "codex" | "cursor", output: string, maxStdoutBytes = 1024) {
+function processFixture(backend: "codex" | "cursor", output: string, maxStdoutBytes = 1024, captureCursorReview = false) {
   return settleAgentProcess({
     invocation: {
       backend,
@@ -27,6 +27,7 @@ function processFixture(backend: "codex" | "cursor", output: string, maxStdoutBy
     timeoutMs: 5000,
     maxStdoutBytes,
     maxStderrBytes: 1024,
+    captureCursorReview,
   });
 }
 
@@ -70,4 +71,40 @@ test("Cursor counts include separately reported cache reads and writes", async (
   assert.deepEqual(measuredInvocationUsage("cursor", truncated.tokenUsage).tokenUsage, { status: "unavailable" });
   assert.deepEqual(measuredInvocationUsage("codex", complete.tokenUsage).tokenUsage, { status: "unavailable" });
   assert.deepEqual(measuredInvocationUsage("cursor", { status: "trusted", totalTokens: 999 }).tokenUsage, { status: "unavailable" });
+});
+
+test("Cursor review uses the last assistant message and retains terminal usage after large tool output", async () => {
+  const report = JSON.stringify({ summary: "Сессия восстанавливается" });
+  const assistant = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  const events = [
+    assistant("Starting review."),
+    { type: "tool_call", result: "x".repeat(20_000) },
+    assistant(report),
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: `Starting review.${report}`,
+      usage: { inputTokens: 7, outputTokens: 6, cacheReadTokens: 15, cacheWriteTokens: 10 },
+    },
+  ];
+  const run = (stream: unknown[]) => processFixture("cursor", stream.map((event) => JSON.stringify(event)).join("\n"), 1024, true);
+
+  const complete = await run(events);
+  assert.equal(complete.stdout.truncated, true);
+  assert.equal(new TextDecoder().decode(complete.cursorReviewMessage), report);
+  assert.deepEqual(measuredInvocationUsage("cursor", complete.tokenUsage).tokenUsage, {
+    status: "trusted",
+    inputTokens: 32,
+    cachedInputTokens: 15,
+    outputTokens: 6,
+    totalTokens: 38,
+  });
+
+  const unfinished = await run(events.slice(0, -1));
+  assert.equal(unfinished.cursorReviewMessage, undefined);
+  assert.equal(unfinished.tokenUsage, undefined);
+
+  const noFinalMessage = await run(events.filter((_, index) => index !== 2));
+  assert.equal(noFinalMessage.cursorReviewMessage?.byteLength, 0);
 });

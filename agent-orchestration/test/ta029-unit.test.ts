@@ -443,6 +443,7 @@ describe("TA029 Cursor reviewer invocation", () => {
       assert.equal(invocation.args.includes("--mode"), true);
       assert.equal(invocation.args[invocation.args.indexOf("--mode") + 1], "ask");
       assert.equal(invocation.args.includes("--print"), true);
+      assert.equal(invocation.args[invocation.args.indexOf("--output-format") + 1], "stream-json");
       assert.equal(
         invocation.args[invocation.args.indexOf("--model") + 1],
         "cursor-grok-4.6-high",
