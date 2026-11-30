@@ -53,6 +53,14 @@ export const validation = proxyActivities<ValidationActivities>({
   retry: DEFAULT_RETRY,
 });
 
+/** A partial validation can already own immutable gate logs for this scope. */
+export const validationRun = proxyActivities<Pick<ValidationActivities, "runValidation">>({
+  taskQueue: TASK_QUEUES.validation,
+  startToCloseTimeout: "20m",
+  heartbeatTimeout: "30s",
+  retry: { ...DEFAULT_RETRY, maximumAttempts: 1 },
+});
+
 /** Report-validator queue — typed validate* Activity results. */
 export const reportValidator = proxyActivities<ReportValidatorActivities>({
   taskQueue: TASK_QUEUES.reportValidator,

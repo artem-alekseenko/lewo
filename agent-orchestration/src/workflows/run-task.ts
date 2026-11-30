@@ -3,6 +3,7 @@ import {
   ApplicationFailure,
   CancellationScope,
   CancelledFailure,
+  TimeoutFailure,
   condition,
   isCancellation,
   patched,
@@ -68,6 +69,7 @@ import {
   reportValidator,
   reviewer,
   validation,
+  validationRun,
   workspace,
   workspaceCleanup,
 } from "./activity-proxies.js";
@@ -94,6 +96,7 @@ import {
 /** Stable Temporal patch id for TA011 full pipeline. */
 export const TA011_FULL_PIPELINE_PATCH = "ta011-full-pipeline-v1";
 export const TASK_CONTINUATION_PATCH = "task-continuation-v1";
+const VALIDATION_SINGLE_ATTEMPT_PATCH = "validation-single-attempt-v1";
 
 type DraftOrBlocked = Extract<
   ExecutionStageResult,
@@ -629,7 +632,15 @@ async function runFullPipeline(args: {
         }
         restoredValidation = undefined;
       } else {
-        validationResult = await validation.runValidation(validationInput);
+        const singleAttempt = patched(VALIDATION_SINGLE_ATTEMPT_PATCH);
+        try {
+          validationResult = await (singleAttempt ? validationRun : validation).runValidation(validationInput);
+        } catch (error) {
+          if (singleAttempt && error instanceof ActivityFailure && error.cause instanceof TimeoutFailure) {
+            return buildFailedResult(identityFrom(getState()), "task_environment_unavailable");
+          }
+          throw error;
+        }
       }
       noteBinding(getState, setState, validationResult.validationResult);
       if (validationResult.kind === "passed") {

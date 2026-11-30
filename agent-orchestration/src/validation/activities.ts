@@ -1,4 +1,4 @@
-import { CancelledFailure, Context } from "@temporalio/activity";
+import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activity";
 import type { ImplementationReportCandidateEnvelope } from "../contracts/candidates.js";
 import type { ValidationStageResult } from "../contracts/stages.js";
 import { DecodeError } from "../decode/errors.js";
@@ -73,7 +73,7 @@ export function createValidationActivities(service: ValidationService): {
           throw error;
         }
         if (isExecutorProcessTimeoutError(error)) {
-          throw error;
+          throw ApplicationFailure.nonRetryable("validation gate timed out", "task_environment_unavailable");
         }
         rethrowKnownBoundaryAsNonRetryable(error);
       }
