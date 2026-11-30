@@ -2,34 +2,10 @@
 # fmt/clippy/tests, architecture tests, web typecheck/unit/contract tests,
 # and generated-file drift/untracked-output checks.
 #
-# T300: SBOM generation via `deploy/scripts/generate-sbom.sh` after building
-# the application image with the T297 root compose entry (`docker compose
-# build app`). The T299 script writes CycloneDX documents under
-# `artifacts/security/sbom/` (ADR-0006, FR-SEC-005). Do not reimplement SBOM
-# generation in workflow YAML.
-#
 # T301: Rust and JavaScript dependency advisory/license checks via
 # `deploy/scripts/dependency-advisories.sh`. Production Rust policy is
 # `backend/deny.toml`. Do not reimplement cargo-deny, cargo-audit, npm
 # audit, gated-version, or exception evaluation in workflow YAML.
-#
-# T303: repository and image secret scanning via
-# `deploy/scripts/secret-scan.sh` after building the application image
-# with the T297 root compose entry (`docker compose build app`). The T302
-# script fails closed per `deploy/SECURITY_SCAN_POLICY.md` and writes
-# redacted evidence under `artifacts/security/secret-scan/` (FR-SEC-005).
-# Do not reimplement Trivy secret scanning or exception evaluation in
-# workflow YAML.
-#
-# T305: final-image vulnerability scanning and immutable image-digest
-# recording via `deploy/scripts/record-image-digest.sh` and
-# `deploy/scripts/image-vuln-scan.sh` after building the application image
-# with the T297 root compose entry (`docker compose build app`). The T304
-# scanner fails closed per `deploy/SECURITY_SCAN_POLICY.md` and writes
-# redacted evidence under `artifacts/security/image-vuln-scan/` plus the
-# immutable digest at `artifacts/security/image-digest.txt` (ADR-0006,
-# FR-SEC-005). Do not reimplement Trivy vulnerability scanning, digest
-# invention, or exception evaluation in workflow YAML.
 #
 # T306: authoritative quickstart filter discovery/execution via
 # `deploy/scripts/verify-quickstart-filters.sh`. Invoke the utility once
@@ -50,18 +26,13 @@
 # T023 architecture: the architecture_* steps below include account_policy
 # module, schema, and composition boundaries. The following account-policy
 # boundary step re-invokes the assertions that name that module.
-# T023 security: secret scanning stays in the secret-scan job. The
+# T023 security: secret scanning stays in the image checks. The
 # account-policy security step runs source foreign-schema denial, CLI
 # redaction, and unknown-field fixture rejection. Database role isolation
 # remains in the workspace test step. Do not skip those tests here.
 #
-# Constitution XII container-first delivery is not claimed complete here:
-# the verify job does not build or scan deployable images. The sbom,
-# secret-scan, and image-vuln-scan jobs build the application image as
-# input to T299 SBOM generation, T302 secret scanning, and T304/T297
-# vulnerability scanning with immutable digest recording. The
-# quickstart-filters job invokes the T028 utility for authoritative
-# filter discovery and filtered-suite execution.
+# check-image.yml builds the application image once and applies
+# deploy/SECURITY_SCAN_POLICY.md (ADR-0006, FR-SEC-005).
 
 name: CI
 
@@ -215,29 +186,34 @@ jobs:
       - name: Web contract tests (fixture schema validation)
         run: npm run test:contract --prefix web
 
-  # T300: build the T297 local application image, then invoke the T299
-  # generator. Image vuln scan and digest recording belong to the T305
-  # job. Secret scanning belongs to the T303 job, not this one.
-  sbom:
-    name: generate-sbom
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
+  check-image:
+    name: Check application image
+    if: >-
+      github.event_name != 'push' ||
+      (!github.event.deleted && (github.repository != 'artem-alekseenko/lewo' || github.ref != 'refs/heads/main'))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-image.yml
 
-      - name: Build application image
-        run: docker compose build app
-
-      - name: Generate application image and dependency SBOMs
-        run: bash deploy/scripts/generate-sbom.sh
-
-      - name: Upload SBOM artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: application-and-dependency-sboms
-          path: artifacts/security/sbom/
-          if-no-files-found: error
+  production-image:
+    name: Publish production candidate
+    needs: [verify, advisories, quickstart-filters, commitlint]
+    if: >-
+      !cancelled() && github.repository == 'artem-alekseenko/lewo' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted &&
+      needs.verify.result == 'success' && needs.advisories.result == 'success' &&
+      needs.quickstart-filters.result == 'success' &&
+      (needs.commitlint.result == 'success' ||
+       (needs.commitlint.result == 'skipped' && github.event.before == '0000000000000000000000000000000000000000'))
+    concurrency:
+      group: production-image-${{ github.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/check-image.yml
+    with:
+      production: true
 
   # T301: reviewed production advisory/license policy. Tool installs only;
   # evaluation stays in deploy/scripts/dependency-advisories.sh.
@@ -268,72 +244,6 @@ jobs:
 
       - name: Dependency advisory and license checks
         run: bash deploy/scripts/dependency-advisories.sh
-
-  # T303: build the T297 local application image, then invoke the T302
-  # scanner. Image vuln scan and digest recording belong to the T305 job.
-  secret-scan:
-    name: repository-image-secret-scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Build application image
-        run: docker compose build app
-
-      - name: Scan repository and application image for secrets
-        run: bash deploy/scripts/secret-scan.sh
-
-      - name: Upload redacted secret-scan evidence
-        uses: actions/upload-artifact@v7
-        with:
-          name: repository-and-image-secret-scan
-          path: artifacts/security/secret-scan/
-          if-no-files-found: error
-
-  # T305: build the T297 local application image, record the immutable
-  # digest, then invoke the T304 scanner. Filter discovery belongs to the
-  # T306 quickstart-filters job, not this one.
-  image-vuln-scan:
-    name: final-image-vuln-scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Build application image
-        run: docker compose build app
-
-      - name: Record immutable image digest
-        id: record-image-digest
-        run: bash deploy/scripts/record-image-digest.sh
-
-      - name: Scan final application image for vulnerabilities
-        id: scan-image
-        run: bash deploy/scripts/image-vuln-scan.sh
-
-      - name: Upload immutable image digest
-        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: immutable-image-digest
-          path: artifacts/security/image-digest.txt
-          if-no-files-found: error
-
-      - name: Upload redacted image-vuln-scan evidence
-        # Findings fail the scan after the script writes its redacted report.
-        if: >-
-          ${{ !cancelled() &&
-              (steps.scan-image.outcome == 'success' ||
-               (steps.scan-image.outcome == 'failure' &&
-                hashFiles('artifacts/security/image-vuln-scan/image.json') != '')) }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: final-image-vulnerability-scan
-          path: artifacts/security/image-vuln-scan/image.json
-          if-no-files-found: error
 
   # T306: invoke the T028 quickstart filter utility once with `--list`,
   # then `--run` only after that step succeeds. Membership validation and

@@ -8,13 +8,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+IMAGE_WORKFLOW = CI_WORKFLOW.with_name("check-image.yml")
 
 T298_RUNS = (
     "bash scripts/contracts/verify-generated.sh",
     "cargo fmt --all -- --check",
     "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
-    "cargo test --locked --workspace contract_",
-    "cargo test --locked --workspace architecture_",
+    "--test contract_dependency_probes",
+    "--test contract_synchronization_failure_codes",
+    "--test contract_typespec_schema_validation",
+    "cargo test --locked --workspace --lib --bins architecture_",
     "cargo test --locked --workspace --all-features",
     "npm ci --prefix web",
     "npm run typecheck --prefix web",
@@ -45,8 +48,9 @@ class CiAdvisoryWiringTests(unittest.TestCase):
         for command in T298_RUNS:
             with self.subTest(command=command):
                 self.assertIn(command, self.text)
-        self.assertIn("bash deploy/scripts/generate-sbom.sh", self.text)
-        self.assertIn("docker compose build app", self.text)
+        image_workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("bash deploy/scripts/generate-sbom.sh", image_workflow)
+        self.assertIn("docker compose build app", image_workflow)
 
     def test_advisories_job_does_not_use_host_secrets(self) -> None:
         self.assertNotIn("docker.sock", self.text)

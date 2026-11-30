@@ -1,6 +1,18 @@
 # Выпуск прод-образа LEWO
 
-Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. Документ описывает, как собрать, проверить и опубликовать новый образ и куда записать результат. Сам выкат выполняется из `config-cherryserver` по его `docs/lewo-production-runbook.md`.
+Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. GitHub Actions готовит кандидата на релиз. Оператор выбирает digest и применяет его из `config-cherryserver` по `docs/lewo-production-runbook.md`.
+
+## Кандидат из GitHub Actions
+
+Для первой публикации задайте `LEWO_PROD_FIREBASE_API_KEY` и `LEWO_PROD_FIREBASE_APP_ID` в **Settings → Secrets and variables → Actions → Variables** репозитория `artem-alekseenko/lewo`. Возьмите `apiKey` и `appId` из веб-конфигурации Firebase-проекта `lewo-prod`. В настройках приватного пакета `lewo` выдайте репозиторию `artem-alekseenko/lewo` роль `Write` в **Manage Actions access**.
+
+Каждый push в `main`, включая push при слиянии PR, запускает [CI](../../.github/workflows/ci.yml) для итогового SHA. После обязательных проверок CI собирает образ `linux/amd64`, проверяет его и публикует тег `ghcr.io/artem-alekseenko/lewo:<SHA>`. Затем CI скачивает образ по digest и сверяет его с проверенным локальным образом.
+
+Откройте сводку успешного запуска `CI` для нужного SHA в `main`. Блок **Lewo production candidate** и артефакт `production-release-inputs` содержат SHA коммита, ссылку на запуск и три поля для `lewo.yml`. Перенесите запись в инвентарь по [шагу 5](#5-куда-записать-результат-в-config-cherryserver). Для повторного прогона берите digest из его собственной сводки. Тег SHA служит для поиска кандидата в GHCR.
+
+Если CI не подготовил кандидата, проверьте логи обязательных проверок и сканов. Ручная процедура ниже остаётся резервным способом сборки, проверки и публикации.
+
+Чтобы временно приостановить публикацию, отключите вызов `production-image` в `ci.yml` и разрешите `check-image` для push в `main`. Обычная проверка образа продолжит работать с конфигурацией `lewo-local-smoke`.
 
 ## 1. Сборка из чистого worktree
 
@@ -79,9 +91,9 @@ printf 'lewo_app_image: %s\n' "$lewo_pin"
 
 | Поле | Значение |
 | --- | --- |
-| `lewo_app_image` | `ghcr.io/artem-alekseenko/lewo@sha256:…` из шага 4 |
-| `lewo_image_scan_status` | `passed` — только если шаг 2 прошёл для этого образа |
-| `lewo_sbom_sha256` | 64 символа хеша `application-image.cdx.json` |
+| `lewo_app_image` | `ghcr.io/artem-alekseenko/lewo@sha256:…` из сводки CI или ручного шага 4 |
+| `lewo_image_scan_status` | `passed` из сводки CI или после успешных ручных шагов 2 и 4 для того же образа |
+| `lewo_sbom_sha256` | Хеш `application-image.cdx.json` из сводки CI или ручного шага 2 |
 
 Комментарий над `lewo_app_image` укажите с коммитом LEWO, из которого собран образ. Сервер скачивает приватный пакет с учётными данными `vault_lewo_registry_username` и `vault_lewo_registry_password` из `host_vars/cherryserver_01/lewo-vault.yml`.
 
