@@ -215,6 +215,67 @@ jobs:
     with:
       production: true
 
+  deploy-production:
+    name: Deploy lewo.app
+    needs: production-image
+    if: >-
+      github.repository == 'artem-alekseenko/lewo' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the candidate is still the tip of main
+        id: main-tip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            printf 'current=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'Skipping %s. Lewo main is at %s.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Create a token to dispatch the infrastructure workflow
+        if: steps.main-tip.outputs.current == 'true'
+        uses: actions/create-github-app-token@v3
+        id: dispatcher
+        with:
+          client-id: ${{ vars.LEWO_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LEWO_RELEASE_APP_PRIVATE_KEY }}
+          owner: artem-alekseenko
+          repositories: config-cherryserver
+          permission-actions: write
+
+      - name: Dispatch the production release and wait for verification
+        if: steps.main-tip.outputs.current == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.dispatcher.outputs.token }}
+        run: |
+          release_repo=artem-alekseenko/config-cherryserver
+          endpoint="repos/$release_repo/actions/workflows/lewo-production-release.yml/dispatches"
+          response=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$GITHUB_RUN_ID" \
+            '{ref: "main", inputs: {revision: $revision, source_run: $source_run}}' |
+            gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" --input -)
+          run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
+          printf 'Production release: [%s](https://github.com/%s/actions/runs/%s)\n' \
+            "$run_id" "$release_repo" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          for attempt in {1..200}; do
+            status=$(gh api "repos/$release_repo/actions/runs/$run_id" \
+              --jq 'if .status == "completed" then .conclusion else .status end')
+            case "$status" in
+              success) exit 0 ;;
+              queued|in_progress|waiting|requested|pending) sleep 15 ;;
+              *) printf 'Production release ended with status %s.\n' "$status" >&2; exit 1 ;;
+            esac
+          done
+          printf 'Timed out waiting for production release %s.\n' "$run_id" >&2
+          exit 1
+
   # T301: reviewed production advisory/license policy. Tool installs only;
   # evaluation stays in deploy/scripts/dependency-advisories.sh.
   advisories:

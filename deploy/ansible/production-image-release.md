@@ -1,6 +1,6 @@
 # Выпуск прод-образа LEWO
 
-Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. GitHub Actions готовит кандидата на релиз. Оператор выбирает digest и применяет его из `config-cherryserver` по `docs/lewo-production-runbook.md`.
+Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. Успешный CI на push в `main` передаёт проверенного кандидата workflow `Deploy lewo.app` в `config-cherryserver` и ждёт результата выкладки.
 
 ## Кандидат из GitHub Actions
 
@@ -8,11 +8,13 @@
 
 Каждый push в `main`, включая push при слиянии PR, запускает [CI](../../.github/workflows/ci.yml) для итогового SHA. После обязательных проверок CI собирает образ `linux/amd64`, проверяет его и публикует тег `ghcr.io/artem-alekseenko/lewo:<SHA>`. Затем CI скачивает образ по digest и сверяет его с проверенным локальным образом.
 
-Откройте сводку успешного запуска `CI` для нужного SHA в `main`. Блок **Lewo production candidate** и артефакт `production-release-inputs` содержат SHA коммита, ссылку на запуск и три поля для `lewo.yml`. Перенесите запись в инвентарь по [шагу 5](#5-куда-записать-результат-в-config-cherryserver). Для повторного прогона берите digest из его собственной сводки. Тег SHA служит для поиска кандидата в GHCR.
+В сводке `CI` блок **Lewo production candidate** и артефакт `production-release-inputs` содержат SHA коммита, ссылку на запуск и три поля для `lewo.yml`. Задание **Deploy lewo.app** ссылается на запуск релиза в `config-cherryserver`. Там сверяются SHA вершины `main`, происхождение образа и хеш SBOM. Плейбук выполняет штатный бэкап и миграции. После проверки digest запущенного контейнера и HTTP 200 на `/`, `/live` и `/ready` workflow записывает digest в инвентарь.
 
 Если CI не подготовил кандидата, проверьте логи обязательных проверок и сканов. Ручная процедура ниже остаётся резервным способом сборки, проверки и публикации.
 
 Чтобы временно приостановить публикацию, отключите вызов `production-image` в `ci.yml` и разрешите `check-image` для push в `main`. Обычная проверка образа продолжит работать с конфигурацией `lewo-local-smoke`.
+
+Для остановки только автовыкладки отключите `Deploy lewo.app` в `config-cherryserver`. Для ручной выкладки возьмите digest из сводки CI для нужного SHA. Тег SHA служит для поиска кандидата в GHCR.
 
 ## 1. Сборка из чистого worktree
 
