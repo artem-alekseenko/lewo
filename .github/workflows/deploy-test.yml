@@ -44,16 +44,18 @@ jobs:
         run: |
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_TEST_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_TEST_FIREBASE_APP_ID}"
-          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          : "${REGISTRY_TOKEN:?GitHub Actions token is required}"
+          registry_auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$REGISTRY_TOKEN" | base64 -w0)
           unset REGISTRY_TOKEN
 
           metadata="$RUNNER_TEMP/lewo-test-image.json"
-          docker buildx build --push --platform linux/amd64 --target production \
-            --file deploy/Containerfile --tag "$TEST_IMAGE:$GITHUB_SHA" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
-            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
-            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT --metadata-file "$metadata" .
+          DOCKER_AUTH_CONFIG="{\"auths\":{\"ghcr.io\":{\"auth\":\"$registry_auth\"}}}" \
+            docker buildx build --push --platform linux/amd64 --target production \
+              --file deploy/Containerfile --tag "$TEST_IMAGE:$GITHUB_SHA" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
+              --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+              --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT --metadata-file "$metadata" .
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
