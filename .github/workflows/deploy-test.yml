@@ -1,0 +1,174 @@
+name: Deploy test.lewo.app
+
+on:
+  push:
+    branches: [test]
+
+permissions: {}
+
+concurrency:
+  group: deploy-test-lewo-app
+  cancel-in-progress: false
+
+env:
+  TEST_IMAGE: ghcr.io/artem-alekseenko/lewo-isolated-test-stand
+  TEST_URL: https://test.lewo.app/
+
+jobs:
+  build:
+    name: Build and publish test image
+    if: github.repository == 'artem-alekseenko/lewo' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Build and publish by commit SHA
+        id: publish
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_TEST_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_TEST_FIREBASE_APP_ID }}
+          VITE_FIREBASE_PROJECT_ID: lewo-test
+          VITE_FIREBASE_AUTH_DOMAIN: lewo-test.firebaseapp.com
+          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: lewo-test
+        run: |
+          : "${VITE_FIREBASE_API_KEY:?Set LEWO_TEST_FIREBASE_API_KEY}"
+          : "${VITE_FIREBASE_APP_ID:?Set LEWO_TEST_FIREBASE_APP_ID}"
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+
+          metadata="$RUNNER_TEMP/lewo-test-image.json"
+          docker buildx build --push --platform linux/amd64 --target production \
+            --file deploy/Containerfile --tag "$TEST_IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
+            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT --metadata-file "$metadata" .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Update and verify test stand
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      ssh_outcome: ${{ steps.update.outcome }}
+      https_outcome: ${{ steps.verify.outcome }}
+    steps:
+      - name: Check that this commit is still the tip of test
+        id: tip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/test" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            printf 'Skipping %s. The test branch is now at %s.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Deploy the digest over SSH
+        id: update
+        if: steps.tip.outputs.current == 'true'
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          SSH_HOST: ${{ vars.LEWO_TEST_SSH_HOST }}
+          SSH_PORT: ${{ vars.LEWO_TEST_SSH_PORT || '22' }}
+          SSH_KEY: ${{ secrets.LEWO_TEST_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.LEWO_TEST_SSH_KNOWN_HOSTS }}
+        run: |
+          : "${SSH_HOST:?Set LEWO_TEST_SSH_HOST}"
+          : "${SSH_KEY:?Set LEWO_TEST_SSH_KEY}"
+          : "${SSH_KNOWN_HOSTS:?Set LEWO_TEST_SSH_KNOWN_HOSTS}"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset SSH_KEY
+
+          printf '%s %s\n' "$DIGEST" "$GITHUB_SHA" | ssh -T -F /dev/null \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o ClearAllForwardings=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -i "$ssh_dir/key" -p "$SSH_PORT" -- "lewo-test-deploy@$SSH_HOST" deploy-test
+
+      - name: Verify the public HTTPS endpoint
+        id: verify
+        if: steps.update.outcome == 'success'
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          for attempt in {1..6}; do
+            if status=$(curl --silent --show-error --connect-timeout 5 --max-time 10 \
+              --output /dev/null --write-out '%{http_code}' "$TEST_URL") && [[ "$status" == 200 ]]; then
+              printf 'Test stand: %s\n\nCommit: `%s`\n\nImage: `%s@%s`\n' \
+                "$TEST_URL" "$GITHUB_SHA" "$TEST_IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            (( attempt == 6 )) || sleep 5
+          done
+          printf 'The public HTTPS endpoint did not return HTTP 200 (last status %s).\n' "$status" >&2
+          exit 1
+
+  notify:
+    name: Notify in Telegram
+    needs: [build, deploy]
+    if: >-
+      !cancelled() && (needs.build.result == 'failure' || needs.deploy.result == 'failure' ||
+      needs.deploy.outputs.https_outcome == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Send the deployment result
+        shell: bash
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          SSH_OUTCOME: ${{ needs.deploy.outputs.ssh_outcome }}
+          HTTPS_OUTCOME: ${{ needs.deploy.outputs.https_outcome }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          BOT_TOKEN: ${{ secrets.LEWO_TEST_TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ vars.LEWO_TEST_TELEGRAM_CHAT_ID }}
+        run: |
+          : "${BOT_TOKEN:?Set LEWO_TEST_TELEGRAM_BOT_TOKEN}"
+          : "${CHAT_ID:?Set LEWO_TEST_TELEGRAM_CHAT_ID}"
+
+          if [[ "$HTTPS_OUTCOME" == success ]]; then
+            result="Выложено на $TEST_URL"
+          elif [[ "$BUILD_RESULT" == failure ]]; then
+            result='Ошибка сборки или публикации образа для test.lewo.app'
+          elif [[ "$SSH_OUTCOME" == failure ]]; then
+            result='Ошибка обновления стенда test.lewo.app по SSH'
+          elif [[ "$HTTPS_OUTCOME" == failure ]]; then
+            result='Ошибка проверки HTTPS после обновления test.lewo.app'
+          else
+            result='Ошибка перед обновлением test.lewo.app'
+          fi
+
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          message=$(printf '%s\nКоммит %s\n%s' "$result" "$GITHUB_SHA" "$run_url")
+          if [[ -n "$DIGEST" ]]; then
+            message+=$'\n'"Образ $TEST_IMAGE@$DIGEST"
+          fi
+          curl --silent --show-error --fail --connect-timeout 5 --max-time 15 \
+            --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "text=$message" \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" | jq -e '.ok == true' >/dev/null
