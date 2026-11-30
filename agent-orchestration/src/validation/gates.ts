@@ -87,6 +87,12 @@ export const WEB_TYPECHECK_COMMAND = "npm --prefix web run typecheck";
 export const WEB_UNIT_COMMAND = "npm --prefix web run test:unit";
 export const WEB_BUILD_COMMAND = "npm --prefix web run build";
 export const WEB_BROWSER_COMMAND = "npm --prefix web run test:e2e";
+const FIREBASE_TAB_SESSION_SPEC = "tests/e2e/firebase-tab-session.spec.ts";
+const WEB_FIREBASE_SESSION_ARGV = [
+  "npm", "--prefix", "web", "run", "test:e2e", "--", FIREBASE_TAB_SESSION_SPEC,
+  "--project=chromium", "--project=firefox",
+] as const;
+export const WEB_FIREBASE_SESSION_COMMAND = WEB_FIREBASE_SESSION_ARGV.join(" ");
 export const QUICKSTART_RUN_COMMAND = "bash deploy/scripts/verify-quickstart-filters.sh --run";
 
 const WEB_COMMANDS_IN_ORDER = [
@@ -157,6 +163,11 @@ const GATE_CATALOG: Readonly<
     id: "web-browser",
     argv: ["npm", "--prefix", "web", "run", "test:e2e"],
     selectionReason: "fixed ordinary web browser",
+  },
+  [WEB_FIREBASE_SESSION_COMMAND]: {
+    id: "web-browser-firebase-session",
+    argv: WEB_FIREBASE_SESSION_ARGV,
+    selectionReason: "Firebase tab-session regression in Chromium and Firefox",
   },
   "bash scripts/contracts/verify-generated.sh": {
     id: "contracts-verify-generated",
@@ -571,7 +582,13 @@ export function selectRequiredGates(
   // A foreign repositoryKey must not gain these npm scripts from a web/ path.
   // Legacy campaigns do not gain the path family at all.
   if (ordinaryChecks && input.repositoryKey === "lewo") {
+    const firebaseSessionSpec = `web/${FIREBASE_TAB_SESSION_SPEC}`;
+    const focusedFirebaseSession = input.taskNamedCommands.includes(WEB_FIREBASE_SESSION_COMMAND) &&
+      paths.includes(firebaseSessionSpec) && paths.filter(isWebBrowserPath).every((p) =>
+        p === firebaseSessionSpec || p === "web/playwright.config.ts",
+      );
     for (const webCommand of relevantWebCommandIdentities(paths)) {
+      if (webCommand === WEB_BROWSER_COMMAND && focusedFirebaseSession) continue;
       addIdentity(webCommand, {
         selectionReason: "LEWO web path-family gate (fixed ordinary web check)",
       });

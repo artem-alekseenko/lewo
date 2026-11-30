@@ -21,6 +21,7 @@ import {
   selectRequiredGates,
   WEB_BROWSER_COMMAND,
   WEB_BUILD_COMMAND,
+  WEB_FIREBASE_SESSION_COMMAND,
   WEB_TYPECHECK_COMMAND,
   WEB_UNIT_COMMAND,
 } from "../src/validation/gates.js";
@@ -263,6 +264,31 @@ describe("T002 check selection", () => {
         (error: unknown) => isOrchestrationBoundaryError(error),
       );
     }
+  });
+
+  it("runs the declared Firebase browser check and retains the full gate for other browser changes", () => {
+    const focusedPaths = ["web/tests/e2e/firebase-tab-session.spec.ts", "web/playwright.config.ts"];
+    const taskNamedCommands = deriveTrustedTaskNamedCommands({
+      repositoryKey: "lewo",
+      ...ORDINARY,
+      definition: definition("t004", "T004", "Firebase (validation: web-browser-firebase-session)"),
+    });
+    assert.deepEqual(taskNamedCommands, [WEB_FIREBASE_SESSION_COMMAND]);
+    const select = (changedPaths: string[]) => selectRequiredGates({
+      repositoryKey: "lewo",
+      changedPaths,
+      taskNamedCommands,
+      ...ORDINARY,
+    });
+    const focused = select(focusedPaths);
+    assert.deepEqual(focused.unresolvedRequired, []);
+    assert.deepEqual(focused.gates.find((gate) => gate.id === "web-browser-firebase-session")?.argv, [
+      "npm", "--prefix", "web", "run", "test:e2e", "--", "tests/e2e/firebase-tab-session.spec.ts",
+      "--project=chromium", "--project=firefox",
+    ]);
+    assert.equal(focused.gates.some((gate) => gate.id === "web-browser"), false);
+    assert.ok(select([...focusedPaths, "web/tests/e2e/localization.spec.ts"]).gates.some((gate) => gate.id === "web-browser"));
+    assert.ok(select(["web/playwright.config.ts"]).gates.some((gate) => gate.id === "web-browser"));
   });
 
   it("selects the web unit gate for web source and not for browser-only paths", () => {

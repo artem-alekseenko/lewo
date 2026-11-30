@@ -61,6 +61,7 @@ import {
   selectRequiredGates,
   WEB_BROWSER_COMMAND,
   WEB_BUILD_COMMAND,
+  WEB_FIREBASE_SESSION_COMMAND,
   WEB_TYPECHECK_COMMAND,
   WEB_UNIT_COMMAND,
 } from "../validation/gates.js";
@@ -145,6 +146,7 @@ const ORDINARY_CHECKS_TASK_TOOL_COMMANDS: Readonly<Record<string, string>> =
     "web-test-unit": WEB_UNIT_COMMAND,
     "web-build": WEB_BUILD_COMMAND,
     "web-browser": WEB_BROWSER_COMMAND,
+    "web-browser-firebase-session": WEB_FIREBASE_SESSION_COMMAND,
     "cargo-fmt-check": CARGO_FMT_CHECK_COMMAND,
     "cargo-check": CARGO_CHECK_COMMAND,
     "cargo-clippy": CARGO_CLIPPY_COMMAND,
