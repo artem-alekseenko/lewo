@@ -8,7 +8,7 @@ Use [the feature requirements](spec.md) for the expected session lifecycle and d
 
 ## Phase 2: Restore the tab session
 
-- [ ] T002 Configure `web/src/app/firebase_init.ts` with Firebase `browserSessionPersistence` at initialization and update its existing focused test. Verify reuse of the same Auth instance and that initialization selects session storage exclusively. Preserve the existing popup call sites and absence of persistence for application-managed credentials. (validation: web-typecheck; web-test-unit; web-build) (depends: T001)
+- [x] T002 Configure `web/src/app/firebase_init.ts` with Firebase `browserSessionPersistence` at initialization and update its existing focused test. Verify reuse of the same Auth instance and that initialization selects session storage exclusively. Preserve the existing popup call sites and absence of persistence for application-managed credentials. (validation: web-typecheck; web-test-unit; web-build) (depends: T001)
 - [ ] T003 Show the existing localized loading state in `AccountGate.vue` until the first Auth session snapshot. Verify that the sign-in form is hidden while pending, that an anonymous snapshot shows sign-in, and that a signed-in snapshot triggers normal policy sync before onboarding. Cover the delayed snapshot behavior in the component suite and preserve focus and accessibility. (validation: web-typecheck; web-test-unit; web-build) (depends: T002)
 
 ## Phase 3: Verify and document the session lifecycle
