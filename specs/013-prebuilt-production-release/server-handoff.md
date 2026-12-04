@@ -12,4 +12,8 @@
 
 ## Обмен между командами
 
+Lewo CI отправляет v2 в `.github/workflows/lewo-production-release.yml` на `main`. Входы `workflow_dispatch` передаются строками: `protocol_version` со значением `2`, `revision` с итоговым SHA Lewo main, `source_run` и `source_attempt` от **Prepare production candidate**. В запросе v1 остаются только `revision` и `source_run`, где запуск указывает на CI после push. Ручное продвижение v2 передаёт те же четыре поля после проверки кандидата, собранного из точного SHA main.
+
+При `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2` Lewo пересчитывает fingerprint с переменными `LEWO_PROD_BUILDX_VERSION` (вывод `docker buildx version` на builder) и `LEWO_PROD_BUILDKIT_VERSION` (значение `BuildKit` для builder `default`). При подготовке кандидата fingerprint вычисляется по фактическим версиям инструментов.
+
 После T001 зафиксировать golden fixtures (валидный manifest, SBOM и отклоняемые варианты) в Git и передать их серверному исполнителю с SHA контракта. После S1–S5 сверить их в обеих ветках. Активация v2 допускается после проверки обеих сторон. При поэтапном внедрении старый автоматический маршрут остаётся единственным активным до переключения. Если при возврате к v1 нужно повторно выпустить уже существующий main, пользоваться документированной ручной процедурой. Время ручного восстановления измеряется отдельно.

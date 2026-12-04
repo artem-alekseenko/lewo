@@ -43,6 +43,15 @@ def fingerprint():
     print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=versions[0]))
 
 
+def configured_fingerprint():
+    # Promotion compares the intended versions with the versions measured by the builder.
+    buildx = os.environ.get("LEWO_PROD_BUILDX_VERSION", "")
+    buildkit = os.environ.get("LEWO_PROD_BUILDKIT_VERSION", "")
+    if not buildx.strip() or not buildkit.strip():
+        raise ValueError("Set LEWO_PROD_BUILDX_VERSION and LEWO_PROD_BUILDKIT_VERSION to the candidate builder versions")
+    print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=buildkit))
+
+
 def policy_fingerprint(checkout, revision):
     policy_entries = command(
         "git", "--no-replace-objects", "ls-tree", revision, "--",
@@ -94,6 +103,7 @@ def main():
     verify = modes.add_parser("verify-source")
     verify.add_argument("checkout", type=Path)
     modes.add_parser("fingerprint")
+    modes.add_parser("fingerprint-configured")
     write = modes.add_parser("write")
     write.add_argument("output", type=Path)
     args = parser.parse_args()
@@ -102,6 +112,8 @@ def main():
             verify_source(args.checkout)
         elif args.mode == "fingerprint":
             fingerprint()
+        elif args.mode == "fingerprint-configured":
+            configured_fingerprint()
         else:
             write_evidence(args.output)
     except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as exc:
