@@ -14,6 +14,10 @@ class SourceResolutionError(ValueError):
     """GitHub and the local Git objects could not establish a current source."""
 
 
+class MergePendingError(SourceResolutionError):
+    """GitHub is still computing the synthetic merge."""
+
+
 def _oid(value: object, field: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
         raise SourceResolutionError(f"Invalid {field} SHA")
@@ -58,6 +62,8 @@ def _pull_snapshot(repository: str, number: int, expected_head: str) -> tuple[st
             raise SourceResolutionError("Expected a same-repository pull request targeting main")
         if _oid(head["sha"], "PR head") != expected_head:
             raise SourceResolutionError("PR head changed from the expected SHA")
+        if pr["mergeable"] is None:
+            raise MergePendingError("GitHub has no ready synthetic merge for the pull request")
         if pr["mergeable"] is not True:
             raise SourceResolutionError("GitHub has no ready synthetic merge for the pull request")
         return _oid(base["sha"], "PR base"), _oid(pr["merge_commit_sha"], "synthetic merge")

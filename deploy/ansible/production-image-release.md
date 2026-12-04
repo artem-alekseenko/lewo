@@ -4,6 +4,16 @@
 
 Проект перехода к подготовке образа до мержа описан в [спецификации 013](../../specs/013-prebuilt-production-release/spec.md). Действующую процедуру ниже применять до включения нового маршрута в обоих репозиториях.
 
+## Статус production-кандидата для PR
+
+[Production candidate readiness](../../.github/workflows/production-candidate-readiness.yml) запрашивает кандидата для PR из самого `artem-alekseenko/lewo` в `main` при открытии, повторном открытии и обновлении head. Статус `production-candidate/readiness` выставляется на текущий head. Успешный статус кандидата указывает дерево и завершённую попытку **Prepare production candidate**. Для fork сначала перенесите проверенное изменение в ветку самого репозитория.
+
+При настройке ruleset или branch protection для `main` выберите точный контекст `production-candidate/readiness` от **GitHub Actions** после первого успешного статуса и включите **Require branches to be up to date before merging**. Статус GitHub закреплён за коммитом, поэтому после обновления `main` обновите ветку PR и дождитесь статуса для нового head. Срок кандидата проверяется при выставлении готовности. Уже выставленный статус GitHub сохраняется после истечения срока. [Настройка обязательных проверок](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging).
+
+Для обновления кандидата запустите **Production candidate readiness** через **Run workflow** на `main`. Укажите `pr_number` и текущий `expected_head`. После запроса статус остаётся `pending` до успешной подготовки. При сбое сборки или скана проверьте запуск **Prepare production candidate** и запросите кандидата заново. Для отдельного восстановления точного `main` запустите **Prepare production candidate** без входов PR.
+
+Для статуса «No production release needed» задайте переменную репозитория `LEWO_CONFIRMED_PRODUCTION` в виде `{"revision":"<SHA main, подтверждённый при выкладке>","public_input_sha256":"<хеш публичных входов той же выкладки>"}`. Обновляйте пару после каждой подтверждённой выкладки и очищайте, если текущую выкладку нельзя подтвердить. Обработчик сверяет её с текущими входами сборки и классифицирует весь diff до дерева PR. При отсутствии доказательств совпадения он запрашивает кандидата.
+
 ## Кандидат из GitHub Actions
 
 Для первой публикации задайте `LEWO_PROD_FIREBASE_API_KEY` и `LEWO_PROD_FIREBASE_APP_ID` в **Settings → Secrets and variables → Actions → Variables** репозитория `artem-alekseenko/lewo`. Возьмите `apiKey` и `appId` из веб-конфигурации Firebase-проекта `lewo-prod`. В настройках приватного пакета `lewo` выдайте репозиторию `artem-alekseenko/lewo` роль `Write` в **Manage Actions access**.
