@@ -10,6 +10,10 @@ on:
         description: Immutable source SHA resolved by the trusted main caller
         type: string
         default: ''
+      candidate_source:
+        description: Frozen source metadata from the production candidate resolver
+        type: string
+        default: ''
 
 jobs:
   build-production:
@@ -18,7 +22,7 @@ jobs:
       inputs.production && github.repository == 'artem-alekseenko/lewo' &&
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'push' && !github.event.deleted && inputs.build_sha == '') ||
-       (github.event_name == 'workflow_dispatch' && inputs.build_sha != ''))
+       (github.event_name == 'workflow_dispatch' && inputs.build_sha != '' && inputs.candidate_source != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -28,6 +32,8 @@ jobs:
     outputs:
       image_id: ${{ steps.build.outputs.image_id }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      attempt: ${{ steps.build.outputs.attempt }}
+      public_input_sha256: ${{ steps.build.outputs.public_input_sha256 }}
     steps:
       - name: Validate the source SHA
         shell: bash
@@ -37,12 +43,23 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ env.LEWO_BUILD_SHA }}
+          path: build-source
+          persist-credentials: false
+
+      - name: Check out the trusted candidate tooling
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: candidate-tooling
           persist-credentials: false
 
       - name: Build the production image
         id: build
         shell: bash
+        working-directory: build-source
         env:
+          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
           VITE_FIREBASE_PROJECT_ID: lewo-prod
@@ -52,8 +69,16 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
+          builder=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            evidence="$GITHUB_WORKSPACE/candidate-tooling/deploy/scripts/candidate_evidence.py"
+            python3 "$evidence" verify-source "$PWD"
+            builder=(--builder default)
+            fingerprint=$(python3 "$evidence" fingerprint)
+            printf 'public_input_sha256=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+          fi
           image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
-          docker buildx build --load --platform linux/amd64 --target production \
+          docker buildx build "${builder[@]}" --load --platform linux/amd64 --target production \
             --file deploy/Containerfile --tag "$image" \
             --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
             --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
@@ -63,7 +88,7 @@ jobs:
           [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker image save --platform linux/amd64 \
             --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
-          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+          printf 'image_id=%s\nattempt=%s\n' "$image_id" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Upload the production image archive
         id: upload
@@ -98,6 +123,26 @@ jobs:
         run: |
           docker compose build app
           echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
+
+      - name: Check out the frozen candidate inputs as data
+        if: inputs.production && github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.LEWO_BUILD_SHA }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Verify candidate source and attempt before scanning
+        if: inputs.production && github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
+          BUILD_ATTEMPT: ${{ needs.build-production.outputs.attempt }}
+        run: |
+          [[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]
+          source_root="$GITHUB_WORKSPACE/candidate-source"
+          python3 deploy/scripts/candidate_evidence.py verify-source "$source_root"
+          printf 'LEWO_SCAN_SOURCE_ROOT=%s\n' "$source_root" >> "$GITHUB_ENV"
 
       - name: Require the production archive ID
         if: inputs.production
@@ -212,10 +257,35 @@ jobs:
       - name: Publish and verify the scanned image
         id: publish
         if: ${{ success() && inputs.production }}
+        shell: bash
         env:
           GHCR_TOKEN: ${{ github.token }}
           LEWO_SCANNED_IMAGE_ID: ${{ steps.record-image-digest.outputs.image_id }}
-        run: bash deploy/scripts/publish-production-image.sh
+        run: |
+          scanned_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          printf 'scanned_at=%s\n' "$scanned_at" >> "$GITHUB_OUTPUT"
+          bash deploy/scripts/publish-production-image.sh
+
+      - name: Write candidate manifest and SBOM
+        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        env:
+          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          PUBLIC_INPUT_SHA256: ${{ needs.build-production.outputs.public_input_sha256 }}
+          LOCAL_CONFIG_ID: ${{ steps.record-image-digest.outputs.image_id }}
+          VERIFIED_IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
+          SCANNED_AT: ${{ steps.publish.outputs.scanned_at }}
+          SBOM_SHA256: ${{ steps.sbom.outputs.sha256 }}
+        run: python3 deploy/scripts/candidate_evidence.py write "$RUNNER_TEMP/production-candidate"
+
+      - name: Upload promotable candidate evidence
+        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-candidate/
+          retention-days: 2
+          if-no-files-found: error
 
       - name: Write production release inputs
         if: inputs.production && github.event_name == 'push'

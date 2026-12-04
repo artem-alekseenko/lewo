@@ -1,0 +1,105 @@
+name: Prepare production candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open same-repository PR number (omit both inputs for exact-main recovery)
+        type: string
+      expected_head:
+        description: Expected PR head commit SHA
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      source: ${{ steps.resolve.outputs.source }}
+      build_sha: ${{ steps.resolve.outputs.build_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+
+      - name: Resolve and freeze the candidate source
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        run: |
+          [[ "$GITHUB_REPOSITORY" == artem-alekseenko/lewo && "$GITHUB_REF" == refs/heads/main ]]
+          if [[ -n "$PR_NUMBER" || -n "$EXPECTED_HEAD" ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            mode=(--pr-number "$PR_NUMBER" --expected-head "$EXPECTED_HEAD")
+          else
+            mode=(--exact-main)
+          fi
+          source=$(python3 deploy/scripts/resolve_candidate_source.py \
+            --repository "$GITHUB_REPOSITORY" "${mode[@]}")
+          build_sha=$(jq -er .build_sha <<< "$source")
+          source=$(jq -ec --arg attempt "$GITHUB_RUN_ATTEMPT" '. + {attempt: $attempt}' <<< "$source")
+          printf 'build_sha=%s\nsource=%s\n' "$build_sha" "$source" >> "$GITHUB_OUTPUT"
+
+  advisories:
+    name: Check candidate dependencies
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.build_sha }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+
+      - name: Check frozen dependency inputs against trusted policy
+        shell: bash
+        env:
+          CANDIDATE_SOURCE: ${{ needs.resolve.outputs.source }}
+          LEWO_SCAN_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
+        run: |
+          python3 deploy/scripts/candidate_evidence.py verify-source "$LEWO_SCAN_SOURCE_ROOT"
+          bash deploy/scripts/dependency-advisories.sh
+
+  candidate:
+    name: Build and publish verified candidate
+    needs: [resolve, advisories]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/check-image.yml
+    with:
+      production: true
+      build_sha: ${{ needs.resolve.outputs.build_sha }}
+      candidate_source: ${{ needs.resolve.outputs.source }}

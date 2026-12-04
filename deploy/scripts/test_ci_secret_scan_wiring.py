@@ -62,6 +62,15 @@ class CiSecretScanWiringTests(unittest.TestCase):
         self.assertEqual(self.text.count("bash deploy/scripts/secret-scan.sh"), 1)
         self.assertNotIn("secret-scan.sh", self.ci)
 
+    def test_candidate_scans_frozen_source_with_trusted_scripts(self) -> None:
+        image_job = self.text.split("\n  image:\n", 1)[1]
+        self.assertIn("inputs.production && github.workflow_sha", image_job)
+        self.assertIn("ref: ${{ env.LEWO_BUILD_SHA }}\n          path: candidate-source", image_job)
+        candidate_setup = image_job.split("- name: Verify candidate source and attempt before scanning", 1)[1]
+        self.assertLess(candidate_setup.index('[[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]'),
+                        candidate_setup.index("bash deploy/scripts/secret-scan.sh"))
+        self.assertIn("LEWO_SCAN_SOURCE_ROOT=", candidate_setup)
+
     def test_t298_t300_t301_steps_remain(self) -> None:
         for command in T298_RUNS:
             with self.subTest(command=command):

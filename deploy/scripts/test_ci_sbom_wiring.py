@@ -56,6 +56,19 @@ class CiSbomWiringTests(unittest.TestCase):
         self.assertIn("artifacts/security/sbom/", self.text)
         self.assertIn("if-no-files-found: error", self.text)
 
+    def test_only_successful_dispatch_uploads_attempt_specific_evidence(self) -> None:
+        writer, upload = self.text.split("- name: Write candidate manifest and SBOM\n", 1)[1].split(
+            "- name: Upload promotable candidate evidence\n", 1
+        )
+        upload = upload.split("- name: Write production release inputs", 1)[0]
+        guard = "if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}"
+        self.assertIn(guard, writer)
+        self.assertIn(guard, upload)
+        self.assertIn("name: production-candidate-${{ github.run_attempt }}", upload)
+        self.assertIn("path: ${{ runner.temp }}/production-candidate/", upload)
+        self.assertIn("retention-days: 2", upload)
+        self.assertIn("if-no-files-found: error", upload)
+
     def test_t298_verify_steps_remain(self) -> None:
         for command in T298_RUNS:
             with self.subTest(command=command):

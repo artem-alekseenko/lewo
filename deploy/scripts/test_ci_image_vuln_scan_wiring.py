@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -96,6 +100,69 @@ class CiImageVulnScanWiringTests(unittest.TestCase):
         self.assertNotIn("LEWO_POSTGRES_PASSWORD", self.text)
         self.assertNotIn("LEWO_KEY_MATERIAL", self.text)
         self.assertIn("contents: read", self.ci)
+
+    def test_failed_candidate_check_blocks_publish_and_promotable_artifact(self) -> None:
+        image_job = self.text.split("\n  image:\n", 1)[1]
+        publish_at = image_job.index("- name: Publish and verify the scanned image")
+        for check in ("id: sbom", "id: scan-secrets", "id: scan-image"):
+            self.assertLess(image_job.index(check), publish_at)
+        stages = image_job[publish_at:]
+        self.assertNotIn("continue-on-error:", image_job)
+        for name in ("Publish and verify the scanned image", "Write candidate manifest and SBOM",
+                     "Upload promotable candidate evidence"):
+            step = stages.split(f"- name: {name}\n", 1)[1].split("- name:", 1)[0]
+            self.assertIn("if: ${{ success() && inputs.production", step)
+
+        # A failed image check leaves no verified publisher output. Exercise the
+        # actual evidence command with every other input present.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = REPO_ROOT / "deploy/scripts/fixtures/candidate-manifest-v2"
+            expected = json.loads((fixture / "manifest.json").read_text())
+            workflow_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+            # Git reads the trusted fixture checkout while SBOM and evidence files stay temporary.
+            git_dir = subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], cwd=REPO_ROOT, text=True).strip()
+            sbom = root / "artifacts/security/sbom/application-image.cdx.json"
+            sbom.parent.mkdir(parents=True)
+            sbom.write_bytes((fixture / sbom.name).read_bytes())
+            source = {key: expected[key] for key in ("repository", "pr_number", "head_sha", "base_sha", "build_sha", "build_tree")}
+            env = os.environ | {
+                "CANDIDATE_SOURCE": json.dumps(source | {"attempt": str(expected["run_attempt"])}),
+                "GIT_DIR": git_dir,
+                "GITHUB_REPOSITORY": expected["repository"],
+                "GITHUB_RUN_ATTEMPT": str(expected["run_attempt"]),
+                "GITHUB_RUN_ID": str(expected["run_id"]),
+                "LOCAL_CONFIG_ID": expected["local_config_id"],
+                "PUBLIC_INPUT_SHA256": expected["public_input_sha256"],
+                "RUNNER_TEMP": tmp,
+                "SBOM_SHA256": expected["sbom_sha256"],
+                "SCANNED_AT": expected["scanned_at"],
+                "VERIFIED_IMAGE_REF": "",
+                "WORKFLOW_SHA": workflow_sha,
+            }
+            writer = stages.split("- name: Write candidate manifest and SBOM\n", 1)[1]
+            run = writer.split("        run: ", 1)[1].splitlines()[0]
+            run = run.replace("deploy/scripts/candidate_evidence.py", str(REPO_ROOT / "deploy/scripts/candidate_evidence.py"))
+            result = subprocess.run(["bash", "-e", "-c", run], cwd=root, env=env, capture_output=True, text=True)
+            output = root / "production-candidate"
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Verified production image reference is required", result.stderr)
+            self.assertFalse(output.exists())
+
+            env["VERIFIED_IMAGE_REF"] = "ghcr.io/artem-alekseenko/lewo@" + expected["registry_manifest_digest"]
+            rerun = subprocess.run(["bash", "-e", "-c", run], cwd=root,
+                                   env=env | {"GITHUB_RUN_ATTEMPT": "999"}, capture_output=True, text=True)
+            self.assertNotEqual(rerun.returncode, 0)
+            self.assertIn("resolved in another attempt", rerun.stderr)
+            self.assertFalse(output.exists())
+
+            result = subprocess.run(["bash", "-e", "-c", run], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertEqual(manifest | {"workflow_sha": expected["workflow_sha"],
+                                         "policy_sha256": expected["policy_sha256"]}, expected)
+            self.assertEqual(manifest["workflow_sha"], workflow_sha)
+            self.assertEqual((output / sbom.name).read_bytes(), sbom.read_bytes())
 
 
 if __name__ == "__main__":
