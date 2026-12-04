@@ -98,7 +98,7 @@ class CiEventWiringTests(unittest.TestCase):
                 )
 
 
-class ProductionPromotionTests(unittest.TestCase):
+class ProductionPromotionFixture:
     def setUp(self):
         self.workflow = CI_WORKFLOW.read_text()
         self.candidate = job_block(self.workflow, "prebuilt-candidate")
@@ -138,6 +138,7 @@ class ProductionPromotionTests(unittest.TestCase):
             "GH_TOKEN": "fixture-dispatch", "LEWO_TOKEN": "fixture-lewo",
             "CONFIRMED_PRODUCTION": "", "REPLAY_RUN": "42", "REPLAY_ATTEMPT": "3",
             "REPLAY_REVISION": REVISION, "SOURCE_RUN": "42", "SOURCE_ATTEMPT": "3",
+            "FIXTURE_RECEIVER_RUN_ID": "123",
             "FIXTURE_SERVER_RUN": json.dumps(self.server_run), "FIXTURE_RELEASE_RESULT": json.dumps(self.release_result),
             "FIXTURE_CI_RUN": json.dumps({"event": "push", "run_attempt": 1, "created_at": utc("12:00:03"),
                                           "run_started_at": utc("12:00:10")}),
@@ -157,10 +158,10 @@ class ProductionPromotionTests(unittest.TestCase):
               'api --method POST -H X-GitHub-Api-Version: 2026-03-10 repos/artem-alekseenko/config-cherryserver/actions/workflows/lewo-production-release.yml/dispatches --input -')
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
                 cat > "$FIXTURE_PAYLOAD"
-                printf '%s\\n' '{"workflow_run_id":123}' ;;
-              'api repos/artem-alekseenko/config-cherryserver/actions/runs/123')
+                printf '{"workflow_run_id":%s}\\n' "$FIXTURE_RECEIVER_RUN_ID" ;;
+              "api repos/artem-alekseenko/config-cherryserver/actions/runs/$FIXTURE_RECEIVER_RUN_ID")
                 printf '%s\\n' "$FIXTURE_SERVER_RUN" ;;
-              'api repos/artem-alekseenko/config-cherryserver/actions/runs/123/attempts/1')
+              "api repos/artem-alekseenko/config-cherryserver/actions/runs/$FIXTURE_RECEIVER_RUN_ID/attempts/1")
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
                 if [[ "${FIXTURE_POLL_DELAY:-}" == 1 && ! -e "$FIXTURE_POLLED" ]]; then
                   touch "$FIXTURE_POLLED"
@@ -174,20 +175,32 @@ class ProductionPromotionTests(unittest.TestCase):
               'api repos/artem-alekseenko/lewo/activity?ref=refs%2Fheads%2Fmain&per_page=100')
                 [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
                 printf '%s\\n' "$FIXTURE_ACTIVITY" ;;
-              'run download 123 --repo artem-alekseenko/config-cherryserver --name production-release-result-1 --dir '*)
+              "run download $FIXTURE_RECEIVER_RUN_ID --repo artem-alekseenko/config-cherryserver --name production-release-result-1 --dir "*)
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
                 printf '%s\\n' "$FIXTURE_RELEASE_RESULT" > "$9/release-result.json" ;;
+              'api --hostname github.com '*)
+                [[ -n "${FIXTURE_CANDIDATE_API:-}" ]] || exit 97
+                exec "$REAL_PYTHON" "$FIXTURE_CANDIDATE_API" "$@" ;;
               *) exit 97 ;;
             esac
         """)
         self.stub("sleep", "[[ \"$1\" == 15 ]]")
         self.stub("docker", """
-            [[ "$*" == 'login ghcr.io --username fixture-actor --password-stdin' ]] || exit 98
-            [[ "$(cat)" == "$GH_TOKEN" ]]
+            case "$*" in
+              'login ghcr.io --username fixture-actor --password-stdin') [[ "$(cat)" == "$GH_TOKEN" ]] ;;
+              'buildx version') printf '%s\\n' "$LEWO_PROD_BUILDX_VERSION" ;;
+              'buildx inspect --bootstrap default') printf 'BuildKit: %s\\n' "$LEWO_PROD_BUILDKIT_VERSION" ;;
+              "manifest inspect --verbose ${FIXTURE_IMAGE_REF:-}") printf '%s\\n' "$FIXTURE_IMAGE" ;;
+              *) exit 98 ;;
+            esac
         """)
         self.stub("python3", """
             if [[ "$1" == deploy/scripts/verify_production_candidate.py ]]; then
               printf '%s\\n' "$@" > "$FIXTURE_VERIFIER_ARGS"
+              if [[ -n "${FIXTURE_VERIFIER_DRIVER:-}" ]]; then
+                shift
+                exec "$REAL_PYTHON" "$FIXTURE_VERIFIER_DRIVER" "$@"
+              fi
               [[ "${FIXTURE_MISSING_CANDIDATE:-}" != 1 ]] || exit 1
               printf '{"run_id":42,"run_attempt":3,"registry_manifest_digest":"%s"}\\n' "$EXPECTED_DIGEST"
             else
@@ -200,15 +213,17 @@ class ProductionPromotionTests(unittest.TestCase):
         path.write_text("#!/bin/bash\n" + dedent(body))
         path.chmod(0o700)
 
-    def run_step(self, job, name, **env):
+    def run_step(self, job, name, *, cwd=REPO_ROOT, **env):
         return subprocess.run(
             ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", shell_step(job, name)],
-            env=self.env | env, cwd=REPO_ROOT, text=True, capture_output=True, timeout=15,
+            env=self.env | env, cwd=cwd, text=True, capture_output=True, timeout=15,
         )
 
     def assert_passed(self, result):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
+
+class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
     def test_promotion_has_no_build_or_write_permissions(self):
         self.assertIn("vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2'", self.candidate)
         self.assertIn("needs.prebuilt-candidate.result == 'success'", self.deployment)
