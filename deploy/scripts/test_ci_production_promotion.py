@@ -18,6 +18,11 @@ REVISION = "a" * 40
 OTHER_REVISION = "b" * 40
 MANIFEST_FIXTURE = Path(__file__).with_name("fixtures") / "candidate-manifest-v2"
 RECOVERY_INPUTS = {"inputs.revision": REVISION, "inputs.source_run": "42", "inputs.source_attempt": "3"}
+DIGEST = "sha256:" + "d" * 64
+
+
+def utc(clock):
+    return f"2026-12-05T{clock}Z"
 
 
 def shell_step(job, name):
@@ -105,16 +110,39 @@ class ProductionPromotionTests(unittest.TestCase):
         self.summary = self.root / "summary"
         self.payload = self.root / "payload"
         self.verifier_args = self.root / "verifier-args"
+        event = {"ref": "refs/heads/main", "before": OTHER_REVISION, "after": REVISION}
+        event_path = self.root / "push.json"
+        event_path.write_text(json.dumps(event))
+        self.server_run = {"id": 123, "run_attempt": 1, "status": "completed", "conclusion": "success",
+                           "created_at": utc("12:01:00"), "run_started_at": utc("12:01:30"),
+                           "updated_at": utc("12:05:05")}
+        self.release_result = {
+            "schema_version": 1, "run_id": 123, "run_attempt": 1, "revision": REVISION,
+            "source_run": 42, "source_attempt": 3, "outcome": "deployed", "route": "app-only", "digest": DIGEST,
+            "runner_started_at": utc("12:01:35"),
+            "lock_requested_at": utc("12:01:40"), "lock_acquired_at": utc("12:02:00"),
+            "backup_started_at": utc("12:02:01"), "backup_completed_at": utc("12:02:50"),
+            "pull_started_at": utc("12:02:50"), "pull_completed_at": utc("12:03:05"),
+            "switched_at": utc("12:04:50"), "root_ok_at": utc("12:04:55"), "live_ok_at": utc("12:04:56"),
+            "ready_ok_at": utc("12:04:58"), "digest_verified_at": utc("12:05:00"),
+        }
         self.env = {
             "PATH": f"{self.root}:{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
             "GITHUB_SHA": REVISION, "FIXTURE_MAIN_TIP": REVISION,
             "GITHUB_REPOSITORY": "artem-alekseenko/lewo", "GITHUB_EVENT_NAME": "push",
             "GITHUB_ACTOR": "fixture-actor", "GITHUB_RUN_ID": "99", "V2_ENABLED": "true",
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_PATH": str(event_path),
+            "PROMOTION_STARTED_AT": utc("12:00:12"), "EXPECTED_DIGEST": DIGEST,
             "GITHUB_OUTPUT": str(self.output), "GITHUB_STEP_SUMMARY": str(self.summary),
             "FIXTURE_PAYLOAD": str(self.payload), "FIXTURE_VERIFIER_ARGS": str(self.verifier_args),
             "GH_TOKEN": "fixture-dispatch", "LEWO_TOKEN": "fixture-lewo",
             "CONFIRMED_PRODUCTION": "", "REPLAY_RUN": "42", "REPLAY_ATTEMPT": "3",
             "REPLAY_REVISION": REVISION, "SOURCE_RUN": "42", "SOURCE_ATTEMPT": "3",
+            "FIXTURE_SERVER_RUN": json.dumps(self.server_run), "FIXTURE_RELEASE_RESULT": json.dumps(self.release_result),
+            "FIXTURE_CI_RUN": json.dumps({"event": "push", "run_attempt": 1, "created_at": utc("12:00:03"),
+                                          "run_started_at": utc("12:00:10")}),
+            "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
+            "FIXTURE_POLLED": str(self.root / "polled"),
         }
         inputs = json.loads((MANIFEST_FIXTURE / "public-inputs.json").read_text())
         self.fingerprint = json.loads((MANIFEST_FIXTURE / "manifest.json").read_text())["public_input_sha256"]
@@ -130,11 +158,29 @@ class ProductionPromotionTests(unittest.TestCase):
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
                 cat > "$FIXTURE_PAYLOAD"
                 printf '%s\\n' '{"workflow_run_id":123}' ;;
-              'api repos/artem-alekseenko/config-cherryserver/actions/runs/123 --jq '*)
-                printf '%s\\n' success ;;
+              'api repos/artem-alekseenko/config-cherryserver/actions/runs/123')
+                printf '%s\\n' "$FIXTURE_SERVER_RUN" ;;
+              'api repos/artem-alekseenko/config-cherryserver/actions/runs/123/attempts/1')
+                [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
+                if [[ "${FIXTURE_POLL_DELAY:-}" == 1 && ! -e "$FIXTURE_POLLED" ]]; then
+                  touch "$FIXTURE_POLLED"
+                  printf '%s\\n' '{"status":"in_progress"}'
+                else
+                  printf '%s\\n' "$FIXTURE_SERVER_RUN"
+                fi ;;
+              'api repos/artem-alekseenko/lewo/actions/runs/99/attempts/1')
+                [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
+                printf '%s\\n' "$FIXTURE_CI_RUN" ;;
+              'api repos/artem-alekseenko/lewo/activity?ref=refs%2Fheads%2Fmain&per_page=100')
+                [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
+                printf '%s\\n' "$FIXTURE_ACTIVITY" ;;
+              'run download 123 --repo artem-alekseenko/config-cherryserver --name production-release-result-1 --dir '*)
+                [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
+                printf '%s\\n' "$FIXTURE_RELEASE_RESULT" > "$9/release-result.json" ;;
               *) exit 97 ;;
             esac
         """)
+        self.stub("sleep", "[[ \"$1\" == 15 ]]")
         self.stub("docker", """
             [[ "$*" == 'login ghcr.io --username fixture-actor --password-stdin' ]] || exit 98
             [[ "$(cat)" == "$GH_TOKEN" ]]
@@ -143,7 +189,7 @@ class ProductionPromotionTests(unittest.TestCase):
             if [[ "$1" == deploy/scripts/verify_production_candidate.py ]]; then
               printf '%s\\n' "$@" > "$FIXTURE_VERIFIER_ARGS"
               [[ "${FIXTURE_MISSING_CANDIDATE:-}" != 1 ]] || exit 1
-              printf '%s\\n' '{"run_id":42,"run_attempt":3}'
+              printf '{"run_id":42,"run_attempt":3,"registry_manifest_digest":"%s"}\\n' "$EXPECTED_DIGEST"
             else
               exec "$REAL_PYTHON" "$@"
             fi
@@ -178,16 +224,22 @@ class ProductionPromotionTests(unittest.TestCase):
                 self.assert_passed(self.run_step(self.candidate, "Require v2 and check the destination", GITHUB_EVENT_NAME=event))
                 self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main", GITHUB_EVENT_NAME=event))
                 outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
-                self.assertEqual(outputs, {"current": "true", "source_run": "42", "source_attempt": "3"})
+                self.assertRegex(outputs.pop("promotion_started_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                self.assertEqual(outputs, {"current": "true", "source_run": "42", "source_attempt": "3", "digest": DIGEST})
                 args = self.verifier_args.read_text().splitlines()
                 self.assertEqual(args[1:3], ["--destination", REVISION])
                 self.assertEqual(args[3:5], ["--public-input-sha256", self.fingerprint])
                 self.assertEqual(args[5:], ["--run-id", "42", "--run-attempt", "3"] if event == "workflow_dispatch" else [])
                 self.assert_passed(self.run_step(self.deployment, "Dispatch the production release and wait for verification",
-                                                SOURCE_RUN=outputs["source_run"], SOURCE_ATTEMPT=outputs["source_attempt"]))
+                                                SOURCE_RUN=outputs["source_run"], SOURCE_ATTEMPT=outputs["source_attempt"],
+                                                EXPECTED_DIGEST=outputs["digest"], FIXTURE_CI_RUN=json.dumps(
+                                                    json.loads(self.env["FIXTURE_CI_RUN"]) | {"event": event},
+                                                )))
                 self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main", "inputs": {
                     "protocol_version": "2", "revision": REVISION, "source_run": "42", "source_attempt": "3",
                 }})
+                if event == "workflow_dispatch":
+                    self.assertIn('"trigger": "recovery"', self.summary.read_text())
         self.assertIn("Recovery requested by `fixture-actor`", self.summary.read_text())
 
     def test_legacy_payload_and_stale_destination(self):
@@ -199,6 +251,61 @@ class ProductionPromotionTests(unittest.TestCase):
         self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main", "inputs": {
             "revision": REVISION, "source_run": "99",
         }})
+
+    def measure(self, result, **env):
+        self.summary.write_text("")
+        process = self.run_step(self.deployment, "Dispatch the production release and wait for verification",
+                                FIXTURE_RELEASE_RESULT=json.dumps(result), **env)
+        blocks = self.summary.read_text().split("```json\n", 1)
+        self.assertEqual(len(blocks), 2, process.stderr or process.stdout)
+        return process, json.loads(blocks[1].split("```", 1)[0])
+
+    def test_on_time_deployment_preserves_readiness_across_delayed_poll(self):
+        process, report = self.measure(self.release_result)
+        self.assert_passed(process)
+        self.assertEqual(report["budget_status"], "on-time")
+        self.assertEqual(report["elapsed_to_ready_seconds"], 300)
+        self.assertEqual(report["ready_ok_at"], utc("12:04:58"))
+        self.assertEqual(report["server_ready_at"], utc("12:05:00"))
+        self.assertEqual(report["main_event_intake_seconds"], 3)
+        self.assertEqual(report["ci_actions_wait_seconds"], 7)
+        self.assertEqual(report["ci_created_to_promotion_seconds"], 9)
+        self.assertEqual(report["server_actions_wait_seconds"], 30)
+        self.assertEqual(report["server_created_to_runner_seconds"], 35)
+        self.assertEqual(report["lock_wait_seconds"], 20)
+        self.assertEqual(report["backup_seconds"], 49)
+        self.assertEqual(report["pull_seconds"], 15)
+        process, delayed = self.measure(self.release_result, FIXTURE_POLL_DELAY="1", FIXTURE_SERVER_RUN=json.dumps(
+            self.server_run | {"updated_at": utc("12:07:00")},
+        ))
+        self.assert_passed(process)
+        self.assertTrue(Path(self.env["FIXTURE_POLLED"]).exists())
+        self.assertEqual(delayed, report)
+
+    def test_over_budget_deployment_stays_successful_and_labels_the_proxy(self):
+        result = self.release_result | {"ready_ok_at": utc("12:05:04")}
+        process, report = self.measure(result, FIXTURE_ACTIVITY="[]")
+        self.assert_passed(process)
+        self.assertEqual(report["origin_source"], "workflow_created_at_approximation")
+        self.assertIsNone(report["main_event_intake_seconds"])
+        self.assertEqual(report["elapsed_to_ready_seconds"], 301)
+        self.assertEqual(report["budget_status"], "over-budget")
+
+    def test_superseded_receiver_needs_no_readiness_evidence(self):
+        result = {key: self.release_result[key] for key in (
+            "schema_version", "revision", "source_run", "source_attempt", "run_id", "run_attempt",
+        )} | {"outcome": "superseded", "route": None}
+        process, report = self.measure(result)
+        self.assert_passed(process)
+        self.assertEqual(report["outcome"], "superseded")
+        self.assertIsNone(report["server_ready_at"])
+        self.assertEqual(report["budget_status"], "not-applicable")
+
+    def test_receiver_wrong_digest_fails_without_claiming_readiness(self):
+        process, report = self.measure(self.release_result | {"digest": "sha256:" + "e" * 64})
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(report["outcome"], "failed")
+        self.assertIsNone(report["server_ready_at"])
 
     def test_missing_candidate_fails_and_writes_no_dispatch_inputs(self):
         result = self.run_step(self.candidate, "Resolve and verify the candidate for main", FIXTURE_MISSING_CANDIDATE="1")
