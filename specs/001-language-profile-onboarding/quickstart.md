@@ -50,9 +50,11 @@ npm run test:contract --prefix web
 
 The authoritative executable regeneration gate is
 `bash scripts/contracts/verify-generated.sh`. It is the only canonical executable
-implementation of the complete procedure. Future CI MUST invoke that script and
-fail on unexplained drift or nondeterminism. Do not create the CI workflow during
-planning; keep the committed baseline honest.
+implementation of the complete procedure. CI MUST run it and fail on unexplained
+drift or nondeterminism. With release protocol v2, run **CI** manually on the
+desired ref with all recovery inputs blank to run `contracts-rust-web` and
+`quickstart-filter-discovery`. The default and v1 protocols also run both jobs
+automatically on pull requests and pushes covered by CI.
 
 The script verifies lockfile installation, compiler-only `npm run check` before
 both generations, clean regeneration, required OpenAPI and JSON Schema outputs,

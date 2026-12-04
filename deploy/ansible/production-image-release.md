@@ -14,11 +14,13 @@
 
 Для статуса «No production release needed» задайте переменную репозитория `LEWO_CONFIRMED_PRODUCTION` в виде `{"revision":"<SHA main, подтверждённый при выкладке>","public_input_sha256":"<хеш публичных входов той же выкладки>"}`. Обновляйте пару после каждой подтверждённой выкладки и очищайте, если текущую выкладку нельзя подтвердить. Обработчик сверяет её с текущими входами сборки и классифицирует весь diff до дерева PR. При отсутствии доказательств совпадения он запрашивает кандидата.
 
-## Кандидат из GitHub Actions
+## Кандидат из GitHub Actions по протоколу v1
 
 Для первой публикации задайте `LEWO_PROD_FIREBASE_API_KEY` и `LEWO_PROD_FIREBASE_APP_ID` в **Settings → Secrets and variables → Actions → Variables** репозитория `artem-alekseenko/lewo`. Возьмите `apiKey` и `appId` из веб-конфигурации Firebase-проекта `lewo-prod`. В настройках приватного пакета `lewo` выдайте репозиторию `artem-alekseenko/lewo` роль `Write` в **Manage Actions access**.
 
-Каждый push в `main`, включая push при слиянии PR, запускает [CI](../../.github/workflows/ci.yml) для итогового SHA. После обязательных проверок CI собирает образ `linux/amd64`, проверяет его и публикует тег `ghcr.io/artem-alekseenko/lewo:<SHA>`. Затем CI скачивает образ по digest и сверяет его с проверенным локальным образом.
+Каждый push в `main`, включая push при слиянии PR, запускает [CI](../../.github/workflows/ci.yml) для итогового SHA. Когда `LEWO_PRODUCTION_RELEASE_PROTOCOL` не задана или равна `v1`, CI запускает полный набор проверок, затем собирает образ `linux/amd64`, проверяет его и публикует тег `ghcr.io/artem-alekseenko/lewo:<SHA>`. Затем CI скачивает образ по digest и сверяет его с проверенным локальным образом.
+
+При `v2` push в `main` запускает проверку сообщений коммитов и проверку готового кандидата. Для полного набора Rust, web и quickstart запустите **CI** через **Run workflow**, выберите нужную ветку и оставьте `revision`, `source_run` и `source_attempt` пустыми.
 
 В сводке `CI` блок **Lewo production candidate** и артефакт `production-release-inputs` содержат SHA коммита, ссылку на запуск и три поля для `lewo.yml`. Задание **Deploy lewo.app** ссылается на запуск релиза в `config-cherryserver`. Там сверяются SHA вершины `main`, происхождение образа и хеш SBOM. Плейбук выполняет штатный бэкап и миграции. После проверки digest запущенного контейнера и HTTP 200 на `/`, `/live` и `/ready` workflow записывает digest в инвентарь.
 

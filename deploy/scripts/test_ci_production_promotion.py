@@ -17,11 +17,80 @@ from test_ci_quickstart_filter_wiring import CI_WORKFLOW, REPO_ROOT, job_block
 REVISION = "a" * 40
 OTHER_REVISION = "b" * 40
 MANIFEST_FIXTURE = Path(__file__).with_name("fixtures") / "candidate-manifest-v2"
+RECOVERY_INPUTS = {"inputs.revision": REVISION, "inputs.source_run": "42", "inputs.source_attempt": "3"}
 
 
 def shell_step(job, name):
     step = job.split(f"- name: {name}\n", 1)[1].split("\n      - ", 1)[0]
     return dedent(step.split("run: |\n", 1)[1])
+
+
+def guard_allows(job, context):
+    guard = re.search(r"(?m)^    if: >-\n((?:      .+\n)+)", job)[1]
+    operators = {"&&": "and", "||": "or", "!": "not", "!=": "!=", "==": "==", "(": "(", ")": ")"}
+    context = context | {"cancelled()": False}
+    # Translate only the operators, literals and context keys used by these guards.
+    tokens = []
+    for token in re.findall(r"cancelled\(\)|'[^']*'|&&|\|\||!=|==|[\w.-]+|\S", guard):
+        if token in operators:
+            tokens.append(operators[token])
+        else:
+            value = token[1:-1] if token.startswith("'") and token.endswith("'") else context[token]
+            tokens.append(repr(value.casefold() if isinstance(value, str) else value))
+    return bool(eval(" ".join(tokens), {"__builtins__": {}}))
+
+
+class CiEventWiringTests(unittest.TestCase):
+    def test_ci_event_filters_keep_test_pushes_in_the_test_workflow(self):
+        ci = CI_WORKFLOW.read_text()
+        self.assertRegex(
+            ci,
+            r"(?m)^on:\n  push:\n    branches-ignore: \[test\]\n    tags: .*\n  pull_request:\n  workflow_dispatch:",
+        )
+        triggers = ci.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^        required: (.*)$", triggers), ["false"] * 3)
+        test_deploy = CI_WORKFLOW.with_name("deploy-test.yml").read_text()
+        self.assertIn("\non:\n  push:\n    branches: [test]\n\n", test_deploy)
+        self.assertIn("VITE_FIREBASE_PROJECT_ID: lewo-test", job_block(test_deploy, "build"))
+
+    def test_jobs_for_manual_pr_and_push_events(self):
+        ci = CI_WORKFLOW.read_text()
+        jobs = (
+            "verify", "quickstart-filters", "commitlint", "advisories",
+            "check-image", "prebuilt-candidate", "production-image",
+        )
+        full = {"verify", "quickstart-filters"}
+        pr = {"commitlint", "advisories", "check-image"}
+        legacy_main = full | {"commitlint", "advisories", "production-image"}
+        cases = (
+            ("workflow_dispatch", "refs/heads/main", "v2", {}, full),
+            ("workflow_dispatch", "refs/heads/topic", "v2", {}, full),
+            ("workflow_dispatch", "refs/heads/main", "v2", RECOVERY_INPUTS, {"prebuilt-candidate"}),
+            ("workflow_dispatch", "refs/heads/main", "v2", {"inputs.source_attempt": "3"}, {"prebuilt-candidate"}),
+            ("pull_request", "refs/pull/42/merge", "v2", {}, pr),
+            ("push", "refs/heads/topic", "v2", {}, {"advisories", "check-image"}),
+            ("push", "refs/heads/main", "v2", {}, {"commitlint", "prebuilt-candidate"}),
+            ("push", "refs/heads/main", "", {}, legacy_main),
+            ("push", "refs/heads/main", "v1", {}, legacy_main),
+            ("pull_request", "refs/pull/42/merge", "v1", {}, full | pr),
+        )
+        for event, ref, protocol, inputs, expected in cases:
+            with self.subTest(event=event, ref=ref, protocol=protocol, inputs=inputs):
+                context = {
+                    "github.event_name": event, "github.ref": ref, "github.ref_name": ref.split("/", 2)[-1],
+                    "github.repository": "artem-alekseenko/lewo", "github.event.repository.default_branch": "main",
+                    "github.event.deleted": False, "github.event.before": REVISION if event == "push" else "",
+                    "vars.LEWO_PRODUCTION_RELEASE_PROTOCOL": protocol,
+                    **dict.fromkeys(RECOVERY_INPUTS, ""), **inputs,
+                    **{f"needs.{job}.result": "success" if job in expected else "skipped" for job in jobs},
+                }
+                self.assertEqual({job for job in jobs if guard_allows(job_block(ci, job), context)}, expected)
+                has_candidate = "prebuilt-candidate" in expected and (event == "push" or inputs == RECOVERY_INPUTS)
+                context["needs.prebuilt-candidate.outputs.source_run"] = "42" if has_candidate else ""
+                self.assertEqual(
+                    guard_allows(job_block(ci, "deploy-production"), context),
+                    has_candidate or "production-image" in expected,
+                )
 
 
 class ProductionPromotionTests(unittest.TestCase):
@@ -94,18 +163,8 @@ class ProductionPromotionTests(unittest.TestCase):
     def assert_passed(self, result):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
-    def test_jobs_gate_post_merge_build_and_full_suites_on_legacy_only(self):
-        legacy = "vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1'"
-        for job in ("verify", "advisories", "quickstart-filters", "production-image"):
-            with self.subTest(job=job):
-                guard = re.search(r"(?m)^    if: >-\n((?:      .+\n)+)", job_block(self.workflow, job))[1]
-                self.assertIn(legacy, " ".join(guard.split()))
-                self.assertIn("github.ref", guard)
-                self.assertIn("github.event_name", guard)
-        self.assertIn("vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != '' && vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != 'v1'", self.candidate)
+    def test_promotion_has_no_build_or_write_permissions(self):
         self.assertIn("vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2'", self.candidate)
-        self.assertIn("github.ref == 'refs/heads/main'", self.candidate)
-        self.assertIn("github.ref != 'refs/heads/main'", job_block(self.workflow, "check-image"))
         self.assertIn("needs.prebuilt-candidate.result == 'success'", self.deployment)
         self.assertIn("needs.prebuilt-candidate.outputs.source_run != ''", self.deployment)
         self.assertIn("packages: read", self.candidate)
@@ -159,6 +218,13 @@ class ProductionPromotionTests(unittest.TestCase):
     def test_replay_rejects_a_different_revision(self):
         result = self.run_step(self.candidate, "Require v2 and check the destination",
                                GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_REVISION=OTHER_REVISION)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
+        self.assertFalse(self.output.exists())
+
+    def test_replay_rejects_missing_attempt(self):
+        result = self.run_step(self.candidate, "Require v2 and check the destination",
+                               GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_ATTEMPT="")
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
         self.assertFalse(self.output.exists())
