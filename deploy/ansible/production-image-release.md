@@ -2,6 +2,8 @@
 
 Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. Успешный CI на push в `main` передаёт проверенного кандидата workflow `Deploy lewo.app` в `config-cherryserver` и ждёт результата выкладки.
 
+Проект перехода к подготовке образа до мержа описан в [спецификации 013](../../specs/013-prebuilt-production-release/spec.md). Действующую процедуру ниже применять до включения нового маршрута в обоих репозиториях.
+
 ## Кандидат из GitHub Actions
 
 Для первой публикации задайте `LEWO_PROD_FIREBASE_API_KEY` и `LEWO_PROD_FIREBASE_APP_ID` в **Settings → Secrets and variables → Actions → Variables** репозитория `artem-alekseenko/lewo`. Возьмите `apiKey` и `appId` из веб-конфигурации Firebase-проекта `lewo-prod`. В настройках приватного пакета `lewo` выдайте репозиторию `artem-alekseenko/lewo` роль `Write` в **Manage Actions access**.
