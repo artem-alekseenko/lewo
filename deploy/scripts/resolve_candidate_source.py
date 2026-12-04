@@ -24,14 +24,20 @@ def _oid(value: object, field: str) -> str:
     return value
 
 
+def _github_bytes(endpoint: str, *options: str) -> bytes:
+    try:
+        return subprocess.run(
+            ["gh", "api", "--hostname", "github.com", *options, endpoint],
+            check=True, capture_output=True, timeout=30,
+        ).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SourceResolutionError("Could not read GitHub source metadata") from exc
+
+
 def _github_api(endpoint: str) -> dict:
     try:
-        response = subprocess.run(
-            ["gh", "api", "--hostname", "github.com", endpoint],
-            check=True, capture_output=True, timeout=30,
-        )
-        payload = json.loads(response.stdout)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        payload = json.loads(_github_bytes(endpoint))
+    except ValueError as exc:
         raise SourceResolutionError("Could not read GitHub source metadata") from exc
     if not isinstance(payload, dict):
         raise SourceResolutionError("GitHub source metadata must be an object")
@@ -72,13 +78,20 @@ def _pull_snapshot(repository: str, number: int, expected_head: str) -> tuple[st
 
 
 def _fetch_commit(repo: Path, sha: str) -> tuple[str, list[bytes]]:
-    git = ["git", "--no-replace-objects"]
     try:
         subprocess.run(
-            [*git, "fetch", "--no-tags", "--no-recurse-submodules",
+            ["git", "--no-replace-objects", "fetch", "--no-tags", "--no-recurse-submodules",
              "--no-write-fetch-head", "origin", sha],
             cwd=repo, check=True, capture_output=True, timeout=120,
         )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SourceResolutionError(f"Could not fetch source commit {sha}") from exc
+    return _read_commit(repo, sha)
+
+
+def _read_commit(repo: Path, sha: str) -> tuple[str, list[bytes]]:
+    git = ["git", "--no-replace-objects"]
+    try:
         kind = subprocess.check_output([*git, "cat-file", "-t", sha], cwd=repo, stderr=subprocess.PIPE)
         if kind != b"commit\n":
             raise SourceResolutionError("GitHub source SHA does not name a Git commit")
@@ -86,7 +99,7 @@ def _fetch_commit(repo: Path, sha: str) -> tuple[str, list[bytes]]:
             [*git, "cat-file", "commit", sha], cwd=repo, stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise SourceResolutionError(f"Could not fetch and read source commit {sha}") from exc
+        raise SourceResolutionError(f"Could not read source commit {sha}") from exc
 
     # Read raw headers so shallow history and local grafts cannot hide parents.
     headers = content.split(b"\n\n", 1)[0].splitlines()

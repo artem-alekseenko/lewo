@@ -43,18 +43,23 @@ def fingerprint():
     print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=versions[0]))
 
 
+def policy_fingerprint(checkout, revision):
+    policy_entries = command(
+        "git", "--no-replace-objects", "ls-tree", revision, "--",
+        ".github/workflows/production-candidate.yml", ".github/workflows/check-image.yml",
+        "deploy/SECURITY_SCAN_POLICY.md", "deploy/scripts", "backend/deny.toml", "artifacts/rollout",
+        cwd=checkout,
+    )
+    # Hash Git tree entries so the policy identity comes from the trusted checkout.
+    return hashlib.sha256(policy_entries.encode()).hexdigest()
+
+
 def write_evidence(output):
     source = attempt_source()
     env = os.environ
     if command("git", "rev-parse", "HEAD") != env["WORKFLOW_SHA"]:
         raise ValueError("Evidence tooling does not match the trusted workflow revision")
-    policy_entries = command(
-        "git", "ls-tree", "HEAD", "--",
-        ".github/workflows/production-candidate.yml", ".github/workflows/check-image.yml",
-        "deploy/SECURITY_SCAN_POLICY.md", "deploy/scripts", "backend/deny.toml", "artifacts/rollout",
-    )
-    # Hash Git tree entries so the policy identity comes from the trusted checkout.
-    policy_sha = hashlib.sha256(policy_entries.encode()).hexdigest()
+    policy_sha = policy_fingerprint(Path.cwd(), env["WORKFLOW_SHA"])
     sbom = Path("artifacts/security/sbom/application-image.cdx.json").read_bytes()
     sbom_sha = hashlib.sha256(sbom).hexdigest()
     if sbom_sha != env["SBOM_SHA256"]:
