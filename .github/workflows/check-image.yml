@@ -6,36 +6,41 @@ on:
       production:
         type: boolean
         default: false
+      build_sha:
+        description: Immutable source SHA resolved by the trusted main caller
+        type: string
+        default: ''
 
 jobs:
-  image:
-    name: Build and check image
-    # Production credentials and permissions are supplied by the main push caller.
+  build-production:
+    name: Build production image
     if: >-
-      !inputs.production || (github.repository == 'artem-alekseenko/lewo' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted)
+      inputs.production && github.repository == 'artem-alekseenko/lewo' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && !github.event.deleted && inputs.build_sha == '') ||
+       (github.event_name == 'workflow_dispatch' && inputs.build_sha != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+    outputs:
+      image_id: ${{ steps.build.outputs.image_id }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Check out the event revision
+      - name: Validate the source SHA
+        shell: bash
+        run: '[[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
+      - name: Check out the build revision
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.LEWO_BUILD_SHA }}
           persist-credentials: false
 
-      - name: Build the check image
-        id: build-check
-        if: ${{ !inputs.production }}
-        shell: bash
-        env:
-          DOCKER_DEFAULT_PLATFORM: linux/amd64
-        run: |
-          docker compose build app
-          echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
-
       - name: Build the production image
-        id: build-production
-        if: inputs.production
+        id: build
         shell: bash
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
@@ -44,15 +49,94 @@ jobs:
           VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
           VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
         run: |
+          [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
-          image="ghcr.io/artem-alekseenko/lewo:$GITHUB_SHA"
+          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
           docker buildx build --load --platform linux/amd64 --target production \
             --file deploy/Containerfile --tag "$image" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
             --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
             --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
             --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT .
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker image save --platform linux/amd64 \
+            --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
+          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the production image archive
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/production-image-${{ github.run_attempt }}.tar
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+
+  image:
+    name: Build and check image
+    needs: build-production
+    # The main production caller supplies packages: write for this job.
+    if: ${{ !cancelled() && (!inputs.production || needs.build-production.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+    steps:
+      - name: Check out the scan and publication tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.production && github.workflow_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Build the check image
+        if: ${{ !inputs.production }}
+        shell: bash
+        env:
+          DOCKER_DEFAULT_PLATFORM: linux/amd64
+        run: |
+          docker compose build app
+          echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
+
+      - name: Require the production archive ID
+        if: inputs.production
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build-production.outputs.artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+
+      - name: Download the production image archive
+        if: inputs.production
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-production.outputs.artifact_id }}
+          path: ${{ runner.temp }}/production-image-transfer
+          skip-decompress: true
+
+      - name: Verify and load the production image
+        if: inputs.production
+        shell: bash
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.build-production.outputs.image_id }}
+        run: |
+          fail() { printf '%s\n' "$1" >&2; exit 1; }
+          shopt -s nullglob dotglob
+          archives=("$RUNNER_TEMP"/production-image-transfer/*)
+          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]] || fail 'Expected one production image archive'
+          [[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid build SHA'
+          [[ "$EXPECTED_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Invalid build image ID'
+          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
+          tar -xOf "${archives[0]}" manifest.json | jq -es --arg image "$image" \
+            'length == 1 and (.[0] | type == "array" and length == 1 and .[0].RepoTags == [$image])' \
+            >/dev/null || fail 'Expected one archive image with the build SHA tag'
+          docker image load --platform linux/amd64 --input "${archives[0]}"
+          [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$EXPECTED_IMAGE_ID" ]] \
+            || fail 'Loaded image ID differs from the build image ID'
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" == "$LEWO_BUILD_SHA" ]] \
+            || fail 'Loaded image revision differs from the build SHA'
+          [[ "$(docker image inspect --format '{{.Config.User}}' "$image")" == 65532:65532 ]] \
+            || fail 'Loaded image must run as 65532:65532'
           printf 'LEWO_APP_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
       - name: Record immutable image digest
@@ -134,7 +218,7 @@ jobs:
         run: bash deploy/scripts/publish-production-image.sh
 
       - name: Write production release inputs
-        if: inputs.production
+        if: inputs.production && github.event_name == 'push'
         shell: bash
         env:
           IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
@@ -143,7 +227,7 @@ jobs:
           : "${IMAGE_REF:?Verified registry image reference required}"
           : "${SBOM_SHA256:?Application image SBOM checksum required}"
           {
-            printf '# LEWO revision: %s\n' "$GITHUB_SHA"
+            printf '# LEWO revision: %s\n' "$LEWO_BUILD_SHA"
             printf '# CI run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             printf 'lewo_app_image: %s\n' "$IMAGE_REF"
             printf 'lewo_image_scan_status: passed\n'
@@ -151,7 +235,7 @@ jobs:
           } > "$RUNNER_TEMP/lewo-production-image.yml"
 
       - name: Upload production release inputs
-        if: inputs.production
+        if: inputs.production && github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: production-release-inputs
@@ -159,13 +243,13 @@ jobs:
           if-no-files-found: error
 
       - name: Summarize the verified production candidate
-        if: inputs.production
+        if: inputs.production && github.event_name == 'push'
         shell: bash
         run: |
           {
             printf '## Lewo production candidate\n\n'
             printf 'Source: [%s](%s/%s/actions/runs/%s)\n\n' \
-              "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              "$LEWO_BUILD_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             printf 'Registry tag: `%s`\n\n' "$LEWO_APP_IMAGE"
             printf '%s\n' '```yaml'
             cat "$RUNNER_TEMP/lewo-production-image.yml"
