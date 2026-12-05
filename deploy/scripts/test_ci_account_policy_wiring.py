@@ -26,7 +26,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+npm run generate\b")
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+tsp compile\b")
         self.assertIn(ACCOUNT_POLICY_LOCK, self.workflow)
-        self.assertIn('node-version: "24.22.3"', self.workflow)
+        self.assertIn('node-version: "26.14.0"', self.workflow)
         self.assertIn(
             "specs/001-language-profile-onboarding/contracts",
             self.verifier,
