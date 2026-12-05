@@ -2,9 +2,12 @@
 
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
+from candidate_evidence import fingerprint as builder_fingerprint
 from candidate_manifest import CandidateManifest, public_input_fingerprint
 
 
@@ -72,6 +75,16 @@ class CandidateManifestTests(unittest.TestCase):
             self.fingerprint(args | {"VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT": "lewo-test"})
         with self.assertRaisesRegex(ValueError, "invalid VITE_FIREBASE_APP_ID"):
             self.fingerprint(args | {"VITE_FIREBASE_APP_ID": ""})
+
+    def test_builder_fingerprint_accepts_both_buildkit_version_labels(self):
+        expected = CandidateManifest.from_json(self.payload).public_input_sha256
+        for label in ("BuildKit", "BuildKit version"):
+            inspection = f"Endpoint: default\n{label}: {self.inputs['buildkit_version']}\nPlatforms: linux/amd64\n"
+            with (self.subTest(label=label), patch.dict(os.environ, self.inputs["build_args"], clear=True),
+                  patch("candidate_evidence.command", side_effect=[self.inputs["buildx_version"], inspection]),
+                  patch("builtins.print") as output):
+                builder_fingerprint()
+                output.assert_called_once_with(expected)
 
     def test_rejects_different_sbom_bytes(self):
         manifest = CandidateManifest.from_json(self.payload)

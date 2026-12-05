@@ -37,7 +37,7 @@ def verify_source(checkout):
 def fingerprint():
     buildx = command("docker", "buildx", "version")
     inspection = command("docker", "buildx", "inspect", "--bootstrap", "default")
-    versions = re.findall(r"^\s*BuildKit:[ \t]+(\S+)[ \t]*$", inspection, re.MULTILINE)
+    versions = re.findall(r"^[ \t]*BuildKit(?: version)?:[ \t]+(\S+)[ \t]*$", inspection, re.MULTILINE)
     if len(versions) != 1:
         raise ValueError("Expected one BuildKit version for the default builder")
     print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=versions[0]))
