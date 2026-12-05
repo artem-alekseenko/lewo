@@ -24,9 +24,11 @@ bash scripts/contracts/verify-generated.sh
 ```
 
 Run it from the repository root. The script is the only canonical executable
-implementation of the complete procedure. Future CI MUST invoke this script and
-fail on any unexplained drift or nondeterminism. Do not create the workflow in
-this planning revision; document and keep the committed baseline honest.
+implementation of the complete procedure. The `contracts-rust-web` CI job MUST
+invoke it and fail on any unexplained drift or nondeterminism. With release
+protocol v2, run **CI** manually on the ref to verify and leave the recovery
+inputs blank. The default and v1 protocols also run this job automatically on
+pull requests and pushes covered by CI.
 
 The script verifies, in order:
 

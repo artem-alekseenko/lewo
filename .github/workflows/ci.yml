@@ -41,6 +41,21 @@ on:
     branches-ignore: [test]
     tags: ['**']
   pull_request:
+  workflow_dispatch:
+    # Leave all recovery inputs blank to run the full suites on the selected ref.
+    inputs:
+      revision:
+        description: Recovery only — exact current main SHA
+        required: false
+        type: string
+      source_run:
+        description: Recovery only — successful Prepare production candidate run ID for exact main
+        required: false
+        type: string
+      source_attempt:
+        description: Recovery only — attempt number of that candidate run
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -58,7 +73,7 @@ jobs:
   commitlint:
     if: >-
       github.event_name == 'pull_request' ||
-      (github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch &&
        !github.event.deleted && github.event.before != '0000000000000000000000000000000000000000')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -81,6 +96,11 @@ jobs:
 
   verify:
     name: contracts-rust-web
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+       inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == '') ||
+      (github.event_name != 'workflow_dispatch' &&
+       (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -100,7 +120,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "26.14.0"
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
@@ -189,8 +209,9 @@ jobs:
   check-image:
     name: Check application image
     if: >-
-      github.event_name != 'push' ||
-      (!github.event.deleted && (github.repository != 'artem-alekseenko/lewo' || github.ref != 'refs/heads/main'))
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && !github.event.deleted &&
+       (github.repository != 'artem-alekseenko/lewo' || github.ref != 'refs/heads/main'))
     permissions:
       contents: read
     uses: ./.github/workflows/check-image.yml
@@ -201,6 +222,7 @@ jobs:
     if: >-
       !cancelled() && github.repository == 'artem-alekseenko/lewo' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted &&
+      (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1') &&
       needs.verify.result == 'success' && needs.advisories.result == 'success' &&
       needs.quickstart-filters.result == 'success' &&
       (needs.commitlint.result == 'success' ||
@@ -215,15 +237,129 @@ jobs:
     with:
       production: true
 
+  prebuilt-candidate:
+    name: Verify prebuilt production candidate
+    if: >-
+      github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' &&
+        (inputs.revision != '' || inputs.source_run != '' || inputs.source_attempt != '')) ||
+       (github.event_name == 'push' && !github.event.deleted &&
+        vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != '' && vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != 'v1'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      pull-requests: read
+    outputs:
+      source_run: ${{ steps.candidate.outputs.source_run }}
+      source_attempt: ${{ steps.candidate.outputs.source_attempt }}
+      digest: ${{ steps.candidate.outputs.digest }}
+      promotion_started_at: ${{ steps.destination.outputs.promotion_started_at }}
+    steps:
+      - name: Require v2 and check the destination
+        id: destination
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V2_ENABLED: ${{ vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2' }}
+          REPLAY_REVISION: ${{ inputs.revision }}
+          REPLAY_RUN: ${{ inputs.source_run }}
+          REPLAY_ATTEMPT: ${{ inputs.source_attempt }}
+        run: |
+          promotion_started_at=$(date -u +%FT%TZ)
+          if [[ "$V2_ENABLED" != true ]]; then
+            echo '::error::Set LEWO_PRODUCTION_RELEASE_PROTOCOL to v2 to promote a prebuilt candidate.'
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$REPLAY_REVISION" != "$GITHUB_SHA" ||
+                  ! "$REPLAY_RUN" =~ ^[1-9][0-9]{0,15}$ ||
+                  ! "$REPLAY_ATTEMPT" =~ ^[1-9][0-9]{0,15}$ ]]; then
+              echo '::error::Replay requires the exact main SHA and the recovery candidate run and attempt.'
+              exit 1
+            fi
+            printf 'Recovery requested by `%s` for `%s` using candidate run %s attempt %s.\n' \
+              "$GITHUB_ACTOR" "$GITHUB_SHA" "$REPLAY_RUN" "$REPLAY_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'promotion_started_at=%s\n' "$promotion_started_at" >> "$GITHUB_OUTPUT"
+          printf '\nPromotion started at `%s` UTC.\n' "$promotion_started_at" >> "$GITHUB_STEP_SUMMARY"
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            printf 'current=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'Superseded `%s` by main `%s`.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+            printf '\nOutcome `superseded`.\n' >> "$GITHUB_STEP_SUMMARY"
+            [[ "$GITHUB_EVENT_NAME" == push ]]
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.destination.outputs.current == 'true'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ vars.LEWO_CONFIRMED_PRODUCTION != '' && '0' || '1' }}
+
+      - name: Resolve and verify the candidate for main
+        if: steps.destination.outputs.current == 'true'
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMED_PRODUCTION: ${{ vars.LEWO_CONFIRMED_PRODUCTION }}
+          REPLAY_RUN: ${{ inputs.source_run }}
+          REPLAY_ATTEMPT: ${{ inputs.source_attempt }}
+          LEWO_PROD_BUILDX_VERSION: ${{ vars.LEWO_PROD_BUILDX_VERSION }}
+          LEWO_PROD_BUILDKIT_VERSION: ${{ vars.LEWO_PROD_BUILDKIT_VERSION }}
+          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
+          VITE_FIREBASE_PROJECT_ID: lewo-prod
+          VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
+          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
+        run: |
+          fingerprint=$(python3 deploy/scripts/candidate_evidence.py fingerprint-configured)
+          recovery=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            recovery=(--run-id "$REPLAY_RUN" --run-attempt "$REPLAY_ATTEMPT")
+          else
+            deployed=$(jq -er '.revision' <<< "$CONFIRMED_PRODUCTION" 2>/dev/null) || deployed=''
+            deployed_inputs=$(jq -er '.public_input_sha256' <<< "$CONFIRMED_PRODUCTION" 2>/dev/null) || deployed_inputs=''
+            release=$(python3 deploy/scripts/release_needed.py --target-revision "$GITHUB_SHA" \
+              --deployed-revision "$deployed" --deployed-public-input-sha256 "$deployed_inputs" \
+              --current-public-input-sha256 "$fingerprint")
+            if [[ "$(jq -r .release_needed <<< "$release")" == false ]]; then
+              printf 'No production release needed for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              printf '\nOutcome `unchanged` (delivery skipped).\n' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if ! candidate=$(python3 deploy/scripts/verify_production_candidate.py --destination "$GITHUB_SHA" \
+            --public-input-sha256 "$fingerprint" "${recovery[@]}"); then
+            echo '::error::No verified production candidate. Prepare exact main, then run CI with the revision, source_run, and source_attempt.'
+            printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          source_run=$(jq -er '.run_id | numbers' <<< "$candidate")
+          source_attempt=$(jq -er '.run_attempt | numbers' <<< "$candidate")
+          digest=$(jq -er '.registry_manifest_digest | strings' <<< "$candidate")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'source_run=%s\nsource_attempt=%s\ndigest=%s\n' "$source_run" "$source_attempt" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified [candidate run %s attempt %s](https://github.com/%s/actions/runs/%s/attempts/%s) for `%s`.\n' \
+            "$source_run" "$source_attempt" "$GITHUB_REPOSITORY" "$source_run" "$source_attempt" "$GITHUB_SHA" \
+            >> "$GITHUB_STEP_SUMMARY"
+
   deploy-production:
     name: Deploy lewo.app
-    needs: production-image
+    needs: [production-image, prebuilt-candidate]
     if: >-
-      github.repository == 'artem-alekseenko/lewo' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && !github.event.deleted
+      !cancelled() && (needs.production-image.result == 'success' ||
+       (needs.prebuilt-candidate.result == 'success' && needs.prebuilt-candidate.outputs.source_run != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
+      actions: read
       contents: read
     steps:
       - name: Check that the candidate is still the tip of main
@@ -233,11 +369,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
           if [[ "$tip" == "$GITHUB_SHA" ]]; then
             printf 'current=true\n' >> "$GITHUB_OUTPUT"
           else
             printf 'Skipping %s. Lewo main is at %s.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+            printf '\nOutcome `superseded`.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - uses: actions/checkout@v7
+        if: steps.main-tip.outputs.current == 'true' && needs.prebuilt-candidate.outputs.source_run != ''
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Create a token to dispatch the infrastructure workflow
         if: steps.main-tip.outputs.current == 'true'
@@ -255,24 +399,56 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.dispatcher.outputs.token }}
+          LEWO_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ needs.prebuilt-candidate.outputs.source_run }}
+          SOURCE_ATTEMPT: ${{ needs.prebuilt-candidate.outputs.source_attempt }}
+          EXPECTED_DIGEST: ${{ needs.prebuilt-candidate.outputs.digest }}
+          PROMOTION_STARTED_AT: ${{ needs.prebuilt-candidate.outputs.promotion_started_at }}
         run: |
           release_repo=artem-alekseenko/config-cherryserver
           endpoint="repos/$release_repo/actions/workflows/lewo-production-release.yml/dispatches"
-          response=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$GITHUB_RUN_ID" \
-            '{ref: "main", inputs: {revision: $revision, source_run: $source_run}}' |
-            gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" --input -)
+          if [[ -n "$SOURCE_RUN" ]]; then
+            payload=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$SOURCE_RUN" \
+              --arg source_attempt "$SOURCE_ATTEMPT" \
+              '{ref: "main", inputs: {protocol_version: "2", revision: $revision, source_run: $source_run, source_attempt: $source_attempt}}')
+          else
+            payload=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$GITHUB_RUN_ID" \
+              '{ref: "main", inputs: {revision: $revision, source_run: $source_run}}')
+          fi
+          tip=$(GH_TOKEN="$LEWO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            printf 'Superseded `%s` by main `%s`.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+            printf '\nOutcome `superseded`.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          response=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" --input - <<< "$payload")
           run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
           printf 'Production release: [%s](https://github.com/%s/actions/runs/%s)\n' \
             "$run_id" "$release_repo" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          run_endpoint="repos/$release_repo/actions/runs/$run_id"
+          if [[ -n "$SOURCE_RUN" ]]; then
+            # Dispatch creates attempt 1. A receiver rerun must not replace its outcome.
+            run_endpoint="$run_endpoint/attempts/1"
+          fi
           for attempt in {1..200}; do
-            status=$(gh api "repos/$release_repo/actions/runs/$run_id" \
-              --jq 'if .status == "completed" then .conclusion else .status end')
+            run=$(gh api "$run_endpoint")
+            status=$(jq -er .status <<< "$run")
             case "$status" in
-              success) exit 0 ;;
+              completed)
+                if [[ -n "$SOURCE_RUN" ]]; then
+                  python3 deploy/scripts/report_production_release.py "$release_repo" "$run_id" <<< "$run"
+                  exit $?
+                fi
+                conclusion=$(jq -er .conclusion <<< "$run")
+                if [[ "$conclusion" == success ]]; then exit 0; fi
+                printf 'Production release ended with status %s.\n' "$conclusion" >&2
+                exit 1 ;;
               queued|in_progress|waiting|requested|pending) sleep 15 ;;
               *) printf 'Production release ended with status %s.\n' "$status" >&2; exit 1 ;;
             esac
           done
+          printf '\nOutcome `failed` (receiver wait timed out).\n' >> "$GITHUB_STEP_SUMMARY"
           printf 'Timed out waiting for production release %s.\n' "$run_id" >&2
           exit 1
 
@@ -280,6 +456,11 @@ jobs:
   # evaluation stays in deploy/scripts/dependency-advisories.sh.
   advisories:
     name: dependency-advisories
+    if: >-
+      github.event_name != 'workflow_dispatch' &&
+      (github.event_name != 'push' || github.repository != 'artem-alekseenko/lewo' ||
+       github.ref != 'refs/heads/main' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' ||
+       vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -294,7 +475,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.22.3"
+          node-version: "26.14.0"
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -313,6 +494,11 @@ jobs:
   # Acceptance-phase capture of discovery output belongs to T307, not this job.
   quickstart-filters:
     name: quickstart-filter-discovery
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+       inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == '') ||
+      (github.event_name != 'workflow_dispatch' &&
+       (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

@@ -30,7 +30,7 @@ keys, identity data, or backups.
 
 - Docker Engine with Docker Compose v2.
 - Python 3, used by the smoke script to probe `/live` and `/ready`.
-- Node.js 24.22.3 and npm, only for the Vue dev server below.
+- Node.js 26.14.0 and npm, only for the Vue dev server below.
   The version is pinned in `web/package.json`.
 
 Rust on the host is not required for this start. The image build uses the
@@ -118,6 +118,26 @@ npm run dev --prefix web
 
 Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 `/api` to `http://127.0.0.1:8080`. Port 5173 is fixed.
+
+## CI and production releases
+
+The current rollout uses v1 for production. Leave
+`LEWO_PRODUCTION_RELEASE_PROTOCOL` unset or set it to `v1` for the full CI
+and production image build after a push to `main`. A push to `test` runs
+**Deploy test.lewo.app** with the separate `lewo-test` Firebase project.
+
+Once the candidate workflows are on `main`, opening, reopening or updating a
+same-repository PR to `main` can prepare a candidate while production still
+uses v1. During v2 rollout, require `production-candidate/readiness` on an
+up-to-date PR head. Merge commits, squash merges and rebases can reuse the
+candidate when the final tree and build inputs match. With v2 enabled, run the
+full Rust, web and quickstart suites on demand through **CI** with
+`revision`, `source_run` and `source_attempt` blank.
+
+The rollout requires the v1/v2-compatible **Deploy lewo.app** receiver on
+`config-cherryserver` main. The runbook lists the build inputs, activation
+steps, exact-main recovery commands and return to v1.
+[Production release runbook](deploy/ansible/production-image-release.md)
 
 ## Where this is specified
 

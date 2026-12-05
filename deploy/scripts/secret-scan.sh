@@ -16,6 +16,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+SOURCE_ROOT="${LEWO_SCAN_SOURCE_ROOT:-${REPO_ROOT}}"
 IMAGE="${LEWO_APP_IMAGE:-lewo-language-profile-onboarding:local}"
 POLICY="${REPO_ROOT}/deploy/SECURITY_SCAN_POLICY.md"
 PY="${SCRIPT_DIR}/secret_scan.py"
@@ -168,8 +169,8 @@ trivy_cache="${work}/trivy-cache"
 mkdir -p "${in_dir}" "${out_dir}" "${trivy_home}" "${trivy_tmp}" "${trivy_cache}"
 
 if [[ "${use_local_trivy}" -eq 1 ]]; then
-  append_skip_args "${REPO_ROOT}"
-  if ! trivy_local filesystem "${REPO_ROOT}" "${out_dir}/${REPO_JSON_NAME}" "${skip_args[@]+"${skip_args[@]}"}"; then
+  append_skip_args "${SOURCE_ROOT}"
+  if ! trivy_local filesystem "${SOURCE_ROOT}" "${out_dir}/${REPO_JSON_NAME}" "${skip_args[@]+"${skip_args[@]}"}"; then
     fail "repository secret scan failed"
   fi
   if ! docker save -o "${in_dir}/image.tar" "${IMAGE}"; then
@@ -191,7 +192,7 @@ else
     -e HOME=/tmp \
     -e TMPDIR=/tmp \
     -e TRIVY_CACHE_DIR=/tmp \
-    -v "${REPO_ROOT}:/in/repo:ro" \
+    -v "${SOURCE_ROOT}:/in/repo:ro" \
     -v "${out_dir}:/out" \
     "${TRIVY_IMAGE}" \
     filesystem \
@@ -219,6 +220,7 @@ tmp_dest="$(mktemp -d "${OUTPUT_DIR}.tmp.XXXXXX")"
 eval_ec=0
 python3 "${PY}" evaluate \
   --policy "${POLICY}" \
+  --source-root "${SOURCE_ROOT}" \
   --repo-json "${out_dir}/${REPO_JSON_NAME}" \
   --image-json "${out_dir}/${IMAGE_JSON_NAME}" \
   --redacted-repo "${tmp_dest}/${REPO_JSON_NAME}" \

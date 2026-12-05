@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -179,6 +180,21 @@ class DependencyAdvisoriesUnitTests(unittest.TestCase):
     def test_matching_direct_versions_allow_lockfile_inequality(self) -> None:
         active = DA.run_static(self.repo)
         self.assertTrue(active)
+
+    def test_candidate_inputs_use_trusted_policy_and_gate_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "candidate"
+            shutil.copytree(self.repo, source)
+            (source / "backend" / "deny.toml").write_text("invalid candidate policy")
+            (source / "artifacts/rollout/jsonwebtoken-gate.md").write_text("invalid candidate gate")
+            self.assertTrue(DA.run_static(self.repo, source))
+
+            lockfile = source / "web/package-lock.json"
+            lock = json.loads(lockfile.read_text())
+            lock["packages"]["node_modules/idb"]["license"] = "GPL-3.0"
+            lockfile.write_text(json.dumps(lock))
+            with self.assertRaisesRegex(DA.AdvisoryCheckError, "disallowed JavaScript license"):
+                DA.run_static(self.repo, source)
 
     def test_production_lockfile_drift_fails(self) -> None:
         drifted = LOCKFILE.replace('name = "sqlx"\nversion = "0.9.0"', 'name = "sqlx"\nversion = "0.8.6"')

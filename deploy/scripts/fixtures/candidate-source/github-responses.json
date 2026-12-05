@@ -1,0 +1,27 @@
+{
+  "open_pr": {
+    "number": 17,
+    "state": "open",
+    "merged": false,
+    "mergeable": true,
+    "merge_commit_sha": "e652dba656e7db1ce42ed06583d11ef3e272c22c",
+    "head": {
+      "ref": "feature",
+      "sha": "cb4e943289446caa3e293a1eb5ad1726972d6a69",
+      "repo": {"full_name": "example/lewo"}
+    },
+    "base": {
+      "ref": "main",
+      "sha": "ae481df9d43b88ff6e548b95e5470613728f33a4",
+      "repo": {"full_name": "example/lewo"}
+    }
+  },
+  "pr_main": {
+    "ref": "refs/heads/main",
+    "object": {"type": "commit", "sha": "ae481df9d43b88ff6e548b95e5470613728f33a4"}
+  },
+  "advanced_main": {
+    "ref": "refs/heads/main",
+    "object": {"type": "commit", "sha": "eb24a545dea5c0412f606a4ff71e7239cb0707a2"}
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 2,
+  "platform": "linux/amd64",
+  "target": "production",
+  "buildx_version": "v0.30.1",
+  "buildkit_version": "v0.26.2",
+  "build_args": {
+    "VITE_FIREBASE_API_KEY": "offline-fixture-public-api-key",
+    "VITE_FIREBASE_APP_ID": "1:0:web:offline-fixture",
+    "VITE_FIREBASE_AUTH_DOMAIN": "lewo-prod.firebaseapp.com",
+    "VITE_FIREBASE_PROJECT_ID": "lewo-prod",
+    "VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT": ""
+  }
+}

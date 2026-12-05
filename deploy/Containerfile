@@ -14,12 +14,12 @@
 # Isolated drafts are emitted only when that value and VITE_FIREBASE_PROJECT_ID
 # are both exactly lewo-test.
 
-ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG NODE_IMAGE=node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 
 # -----------------------------------------------------------------------------
-# Stage: hashed Vue production assets (Node 24.22.3 LTS).
+# Stage: hashed Vue production assets (Node 26.14.0 LTS).
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web
 

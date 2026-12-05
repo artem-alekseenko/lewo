@@ -312,9 +312,10 @@ def cmd_evaluate(
     image_json: Path,
     redacted_repo: Path,
     redacted_image: Path,
+    source_root: Path | None = None,
 ) -> int:
     policy = load_policy(policy_path)
-    repo_root = repository_root_from_policy(policy_path)
+    repo_root = source_root or repository_root_from_policy(policy_path)
     repo_data = load_trivy_json(repo_json, "repository")
     image_data = load_trivy_json(image_json, "image")
     repo_findings = collect_findings(repo_data, "repository")
@@ -361,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
 
     eval_p = sub.add_parser("evaluate", help="evaluate repository and image JSON")
     eval_p.add_argument("--policy", required=True)
+    eval_p.add_argument("--source-root", type=Path)
     eval_p.add_argument("--repo-json", required=True)
     eval_p.add_argument("--image-json", required=True)
     eval_p.add_argument("--redacted-repo", required=True)
@@ -376,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.image_json),
             Path(args.redacted_repo),
             Path(args.redacted_image),
+            args.source_root,
         )
     except SecretScanError as exc:
         print(f"secret-scan FAIL: {exc}", file=sys.stderr)

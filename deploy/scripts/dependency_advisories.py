@@ -293,10 +293,10 @@ def check_exception_policy(
     return True
 
 
-def check_rust_pins(repo: Path) -> dict[str, str]:
+def check_rust_pins(repo: Path, policy_root: Path | None = None) -> dict[str, str]:
     expected: dict[str, str] = {}
     for name, rel, patterns in RUST_GATES:
-        expected[name] = extract_gate_version(repo / rel, patterns, name)
+        expected[name] = extract_gate_version((policy_root or repo) / rel, patterns, name)
     production_manifest = repo / "backend" / "Cargo.toml"
     production_lock = repo / "backend" / "Cargo.lock"
     probe_manifest = repo / "backend" / "dependency-probes" / "Cargo.toml"
@@ -321,9 +321,9 @@ def check_rust_pins(repo: Path) -> dict[str, str]:
     return expected
 
 
-def check_firebase_pin(repo: Path) -> str:
+def check_firebase_pin(repo: Path, policy_root: Path | None = None) -> str:
     name, rel, patterns = FIREBASE_GATE
-    gate_version = extract_gate_version(repo / rel, patterns, name)
+    gate_version = extract_gate_version((policy_root or repo) / rel, patterns, name)
     manifest = repo / "web" / "package.json"
     lockfile = repo / "web" / "package-lock.json"
     manifest_ver = firebase_manifest_version(manifest)
@@ -468,14 +468,15 @@ def exception_visibility_lines(active: bool) -> list[str]:
     ]
 
 
-def run_static(repo: Path) -> bool:
-    rust_versions = check_rust_pins(repo)
-    firebase = check_firebase_pin(repo)
-    check_js_licenses(repo)
+def run_static(repo: Path, source_root: Path | None = None) -> bool:
+    source = source_root or repo
+    rust_versions = check_rust_pins(source, repo)
+    firebase = check_firebase_pin(source, repo)
+    check_js_licenses(source)
     active = check_exception_policy(
         repo / "backend" / "deny.toml",
-        repo / "backend" / "Cargo.lock",
-        repo / "backend" / "dependency-probes" / "Cargo.lock",
+        source / "backend" / "Cargo.lock",
+        source / "backend" / "dependency-probes" / "Cargo.lock",
         rust_versions["jsonwebtoken"],
     )
     print(f"dependency-advisories OK: sqlx={rust_versions['sqlx']} jsonwebtoken={rust_versions['jsonwebtoken']} jsonschema={rust_versions['jsonschema']} firebase={firebase}")
@@ -489,7 +490,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="T301 dependency advisory checks")
     parser.add_argument("--repo-root", type=Path, default=None)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("static")
+    static = sub.add_parser("static")
+    static.add_argument("--source-root", type=Path)
     audit = sub.add_parser("evaluate-cargo-audit")
     audit.add_argument("--json", type=Path, required=True)
     audit.add_argument("--exit-code", type=int, required=True)
@@ -505,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     repo = (args.repo_root or Path.cwd()).resolve()
     try:
         if args.command == "static":
-            run_static(repo)
+            run_static(repo, args.source_root)
         elif args.command == "evaluate-cargo-audit":
             payload = load_json(args.json)
             message = evaluate_cargo_audit(payload, args.exit_code, args.exception_active)

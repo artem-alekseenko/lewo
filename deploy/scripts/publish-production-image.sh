@@ -8,10 +8,10 @@ fail() {
 }
 
 readonly registry_image=ghcr.io/artem-alekseenko/lewo
-revision=${GITHUB_SHA:?GitHub event SHA required}
-[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid event SHA'
+revision=${LEWO_BUILD_SHA:?Build SHA required}
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid build SHA'
 tag="$registry_image:$revision"
-[[ "${LEWO_APP_IMAGE:-}" == "$tag" ]] || fail 'local image tag does not match the event SHA'
+[[ "${LEWO_APP_IMAGE:-}" == "$tag" ]] || fail 'local image tag does not match the build SHA'
 scanned_id=${LEWO_SCANNED_IMAGE_ID:?Scanned image ID required}
 [[ "$scanned_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'invalid scanned image ID'
 : "${GITHUB_OUTPUT:?GitHub Actions output path required}"
@@ -47,7 +47,7 @@ docker pull --platform linux/amd64 "$image_ref"
 registry_id=$(docker image inspect --format '{{.Id}}' "$image_ref")
 [[ "$registry_id" == "$scanned_id" ]] || fail "registry image ID $registry_id differs from scanned image ID $scanned_id"
 registry_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_ref")
-[[ "$registry_revision" == "$revision" ]] || fail "registry revision $registry_revision differs from event SHA $revision"
+[[ "$registry_revision" == "$revision" ]] || fail "registry revision $registry_revision differs from build SHA $revision"
 registry_user=$(docker image inspect --format '{{.Config.User}}' "$image_ref")
 [[ "$registry_user" == 65532:65532 ]] || fail "registry image user '$registry_user' differs from 65532:65532"
 

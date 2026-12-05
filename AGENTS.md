@@ -78,13 +78,22 @@ contracts, catalogs, loop detectors, security layers) without the owner asking.
 
 ## Boundaries
 
-Preserve existing history; do not push, publish or deploy without separate
+Preserve existing history. Do not push, publish or deploy without separate
 authorization. Do not touch production (`lewo.app`, `lewo-prod`) or
-`config-cherryserver`. A production release happens only through
-`config-cherryserver`'s `lewo-release.yml` with
-`-e lewo_release_approved=true` after explicit owner approval; see
-[the production image release](deploy/ansible/production-image-release.md).
+`config-cherryserver`. Use the release procedures in `config-cherryserver`
+with `-e lewo_release_approved=true` after explicit owner approval. A full
+release runs `lewo-release.yml`.
 Never throttle CPU, lower priority, set affinity or quotas, including in tests.
+
+Keep `LEWO_PRODUCTION_RELEASE_PROTOCOL` unset or at `v1` during candidate
+rehearsal. Enable `v2` only after the owner verifies the compatible
+`.github/workflows/lewo-production-release.yml` receiver on
+`config-cherryserver` main and requires `production-candidate/readiness` on
+Lewo main. With `v2`, run the full Rust, web and quickstart suites through
+manual **CI** on the branch under test with all recovery inputs blank. A
+release job on main verifies and promotes a prebuilt candidate by digest.
+Use the documented exact-main recovery procedure after a missing or stale
+candidate. [Production release runbook](deploy/ansible/production-image-release.md)
 
 ## Commit messages
 
