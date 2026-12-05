@@ -4,17 +4,17 @@
 #   1. specs/001-language-profile-onboarding/contracts
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
 #   2. specs/004-registration-account-policy/contracts
-#      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js v24.22.3)
-# Account-policy verification uses Node.js v24.22.3 (FR-014,
+#      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js v26.14.0)
+# Account-policy verification uses Node.js v26.14.0 (FR-014,
 # contracts/package.json engines). Ambient node is used when it is already
 # that pin (CI setup-node). Otherwise the script selects an installed
-# v24.22.3 under nvm's versions/node layout and fails closed if it is absent.
+# v26.14.0 under nvm's versions/node layout and fails closed if it is absent.
 # Do not reimplement this procedure in workflow YAML.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-ACCOUNT_POLICY_NODE_VERSION="v24.22.3"
+ACCOUNT_POLICY_NODE_VERSION="v26.14.0"
 
 CONTRACTS=""
 GENERATED=""
@@ -164,8 +164,8 @@ verify_project() {
     hash -r
     PINNED_NPM="${node_bin}/npm"
     node_version="$("${node_bin}/node" -v)"
-    [[ "${node_version}" == "v24.22.3" ]] \
-      || die "${label}: Node.js ${node_version} does not match pinned v24.22.3"
+    [[ "${node_version}" == "${ACCOUNT_POLICY_NODE_VERSION}" ]] \
+      || die "${label}: Node.js ${node_version} does not match pinned ${ACCOUNT_POLICY_NODE_VERSION}"
     status "${label}: Node.js ${node_version}"
   else
     PINNED_NPM=""

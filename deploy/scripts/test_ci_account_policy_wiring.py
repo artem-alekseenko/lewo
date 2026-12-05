@@ -37,12 +37,15 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         )
         self.assertIn("openapi/lewo-onboarding.v1.openapi.yaml", self.verifier)
         self.assertIn("openapi/account-policy.v1.openapi.yaml", self.verifier)
-        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v24.22.3"', self.verifier)
+        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v26.14.0"', self.verifier)
         self.assertIn(
             'versions/node/${ACCOUNT_POLICY_NODE_VERSION}/bin',
             self.verifier,
         )
-        self.assertIn('[[ "${node_version}" == "v24.22.3" ]]', self.verifier)
+        self.assertIn(
+            '[[ "${node_version}" == "${ACCOUNT_POLICY_NODE_VERSION}" ]]',
+            self.verifier,
+        )
         self.assertIn("npm_config_engine_strict=true", self.verifier)
 
     def test_architecture_boundaries_are_explicit_ci_steps(self) -> None:
