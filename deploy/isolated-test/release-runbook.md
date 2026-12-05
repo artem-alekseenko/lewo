@@ -7,15 +7,16 @@
 После разовой настройки влейте рабочую ветку в `test` и отправьте её в GitHub.
 
 ```bash
-git switch test
-git pull --ff-only origin test
-git merge <рабочая-ветка>
-git push origin test
+read -rp 'Ветка для выкладки: ' lewo_test_source &&
+  git switch test &&
+  git pull --ff-only origin test &&
+  git merge -- "$lewo_test_source" &&
+  git push origin test
 ```
 
-На событие `push` в `test` запускается только workflow выкладки. Фильтр общего CI и workflow выкладки хранятся в `main`. Если ветку `test` удалили, пересоздайте её от актуальной `main`, чтобы получить оба правила запуска.
+На `push` в `test` GitHub использует workflow из отправленного коммита. В этой ветке `ci.yml` исключает push в `test`, а `deploy-test.yml` запускает выкладку. Изменения этих файлов в `main` вступают в силу на стенде после переноса в `test`. Если ветку `test` удалили, пересоздайте её от актуальной `main`, чтобы получить оба правила запуска. [Как GitHub выбирает workflow](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows#workflow-triggers)
 
-[Workflow](../../.github/workflows/deploy-test.yml) собирает образ для Firebase-проекта `lewo-test` из SHA отправленного коммита, публикует его в `ghcr.io/artem-alekseenko/lewo-isolated-test-stand` и передаёт digest на хост. Выкладки выполняются по одной. Если во время сборки в `test` появился новый коммит, устаревший образ пропускается перед выкладкой.
+Workflow берёт `Containerfile` из отправленного коммита, включая версию Node.js для сборки. Он собирает образ с Firebase-проектом `lewo-test`, публикует его в `ghcr.io/artem-alekseenko/lewo-isolated-test-stand` и передаёт digest на хост. Выкладки выполняются по одной. Если во время сборки в `test` появился новый коммит, устаревший образ пропускается перед выкладкой. [Workflow в `test`](https://github.com/artem-alekseenko/lewo/blob/test/.github/workflows/deploy-test.yml) · [Containerfile в `test`](https://github.com/artem-alekseenko/lewo/blob/test/deploy/Containerfile)
 
 Telegram сообщает об успехе после проверки digest запущенного контейнера, `/live`, `/ready` и HTTP 200 на [test.lewo.app](https://test.lewo.app/). При сбое сообщение указывает этап и содержит ссылку на запуск в GitHub Actions. После исправления причины повторите запуск в Actions или отправьте исправление в `test`.
 
@@ -94,7 +95,12 @@ unset lewo_test_registry_token
 
 ### 1. Собрать образ из нужной ревизии
 
-В примере используется ветка `010-firebase-tab-session` с исправлением восстановления входа. Для следующей выкладки укажите нужную ветку или SHA в `lewo_test_ref`.
+По умолчанию соберите образ из текущего `origin/test`. Для другой ревизии задайте в `lewo_test_ref` ветку или SHA, доступные в локальном Git.
+
+```bash
+git fetch origin test
+lewo_test_ref=origin/test
+```
 
 Для ручной сборки возьмите те же `apiKey` и `appId` из веб-конфигурации проекта `lewo-test`. Выполните строки ниже по одной и введите соответствующее значение после каждого приглашения Bash.
 
@@ -114,7 +120,6 @@ lewo_build_test_image() {
   fi
 
   lewo_repo="$(git rev-parse --show-toplevel)" || return
-  lewo_test_ref=refs/heads/010-firebase-tab-session
   lewo_test_rev="$(git rev-parse --verify "${lewo_test_ref}^{commit}")" || return
   lewo_test_image=ghcr.io/artem-alekseenko/lewo-isolated-test-stand
   lewo_test_tag="$lewo_test_image:$lewo_test_rev"

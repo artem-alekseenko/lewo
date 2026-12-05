@@ -1,6 +1,6 @@
 # Выпуск прод-образа LEWO
 
-Прод `lewo.app` запускает образ `ghcr.io/artem-alekseenko/lewo`, закреплённый по digest в `config-cherryserver`. Текущий режим выкладки — **v1**. Оставьте переменную репозитория Lewo `LEWO_PRODUCTION_RELEASE_PROTOCOL` пустой или равной `v1` до согласованного переключения. Подготовка кандидатов по v2 может работать параллельно с выкладкой по v1. [Спецификация 013](../../specs/013-prebuilt-production-release/spec.md)
+Прод `lewo.app` работает по **v2** (`LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`). Образ `ghcr.io/artem-alekseenko/lewo` готовится до слияния PR, а приёмник `config-cherryserver` закрепляет проверенный digest в инвентаре после успешной выкладки. Для возврата к v1 используйте [процедуру восстановления](#восстановление-и-возврат-на-v1). [Спецификация 013](../../specs/013-prebuilt-production-release/spec.md)
 
 ## Когда запускаются проверки
 
@@ -13,24 +13,33 @@
 | Push в `test` | **Deploy test.lewo.app** собирает тестовый образ с Firebase-проектом `lewo-test`. |
 | Ручной **CI** на выбранной ветке | Оставьте `revision`, `source_run` и `source_attempt` пустыми для полных проверок Rust, web и quickstart. Для восстановления по v2 заполните все три поля на `main`. |
 
-[CI](../../.github/workflows/ci.yml) · [Проверка образа](../../.github/workflows/check-image.yml) · [Выкладка тестовой ветки](../../.github/workflows/deploy-test.yml)
+[CI](../../.github/workflows/ci.yml) · [Проверка образа](../../.github/workflows/check-image.yml) · [Выкладка тестовой ветки](../isolated-test/release-runbook.md)
 
 ## Статус production-кандидата для PR
 
-Статус `production-candidate/readiness` выставляется на текущий head. Успешный статус кандидата указывает дерево и завершённую попытку **Prepare production candidate**. Для fork сначала перенесите проверенное изменение в ветку самого репозитория. [Production candidate readiness](../../.github/workflows/production-candidate-readiness.yml)
+Откройте PR из ветки самого репозитория и обновите его относительно `main`. Успешный `production-candidate/readiness` на текущем head указывает дерево сборки и завершённую попытку **Prepare production candidate**. Для fork сначала перенесите проверенное изменение в ветку `artem-alekseenko/lewo`. [Production candidate readiness](../../.github/workflows/production-candidate-readiness.yml)
 
-При настройке ruleset или branch protection для `main` выберите точный контекст `production-candidate/readiness` от **GitHub Actions** после первого успешного статуса и включите **Require branches to be up to date before merging**. Статус GitHub закреплён за коммитом, поэтому после обновления `main` обновите ветку PR и дождитесь статуса для нового head. Срок кандидата проверяется при выставлении готовности. Уже выставленный статус GitHub сохраняется после истечения срока. [Настройка обязательных проверок](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging).
-
-Для обновления кандидата после истечения срока или сбоя сборки либо скана подставьте номер открытого PR и его текущий head. Если нужна сборка, статус становится `pending` до успешной подготовки.
+Если статус остаётся `pending` после завершения автоматической сборки или кандидат просрочен, запустите **Prepare production candidate** напрямую. При ошибке сборки или сканирования устраните её перед новым запуском. [Кандидат первого выпуска v2](https://github.com/artem-alekseenko/lewo/actions/runs/47537643078)
 
 ```bash
-gh workflow run production-candidate-readiness.yml --repo artem-alekseenko/lewo --ref main \
-  -f pr_number="$pr_number" -f expected_head="$expected_head"
+read -rp 'Номер открытого PR: ' pr_number
+expected_head="$(gh pr view "$pr_number" --repo artem-alekseenko/lewo --json headRefOid --jq .headRefOid)" &&
+  gh workflow run production-candidate.yml --repo artem-alekseenko/lewo --ref main \
+    -f pr_number="$pr_number" -f expected_head="$expected_head"
 ```
+
+После сборки проверьте, что последний статус `production-candidate/readiness` на этом SHA имеет состояние `success`, выставлен `github-actions[bot]` и ссылается на нужную попытку. Перед слиянием сверьте, что head PR и базовый `main` совпадают с `head_sha` и `base_sha` в `manifest.json`, а `expires_at` ещё не наступил. GitHub сохраняет успешный статус и после истечения срока кандидата.
+
+```bash
+gh api "repos/artem-alekseenko/lewo/commits/$expected_head/statuses" \
+  --jq 'map(select(.context == "production-candidate/readiness")) | first | {state, creator: .creator.login, target_url, description}'
+```
+
+На текущем тарифе приватного репозитория GitHub возвращает 403 при настройке ruleset или branch protection. До появления обязательной проверки сверяйте статус вручную. Когда защита станет доступна, сделайте `production-candidate/readiness` от **GitHub Actions** обязательным для `main` и включите **Require branches to be up to date before merging**. [Настройка обязательных проверок](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging)
 
 Merge commit, squash и rebase поддерживаются для однозначно определённого слитого PR, если полное дерево итогового SHA совпадает с деревом собранного синтетического merge commit и по-прежнему совпадают публичные входы и политика выпуска. После push проверка заново подтверждает происхождение и срок кандидата, хеш SBOM и digest в GHCR. SHA сборки остаётся в метке `org.opencontainers.image.revision`, а SHA назначения передаётся приёмнику отдельно.
 
-Для статуса «No production release needed» задайте `LEWO_CONFIRMED_PRODUCTION` в виде `{"revision":"<SHA main, подтверждённый при выкладке>","public_input_sha256":"<хеш публичных входов той же выкладки>"}`. Обновляйте пару после подтверждённой выкладки и очищайте, если текущую выкладку нельзя подтвердить. Пропуск возможен, когда входы совпадают и весь diff от подтверждённой ревизии содержит только разрешённые пути документации и локального оркестратора. Следующий docs-коммит после неудачной выкладки по-прежнему требует кандидата, если накопленный diff затрагивает приложение.
+Для статуса «No production release needed» задайте `LEWO_CONFIRMED_PRODUCTION` в виде `{"revision":"<SHA main, подтверждённый при выкладке>","public_input_sha256":"<хеш публичных входов той же выкладки>"}`. Обновляйте пару после подтверждённой выкладки и очищайте, если текущую выкладку нельзя подтвердить. Без этой пары CI требует кандидата и для изменений документации. Пропуск возможен при совпадении входов, когда весь diff от подтверждённой ревизии лежит в [разрешённых путях](../scripts/release_needed.py). Например, `README.md` входит в список, а изменение этого runbook в `deploy/` требует кандидата. Следующий docs-коммит после неудачной выкладки тоже требует кандидата, если накопленный diff затрагивает приложение.
 
 ## Входы сборки и артефакты
 
@@ -41,15 +50,23 @@ Merge commit, squash и rebase поддерживаются для однозн�
 - **Prepare production candidate** собирает зафиксированные исходники PR или точного `main`, проверяет зависимости, формирует SBOM, выполняет поиск секретов и скан уязвимостей. После публикации и проверки образа в GHCR загружает `production-candidate-<run_attempt>` с файлами `manifest.json` и `application-image.cdx.json`. Срок пригодности кандидата — 24 часа с отметки сканирования, срок хранения артефакта — 2 дня. [Prepare production candidate](../../.github/workflows/production-candidate.yml)
 - В v1 блок **Lewo production candidate** в сводке **CI** и артефакт `production-release-inputs` с файлом `lewo-production-image.yml` содержат SHA коммита, ссылку на запуск, закреплённый digest, результат проверки и хеш SBOM.
 
-## Приёмник и переключение
+## Приёмник и проверка выкладки
 
-1. Установите на `main` репозитория `artem-alekseenko/config-cherryserver` совместимый с v1 и v2 workflow **Deploy lewo.app** (`.github/workflows/lewo-production-release.yml`). В v1 он принимает `revision` и `source_run` от push-запуска **CI**. В v2 он принимает четыре строковых входа: `protocol_version=2`, итоговый SHA Lewo `main` в `revision` и `source_run` с `source_attempt` от **Prepare production candidate**. Проверьте обе стороны контракта и короткий путь на изолированном стенде. Базовая ревизия приёмника `410f252` предшествует реализации v2. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
-2. После появления workflow подготовки на Lewo `main` проверьте артефакты и статус на реальном PR, пока выкладка идёт по v1. Настройте обязательный статус и актуальность ветки по инструкции выше.
-3. После проверки приёмника и с одобрения владельца задайте `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2` в Lewo. При push в `main` активен один маршрут доставки. **CI** заново проверяет вершину `main` перед dispatch. При отсутствии подходящего кандидата получает `missing-candidate`, а при устаревшей вершине — `superseded`.
+**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. При отсутствии подходящего кандидата результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. В v2 приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. В v1 приёмник получает `revision` и `source_run` от push-запуска **CI**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
+
+GitHub App приёмника v2 читает Actions, Contents, Pull requests и Actions Variables в Lewo. Для нового окружения проверьте контракт и короткий путь на изолированном стенде до переключения. Режим выпуска меняет владелец. [Runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md)
 
 Приёмник v2 проверяет доказательства и выбирает `app-only` для совместимого обновления либо `full`, если нужен полный плейбук. Для подтверждения релиза проверяются digest запущенного образа и HTTP 200 на `/`, `/live` и `/ready`. **CI** читает `release-result.json` из артефакта `production-release-result-1` первой попытки приёмника. Сводка показывает результат, ожидание обоих workflow и время готовности по более поздней отметке из `/ready` и проверки digest. Для успешной автоматической выкладки `app-only` сводка фиксирует `over-budget`, если готовность подтверждена позже чем через 300 секунд от события push. Выкладка продолжается при превышении порога.
 
 ## Восстановление и возврат на v1
+
+Если приёмник завершился ошибкой, сначала проверьте его `production-release-result-1/release-result.json` и состояние сервера. Когда тот же SHA остаётся вершиной `main`, а кандидат PR действителен, исправьте причину и повторите неуспешные задания исходного push-запуска **CI** в Lewo.
+
+```bash
+gh run rerun "$ci_run" --repo artem-alekseenko/lewo --failed
+```
+
+Здесь `ci_run` — ID исходного запуска Lewo. Повтор создаёт новый запуск приёмника. Повторная попытка прежнего запуска **Deploy lewo.app** не подходит для v2.
 
 После прямого push без подходящего кандидата, истечения срока, удаления артефакта или сбоя GHCR подготовьте кандидата из точного текущего Lewo `main`. Запустите **Prepare production candidate** на `main` без входов PR.
 

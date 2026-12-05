@@ -119,25 +119,24 @@ npm run dev --prefix web
 Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 `/api` to `http://127.0.0.1:8080`. Port 5173 is fixed.
 
-## CI and production releases
+## CI and releases
 
-The current rollout uses v1 for production. Leave
-`LEWO_PRODUCTION_RELEASE_PROTOCOL` unset or set it to `v1` for the full CI
-and production image build after a push to `main`. A push to `test` runs
-**Deploy test.lewo.app** with the separate `lewo-test` Firebase project.
+Production uses `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`. For a same-repository
+PR to `main` that requires a release, prepare the image before merging and
+verify that GitHub Actions reports `production-candidate/readiness` as
+successful on the current PR head.
+If the status stays pending after an automatic build, run **Prepare production
+candidate** directly as described in the runbook. After merge, **CI** verifies
+the candidate for the final `main` tree and sends it to the **Deploy lewo.app**
+receiver in `config-cherryserver`. The runbook covers recovery and return to v1.
+[Production release runbook](deploy/ansible/production-image-release.md)
 
-Once the candidate workflows are on `main`, opening, reopening or updating a
-same-repository PR to `main` can prepare a candidate while production still
-uses v1. During v2 rollout, require `production-candidate/readiness` on an
-up-to-date PR head. Merge commits, squash merges and rebases can reuse the
-candidate when the final tree and build inputs match. With v2 enabled, run the
-full Rust, web and quickstart suites on demand through **CI** with
+Run the full Rust, web and quickstart suites on demand through **CI** with
 `revision`, `source_run` and `source_attempt` blank.
 
-The rollout requires the v1/v2-compatible **Deploy lewo.app** receiver on
-`config-cherryserver` main. The runbook lists the build inputs, activation
-steps, exact-main recovery commands and return to v1.
-[Production release runbook](deploy/ansible/production-image-release.md)
+A push to `test` runs **Deploy test.lewo.app** and uses the pushed commit's
+`Containerfile` and the separate `lewo-test` Firebase project.
+[Test release runbook](deploy/isolated-test/release-runbook.md)
 
 ## Where this is specified
 
