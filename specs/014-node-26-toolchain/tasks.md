@@ -1,11 +1,12 @@
 # Update the web and contract build toolchain
 
-Read [the feature contract](spec.md). Keep each change inside the listed files and preserve existing package resolutions. Run checks at normal CPU speed.
+Read [the feature contract](spec.md). Keep each change inside the listed files and preserve existing package resolutions. Run checks at normal CPU speed. The trusted validator runs the declared Docker build. Submit the implementation draft after executor-local checks so the trusted validator can run Docker with its own capability.
 
 ## Phase 1: Update the build toolchains
 
-- [ ] T001 Pin web/package.json, web/package-lock.json and deploy/Containerfile to Node.js 26.14.0. Use the verified Docker image digest in spec.md. Prove the web lockfile preserves package resolutions and the application image builds. (validation: docker-compose-build-app; web-typecheck; web-test-unit) (depends: none)
-- [ ] T002 Update scripts/contracts/verify-generated.sh and the account-policy contracts package.json and package-lock.json to pin Node.js 26.14.0. Align the verifier assertions in test_ci_account_policy_wiring.py. Run the complete generator verifier using the new pin and confirm generated files are byte-identical. (validation: docker-compose-build-app) (depends: none)
+- [ ] T005 Restore artifacts/security/image-digest.txt byte-for-byte from the historical revision in spec.md. Verify that the browser matrix, Safari, and assistive technology evidence tests pass on the restored reference. Preserve the other evidence files and tests. (validation: web-test-unit) (depends: none)
+- [ ] T001 Pin web/package.json, web/package-lock.json and deploy/Containerfile to Node.js 26.14.0. Use the verified Docker image digest in spec.md. Verify that the web lockfile preserves package resolutions. The trusted Docker build must pass. (validation: docker-compose-build-app; web-typecheck; web-test-unit) (depends: T005)
+- [ ] T002 Update scripts/contracts/verify-generated.sh and the account-policy contracts package.json and package-lock.json to pin Node.js 26.14.0. Align the verifier assertions in test_ci_account_policy_wiring.py. Run the complete generator verifier using the new pin and confirm generated files are byte-identical. (validation: docker-compose-build-app) (depends: T001)
 
 ## Phase 2: Align verification and documentation
 
