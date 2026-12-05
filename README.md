@@ -131,6 +131,10 @@ the candidate for the final `main` tree and sends it to the **Deploy lewo.app**
 receiver in `config-cherryserver`. The runbook covers recovery and return to v1.
 [Production release runbook](deploy/ansible/production-image-release.md)
 
+If a commit is already on `main` after a direct push and needs a production
+release, prepare a candidate for the current `main` SHA and promote it through
+**CI**. [Release the current `main`](deploy/ansible/production-image-release.md#выпуск-текущего-main)
+
 Run the full Rust, web and quickstart suites on demand through **CI** with
 `revision`, `source_run` and `source_attempt` blank.
 

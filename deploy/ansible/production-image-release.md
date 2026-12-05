@@ -68,18 +68,44 @@ gh run rerun "$ci_run" --repo artem-alekseenko/lewo --failed
 
 Здесь `ci_run` — ID исходного запуска Lewo. Повтор создаёт новый запуск приёмника. Повторная попытка прежнего запуска **Deploy lewo.app** не подходит для v2.
 
-После прямого push без подходящего кандидата, истечения срока, удаления артефакта или сбоя GHCR подготовьте кандидата из точного текущего Lewo `main`. Запустите **Prepare production candidate** на `main` без входов PR.
+### Выпуск текущего main
+
+Прямой push обновляет `main`. Если автоматическая выкладка остановилась с `missing-candidate` и коммит нужно выпустить, подготовьте кандидата для текущего SHA `main`. Этот же порядок подходит, когда прежний кандидат просрочен или его артефакт недоступен.
+
+#### Подготовить кандидата
+
+1. В GitHub откройте **Actions → Prepare production candidate → Run workflow**.
+2. Выберите ветку `main`, оставьте `pr_number` и `expected_head` пустыми и запустите workflow.
+3. После успешной сборки скачайте артефакт `production-candidate-<номер попытки>` и откройте `manifest.json`.
+
+Тот же запуск из терминала выглядит так.
 
 ```bash
 gh workflow run production-candidate.yml --repo artem-alekseenko/lewo --ref main --json <<< '{}'
 ```
 
-Дождитесь успешного завершения этого запуска. Из его артефакта `production-candidate-<run_attempt>` возьмите из `manifest.json` значения `build_sha`, `run_id` и `run_attempt` и присвойте их переменным `revision`, `source_run` и `source_attempt`. Если `main` продвинулся, повторите подготовку. При включённом v2 запустите повторное продвижение через **CI**.
+#### Выпустить подготовленный образ
+
+Сверьте `build_sha` из манифеста с текущим SHA `main` и проверьте `expires_at`. Если `main` продвинулся или срок кандидата истёк, соберите кандидата заново.
+
+После одобрения выпуска при включённом v2 откройте **Actions → CI → Run workflow**, выберите `main` и заполните поля из `manifest.json`.
+
+| Поле в CI | Поле в `manifest.json` |
+| --- | --- |
+| `revision` | `build_sha` |
+| `source_run` | `run_id` |
+| `source_attempt` | `run_attempt` |
+
+Для запуска из терминала присвойте эти же значения одноимённым переменным.
 
 ```bash
 gh workflow run ci.yml --repo artem-alekseenko/lewo --ref main \
   -f revision="$revision" -f source_run="$source_run" -f source_attempt="$source_attempt"
 ```
+
+Дождитесь, пока **CI** подтвердит результат **Deploy lewo.app**.
+
+### Возврат на v1
 
 Для возврата к v1 владелец задаёт прежний режим в Lewo.
 
