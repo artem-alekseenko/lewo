@@ -21,6 +21,8 @@ export interface ExecutorRuntimeConfig {
   cursorModel?: string | undefined;
   /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
   cursorInvocationModel?: string | undefined;
+  /** Explicit CLI protocol; defaults to the historical Cursor protocol. */
+  cursorCliProtocol?: "cursor" | "grok" | undefined;
   /** Backend-compatible reasoning effort (Codex `-c model_reasoning_effort=`). */
   reasoningEffort?: string | undefined;
   /** Wall-clock timeout for the single child process. */
@@ -194,6 +196,7 @@ export function loadExecutorRuntimeConfig(
     codexModel,
     cursorModel,
     cursorInvocationModel,
+    cursorCliProtocol: env.LEWO_CURSOR_CLI_PROTOCOL === "grok" ? "grok" : "cursor",
     reasoningEffort,
     processTimeoutMs,
     maxStdoutBytes,

@@ -62,12 +62,13 @@ export function parseCursorModelsList(text: string): CursorCatalogEntry[] {
     ) {
       continue;
     }
-    const match = /^([a-z0-9][a-z0-9._:-]*)\s+-\s+(.+)$/i.exec(line);
+    const match = /^([a-z0-9][a-z0-9._:-]*)\s+-\s+(.+)$/i.exec(line)
+      ?? /^[-*]\s+([a-z0-9][a-z0-9._:-]*)(?:\s+\(default\))?$/i.exec(line);
     if (match === null) {
       continue;
     }
     const id = match[1]!;
-    const label = match[2]!.trim();
+    const label = match[2]?.trim() ?? id;
     if (seen.has(id)) {
       continue;
     }
@@ -87,7 +88,7 @@ export function parseCursorHelpCapabilities(helpText: string): {
   return {
     parameterizedEffortDocumented:
       /\[(?:[^\]]*effort=)/i.test(helpText) ||
-      /effort=high/i.test(helpText),
+      /effort=high/i.test(helpText) || /--reasoning-effort\s+<effort>/i.test(helpText),
     askModeDocumented:
       /--mode\s+<mode>/i.test(helpText) && /\bask\b/i.test(helpText),
     printDocumented: /--print\b/.test(helpText),
@@ -128,6 +129,9 @@ export function resolveCursorInvocationModel(input: {
     );
   }
   const ids = new Set(input.catalog.entries.map((entry) => entry.id));
+  if (/Grok Build TUI/.test(input.catalog.helpText) && input.catalog.parameterizedEffortDocumented && ids.has(input.selection.model)) {
+    return input.selection.model;
+  }
   const catalogId = cursorCatalogIdForLogicalModel({
     model: input.selection.model,
     reasoningEffort: effort,
@@ -297,6 +301,14 @@ export function discoverCodexCapabilityCatalog(executable: string): CodexCapabil
 export function assertCursorReviewerHelpContract(
   catalog: CursorCapabilityCatalog,
 ): void {
+  if (/Grok Build TUI/.test(catalog.helpText)) {
+    if (!/--single\b/.test(catalog.helpText) || !/--tools\b/.test(catalog.helpText) ||
+        !/--permission-mode\b/.test(catalog.helpText) || !/--deny\b/.test(catalog.helpText) ||
+        !catalog.parameterizedEffortDocumented) {
+      failBoundary("orchestration_invariant_failed", "Grok CLI lacks required reviewer controls");
+    }
+    return;
+  }
   if (!catalog.askModeDocumented) {
     failBoundary(
       "orchestration_invariant_failed",

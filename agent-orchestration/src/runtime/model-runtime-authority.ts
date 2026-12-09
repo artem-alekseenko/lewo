@@ -40,6 +40,7 @@ export interface ResolveModelRuntimeAuthorityDeps {
 export interface ProvenModelRuntimePins {
   readonly executorInvocationModel: string;
   readonly reviewerInvocationModel: string;
+  readonly cursorCliProtocol?: "cursor" | "grok";
 }
 
 function selectedBackends(profile: ModelRuntimeProfile): Set<"codex" | "cursor"> {
@@ -102,7 +103,8 @@ export function proveModelRuntimeProfilePins(
       "model invocation pin contains illegal characters",
     );
   }
-  return { executorInvocationModel, reviewerInvocationModel };
+  return { executorInvocationModel, reviewerInvocationModel,
+    ...(cursorCatalog ? { cursorCliProtocol: /Grok Build TUI/.test(cursorCatalog.helpText) ? "grok" as const : "cursor" as const } : {}) };
 }
 
 export function resolveModelRuntimeAuthority(
