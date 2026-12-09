@@ -79,6 +79,10 @@ export function assertCursorReviewerCapabilities(
   }
   const resolved =
     catalog ?? discoverCursorCapabilityCatalog(config.cursorAgentExecutable);
+  const discoveredProtocol = /Grok Build TUI/.test(resolved.helpText) ? "grok" : "cursor";
+  if ((config.cursorCliProtocol ?? "cursor") !== discoveredProtocol) {
+    failBoundary("orchestration_invariant_failed", "reviewer CLI protocol differs from the proven runtime profile");
+  }
   assertCursorReviewerHelpContract(resolved);
   const invocationModel = resolveCursorInvocationModel({
     selection: {
@@ -113,6 +117,7 @@ export function assertCursorReviewerCapabilities(
     providerStateRoot: config.capabilities.reviewerProviderStateRoot,
     parentEnv: process.env,
     requiredCatalogId: invocationModel,
+    ...(config.cursorCliProtocol ? { cliProtocol: config.cursorCliProtocol } : {}),
   });
   assertSandboxedCursorReviewerReady(proof, invocationModel);
 }

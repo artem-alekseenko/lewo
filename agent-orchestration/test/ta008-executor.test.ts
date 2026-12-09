@@ -251,6 +251,21 @@ describe("TA008 executor config + provider invocation", () => {
     assert.ok(cursor.args.includes("--force"));
     assert.ok(cursor.args.includes("--workspace"));
     assert.equal(cursor.args[cursor.args.length - 1], instruction);
+    const grok = createAgentExecutor("cursor").buildInvocation({
+      workspaceAbsPath: workspace,
+      instruction,
+      config: { ...baseConfig, backend: "cursor", cursorCliProtocol: "grok",
+        cursorInvocationModel: "gpt-6.2-sol", reasoningEffort: "high" },
+      parentEnv: { PATH: "/usr/bin" },
+    });
+    assert.deepEqual(grok.args.slice(0, 4), ["--single", instruction, "--output-format", "json"]);
+    assert.equal(grok.args[grok.args.indexOf("--model") + 1], "gpt-6.2-sol");
+    assert.equal(grok.args[grok.args.indexOf("--reasoning-effort") + 1], "high");
+    assert.ok(grok.args.includes("--no-subagents"));
+    assert.throws(() => createAgentExecutor("cursor").buildInvocation({
+      workspaceAbsPath: workspace, instruction,
+      config: { ...baseConfig, backend: "cursor", cursorCliProtocol: "grok" }, parentEnv: {},
+    }), /requires a pinned model and effort/);
   });
 });
 

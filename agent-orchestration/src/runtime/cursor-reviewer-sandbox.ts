@@ -32,6 +32,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { accessSync, constants } from "node:fs";
 import type { ProviderInvocation } from "../executor/providers/types.js";
 import { failBoundary } from "../storage/errors.js";
@@ -45,7 +46,7 @@ import {
 } from "./provider-sandbox.js";
 
 const HOST_CURSOR_AUTH_RELATIVE = [".config", "cursor", "auth.json"] as const;
-const CAPABILITY_PROBE_TIMEOUT_MS = 15_000;
+const CAPABILITY_PROBE_TIMEOUT_MS = 45_000;
 const CAPABILITY_PROBE_MAX_BUFFER = 256 * 1024;
 
 /**
@@ -88,6 +89,7 @@ export interface CursorReviewerSandboxInput {
   readonly providerStateRoot: string;
   readonly parentEnv: NodeJS.ProcessEnv;
   readonly bubblewrapAvailable?: boolean;
+  readonly cliProtocol?: "cursor" | "grok";
 }
 
 export interface CursorReviewerExecutableRuntime {
@@ -618,6 +620,9 @@ export function wrapCursorReviewerInvocation(
   const executableAbs = resolveProviderExecutablePath(
     input.invocation.executable,
   );
+  if (input.cliProtocol === "grok") {
+    return wrapGrokReviewerInvocation(input, executableAbs);
+  }
   const sealed = ensureReviewerCursorHome({
     providerStateRoot: input.providerStateRoot,
     parentEnv: input.parentEnv,
@@ -646,6 +651,43 @@ export function wrapCursorReviewerInvocation(
       ? { bubblewrapAvailable: input.bubblewrapAvailable }
       : {}),
   });
+}
+
+function wrapGrokReviewerInvocation(input: CursorReviewerSandboxInput, executableAbs: string): ProviderInvocation {
+  const hostHome = input.parentEnv.HOME?.trim() || os.homedir();
+  const hostAuth = path.join(hostHome, ".grok", "auth.json");
+  if (validateHostCursorAuthFile(hostAuth, hostAuth) === null) {
+    failBoundary("orchestration_invariant_failed", "Grok reviewer authentication file is unavailable or unsafe");
+  }
+  const home = ensureDirContained(input.providerStateRoot, ["reviewer-runtime", "grok-home"]);
+  const state = ensureDirContained(input.providerStateRoot, ["reviewer-runtime", "grok-state", randomUUID()]);
+  const dotDir = ensureDirContained(input.providerStateRoot, ["reviewer-runtime", "grok-home", ".grok"]);
+  const authDest = path.join(dotDir, "auth.json");
+  const stateAuthDest = path.join(state, "auth.json");
+  writeSealedReadonlyFileIfAbsent(stateAuthDest, "");
+  const invocation: ProviderInvocation = {
+    ...input.invocation, executable: executableAbs, cwd: input.reviewerViewAbsPath,
+    args: input.invocation.args.includes("--single") ? [
+      "--deny", `Read(${home}/**)`, "--deny", `Grep(${home}/**)`,
+      "--deny", "Read(/proc/**)", "--deny", "Grep(/proc/**)",
+      "--deny", "Read(/dev/**)", "--deny", "Grep(/dev/**)",
+      ...input.invocation.args,
+    ] : input.invocation.args,
+    env: { ...cursorReviewerChildEnv(input.invocation, home, executableAbs), GROK_HOME: dotDir },
+  };
+  const plan: ProviderSandboxPlan = {
+    role: "reviewer",
+    readOnlyMounts: [
+      { hostPath: input.reviewerViewAbsPath, readOnly: true },
+      { hostPath: home, readOnly: true },
+      { hostPath: executableAbs, readOnly: true },
+    ],
+    readWriteMounts: [{ hostPath: input.outputDirAbs }, { hostPath: state, destPath: dotDir }],
+    extraArgs: ["--ro-bind", hostAuth, authDest, "--setenv", "HOME", home,
+      "--setenv", "GROK_HOME", dotDir, "--setenv", "TMPDIR", "/tmp"],
+  };
+  return wrapProviderInvocationForSandbox(invocation, { env: input.parentEnv, plan, requirement: "always",
+    ...(input.bubblewrapAvailable !== undefined ? { bubblewrapAvailable: input.bubblewrapAvailable } : {}) });
 }
 
 export function cursorReviewerSandboxArgvPreview(
@@ -700,6 +742,7 @@ function runSandboxedCursorArgv(input: {
   readonly providerStateRoot: string;
   readonly parentEnv: NodeJS.ProcessEnv;
   readonly bubblewrapAvailable?: boolean;
+  readonly cliProtocol?: "cursor" | "grok";
 }): { status: number | null; stdout: string; stderr: string } {
   const wrapped = wrapCursorReviewerInvocation({
     invocation: {
@@ -716,6 +759,7 @@ function runSandboxedCursorArgv(input: {
     outputDirAbs: input.outputDirAbs,
     providerStateRoot: input.providerStateRoot,
     parentEnv: input.parentEnv,
+    ...(input.cliProtocol ? { cliProtocol: input.cliProtocol } : {}),
     ...(input.bubblewrapAvailable !== undefined
       ? { bubblewrapAvailable: input.bubblewrapAvailable }
       : {}),
@@ -747,6 +791,7 @@ export function probeSandboxedCursorReviewerCapability(input: {
   readonly parentEnv: NodeJS.ProcessEnv;
   readonly requiredCatalogId?: string;
   readonly bubblewrapAvailable?: boolean;
+  readonly cliProtocol?: "cursor" | "grok";
 }): SandboxedCursorCapabilityProof {
   assertCursorReviewerSandboxAvailable(input.bubblewrapAvailable);
   const executableAbs = resolveProviderExecutablePath(input.executable);
@@ -764,7 +809,7 @@ export function probeSandboxedCursorReviewerCapability(input: {
   const statusRun = runSandboxedCursorArgv({
     ...input,
     executable: executableAbs,
-    args: ["status", "--format", "json"],
+    args: input.cliProtocol === "grok" ? ["models"] : ["status", "--format", "json"],
   });
   const modelsRun = runSandboxedCursorArgv({
     ...input,

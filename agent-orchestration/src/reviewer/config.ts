@@ -20,6 +20,8 @@ export interface ReviewerRuntimeConfig {
   cursorModel?: string | undefined;
   /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
   cursorInvocationModel?: string | undefined;
+  /** Explicit CLI protocol; defaults to the historical Cursor protocol. */
+  cursorCliProtocol?: "cursor" | "grok" | undefined;
   /** Backend-compatible reasoning effort. */
   reasoningEffort?: string | undefined;
   processTimeoutMs: number;
@@ -143,6 +145,7 @@ export function loadReviewerRuntimeConfig(
     codexModel,
     cursorModel,
     cursorInvocationModel,
+    cursorCliProtocol: env.LEWO_CURSOR_CLI_PROTOCOL === "grok" ? "grok" : "cursor",
     reasoningEffort,
     processTimeoutMs,
     maxStdoutBytes,

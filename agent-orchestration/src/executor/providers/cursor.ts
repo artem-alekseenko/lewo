@@ -22,6 +22,21 @@ export class CursorAgentExecutor implements AgentExecutor {
         "executor instruction must be non-empty",
       );
     }
+    if (input.config.cursorCliProtocol === "grok") {
+      const model = input.config.cursorInvocationModel;
+      const effort = input.config.reasoningEffort;
+      if (!model || !effort) {
+        failBoundary("orchestration_invariant_failed", "Grok executor requires a pinned model and effort");
+      }
+      return {
+        backend: "cursor",
+        executable: input.config.cursorAgentExecutable,
+        args: ["--single", input.instruction, "--output-format", "json", "--model", model,
+          "--reasoning-effort", effort, "--cwd", input.workspaceAbsPath, "--always-approve", "--no-subagents"],
+        cwd: input.workspaceAbsPath,
+        env: buildChildEnvironment(input.parentEnv),
+      };
+    }
     const args: string[] = [
       "--print",
       "--output-format",
