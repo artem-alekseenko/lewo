@@ -36,7 +36,9 @@ export LEWO_COMMIT_TARGET_REF="refs/heads/$feature"
 head=$(git rev-parse HEAD)
 policy_flags=(--orchestration-policy-version 2.0.0 --policy-version 1.0.0)
 plan_flags=(--repository-key lewo --plan-source-revision "$head" --source-plan-locator "$tasks")
-if [ -f "$baseline" ]; then
+adopt_baseline=false
+if [ -f "$baseline" ] && ! jq -e '. == {"schemaVersion":"development-completion-baseline/1", "completedSourceTaskIds":[]}' "$baseline" >/dev/null; then
+  adopt_baseline=true
   plan_flags+=(--baseline-source-locator "$baseline")
 fi
 
@@ -98,7 +100,7 @@ fi
 printf '%s\n' "$preflight_out" | tail -n 5
 
 echo "== starting campaign"
-if [ -f "$baseline" ]; then
+if [ "$adopt_baseline" = true ]; then
   start_out=$(ao development:adopt -- "${plan_flags[@]}" "${policy_flags[@]}" "$@")
 else
   start_out=$(ao development:start -- --repository-key lewo --plan-source-revision "$head" \
