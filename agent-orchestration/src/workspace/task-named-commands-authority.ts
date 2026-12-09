@@ -114,6 +114,10 @@ const LEGACY_TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freez
   "tasks-verify":
     "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
   "docker-compose-build-app": "docker compose build app",
+  "python3 -m unittest deploy.scripts.test_account_policy_packaging":
+    "python3 -m unittest deploy.scripts.test_account_policy_packaging",
+  "python3 -m unittest deploy.scripts.test_ci_production_promotion":
+    "python3 -m unittest deploy.scripts.test_ci_production_promotion",
   "record-image-digest": "bash deploy/scripts/record-image-digest.sh",
   "smoke-local-up": "bash deploy/scripts/smoke-local.sh --up",
 });
