@@ -163,6 +163,19 @@ function hasCargoGate(selection: ReturnType<typeof selectRequiredGates>): boolea
 }
 
 describe("TA027 trusted validation authority", () => {
+  it("admits the two fixed LEWO-015 Python checks as required gates", () => {
+    for (const module of ["test_account_policy_packaging", "test_ci_production_promotion"]) {
+      const command = `python3 -m unittest deploy.scripts.${module}`;
+      const commands = deriveTrustedTaskNamedCommands({ repositoryKey: "lewo", definition: {
+        schemaVersion: "task-definition/speckit-v1", taskKey: "t001", sourceTaskId: "T001",
+        parallelizable: false, story: null, instruction: `work (validation: ${command})`, dependsOn: [],
+      } });
+      assert.deepEqual(commands, [command]);
+      const result = selectLewo({ changedPaths: [], taskNamedCommands: commands });
+      assert.deepEqual(result.unresolvedRequired, []);
+      assert.deepEqual(result.gates[0]?.argv, ["python3", "-m", "unittest", `deploy.scripts.${module}`]);
+    }
+  });
   it("schema derives gates from frozen declarative test contracts", () => {
     assert.equal(
       TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION,
