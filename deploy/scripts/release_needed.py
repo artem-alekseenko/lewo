@@ -14,7 +14,14 @@ def _can_skip_path(path: bytes) -> bool:
     # The app build context excludes the separate orchestration project.
     if path.startswith(b"agent-orchestration/"):
         return True
-    if path in {b"README.md", b"SPECKIT-UPGRADE.md"}:
+    # The release guide, this decision, and its tests are outside the image inputs.
+    if path in {
+        b"README.md",
+        b"SPECKIT-UPGRADE.md",
+        b"deploy/ansible/production-image-release.md",
+        b"deploy/scripts/release_needed.py",
+        b"deploy/scripts/test_release_needed.py",
+    }:
         return True
     # The build copies contracts under specs/ into the web builder.
     return (

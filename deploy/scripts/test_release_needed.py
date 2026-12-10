@@ -65,6 +65,15 @@ class ReleaseNeededTests(unittest.TestCase):
         changed = public_input_fingerprint(changed_args, **self.builder)
         self.assertTrue(self.classify(target, current_public_input_sha256=changed))
 
+    def test_release_runbook_and_decision_changes_can_skip_with_matching_inputs(self):
+        self.write("deploy/ansible/production-image-release.md")
+        self.commit("Update the release runbook")
+        self.write("deploy/scripts/release_needed.py")
+        self.write("deploy/scripts/test_release_needed.py")
+        target = self.commit("Update the release-needed decision")
+        self.assertFalse(self.classify(target))
+        self.assertTrue(self.classify(target, current_public_input_sha256="f" * 64))
+
     def test_orchestrator_only_can_skip_with_matching_inputs(self):
         self.write("agent-orchestration/src/worker.ts")
         target = self.commit("Update the development worker")
@@ -83,7 +92,7 @@ class ReleaseNeededTests(unittest.TestCase):
     def test_docs_after_failed_release_still_needs_evaluation(self):
         self.write("web/src/app.ts", "pending application change\n")
         pending = self.commit("Change web app without a successful deployment")
-        self.write("README.md", "documentation follow-up\n")
+        self.write("deploy/ansible/production-image-release.md", "documentation follow-up\n")
         target = self.commit("Document the change")
         self.assertTrue(self.classify(target))
         self.assertFalse(self.classify(target, deployed_revision=pending))
@@ -109,6 +118,7 @@ class ReleaseNeededTests(unittest.TestCase):
             "backend/Cargo.lock", "web/package-lock.json",
             "specs/001-example/contracts/README.md", "deploy/scripts/release.py",
             ".agent/policies/release.md", ".github/workflows/candidate.yml",
+            "deploy/SECURITY_SCAN_POLICY.md", "deploy/ansible/other-runbook.md",
             "unclassified.md",
         ):
             with self.subTest(path=path):
