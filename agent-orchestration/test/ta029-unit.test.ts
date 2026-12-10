@@ -2371,11 +2371,16 @@ describe("TA029 sealed Cursor config, deny, auth, isolation (69-84)", () => {
         renderAttempt: 0,
         archiveBytes: malicious.archiveBytes,
         verifiedEvidence: [],
+        focusPaths: [TA029_MALICIOUS_ORIGINAL_PATHS.at(-1)!],
       });
       assertPassiveReviewerViewInvariant(view.viewRootAbs);
       const index = decodeReviewerSubjectIndex(
         fs.readFileSync(view.subjectIndexAbs, "utf8"),
       );
+      assert.equal(index.entries[0]!.originalPath, TA029_MALICIOUS_ORIGINAL_PATHS.at(-1));
+      const indexRows = fs.readFileSync(view.subjectIndexAbs, "utf8").trimEnd().split("\n").slice(3, -2);
+      assert.equal(indexRows.length, index.entries.length);
+      assert.deepEqual(indexRows.map((row) => JSON.parse(row.replace(/,$/, ""))), index.entries);
       const originalPaths = new Set(index.entries.map((e) => e.originalPath));
       for (const rel of TA029_MALICIOUS_ORIGINAL_PATHS) {
         assert.equal(originalPaths.has(rel), true, `missing index path ${rel}`);
