@@ -49,20 +49,41 @@ class AccountPolicyPackagingTests(unittest.TestCase):
         self.compose = COMPOSE_FILE.read_text(encoding="utf-8")
         self.grant = GRANT_SCRIPT.read_text(encoding="utf-8")
 
-    def test_production_image_packages_admin_binary_without_k6_feature(self) -> None:
-        production_build, fixture_build = self.containerfile.split(
-            "cargo build --locked --release -p api_runtime --features k6-fixture",
-            1,
+    def test_production_image_builds_only_working_binaries_without_k6_feature(self) -> None:
+        _, rust_and_runtime = self.containerfile.split("FROM ${RUST_IMAGE} AS rust\n", 1)
+        production_build, rest = rust_and_runtime.split("FROM rust AS rust-k6-fixture\n", 1)
+        fixture_build, rest = rest.split("FROM ${RUNTIME_IMAGE} AS runtime\n", 1)
+        runtime, rest = rest.split("FROM runtime AS k6-fixture-runtime\n", 1)
+        fixture_runtime, _ = rest.split("FROM runtime AS production", 1)
+
+        self.assertIn("RUN cargo build --locked --release -p api_runtime", production_build)
+        self.assertEqual(
+            re.findall(r"--bin (\w+)", production_build),
+            ["api_runtime", "migrate", "import_catalogue", "account_policy_admin"],
         )
-        self.assertIn("--bin account_policy_admin", production_build)
-        self.assertNotIn("--bin account_policy_admin", fixture_build.split("FROM ", 1)[0])
-        runtime, fixture_stage = self.containerfile.split("FROM runtime AS k6-fixture-runtime", 1)
+        self.assertNotIn("--features", production_build)
+        self.assertNotIn("provision_k6_identities", production_build)
+        self.assertIn(
+            "RUN cargo build --locked --release -p api_runtime --features k6-fixture",
+            fixture_build,
+        )
+        self.assertEqual(re.findall(r"--bin (\w+)", fixture_build), ["provision_k6_identities"])
+
         self.assertIn(
             "COPY --from=rust /src/backend/target/release/account_policy_admin /app/account_policy_admin",
             runtime,
         )
-        self.assertNotIn("provision_k6_identities", runtime.split("FROM ${RUNTIME_IMAGE} AS runtime", 1)[1])
-        self.assertIn("/app/provision_k6_identities", fixture_stage)
+        self.assertNotIn("--from=rust-k6-fixture", runtime)
+        self.assertNotIn("provision_k6_identities", runtime)
+        self.assertIn('ENTRYPOINT ["/usr/local/bin/api_runtime"]', runtime)
+        self.assertIn(
+            "COPY --from=rust-k6-fixture /src/backend/target/release/provision_k6_identities /app/provision_k6_identities",
+            fixture_runtime,
+        )
+        fixture = service_block(self.compose, "policy-fixture")
+        self.assertIn("target: k6-fixture-runtime", fixture)
+        self.assertIn('entrypoint: ["/app/provision_k6_identities"]', fixture)
+
         self.assertTrue(self.containerfile.rstrip().endswith("FROM runtime AS production"))
         self.assertRegex(self.containerfile, r"(?m)^USER 65532:65532$")
         self.assertNotRegex(self.containerfile, r"(?m)^USER (0|root)\b")

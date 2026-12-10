@@ -55,7 +55,7 @@ RUN set -eu; \
     npm run build
 
 # -----------------------------------------------------------------------------
-# Stage: api_runtime binary (Rust 1.100.1 via rust-toolchain.toml, edition 2024).
+# Stage: production Rust binaries (Rust 1.100.1 via rust-toolchain.toml, edition 2024).
 # -----------------------------------------------------------------------------
 FROM ${RUST_IMAGE} AS rust
 
@@ -69,12 +69,16 @@ WORKDIR /src/backend
 # Database URLs stay runtime environment, never build-args (FR-008, FR-015).
 RUN cargo build --locked --release -p api_runtime \
         --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin \
-    && cargo build --locked --release -p api_runtime --features k6-fixture \
-        --bin provision_k6_identities \
     && test -x /src/backend/target/release/api_runtime \
     && test -x /src/backend/target/release/migrate \
     && test -x /src/backend/target/release/import_catalogue \
-    && test -x /src/backend/target/release/account_policy_admin \
+    && test -x /src/backend/target/release/account_policy_admin
+
+# Only the load-test image depends on this extra compilation.
+FROM rust AS rust-k6-fixture
+
+RUN cargo build --locked --release -p api_runtime --features k6-fixture \
+        --bin provision_k6_identities \
     && test -x /src/backend/target/release/provision_k6_identities
 
 # -----------------------------------------------------------------------------
@@ -103,7 +107,7 @@ ENTRYPOINT ["/usr/local/bin/api_runtime"]
 # contain the synthetic policy fixture binary.
 FROM runtime AS k6-fixture-runtime
 
-COPY --from=rust /src/backend/target/release/provision_k6_identities /app/provision_k6_identities
+COPY --from=rust-k6-fixture /src/backend/target/release/provision_k6_identities /app/provision_k6_identities
 
 # Keep a plain `docker build -f deploy/Containerfile .` production-safe: the default final
 # stage contains no non-production fixture binary.
