@@ -47,7 +47,9 @@ Merge commit, squash и rebase поддерживаются для однозн�
 
 Для v2 задайте `LEWO_PROD_BUILDX_VERSION` равной полному выводу `docker buildx version`, а `LEWO_PROD_BUILDKIT_VERSION` — значению поля `BuildKit version` (в старых версиях Buildx — `BuildKit`) из `docker buildx inspect --bootstrap lewo-candidate`. Workflow создаёт `lewo-candidate` с драйвером `docker-container` и вычисляет fingerprint по фактическим версиям. При проверке на `main` CI сверяет его с fingerprint из настроенных версий, публичных аргументов, платформы и цели. После смены builder или входов сверьте обе версии и подготовьте свежего кандидата. Для dispatch в обоих режимах используются переменная `LEWO_RELEASE_APP_CLIENT_ID` и секрет `LEWO_RELEASE_APP_PRIVATE_KEY` GitHub App с доступом Actions Write к `config-cherryserver`.
 
-Промежуточный кеш кандидата хранится в отдельном приватном пакете `ghcr.io/artem-alekseenko/lewo-production-build-cache:main`. Для прогрева запустите **Prepare production candidate** на `main` без входов: после успешного сканирования и проверки опубликованного образа отдельное задание загрузит кеш точного `main`. Проверьте приватность пакета и роль `Write` для Lewo в **Manage Actions access**. Сборки PR только читают этот кеш; при первом запуске без кеша слои собираются с нуля. Доступ Actions к пакету и повторное использование слоёв проверяйте по журналу следующего кандидата; локальный build этого не подтверждает.
+Промежуточный кеш кандидата хранится в отдельном приватном пакете `ghcr.io/artem-alekseenko/lewo-production-build-cache:main`. Для прогрева запустите **Prepare production candidate** на `main` без входов. После успешного сканирования и проверки опубликованного образа задание **Publish the exact-main production build cache** публикует кеш для собранной ревизии `main`. Проверьте успешный статус самого задания и digest в журнале `oras cp`. Из-за `continue-on-error` весь workflow может завершиться успешно при сбое этого задания.
+
+Проверьте приватность пакета и доступ Lewo на запись в **Manage Actions access**. Сборки PR используют кеш в режиме чтения и собирают слои с нуля, если кеш пуст. Для проверки повторного использования посмотрите в следующем запуске GitHub Actions успешный импорт `lewo-production-build-cache:main` и отметки `CACHED` у шагов `cargo chef cook` и `cargo build`. Запускайте **CI** с параметрами выпуска только для согласованной выкладки.
 
 - **Prepare production candidate** собирает зафиксированные исходники PR или точного `main`, проверяет зависимости, формирует SBOM, выполняет поиск секретов и скан уязвимостей. После публикации и проверки образа в GHCR загружает `production-candidate-<run_attempt>` с файлами `manifest.json` и `application-image.cdx.json`. Срок пригодности кандидата — 24 часа с отметки сканирования, срок хранения артефакта — 2 дня. [Prepare production candidate](../../.github/workflows/production-candidate.yml)
 - В v1 блок **Lewo production candidate** в сводке **CI** и артефакт `production-release-inputs` с файлом `lewo-production-image.yml` содержат SHA коммита, ссылку на запуск, закреплённый digest, результат проверки и хеш SBOM.
@@ -72,7 +74,7 @@ gh run rerun "$ci_run" --repo artem-alekseenko/lewo --failed
 
 ### Выпуск текущего main
 
-Прямой push обновляет `main`. Если автоматическая выкладка остановилась с `missing-candidate` и коммит нужно выпустить, подготовьте кандидата для текущего SHA `main`. Этот же порядок подходит, когда прежний кандидат просрочен или его артефакт недоступен.
+Если push-запуск **CI** остановился с `missing-candidate` и текущую ревизию нужно выпустить, подготовьте кандидата для точного SHA `main`. Это применяется после прямого push, при истечении срока кандидата или недоступности артефакта, а также при изменении отпечатка политики выпуска после слияния PR. Например, замена ORAS в `production-candidate.yml` меняет этот отпечаток.
 
 #### Подготовить кандидата
 
