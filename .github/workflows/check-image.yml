@@ -126,7 +126,7 @@ jobs:
         shell: bash
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
-          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build).attempt }}
+          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build || '{}').attempt }}
         run: |
           [[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]
           source_root="$GITHUB_WORKSPACE/candidate-source"
@@ -258,7 +258,7 @@ jobs:
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
-          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build).public_input_sha256 }}
+          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build || '{}').public_input_sha256 }}
           LOCAL_CONFIG_ID: ${{ steps.record-image-digest.outputs.image_id }}
           VERIFIED_IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
           SCANNED_AT: ${{ steps.publish.outputs.scanned_at }}
