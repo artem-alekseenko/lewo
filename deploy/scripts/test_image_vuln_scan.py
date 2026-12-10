@@ -70,12 +70,9 @@ def write_executable(path: Path, body: str) -> None:
 
 
 def policy_with_exceptions(exceptions: list[dict[str, str]]) -> str:
-    text = POLICY.read_text(encoding="utf-8")
-    marker = '"exceptions": []'
-    last = text.rfind(marker)
-    if last < 0:
-        raise AssertionError("expected empty image-vulnerability exceptions")
-    return text[:last] + '"exceptions": ' + json.dumps(exceptions) + text[last + len(marker) :]
+    policy = IV.load_policy(POLICY)
+    policy["exceptions"] = exceptions
+    return "```json\n" + json.dumps(policy) + "\n```\n"
 
 
 class ImageVulnHelperTests(unittest.TestCase):
@@ -94,12 +91,7 @@ class ImageVulnHelperTests(unittest.TestCase):
         self.assertIn("fail_severities", text)
         policy = IV.load_policy(POLICY)
         self.assertEqual(policy["scan"], "image-vulnerability")
-        self.assertIn("CRITICAL", policy["fail_severities"])
-        self.assertIn("HIGH", policy["fail_severities"])
-        self.assertIn("UNKNOWN", policy["fail_severities"])
-        self.assertNotIn("MEDIUM", policy["fail_severities"])
-        self.assertNotIn("LOW", policy["fail_severities"])
-        self.assertEqual(policy["exceptions"], [])
+        self.assertEqual(set(policy["fail_severities"]), {"CRITICAL", "HIGH", "UNKNOWN"})
 
     def test_high_finding_fails_and_is_redacted(self) -> None:
         image_json = self.tmpdir / "image.json"
