@@ -49,8 +49,20 @@ class AccountPolicyPackagingTests(unittest.TestCase):
         self.compose = COMPOSE_FILE.read_text(encoding="utf-8")
         self.grant = GRANT_SCRIPT.read_text(encoding="utf-8")
 
+    def test_dependency_layer_builds_with_the_production_cargo_flags(self) -> None:
+        _, deps_and_rust = self.containerfile.split("FROM rust-chef AS rust-deps\n", 1)
+        deps, rest = deps_and_rust.split("FROM rust-deps AS rust\n", 1)
+        production_build, _ = rest.split("FROM rust AS rust-k6-fixture\n", 1)
+        self.assertEqual(
+            re.findall(r"(?m)^COPY .+$", deps),
+            ["COPY --from=rust-planner /tmp/lewo-recipe.json /tmp/lewo-recipe.json"],
+        )
+        cook_flags = deps.split("RUN cargo chef cook --recipe-path /tmp/lewo-recipe.json ", 1)[1]
+        build_flags = production_build.split("RUN cargo build ", 1)[1].split("&&", 1)[0]
+        self.assertEqual(cook_flags.replace("\\\n", "").split(), build_flags.replace("\\\n", "").split())
+
     def test_production_image_builds_only_working_binaries_without_k6_feature(self) -> None:
-        _, rust_and_runtime = self.containerfile.split("FROM ${RUST_IMAGE} AS rust\n", 1)
+        _, rust_and_runtime = self.containerfile.split("FROM rust-deps AS rust\n", 1)
         production_build, rest = rust_and_runtime.split("FROM rust AS rust-k6-fixture\n", 1)
         fixture_build, rest = rest.split("FROM ${RUNTIME_IMAGE} AS runtime\n", 1)
         runtime, rest = rest.split("FROM runtime AS k6-fixture-runtime\n", 1)

@@ -55,15 +55,31 @@ RUN set -eu; \
     npm run build
 
 # -----------------------------------------------------------------------------
-# Stage: production Rust binaries (Rust 1.100.1 via rust-toolchain.toml, edition 2024).
+# Stages: production Rust dependencies and binaries (Rust 1.100.1 via rust-toolchain.toml).
 # -----------------------------------------------------------------------------
-FROM ${RUST_IMAGE} AS rust
+FROM ${RUST_IMAGE} AS rust-chef
 
-WORKDIR /src
 COPY rust-toolchain.toml /src/rust-toolchain.toml
-COPY backend /src/backend
-
 WORKDIR /src/backend
+RUN cargo install cargo-chef --version 0.1.78 --locked
+
+FROM rust-chef AS rust-planner
+
+COPY backend ./
+RUN cargo chef prepare --recipe-path /tmp/lewo-recipe.json
+
+FROM rust-chef AS rust-deps
+
+# Copy only the recipe so changes to Rust implementation do not invalidate cook.
+# Match the final build's working directory, profile, package, binaries and features.
+COPY --from=rust-planner /tmp/lewo-recipe.json /tmp/lewo-recipe.json
+RUN cargo chef cook --recipe-path /tmp/lewo-recipe.json --locked --release -p api_runtime \
+        --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin
+
+FROM rust-deps AS rust
+
+# Restore the real workspace, including its lockfile and compile-time data.
+COPY backend ./
 # Serving binary, migrate/import one-shots, and the non-interactive account-policy
 # admin binary (FR-009). The admin binary is built without the k6-fixture feature.
 # Database URLs stay runtime environment, never build-args (FR-008, FR-015).
