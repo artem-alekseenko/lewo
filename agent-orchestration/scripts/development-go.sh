@@ -37,7 +37,7 @@ head=$(git rev-parse HEAD)
 policy_flags=(--orchestration-policy-version 2.0.0 --policy-version 1.0.0)
 plan_flags=(--repository-key lewo --plan-source-revision "$head" --source-plan-locator "$tasks")
 adopt_baseline=false
-if [ -f "$baseline" ] && ! jq -e '. == {"schemaVersion":"development-completion-baseline/1", "completedSourceTaskIds":[]}' "$baseline" >/dev/null; then
+if [ -f "$baseline" ] && ! jq -es '. == [{"schemaVersion":"development-completion-baseline/1", "completedSourceTaskIds":[]}]' "$baseline" >/dev/null; then
   adopt_baseline=true
   plan_flags+=(--baseline-source-locator "$baseline")
 fi

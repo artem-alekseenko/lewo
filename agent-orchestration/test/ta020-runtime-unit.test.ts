@@ -487,7 +487,7 @@ describe("TA020 development runtime supervisor", () => {
     assert.equal(parseWorkerReadyLine("listening..."), null);
   });
 
-  it("adopt preflight CLI requires plan/baseline identity and bans overrides", () => {
+  it("preflight CLI accepts a fresh plan or an adoption baseline and bans overrides", () => {
     assert.deepEqual(
       [...DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS],
       [
@@ -513,6 +513,15 @@ describe("TA020 development runtime supervisor", () => {
       "specs/001-language-profile-onboarding/development-baseline.json",
     ]);
     assert.equal(parsed.repositoryKey, "lewo");
+    assert.equal(parsed.baselineSourceLocator, "specs/001-language-profile-onboarding/development-baseline.json");
+    const fresh = parseDevelopmentPreflightAdoptCliArgv([
+      "--repository-key", "lewo",
+      "--plan-source-revision", "abc",
+      "--source-plan-locator", "specs/015-rust-image-build-cache/tasks.md",
+      "--max-phases-per-run", "2",
+    ]);
+    assert.equal(fresh.baselineSourceLocator, undefined);
+    assert.equal(fresh.maxPhasesPerRun, 2);
     assert.throws(
       () =>
         parseDevelopmentPreflightAdoptCliArgv([

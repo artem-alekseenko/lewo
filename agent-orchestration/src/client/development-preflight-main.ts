@@ -1,13 +1,13 @@
 /**
  * CLI entry: npm run development:preflight
  *
- * Adopt-mode readiness checks before development:adopt. No model inference.
+ * Readiness checks before development:start or development:adopt.
  *
- * Required flags (same plan/baseline identity as development:adopt):
+ * Required plan identity:
  *   --repository-key
  *   --plan-source-revision
  *   --source-plan-locator
- *   --baseline-source-locator
+ * Optional: --baseline-source-locator selects adoption.
  */
 
 import { runDevelopmentAdoptPreflight } from "./development-preflight.js";

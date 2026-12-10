@@ -852,7 +852,7 @@ describe("TA027 trusted validation authority", () => {
       assert.equal(result.modelRuntime.reviewer.backend, "cursor");
       assert.equal(result.modelRuntime.reviewer.model, "grok-4.6");
       assert.equal(result.modelRuntime.reviewer.reasoningEffort, "high");
-      assert.ok(result.baseline.baselineCompletedCount > 0);
+      assert.ok(result.baseline && result.baseline.baselineCompletedCount > 0);
     } finally {
       fs.rmSync(layout.baseRoot, { recursive: true, force: true });
       fs.rmSync(repoRoot, { recursive: true, force: true });

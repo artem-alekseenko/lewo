@@ -1,9 +1,8 @@
 /**
  * Local development runtime readiness preflight (TA020 / TA026).
  *
- * Adopt-mode preflight binds the SAME trusted plan + baseline as
- * development:adopt, then selects the next eligible task under that
- * eligibility projection. Does NOT fall back to completed=[].
+ * Preflight binds the same trusted plan as development:start or
+ * development:adopt. For adoption it also proves the supplied baseline.
  *
  * TA026: also fail-closed proves the live development:runtime matches the
  * current control-plane implementation identity (no stale Workers).
@@ -46,6 +45,8 @@ import { SUPPORTED_AGENT_POLICY_VERSION } from "../contracts/enums.js";
 import { taskNamedCommandsAuthoritySource } from "../workspace/task-named-commands-authority.js";
 import { resolveRequiredCommandIdentity } from "../validation/gates.js";
 import { bindAdoptedCampaignAuthority } from "./bind-adopted-campaign.js";
+import { bindTrustedPlanWithRegistry } from "../plan/bind.js";
+import { ORDINARY_CHECKS_VERIFICATION_AUTHORITY } from "../plan/verification-authority.js";
 import type { DevelopmentPreflightAdoptCliRequest } from "./development-run-cli.js";
 import {
   proveLiveDevelopmentRuntimeFreshness,
@@ -94,7 +95,7 @@ export interface DevelopmentPreflightDeps {
 
 export interface DevelopmentPreflightResult {
   readonly ok: true;
-  readonly mode: "adopt";
+  readonly mode: "adopt" | "start";
   readonly temporal: {
     readonly address: string;
     readonly namespace: string;
@@ -129,7 +130,7 @@ export interface DevelopmentPreflightResult {
     readonly baselineCompletedCount: number;
     readonly baselineDigest: string;
     readonly baselineSourceLocator: string;
-  };
+  } | null;
   readonly nextEligibleTask: {
     readonly taskKey: string;
     readonly reportTaskId: string;
@@ -390,33 +391,44 @@ export async function runDevelopmentAdoptPreflight(
     workspaceConfig.capabilities.repository.repositoryKey,
   );
 
-  let bound;
+  let plan;
+  let completionBaseline = null;
   try {
-    bound = bindAdoptedCampaignAuthority({
-      repositoryKey: request.repositoryKey,
-      planSourceRevision: request.planSourceRevision,
-      sourcePlanLocator: request.sourcePlanLocator,
-      baselineSourceLocator: request.baselineSourceLocator,
-      repositoryRoot,
-    });
+    if (request.baselineSourceLocator !== undefined) {
+      const bound = bindAdoptedCampaignAuthority({
+        repositoryKey: request.repositoryKey,
+        planSourceRevision: request.planSourceRevision,
+        sourcePlanLocator: request.sourcePlanLocator,
+        baselineSourceLocator: request.baselineSourceLocator,
+        repositoryRoot,
+      });
+      plan = bound.plan;
+      completionBaseline = bound.completionBaseline;
+    } else {
+      plan = bindTrustedPlanWithRegistry({
+        repositoryKey: request.repositoryKey,
+        planSourceRevision: request.planSourceRevision,
+        sourcePlanLocator: request.sourcePlanLocator,
+        verificationAuthority: ORDINARY_CHECKS_VERIFICATION_AUTHORITY,
+      }, registry);
+    }
   } catch (error) {
     fail(
-      `adopt plan/baseline bind: ${
+      `${request.baselineSourceLocator === undefined ? "start plan bind" : "adopt plan/baseline bind"}: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
   }
 
-  const { plan, completionBaseline } = bound;
-  const baselinePrior = projectBaselineForEligibility(completionBaseline);
+  const baselinePrior = completionBaseline
+    ? projectBaselineForEligibility(completionBaseline)
+    : [];
   const selection = selectEligibleTask({
     plan,
     completed: baselinePrior,
   });
   if (selection.kind !== "eligible") {
-    fail(
-      "no eligible task after baseline projection (adopt preflight must not use completed=[])",
-    );
+    fail("no eligible task after applying the campaign's completed tasks");
   }
   const selected = selection.task;
 
@@ -492,7 +504,7 @@ export async function runDevelopmentAdoptPreflight(
 
   return {
     ok: true,
-    mode: "adopt",
+    mode: completionBaseline ? "adopt" : "start",
     temporal: {
       address: temporal.address,
       namespace: temporal.namespace,
@@ -519,11 +531,13 @@ export async function runDevelopmentAdoptPreflight(
       planSourceRevision: plan.planSourceRevision,
       sourcePlanLocator: plan.sourcePlanLocator,
     },
-    baseline: {
-      baselineCompletedCount: completionBaseline.tasks.length,
-      baselineDigest: completionBaseline.baselineDigest,
-      baselineSourceLocator: completionBaseline.baselineSourceLocator,
-    },
+    baseline: completionBaseline
+      ? {
+          baselineCompletedCount: completionBaseline.tasks.length,
+          baselineDigest: completionBaseline.baselineDigest,
+          baselineSourceLocator: completionBaseline.baselineSourceLocator,
+        }
+      : null,
     nextEligibleTask: {
       taskKey: selected.taskKey,
       reportTaskId: resolved.canonical.sourceTaskId,
