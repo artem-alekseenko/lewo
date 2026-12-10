@@ -17,6 +17,7 @@ import { reviewerActivityKey } from "../pure/activity-keys.js";
 import { artifactBindingsEqual } from "../validate/artifact-binding.js";
 import { digestReviewerEvidenceSetPayload } from "../validate/evidence-set.js";
 import { sha256ArtifactDigest } from "../validate/hash.js";
+import { validateImplementationReportBytes } from "../validate/report-schema.js";
 import { failBoundary } from "../storage/errors.js";
 import { FilesystemArtifactStore } from "../storage/filesystem-artifact-store.js";
 import { FilesystemLocalIdempotencyStore } from "../storage/local-idempotency-store.js";
@@ -193,12 +194,16 @@ export class ReviewerService {
     let provenancePersisted = false;
     try {
       const preModel = this.runPreModelChecks(input, scope);
+      const report = preModel.verifiedEvidence.find((item) =>
+        artifactBindingsEqual(item.binding, input.implementation.report)
+      );
       const view = materializeTrustedReviewerView({
         storageRoot: this.storageRoot,
         executionScopeKey: scope,
         renderAttempt: input.renderAttempt,
         archiveBytes: preModel.snapshotBytes,
         verifiedEvidence: preModel.verifiedEvidence,
+        focusPaths: report === undefined ? [] : changedPathsFromReport(report.bytes),
       });
       const instruction = buildReviewerInstruction(input, {
         priorFindings: this.loadPriorReviewFindings(input, scope),
@@ -723,6 +728,18 @@ export class ReviewerService {
 
     return envelope;
   }
+}
+
+function changedPathsFromReport(bytes: Uint8Array): string[] {
+  const { raw } = validateImplementationReportBytes(bytes);
+  const changedFiles: unknown = raw.changed_files;
+  if (!Array.isArray(changedFiles)) return [];
+  return changedFiles.flatMap((file: unknown) =>
+    typeof file === "object" && file !== null &&
+    "path" in file && typeof file.path === "string"
+      ? [file.path]
+      : [],
+  );
 }
 
 function reviewSnapshotRefsEqual(

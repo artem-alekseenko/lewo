@@ -489,6 +489,14 @@ TA026 runtime identity, so campaigns freeze backend+model+effort per role.
 First-time setup is explicit `init` (all six role fields). Role-specific `set`
 updates an existing complete profile only. Changing models requires runtime
 stopped → `development:models init|set` → new runtime → preflight → campaign.
+
+When the installed `agent` is Grok Build CLI, the same `cursor` backend uses
+its native `--model` and `--reasoning-effort` options. The reviewer runs in a
+separate bubblewrap filesystem with a fresh Grok state directory, a read-only
+credential mount, read-only tool selection and explicit private-home denial.
+Both selected models must be present in `grok models`; the model profile must
+be initialized before starting the runtime. CLI discovery does not invoke a
+model or prove that a particular model actually applies a reasoning effort.
 `audit --task-key` reads durable provenance for any canonical task; T100–T104
 are only the no-argument forensic default.
 Each new provider invocation records token usage from the Codex JSONL terminal

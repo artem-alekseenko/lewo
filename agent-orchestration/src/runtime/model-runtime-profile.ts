@@ -286,6 +286,7 @@ export function applyModelRuntimeProfileToEnv(
   invocation: {
     readonly executorInvocationModel: string;
     readonly reviewerInvocationModel: string;
+    readonly cursorCliProtocol?: "cursor" | "grok";
   },
 ): NodeJS.ProcessEnv {
   const executor = profile.roles.executor;
@@ -296,6 +297,8 @@ export function applyModelRuntimeProfileToEnv(
   env.LEWO_REVIEWER_REASONING_EFFORT = reviewer.reasoningEffort;
   env.LEWO_EXECUTOR_INVOCATION_MODEL = invocation.executorInvocationModel;
   env.LEWO_REVIEWER_INVOCATION_MODEL = invocation.reviewerInvocationModel;
+  if (invocation.cursorCliProtocol) env.LEWO_CURSOR_CLI_PROTOCOL = invocation.cursorCliProtocol;
+  else delete env.LEWO_CURSOR_CLI_PROTOCOL;
   env.LEWO_MODEL_RUNTIME_PROFILE_DIGEST = digestModelRuntimeProfile(profile);
   if (executor.backend === "codex") {
     env.LEWO_EXECUTOR_CODEX_MODEL = executor.model;

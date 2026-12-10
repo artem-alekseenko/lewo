@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+IMAGE_WORKFLOW = CI_WORKFLOW.with_name("check-image.yml")
 VERIFY_GENERATED = REPO_ROOT / "scripts" / "contracts" / "verify-generated.sh"
 
 ACCOUNT_POLICY_LOCK = (
@@ -25,7 +26,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+npm run generate\b")
         self.assertNotRegex(self.workflow, r"(?m)^\s+run:\s+tsp compile\b")
         self.assertIn(ACCOUNT_POLICY_LOCK, self.workflow)
-        self.assertIn('node-version: "24.22.3"', self.workflow)
+        self.assertIn('node-version: "26.14.0"', self.workflow)
         self.assertIn(
             "specs/001-language-profile-onboarding/contracts",
             self.verifier,
@@ -36,12 +37,15 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         )
         self.assertIn("openapi/lewo-onboarding.v1.openapi.yaml", self.verifier)
         self.assertIn("openapi/account-policy.v1.openapi.yaml", self.verifier)
-        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v24.22.3"', self.verifier)
+        self.assertIn('ACCOUNT_POLICY_NODE_VERSION="v26.14.0"', self.verifier)
         self.assertIn(
             'versions/node/${ACCOUNT_POLICY_NODE_VERSION}/bin',
             self.verifier,
         )
-        self.assertIn('[[ "${node_version}" == "v24.22.3" ]]', self.verifier)
+        self.assertIn(
+            '[[ "${node_version}" == "${ACCOUNT_POLICY_NODE_VERSION}" ]]',
+            self.verifier,
+        )
         self.assertIn("npm_config_engine_strict=true", self.verifier)
 
     def test_architecture_boundaries_are_explicit_ci_steps(self) -> None:
@@ -63,9 +67,10 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         )
 
     def test_security_checks_stay_in_authoritative_commands(self) -> None:
+        image_workflow = IMAGE_WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(
-            self.workflow,
-            r"(?m)^\s+run:\s+bash deploy/scripts/secret-scan\.sh\s*$",
+            image_workflow,
+            r"(?m)^\s+bash deploy/scripts/secret-scan\.sh\s*$",
         )
         self.assertIn(
             "cargo test --locked --package account_policy --test us2_role_isolation_restore_rights_and_cli_redaction -- account_policy_sources_do_not_query_foreign_schemas cli_capture_redacts_uid_email_token_password_and_key_material",

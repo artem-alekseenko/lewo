@@ -19,10 +19,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+SOURCE_ROOT="${LEWO_SCAN_SOURCE_ROOT:-${REPO_ROOT}}"
 PY="${SCRIPT_DIR}/dependency_advisories.py"
 DENY_TOML="${REPO_ROOT}/backend/deny.toml"
-BACKEND_MANIFEST="${REPO_ROOT}/backend/Cargo.toml"
-BACKEND_LOCK="${REPO_ROOT}/backend/Cargo.lock"
+BACKEND_MANIFEST="${SOURCE_ROOT}/backend/Cargo.toml"
+BACKEND_LOCK="${SOURCE_ROOT}/backend/Cargo.lock"
 
 fail() {
   printf 'dependency-advisories FAIL: %s\n' "$1" >&2
@@ -43,7 +44,7 @@ command -v npm >/dev/null 2>&1 || fail "npm is required"
 [[ -f "${BACKEND_MANIFEST}" ]] || fail "missing ${BACKEND_MANIFEST}"
 [[ -f "${BACKEND_LOCK}" ]] || fail "missing ${BACKEND_LOCK}"
 
-static_out="$(python3 "${PY}" --repo-root "${REPO_ROOT}" static)" \
+static_out="$(python3 "${PY}" --repo-root "${REPO_ROOT}" static --source-root "${SOURCE_ROOT}")" \
   || fail "static gated-version / exception / license check failed"
 printf '%s\n' "${static_out}"
 exception_active=0
@@ -56,6 +57,21 @@ cleanup() {
   rm -rf "${work}"
 }
 trap cleanup EXIT
+
+npm_root="${SOURCE_ROOT}/web"
+metadata_args=()
+if [[ "${SOURCE_ROOT}" != "${REPO_ROOT}" ]]; then
+  cd "${REPO_ROOT}"
+  # Audit data only. Cargo runs outside the candidate's configuration tree,
+  # and npm receives only the two files used by the production install.
+  cargo metadata --locked --all-features --format-version 1 \
+    --manifest-path "${BACKEND_MANIFEST}" > "${work}/metadata.json" \
+    || fail "unable to resolve the frozen Cargo.lock"
+  metadata_args=(--metadata-path "${work}/metadata.json")
+  npm_root="${work}/web"
+  mkdir "${npm_root}"
+  cp -- "${SOURCE_ROOT}/web/"{package.json,package-lock.json} "${npm_root}/"
+fi
 
 audit_json="${work}/cargo-audit.json"
 audit_human="${work}/cargo-audit.txt"
@@ -78,17 +94,18 @@ python3 "${PY}" "${audit_args[@]}" \
 cargo deny \
   --config "${DENY_TOML}" \
   --manifest-path "${BACKEND_MANIFEST}" \
+  "${metadata_args[@]}" \
   --workspace \
   check advisories licenses \
   || fail "cargo deny advisories/licenses failed against backend/deny.toml"
 
 npm_json="${work}/npm-audit.json"
 set +e
-npm audit --prefix "${REPO_ROOT}/web" --package-lock-only --omit=dev --json >"${npm_json}" 2>"${work}/npm-audit.stderr"
+npm audit --prefix "${npm_root}" --package-lock-only --omit=dev --json >"${npm_json}" 2>"${work}/npm-audit.stderr"
 npm_ec=$?
-npm audit --prefix "${REPO_ROOT}/web" --package-lock-only --omit=dev >"${work}/npm-audit.txt" 2>&1
+npm audit --prefix "${npm_root}" --package-lock-only --omit=dev >"${work}/npm-audit.txt" 2>&1
 npm_full_ec=0
-npm audit --prefix "${REPO_ROOT}/web" --package-lock-only >"${work}/npm-audit-full.txt" 2>&1
+npm audit --prefix "${npm_root}" --package-lock-only >"${work}/npm-audit-full.txt" 2>&1
 npm_full_ec=$?
 set -e
 cat "${work}/npm-audit.txt"

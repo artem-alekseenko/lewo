@@ -1,11 +1,14 @@
 # Isolated test stand Ansible
 
-The test stand on `cherryserver_01` uses the role, inventory, and playbooks
-already integrated into `config-cherryserver`. Run them from that repository
-with `--limit cherryserver_01` as shown in the [release runbook](../release-runbook.md#3-обновить-приложение-стенда).
-The `ansible/` files in Lewo are integration references.
+The test stand on `cherryserver_01` normally deploys after a push to `test`.
+[Automatic deployment](../release-runbook.md#обычная-выкладка)
 
-## Current deployment
+For a manual release, use the role, inventory, and playbooks in
+`config-cherryserver` with `--limit cherryserver_01`. The `ansible/` files in
+Lewo are integration references.
+[Manual deployment](../release-runbook.md#3-обновить-приложение-стенда)
+
+## Manual deployment
 
 1. Keep `lewo_isolated_release_enabled: true` in the `web` inventory group.
    The Certbot skip in both standalone publication phases preserves the
@@ -53,9 +56,9 @@ See [the `config-cherryserver` test stand guide](https://github.com/artem-alekse
 
 ## Rollback
 
-Do not run `docker compose down -v`. Do not delete
-`lewo-language-profile-onboarding_postgres-data`. Leave the isolated
-volume and the secret files. Do not chmod the HMAC files off `0600`.
+Do not run `docker compose down -v`. Preserve the external
+`lewo-isolated-test-stand-postgres-data-pg19` volume and the existing secret
+files. Keep HMAC files at `0600`.
 
 Before changing an image, record the isolated digest being replaced and
 confirm the production digest is untouched.

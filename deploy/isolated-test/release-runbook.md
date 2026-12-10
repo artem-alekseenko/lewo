@@ -1,21 +1,46 @@
 # Выкладка изменений на test.lewo.app
 
-Стенд на `cherryserver_01` работает. Для текущих релизов используйте [ручную выкладку](#разбор-сбоя-и-ручная-выкладка) через штатные плейбуки `config-cherryserver`. Для первого запуска из ветки `test` ещё нужно установить [команду автовыкладки на хосте](#на-хосте-стенда) и [настроить GitHub](#в-github).
+Стенд на `cherryserver_01` обновляется при пуше в `test`. Для подготовки нового хоста используйте [инструкцию по автовыкладке](#разовая-настройка-автовыкладки). Для ручной выкладки используйте штатные плейбуки `config-cherryserver`.
 
 ## Обычная выкладка
 
 После разовой настройки влейте рабочую ветку в `test` и отправьте её в GitHub.
 
 ```bash
-git switch test
-git pull --ff-only origin test
-git merge <рабочая-ветка>
-git push origin test
+read -rp 'Ветка для выкладки: ' lewo_test_source &&
+  git switch test &&
+  git pull --ff-only origin test &&
+  git merge -- "$lewo_test_source" &&
+  git push origin test
 ```
 
-[Workflow](../../.github/workflows/deploy-test.yml) собирает образ для Firebase-проекта `lewo-test` из SHA отправленного коммита, публикует его в `ghcr.io/artem-alekseenko/lewo-isolated-test-stand` и передаёт digest на хост. Выкладки выполняются по одной. Если во время сборки в `test` появился новый коммит, устаревший образ пропускается перед выкладкой.
+На `push` в `test` GitHub использует workflow из отправленного коммита. В этой ветке `ci.yml` исключает push в `test`, а `deploy-test.yml` запускает выкладку. Изменения этих файлов в `main` вступают в силу на стенде после переноса в `test`. Если ветку `test` удалили, пересоздайте её от актуальной `main`, чтобы получить оба правила запуска. [Как GitHub выбирает workflow](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows#workflow-triggers)
+
+Workflow берёт `Containerfile` из отправленного коммита, включая версию Node.js для сборки. Он собирает образ с Firebase-проектом `lewo-test`, публикует его в `ghcr.io/artem-alekseenko/lewo-isolated-test-stand` и передаёт digest на хост. Выкладки выполняются по одной. Если во время сборки в `test` появился новый коммит, устаревший образ пропускается перед выкладкой. [Workflow в `test`](https://github.com/artem-alekseenko/lewo/blob/test/.github/workflows/deploy-test.yml) · [Containerfile в `test`](https://github.com/artem-alekseenko/lewo/blob/test/deploy/Containerfile)
 
 Telegram сообщает об успехе после проверки digest запущенного контейнера, `/live`, `/ready` и HTTP 200 на [test.lewo.app](https://test.lewo.app/). При сбое сообщение указывает этап и содержит ссылку на запуск в GitHub Actions. После исправления причины повторите запуск в Actions или отправьте исправление в `test`.
+
+## Проверка кеша сборки в Actions
+
+При разрешённой выкладке в `test` откройте шаг **Build and publish by commit SHA**
+в Actions. На первом запуске без кеша шаг соберёт образ с нуля. Проверьте успешный
+экспорт `lewo-test-build-cache:test`: ошибка экспорта кеша не отменяет публикацию
+образа. В следующем запуске проверьте успешный импорт манифеста этого же кеша
+и попадания `CACHED` в сборке:
+
+1. После правки только Vue шаг `cargo build` стадии `rust` должен переиспользоваться,
+   а сборка `web` — выполниться заново.
+2. После правки только реализации Rust (без изменений манифестов, `Cargo.lock`
+   и toolchain) шаг `cargo chef cook` стадии `rust-deps` должен переиспользоваться,
+   а `cargo build` стадии `rust` — выполниться заново.
+
+Запишите ссылки на холодный запуск и оба запуска с кешем, SHA и длительность
+шага **Build and publish by commit SHA** на одинаковых типах runner. Для каждой
+правки вычтите длительность тёплой сборки из холодной на тех же входах, если
+есть такой замер. Если доступен только первый холодный запуск на другом SHA,
+укажите разницу как оценку. Отдельно запишите время шагов Rust и импорта/экспорта
+кеша из лога BuildKit. Не включайте в замер очередь, SSH и HTTPS. Локальная
+сборка Compose не проверяет доступ Actions к GHCR и не подтверждает эти замеры.
 
 ## Разовая настройка автовыкладки
 
@@ -71,6 +96,13 @@ unset lewo_test_registry_token
 
 В **Settings → Secrets and variables → Actions → Variables → Repository variables** репозитория `artem-alekseenko/lewo` уже заданы `LEWO_TEST_FIREBASE_API_KEY` (`apiKey`) и `LEWO_TEST_FIREBASE_APP_ID` (`appId`) из веб-конфигурации Firebase-проекта `lewo-test`. При смене конфигурации обновите значения там же. Workflow получает их при сборке образа для `test.lewo.app`.
 
+Кеш BuildKit использует отдельный приватный GHCR-пакет `lewo-test-build-cache`
+с тегом `test`. После первого экспорта проверьте, что пакет приватный и у
+репозитория `artem-alekseenko/lewo` есть Write в **Manage Actions access**.
+Если пакет существует заранее, те же условия нужны до первого запуска.
+Достаточно `GITHUB_TOKEN` текущего задания сборки; доступ к кешу на хосте
+стенда не нужен. Production-кандидат этот кеш не использует.
+
 В настройках GHCR-пакета `lewo-isolated-test-stand` выдайте репозиторию `artem-alekseenko/lewo` право Write в **Manage Actions access**. Workflow публикует образ с `GITHUB_TOKEN`. В **Settings → Secrets and variables → Actions** добавьте параметры SSH и Telegram на уровне репозитория.
 
 | Тип | Имя | Значение |
@@ -82,7 +114,7 @@ unset lewo_test_registry_token
 | Repository variable | `LEWO_TEST_TELEGRAM_CHAT_ID` | ID чата. Для личного чата сначала отправьте боту `/start` |
 | Repository secret | `LEWO_TEST_TELEGRAM_BOT_TOKEN` | Токен бота от BotFather |
 
-Ограничьте запись в `test` доверенными участниками. Пуш в эту ветку даёт возможность выложить код на стенд. Создайте `test` от ревизии, где уже есть workflow, и отправьте ветку в GitHub после настройки хоста и переменных. Первый пуш запустит выкладку. Проверьте сводку Actions и получение сообщения в Telegram.
+Ограничьте запись в `test` доверенными участниками. Пуш в эту ветку даёт возможность выложить код на стенд. Создайте `test` от актуальной `main` и отправьте ветку в GitHub после настройки хоста и переменных. Первый пуш запустит выкладку. Проверьте сводку Actions и получение сообщения в Telegram.
 
 ## Разбор сбоя и ручная выкладка
 
@@ -92,7 +124,12 @@ unset lewo_test_registry_token
 
 ### 1. Собрать образ из нужной ревизии
 
-В примере используется ветка `010-firebase-tab-session` с исправлением восстановления входа. Для следующей выкладки укажите нужную ветку или SHA в `lewo_test_ref`.
+По умолчанию соберите образ из текущего `origin/test`. Для другой ревизии задайте в `lewo_test_ref` ветку или SHA, доступные в локальном Git.
+
+```bash
+git fetch origin test
+lewo_test_ref=origin/test
+```
 
 Для ручной сборки возьмите те же `apiKey` и `appId` из веб-конфигурации проекта `lewo-test`. Выполните строки ниже по одной и введите соответствующее значение после каждого приглашения Bash.
 
@@ -112,7 +149,6 @@ lewo_build_test_image() {
   fi
 
   lewo_repo="$(git rev-parse --show-toplevel)" || return
-  lewo_test_ref=refs/heads/010-firebase-tab-session
   lewo_test_rev="$(git rev-parse --verify "${lewo_test_ref}^{commit}")" || return
   lewo_test_image=ghcr.io/artem-alekseenko/lewo-isolated-test-stand
   lewo_test_tag="$lewo_test_image:$lewo_test_rev"

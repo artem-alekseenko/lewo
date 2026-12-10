@@ -99,6 +99,7 @@ export class ProcessReviewerModel {
             providerStateRoot:
               this.config.capabilities.reviewerProviderStateRoot,
             parentEnv: this.parentEnv,
+            ...(this.config.cursorCliProtocol ? { cliProtocol: this.config.cursorCliProtocol } : {}),
           })
         : wrapProviderInvocationForSandbox(rawProviderInvocation, {
             env: this.parentEnv,

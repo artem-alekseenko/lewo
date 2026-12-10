@@ -1,0 +1,74 @@
+name: Production candidate readiness
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open same-repository PR number
+        required: true
+        type: string
+      expected_head:
+        description: Current PR head commit SHA
+        required: true
+        type: string
+  workflow_run:
+    workflows: [Prepare production candidate]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  request:
+    if: >-
+      github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: ${{ vars.LEWO_CONFIRMED_PRODUCTION != '' && '0' || '1' }}
+
+      - name: Request a candidate for the current PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMED_PRODUCTION: ${{ vars.LEWO_CONFIRMED_PRODUCTION }}
+          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
+          VITE_FIREBASE_PROJECT_ID: lewo-prod
+          VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
+          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
+        run: python3 deploy/scripts/candidate_readiness.py request
+
+  ready:
+    if: >-
+      github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+
+      - name: Report readiness for the current PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/scripts/candidate_readiness.py ready

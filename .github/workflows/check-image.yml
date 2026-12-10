@@ -1,0 +1,314 @@
+name: Check Lewo image
+
+on:
+  workflow_call:
+    inputs:
+      production:
+        type: boolean
+        default: false
+      build_sha:
+        description: Immutable source SHA resolved by the trusted main caller
+        type: string
+        default: ''
+      candidate_source:
+        description: Frozen source metadata from the production candidate resolver
+        type: string
+        default: ''
+      candidate_build:
+        description: Image archive and fingerprint outputs from the read-only candidate builder
+        type: string
+        default: ''
+
+jobs:
+  build-production:
+    name: Build legacy production image
+    if: >-
+      inputs.production && github.repository == 'artem-alekseenko/lewo' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' && !github.event.deleted && inputs.build_sha == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+    outputs:
+      image_id: ${{ steps.build.outputs.image_id }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Validate the source SHA
+        shell: bash
+        run: '[[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
+      - name: Check out the build revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.LEWO_BUILD_SHA }}
+          path: build-source
+          persist-credentials: false
+
+      - name: Build the production image
+        id: build
+        shell: bash
+        working-directory: build-source
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
+          VITE_FIREBASE_PROJECT_ID: lewo-prod
+          VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
+          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
+          : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
+          : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
+          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
+          docker buildx build --load --platform linux/amd64 --target production \
+            --file deploy/Containerfile --tag "$image" \
+            --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
+            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
+            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT .
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker image save --platform linux/amd64 \
+            --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
+          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the production image archive
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/production-image-${{ github.run_attempt }}.tar
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+
+  image:
+    name: Build and check image
+    needs: build-production
+    # The main production caller supplies packages: write for this job.
+    if: >-
+      !cancelled() && (!inputs.production || needs.build-production.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && github.repository == 'artem-alekseenko/lewo' &&
+         github.ref == 'refs/heads/main' && inputs.build_sha != '' &&
+         inputs.candidate_source != '' && inputs.candidate_build != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+      PRODUCTION_ARCHIVE_ID: ${{ fromJSON(inputs.candidate_build || '{}').artifact_id || needs.build-production.outputs.artifact_id }}
+    steps:
+      - name: Check out the scan and publication tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.production && github.workflow_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Build the check image
+        if: ${{ !inputs.production }}
+        shell: bash
+        env:
+          DOCKER_DEFAULT_PLATFORM: linux/amd64
+        run: |
+          docker compose build app
+          echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
+
+      - name: Check out the frozen candidate inputs as data
+        if: inputs.production && github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.LEWO_BUILD_SHA }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Verify candidate source and attempt before scanning
+        if: inputs.production && github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
+          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build).attempt }}
+        run: |
+          [[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]
+          source_root="$GITHUB_WORKSPACE/candidate-source"
+          python3 deploy/scripts/candidate_evidence.py verify-source "$source_root"
+          printf 'LEWO_SCAN_SOURCE_ROOT=%s\n' "$source_root" >> "$GITHUB_ENV"
+
+      - name: Require the production archive ID
+        if: inputs.production
+        shell: bash
+        run: '[[ "$PRODUCTION_ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]'
+
+      - name: Download the production image archive
+        if: inputs.production
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ env.PRODUCTION_ARCHIVE_ID }}
+          path: ${{ runner.temp }}/production-image-transfer
+          skip-decompress: true
+
+      - name: Verify and load the production image
+        if: inputs.production
+        shell: bash
+        env:
+          EXPECTED_IMAGE_ID: ${{ fromJSON(inputs.candidate_build || '{}').image_id || needs.build-production.outputs.image_id }}
+        run: |
+          fail() { printf '%s\n' "$1" >&2; exit 1; }
+          shopt -s nullglob dotglob
+          archives=("$RUNNER_TEMP"/production-image-transfer/*)
+          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]] || fail 'Expected one production image archive'
+          [[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid build SHA'
+          [[ "$EXPECTED_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Invalid build image ID'
+          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
+          tar -xOf "${archives[0]}" manifest.json | jq -es --arg image "$image" \
+            'length == 1 and (.[0] | type == "array" and length == 1 and .[0].RepoTags == [$image])' \
+            >/dev/null || fail 'Expected one archive image with the build SHA tag'
+          docker image load --platform linux/amd64 --input "${archives[0]}"
+          [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$EXPECTED_IMAGE_ID" ]] \
+            || fail 'Loaded image ID differs from the build image ID'
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" == "$LEWO_BUILD_SHA" ]] \
+            || fail 'Loaded image revision differs from the build SHA'
+          [[ "$(docker image inspect --format '{{.Config.User}}' "$image")" == 65532:65532 ]] \
+            || fail 'Loaded image must run as 65532:65532'
+          printf 'LEWO_APP_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+
+      - name: Record immutable image digest
+        id: record-image-digest
+        shell: bash
+        run: |
+          bash deploy/scripts/record-image-digest.sh
+          printf 'image_id=%s\n' "$(cat artifacts/security/image-digest.txt)" >> "$GITHUB_OUTPUT"
+
+      # Run each check independently so one scan failure does not hide the others.
+      - name: Generate application image and dependency SBOMs
+        id: sbom
+        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        shell: bash
+        run: |
+          bash deploy/scripts/generate-sbom.sh
+          checksum=$(sha256sum artifacts/security/sbom/application-image.cdx.json)
+          printf 'sha256=%s\n' "${checksum%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan repository and application image for secrets
+        id: scan-secrets
+        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        shell: bash
+        run: |
+          # The checkout contains historical reports. Upload only newly generated evidence.
+          rm -f -- artifacts/security/secret-scan/{repository,image}.json
+          bash deploy/scripts/secret-scan.sh
+
+      - name: Scan final application image for vulnerabilities
+        id: scan-image
+        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        run: bash deploy/scripts/image-vuln-scan.sh
+
+      - name: Upload SBOM artifacts
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: application-and-dependency-sboms
+          path: artifacts/security/sbom/
+          if-no-files-found: error
+
+      - name: Upload redacted secret-scan evidence
+        if: >-
+          ${{ !cancelled() && (steps.scan-secrets.outcome == 'success' ||
+              (steps.scan-secrets.outcome == 'failure' &&
+               hashFiles('artifacts/security/secret-scan/*.json') != '')) }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: repository-and-image-secret-scan
+          path: artifacts/security/secret-scan/
+          if-no-files-found: error
+
+      - name: Upload immutable image digest
+        if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: immutable-image-digest
+          path: artifacts/security/image-digest.txt
+          if-no-files-found: error
+
+      - name: Upload redacted image-vuln-scan evidence
+        if: >-
+          ${{ !cancelled() &&
+              (steps.scan-image.outcome == 'success' ||
+               (steps.scan-image.outcome == 'failure' &&
+                hashFiles('artifacts/security/image-vuln-scan/image.json') != '')) }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: final-image-vulnerability-scan
+          path: artifacts/security/image-vuln-scan/image.json
+          if-no-files-found: error
+
+      - name: Publish and verify the scanned image
+        id: publish
+        if: ${{ success() && inputs.production }}
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          LEWO_SCANNED_IMAGE_ID: ${{ steps.record-image-digest.outputs.image_id }}
+        run: |
+          scanned_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          printf 'scanned_at=%s\n' "$scanned_at" >> "$GITHUB_OUTPUT"
+          bash deploy/scripts/publish-production-image.sh
+
+      - name: Write candidate manifest and SBOM
+        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        env:
+          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build).public_input_sha256 }}
+          LOCAL_CONFIG_ID: ${{ steps.record-image-digest.outputs.image_id }}
+          VERIFIED_IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
+          SCANNED_AT: ${{ steps.publish.outputs.scanned_at }}
+          SBOM_SHA256: ${{ steps.sbom.outputs.sha256 }}
+        run: python3 deploy/scripts/candidate_evidence.py write "$RUNNER_TEMP/production-candidate"
+
+      - name: Upload promotable candidate evidence
+        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-candidate/
+          retention-days: 2
+          if-no-files-found: error
+
+      - name: Write production release inputs
+        if: inputs.production && github.event_name == 'push'
+        shell: bash
+        env:
+          IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
+          SBOM_SHA256: ${{ steps.sbom.outputs.sha256 }}
+        run: |
+          : "${IMAGE_REF:?Verified registry image reference required}"
+          : "${SBOM_SHA256:?Application image SBOM checksum required}"
+          {
+            printf '# LEWO revision: %s\n' "$LEWO_BUILD_SHA"
+            printf '# CI run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'lewo_app_image: %s\n' "$IMAGE_REF"
+            printf 'lewo_image_scan_status: passed\n'
+            printf 'lewo_sbom_sha256: %s\n' "$SBOM_SHA256"
+          } > "$RUNNER_TEMP/lewo-production-image.yml"
+
+      - name: Upload production release inputs
+        if: inputs.production && github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-release-inputs
+          path: ${{ runner.temp }}/lewo-production-image.yml
+          if-no-files-found: error
+
+      - name: Summarize the verified production candidate
+        if: inputs.production && github.event_name == 'push'
+        shell: bash
+        run: |
+          {
+            printf '## Lewo production candidate\n\n'
+            printf 'Source: [%s](%s/%s/actions/runs/%s)\n\n' \
+              "$LEWO_BUILD_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'Registry tag: `%s`\n\n' "$LEWO_APP_IMAGE"
+            printf '%s\n' '```yaml'
+            cat "$RUNNER_TEMP/lewo-production-image.yml"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,13 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "name": "lewo",
+      "version": "3333333333333333333333333333333333333333"
+    }
+  },
+  "components": []
+}

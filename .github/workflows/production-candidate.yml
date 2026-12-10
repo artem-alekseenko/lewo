@@ -1,0 +1,254 @@
+name: Prepare production candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open same-repository PR number (omit both inputs for exact-main recovery)
+        type: string
+      expected_head:
+        description: Expected PR head commit SHA
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  PRODUCTION_CACHE_REF: ghcr.io/artem-alekseenko/lewo-production-build-cache:main
+
+jobs:
+  resolve:
+    if: github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      source: ${{ steps.resolve.outputs.source }}
+      build_sha: ${{ steps.resolve.outputs.build_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+
+      - name: Resolve and freeze the candidate source
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        run: |
+          [[ "$GITHUB_REPOSITORY" == artem-alekseenko/lewo && "$GITHUB_REF" == refs/heads/main ]]
+          if [[ -n "$PR_NUMBER" || -n "$EXPECTED_HEAD" ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            mode=(--pr-number "$PR_NUMBER" --expected-head "$EXPECTED_HEAD")
+          else
+            mode=(--exact-main)
+          fi
+          source=$(python3 deploy/scripts/resolve_candidate_source.py \
+            --repository "$GITHUB_REPOSITORY" "${mode[@]}")
+          build_sha=$(jq -er .build_sha <<< "$source")
+          source=$(jq -ec --arg attempt "$GITHUB_RUN_ATTEMPT" '. + {attempt: $attempt}' <<< "$source")
+          printf 'build_sha=%s\nsource=%s\n' "$build_sha" "$source" >> "$GITHUB_OUTPUT"
+
+  advisories:
+    name: Check candidate dependencies
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.build_sha }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+
+      - name: Check frozen dependency inputs against trusted policy
+        shell: bash
+        env:
+          CANDIDATE_SOURCE: ${{ needs.resolve.outputs.source }}
+          LEWO_SCAN_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
+        run: |
+          python3 deploy/scripts/candidate_evidence.py verify-source "$LEWO_SCAN_SOURCE_ROOT"
+          bash deploy/scripts/dependency-advisories.sh
+
+  build-candidate:
+    # Keep the job name consumed by the v2 candidate verifier.
+    name: Build and publish verified candidate / Build production image
+    needs: [resolve, advisories]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      LEWO_BUILD_SHA: ${{ needs.resolve.outputs.build_sha }}
+      EXPORT_PRODUCTION_CACHE: ${{ fromJSON(needs.resolve.outputs.source).pr_number == null }}
+    outputs:
+      image_id: ${{ steps.build.outputs.image_id }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      cache_artifact_id: ${{ steps.upload-cache.outputs.artifact-id }}
+      attempt: ${{ steps.build.outputs.attempt }}
+      public_input_sha256: ${{ steps.build.outputs.public_input_sha256 }}
+    steps:
+      - name: Validate the source SHA
+        shell: bash
+        run: '[[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
+      - name: Check out the build revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.LEWO_BUILD_SHA }}
+          path: build-source
+          persist-credentials: false
+
+      - name: Check out the trusted candidate tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: candidate-tooling
+          persist-credentials: false
+
+      - name: Log in to read the private production build cache
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build the production image
+        id: build
+        shell: bash
+        working-directory: build-source
+        env:
+          CANDIDATE_SOURCE: ${{ needs.resolve.outputs.source }}
+          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
+          VITE_FIREBASE_PROJECT_ID: lewo-prod
+          VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
+          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
+          : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
+          : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
+          evidence="$GITHUB_WORKSPACE/candidate-tooling/deploy/scripts/candidate_evidence.py"
+          python3 "$evidence" verify-source "$PWD"
+          docker buildx create --name lewo-candidate --driver docker-container
+          fingerprint=$(python3 "$evidence" fingerprint lewo-candidate)
+          printf 'public_input_sha256=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+
+          cache=(--cache-from "type=registry,ref=$PRODUCTION_CACHE_REF")
+          # PR builds consume main's cache, but must never contribute to it.
+          if [[ "$EXPORT_PRODUCTION_CACHE" == true ]]; then
+              cache+=(--cache-to "type=local,dest=$RUNNER_TEMP/production-build-cache,mode=max,oci-mediatypes=true,image-manifest=true,ignore-error=true")
+          fi
+          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
+          docker buildx build --builder lewo-candidate "${cache[@]}" --load --platform linux/amd64 --target production \
+            --file deploy/Containerfile --tag "$image" \
+            --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
+            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
+            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT .
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker image save --platform linux/amd64 \
+            --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
+          printf 'image_id=%s\nattempt=%s\n' "$image_id" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the production image archive
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/production-image-${{ github.run_attempt }}.tar
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload the exact-main BuildKit cache
+        id: upload-cache
+        if: env.EXPORT_PRODUCTION_CACHE == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-build-cache-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-build-cache/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  candidate:
+    name: Build and publish verified candidate
+    needs: [resolve, build-candidate]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/check-image.yml
+    with:
+      production: true
+      build_sha: ${{ needs.resolve.outputs.build_sha }}
+      candidate_source: ${{ needs.resolve.outputs.source }}
+      candidate_build: ${{ toJSON(needs.build-candidate.outputs) }}
+
+  publish-production-cache:
+    name: Publish the exact-main production build cache
+    needs: [resolve, build-candidate, candidate]
+    if: >-
+      fromJSON(needs.resolve.outputs.source).pr_number == null &&
+      needs.build-candidate.outputs.attempt == github.run_attempt &&
+      needs.build-candidate.outputs.cache_artifact_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      packages: write
+    steps:
+      - name: Require the cache artifact ID
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build-candidate.outputs.cache_artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+
+      - name: Download the exact-main BuildKit cache
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-candidate.outputs.cache_artifact_id }}
+          path: ${{ runner.temp }}/production-build-cache
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          version: '1.3.2'
+
+      - name: Upload the cache manifest and layers to GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          cache="$RUNNER_TEMP/production-build-cache"
+          digest=$(jq -er '.manifests | select(length == 1) | .[0].digest |
+            select(test("^sha256:[0-9a-f]{64}$"))' "$cache/index.json")
+          printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          oras cp --from-oci-layout "$cache@$digest" "$PRODUCTION_CACHE_REF"

@@ -52,6 +52,20 @@ export class CursorReviewerProvider implements ReviewerProvider {
       );
     }
     const invocationModel = resolveCursorReviewerInvocationModel(input.config);
+    if (input.config.cursorCliProtocol === "grok") {
+      const effort = input.config.reasoningEffort;
+      if (!effort) {
+        failBoundary("orchestration_invariant_failed", "Grok reviewer requires a pinned effort");
+      }
+      const args = ["--single", input.instruction, "--output-format", "stream-json",
+        "--model", invocationModel, "--reasoning-effort", effort,
+        "--cwd", input.snapshotAbsPath, "--permission-mode", "dontAsk",
+        "--tools", "read_file,list_dir", "--deny", "MCPTool",
+        "--no-memory", "--no-subagents", "--disable-web-search"];
+      return { backend: "cursor", executable: input.config.cursorAgentExecutable,
+        args, cwd: input.snapshotAbsPath, env: buildChildEnvironment(input.parentEnv),
+        outputLastMessagePath: input.outputLastMessagePath };
+    }
     const args: string[] = [
       "--print",
       "--output-format",

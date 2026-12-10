@@ -414,6 +414,45 @@ describe("TA029 operator interface", () => {
 });
 
 describe("TA029 Cursor reviewer invocation", () => {
+  it("binds only Grok auth and denies reviewer access to its private home", () => {
+    const layout = makeDevCapabilityLayout("lewo-grok-sandbox-");
+    try {
+      const hostHome = path.join(layout.baseRoot, "host");
+      fs.mkdirSync(path.join(hostHome, ".grok"), { recursive: true });
+      fs.writeFileSync(path.join(hostHome, ".grok", "auth.json"), "{}", { mode: 0o600 });
+      const view = path.join(layout.baseRoot, "view");
+      const out = path.join(layout.baseRoot, "out");
+      fs.mkdirSync(view); fs.mkdirSync(out);
+      const wrapped = wrapCursorReviewerInvocation({
+        invocation: { backend: "cursor", executable: "/bin/true", cwd: view,
+          env: { PATH: process.env.PATH }, args: ["--single", "review"] },
+        reviewerViewAbsPath: view, outputDirAbs: out,
+        providerStateRoot: layout.roots["reviewer-provider-state"],
+        parentEnv: { HOME: hostHome, PATH: process.env.PATH },
+        bubblewrapAvailable: true, cliProtocol: "grok",
+      });
+      assert.ok(wrapped.args.includes(path.join(hostHome, ".grok", "auth.json")));
+      assert.ok(wrapped.args.some((arg) => arg.startsWith("Read(") && arg.endsWith("/grok-home/**)")));
+      assert.ok(wrapped.args.includes("Read(/proc/**)"));
+      assert.ok(!wrapped.args.includes(hostHome));
+    } finally { fs.rmSync(layout.baseRoot, { recursive: true, force: true }); }
+  });
+  it("builds a restricted Grok reviewer invocation with explicit effort", () => {
+    const layout = makeDevCapabilityLayout("lewo-grok-reviewer-");
+    try {
+      const invocation = new CursorReviewerProvider().buildInvocation({
+        snapshotAbsPath: path.join(layout.baseRoot, "view"), instruction: "review",
+        config: { ...makeReviewerConfig({ layout, backend: "cursor" }), cursorCliProtocol: "grok",
+          cursorModel: "claude-fable-5-1", cursorInvocationModel: "claude-fable-5-1", reasoningEffort: "high" },
+        parentEnv: {}, outputLastMessagePath: path.join(layout.baseRoot, "out.txt"),
+      });
+      assert.equal(invocation.args[invocation.args.indexOf("--reasoning-effort") + 1], "high");
+      assert.equal(invocation.args[invocation.args.indexOf("--tools") + 1], "read_file,list_dir");
+      assert.equal(invocation.args[invocation.args.indexOf("--permission-mode") + 1], "dontAsk");
+      assert.ok(invocation.args.includes("--no-subagents"));
+      assert.ok(!invocation.args.includes("--always-approve"));
+    } finally { fs.rmSync(layout.baseRoot, { recursive: true, force: true }); }
+  });
   it("9. reviewer cursor/grok-4.6/high maps to Cursor catalog pin", () => {
     const pin = resolveCursorInvocationModel({
       selection: {
@@ -550,6 +589,20 @@ describe("TA029 capability discovery", () => {
     assert.equal(help.askModeDocumented, true);
     assert.equal(help.printDocumented, true);
     assert.equal(help.parameterizedEffortDocumented, true);
+  });
+
+  it("parses Grok CLI model lists and resolves a documented effort", () => {
+    const helpText = "Grok Build TUI\n  --reasoning-effort <EFFORT>";
+    const entries = parseCursorModelsList(
+      "Available models:\n  - gpt-6.2-sol\n  * claude-fable-5-1 (default)\n",
+    );
+    assert.deepEqual(entries.map((entry) => entry.id), ["gpt-6.2-sol", "claude-fable-5-1"]);
+    const help = parseCursorHelpCapabilities(helpText);
+    assert.equal(help.parameterizedEffortDocumented, true);
+    assert.equal(resolveCursorInvocationModel({
+      selection: { backend: "cursor", model: "gpt-6.2-sol", reasoningEffort: "high" },
+      catalog: { cliVersion: null, entries, helpText, ...help },
+    }), "gpt-6.2-sol");
   });
 
   it("14. unavailable grok-4.6 rejects authority/preflight", () => {
@@ -2318,11 +2371,16 @@ describe("TA029 sealed Cursor config, deny, auth, isolation (69-84)", () => {
         renderAttempt: 0,
         archiveBytes: malicious.archiveBytes,
         verifiedEvidence: [],
+        focusPaths: [TA029_MALICIOUS_ORIGINAL_PATHS.at(-1)!],
       });
       assertPassiveReviewerViewInvariant(view.viewRootAbs);
       const index = decodeReviewerSubjectIndex(
         fs.readFileSync(view.subjectIndexAbs, "utf8"),
       );
+      assert.equal(index.entries[0]!.originalPath, TA029_MALICIOUS_ORIGINAL_PATHS.at(-1));
+      const indexRows = fs.readFileSync(view.subjectIndexAbs, "utf8").trimEnd().split("\n").slice(3, -2);
+      assert.equal(indexRows.length, index.entries.length);
+      assert.deepEqual(indexRows.map((row) => JSON.parse(row.replace(/,$/, ""))), index.entries);
       const originalPaths = new Set(index.entries.map((e) => e.originalPath));
       for (const rel of TA029_MALICIOUS_ORIGINAL_PATHS) {
         assert.equal(originalPaths.has(rel), true, `missing index path ${rel}`);
@@ -3031,13 +3089,16 @@ describe("TA029 real Cursor no-inference sandbox probe", () => {
       fs.mkdirSync(viewDir, { recursive: true });
       fs.mkdirSync(outputDir, { recursive: true });
       const executable = resolveProviderExecutablePath("agent");
+      const help = spawnSync(executable, ["--help"], { encoding: "utf8" }).stdout ?? "";
+      const grok = /Grok Build TUI/.test(help);
       const proof = probeSandboxedCursorReviewerCapability({
         executable,
         reviewerViewAbsPath: viewDir,
         outputDirAbs: outputDir,
         providerStateRoot: layout.roots["reviewer-provider-state"],
         parentEnv: process.env,
-        requiredCatalogId: "cursor-grok-4.6-high",
+        requiredCatalogId: grok ? "gpt-6.2-sol" : "cursor-grok-4.6-high",
+        ...(grok ? { cliProtocol: "grok" as const } : {}),
       });
       assert.equal(typeof proof.version === "string" || proof.version === null, true);
       assert.equal(typeof proof.authenticated, "boolean");

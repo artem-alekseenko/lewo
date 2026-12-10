@@ -1,0 +1,169 @@
+"""Exercise candidate readiness offline against Git objects and GitHub fixtures."""
+
+from dataclasses import replace
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import candidate_readiness as readiness
+from candidate_manifest import CandidateManifest
+from test_resolve_candidate_source import fixture_commit, git
+
+
+FIXTURES = Path(__file__).with_name("fixtures")
+REPOSITORY = readiness.REPOSITORY
+NOW = datetime(2026, 12, 4, 10, tzinfo=timezone.utc)
+REQUEST_URL = f"https://github.com/{REPOSITORY}/actions/runs/1/attempts/1"
+
+
+class CandidateReadinessTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        git(self.repo, "init", "--quiet", "--object-format=sha1")
+        git(self.repo, "remote", "add", "origin", self.repo.as_uri())
+        self.deployed = fixture_commit(self.repo, "deployed")
+        self.base = fixture_commit(self.repo, "current main", self.deployed)
+        self.head = fixture_commit(self.repo, "PR head", self.base)
+        self.merge = fixture_commit(self.repo, "synthetic merge", self.base, self.head)
+        git(self.repo, "update-ref", "refs/pull/17/merge", self.merge)
+        git(self.repo, "switch", "--quiet", "--detach", self.base)
+        fixtures = json.loads((FIXTURES / "candidate-source/github-responses.json").read_bytes())
+        self.pr = fixtures["open_pr"] | {"merge_commit_sha": self.merge}
+        self.pr["head"].update(sha=self.head, repo={"full_name": REPOSITORY})
+        self.pr["base"].update(sha=self.base, repo={"full_name": REPOSITORY})
+        self.main = fixtures["pr_main"]
+        self.main["object"]["sha"] = self.base
+        manifest = CandidateManifest.from_json((FIXTURES / "candidate-manifest-v2/manifest.json").read_bytes())
+        self.manifest = replace(
+            manifest, pr_number=17, head_sha=self.head, base_sha=self.base, workflow_sha=self.base,
+            build_sha=self.merge, build_tree=git(self.repo, "rev-parse", f"{self.merge}^{{tree}}"),
+        )
+        self.completed = {"workflow_run": {"id": manifest.run_id, "run_attempt": manifest.run_attempt}}
+        self.run_record = self.completed["workflow_run"] | {
+            "status": "completed", "conclusion": "success", "event": "workflow_dispatch",
+            "head_branch": "main", "head_sha": self.base,
+            "path": ".github/workflows/production-candidate.yml@main",
+            "repository": {"full_name": REPOSITORY}, "head_repository": {"full_name": REPOSITORY},
+        }
+        self.api = self.enterContext(patch("resolve_candidate_source._github_api", side_effect=self.github))
+        self.enterContext(patch("candidate_readiness._github_api", side_effect=self.github))
+        self.enterContext(patch("candidate_readiness.Path.cwd", return_value=self.repo))
+        self.status = self.enterContext(patch("candidate_readiness._post_status"))
+        self.dispatch = self.enterContext(patch("candidate_readiness._dispatch"))
+        self.load_manifest = self.enterContext(patch("candidate_readiness._load_manifest", return_value=self.manifest))
+        self.enterContext(patch.dict("os.environ", {"CONFIRMED_PRODUCTION": ""}))
+
+    def github(self, endpoint):
+        return {
+            f"repos/{REPOSITORY}/pulls/17": self.pr,
+            f"repos/{REPOSITORY}/git/ref/heads/main": self.main,
+            f"repos/{REPOSITORY}/actions/runs/{self.manifest.run_id}": self.run_record,
+        }[endpoint]
+
+    def synchronize(self):
+        readiness.request("pull_request_target", {"action": "synchronize", "pull_request": self.pr}, REQUEST_URL)
+
+    def manual_refresh(self, expected_head):
+        readiness.request("workflow_dispatch", {
+            "inputs": {"pr_number": "17", "expected_head": expected_head},
+        }, REQUEST_URL)
+
+    def test_synchronize_waits_for_merge_metadata_and_requests_the_new_head(self):
+        with (
+            patch("resolve_candidate_source._github_api", side_effect=[
+                self.pr | {"mergeable": None}, self.pr, self.pr, self.main, self.pr, self.main,
+            ]),
+            patch("candidate_readiness.sleep") as wait,
+        ):
+            self.synchronize()
+        wait.assert_called_once_with(2)
+        self.dispatch.assert_called_once_with(17, self.head)
+        self.status.assert_called_once_with(self.head, "pending", "Preparing production candidate", REQUEST_URL)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.base)
+
+    def test_fork_creates_neither_request_nor_status(self):
+        self.pr["head"]["repo"]["full_name"] = "fork/lewo"
+        self.synchronize()
+        self.api.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "same-repository"):
+            self.manual_refresh(self.head)
+        self.dispatch.assert_not_called()
+        self.status.assert_not_called()
+
+    def test_docs_only_requires_confirmed_deploy_and_matching_inputs(self):
+        # A real merge tree with only a README addition relative to main.
+        git(self.repo, "read-tree", self.base)
+        blob = git(self.repo, "hash-object", "-w", "--stdin", stdin="Updated docs\n")
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},README.md")
+        tree = git(self.repo, "write-tree")
+        commit = git(
+            self.repo, "-c", "user.name=Fixture", "-c", "user.email=release@example.invalid",
+            "commit-tree", tree, "-p", self.base, "-p", self.head, "-m", "Docs merge",
+        )
+        git(self.repo, "update-ref", "refs/pull/17/merge", commit)
+        self.pr["merge_commit_sha"] = commit
+        fingerprint = self.manifest.public_input_sha256
+        # Pending app changes from the deployed SHA force a build even for this docs PR.
+        for deployed, current, expected_skip in (
+            (self.deployed, fingerprint, False), (self.base, "a" * 64, False), (self.base, fingerprint, True),
+        ):
+            with self.subTest(deployed=deployed, current=current):
+                self.dispatch.reset_mock()
+                self.status.reset_mock()
+                # Resolve the PR and run the real classifier with fixture fingerprints.
+                with patch("candidate_readiness._confirmed_fingerprint", return_value=(deployed, fingerprint, current)):
+                    self.synchronize()
+                if expected_skip:
+                    self.dispatch.assert_not_called()
+                    self.status.assert_called_once_with(
+                        self.head, "success", f"No production release needed (tree {tree})", REQUEST_URL,
+                    )
+                else:
+                    self.dispatch.assert_called_once_with(17, self.head)
+                    self.assertEqual(self.status.call_args.args[1], "pending")
+
+    def test_manual_refresh_requires_current_head_and_links_successful_attempt(self):
+        with self.assertRaisesRegex(ValueError, "head changed"):
+            self.manual_refresh(self.base)
+        self.dispatch.assert_not_called()
+        self.status.assert_not_called()
+
+        self.manual_refresh(self.head)
+        self.dispatch.assert_called_once_with(17, self.head)
+        self.assertEqual(self.status.call_args.args[1], "pending")
+        readiness.ready(self.completed, NOW)
+        attempt_url = f"https://github.com/{REPOSITORY}/actions/runs/{self.manifest.run_id}/attempts/2"
+        self.status.assert_called_with(
+            self.head, "success", f"Production candidate ready (tree {self.manifest.build_tree})", attempt_url,
+        )
+
+    def test_new_base_with_same_head_cannot_receive_old_readiness(self):
+        new_base = fixture_commit(self.repo, "advanced main", self.base)
+        new_merge = fixture_commit(self.repo, "synthetic merge", new_base, self.head)
+        git(self.repo, "update-ref", "refs/pull/17/merge", new_merge)
+        self.pr["merge_commit_sha"] = new_merge
+        self.pr["base"]["sha"] = self.main["object"]["sha"] = new_base
+        self.assertEqual(git(self.repo, "rev-parse", f"{new_merge}^{{tree}}"), self.manifest.build_tree)
+        with self.assertRaisesRegex(ValueError, "superseded by a different base or tree"):
+            readiness.ready(self.completed, NOW)
+        self.status.assert_not_called()
+
+    def test_failed_or_mismatched_evidence_cannot_publish_readiness(self):
+        self.run_record["conclusion"] = "failure"
+        with self.assertRaisesRegex(ValueError, "successful attempt"):
+            readiness.ready(self.completed, NOW)
+        self.load_manifest.assert_not_called()
+        self.run_record["conclusion"] = "success"
+        self.load_manifest.return_value = replace(self.manifest, build_tree="f" * 40)
+        with self.assertRaisesRegex(ValueError, "superseded by a different base or tree"):
+            readiness.ready(self.completed, NOW)
+        self.status.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

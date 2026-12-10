@@ -14,12 +14,12 @@
 # Isolated drafts are emitted only when that value and VITE_FIREBASE_PROJECT_ID
 # are both exactly lewo-test.
 
-ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG NODE_IMAGE=node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 
 # -----------------------------------------------------------------------------
-# Stage: hashed Vue production assets (Node 24.22.3 LTS).
+# Stage: hashed Vue production assets (Node 26.14.0 LTS).
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web
 
@@ -55,26 +55,46 @@ RUN set -eu; \
     npm run build
 
 # -----------------------------------------------------------------------------
-# Stage: api_runtime binary (Rust 1.100.1 via rust-toolchain.toml, edition 2024).
+# Stages: production Rust dependencies and binaries (Rust 1.100.1 via rust-toolchain.toml).
 # -----------------------------------------------------------------------------
-FROM ${RUST_IMAGE} AS rust
+FROM ${RUST_IMAGE} AS rust-chef
 
-WORKDIR /src
 COPY rust-toolchain.toml /src/rust-toolchain.toml
-COPY backend /src/backend
-
 WORKDIR /src/backend
+RUN cargo install cargo-chef --version 0.1.78 --locked
+
+FROM rust-chef AS rust-planner
+
+COPY backend ./
+RUN cargo chef prepare --recipe-path /tmp/lewo-recipe.json
+
+FROM rust-chef AS rust-deps
+
+# Copy only the recipe so changes to Rust implementation do not invalidate cook.
+# Match the final build's working directory, profile, package, binaries and features.
+COPY --from=rust-planner /tmp/lewo-recipe.json /tmp/lewo-recipe.json
+RUN cargo chef cook --recipe-path /tmp/lewo-recipe.json --locked --release -p api_runtime \
+        --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin
+
+FROM rust-deps AS rust
+
+# Restore the real workspace, including its lockfile and compile-time data.
+COPY backend ./
 # Serving binary, migrate/import one-shots, and the non-interactive account-policy
 # admin binary (FR-009). The admin binary is built without the k6-fixture feature.
 # Database URLs stay runtime environment, never build-args (FR-008, FR-015).
 RUN cargo build --locked --release -p api_runtime \
         --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin \
-    && cargo build --locked --release -p api_runtime --features k6-fixture \
-        --bin provision_k6_identities \
     && test -x /src/backend/target/release/api_runtime \
     && test -x /src/backend/target/release/migrate \
     && test -x /src/backend/target/release/import_catalogue \
-    && test -x /src/backend/target/release/account_policy_admin \
+    && test -x /src/backend/target/release/account_policy_admin
+
+# Only the load-test image depends on this extra compilation.
+FROM rust AS rust-k6-fixture
+
+RUN cargo build --locked --release -p api_runtime --features k6-fixture \
+        --bin provision_k6_identities \
     && test -x /src/backend/target/release/provision_k6_identities
 
 # -----------------------------------------------------------------------------
@@ -103,7 +123,7 @@ ENTRYPOINT ["/usr/local/bin/api_runtime"]
 # contain the synthetic policy fixture binary.
 FROM runtime AS k6-fixture-runtime
 
-COPY --from=rust /src/backend/target/release/provision_k6_identities /app/provision_k6_identities
+COPY --from=rust-k6-fixture /src/backend/target/release/provision_k6_identities /app/provision_k6_identities
 
 # Keep a plain `docker build -f deploy/Containerfile .` production-safe: the default final
 # stage contains no non-production fixture binary.

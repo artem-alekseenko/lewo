@@ -30,7 +30,7 @@ keys, identity data, or backups.
 
 - Docker Engine with Docker Compose v2.
 - Python 3, used by the smoke script to probe `/live` and `/ready`.
-- Node.js 24.22.3 and npm, only for the Vue dev server below.
+- Node.js 26.14.0 and npm, only for the Vue dev server below.
   The version is pinned in `web/package.json`.
 
 Rust on the host is not required for this start. The image build uses the
@@ -118,6 +118,29 @@ npm run dev --prefix web
 
 Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 `/api` to `http://127.0.0.1:8080`. Port 5173 is fixed.
+
+## CI and releases
+
+Production uses `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`. For a same-repository
+PR to `main` that requires a release, prepare the image before merging and
+verify that GitHub Actions reports `production-candidate/readiness` as
+successful on the current PR head.
+If the status stays pending after an automatic build, run **Prepare production
+candidate** directly as described in the runbook. After merge, **CI** verifies
+the candidate for the final `main` tree and sends it to the **Deploy lewo.app**
+receiver in `config-cherryserver`. The runbook covers recovery and return to v1.
+[Production release runbook](deploy/ansible/production-image-release.md)
+
+If a commit is already on `main` after a direct push and needs a production
+release, prepare a candidate for the current `main` SHA and promote it through
+**CI**. [Release the current `main`](deploy/ansible/production-image-release.md#выпуск-текущего-main)
+
+Run the full Rust, web and quickstart suites on demand through **CI** with
+`revision`, `source_run` and `source_attempt` blank.
+
+A push to `test` runs **Deploy test.lewo.app** and uses the pushed commit's
+`Containerfile` and the separate `lewo-test` Firebase project.
+[Test release runbook](deploy/isolated-test/release-runbook.md)
 
 ## Where this is specified
 
