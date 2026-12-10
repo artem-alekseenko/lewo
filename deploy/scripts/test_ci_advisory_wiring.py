@@ -41,7 +41,9 @@ class CiAdvisoryWiringTests(unittest.TestCase):
     def test_candidate_advisories_use_frozen_inputs_in_a_read_only_job(self) -> None:
         candidate = CANDIDATE_WORKFLOW.read_text(encoding="utf-8")
         resolver, rest = candidate.split("  advisories:\n", 1)
-        advisories, publisher = rest.split("  candidate:\n", 1)
+        advisories, rest = rest.split("  build-candidate:\n", 1)
+        builder, publisher = rest.split("  candidate:\n", 1)
+        publisher = publisher.split("  publish-production-cache:\n", 1)[0]
         self.assertIn("workflow_dispatch:", resolver)
         self.assertIn("github.ref == 'refs/heads/main'", resolver)
         self.assertIn("github.repository == 'artem-alekseenko/lewo'", resolver)
@@ -55,7 +57,8 @@ class CiAdvisoryWiringTests(unittest.TestCase):
         self.assertIn("python3 deploy/scripts/candidate_evidence.py verify-source", advisories)
         self.assertIn("bash deploy/scripts/dependency-advisories.sh", advisories)
         self.assertNotIn("packages: write", advisories)
-        self.assertIn("needs: [resolve, advisories]", publisher)
+        self.assertIn("needs: [resolve, advisories]", builder)
+        self.assertIn("needs: [resolve, build-candidate]", publisher)
         self.assertNotIn("if:", publisher)  # GitHub's default success() guards both dependencies.
         self.assertIn("candidate_source: ${{ needs.resolve.outputs.source }}", publisher)
 

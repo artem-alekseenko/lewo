@@ -129,11 +129,11 @@ export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_REQUIRED_FLAGS = [
   "repository-key",
   "plan-source-revision",
   "source-plan-locator",
-  "baseline-source-locator",
 ] as const;
 
 export const DEVELOPMENT_PREFLIGHT_ADOPT_CLI_ALLOWED_FLAGS = [
   ...DEVELOPMENT_PREFLIGHT_ADOPT_CLI_REQUIRED_FLAGS,
+  "baseline-source-locator",
   "max-provider-invocations",
   "max-total-tokens",
   "budget-stop-threshold-percent",
@@ -310,12 +310,12 @@ export interface DevelopmentAdoptCliRequest {
   maxPhasesPerRun?: number;
 }
 
-/** Plan + baseline identity for adopt-mode development:preflight. */
+/** Plan identity and optional adoption baseline for development:preflight. */
 export interface DevelopmentPreflightAdoptCliRequest {
   repositoryKey: string;
   planSourceRevision: string;
   sourcePlanLocator: string;
-  baselineSourceLocator: string;
+  baselineSourceLocator?: string;
   maxProviderInvocationAttempts?: number;
   maxTotalTokens?: number;
   budgetStopThresholdPercent?: number;
@@ -387,9 +387,9 @@ export function parseDevelopmentAdoptCliArgv(
 }
 
 /**
- * Parse argv for development:preflight adopt mode (baseline-aware readiness).
+ * Parse argv for development:preflight.
  *
- * Requires the same plan/baseline identity flags as development:adopt.
+ * Supplying a baseline locator selects the same authority as development:adopt.
  * Rejects raw task-key / completed / digests / correlation / base revision.
  */
 export function parseDevelopmentPreflightAdoptCliArgv(
@@ -411,7 +411,9 @@ export function parseDevelopmentPreflightAdoptCliArgv(
     repositoryKey: flags["repository-key"]!,
     planSourceRevision: flags["plan-source-revision"]!,
     sourcePlanLocator: flags["source-plan-locator"]!,
-    baselineSourceLocator: flags["baseline-source-locator"]!,
+    ...(flags["baseline-source-locator"] !== undefined
+      ? { baselineSourceLocator: flags["baseline-source-locator"] }
+      : {}),
     ...optionalBudgetFields(flags),
     ...optionalTaskBatchFields(flags),
   };

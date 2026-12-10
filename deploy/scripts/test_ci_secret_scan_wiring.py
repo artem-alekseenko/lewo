@@ -80,6 +80,11 @@ class CiSecretScanWiringTests(unittest.TestCase):
         self.assertIn("bash deploy/scripts/dependency-advisories.sh", self.ci)
         self.assertIn("backend/deny.toml", self.ci)
 
+    def test_missing_candidate_build_is_safe_for_ordinary_ci(self) -> None:
+        # GitHub evaluates expressions in this reusable job even when a
+        # candidate-only step will be skipped.
+        self.assertNotRegex(self.text, r"fromJSON\(inputs\.candidate_build\s*\)")
+
     def test_secret_scan_job_does_not_use_runtime_compose_or_host_secrets(self) -> None:
         self.assertNotRegex(self.text, r"(?m)^\s+run:.*deploy/compose\.yaml")
         self.assertNotIn("docker.sock", self.text)

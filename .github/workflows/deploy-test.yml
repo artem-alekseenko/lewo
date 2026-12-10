@@ -23,6 +23,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      TEST_CACHE_REF: ghcr.io/artem-alekseenko/lewo-test-build-cache:test
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
@@ -31,11 +33,17 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Log in to publish the test image and its private build cache
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build and publish by commit SHA
         id: publish
         shell: bash
         env:
-          REGISTRY_TOKEN: ${{ github.token }}
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_TEST_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.LEWO_TEST_FIREBASE_APP_ID }}
           VITE_FIREBASE_PROJECT_ID: lewo-test
@@ -44,18 +52,17 @@ jobs:
         run: |
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_TEST_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_TEST_FIREBASE_APP_ID}"
-          : "${REGISTRY_TOKEN:?GitHub Actions token is required}"
-          registry_auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$REGISTRY_TOKEN" | base64 -w0)
-          unset REGISTRY_TOKEN
 
+          docker buildx create --name lewo-test --driver docker-container
           metadata="$RUNNER_TEMP/lewo-test-image.json"
-          DOCKER_AUTH_CONFIG="{\"auths\":{\"ghcr.io\":{\"auth\":\"$registry_auth\"}}}" \
-            docker buildx build --push --platform linux/amd64 --target production \
-              --file deploy/Containerfile --tag "$TEST_IMAGE:$GITHUB_SHA" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
-              --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
-              --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT --metadata-file "$metadata" .
+          docker buildx build --builder lewo-test --progress=plain --push --platform linux/amd64 --target production \
+            --cache-from "type=registry,ref=$TEST_CACHE_REF" \
+            --cache-to "type=registry,ref=$TEST_CACHE_REF,mode=max,oci-mediatypes=true,image-manifest=true,ignore-error=true" \
+            --file deploy/Containerfile --tag "$TEST_IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
+            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
+            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT --metadata-file "$metadata" .
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 

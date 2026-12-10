@@ -34,12 +34,12 @@ def verify_source(checkout):
         raise ValueError("Candidate checkout does not match the resolved tree")
 
 
-def fingerprint():
+def fingerprint(builder="default"):
     buildx = command("docker", "buildx", "version")
-    inspection = command("docker", "buildx", "inspect", "--bootstrap", "default")
+    inspection = command("docker", "buildx", "inspect", "--bootstrap", builder)
     versions = re.findall(r"^[ \t]*BuildKit(?: version)?:[ \t]+(\S+)[ \t]*$", inspection, re.MULTILINE)
     if len(versions) != 1:
-        raise ValueError("Expected one BuildKit version for the default builder")
+        raise ValueError(f"Expected one BuildKit version for builder {builder}")
     print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=versions[0]))
 
 
@@ -102,7 +102,7 @@ def main():
     modes = parser.add_subparsers(dest="mode", required=True)
     verify = modes.add_parser("verify-source")
     verify.add_argument("checkout", type=Path)
-    modes.add_parser("fingerprint")
+    modes.add_parser("fingerprint").add_argument("builder", nargs="?", default="default")
     modes.add_parser("fingerprint-configured")
     write = modes.add_parser("write")
     write.add_argument("output", type=Path)
@@ -111,7 +111,7 @@ def main():
         if args.mode == "verify-source":
             verify_source(args.checkout)
         elif args.mode == "fingerprint":
-            fingerprint()
+            fingerprint(args.builder)
         elif args.mode == "fingerprint-configured":
             configured_fingerprint()
         else:

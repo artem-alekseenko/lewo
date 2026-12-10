@@ -11,7 +11,10 @@ from tempfile import TemporaryDirectory
 from textwrap import dedent
 import unittest
 
-from test_ci_quickstart_filter_wiring import CI_WORKFLOW, REPO_ROOT, job_block
+if __package__:
+    from .test_ci_quickstart_filter_wiring import CI_WORKFLOW, REPO_ROOT, job_block
+else:
+    from test_ci_quickstart_filter_wiring import CI_WORKFLOW, REPO_ROOT, job_block
 
 
 REVISION = "a" * 40
@@ -96,6 +99,62 @@ class CiEventWiringTests(unittest.TestCase):
                     guard_allows(job_block(ci, "deploy-production"), context),
                     has_candidate or "production-image" in expected,
                 )
+
+
+class TestStandCacheWiringTests(unittest.TestCase):
+    def test_build_uses_isolated_registry_cache_and_preserves_digest_handoff(self):
+        workflow = CI_WORKFLOW.with_name("deploy-test.yml").read_text()
+        build = job_block(workflow, "build")
+        for line in (
+            "github.repository == 'artem-alekseenko/lewo' && !github.event.deleted",
+            "packages: write", "ref: ${{ github.sha }}", "registry: ghcr.io",
+            "password: ${{ github.token }}", "digest: ${{ steps.publish.outputs.digest }}",
+        ):
+            self.assertIn(line, build)
+        self.assertLess(build.index("docker/login-action@"), build.index("id: publish"))
+        cache = "ghcr.io/artem-alekseenko/lewo-test-build-cache:test"
+        image = "ghcr.io/artem-alekseenko/lewo-isolated-test-stand"
+        self.assertIn(f"TEST_CACHE_REF: {cache}", build)
+        self.assertIn(f"TEST_IMAGE: {image}", workflow)
+        self.assertIn("DIGEST: ${{ needs.build.outputs.digest }}", job_block(workflow, "deploy"))
+        script = dedent("""\
+            docker() {
+                printf '%s\\n' "$*"
+                if [[ "$1 $2" == 'buildx create' ]]; then
+                    return 0
+                fi
+                [[ "$1 $2" == 'buildx build' ]] || return 99
+                [[ "$BUILD_FAIL" == 0 ]] || return 41
+                printf '{"containerimage.digest":"%s"}\\n' "$FIXTURE_DIGEST" > "$RUNNER_TEMP/lewo-test-image.json"
+            }
+        """) + shell_step(build, "Build and publish by commit SHA")
+        for fail in ("0", "1"):
+            with self.subTest(build_fails=fail), TemporaryDirectory() as temp:
+                output = Path(temp) / "output"
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", script],
+                    env={
+                        "PATH": os.environ["PATH"], "RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(output),
+                        "GITHUB_SHA": REVISION, "VITE_FIREBASE_API_KEY": "fixture",
+                        "VITE_FIREBASE_APP_ID": "fixture", "TEST_CACHE_REF": cache,
+                        "TEST_IMAGE": image, "FIXTURE_DIGEST": DIGEST, "BUILD_FAIL": fail,
+                    },
+                    capture_output=True, text=True,
+                )
+                create, publish = result.stdout.splitlines()
+                self.assertEqual(create, "buildx create --name lewo-test --driver docker-container")
+                self.assertIn("--builder lewo-test --progress=plain --push --platform linux/amd64 --target production", publish)
+                self.assertIn(f"--cache-from type=registry,ref={cache} ", publish)
+                self.assertIn(
+                    f"--cache-to type=registry,ref={cache},mode=max,oci-mediatypes=true,image-manifest=true,ignore-error=true ",
+                    publish,
+                )
+                self.assertIn(f"--tag {image}:{REVISION} ", publish)
+                self.assertEqual(result.returncode, 41 if fail == "1" else 0, result.stderr)
+                if fail == "1":
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(output.read_text(), f"digest={DIGEST}\n")
 
 
 class ProductionPromotionFixture:
@@ -221,6 +280,83 @@ class ProductionPromotionFixture:
 
     def assert_passed(self, result):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+
+class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        workflow = CI_WORKFLOW.with_name("production-candidate.yml").read_text()
+        self.build = job_block(workflow, "build-candidate")
+        self.publish = job_block(workflow, "publish-production-cache")
+        self.cache_ref = re.search(r"(?m)^  PRODUCTION_CACHE_REF: (\S+)$", workflow)[1]
+
+    def test_candidate_cache_permissions_and_exact_main_publication(self):
+        self.assertIn("name: Build and publish verified candidate / Build production image", self.build)
+        self.assertIn("packages: read", self.build)
+        self.assertNotIn("packages: write", self.build)
+        self.assertIn("fromJSON(needs.resolve.outputs.source).pr_number == null", self.build)
+        self.assertIn("if: env.EXPORT_PRODUCTION_CACHE == 'true'", self.build)
+        self.assertIn("needs: [resolve, build-candidate, candidate]", self.publish)
+        self.assertIn("fromJSON(needs.resolve.outputs.source).pr_number == null", self.publish)
+        self.assertIn("needs.build-candidate.outputs.attempt == github.run_attempt", self.publish)
+        self.assertIn("needs.build-candidate.outputs.cache_artifact_id != ''", self.publish)
+        self.assertIn("packages: write", self.publish)
+        self.assertNotIn("actions/checkout", self.publish)
+        self.assertIn("artifact-ids: ${{ needs.build-candidate.outputs.cache_artifact_id }}", self.publish)
+        self.assertNotIn("packages:", job_block(self.workflow, "check-image"))
+        self.assertEqual(self.cache_ref, "ghcr.io/artem-alekseenko/lewo-production-build-cache:main")
+
+    def test_candidate_build_fingerprints_and_uses_same_builder(self):
+        def revision(ref):
+            return subprocess.check_output(["git", "rev-parse", ref], cwd=REPO_ROOT, text=True).strip()
+
+        sha = revision("HEAD")
+        tree = revision("HEAD^{tree}")
+        (self.root / "candidate-tooling").symlink_to(REPO_ROOT)
+        build_args = self.root / "build-args"
+        self.stub("docker", """
+            case "$*" in
+              'buildx create --name lewo-candidate --driver docker-container') ;;
+              'buildx version') printf '%s\\n' "$LEWO_PROD_BUILDX_VERSION" ;;
+              'buildx inspect --bootstrap lewo-candidate') printf 'BuildKit version: %s\\n' "$LEWO_PROD_BUILDKIT_VERSION" ;;
+              'buildx build '*) printf '%s\\n' "$@" > "$FIXTURE_BUILD_ARGS" ;;
+              'image inspect '*) printf '%s\\n' "$EXPECTED_DIGEST" ;;
+              'image save '*) ;;
+              *) exit 98 ;;
+            esac
+        """)
+        for pr_number in (42, None):
+            with self.subTest(pr_number=pr_number):
+                source = json.dumps({
+                    "attempt": "1", "repository": self.env["GITHUB_REPOSITORY"],
+                    "build_sha": sha, "build_tree": tree, "pr_number": pr_number,
+                })
+                self.output.write_text("")
+                self.assert_passed(self.run_step(
+                    self.build, "Build the production image", CANDIDATE_SOURCE=source,
+                    LEWO_BUILD_SHA=sha, GITHUB_WORKSPACE=str(self.root), RUNNER_TEMP=str(self.root),
+                    FIXTURE_BUILD_ARGS=str(build_args), PRODUCTION_CACHE_REF=self.cache_ref,
+                    EXPORT_PRODUCTION_CACHE=str(pr_number is None).lower(),
+                ))
+                args = build_args.read_text().splitlines()
+                self.assertEqual(args[:6], ["buildx", "build", "--builder", "lewo-candidate",
+                                            "--cache-from", f"type=registry,ref={self.cache_ref}"])
+                self.assertEqual("--cache-to" in args, pr_number is None)
+                if pr_number is None:
+                    self.assertIn(f"type=local,dest={self.root}/production-build-cache,mode=max,"
+                                  "oci-mediatypes=true,image-manifest=true,ignore-error=true", args)
+                self.assertIn(f"public_input_sha256={self.fingerprint}\n", self.output.read_text())
+                self.assertIn(f"image_id={DIGEST}\nattempt=1\n", self.output.read_text())
+
+    def test_invalid_cache_index_never_contacts_registry(self):
+        cache = self.root / "production-build-cache"
+        cache.mkdir()
+        (cache / "index.json").write_text(json.dumps({"manifests": [{"digest": "invalid"}]}))
+        self.stub("oras", 'touch "$FIXTURE_PAYLOAD"')
+        result = self.run_step(self.publish, "Upload the cache manifest and layers to GHCR",
+                               RUNNER_TEMP=str(self.root), PRODUCTION_CACHE_REF=self.cache_ref)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.payload.exists())
 
 
 class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):

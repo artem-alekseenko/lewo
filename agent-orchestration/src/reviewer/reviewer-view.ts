@@ -81,6 +81,8 @@ export function materializeTrustedReviewerView(input: {
   renderAttempt: number;
   archiveBytes: Uint8Array;
   verifiedEvidence: readonly VerifiedEvidenceItem[];
+  /** Paths from the implementation report, used only to order existing index entries. */
+  focusPaths?: readonly string[];
 }): TrustedReviewerView {
   const viewsParent = ensureDirContained(input.storageRoot, [
     ...runRootSegments(input.executionScopeKey),
@@ -109,6 +111,7 @@ export function materializeTrustedReviewerView(input: {
   const subjectIndex = materializePassiveSubjectProjection({
     archiveBytes: input.archiveBytes,
     subjectDataAbs,
+    focusPaths: input.focusPaths ?? [],
   });
   const subjectIndexAbs = path.join(viewRootAbs, "subject-index.json");
   writeExclusiveReadonlyFile(
@@ -123,7 +126,8 @@ export function materializeTrustedReviewerView(input: {
     const orderPrefix = String(i).padStart(3, "0");
     // Opaque staging name from digest — never from ArtifactRef text.
     const opaque = hashToSafeFileStem(item.binding.digest);
-    const relativePath = `${orderPrefix}-${opaque}.bin`;
+    const extension = isUtf8EvidenceText(item.bytes) ? "txt" : "bin";
+    const relativePath = `${orderPrefix}-${opaque}.${extension}`;
     const stagingAbs = path.join(evidenceDirAbs, relativePath);
     if (!stagingAbs.startsWith(`${evidenceDirAbs}${path.sep}`)) {
       failBoundary(
@@ -187,9 +191,10 @@ export function materializeTrustedReviewerView(input: {
 export function canonicalizeReviewerSubjectIndex(
   index: ReviewerSubjectIndex,
 ): string {
-  return `${JSON.stringify({
-    schemaVersion: index.schemaVersion,
-    entries: index.entries.map((entry) => ({
+  // One entry per line lets file readers page through a large index without
+  // truncating the JSON object for any individual repository path.
+  const rows = index.entries.map((entry) =>
+    JSON.stringify({
       originalPath: entry.originalPath,
       entryType: entry.entryType,
       passiveObjectId: entry.passiveObjectId,
@@ -197,8 +202,27 @@ export function canonicalizeReviewerSubjectIndex(
       byteLength: entry.byteLength,
       gitMode: entry.gitMode,
       symlinkTarget: entry.symlinkTarget,
-    })),
-  })}\n`;
+    }),
+  );
+  return [
+    "{",
+    `"schemaVersion":${JSON.stringify(index.schemaVersion)},`,
+    '"entries":[',
+    rows.join(",\n"),
+    "]",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function isUtf8EvidenceText(bytes: Uint8Array): boolean {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // Apart from whitespace, control characters identify non-text evidence.
+    return !/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(text);
+  } catch {
+    return false;
+  }
 }
 
 export function derivePassiveSubjectObjectId(originalPath: string): string {
@@ -351,7 +375,7 @@ export function assertPassiveReviewerViewInvariant(viewRootAbs: string): void {
       assertRegularReadonlyFile(path.join(evidenceAbs, name));
       continue;
     }
-    if (!/^[0-9]{3}-[0-9a-f]{64}\.bin$/.test(name)) {
+    if (!/^[0-9]{3}-[0-9a-f]{64}\.(?:txt|bin)$/.test(name)) {
       failBoundary(
         "orchestration_invariant_failed",
         "reviewer evidence directory contains a non-opaque name",
@@ -365,6 +389,7 @@ export function assertPassiveReviewerViewInvariant(viewRootAbs: string): void {
 function materializePassiveSubjectProjection(input: {
   archiveBytes: Uint8Array;
   subjectDataAbs: string;
+  focusPaths: readonly string[];
 }): ReviewerSubjectIndex {
   const entries = parseGitArchiveTar(input.archiveBytes);
   if (entries.length > MAX_SUBJECT_ENTRIES) {
@@ -395,13 +420,15 @@ function materializePassiveSubjectProjection(input: {
     indexEntries.push(mapped);
   }
 
-  indexEntries.sort((a, b) =>
-    a.originalPath < b.originalPath
-      ? -1
-      : a.originalPath > b.originalPath
-        ? 1
-        : 0,
-  );
+  const focusPaths = new Set(input.focusPaths);
+  indexEntries.sort((a, b) => {
+    const focusOrder = Number(focusPaths.has(b.originalPath)) -
+      Number(focusPaths.has(a.originalPath));
+    if (focusOrder !== 0) return focusOrder;
+    if (a.originalPath < b.originalPath) return -1;
+    if (a.originalPath > b.originalPath) return 1;
+    return 0;
+  });
   return {
     schemaVersion: REVIEWER_SUBJECT_INDEX_SCHEMA_VERSION,
     entries: indexEntries,
