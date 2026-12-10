@@ -60,8 +60,10 @@ class CiSbomWiringTests(unittest.TestCase):
         writer, upload = self.text.split("- name: Write candidate manifest and SBOM\n", 1)[1].split(
             "- name: Upload promotable candidate evidence\n", 1
         )
-        upload = upload.split("- name: Write production release inputs", 1)[0]
-        guard = "if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}"
+        guard = "if: ${{ success() && inputs.production }}"
+        job_guard = self.text.split("\n  image:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("github.event_name == 'workflow_dispatch'", job_guard)
+        self.assertNotIn("production-release-inputs", self.text)
         self.assertIn(guard, writer)
         self.assertIn(guard, upload)
         self.assertIn("name: production-candidate-${{ github.run_attempt }}", upload)

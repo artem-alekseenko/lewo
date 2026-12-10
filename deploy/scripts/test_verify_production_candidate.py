@@ -362,7 +362,7 @@ class ProducerToDispatchTests(CandidateEvidenceFixture, ProductionPromotionFixtu
             "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
             **overrides,
         }
-        self.assert_passed(self.run_step(self.candidate, "Require v2 and check the destination", **env))
+        self.assert_passed(self.run_step(self.candidate, "Check the destination", **env))
         with self.serve_evidence(self.manifest_bytes):
             self.responses_file.write_text(json.dumps(self.responses))
             self.archive_file.write_bytes(self.archive)
@@ -370,7 +370,6 @@ class ProducerToDispatchTests(CandidateEvidenceFixture, ProductionPromotionFixtu
 
         outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
         if not guard_allows(self.deployment, {
-            "needs.production-image.result": "skipped",
             "needs.prebuilt-candidate.result": "failure" if verified.returncode else "success",
             "needs.prebuilt-candidate.outputs.source_run": outputs.get("source_run", ""),
         }):

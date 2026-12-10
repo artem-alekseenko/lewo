@@ -1,17 +1,17 @@
 # Выпуск прод-образа LEWO
 
-Прод `lewo.app` работает по **v2** (`LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`). Образ `ghcr.io/artem-alekseenko/lewo` готовится до слияния PR, а приёмник `config-cherryserver` закрепляет проверенный digest в инвентаре после успешной выкладки. Для возврата к v1 используйте [процедуру восстановления](#восстановление-и-возврат-на-v1). [Спецификация 013](../../specs/013-prebuilt-production-release/spec.md)
+Образ для `lewo.app` готовится до слияния PR. CI проверяет уже собранного кандидата, а приёмник `config-cherryserver` закрепляет проверенный digest в инвентаре после успешной выкладки. Для выпуска текущего SHA `main` используйте [процедуру восстановления](#выпуск-текущего-main). [Спецификация 013](../../specs/013-prebuilt-production-release/spec.md)
 
 ## Когда запускаются проверки
 
 | Событие | Проверки и доставка |
 | --- | --- |
 | Открытие, повторное открытие или обновление head PR из `artem-alekseenko/lewo` в `main` | **Production candidate readiness** проверяет актуальность PR и при необходимости запускает **Prepare production candidate** на доверенном `main`. |
-| Обычный PR | **CI** проверяет сообщения коммитов, зависимости и образ с конфигурацией `lewo-local-smoke`. При v1 автоматически запускаются также полные проверки Rust, web и quickstart. |
-| Push в `main`, включая слияние PR | При v1 **CI** проверяет коммиты, зависимости, Rust, web и quickstart, затем собирает, сканирует и публикует образ по SHA. При v2 **CI** проверяет коммиты и проверяет уже подготовленного кандидата, если требуется доставка. |
-| Push в другую ветку или тег, кроме ветки `test` | **CI** проверяет зависимости и образ с конфигурацией `lewo-local-smoke`. При v1 автоматически запускаются также полные проверки Rust, web и quickstart. |
+| Обычный PR | **CI** проверяет сообщения коммитов, зависимости и образ с конфигурацией `lewo-local-smoke`. |
+| Push в `main`, включая слияние PR | **CI** проверяет коммиты и проверяет уже подготовленного кандидата, если требуется доставка. |
+| Push в другую ветку или тег, кроме ветки `test` | **CI** проверяет зависимости и образ с конфигурацией `lewo-local-smoke`. |
 | Push в `test` | **Deploy test.lewo.app** собирает тестовый образ с Firebase-проектом `lewo-test`. |
-| Ручной **CI** на выбранной ветке | Оставьте `revision`, `source_run` и `source_attempt` пустыми для полных проверок Rust, web и quickstart. Для восстановления по v2 заполните все три поля на `main`. |
+| Ручной **CI** на выбранной ветке | Оставьте `revision`, `source_run` и `source_attempt` пустыми для полных проверок Rust, web и quickstart. Для восстановления выпуска заполните все три поля на `main`. |
 
 [CI](../../.github/workflows/ci.yml) · [Проверка образа](../../.github/workflows/check-image.yml) · [Выкладка тестовой ветки](../isolated-test/release-runbook.md)
 
@@ -45,22 +45,23 @@ Merge commit, squash и rebase поддерживаются для однозн�
 
 Задайте `LEWO_PROD_FIREBASE_API_KEY` и `LEWO_PROD_FIREBASE_APP_ID` в **Settings → Secrets and variables → Actions → Variables** репозитория `artem-alekseenko/lewo`. Возьмите `apiKey` и `appId` из веб-конфигурации Firebase. Сборка передаёт их как `VITE_FIREBASE_API_KEY` и `VITE_FIREBASE_APP_ID` вместе с `VITE_FIREBASE_PROJECT_ID=lewo-prod`, `VITE_FIREBASE_AUTH_DOMAIN=lewo-prod.firebaseapp.com` и пустым `VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT`. Платформа — `linux/amd64`, цель — `production` из `deploy/Containerfile`. Выдайте Lewo роль `Write` в **Manage Actions access** приватного пакета `lewo`.
 
-Для v2 задайте `LEWO_PROD_BUILDX_VERSION` равной полному выводу `docker buildx version`, а `LEWO_PROD_BUILDKIT_VERSION` — значению поля `BuildKit version` (в старых версиях Buildx — `BuildKit`) из `docker buildx inspect --bootstrap lewo-candidate`. Workflow создаёт `lewo-candidate` с драйвером `docker-container` и вычисляет fingerprint по фактическим версиям. При проверке на `main` CI сверяет его с fingerprint из настроенных версий, публичных аргументов, платформы и цели. После смены builder или входов сверьте обе версии и подготовьте свежего кандидата. Для dispatch в обоих режимах используются переменная `LEWO_RELEASE_APP_CLIENT_ID` и секрет `LEWO_RELEASE_APP_PRIVATE_KEY` GitHub App с доступом Actions Write к `config-cherryserver`.
+Задайте `LEWO_PROD_BUILDX_VERSION` равной полному выводу `docker buildx version`, а `LEWO_PROD_BUILDKIT_VERSION` — значению поля `BuildKit version` (в старых версиях Buildx — `BuildKit`) из `docker buildx inspect --bootstrap lewo-candidate`. Workflow создаёт `lewo-candidate` с драйвером `docker-container` и вычисляет fingerprint по фактическим версиям. При проверке на `main` CI сверяет его с fingerprint из настроенных версий, публичных аргументов, платформы и цели. После смены builder или входов сверьте обе версии и подготовьте свежего кандидата. Для запуска приёмника используются переменная `LEWO_RELEASE_APP_CLIENT_ID` и секрет `LEWO_RELEASE_APP_PRIVATE_KEY` GitHub App с доступом Actions Write к `config-cherryserver`.
 
-Промежуточный кеш кандидата хранится в отдельном приватном пакете `ghcr.io/artem-alekseenko/lewo-production-build-cache:main`. Для прогрева запустите **Prepare production candidate** на `main` без входов: после успешного сканирования и проверки опубликованного образа отдельное задание загрузит кеш точного `main`. Проверьте приватность пакета и роль `Write` для Lewo в **Manage Actions access**. Сборки PR только читают этот кеш; при первом запуске без кеша слои собираются с нуля. Доступ Actions к пакету и повторное использование слоёв проверяйте по журналу следующего кандидата; локальный build этого не подтверждает.
+Промежуточный кеш кандидата хранится в отдельном приватном пакете `ghcr.io/artem-alekseenko/lewo-production-build-cache:main`. Для прогрева запустите **Prepare production candidate** на `main` без входов. После успешного сканирования и проверки опубликованного образа задание **Publish the exact-main production build cache** публикует кеш для собранной ревизии `main`. Проверьте успешный статус самого задания и digest в журнале `oras cp`. Из-за `continue-on-error` весь workflow может завершиться успешно при сбое этого задания.
+
+Проверьте приватность пакета и доступ Lewo на запись в **Manage Actions access**. Сборки PR используют кеш в режиме чтения и собирают слои с нуля, если кеш пуст. Для проверки повторного использования посмотрите в следующем запуске GitHub Actions успешный импорт `lewo-production-build-cache:main` и отметки `CACHED` у шагов `cargo chef cook` и `cargo build`. Запускайте **CI** с параметрами выпуска только для согласованной выкладки.
 
 - **Prepare production candidate** собирает зафиксированные исходники PR или точного `main`, проверяет зависимости, формирует SBOM, выполняет поиск секретов и скан уязвимостей. После публикации и проверки образа в GHCR загружает `production-candidate-<run_attempt>` с файлами `manifest.json` и `application-image.cdx.json`. Срок пригодности кандидата — 24 часа с отметки сканирования, срок хранения артефакта — 2 дня. [Prepare production candidate](../../.github/workflows/production-candidate.yml)
-- В v1 блок **Lewo production candidate** в сводке **CI** и артефакт `production-release-inputs` с файлом `lewo-production-image.yml` содержат SHA коммита, ссылку на запуск, закреплённый digest, результат проверки и хеш SBOM.
 
 ## Приёмник и проверка выкладки
 
-**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. При отсутствии подходящего кандидата результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. В v2 приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. В v1 приёмник получает `revision` и `source_run` от push-запуска **CI**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
+**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. При отсутствии подходящего кандидата результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. Приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
 
-GitHub App приёмника v2 читает Actions, Contents, Pull requests и Actions Variables в Lewo. Для нового окружения проверьте контракт и короткий путь на изолированном стенде до переключения. Режим выпуска меняет владелец. [Runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md)
+GitHub App приёмника читает Actions, Contents, Pull requests и Actions Variables в Lewo. Для нового окружения проверьте контракт и короткий путь на изолированном стенде до переключения. [Runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md)
 
-Приёмник v2 проверяет доказательства и выбирает `app-only` для совместимого обновления либо `full`, если нужен полный плейбук. Для подтверждения релиза проверяются digest запущенного образа и HTTP 200 на `/`, `/live` и `/ready`. **CI** читает `release-result.json` из артефакта `production-release-result-1` первой попытки приёмника. Сводка показывает результат, ожидание обоих workflow и время готовности по более поздней отметке из `/ready` и проверки digest. Для успешной автоматической выкладки `app-only` сводка фиксирует `over-budget`, если готовность подтверждена позже чем через 300 секунд от события push. Выкладка продолжается при превышении порога.
+Приёмник проверяет доказательства и выбирает `app-only` для совместимого обновления либо `full`, если нужен полный плейбук. Для подтверждения релиза проверяются digest запущенного образа и HTTP 200 на `/`, `/live` и `/ready`. **CI** читает `release-result.json` из артефакта `production-release-result-1` первой попытки приёмника. Сводка показывает результат, ожидание обоих workflow и время готовности по более поздней отметке из `/ready` и проверки digest. Для успешной автоматической выкладки `app-only` сводка фиксирует `over-budget`, если готовность подтверждена позже чем через 300 секунд от события push. Выкладка продолжается при превышении порога.
 
-## Восстановление и возврат на v1
+## Восстановление выпуска
 
 Если приёмник завершился ошибкой, сначала проверьте его `production-release-result-1/release-result.json` и состояние сервера. Когда тот же SHA остаётся вершиной `main`, а кандидат PR действителен, исправьте причину и повторите неуспешные задания исходного push-запуска **CI** в Lewo.
 
@@ -68,11 +69,11 @@ GitHub App приёмника v2 читает Actions, Contents, Pull requests �
 gh run rerun "$ci_run" --repo artem-alekseenko/lewo --failed
 ```
 
-Здесь `ci_run` — ID исходного запуска Lewo. Повтор создаёт новый запуск приёмника. Повторная попытка прежнего запуска **Deploy lewo.app** не подходит для v2.
+Здесь `ci_run` — ID исходного запуска Lewo. Повтор создаёт новый запуск приёмника. Каждая выкладка использует первую попытку нового запуска **Deploy lewo.app**.
 
 ### Выпуск текущего main
 
-Прямой push обновляет `main`. Если автоматическая выкладка остановилась с `missing-candidate` и коммит нужно выпустить, подготовьте кандидата для текущего SHA `main`. Этот же порядок подходит, когда прежний кандидат просрочен или его артефакт недоступен.
+Если push-запуск **CI** остановился с `missing-candidate` и текущую ревизию нужно выпустить, подготовьте кандидата для точного SHA `main`. Это применяется после прямого push, при истечении срока кандидата или недоступности артефакта, а также при изменении отпечатка политики выпуска после слияния PR. Например, замена ORAS в `production-candidate.yml` меняет этот отпечаток.
 
 #### Подготовить кандидата
 
@@ -90,7 +91,7 @@ gh workflow run production-candidate.yml --repo artem-alekseenko/lewo --ref main
 
 Сверьте `build_sha` из манифеста с текущим SHA `main` и проверьте `expires_at`. Если `main` продвинулся или срок кандидата истёк, соберите кандидата заново.
 
-После одобрения выпуска при включённом v2 откройте **Actions → CI → Run workflow**, выберите `main` и заполните поля из `manifest.json`.
+После одобрения выпуска откройте **Actions → CI → Run workflow**, выберите `main` и заполните поля из `manifest.json`.
 
 | Поле в CI | Поле в `manifest.json` |
 | --- | --- |
@@ -107,17 +108,7 @@ gh workflow run ci.yml --repo artem-alekseenko/lewo --ref main \
 
 Дождитесь, пока **CI** подтвердит результат **Deploy lewo.app**.
 
-### Возврат на v1
-
-Для возврата к v1 владелец задаёт прежний режим в Lewo.
-
-```bash
-gh variable set LEWO_PRODUCTION_RELEASE_PROTOCOL --repo artem-alekseenko/lewo --body v1
-```
-
-Следующий push в `main` снова запускает полный CI и сборку образа по v1. Для выпуска уже существующего SHA `main` используйте проверенный результат его v1 CI или ручную процедуру ниже по согласованию с владельцем.
-
-## Ручной выпуск по v1
+## Ручной выпуск через Ansible
 
 ### 1. Сборка из чистого worktree
 
@@ -196,9 +187,9 @@ printf 'lewo_app_image: %s\n' "$lewo_pin"
 
 | Поле | Значение |
 | --- | --- |
-| `lewo_app_image` | `ghcr.io/artem-alekseenko/lewo@sha256:…` из сводки CI или ручного шага 4 |
-| `lewo_image_scan_status` | `passed` из сводки CI или после успешных ручных шагов 2 и 4 для того же образа |
-| `lewo_sbom_sha256` | Хеш `application-image.cdx.json` из сводки CI или ручного шага 2 |
+| `lewo_app_image` | `ghcr.io/artem-alekseenko/lewo@sha256:…` из манифеста кандидата или ручного шага 4 |
+| `lewo_image_scan_status` | `passed` после проверки кандидата или успешных ручных шагов 2 и 4 для того же образа |
+| `lewo_sbom_sha256` | Хеш `application-image.cdx.json` из манифеста кандидата или ручного шага 2 |
 
 Комментарий над `lewo_app_image` укажите с коммитом LEWO, из которого собран образ. Сервер скачивает приватный пакет с учётными данными `vault_lewo_registry_username` и `vault_lewo_registry_password` из `host_vars/cherryserver_01/lewo-vault.yml`.
 

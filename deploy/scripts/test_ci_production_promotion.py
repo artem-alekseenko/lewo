@@ -63,42 +63,32 @@ class CiEventWiringTests(unittest.TestCase):
 
     def test_jobs_for_manual_pr_and_push_events(self):
         ci = CI_WORKFLOW.read_text()
-        jobs = (
-            "verify", "quickstart-filters", "commitlint", "advisories",
-            "check-image", "prebuilt-candidate", "production-image",
-        )
+        jobs = ("verify", "quickstart-filters", "commitlint", "advisories", "check-image", "prebuilt-candidate")
         full = {"verify", "quickstart-filters"}
         pr = {"commitlint", "advisories", "check-image"}
-        legacy_main = full | {"commitlint", "advisories", "production-image"}
         cases = (
-            ("workflow_dispatch", "refs/heads/main", "v2", {}, full),
-            ("workflow_dispatch", "refs/heads/topic", "v2", {}, full),
-            ("workflow_dispatch", "refs/heads/main", "v2", RECOVERY_INPUTS, {"prebuilt-candidate"}),
-            ("workflow_dispatch", "refs/heads/main", "v2", {"inputs.source_attempt": "3"}, {"prebuilt-candidate"}),
-            ("pull_request", "refs/pull/42/merge", "v2", {}, pr),
-            ("push", "refs/heads/topic", "v2", {}, {"advisories", "check-image"}),
-            ("push", "refs/heads/main", "v2", {}, {"commitlint", "prebuilt-candidate"}),
-            ("push", "refs/heads/main", "", {}, legacy_main),
-            ("push", "refs/heads/main", "v1", {}, legacy_main),
-            ("pull_request", "refs/pull/42/merge", "v1", {}, full | pr),
+            ("workflow_dispatch", "refs/heads/main", {}, full),
+            ("workflow_dispatch", "refs/heads/topic", {}, full),
+            ("workflow_dispatch", "refs/heads/main", RECOVERY_INPUTS, {"prebuilt-candidate"}),
+            ("workflow_dispatch", "refs/heads/main", {"inputs.source_attempt": "3"}, {"prebuilt-candidate"}),
+            ("workflow_dispatch", "refs/heads/topic", RECOVERY_INPUTS, set()),
+            ("pull_request", "refs/pull/42/merge", {}, pr),
+            ("push", "refs/heads/topic", {}, {"advisories", "check-image"}),
+            ("push", "refs/heads/main", {}, {"commitlint", "prebuilt-candidate"}),
         )
-        for event, ref, protocol, inputs, expected in cases:
-            with self.subTest(event=event, ref=ref, protocol=protocol, inputs=inputs):
+        for event, ref, inputs, expected in cases:
+            with self.subTest(event=event, ref=ref, inputs=inputs):
                 context = {
                     "github.event_name": event, "github.ref": ref, "github.ref_name": ref.split("/", 2)[-1],
                     "github.repository": "artem-alekseenko/lewo", "github.event.repository.default_branch": "main",
                     "github.event.deleted": False, "github.event.before": REVISION if event == "push" else "",
-                    "vars.LEWO_PRODUCTION_RELEASE_PROTOCOL": protocol,
                     **dict.fromkeys(RECOVERY_INPUTS, ""), **inputs,
-                    **{f"needs.{job}.result": "success" if job in expected else "skipped" for job in jobs},
                 }
                 self.assertEqual({job for job in jobs if guard_allows(job_block(ci, job), context)}, expected)
                 has_candidate = "prebuilt-candidate" in expected and (event == "push" or inputs == RECOVERY_INPUTS)
+                context["needs.prebuilt-candidate.result"] = "success" if has_candidate else "skipped"
                 context["needs.prebuilt-candidate.outputs.source_run"] = "42" if has_candidate else ""
-                self.assertEqual(
-                    guard_allows(job_block(ci, "deploy-production"), context),
-                    has_candidate or "production-image" in expected,
-                )
+                self.assertEqual(guard_allows(job_block(ci, "deploy-production"), context), has_candidate)
 
 
 class TestStandCacheWiringTests(unittest.TestCase):
@@ -189,7 +179,7 @@ class ProductionPromotionFixture:
             "PATH": f"{self.root}:{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
             "GITHUB_SHA": REVISION, "FIXTURE_MAIN_TIP": REVISION,
             "GITHUB_REPOSITORY": "artem-alekseenko/lewo", "GITHUB_EVENT_NAME": "push",
-            "GITHUB_ACTOR": "fixture-actor", "GITHUB_RUN_ID": "99", "V2_ENABLED": "true",
+            "GITHUB_ACTOR": "fixture-actor", "GITHUB_RUN_ID": "99",
             "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_PATH": str(event_path),
             "PROMOTION_STARTED_AT": utc("12:00:12"), "EXPECTED_DIGEST": DIGEST,
             "GITHUB_OUTPUT": str(self.output), "GITHUB_STEP_SUMMARY": str(self.summary),
@@ -361,7 +351,8 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
 
 class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
     def test_promotion_has_no_build_or_write_permissions(self):
-        self.assertIn("vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2'", self.candidate)
+        self.assertNotIn("LEWO_PRODUCTION_RELEASE_PROTOCOL", self.workflow)
+        self.assertIn("needs: prebuilt-candidate", self.deployment)
         self.assertIn("needs.prebuilt-candidate.result == 'success'", self.deployment)
         self.assertIn("needs.prebuilt-candidate.outputs.source_run != ''", self.deployment)
         self.assertIn("packages: read", self.candidate)
@@ -372,7 +363,7 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         for event in ("push", "workflow_dispatch"):
             with self.subTest(event=event):
                 self.output.write_text("")
-                self.assert_passed(self.run_step(self.candidate, "Require v2 and check the destination", GITHUB_EVENT_NAME=event))
+                self.assert_passed(self.run_step(self.candidate, "Check the destination", GITHUB_EVENT_NAME=event))
                 self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main", GITHUB_EVENT_NAME=event))
                 outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
                 self.assertRegex(outputs.pop("promotion_started_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -393,15 +384,19 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
                     self.assertIn('"trigger": "recovery"', self.summary.read_text())
         self.assertIn("Recovery requested by `fixture-actor`", self.summary.read_text())
 
-    def test_legacy_payload_and_stale_destination(self):
+    def test_stale_destination_is_never_dispatched(self):
         name = "Dispatch the production release and wait for verification"
         self.assert_passed(self.run_step(self.deployment, name, FIXTURE_MAIN_TIP=OTHER_REVISION))
         self.assertFalse(self.payload.exists())
         self.assertIn("Superseded", self.summary.read_text())
-        self.assert_passed(self.run_step(self.deployment, name, SOURCE_RUN="", SOURCE_ATTEMPT=""))
-        self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main", "inputs": {
-            "revision": REVISION, "source_run": "99",
-        }})
+
+    def test_dispatch_requires_candidate_run_and_attempt(self):
+        name = "Dispatch the production release and wait for verification"
+        for missing in ("SOURCE_RUN", "SOURCE_ATTEMPT"):
+            with self.subTest(missing=missing):
+                result = self.run_step(self.deployment, name, **{missing: ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.payload.exists())
 
     def measure(self, result, **env):
         self.summary.write_text("")
@@ -474,14 +469,14 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_replay_rejects_a_different_revision(self):
-        result = self.run_step(self.candidate, "Require v2 and check the destination",
+        result = self.run_step(self.candidate, "Check the destination",
                                GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_REVISION=OTHER_REVISION)
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
         self.assertFalse(self.output.exists())
 
     def test_replay_rejects_missing_attempt(self):
-        result = self.run_step(self.candidate, "Require v2 and check the destination",
+        result = self.run_step(self.candidate, "Check the destination",
                                GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_ATTEMPT="")
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
