@@ -14,15 +14,18 @@ on:
         description: Frozen source metadata from the production candidate resolver
         type: string
         default: ''
+      candidate_build:
+        description: Image archive and fingerprint outputs from the read-only candidate builder
+        type: string
+        default: ''
 
 jobs:
   build-production:
-    name: Build production image
+    name: Build legacy production image
     if: >-
       inputs.production && github.repository == 'artem-alekseenko/lewo' &&
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && !github.event.deleted && inputs.build_sha == '') ||
-       (github.event_name == 'workflow_dispatch' && inputs.build_sha != '' && inputs.candidate_source != ''))
+      github.event_name == 'push' && !github.event.deleted && inputs.build_sha == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -32,8 +35,6 @@ jobs:
     outputs:
       image_id: ${{ steps.build.outputs.image_id }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
-      attempt: ${{ steps.build.outputs.attempt }}
-      public_input_sha256: ${{ steps.build.outputs.public_input_sha256 }}
     steps:
       - name: Validate the source SHA
         shell: bash
@@ -46,20 +47,11 @@ jobs:
           path: build-source
           persist-credentials: false
 
-      - name: Check out the trusted candidate tooling
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: candidate-tooling
-          persist-credentials: false
-
       - name: Build the production image
         id: build
         shell: bash
         working-directory: build-source
         env:
-          CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
           VITE_FIREBASE_PROJECT_ID: lewo-prod
@@ -69,16 +61,8 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
-          builder=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            evidence="$GITHUB_WORKSPACE/candidate-tooling/deploy/scripts/candidate_evidence.py"
-            python3 "$evidence" verify-source "$PWD"
-            builder=(--builder default)
-            fingerprint=$(python3 "$evidence" fingerprint)
-            printf 'public_input_sha256=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
-          fi
           image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
-          docker buildx build "${builder[@]}" --load --platform linux/amd64 --target production \
+          docker buildx build --load --platform linux/amd64 --target production \
             --file deploy/Containerfile --tag "$image" \
             --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
             --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
@@ -88,7 +72,7 @@ jobs:
           [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker image save --platform linux/amd64 \
             --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
-          printf 'image_id=%s\nattempt=%s\n' "$image_id" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
 
       - name: Upload the production image archive
         id: upload
@@ -103,11 +87,16 @@ jobs:
     name: Build and check image
     needs: build-production
     # The main production caller supplies packages: write for this job.
-    if: ${{ !cancelled() && (!inputs.production || needs.build-production.result == 'success') }}
+    if: >-
+      !cancelled() && (!inputs.production || needs.build-production.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && github.repository == 'artem-alekseenko/lewo' &&
+         github.ref == 'refs/heads/main' && inputs.build_sha != '' &&
+         inputs.candidate_source != '' && inputs.candidate_build != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
+      PRODUCTION_ARCHIVE_ID: ${{ fromJSON(inputs.candidate_build || '{}').artifact_id || needs.build-production.outputs.artifact_id }}
     steps:
       - name: Check out the scan and publication tooling
         uses: actions/checkout@v7
@@ -137,7 +126,7 @@ jobs:
         shell: bash
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
-          BUILD_ATTEMPT: ${{ needs.build-production.outputs.attempt }}
+          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build).attempt }}
         run: |
           [[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]
           source_root="$GITHUB_WORKSPACE/candidate-source"
@@ -147,15 +136,13 @@ jobs:
       - name: Require the production archive ID
         if: inputs.production
         shell: bash
-        env:
-          ARTIFACT_ID: ${{ needs.build-production.outputs.artifact_id }}
-        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+        run: '[[ "$PRODUCTION_ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]'
 
       - name: Download the production image archive
         if: inputs.production
         uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.build-production.outputs.artifact_id }}
+          artifact-ids: ${{ env.PRODUCTION_ARCHIVE_ID }}
           path: ${{ runner.temp }}/production-image-transfer
           skip-decompress: true
 
@@ -163,7 +150,7 @@ jobs:
         if: inputs.production
         shell: bash
         env:
-          EXPECTED_IMAGE_ID: ${{ needs.build-production.outputs.image_id }}
+          EXPECTED_IMAGE_ID: ${{ fromJSON(inputs.candidate_build || '{}').image_id || needs.build-production.outputs.image_id }}
         run: |
           fail() { printf '%s\n' "$1" >&2; exit 1; }
           shopt -s nullglob dotglob
@@ -271,7 +258,7 @@ jobs:
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
-          PUBLIC_INPUT_SHA256: ${{ needs.build-production.outputs.public_input_sha256 }}
+          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build).public_input_sha256 }}
           LOCAL_CONFIG_ID: ${{ steps.record-image-digest.outputs.image_id }}
           VERIFIED_IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
           SCANNED_AT: ${{ steps.publish.outputs.scanned_at }}
