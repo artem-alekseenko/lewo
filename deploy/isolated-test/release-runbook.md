@@ -20,6 +20,28 @@ Workflow берёт `Containerfile` из отправленного коммит
 
 Telegram сообщает об успехе после проверки digest запущенного контейнера, `/live`, `/ready` и HTTP 200 на [test.lewo.app](https://test.lewo.app/). При сбое сообщение указывает этап и содержит ссылку на запуск в GitHub Actions. После исправления причины повторите запуск в Actions или отправьте исправление в `test`.
 
+## Проверка кеша сборки в Actions
+
+При разрешённой выкладке в `test` откройте шаг **Build and publish by commit SHA**
+в Actions. На первом запуске без кеша шаг соберёт образ с нуля. Проверьте успешный
+экспорт `lewo-test-build-cache:test`: ошибка экспорта кеша не отменяет публикацию
+образа. В следующем запуске проверьте успешный импорт манифеста этого же кеша
+и попадания `CACHED` в сборке:
+
+1. После правки только Vue шаг `cargo build` стадии `rust` должен переиспользоваться,
+   а сборка `web` — выполниться заново.
+2. После правки только реализации Rust (без изменений манифестов, `Cargo.lock`
+   и toolchain) шаг `cargo chef cook` стадии `rust-deps` должен переиспользоваться,
+   а `cargo build` стадии `rust` — выполниться заново.
+
+Запишите ссылки на холодный запуск и оба запуска с кешем, SHA и длительность
+шага **Build and publish by commit SHA** на одинаковых типах runner. Для каждой
+правки вычтите длительность тёплой сборки из холодной на тех же входах, если
+есть такой замер. Если доступен только первый холодный запуск на другом SHA,
+укажите разницу как оценку. Отдельно запишите время шагов Rust и импорта/экспорта
+кеша из лога BuildKit. Не включайте в замер очередь, SSH и HTTPS. Локальная
+сборка Compose не проверяет доступ Actions к GHCR и не подтверждает эти замеры.
+
 ## Разовая настройка автовыкладки
 
 Стенд уже подготовлен [ролью Ansible в `config-cherryserver`](ansible/README.md). Для автоматической выкладки используется его существующая конфигурация Compose, изолированный том PostgreSQL, секреты и HTTPS-сайт.
@@ -73,6 +95,13 @@ unset lewo_test_registry_token
 ### В GitHub
 
 В **Settings → Secrets and variables → Actions → Variables → Repository variables** репозитория `artem-alekseenko/lewo` уже заданы `LEWO_TEST_FIREBASE_API_KEY` (`apiKey`) и `LEWO_TEST_FIREBASE_APP_ID` (`appId`) из веб-конфигурации Firebase-проекта `lewo-test`. При смене конфигурации обновите значения там же. Workflow получает их при сборке образа для `test.lewo.app`.
+
+Кеш BuildKit использует отдельный приватный GHCR-пакет `lewo-test-build-cache`
+с тегом `test`. После первого экспорта проверьте, что пакет приватный и у
+репозитория `artem-alekseenko/lewo` есть Write в **Manage Actions access**.
+Если пакет существует заранее, те же условия нужны до первого запуска.
+Достаточно `GITHUB_TOKEN` текущего задания сборки; доступ к кешу на хосте
+стенда не нужен. Production-кандидат этот кеш не использует.
 
 В настройках GHCR-пакета `lewo-isolated-test-stand` выдайте репозиторию `artem-alekseenko/lewo` право Write в **Manage Actions access**. Workflow публикует образ с `GITHUB_TOKEN`. В **Settings → Secrets and variables → Actions** добавьте параметры SSH и Telegram на уровне репозитория.
 

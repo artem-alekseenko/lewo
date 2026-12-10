@@ -101,6 +101,62 @@ class CiEventWiringTests(unittest.TestCase):
                 )
 
 
+class TestStandCacheWiringTests(unittest.TestCase):
+    def test_build_uses_isolated_registry_cache_and_preserves_digest_handoff(self):
+        workflow = CI_WORKFLOW.with_name("deploy-test.yml").read_text()
+        build = job_block(workflow, "build")
+        for line in (
+            "github.repository == 'artem-alekseenko/lewo' && !github.event.deleted",
+            "packages: write", "ref: ${{ github.sha }}", "registry: ghcr.io",
+            "password: ${{ github.token }}", "digest: ${{ steps.publish.outputs.digest }}",
+        ):
+            self.assertIn(line, build)
+        self.assertLess(build.index("docker/login-action@"), build.index("id: publish"))
+        cache = "ghcr.io/artem-alekseenko/lewo-test-build-cache:test"
+        image = "ghcr.io/artem-alekseenko/lewo-isolated-test-stand"
+        self.assertIn(f"TEST_CACHE_REF: {cache}", build)
+        self.assertIn(f"TEST_IMAGE: {image}", workflow)
+        self.assertIn("DIGEST: ${{ needs.build.outputs.digest }}", job_block(workflow, "deploy"))
+        script = dedent("""\
+            docker() {
+                printf '%s\\n' "$*"
+                if [[ "$1 $2" == 'buildx create' ]]; then
+                    return 0
+                fi
+                [[ "$1 $2" == 'buildx build' ]] || return 99
+                [[ "$BUILD_FAIL" == 0 ]] || return 41
+                printf '{"containerimage.digest":"%s"}\\n' "$FIXTURE_DIGEST" > "$RUNNER_TEMP/lewo-test-image.json"
+            }
+        """) + shell_step(build, "Build and publish by commit SHA")
+        for fail in ("0", "1"):
+            with self.subTest(build_fails=fail), TemporaryDirectory() as temp:
+                output = Path(temp) / "output"
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", script],
+                    env={
+                        "PATH": os.environ["PATH"], "RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(output),
+                        "GITHUB_SHA": REVISION, "VITE_FIREBASE_API_KEY": "fixture",
+                        "VITE_FIREBASE_APP_ID": "fixture", "TEST_CACHE_REF": cache,
+                        "TEST_IMAGE": image, "FIXTURE_DIGEST": DIGEST, "BUILD_FAIL": fail,
+                    },
+                    capture_output=True, text=True,
+                )
+                create, publish = result.stdout.splitlines()
+                self.assertEqual(create, "buildx create --name lewo-test --driver docker-container")
+                self.assertIn("--builder lewo-test --progress=plain --push --platform linux/amd64 --target production", publish)
+                self.assertIn(f"--cache-from type=registry,ref={cache} ", publish)
+                self.assertIn(
+                    f"--cache-to type=registry,ref={cache},mode=max,oci-mediatypes=true,image-manifest=true,ignore-error=true ",
+                    publish,
+                )
+                self.assertIn(f"--tag {image}:{REVISION} ", publish)
+                self.assertEqual(result.returncode, 41 if fail == "1" else 0, result.stderr)
+                if fail == "1":
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(output.read_text(), f"digest={DIGEST}\n")
+
+
 class ProductionPromotionFixture:
     def setUp(self):
         self.workflow = CI_WORKFLOW.read_text()
