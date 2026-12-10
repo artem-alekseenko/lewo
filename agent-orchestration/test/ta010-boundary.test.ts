@@ -306,6 +306,7 @@ describe("TA010 boundary hardening", () => {
         assert.equal(manifest.items[i]!.order, i);
         assert.equal(manifest.items[i]!.digest, trusted[i]!.digest);
         assert.equal(manifest.items[i]!.ref, trusted[i]!.ref);
+        assert.match(manifest.items[i]!.relativePath, /^[0-9]{3}-[0-9a-f]{64}\.txt$/);
         const staged = new Uint8Array(
           fs.readFileSync(
             path.join(view, "evidence", manifest.items[i]!.relativePath),
@@ -321,6 +322,7 @@ describe("TA010 boundary hardening", () => {
       }
       assert.match(f.fakeModel.lastInstruction ?? "", /evidence\/manifest\.json/);
       assert.match(f.fakeModel.lastInstruction ?? "", /subject-index\.json/);
+      assert.match(f.fakeModel.lastInstruction ?? "", /small line ranges/);
       assert.match(f.fakeModel.lastInstruction ?? "", /subject-data\//);
       assert.equal(fs.existsSync(path.join(view, "subject")), false);
       assert.equal(fs.existsSync(path.join(view, "subject-index.json")), true);
