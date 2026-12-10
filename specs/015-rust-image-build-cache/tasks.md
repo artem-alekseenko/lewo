@@ -10,4 +10,4 @@
 ## Phase 2: Persistent CI cache
 
 - [x] T003 Подключить промежуточный кеш BuildKit в приватном GHCR к сборке production-кандидата. Сохранить границу доверенной публикации, расчёт BuildKit fingerprint и проверку опубликованного digest. Проверить workflow-тесты кандидата и холодный build. (validation: docker-compose-build-app; python3 -m unittest deploy.scripts.test_ci_production_promotion) (depends: T002)
-- [ ] T004 Подключить отдельный приватный кеш BuildKit для Deploy test.lewo.app. Сохранить сборку из test и текущий порядок выкладки. Проверить конфигурацию workflow и описать, как подтвердить reuse Vue/Rust и измерить эффект в Actions. (validation: docker-compose-build-app) (depends: T003)
+- [x] T004 Подключить отдельный приватный кеш BuildKit для Deploy test.lewo.app. Сохранить сборку из test и текущий порядок выкладки. Проверить конфигурацию workflow и описать, как подтвердить reuse Vue/Rust и измерить эффект в Actions. (validation: docker-compose-build-app) (depends: T003)
