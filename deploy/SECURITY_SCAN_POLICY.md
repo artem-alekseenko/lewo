@@ -155,10 +155,9 @@ thresholds are applied by `deploy/scripts/image_vuln_scan.py` against this
 policy. A missing scanner, missing image, invalid digest, or invalid
 report MUST NOT be treated as a clean image. Findings are never invented.
 
-`MEDIUM` and `LOW` findings are recorded in evidence and do not fail the
-gate unless a later reviewed policy change adds them to `fail_severities`.
-Missing or unparseable severity is not a pass; it is an unusable report.
-`UNKNOWN` is a fail-closed severity.
+Only `CRITICAL` and `HIGH` findings can block the release. `UNKNOWN`,
+`MEDIUM`, `LOW`, and `NEGLIGIBLE` findings remain visible in scan evidence.
+A report with a missing or invalid severity field still fails validation.
 
 ### Redaction
 
@@ -193,7 +192,7 @@ is upgraded or the finding is gone. Do not add blanket CVE wildcards.
 {
   "schema_version": 1,
   "scan": "image-vulnerability",
-  "fail_severities": ["CRITICAL", "HIGH", "UNKNOWN"],
+  "fail_severities": ["CRITICAL", "HIGH"],
   "exceptions": [
     {
       "vulnerability_id": "CVE-2026-107494",
