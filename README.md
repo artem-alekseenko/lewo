@@ -121,7 +121,7 @@ Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 
 ## CI and releases
 
-Production uses `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`. For a same-repository
+Production uses verified prebuilt candidates. For a same-repository
 PR to `main` that requires a release, prepare the image before merging and
 verify that GitHub Actions reports `production-candidate/readiness` as
 successful on the current PR head.

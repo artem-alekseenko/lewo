@@ -85,15 +85,13 @@ with `-e lewo_release_approved=true` after explicit owner approval. A full
 release runs `lewo-release.yml`.
 Never throttle CPU, lower priority, set affinity or quotas, including in tests.
 
-Keep `LEWO_PRODUCTION_RELEASE_PROTOCOL` unset or at `v1` during candidate
-rehearsal. Enable `v2` only after the owner verifies the compatible
-`.github/workflows/lewo-production-release.yml` receiver on
-`config-cherryserver` main and requires `production-candidate/readiness` on
-Lewo main. With `v2`, run the full Rust, web and quickstart suites through
-manual **CI** on the branch under test with all recovery inputs blank. A
-release job on main verifies and promotes a prebuilt candidate by digest.
-Use the documented exact-main recovery procedure after a missing or stale
-candidate. [Production release runbook](deploy/ansible/production-image-release.md)
+Use the verified `.github/workflows/lewo-production-release.yml` receiver on
+`config-cherryserver` main. Check `production-candidate/readiness` before merging
+a release PR. Run the full Rust, web and quickstart suites through manual **CI**
+on the branch under test with all recovery inputs blank. A release job on main
+verifies and promotes a prebuilt candidate by digest. Use the documented
+exact-main recovery procedure after a missing or stale candidate.
+[Production release runbook](deploy/ansible/production-image-release.md)
 
 ## Commit messages
 
