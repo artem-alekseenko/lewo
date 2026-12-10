@@ -91,7 +91,7 @@ class ImageVulnHelperTests(unittest.TestCase):
         self.assertIn("fail_severities", text)
         policy = IV.load_policy(POLICY)
         self.assertEqual(policy["scan"], "image-vulnerability")
-        self.assertEqual(set(policy["fail_severities"]), {"CRITICAL", "HIGH", "UNKNOWN"})
+        self.assertEqual(set(policy["fail_severities"]), {"CRITICAL", "HIGH"})
 
     def test_high_finding_fails_and_is_redacted(self) -> None:
         image_json = self.tmpdir / "image.json"
@@ -540,6 +540,19 @@ class ImageVulnScriptTests(unittest.TestCase):
         data = json.loads((self.out_dir / "image.json").read_text(encoding="utf-8"))
         self.assertEqual(data["below_threshold_count"], 1)
         self.assertEqual(data["remaining_count"], 0)
+
+    def test_unknown_finding_is_reported_without_failing_the_scan(self) -> None:
+        payload = vuln_json(severity="UNKNOWN")
+        self.install_docker_fallback(payload=payload)
+        self.install_working_trivy(payload=payload)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads((self.out_dir / "image.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["remaining_count"], 0)
+        self.assertEqual(data["below_threshold_count"], 1)
+        self.assertEqual(data["findings"][0]["severity"], "UNKNOWN")
+        self.assertFalse(data["findings"][0]["fails_policy"])
+        self.assertFalse(data["findings"][0]["allowlisted"])
 
     def test_docker_fallback_uses_pinned_trivy_image(self) -> None:
         self.install_docker_fallback()
