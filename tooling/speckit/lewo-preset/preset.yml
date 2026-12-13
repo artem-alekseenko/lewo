@@ -1,0 +1,19 @@
+schema_version: "1.0"
+preset:
+  id: lewo
+  name: LEWO
+  version: "0.1.0"
+  description: "LEWO task generation policy and task list template"
+  author: LEWO
+requires:
+  speckit_version: "==1.5.0"
+provides:
+  templates:
+    - type: template
+      name: tasks-template
+      file: templates/tasks-template.md
+      strategy: replace
+    - type: command
+      name: speckit.tasks
+      file: commands/speckit.tasks.md
+      strategy: replace

@@ -1,0 +1,66 @@
+{
+  "baseline": "b976e10d5b01ec34a48436aaf46331b87ed324c6",
+  "legacy_version": "0.13.1.dev0",
+  "manifests": {
+    "codex": {
+      ".agents/skills/speckit-analyze/SKILL.md": "2e89ffed73764eb9d3ee2d9fba7e245a5e73229b809ddec52409ca74c44e585d",
+      ".agents/skills/speckit-checklist/SKILL.md": "4eb7e030d04014e6bbf5177f84aeef19b11adfa8470a14dd18506f65c7cf9dcb",
+      ".agents/skills/speckit-clarify/SKILL.md": "5095627c89a249d402ad2d0fad425ea0c0bd5e8559e9d6f5b682dea4f513ed54",
+      ".agents/skills/speckit-constitution/SKILL.md": "c57bf65daa9c23e24c97071bc0e4f930b3f458549b52792c4a65830de6b28f6b",
+      ".agents/skills/speckit-converge/SKILL.md": "1355b748919c7750cc87be94534192e5ff227229c14cbd34ca993a5f977a4ce2",
+      ".agents/skills/speckit-implement/SKILL.md": "248c2fa4be8a969ea771c88c38546d6735d7d4994bbe698bbabd18f53f88f0cd",
+      ".agents/skills/speckit-plan/SKILL.md": "c5522489fd177028e02ff4f1588a06bde811a0146cdc1d3495812694d6ea41b3",
+      ".agents/skills/speckit-specify/SKILL.md": "6313b902b49bf2ae3582421be21c2453ff98a863974acca3e6a83cdad9d4b70b",
+      ".agents/skills/speckit-tasks/SKILL.md": "2dceed4345af65dbc6625157be8817dc35f2b0943b5896815ef1bc4d3421efba",
+      ".agents/skills/speckit-taskstoissues/SKILL.md": "2c00fdc774cb9b435ea8566c7efa8b208568d533d57529e61c35f18aa52d6c67"
+    },
+    "cursor-agent": {
+      ".cursor/skills/speckit-analyze/SKILL.md": "2e89ffed73764eb9d3ee2d9fba7e245a5e73229b809ddec52409ca74c44e585d",
+      ".cursor/skills/speckit-checklist/SKILL.md": "4eb7e030d04014e6bbf5177f84aeef19b11adfa8470a14dd18506f65c7cf9dcb",
+      ".cursor/skills/speckit-clarify/SKILL.md": "5095627c89a249d402ad2d0fad425ea0c0bd5e8559e9d6f5b682dea4f513ed54",
+      ".cursor/skills/speckit-constitution/SKILL.md": "c57bf65daa9c23e24c97071bc0e4f930b3f458549b52792c4a65830de6b28f6b",
+      ".cursor/skills/speckit-converge/SKILL.md": "1355b748919c7750cc87be94534192e5ff227229c14cbd34ca993a5f977a4ce2",
+      ".cursor/skills/speckit-implement/SKILL.md": "248c2fa4be8a969ea771c88c38546d6735d7d4994bbe698bbabd18f53f88f0cd",
+      ".cursor/skills/speckit-plan/SKILL.md": "c5522489fd177028e02ff4f1588a06bde811a0146cdc1d3495812694d6ea41b3",
+      ".cursor/skills/speckit-specify/SKILL.md": "6313b902b49bf2ae3582421be21c2453ff98a863974acca3e6a83cdad9d4b70b",
+      ".cursor/skills/speckit-tasks/SKILL.md": "2dceed4345af65dbc6625157be8817dc35f2b0943b5896815ef1bc4d3421efba",
+      ".cursor/skills/speckit-taskstoissues/SKILL.md": "2c00fdc774cb9b435ea8566c7efa8b208568d533d57529e61c35f18aa52d6c67"
+    },
+    "speckit": {
+      ".specify/scripts/bash/check-prerequisites.sh": "a7d8a14ecf87332b600cd966b5d0e7cb9d594abce7e4d1ee4372b2b5b3efff06",
+      ".specify/scripts/bash/common.sh": "6ff86bf39f6b4684b0f80927dc7a1dadec26b4671988a3fe4d6c2523cbd3aa22",
+      ".specify/scripts/bash/create-new-feature.sh": "dd531f9ba47c9ce9975b597947377be9542b7236681d6dc033513c4e3cfc50f2",
+      ".specify/scripts/bash/setup-plan.sh": "4469b22960f43c07c33dca00de6dedb252145e9a9ce8fbb0e63be82e02b082ab",
+      ".specify/scripts/bash/setup-tasks.sh": "cf21ba2212b4dd5b435c5ea8527500cfd27768b86c0bbc7ebc3207759f118d27",
+      ".specify/templates/checklist-template.md": "709d8ab8384a3a49f5e0f64479f71553ef6d6f8bb4f00281b05f47837993b536",
+      ".specify/templates/constitution-template.md": "ce7549540fa45543cca797a150201d868e64495fdff39dc38246fb17bd4024b3",
+      ".specify/templates/plan-template.md": "7e637502d41eccf0ca672496636365691fdca62ef37b27ec07fcb412dbfa90d4",
+      ".specify/templates/spec-template.md": "3945437fc35cd30a5b2bf7beea680337c3516826d3efa5a6b92c4a7eca1ba28e",
+      ".specify/templates/tasks-template.md": "fc29a233f6f5a27ca31f1aa46b596af6500c627441c6e62b2bc4a1d721525842"
+    }
+  },
+  "customized": {
+    ".agents/skills/speckit-analyze/SKILL.md": "29bbf4702cdd66b1fb8c2752c8cb3f4c1235611542ceb8af467906761dc27bb3",
+    ".agents/skills/speckit-clarify/SKILL.md": "1a6524dd93c9ca6a13a26907552ead23b078b22992018c84c6085081626623ac",
+    ".agents/skills/speckit-converge/SKILL.md": "f9c8fe8ff4b7887588d85b87ddbe4082e11cf81b01e2ea29e347527d39ece7b1",
+    ".agents/skills/speckit-implement/SKILL.md": "7279b707846c839ea0fa05c6d2ffde0a7880ff9bbcfbb3487992b82b7886479d",
+    ".agents/skills/speckit-plan/SKILL.md": "0caad2a5aca3b1a5298d736a6d074d439db16eeaa9fcaee09823d311bcd4feab",
+    ".agents/skills/speckit-specify/SKILL.md": "ea83eed4fa55c44fde53158f2bfd563abcd90373743323ed9a1f043e1b84a3b7",
+    ".agents/skills/speckit-tasks/SKILL.md": "45cd058ece7120176ed1bfe820a8fd93a3eb657e0d6d82edc4c1cc21df3817de",
+    ".cursor/skills/speckit-analyze/SKILL.md": "29bbf4702cdd66b1fb8c2752c8cb3f4c1235611542ceb8af467906761dc27bb3",
+    ".cursor/skills/speckit-clarify/SKILL.md": "1a6524dd93c9ca6a13a26907552ead23b078b22992018c84c6085081626623ac",
+    ".cursor/skills/speckit-converge/SKILL.md": "f9c8fe8ff4b7887588d85b87ddbe4082e11cf81b01e2ea29e347527d39ece7b1",
+    ".cursor/skills/speckit-implement/SKILL.md": "7279b707846c839ea0fa05c6d2ffde0a7880ff9bbcfbb3487992b82b7886479d",
+    ".cursor/skills/speckit-plan/SKILL.md": "0caad2a5aca3b1a5298d736a6d074d439db16eeaa9fcaee09823d311bcd4feab",
+    ".cursor/skills/speckit-specify/SKILL.md": "ea83eed4fa55c44fde53158f2bfd563abcd90373743323ed9a1f043e1b84a3b7",
+    ".cursor/skills/speckit-tasks/SKILL.md": "6b0e9f8473acf8b945bb52b687fb3154ecad688b1061874f5606cb70617748e1",
+    ".specify/templates/plan-template.md": "9302c1792879a09ac69f4a2d2e4581e662908b7f6af7a77310d6d654dafe5025",
+    ".specify/templates/spec-template.md": "9e46d388f1570c0a769a0225f38be09b5a34b742f15ec751d14cdce760332f6e",
+    ".specify/templates/tasks-template.md": "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114"
+  },
+  "preset": {
+    "commands/speckit.tasks.md": "0f6bb786820dcc90103731023d16e2fa718d5689142d51410cbb4ce6b8cd7b14",
+    "preset.yml": "d58345b210e7702602edb9b1346f14ea1b3d26704bd6aa9a2c88564248d609e8",
+    "templates/tasks-template.md": "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114"
+  }
+}

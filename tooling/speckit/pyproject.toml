@@ -1,0 +1,21 @@
+[project]
+name = "lewo-speckit"
+version = "0.0.0"
+requires-python = "==3.15.2"
+dependencies = ["specify-cli", "PyYAML>=6", "packaging>=23"]
+
+[dependency-groups]
+build = ["hatchling"]
+
+[tool.uv]
+required-version = "==0.13.8"
+package = false
+default-groups = ["build"]
+
+[tool.uv.sources]
+specify-cli = { git = "https://github.com/github/spec-kit.git", rev = "5e688358d1b016b4ea9ff0c06d463e0a526bdecf" }
+
+[tool.lewo-speckit]
+release-policy = "github-latest-stable"
+release-tag = "v1.5.0"
+acceptance = "proposed"
