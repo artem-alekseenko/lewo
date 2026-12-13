@@ -5,11 +5,12 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { promisify } from "node:util";
 import {
   annotateCapabilityMembers,
   assertCompleteRecoverySet,
@@ -4013,7 +4014,7 @@ describe("TA013.3 correction pass #6 — retention ledger + atomic lock + restor
     }
   });
 
-  it("process and transaction concurrent O_EXCL acquire => exactly one succeeds", () => {
+  async function raceMaintenanceOwners(processFirst: boolean) {
     const dir = mkTempDir("lewo-lock-race-");
     const lockPath = path.join(dir, "maintenance.lock");
     const boot = path.join(dir, "boot_id");
@@ -4023,19 +4024,21 @@ describe("TA013.3 correction pass #6 — retention ledger + atomic lock + restor
 
     const out1 = path.join(dir, "out1.json");
     const out2 = path.join(dir, "out2.json");
-    const go = path.join(dir, "go");
     const runnerPath = path.join(dir, "race-runner.cjs");
     fs.writeFileSync(
       runnerPath,
       `
 const fs = require("fs");
 const { pathToFileURL } = require("url");
-const [lockPath, boot, go, mode, dist, out] = process.argv.slice(2);
+const [lockPath, boot, mode, dist, out, peer, order] = process.argv.slice(2);
+async function waitFor(file) {
+  while (!fs.existsSync(file)) await new Promise((r) => setTimeout(r, 2));
+}
 (async () => {
-  while (!fs.existsSync(go)) {
-    await new Promise((r) => setTimeout(r, 1));
-  }
   const mod = await import(pathToFileURL(dist).href);
+  fs.writeFileSync(out + ".ready", "");
+  await waitFor(peer + ".ready");
+  if (order === "process-first" && mode === "tx") await waitFor(peer);
   let result;
   if (mode === "process") {
     result = mod.acquireMaintenanceLock({
@@ -4044,7 +4047,6 @@ const [lockPath, boot, go, mode, dist, out] = process.argv.slice(2);
       holder: "p",
       bootIdPath: boot,
       pid: process.pid,
-      isAlive: () => true,
       // Same frozen clock as the transaction racer so a just-created lease is
       // never classified stale under wall-clock skew (test-only determinism).
       nowUtc: "2026-08-10T00:00:00.000Z",
@@ -4059,38 +4061,43 @@ const [lockPath, boot, go, mode, dist, out] = process.argv.slice(2);
     });
   }
   fs.writeFileSync(out, JSON.stringify(result));
+  // An exited process is legitimately recoverable, even with a frozen clock.
+  // Keep the owner alive until its peer has finished attempting acquisition.
+  await waitFor(peer);
 })().catch((e) => {
-  fs.writeFileSync(out, JSON.stringify({ ok: false, reason: String(e) }));
-  process.exit(2);
+  console.error(e);
+  process.exitCode = 2;
 });
 `,
     );
 
-    const c1 = spawnSync(
-      "bash",
-      [
-        "-c",
-        'node "$1" "$2" "$3" "$4" process "$5" "$6" & p1=$!; node "$1" "$2" "$3" "$4" tx "$5" "$7" & p2=$!; sleep 0.05; : > "$4"; wait $p1; wait $p2',
-        "_",
-        runnerPath,
-        lockPath,
-        boot,
-        go,
-        distLock,
-        out1,
-        out2,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(c1.status, 0, c1.stderr || c1.stdout);
-    assert.ok(fs.existsSync(out1), "process racer wrote output");
-    assert.ok(fs.existsSync(out2), "transaction racer wrote output");
+    const run = promisify(execFile);
+    const race = (mode: string, out: string, peer: string) =>
+      run(process.execPath, [
+        runnerPath, lockPath, boot, mode, distLock, out, peer,
+        processFirst ? "process-first" : "concurrent",
+      ], { timeout: 10_000 });
+    await Promise.all([race("process", out1, out2), race("tx", out2, out1)]);
     const r1 = JSON.parse(fs.readFileSync(out1, "utf8"));
     const r2 = JSON.parse(fs.readFileSync(out2, "utf8"));
     const successes = [r1.ok, r2.ok].filter(Boolean).length;
     assert.equal(successes, 1, JSON.stringify({ r1, r2 }));
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(lockPath, "utf8")),
+      r1.ok ? r1.record : r2.lease,
+    );
+    if (processFirst) {
+      assert.equal(r1.ok, true);
+      assert.match(r2.reason, /maintenance lock held by backup pid=/);
+    }
     fs.rmSync(dir, { recursive: true, force: true });
-  });
+  }
+
+  it("process and transaction concurrent O_EXCL acquire => exactly one succeeds", () =>
+    raceMaintenanceOwners(false));
+
+  it("transaction cannot recover a live process lock after the owner reports success", () =>
+    raceMaintenanceOwners(true));
 
   it("stale-clear racing a transaction renew never unlinks the renewed lease", () => {
     const dir = mkTempDir("lewo-renew-race-");
