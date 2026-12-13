@@ -148,7 +148,7 @@ def receipt(root, name="experiment.json"):
 
 
 # Pin the independent proposal, never a path or digest supplied by the CLI.
-PROFILE_SHA256 = "e5c9318f549533cc465290e83c93723ac631208850fad210b838027ae29eeb20"
+PROFILE_SHA256 = "417e846f19ead42d863591023bce8550fb4ea2dad8c4d5a12ee9e808ef082d0f"
 PROFILE_FILES = ["scripts/speckit", TOOLS / "foundation.py", TOOLS / "lifecycle.py",
                  TOOLS / "candidate.json", SOURCE]
 

@@ -2,9 +2,9 @@
 
 **Proposed foundation. Verify in disposable clones. Primary checkout activation is deferred.**
 
-The preset carries the reviewed tasks command and historical tasks template plus the proposed specify command and specification template. The other LEWO customizations still live in the existing integration files and templates. A target CLI refresh would replace those live customizations with upstream output. Historical sample rows will be fixed in SK-MIG-06.
+The preset carries the reviewed tasks command and historical tasks template plus the accepted specify command and specification template and the proposed clarify command. The other LEWO customizations still live in the existing integration files and templates. A target CLI refresh would replace those live customizations with upstream output. Historical sample rows will be fixed in SK-MIG-06.
 
-## SK-MIG-03 review
+## SK-MIG-04 review
 
 Use the shared manager from the migration root. See [the review profile
 contract](LIFECYCLE.md#proposed-candidate-review) for exit codes, safety

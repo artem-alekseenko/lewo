@@ -25,3 +25,7 @@ provides:
       name: speckit.specify
       file: commands/speckit.specify.md
       strategy: replace
+    - type: command
+      name: speckit.clarify
+      file: commands/speckit.clarify.md
+      strategy: replace

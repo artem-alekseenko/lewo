@@ -27,15 +27,15 @@ class Specify(unittest.TestCase):
         self.manifest = f.preset_manifest(self.source, self.release)
         self.proposal = life.proposed(OWNER)
 
-    def test_four_replacements(self):
-        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify")}
+    def test_five_replacements(self):
+        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify", "clarify")}
                          | {("template", n + "-template") for n in ("tasks", "spec")})
         self.assertEqual(life.candidate(OWNER), self.proposal["candidate"])
         self.assertEqual(f.sha256(self.source / "templates/tasks-template.md"),
                          "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114")
 
     def test_missing_or_redirected(self):
-        for relative in ("commands/speckit.specify.md", "templates/spec-template.md"):
+        for relative in ("commands/speckit.clarify.md", "commands/speckit.specify.md", "templates/spec-template.md"):
             path = self.source / relative
             other = self.root / path.name
             path.rename(other)
@@ -50,17 +50,22 @@ class Specify(unittest.TestCase):
     def test_contribution_declarations(self):
         manifest = self.source / "preset.yml"
         original = manifest.read_text()
+        for command in ("speckit.specify", "speckit.clarify"):
+            self.check_declarations(manifest, original, command)
+
+    def check_declarations(self, manifest, original, command):
         for change in ("duplicate", "missing", "unexpected", "escape", "strategy"):
             data = yaml.safe_load(original)
             entries = data["provides"]["templates"]
+            entry = next(item for item in entries if item["name"] == command)
             if change == "duplicate":
-                entries.append(entries[-1])
+                entries.append(entry)
             elif change == "missing":
-                entries.pop()
+                entries.remove(entry)
             elif change == "strategy":
-                entries[-1]["strategy"] = "append"
+                entry["strategy"] = "append"
             else:
-                entries[-1]["file"] = "../outside" if change == "escape" else "commands/other.md"
+                entry["file"] = "../outside" if change == "escape" else "commands/other.md"
             manifest.write_text(yaml.safe_dump(data))
             with self.subTest(change=change), self.assertRaises(ValueError):
                 f.preset_manifest(self.source, self.release)
@@ -97,8 +102,9 @@ class Specify(unittest.TestCase):
         for name in ("integration.json", "init-options.json"):
             (self.root / ".specify" / name).write_text("{}")
         skill = self.root / ".cursor/skills/speckit-specify/SKILL.md"
+        clarify = self.root / ".cursor/skills/speckit-clarify/SKILL.md"
         template = self.root / ".specify/presets/lewo/templates/spec-template.md"
-        for path in (skill, template):
+        for path in (skill, clarify, template):
             path.parent.mkdir(parents=True)
             path.write_text("fixture")
         manifest = self.root / ".specify/fixture.json"
@@ -106,10 +112,11 @@ class Specify(unittest.TestCase):
         (self.root / ".specify/integration.json").write_text(json.dumps(dict(
             version="test", installed_integrations=[], default_integration="cursor-agent")))
         self.proposal["states"][5] = life.installation(self.root)
-        for target in (template, skill, manifest):
+        for target, changed in ((template, None), (skill, None), (clarify, None),
+                                (manifest, skill), (manifest, clarify)):
             if target == manifest:
-                skill.write_text("unknown")
-                manifest.write_text(json.dumps(dict(files={str(skill.relative_to(self.root)): f.sha256(skill)})))
+                changed.write_text("unknown")
+                manifest.write_text(json.dumps(dict(files={str(changed.relative_to(self.root)): f.sha256(changed)})))
                 self.assertEqual(f.manifest_drift(self.root, manifest), [])
             else:
                 target.write_text("unknown")
@@ -119,7 +126,11 @@ class Specify(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unreviewed reconciliation"):
                     life.apply(self.root, self.proposal, "reconcile", [])
                 execute.assert_not_called()
-            target.write_text("fixture")
+            if changed:
+                changed.write_text("fixture")
+                manifest.write_text("{}")
+            else:
+                target.write_text("fixture")
 
     def test_proposal_cannot_activate(self):
         report = life.status(OWNER)
@@ -147,7 +158,7 @@ class Specify(unittest.TestCase):
         self.assertEqual(report["repeated"], ["reconcile", "install"])
         self.assertEqual(set(report["final"]["effective"]["checked"]), {
             str(path).replace("-tasks/", "-" + name + "/")
-            for path in f.SKILLS.values() for name in ("specify", "tasks")
+            for path in f.SKILLS.values() for name in ("specify", "tasks", "clarify")
         } | {"spec-template", "tasks-template"})
         auth = report["operations"][2 + len(life.INSTALL)]["authorization"]
         self.assertEqual(auth["plan"]["permitted_stale"], self.proposal["stale"])
@@ -157,6 +168,8 @@ class Specify(unittest.TestCase):
     def test_rendered_commands(self):
         # Construct synthetic outputs from source and check against independent CLI digests.
         digests = {
+            "clarify": ["49c35e63ff4ddd05fc1fcb9e06b1114464728406468412a7a83f3595e0de94c4",
+                        "4c922ff23ee20b3e13559bba458bf70ec8534db4227e04fe4dcf5460c8d12a3f"],
             "tasks": ["ba3f1bf0cea84fb3769c9d4aeac524b3c6720b5a863446edf8fa341efca80ce6",
                       "e6c2d9bfdf36ca42e7ba517a1be1578d4808df3a1e04b234f6302426579d1d4a"],
             "specify": ["4391f9ac80f695b3b5fdb791924e3939dca3ef8eca5dee652cc540b89bfc1357",
@@ -184,6 +197,18 @@ class Specify(unittest.TestCase):
                 output.write_text(text)
                 self.assertEqual(f.sha256(output), digest, (agent, name))
                 f.compare_skill(self.source, output, agent, self.manifest, name)
+                if name == "clarify":
+                    self.assert_hooks(text, name)
+                    for token in ("paid-operation attribution", "$ARGUMENTS", "preset:lewo",
+                                  ".specify/scripts/bash/check-prerequisites.sh --json --paths-only",
+                                  prefix + "speckit-plan", prefix + "speckit-clarify"):
+                        self.assertIn(token, text)
+                        output.write_text(text.replace(token, ""))
+                        with self.assertRaises(ValueError):
+                            f.compare_skill(self.source, output, agent, self.manifest, name)
+                    output.write_text(text + "extra")
+                    with self.assertRaises(ValueError):
+                        f.compare_skill(self.source, output, agent, self.manifest, name)
                 if name == "specify":
                     self.assert_hooks(text)
                     for token in ("Paid operations", "$ARGUMENTS", "resolve-template.sh",
@@ -196,9 +221,9 @@ class Specify(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         f.compare_skill(self.source, output, agent, self.manifest, name)
 
-    def assert_hooks(self, text):
+    def assert_hooks(self, text, name="specify"):
         before, after = text.split("## Mandatory Post-Execution Hooks")
-        for phase, block in (("before_specify", before), ("after_specify", after)):
+        for phase, block in (("before_" + name, before), ("after_" + name, after)):
             self.assertIn(f"report the read or parse error and that `{phase}` hooks were unchecked", block)
             self.assertIn("Mandatory hook status is unknown", block)
             self.assertIn("actually invoke the hook and wait", block)
@@ -216,6 +241,8 @@ class Specify(unittest.TestCase):
 
     def test_immutable_history_and_policy(self):
         for name, digest in {
+            "legacy-review.json": "da702f07b9fa076a091a2a573c3acc08017232790218f3aa40c13f43b09c28a4",
+            "lewo-preset/commands/speckit.specify.md": "2b175724958d635a0e24f240758d2a628f186ca64da3bb845cab2ddb9dc9167e",
             "experiment.json": "4d1c0366f97b78b4213ab18c9bf27ca9066f1c0aa3f574fadcc82d6ce5c17da3",
             "expected.json": "547175b9edd90bb36c46870d54f1c8197ad9e1b5cd0de2c03a353491b383ac22",
             "lewo-preset/commands/speckit.tasks.md": "0f6bb786820dcc90103731023d16e2fa718d5689142d51410cbb4ce6b8cd7b14",
@@ -230,6 +257,7 @@ class Specify(unittest.TestCase):
         self.assertEqual(life.plan(OWNER, "install", report)["cli"], life.INSTALL + life.REPAIR)
         self.assertEqual(life.plan(OWNER, "reconcile", report)["cli"], [])
         self.assertEqual(set(report["stale"]), {
+            ".cursor/skills/speckit-clarify/SKILL.md",
             ".cursor/skills/speckit-specify/SKILL.md", ".cursor/skills/speckit-tasks/SKILL.md"})
 
     def test_profile_and_destination_arguments(self):
@@ -254,7 +282,8 @@ class Specify(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     life.experiment(self.root, {}, self.proposal)
             shutil.copy(f.ROOT / "candidate.json", path)
-            for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.specify.md"]:
+            for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.specify.md",
+                             life.SOURCE / "commands/speckit.clarify.md"]:
                 target = self.root / relative
                 original = target.read_bytes()
                 target.write_bytes(original + b" ")
@@ -279,7 +308,7 @@ class Specify(unittest.TestCase):
         registry = dict(source="local", enabled=True, priority=5, version="0.1.0",
                         manifest_hash="sha256:" + f.sha256(mirror / "preset.yml"))
         for key, sep in (("registered_commands", "."), ("registered_skills", "-")):
-            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify")] for a in f.SKILLS}
+            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify", "clarify")] for a in f.SKILLS}
         (mirror.parent / ".registry").write_text(json.dumps(dict(presets=dict(lewo=registry))))
 
         def resolve(root, args, log):
@@ -296,7 +325,7 @@ class Specify(unittest.TestCase):
             manifest = f.preset_manifest(self.source, self.release)
             report = life.effective(self.root, manifest)
             self.assertIn(name, report["checked"])
-            self.assertEqual(skills.call_count, 4)
+            self.assertEqual(skills.call_count, 6)
             (mirror / relative).write_text("unexpected")
             with self.assertRaisesRegex(ValueError, "Installed copy"):
                 life.effective(self.root, manifest)
@@ -334,3 +363,32 @@ class Specify(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "stale records"):
                     life.apply(self.root, dict(self.proposal, stale=changes), "reconcile", [])
             run.assert_not_called()
+
+    def test_clarify_interaction_instructions(self):
+        text = (self.source / "commands/speckit.clarify.md").read_text()
+        self.assert_hooks(text, "clarify")
+        for phrase in (
+            "Do not reopen accepted decisions", "A recommendation is not acceptance",
+            "EXACTLY ONE question", "Maximum of 5 total questions", "Impact * Uncertainty",
+            "clarification retries for a single question", "Why it matters",
+            "Unknown applicability is never N/A", "History alone is insufficient",
+            "Update normative sections", "Preserve existing IDs and history",
+            "integrate and validate immediately", "### Session YYYY-MM-DD",
+            "Quota-deferred material issues remain outstanding", "including early stops",
+            "Never infer resolution from the question limit", "Never automatically start planning",
+            "Reject symlink redirects", "SPECIFY_FEATURE_NO_PERSIST", "before each write",
+            "Paths-only does not validate files", "stale, conflicting or uncertain selection",
+        ):
+            self.assertIn(phrase, text)
+
+    def test_clarify_mapping_matches_mandatory_sections(self):
+        text = (self.source / "commands/speckit.clarify.md").read_text()
+        mapping = text.split("Then immediately apply")[1].split("7. Validation")[0]
+        template = (self.source / "templates/spec-template.md").read_text()
+        for line in template.splitlines():
+            if line.startswith("## ") and line.endswith(" *(mandatory)*"):
+                self.assertIn(line[3:].removesuffix(" *(mandatory)*"), mapping)
+        for phrase in ("Canonical TypeSpec sources", "rule versions", "bounded metric labels",
+                       "Risk-based test strategy", "Container lifecycle", "sticky assignment",
+                       "false-acceptance limit", "Offline operation IDs", "child threat"):
+            self.assertIn(phrase, text)
