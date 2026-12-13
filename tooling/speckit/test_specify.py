@@ -1,5 +1,6 @@
 """Synthetic negative fixtures and explicitly requested real candidate proof."""
 from datetime import date
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,10 +35,11 @@ class Specify(unittest.TestCase):
                          | {("template", n + "-template") for n in ("tasks", "spec", "plan")})
         self.assertEqual(life.candidate(OWNER), self.proposal["candidate"])
         self.assertEqual(f.sha256(self.source / "templates/tasks-template.md"),
-                         "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114")
+                         "41dbc7c249269b40e5c5bb456604e97cba02c50efed64dae522b26ca587134b3")
 
     def test_missing_or_redirected(self):
-        for relative in ("commands/speckit.plan.md", "templates/plan-template.md",
+        for relative in ("commands/speckit.tasks.md", "templates/tasks-template.md",
+                         "commands/speckit.plan.md", "templates/plan-template.md",
                          "commands/speckit.clarify.md", "commands/speckit.specify.md", "templates/spec-template.md"):
             path = self.source / relative
             other = self.root / path.name
@@ -53,7 +55,7 @@ class Specify(unittest.TestCase):
     def test_contribution_declarations(self):
         manifest = self.source / "preset.yml"
         original = manifest.read_text()
-        for command in ("speckit.specify", "speckit.clarify", "speckit.plan", "plan-template"):
+        for command in ("speckit.specify", "speckit.clarify", "speckit.plan", "plan-template", "speckit.tasks", "tasks-template"):
             self.check_declarations(manifest, original, command)
 
     def check_declarations(self, manifest, original, command):
@@ -114,7 +116,9 @@ class Specify(unittest.TestCase):
         template = self.root / ".specify/presets/lewo/templates/spec-template.md"
         plan = self.root / ".cursor/skills/speckit-plan/SKILL.md"
         plan_template = template.with_name("plan-template.md")
-        for path in (skill, clarify, template, plan, plan_template):
+        tasks = self.root / ".cursor/skills/speckit-tasks/SKILL.md"
+        tasks_template = template.with_name("tasks-template.md")
+        for path in (skill, clarify, template, plan, plan_template, tasks, tasks_template):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture")
         manifest = self.root / ".specify/fixture.json"
@@ -124,6 +128,7 @@ class Specify(unittest.TestCase):
         self.proposal["states"][5] = life.installation(self.root)
         for target, changed in ((template, None), (skill, None), (clarify, None),
                                 (plan, None), (plan_template, None), (manifest, plan),
+                                (tasks, None), (tasks_template, None), (manifest, tasks),
                                 (manifest, skill), (manifest, clarify)):
             if target == manifest:
                 changed.write_text("unknown")
@@ -219,6 +224,13 @@ class Specify(unittest.TestCase):
                                          for d in (today, date.today())])
         plan.write_text("accepted")
         self.assertEqual(run("setup-plan.sh"), expected)
+        tasks = feature / "tasks.md"
+        content = (self.source / "templates/tasks-template.md").read_text()
+        self.assertEqual(run("setup-tasks.sh")["TASKS_TEMPLATE_CONTENT"], content)
+        self.assertFalse(tasks.exists())
+        tasks.write_text("reviewed")
+        self.assertEqual(run("setup-tasks.sh")["TASKS_TEMPLATE_CONTENT"], content)
+        self.assertEqual(tasks.read_text(), "reviewed")
         self.assertEqual(plan.read_text(), "accepted")
         self.assertEqual(pointer.read_text(), '{"feature_directory":"specs/other"}')
         self.assertEqual(spec.read_text(), "# Synthetic feature")
@@ -230,8 +242,8 @@ class Specify(unittest.TestCase):
                      "e88bbc756bf5b22f0b25ab56e548cf585d881c2c7af1c2c428387e8272d1998e"],
             "clarify": ["49c35e63ff4ddd05fc1fcb9e06b1114464728406468412a7a83f3595e0de94c4",
                         "4c922ff23ee20b3e13559bba458bf70ec8534db4227e04fe4dcf5460c8d12a3f"],
-            "tasks": ["ba3f1bf0cea84fb3769c9d4aeac524b3c6720b5a863446edf8fa341efca80ce6",
-                      "e6c2d9bfdf36ca42e7ba517a1be1578d4808df3a1e04b234f6302426579d1d4a"],
+            "tasks": ["879283f493af2d3cc2461438bd5e9bbeb0a91745a886253bcf2355c9fcf77955",
+                      "ab2588c25706e6aa25e1f0eeb1c4afc0db3fca3b2451cbaaf363a0a18b313267"],
             "specify": ["4391f9ac80f695b3b5fdb791924e3939dca3ef8eca5dee652cc540b89bfc1357",
                         "acededa8cb27169aac4fe76bd7999cb3b1e70a570fbc668297706a99a10d9ba6"],
         }
@@ -257,6 +269,8 @@ class Specify(unittest.TestCase):
                 output.write_text(text)
                 self.assertEqual(f.sha256(output), digest, (agent, name))
                 f.compare_skill(self.source, output, agent, self.manifest, name)
+                if name == "tasks":
+                    self.assert_tasks_setup(text)
                 if name in ("clarify", "plan"):
                     self.assert_hooks(text, name)
                     required = (("TypeSpec as the canonical source", "risk-based test strategy",
@@ -298,7 +312,72 @@ class Specify(unittest.TestCase):
         self.assertIn("Disclosure does not count as execution", after)
         target = ("task generation even with complete artifacts" if name == "plan"
                   else "planning even with a complete checklist")
+        if name == "tasks":
+            target = "handoff even with complete artifacts"
         self.assertIn("Unknown mandatory hook status blocks successful completion and readiness for " + target, after)
+
+    def test_tasks_resolution(self):
+        self.check_template("tasks-template")
+
+    def assert_tasks_setup(self, text):
+        self.assertIn("TASKS_TEMPLATE_CONTENT to be a nonempty string matching the previously verified "
+                      "TEMPLATE_CONTENT exactly", text)
+        self.assertIn("If missing, empty, invalid or mismatched, stop before authoring", text)
+        self.assertIn("Never use that file as a fallback", text)
+        self.assertIn("Use only the verified TASKS_TEMPLATE_CONTENT", text)
+        self.assertNotIn("read TASKS_TEMPLATE", text)
+        self.assertNotIn("For older setup scripts", text)
+
+    def test_atomic_contract_example(self):
+        command = (self.source / "commands/speckit.tasks.md").read_text()
+        for rule in ("canonical edit and all required tracked derivatives in one atomic task",
+                     "File and line heuristics never justify splitting it",
+                     "After every TypeSpec change require the authoritative regeneration and drift gate",
+                     "Named checks alone cannot prove regeneration",
+                     "both project policy and the authoritative generation contract explicitly permit it"):
+            self.assertIn(rule, command)
+        template = (self.source / "templates/tasks-template.md").read_text()
+        rows = [line for line in template.splitlines() if line.startswith("- [ ] T")]
+        self.assertEqual(len(rows), 9)
+        for token in ("contracts/search.tsp", "regenerate web/src/generated/search.ts",
+                      "passed and output_ref", "authoritative regeneration and drift gate",
+                      "no repeat diff", "(validation: web-typecheck; web-test-unit)"):
+            self.assertIn(token, rows[0])
+        self.assertEqual(template.count("web/src/generated/search.ts"), 1)
+        self.assertNotIn("temporary output", template)
+        self.assertIn("compatibility fixtures", rows[1])
+        self.assertIn("(depends: T001)", rows[1])
+        for row, path in zip(rows[2:4], ("web/src/provider/search.ts", "web/src/Results.tsx")):
+            self.assertIn(path, row)
+            self.assertIn("(depends: T002)", row)
+        self.assertIn("(depends: T003, T004)", rows[4])
+
+    def test_tasks_policy(self):
+        text = (self.source / "commands/speckit.tasks.md").read_text()
+        self.assert_hooks(text, "tasks")
+        self.assert_tasks_setup(text)
+        self.assertLess(text.index("--paths-only"), text.index("hooks.before_tasks"))
+        self.assertLess(text.index("Protect existing tasks.md"), text.index("{SCRIPT}"))
+        for token in ("SPECIFY_FEATURE_NO_PERSIST=1", "TASKS_TEMPLATE_CONTENT", "symlink redirects",
+                      "Never edit a bound plan", "one selected product task", "1–3 checkable",
+                      "1–6 files", "≤300", "~450 characters excluding", "do not use `(scope:",
+                      "duplicate references", "never overrides prerequisites", "risk-based tests",
+                      "before story acceptance", "pinned generation → compatibility verification",
+                      "data-model.md", "Entity.field", "1–16 distinct applicable identities"):
+            self.assertIn(token, text)
+        template = (self.source / "templates/tasks-template.md").read_text()
+        self.assertIn("(depends: T003, T004) (validation: web-browser)", template)
+        self.assertNotIn("(scope:", template)
+
+    def test_previous_tasks_evidence(self):
+        revision = "2c7cf322445735e934481198b0f8a4f7903251a4"
+        for name, digest in {
+            "commands/speckit.tasks.md": "0f6bb786820dcc90103731023d16e2fa718d5689142d51410cbb4ce6b8cd7b14",
+            "templates/tasks-template.md": "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114",
+        }.items():
+            blob = subprocess.check_output(["git", "show", f"{revision}:tooling/speckit/lewo-preset/{name}"],
+                                           cwd=OWNER)
+            self.assertEqual(hashlib.sha256(blob).hexdigest(), digest)
 
     def test_plan_contract(self):
         text = (self.source / "commands/speckit.plan.md").read_text()
@@ -329,7 +408,7 @@ class Specify(unittest.TestCase):
             "lewo-preset/commands/speckit.specify.md": "2b175724958d635a0e24f240758d2a628f186ca64da3bb845cab2ddb9dc9167e",
             "experiment.json": "4d1c0366f97b78b4213ab18c9bf27ca9066f1c0aa3f574fadcc82d6ce5c17da3",
             "expected.json": "547175b9edd90bb36c46870d54f1c8197ad9e1b5cd0de2c03a353491b383ac22",
-            "lewo-preset/commands/speckit.tasks.md": "0f6bb786820dcc90103731023d16e2fa718d5689142d51410cbb4ce6b8cd7b14",
+            "lewo-preset/commands/speckit.tasks.md": "b00cfb2ea77801b1ea03f5cf2b78e7b21034cfe0f147726f1cce94198b95caf6",
             "lewo-preset/templates/spec-template.md": "4a53b550943a81966fa3c410874ec2c403b4838469ae1a23e1e9652a4723ae81",
         }.items():
             self.assertEqual(f.sha256(f.ROOT / name), digest)

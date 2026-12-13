@@ -297,7 +297,7 @@ def compare_skill(source, output, agent, manifest, name="tasks"):
         .replace("{ARGS}", "$ARGUMENTS")
         .replace(anchor, hook_example + anchor)
     )
-    if name in ("specify", "clarify", "plan"):
+    if name in ("specify", "clarify", "plan", "tasks"):
         expected_body = expected_body.replace("`/memory/constitution.md`", "`.specify/memory/constitution.md`")
         for target in ("specify", "plan", "tasks", "clarify"):
             expected_body = expected_body.replace(f"__SPECKIT_COMMAND_{target.upper()}__",

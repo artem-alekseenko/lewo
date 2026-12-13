@@ -1,261 +1,86 @@
 ---
-
 description: "Task list template for feature implementation"
 ---
 
-# Tasks: [FEATURE NAME]
-
-**Input**: Design documents from `/specs/[###-feature-name]/`
-
-**Prerequisites**: `plan.md` and `spec.md` are required. Use `research.md`,
-`data-model.md`, `contracts/`, `adrs/`, and `quickstart.md` when present.
-
-**Tests**: Every feature MUST include the tasks required by the test strategy in
-`spec.md`. Each test task MUST trace to an invariant, acceptance criterion, failure mode,
-or compatibility risk. Arbitrary coverage percentages MUST NOT determine task selection.
-
-**Organization**: Tasks are grouped by user story. Each story MUST remain independently
-implementable and testable after foundational work.
-
-## Format: `[ID] [P?] [Story?] Description`
-
-- **[P]**: The task MAY run in parallel because it changes different files and has no
-  dependency on an incomplete task.
-- **[Story]**: The user story label, such as `[US1]`.
-- Every description MUST include an exact file path.
-- Every task MUST cite a requirement, risk, contract, plan decision, or ADR in its description.
-- Every task is one concern (about 1–6 files, roughly ≤300 changed lines of non-test
-  code), states 1–3 checkable acceptance criteria and declares `(validation: …)`.
-  Split rather than combine; see the Task Size rules in the speckit-tasks skill.
-
-## Path Conventions
-
-- **Backend module**: `backend/src/modules/[module]/domain/`, `application/`, `adapters/`
-- **Canonical wire contracts**: `contracts/*.tsp`
-- **Web**: `web/src/features/`, `web/tests/`
-- **Android**: `android/app/src/main/`, `android/app/src/test/`
-- **iOS**: `ios/Sources/`, `ios/Tests/`
-- **Deployment**: `deploy/docker/`, `deploy/compose/`
-- Paths below are examples. The generated task list MUST use paths from `plan.md`.
-- Generate accessibility, localization, compatibility, and client implementation tasks
-  only for platforms affected by the current specification.
-- Do not create implementation tasks for platforms explicitly declared out of scope.
-- Contract compatibility tasks MAY still be required for future consumers when the
-  specification requires them.
-
-<!--
-  ============================================================================
-  The tasks below are samples. /speckit-tasks MUST replace them with tasks derived from:
-  - prioritized user stories and measurable acceptance criteria in spec.md;
-  - domain invariants and failure modes;
-  - the complete test strategy;
-  - TypeSpec contracts, schema fixtures, and consumer compatibility requirements;
-  - offline, security, privacy, observability, AI, cost, accessibility, localization,
-    container, and migration impact sections;
-  - data-model.md, research.md, quickstart.md, and ADRs.
-
-  Do not retain irrelevant sample tasks. Do not defer a requirement needed by a story to
-  the final phase. Every generated task MUST use the checklist format.
-  ============================================================================
--->
-
-## Phase 1: Setup (Shared Tooling)
-
-**Purpose**: Create only the structure and tooling required by the plan.
-
-- [ ] T001 Create the planned module and client directory structure in [exact paths] (refs: plan Project Structure)
-- [ ] T002 Configure pinned build, lint, and formatting tools in [exact config paths] (refs: plan Technical Context)
-- [ ] T003 [P] Configure canonical TypeSpec sources and pinned emitters in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T004 [P] Configure pinned contract generation for stable output and CI regeneration checks that fail on unexplained repository diffs in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T005 [P] Configure Docker Compose with production images, dependency parity, and compatible substitutes in [exact path] (refs: plan Delivery)
-
----
-
-## Phase 2: Foundational (Blocking Prerequisites)
-
-**Purpose**: Complete shared requirements that block every affected story.
-
-**CRITICAL**: No dependent story work MAY begin until its foundational prerequisites are
-complete.
-
-Select only applicable tasks. Add requirement or risk references to every task.
-
-- [ ] T006 Define separate domain, persistence, and generated wire model boundaries in [exact paths] (refs: Domain Model Impact)
-- [ ] T007 [P] Add module-boundary enforcement tests in [exact test path] (refs: Constitution V)
-- [ ] T008 Define canonical TypeSpec contracts and compatibility fixtures in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T009 [P] Implement authentication, authorization, ownership, and input-limit foundations in [exact paths] (refs: Security, Privacy, and Child Safety)
-- [ ] T010 [P] Implement structured log, metric, trace, and correlation foundations in [exact paths] (refs: Observability Requirements)
-- [ ] T011 Implement stable operation IDs, idempotency, sync, conflict, cache, and time foundations in [exact paths] (refs: Offline Behavior)
-- [ ] T012 Define reviewed migrations and forward and rollback fixtures in [exact paths] (refs: Migration Requirements)
-- [ ] T013 [P] Add structured configuration and secret-handling controls in [exact paths] (refs: Security, Privacy, and Child Safety)
-- [ ] T014 [P] Add multi-stage non-root Dockerfiles, readiness, liveness, and graceful shutdown in [exact paths] (refs: plan Delivery)
-- [ ] T015 Add applicable CI gates for module boundaries, required tests, migrations, containers, and secret scanning in [exact paths] (refs: Constitution Delivery and Compliance)
-
-**Checkpoint**: Required foundations and their linked tests pass.
-
----
-
-## Phase 3: User Story 1 - [Title] (Priority: P1)
-
-**Goal**: [State the value delivered by this story.]
-
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
-
-### Tests for User Story 1
-
-Include every test selected for this story in `spec.md`. Contract sources and schema
-fixtures MUST exist before consumer implementation. A test-first sequence MAY be used
-when the strategy requires it.
-
-- [ ] T016 [P] [US1] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T017 [P] [US1] Add contract and schema fixture tests for [contract IDs] in [exact test path]
-- [ ] T018 [P] [US1] Add offline, accessibility, localization, or security tests for [risk IDs] in [exact test path]
-
-### Implementation for User Story 1
-
-- [ ] T019 [P] [US1] Implement canonical domain behavior for [DM/FR IDs] in [exact domain path]
-- [ ] T020 [P] [US1] Implement persistence mapping for [FR IDs] in [exact adapter path]
-- [ ] T021 [US1] Implement application use case for [FR/AC IDs] in [exact application path]
-- [ ] T022 [US1] Implement API or semantic screen adapter from [TypeSpec contract] in [exact adapter path]
-- [ ] T023 [US1] Implement client behavior for [AC IDs] on [affected platform(s)] in [exact paths]
-- [ ] T024 [US1] Add story observability and paid-operation attribution for [risk IDs] in [exact paths]
-
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
-
----
-
-## Phase 4: User Story 2 - [Title] (Priority: P2)
-
-**Goal**: [State the value delivered by this story.]
-
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
-
-### Tests for User Story 2
-
-- [ ] T025 [P] [US2] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T026 [P] [US2] Add compatibility, sync, or fault tests for [risk IDs] in [exact test path]
-
-### Implementation for User Story 2
-
-- [ ] T027 [P] [US2] Implement domain or client state for [DM/FR IDs] in [exact path]
-- [ ] T028 [US2] Implement application use case for [FR/AC IDs] in [exact path]
-- [ ] T029 [US2] Implement affected contract adapters and clients for [contract/AC IDs] in [exact paths]
-- [ ] T030 [US2] Add story observability and cost controls for [risk IDs] in [exact paths]
-
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
-
----
-
-## Phase 5: User Story 3 - [Title] (Priority: P3)
-
-**Goal**: [State the value delivered by this story.]
-
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
-
-### Tests for User Story 3
-
-- [ ] T031 [P] [US3] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T032 [P] [US3] Add platform or failure-mode tests for [risk IDs] in [exact test path]
-
-### Implementation for User Story 3
-
-- [ ] T033 [P] [US3] Implement domain or client state for [DM/FR IDs] in [exact path]
-- [ ] T034 [US3] Implement application use case for [FR/AC IDs] in [exact path]
-- [ ] T035 [US3] Implement affected adapters and clients for [contract/AC IDs] in [exact paths]
-
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
-
----
-
-[Add more story phases when required.]
-
-## Phase N: Cross-Story and Release Validation
-
-**Purpose**: Validate requirements that span completed stories. This phase MUST NOT hold
-work required for an earlier story checkpoint.
-
-Select applicable tasks and replace every placeholder with a measured target and path.
-
-- [ ] TXXX [P] Regenerate derived contract artifacts, verify no unexplained repository diff, and validate consumer compatibility in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] TXXX [P] Run migration forward and rollback tests with [fixture] in [exact paths] (refs: Migration Requirements)
-- [ ] TXXX [P] Run offline synchronization and conflict tests for [risk IDs] in [exact paths] (refs: Offline Behavior)
-- [ ] TXXX [P] Validate named security and privacy threats in [exact test paths] (refs: Security, Privacy, and Child Safety)
-- [ ] TXXX [P] Run required accessibility and localization tests for [affected platform(s)] in [exact paths] (refs: Accessibility and Localization)
-- [ ] TXXX [P] Run load and fault-injection tests at [threshold] in [exact paths] (refs: Test Strategy)
-- [ ] TXXX [P] Run versioned AI evaluations or experiment A/A tests in [exact paths] (refs: AI and Experiment Impact)
-- [ ] TXXX [P] Validate backup and restore at [recovery thresholds] in [exact paths] (refs: Test Strategy)
-- [ ] TXXX Validate non-root images, lifecycle checks, shutdown, and immutable digest deployment in [exact paths] (refs: plan Delivery)
-- [ ] TXXX Validate paid-operation attribution and cost budget at [threshold] in [exact paths] (refs: AI and Infrastructure Cost Impact)
-- [ ] TXXX Validate quickstart scenarios and expected results in [quickstart path] (refs: plan Quickstart)
-- [ ] TXXX Record or update required ADRs in [ADR paths] (refs: plan Complexity Tracking)
-
----
-
-## Dependencies & Execution Order
-
-### Phase Dependencies
-
-- **Setup**: Has no dependencies.
-- **Foundational**: Depends on Setup. It blocks affected user stories.
-- **User Stories**: Depend only on their named foundational prerequisites where possible.
-- **Cross-Story Validation**: Depends on every included story.
-
-### Contract and Migration Dependencies
-
-- Canonical TypeSpec MUST exist before generated artifacts and consumer implementation.
-- Generated artifacts MUST be regenerated, never edited manually.
-- Compatibility fixtures MUST exist before a breaking consumer change.
-- Reviewed migrations MUST exist before code that depends on the new schema.
-- Domain entities MUST remain separate from persistence and generated wire models.
-
-### Within Each User Story
-
-- Contract sources and compatibility fixtures precede consumers.
-- Domain behavior precedes application orchestration.
-- Application orchestration precedes adapters and client integration.
-- The declared test strategy MUST pass before the story checkpoint.
-- Tasks that modify the same file MUST run sequentially.
-
-### Parallel Opportunities
-
-- Tasks marked `[P]` MAY run in parallel only when their files and prerequisites differ.
-- Different stories MAY run in parallel after their foundations are complete.
-- Platform tests MAY run in parallel when they do not share generated inputs.
-
----
-
-## Parallel Example: User Story 1
-
-```text
-Task: "Add domain property tests for DM-001 in backend/tests/domain/[file]"
-Task: "Add accessibility tests for AC-US1-001 on [affected platform] in [exact path]"
-Task: "Add localization tests for AC-US1-001 on [affected platform] in [exact path]"
-```
-
----
-
-## Implementation Strategy
-
-### MVP First
-
-1. Complete Setup.
-2. Complete the foundations required by User Story 1.
-3. Complete User Story 1 and its declared tests.
-4. Validate its measurable acceptance criteria independently.
-5. Deploy only when all applicable release gates pass.
-
-### Incremental Delivery
-
-1. Deliver each story only after its checkpoint passes.
-2. Preserve contract and data compatibility between increments.
-3. Re-run affected cross-story validation after each increment.
-
-## Notes
-
-- `[P]` means different files and no incomplete dependency.
-- `[US#]` provides story traceability.
-- A requirement, risk, contract, plan decision, or ADR reference MUST appear in every task.
-- Security, observability, offline correctness, accessibility, localization, and cost work
-  MUST remain in the story phase when required by that story.
-- Vague tasks such as "improve performance" or "harden security" MUST be replaced with a
-  measured threshold or named threat.
+# Tasks for [FEATURE NAME]
+
+Replace the entire synthetic example, including paths, references and checkpoints.
+Use the selected feature's spec.md and plan.md plus applicable research.md,
+data-model.md, contracts/, adrs/ and quickstart.md. Stop for unresolved material
+inputs. Preserve authorized existing IDs and frozen definitions.
+
+## Authoring notes
+
+- Use one physical checklist line per concern with a unique T ID (at least
+  three digits), optional [P], then [USn] only and always for story work.
+  Use exact planned file paths, resolving source references and 1–3 checkable
+  acceptance criteria in the instruction. Cite data-model.md and Entity.field
+  for each constrained field. Aim for 1–6 files, roughly ≤300 non-test lines
+  and under ~450 characters excluding dependency and validation suffixes.
+- Declare exactly one dependency list (none or comma-separated valid IDs,
+  no repeats, self-links or cycles) and one semicolon-separated list of
+  applicable authorized validation identities. No scope declarations.
+  Report validation gaps. Checkbox state and phase headings grant no authority.
+- Use numbered Phase headings as shown. Include setup and foundations where
+  needed, then one phase per story by priority, with goals and measurable
+  independent checkpoints. Reserve final checks for genuine shared risks.
+  Map each applicable spec and plan obligation to work or linked validation.
+  Omit justified N/A and out-of-scope clients.
+- Trace required risk-based tests to requirements, invariants, acceptance
+  criteria, failures or compatibility risks. Use the plan's sequencing.
+  All required tests and cross-cutting work must pass before story acceptance.
+  Include applicable offline, security, child safety, privacy, observability,
+  performance, AI quality, paid attribution, experiments, accessibility,
+  localization, migration and recovery work in the owning story.
+- Keep domain, persistence and generated wire models separate. Schedule
+  reviewed migrations before dependent code. Use TypeSpec for external
+  contracts unless an accepted ADR establishes another authority. Require
+  pinned generation, stable output and CI regeneration with no unexplained
+  diff. Never edit generated files manually. Verify compatibility before
+  consumers. Named checks do not replace regeneration and drift evidence.
+  Keep canonical changes and required tracked derivatives in one atomic task
+  even when they exceed sizing heuristics. Require the authoritative gate
+  after each TypeSpec change before completing that task.
+
+Synthetic assumptions for the example only — the pinned search generator
+has one tracked derivative. The existing schema suite checks omission and
+invalid types. The plan requires a clean repeat generation. All paths and
+tests below are illustrative.
+
+## Phase 1: Foundational search contract
+
+- [ ] T001 Define optional resultCount for FR-001 in contracts/search.tsp and regenerate web/src/generated/search.ts with the pinned generator in the same change. Record passed and output_ref for the authoritative regeneration and drift gate with no repeat diff and verify web/tests/schema.test.ts accepts omission and rejects strings (depends: none) (validation: web-typecheck; web-test-unit)
+- [ ] T002 Add FR-001 compatibility fixtures in web/tests/search-contract.test.ts proving both the old empty response and a zero count decode with the generated schema (depends: T001) (validation: web-test-unit)
+
+## Phase 2: User Story 1 – Show result counts (P1)
+
+Goal and checkpoint — AC-US1-001 shows zero for an empty search and hides
+the count for legacy responses. Require the contract and browser checks.
+
+- [ ] T003 [US1] Return resultCount in web/src/provider/search.ts for FR-001 with zero for an empty match set and the exact length otherwise (depends: T002) (validation: web-typecheck; web-test-unit)
+- [ ] T004 [US1] Render resultCount in web/src/Results.tsx for AC-US1-001 showing zero and hiding an absent value (depends: T002) (validation: web-typecheck; web-test-unit)
+- [ ] T005 [US1] Exercise provider and view in web/tests/results.spec.ts for AC-US1-001 and assert zero for empty matches and no badge on legacy replay (depends: T003, T004) (validation: web-browser)
+
+## Phase 3: User Story 2 – Localize count labels (P2)
+
+Goal and checkpoint — AC-US2-001 shows the specified singular and plural
+labels in both supported locales without changing legacy rendering.
+
+- [ ] T006 [US2] Add FR-002 count forms to web/src/locales/en.ts so one uses “result” and zero uses “results” (depends: T004) (validation: web-typecheck; web-test-unit)
+- [ ] T007 [US2] Add FR-002 count forms to web/src/locales/fr.ts so one uses “résultat” and two uses “résultats” (depends: T004) (validation: web-typecheck; web-test-unit)
+- [ ] T008 [US2] Test AC-US2-001 in web/tests/locales.spec.ts and verify both locales select their specified count forms and omit missing counts (depends: T006, T007) (validation: web-browser)
+
+## Phase 4: Cross-story compatibility
+
+- [ ] T009 Test the plan upgrade risk in web/tests/upgrade.spec.ts by switching locale across a cached legacy replay and a fresh response and verify only the fresh count appears in the new locale (depends: T005, T008) (validation: web-browser)
+
+## Dependencies and incremental delivery
+
+T001 → T002 unlocks provider and view. T005 verifies their integration
+for the MVP. US2 needs the view. T009 covers both stories after their checks.
+Recheck compatibility after each increment and retain all applicable release gates.
+T003 and T004 have distinct paths but must wait for T002. T006 and T007
+share the locale registry as a runtime resource. Review conflicts explicitly.
+Use [P] only for independent candidates with disjoint resources and no
+incomplete prerequisites. It never grants concurrent execution. Serialize
+same-file changes. RunTask remains limited to one selected task.

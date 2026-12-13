@@ -398,6 +398,12 @@ class HistoricalIntegration(Base):
         self.assertEqual(data["repeat_forces"], 0)
         self.assertEqual([op["after"] for op in data["operations"] if "after" in op],
                          life.receipt(ROOT)["states"][1:])
+        # Keep exact tasks-only rendering evidence separate from the evolving candidate.
+        for agent, digest in {
+            "codex": "ba3f1bf0cea84fb3769c9d4aeac524b3c6720b5a863446edf8fa341efca80ce6",
+            "cursor-agent": "e6c2d9bfdf36ca42e7ba517a1be1578d4808df3a1e04b234f6302426579d1d4a",
+        }.items():
+            self.assertEqual(life.f.sha256(Path(data["target"]) / life.f.SKILLS[agent]), digest)
         print(result.stdout.strip())
 
 
