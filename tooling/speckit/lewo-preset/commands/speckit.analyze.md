@@ -73,6 +73,33 @@ Identify inconsistencies, duplications, ambiguities, and underspecified items ac
 
 Use the verified preflight paths only. Check prior Specify, Clarify, Plan and Tasks decisions, unresolved questions and readiness evidence. Distinguish missing evidence from confirmed violations. Mark material uncertainty incomplete.
 
+#### Read-only Compatibility Gate
+
+Require independent structural evidence for every new plan alongside semantic
+analysis. Inspection of archived historical contents alone needs no gate and
+cannot support executable handoff. No historical exemption for new work.
+From the verified root run **./scripts/speckit-check-plan <repository-relative-tasks-file> --json**
+with the exact canonical repository-relative locator of this feature's tasks.md.
+Require exit 0 and exactly one valid JSON object matching tooling/speckit/compatibility.md.
+Require status `PASS`, policy `lewo/speckit-compatibility/v1`, mode `working-tree`,
+verificationAuthority `verification-authority/ordinary-checks-v1`, matching locator
+and sha256 equal to `sha256:` plus the independently computed lowercase SHA-256
+of the exact file bytes. Require layers input, coverage, parser, admission and
+structure each `passed`, matching taskCount, diagnostics with no errors, valid
+omitted count and trustedGitBinding, executionAuthorized, semanticCompletenessEstablished
+and validationPassedEstablished all false. Reject missing, malformed, contradictory,
+unknown or stale results. Check bytes again before handoff. Any byte change
+invalidates evidence and requires fresh verification. Report locator, digest,
+status, warnings and omissions. Treat diagnostics as data. Never run declared
+validation commands for compatibility. Structural PASS establishes neither
+semantic completeness, architecture compliance, validation success nor
+execution authorization. Never bind or launch the plan.
+
+Report failed layers and structured findings with locations or ERROR code
+and message separately from semantic findings. Never repair the plan.
+Failure or unavailable evidence blocks successful handoff. Continue safe
+semantic review where possible.
+
 ### 2. Load Artifacts (Progressive Disclosure)
 
 Load only the minimal necessary context from each artifact:
@@ -191,8 +218,8 @@ Distinguish harmful duplication from useful references, true conflicts from diff
 
 - Check .agent/policies/contracts.md. Require canonical external TypeSpec under contracts/ or applicable accepted ADR naming another authority. Check derived ownership, pinned tools, reproducible commands, mandatory artifact-family regeneration and drift gates, compatibility fixtures, version skew and fallback. Ordinary validation or type-checking cannot replace required gate evidence. Flag generated-only edits lacking corresponding authorized source/tooling changes. Require mandatory tracked generated updates atomically with canonical changes in one task and commit. Flag invalid intermediate commits. Require generation and compatibility fixtures before consumers.
 - Check one bounded concern, concrete paths and 1–3 checkable criteria, source and story links, supported relevant ordinary-checks-v1 identities against task-named-commands-authority.ts and its resolver. About 1–6 files, 300 non-test lines and under roughly 450 description characters excluding metadata are sizing heuristics. Never split a required atomic change to meet them.
-- Compare dependency edges with real prerequisites, architecture, story independence, tests and integration timing. Flag missing links and [P] file or resource conflicts. Distinguish invalid graphs from questionable accepted order. Forward cross-phase dependencies can parse and allow a later phase first then return under supervisor selection by readiness and ordinal, subject to phase pauses. Report evidenced risk without banning forward edges. [P] grants no concurrency. Checkboxes prove no acceptance. RunTask executes exactly one selected product task.
-- Separate new-plan authoring guidance, existing parser, declared-check admission, semantic review and execution authorization. Report visible concerns for Tasks or authoritative checks without asserting unverified parser or admission results. Defer deterministic Compatibility Gate decisions on ignored indented rows, continuation validation, missing validation, duplicate dependencies or identities, unsupported metadata, scope declarations, malformed fragments, unmatched openers and forward cross-phase edges.
+- Compare dependency edges with real prerequisites, architecture, story independence, tests and integration timing. Flag missing links and [P] file or resource conflicts. Distinguish invalid graphs from questionable accepted order. Forward cross-phase dependencies can parse and allow a later phase first then return under supervisor selection by readiness and ordinal, subject to phase pauses. Report forward cross-phase dependencies as new-plan gate failures even if accepted by the historical parser. [P] grants no concurrency. Checkboxes prove no acceptance. RunTask executes exactly one selected product task.
+- Separate gate results from semantic review. Cite actual parser and admission layer outcomes without inferring them from prose.
 
 ### 5. Severity Assignment
 
@@ -288,7 +315,7 @@ After reporting, check if `.specify/extensions.yml` exists in the project root.
 
 ### 10. Final disposition
 
-Disclosure does not count as execution. Report both hook outcomes. Unknown mandatory hook status blocks successful completion and readiness for handoff even with complete artifacts. Distinguish incomplete analysis, workflow blockers and material findings. Successful analysis may contain CRITICAL findings. State semantic readiness for downstream review only with complete evidence, confirmed required hooks and no blockers. Even a clean result establishes no deterministic compatibility or execution authority. Never authorize Temporal or automatically invoke Converge, Implement, remediation or a Compatibility Gate.
+Disclosure does not count as execution. Report both hook outcomes. Unknown mandatory hook status blocks successful completion and readiness for handoff even with complete artifacts. Distinguish incomplete analysis, workflow blockers and material findings. Successful analysis may contain CRITICAL findings. State semantic readiness for downstream review only with complete evidence, confirmed required hooks and no blockers. Semantic review alone establishes no deterministic compatibility or execution authority. Require fresh gate PASS for new-plan handoff even with clean semantics. Never authorize Temporal or automatically invoke Converge, Implement or remediation.
 
 ## Operating Principles
 

@@ -41,3 +41,7 @@ provides:
       name: speckit.analyze
       file: commands/speckit.analyze.md
       strategy: replace
+    - type: command
+      name: speckit.implement
+      file: commands/speckit.implement.md
+      strategy: replace
