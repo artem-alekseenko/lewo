@@ -2,7 +2,7 @@
 
 **Proposed foundation. Verify in disposable clones. Primary checkout activation is deferred.**
 
-The accepted preset contributions cover Tasks, Specify and Clarify, including the historical tasks template and specification template. SK-MIG-05 proposes Plan and its template. Other customizations remain in the legacy installation and would be replaced by an upstream refresh. Historical sample rows are deferred to SK-MIG-06.
+The accepted preset covers Specify, Clarify, Plan and Tasks with the spec, plan and tasks templates. SK-MIG-07 proposes read-only Analyze for semantic review. A clean report grants no admission or execution authority. The deterministic Compatibility Gate remains deferred. Other customizations remain in the legacy installation and would be replaced by an upstream refresh.
 
 ## SK-MIG-05 review
 

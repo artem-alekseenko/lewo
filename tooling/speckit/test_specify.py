@@ -30,15 +30,15 @@ class Specify(unittest.TestCase):
         self.manifest = f.preset_manifest(self.source, self.release)
         self.proposal = life.proposed(OWNER)
 
-    def test_seven_replacements(self):
-        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify", "clarify", "plan")}
+    def test_eight_replacements(self):
+        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify", "clarify", "plan", "analyze")}
                          | {("template", n + "-template") for n in ("tasks", "spec", "plan")})
         self.assertEqual(life.candidate(OWNER), self.proposal["candidate"])
         self.assertEqual(f.sha256(self.source / "templates/tasks-template.md"),
                          "41dbc7c249269b40e5c5bb456604e97cba02c50efed64dae522b26ca587134b3")
 
     def test_missing_or_redirected(self):
-        for relative in ("commands/speckit.tasks.md", "templates/tasks-template.md",
+        for relative in ("commands/speckit.analyze.md", "commands/speckit.tasks.md", "templates/tasks-template.md",
                          "commands/speckit.plan.md", "templates/plan-template.md",
                          "commands/speckit.clarify.md", "commands/speckit.specify.md", "templates/spec-template.md"):
             path = self.source / relative
@@ -55,7 +55,7 @@ class Specify(unittest.TestCase):
     def test_contribution_declarations(self):
         manifest = self.source / "preset.yml"
         original = manifest.read_text()
-        for command in ("speckit.specify", "speckit.clarify", "speckit.plan", "plan-template", "speckit.tasks", "tasks-template"):
+        for command in ("speckit.analyze", "speckit.specify", "speckit.clarify", "speckit.plan", "plan-template", "speckit.tasks", "tasks-template"):
             self.check_declarations(manifest, original, command)
 
     def check_declarations(self, manifest, original, command):
@@ -117,8 +117,9 @@ class Specify(unittest.TestCase):
         plan = self.root / ".cursor/skills/speckit-plan/SKILL.md"
         plan_template = template.with_name("plan-template.md")
         tasks = self.root / ".cursor/skills/speckit-tasks/SKILL.md"
+        analyze = self.root / ".cursor/skills/speckit-analyze/SKILL.md"
         tasks_template = template.with_name("tasks-template.md")
-        for path in (skill, clarify, template, plan, plan_template, tasks, tasks_template):
+        for path in (skill, clarify, template, plan, plan_template, tasks, tasks_template, analyze):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture")
         manifest = self.root / ".specify/fixture.json"
@@ -129,7 +130,7 @@ class Specify(unittest.TestCase):
         for target, changed in ((template, None), (skill, None), (clarify, None),
                                 (plan, None), (plan_template, None), (manifest, plan),
                                 (tasks, None), (tasks_template, None), (manifest, tasks),
-                                (manifest, skill), (manifest, clarify)):
+                                (analyze, None), (manifest, analyze), (manifest, skill), (manifest, clarify)):
             if target == manifest:
                 changed.write_text("unknown")
                 manifest.write_text(json.dumps(dict(files={str(changed.relative_to(self.root)): f.sha256(changed)})))
@@ -174,7 +175,7 @@ class Specify(unittest.TestCase):
         self.assertEqual(report["repeated"], ["reconcile", "install"])
         self.assertEqual(set(report["final"]["effective"]["checked"]), {
             str(path).replace("-tasks/", "-" + name + "/")
-            for path in f.SKILLS.values() for name in ("specify", "tasks", "clarify", "plan")
+            for path in f.SKILLS.values() for name in ("specify", "tasks", "clarify", "plan", "analyze")
         } | {"spec-template", "tasks-template", "plan-template"})
         auth = report["operations"][2 + len(life.INSTALL)]["authorization"]
         self.assertEqual(auth["plan"]["permitted_stale"], self.proposal["stale"])
@@ -238,6 +239,8 @@ class Specify(unittest.TestCase):
     def test_rendered_commands(self):
         # Construct synthetic outputs from source and check against independent CLI digests.
         digests = {
+            "analyze": ["e50ed3b0e3ac5d388236ed400688ee13fd9f8cab98ba16a39390b31fb761c7f6",
+                        "00e7b68f9635170ddf65ad5fb7e9f6ce54fe2902128af5b8258958c1c47b95df"],
             "plan": ["4f924ceecadfe6f9b75723af29abb140890d676cba63d6ed6ad21b450f2d0ca0",
                      "e88bbc756bf5b22f0b25ab56e548cf585d881c2c7af1c2c428387e8272d1998e"],
             "clarify": ["49c35e63ff4ddd05fc1fcb9e06b1114464728406468412a7a83f3595e0de94c4",
@@ -269,6 +272,19 @@ class Specify(unittest.TestCase):
                 output.write_text(text)
                 self.assertEqual(f.sha256(output), digest, (agent, name))
                 f.compare_skill(self.source, output, agent, self.manifest, name)
+                if name == "analyze":
+                    self.assert_hooks(text, name)
+                    for token in ("STRICTLY READ-ONLY", "$ARGUMENTS", prefix + "speckit-plan",
+                                  "preset:lewo", "ADR alone grants no exception",
+                                  ".specify/scripts/bash/check-prerequisites.sh --json --require-spec "
+                                  "--require-tasks --include-tasks"):
+                        self.assertIn(token, text)
+                        output.write_text(text.replace(token, "broken"))
+                        with self.assertRaises(ValueError):
+                            f.compare_skill(self.source, output, agent, self.manifest, name)
+                    output.write_text(text + "extra")
+                    with self.assertRaises(ValueError):
+                        f.compare_skill(self.source, output, agent, self.manifest, name)
                 if name == "tasks":
                     self.assert_tasks_setup(text)
                 if name in ("clarify", "plan"):
@@ -312,7 +328,7 @@ class Specify(unittest.TestCase):
         self.assertIn("Disclosure does not count as execution", after)
         target = ("task generation even with complete artifacts" if name == "plan"
                   else "planning even with a complete checklist")
-        if name == "tasks":
+        if name in ("tasks", "analyze"):
             target = "handoff even with complete artifacts"
         self.assertIn("Unknown mandatory hook status blocks successful completion and readiness for " + target, after)
 
@@ -398,6 +414,19 @@ class Specify(unittest.TestCase):
                      "Risk-based test strategy", "consumer tests", "runtime validation"):
             self.assertIn(term, template)
 
+    def test_analyze_contract(self):
+        text = (self.source / "commands/speckit.analyze.md").read_text()
+        self.assertLess(text.index("SPECIFY_FEATURE_NO_PERSIST=1"), text.index("{SCRIPT}"))
+        self.assertLess(text.index("{SCRIPT}"), text.index("hooks.before_analyze"))
+        for term in ("Never modify files", "Constitution Authority", "unresolved MUST violations as CRITICAL",
+                     "Check mitigation tasks", "Cross-cutting inventory", "justified N/A", "Unknown applicability",
+                     "Trace FRs and buildable SCs", "Entity.field", "risk-based test strategy",
+                     "atomically with canonical changes", "cannot replace required gate evidence",
+                     "sizing heuristics", "Never split a required atomic change", "confirmed delegated skip",
+                     "Successful analysis may contain CRITICAL", "no deterministic compatibility or execution authority",
+                     "at most 50 findings", "confirmed full semantic coverage"):
+            self.assertIn(term, text)
+
     def test_hook_readiness(self):
         self.assert_hooks((self.source / "commands/speckit.specify.md").read_text())
 
@@ -420,6 +449,7 @@ class Specify(unittest.TestCase):
         self.assertEqual(life.plan(OWNER, "install", report)["cli"], life.INSTALL + life.REPAIR)
         self.assertEqual(life.plan(OWNER, "reconcile", report)["cli"], [])
         self.assertEqual(set(report["stale"]), {
+            ".cursor/skills/speckit-analyze/SKILL.md",
             ".cursor/skills/speckit-plan/SKILL.md", ".cursor/skills/speckit-clarify/SKILL.md",
             ".cursor/skills/speckit-specify/SKILL.md", ".cursor/skills/speckit-tasks/SKILL.md"})
 
@@ -445,7 +475,7 @@ class Specify(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     life.experiment(self.root, {}, self.proposal)
             shutil.copy(f.ROOT / "candidate.json", path)
-            for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.specify.md",
+            for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.analyze.md", life.SOURCE / "commands/speckit.specify.md",
                              life.SOURCE / "commands/speckit.clarify.md", life.SOURCE / "commands/speckit.plan.md",
                              life.SOURCE / "templates/plan-template.md"]:
                 target = self.root / relative
@@ -472,7 +502,7 @@ class Specify(unittest.TestCase):
         registry = dict(source="local", enabled=True, priority=5, version="0.1.0",
                         manifest_hash="sha256:" + f.sha256(mirror / "preset.yml"))
         for key, sep in (("registered_commands", "."), ("registered_skills", "-")):
-            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify", "clarify", "plan")] for a in f.SKILLS}
+            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify", "clarify", "plan", "analyze")] for a in f.SKILLS}
         (mirror.parent / ".registry").write_text(json.dumps(dict(presets=dict(lewo=registry))))
 
         def resolve(root, args, log):
@@ -489,7 +519,7 @@ class Specify(unittest.TestCase):
             manifest = f.preset_manifest(self.source, self.release)
             report = life.effective(self.root, manifest)
             self.assertIn(name, report["checked"])
-            self.assertEqual(skills.call_count, 8)
+            self.assertEqual(skills.call_count, 10)
             (mirror / relative).write_text("unexpected")
             with self.assertRaisesRegex(ValueError, "Installed copy"):
                 life.effective(self.root, manifest)

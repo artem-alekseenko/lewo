@@ -37,3 +37,7 @@ provides:
       name: plan-template
       file: templates/plan-template.md
       strategy: replace
+    - type: command
+      name: speckit.analyze
+      file: commands/speckit.analyze.md
+      strategy: replace

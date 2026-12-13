@@ -23,6 +23,7 @@ CONTRIBUTIONS = {
     ("command", "speckit.specify"): "commands/speckit.specify.md",
     ("template", "spec-template"): "templates/spec-template.md",
     ("command", "speckit.tasks"): "commands/speckit.tasks.md",
+    ("command", "speckit.analyze"): "commands/speckit.analyze.md",
     ("template", "tasks-template"): "templates/tasks-template.md",
 }
 SKILLS = {
@@ -297,7 +298,7 @@ def compare_skill(source, output, agent, manifest, name="tasks"):
         .replace("{ARGS}", "$ARGUMENTS")
         .replace(anchor, hook_example + anchor)
     )
-    if name in ("specify", "clarify", "plan", "tasks"):
+    if name in ("specify", "clarify", "plan", "tasks", "analyze"):
         expected_body = expected_body.replace("`/memory/constitution.md`", "`.specify/memory/constitution.md`")
         for target in ("specify", "plan", "tasks", "clarify"):
             expected_body = expected_body.replace(f"__SPECKIT_COMMAND_{target.upper()}__",
