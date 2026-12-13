@@ -18,4 +18,7 @@ specify-cli = { git = "https://github.com/github/spec-kit.git", rev = "5e688358d
 [tool.lewo-speckit]
 release-policy = "github-latest-stable"
 release-tag = "v1.5.0"
-acceptance = "proposed"
+
+[tool.lewo-speckit.integrations]
+default = "grok"
+enabled = ["grok", "codex", "claude", "cursor-agent"]

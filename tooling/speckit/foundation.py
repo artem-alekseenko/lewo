@@ -1,13 +1,11 @@
-"""Read-only checks for the proposed Spec Kit foundation."""
+"""Read-only checks for the pinned Spec Kit runtime and artifacts."""
 
-import argparse
 from dataclasses import dataclass
 import hashlib
 from importlib.metadata import PackageNotFoundError, distribution
 import json
 from pathlib import Path, PureWindowsPath
 import re
-import subprocess
 import sys
 import tomllib
 from urllib.request import urlopen
@@ -16,20 +14,9 @@ ROOT = Path(__file__).resolve().parent
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT = re.compile(r"[a-f0-9]{40}")
 
-CONTRIBUTIONS = {
-    ("command", "speckit.plan"): "commands/speckit.plan.md",
-    ("template", "plan-template"): "templates/plan-template.md",
-    ("command", "speckit.clarify"): "commands/speckit.clarify.md",
-    ("command", "speckit.specify"): "commands/speckit.specify.md",
-    ("template", "spec-template"): "templates/spec-template.md",
-    ("command", "speckit.tasks"): "commands/speckit.tasks.md",
-    ("command", "speckit.analyze"): "commands/speckit.analyze.md",
-    ("template", "tasks-template"): "templates/tasks-template.md",
-}
-SKILLS = {
-    "codex": Path(".agents/skills/speckit-tasks/SKILL.md"),
-    "cursor-agent": Path(".cursor/skills/speckit-tasks/SKILL.md"),
-}
+
+def contributions(manifest):
+    return {(e["type"], e["name"]): e["file"] for e in manifest["provides"]["templates"]}
 
 
 def stable_version(tag):
@@ -131,6 +118,8 @@ def is_newer(candidate, accepted):
 
 
 def validate_runtime(project, lock, release):
+    if Path(sys.prefix) != ROOT / ".venv":
+        raise ValueError("Run through this checkout's locked Spec Kit environment")
     expected_python = project["project"]["requires-python"].removeprefix("==")
     if sys.implementation.name != "cpython" or ".".join(map(str, sys.version_info[:3])) != expected_python:
         raise ValueError(f"Invalid Spec Kit runtime, expected CPython {expected_python}")
@@ -149,6 +138,7 @@ def validate_runtime(project, lock, release):
     if (
         installed.version != release.cli_version
         or origin.get("url") != release.repository
+        or origin.get("vcs_info", {}).get("vcs") != "git"
         or origin.get("vcs_info", {}).get("commit_id") != release.revision
     ):
         raise ValueError("Installed Spec Kit version or Git revision differs from the lock")
@@ -162,15 +152,21 @@ def preset_manifest(source, release):
         if (source.resolve() != source.absolute() or (source / "preset.yml").is_symlink()
                 or any(path.is_symlink() for path in source.rglob("*"))):
             raise ValueError("Unsafe preset link")
+        if not (source / "preset.yml").is_file():
+            raise ValueError("Missing preset.yml")
         manifest = yaml.safe_load((source / "preset.yml").read_text())
-        contributions = manifest["provides"]["templates"]
-        paths = {(entry["type"], entry["name"]): entry["file"] for entry in contributions}
-        if len(contributions) != len(CONTRIBUTIONS) or paths != CONTRIBUTIONS:
+        entries = manifest["provides"]["templates"]
+        paths = contributions(manifest)
+        patterns = {"command": r"speckit\.(?:specify|clarify|plan|tasks|analyze|implement)",
+                    "template": r"(?:tasks|spec|plan)-template"}
+        if len(entries) != len(paths) or len(paths) != 9 or any(
+                kind not in patterns or not re.fullmatch(patterns[kind], name)
+                or filename != f"{kind}s/{name}.md" for (kind, name), filename in paths.items()):
             raise ValueError("Incorrect LEWO preset contributions or paths")
         files = {str(path.relative_to(source)) for path in source.rglob("*") if not path.is_dir()}
         if files != {"preset.yml", *paths.values()}:
             raise ValueError("Missing or unexpected preset files")
-        for entry in contributions:
+        for entry in entries:
             path = source / entry["file"]
             if entry.get("strategy") != "replace" or not path.is_file() or path.stat().st_size == 0:
                 raise ValueError(f"Missing or invalid preset replacement {path}")
@@ -244,7 +240,7 @@ def manifest_drift(checkout, manifest):
 
 def compare_template(checkout, source, payload):
     expected_file = checkout / ".specify/presets/lewo/templates/tasks-template.md"
-    canonical = source / CONTRIBUTIONS["template", "tasks-template"]
+    canonical = source / "templates/tasks-template.md"
     if (
         payload.get("TASKS_TEMPLATE") != str(expected_file)
         or payload.get("TASKS_TEMPLATE_CONTENT", "").encode() != canonical.read_bytes()
@@ -254,7 +250,7 @@ def compare_template(checkout, source, payload):
 
 
 def compare_resolution(checkout, source, name, artifact, payload):
-    relative = CONTRIBUTIONS["template", name]
+    relative = f"templates/{name}.md"
     installed = Path(".specify/presets/lewo") / relative
     active = [item for item in artifact["stack"] if item["active"]]
     canonical = (source / relative).read_bytes()
@@ -268,9 +264,9 @@ def compare_resolution(checkout, source, name, artifact, payload):
 def compare_skill(source, output, agent, manifest, name="tasks"):
     import yaml
 
-    command = source / CONTRIBUTIONS["command", "speckit." + name]
+    command = source / contributions(manifest)["command", "speckit." + name]
     _, frontmatter, body = command.read_text().split("---\n", 2)
-    _, rendered_metadata, rendered = output.read_text().split("---\n", 2)
+    start, rendered_metadata, rendered = output.read_bytes().decode().split("---\n", 2)
     source_metadata = yaml.safe_load(frontmatter)
     expected_metadata = {
         "name": "speckit-" + name,
@@ -282,19 +278,24 @@ def compare_skill(source, output, agent, manifest, name="tasks"):
             "version": manifest["preset"]["version"],
         },
     }
-    if yaml.safe_load(rendered_metadata) != expected_metadata:
+    from specify_cli._invocation_style import get_invocation_prefix
+    from specify_cli.integrations import get_integration
+
+    header = "---\n" + yaml.safe_dump(expected_metadata, sort_keys=False) + "---\n"
+    native = get_integration(agent).post_process_skill_content(header)
+    if start or rendered_metadata != native.split("---\n", 2)[1]:
         raise ValueError(f"Unexpected {agent} {name} skill metadata")
 
-    prefix = {"codex": "$", "cursor-agent": "/"}[agent]
+    prefix = get_invocation_prefix(agent, True)
     hook_example = (
         "- When constructing command invocations from hook command names, replace dots "
         f"(`.`) with hyphens (`-`). For example, `speckit.git.commit` → `{prefix}speckit-git-commit`.\n"
     )
     anchor = "- For each executable hook, output the following based on its `optional` flag:\n"
-    if body.count(anchor) != 2:
+    if name != "implement" and body.count(anchor) != 2:
         raise ValueError("Expected before and after hook sections in the preset command")
     expected_body = (
-        body.replace("{SCRIPT}", ".specify/" + source_metadata["scripts"]["sh"])
+        body.replace("{SCRIPT}", ".specify/" + source_metadata.get("scripts", {}).get("sh", ""))
         .replace("{ARGS}", "$ARGUMENTS")
         .replace(anchor, hook_example + anchor)
     )
@@ -308,37 +309,10 @@ def compare_skill(source, output, agent, manifest, name="tasks"):
         raise ValueError(f"Unexpected {agent} {name} skill body")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["runtime-check", "discover", "release"])
-    parser.add_argument("--metadata", type=Path, help="Previously captured official release JSON")
-    args = parser.parse_args()
-    if (args.check == "release") != (args.metadata is not None):
-        parser.error("release requires --metadata with the captured official release JSON")
+if __name__ == "__main__":
     try:
         project = read_toml(ROOT / "pyproject.toml")
         lock = read_toml(ROOT / "uv.lock")
-        release = configured_release(project, lock)
-        validate_runtime(project, lock, release)
-        if args.check == "discover":
-            metadata = latest_stable(release.repository)
-            metadata["newer_than_configured"] = is_newer(metadata["tag_name"], release.tag)
-            print(json.dumps(metadata, indent=2))
-        elif args.check == "release":
-            metadata = json.loads(args.metadata.read_text())
-            ref = f"refs/tags/{release.tag}"
-            refs = subprocess.check_output(
-                ["git", "ls-remote", "--exit-code", release.repository, ref, ref + "^{}"], text=True,
-            )
-            cli = subprocess.check_output([ROOT / "runtime", "cli", "version", "--json"], text=True)
-            verify_release(release, metadata, refs, json.loads(cli))
-            print(json.dumps({
-                "tag": release.tag, "revision": release.revision, "cli_version": release.cli_version,
-                "published_at": metadata["published_at"], "url": metadata["html_url"],
-            }, indent=2))
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()
+        validate_runtime(project, lock, configured_release(project, lock))
+    except (OSError, ValueError, KeyError, StopIteration) as error:
+        sys.exit(f"Check pinned environment and run runtime sync: {error}")

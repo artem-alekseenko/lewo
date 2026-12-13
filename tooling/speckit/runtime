@@ -18,13 +18,7 @@ checkout_root() {
 }
 
 case "${1:-}" in
-    sync)
-        export UV_PROJECT_ENVIRONMENT="$root/.venv"
-        # Install hashed wheels, including the locked build backend, before building the Git source.
-        uv sync --project "$root" --locked --managed-python --no-build --no-install-package specify-cli
-        uv sync --project "$root" --locked --managed-python --no-build-isolation-package specify-cli
-        ;;
-    cli|with)
+    cli|with|sync)
         git_vars="$(git rev-parse --local-env-vars)"
         for name in $git_vars GIT_NAMESPACE GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM; do
             if [[ -v "$name" ]]; then
@@ -47,11 +41,27 @@ case "${1:-}" in
         ;;
 esac
 
+for path in .venv .venv/bin .venv/bin/specify .venv/pyvenv.cfg foundation.py pyproject.toml uv.lock; do
+    if [[ -L "$root/$path" ]]; then
+        echo "Unexpected tooling symlink at $root/$path" >&2
+        exit 1
+    fi
+done
+
+case "$1" in
+    sync)
+        export UV_PROJECT_ENVIRONMENT="$root/.venv"
+        # Install hashed wheels, including the locked build backend, before building the Git source.
+        uv sync --project "$root" --locked --managed-python --no-build --no-install-package specify-cli
+        uv sync --project "$root" --locked --managed-python --no-build-isolation-package specify-cli
+        ;;
+esac
+
 if [[ ! -x "$python" ]]; then
     echo "Spec Kit runtime is missing or invalid. Run $root/runtime sync." >&2
     exit 1
 fi
-"$python" -I "$root/foundation.py" runtime-check
+"$python" -IB "$root/foundation.py"
 export SPECKIT_PYTHON_EXECUTABLE="$python"
 
 case "$1" in

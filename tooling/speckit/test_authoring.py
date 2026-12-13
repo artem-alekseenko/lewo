@@ -9,6 +9,8 @@ import unittest
 
 import yaml
 
+import lifecycle as life
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tooling/speckit/lewo-preset"
@@ -106,9 +108,9 @@ class Authoring(unittest.TestCase):
         for path in SOURCE.rglob("*"):
             if path.is_file():
                 self.assertEqual((installed / path.relative_to(SOURCE)).read_bytes(), path.read_bytes())
-        for agent in (".agents", ".cursor"):
+        for folder in life.configured(life.config(root)[0]).skills.values():
             for name in COMMANDS:
-                text = (root / agent / f"skills/speckit-{name}/SKILL.md").read_text()
+                text = (root / folder / f"speckit-{name}/SKILL.md").read_text()
                 self.assertIn("source: preset:lewo", text)
                 if name == "tasks":
                     rule = command(name).split("\n4. ", 1)[1].split("\n5. ", 1)[0]

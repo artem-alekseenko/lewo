@@ -8,7 +8,7 @@ root = launcher.parents[1]
 if launcher.resolve() != launcher or launcher != root / "scripts/speckit":
     sys.exit("Invoke scripts/speckit directly in its physical checkout")
 tools = root / "tooling/speckit"
-if tools.resolve() != tools or (tools / "lifecycle.py").is_symlink():
+if tools.resolve() != tools or any((tools / name).is_symlink() for name in ("lifecycle.py", "foundation.py")):
     sys.exit("Unexpected tooling symlink")
 sys.path.insert(0, str(tools))
 from lifecycle import main

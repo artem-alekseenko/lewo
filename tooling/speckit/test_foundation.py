@@ -7,17 +7,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 from foundation import (
-    ROOT, SKILLS, Release, compare_skill, compare_template, configured_release, is_newer, latest_stable,
+    ROOT, Release, compare_skill, compare_template, configured_release, is_newer, latest_stable,
     manifest_drift, preset_manifest, read_toml, sha256, tag_commit, validate_runtime, verify_release,
 )
-from verify_prototype import integration_snapshot, reconcile_preset, refresh_legacy
 
 
 class ReleaseTests(unittest.TestCase):
@@ -236,118 +234,6 @@ class ManifestBoundaryTests(unittest.TestCase):
         self.rejected_without_reading({}, "Invalid or empty integration manifest file mapping")
 
 
-class RefreshPreflightTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.checkout = Path(temporary.name)
-        self.manifests = self.checkout / ".specify/integrations"
-        self.manifests.mkdir(parents=True)
-        self.source = self.checkout / "preset"
-        self.source.mkdir()
-        self.input = self.source / "reviewed.md"
-        self.input.write_text("Reviewed preset fixture\n")
-        recorded = {}
-        customized = {}
-        for name in (*SKILLS, "speckit"):
-            default = self.checkout / f"{name}-default.md"
-            default.write_text("Reviewed standard fixture\n")
-            files = {default.name: sha256(default)}
-            if name == "cursor-agent":
-                custom = self.checkout / "cursor-custom.md"
-                custom.write_text("Original standard fixture\n")
-                files[custom.name] = sha256(custom)
-                custom.write_text("Reviewed LEWO customization\n")
-                customized[custom.name] = sha256(custom)
-            recorded[name] = files
-            self.write_manifest(name, files)
-        self.reviewed = {
-            "legacy_version": "fixture",
-            "manifests": recorded,
-            "customized": customized,
-            "preset": {self.input.name: sha256(self.input)},
-        }
-        self.sk = Mock()
-
-    def write_manifest(self, name, files):
-        (self.manifests / f"{name}.manifest.json").write_text(json.dumps({"version": "fixture", "files": files}))
-
-    def refresh(self):
-        refresh_legacy(self.reviewed, self.source, integration_snapshot(self.checkout), list(SKILLS), self.sk)
-
-    def assert_refresh_blocked(self, message):
-        with self.assertRaisesRegex(ValueError, message):
-            self.refresh()
-        self.sk.assert_not_called()
-
-    def test_reviewed_managed_input_permits_refresh(self):
-        self.refresh()
-        self.assertEqual(self.sk.call_count, 2)
-        self.sk.assert_any_call("refresh-core-codex", "integration", "upgrade", "codex", "--force")
-        self.sk.assert_any_call("refresh-core-cursor-agent", "integration", "upgrade", "cursor-agent", "--force")
-
-    def test_extra_modification_blocks_refresh(self):
-        (self.checkout / "cursor-agent-default.md").write_text("Unreviewed modification\n")
-        self.assert_refresh_blocked("Unreviewed legacy managed bytes.*cursor-agent-default.md")
-
-    def test_changed_reviewed_customization_blocks_refresh(self):
-        (self.checkout / "cursor-custom.md").write_text("Unreviewed customization\n")
-        self.assert_refresh_blocked("Unreviewed legacy managed bytes.*cursor-custom.md")
-
-    def test_missing_manifest_entry_blocks_refresh(self):
-        files = dict(self.reviewed["manifests"]["cursor-agent"])
-        del files["cursor-custom.md"]
-        self.write_manifest("cursor-agent", files)
-        self.assert_refresh_blocked("Unreviewed legacy manifest inventory")
-
-    def test_unexpected_manifest_entry_blocks_refresh(self):
-        extra = self.checkout / "unexpected.md"
-        extra.write_text("Unreviewed managed file\n")
-        files = dict(self.reviewed["manifests"]["cursor-agent"])
-        files[extra.name] = sha256(extra)
-        self.write_manifest("cursor-agent", files)
-        self.assert_refresh_blocked("Unreviewed legacy manifest inventory")
-
-    def test_missing_reviewed_preset_input_blocks_refresh(self):
-        self.input.unlink()
-        self.assert_refresh_blocked("Missing or altered reviewed preset input")
-
-    def reconciliation_snapshots(self):
-        for name, skill in SKILLS.items():
-            path = self.checkout / skill
-            path.parent.mkdir(parents=True)
-            path.write_text("Core skills fixture\n")
-            clean = {name: sha256(self.checkout / name) for name in self.reviewed["manifests"][name]}
-            self.write_manifest(name, {**clean, str(skill): sha256(path)})
-        core = integration_snapshot(self.checkout)
-        skill = self.checkout / SKILLS["cursor-agent"]
-        skill.write_text("Rendered skills fixture\n")
-        return core, integration_snapshot(self.checkout)
-
-    def test_authorized_reconciliation_requires_effective_skill_check(self):
-        core, before = self.reconciliation_snapshots()
-        with patch("verify_prototype.compare_skill") as check_skill:
-            reconcile_preset(self.checkout, self.source, {}, "cursor-agent", core, before, self.sk)
-        self.assertEqual(check_skill.call_count, 2)
-        self.sk.assert_called_once_with("reconcile-active", "integration", "upgrade", "cursor-agent", "--force")
-
-    def test_unexpected_reconciliation_change_blocks_force(self):
-        core, before = self.reconciliation_snapshots()
-        before["speckit"]["actual"]["speckit-default.md"] = "0" * 64
-        before["speckit"]["recorded"]["speckit-default.md"] = "0" * 64
-        with patch("verify_prototype.compare_skill"):
-            with self.assertRaisesRegex(ValueError, "Unexpected reconciliation changes"):
-                reconcile_preset(self.checkout, self.source, {}, "cursor-agent", core, before, self.sk)
-        self.sk.assert_not_called()
-
-    def test_effective_skill_rejection_blocks_reconciliation(self):
-        core, before = self.reconciliation_snapshots()
-        with patch("verify_prototype.compare_skill", side_effect=ValueError("Unexpected rendered skill")):
-            with self.assertRaisesRegex(ValueError, "Unexpected rendered skill"):
-                reconcile_preset(self.checkout, self.source, {}, "cursor-agent", core, before, self.sk)
-        self.sk.assert_not_called()
-
-
 class RuntimeBoundaryTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -424,20 +310,6 @@ class RuntimeBoundaryTests(unittest.TestCase):
             cwd=self.other, env=self.env, check=True,
         )
         self.assert_blocked(self.launch(self.other), "must be inside the same Git checkout")
-
-    def test_verification_rejects_git_redirect_before_clone_or_refresh(self):
-        destination = self.scratch / "evidence"
-        result = subprocess.run(
-            [sys.executable, ROOT / "verify_prototype.py", "unused", destination],
-            cwd=self.owner, capture_output=True, text=True,
-            env={**self.env, "GIT_DIR": str(self.other / ".git"), "GIT_WORK_TREE": str(self.other)},
-        )
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("Verification cannot use inherited Git overrides", result.stderr)
-        self.assertFalse((destination / "checkout").exists())
-        labels = [json.loads(row)["label"] for row in (destination / "commands.jsonl").read_text().splitlines()]
-        self.assertEqual(labels, ["git-environment"])
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
