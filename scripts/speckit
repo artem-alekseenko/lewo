@@ -1,0 +1,16 @@
+#!/usr/bin/env -S python3 -IB
+"""Repository entry point. Ignore PYTHONPATH and never write import caches."""
+from pathlib import Path
+import sys
+
+launcher = Path(__file__).absolute()
+root = launcher.parents[1]
+if launcher.resolve() != launcher or launcher != root / "scripts/speckit":
+    sys.exit("Invoke scripts/speckit directly in its physical checkout")
+tools = root / "tooling/speckit"
+if tools.resolve() != tools or (tools / "lifecycle.py").is_symlink():
+    sys.exit("Unexpected tooling symlink")
+sys.path.insert(0, str(tools))
+from lifecycle import main
+
+sys.exit(main(root))

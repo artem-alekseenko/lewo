@@ -1,0 +1,21 @@
+{
+  "historical_receipt": "4d1c0366f97b78b4213ab18c9bf27ca9066f1c0aa3f574fadcc82d6ce5c17da3",
+  "candidate": {
+    "source": "e5a8f5cf086c67be9fc99f6245fa753b06a19540ca3d83b1a41c001e2c6ad120",
+    "configuration": "c2ce1d61ddd728a20f35170ddcf6c0a1e1a154767d7447241e76b601835aa453"
+  },
+  "installations": {
+    "legacy": {
+      "managed": "e940343fdab56667a9032850ffd2bccadeb24b4688bea48e7ad1b2183436f865",
+      "registry": "972b1e724f717c21ca6c1b66281b8c9a2b4f9331e9cd3dda5a2fc7e298fe1841"
+    },
+    "authorized-drift": {
+      "managed": "60fb4350f031843448827bd809327ba5a4c2b174b6937614959d5135853f549c",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    "installed": {
+      "managed": "41723a9a5f516eeb9d0ae961c3c6dfa8ab1df4277692fa20ed41e24aa431bfe5",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    }
+  }
+}
