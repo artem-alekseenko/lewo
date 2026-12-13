@@ -3,7 +3,7 @@ preset:
   id: lewo
   name: LEWO
   version: "0.1.0"
-  description: "LEWO task generation policy and task list template"
+  description: "LEWO specification and task authoring commands and templates"
   author: LEWO
 requires:
   speckit_version: "==1.5.0"
@@ -16,4 +16,12 @@ provides:
     - type: command
       name: speckit.tasks
       file: commands/speckit.tasks.md
+      strategy: replace
+    - type: template
+      name: spec-template
+      file: templates/spec-template.md
+      strategy: replace
+    - type: command
+      name: speckit.specify
+      file: commands/speckit.specify.md
       strategy: replace

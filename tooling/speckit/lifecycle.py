@@ -147,10 +147,31 @@ def receipt(root, name="experiment.json"):
     return read(path)
 
 
-def snapshot(root):
-    expected = receipt(root, "expected.json")
+# Pin the independent proposal, never a path or digest supplied by the CLI.
+PROFILE_SHA256 = "e5c9318f549533cc465290e83c93723ac631208850fad210b838027ae29eeb20"
+PROFILE_FILES = ["scripts/speckit", TOOLS / "foundation.py", TOOLS / "lifecycle.py",
+                 TOOLS / "candidate.json", SOURCE]
+
+
+def proposed(root):
+    path = root / TOOLS / "candidate.json"
+    require(path.resolve() == path and path.is_file(), "Unsafe candidate profile")
+    data = path.read_bytes()
+    profile = json.loads(data, object_pairs_hook=f.unique_json_keys)
+    require(hashlib.sha256(data).hexdigest() == PROFILE_SHA256, "Unexpected candidate profile")
+    require(candidate(root) == profile["candidate"], "Unrecognized candidate inputs")
+    return profile
+
+
+def snapshot(root, profile=None):
+    if profile is None:
+        installations = receipt(root, "expected.json")["installations"]
+    else:
+        states = profile["states"]
+        installations = {"legacy": states[0], "installed": states[-1],
+                         "authorized-drift": states[len(INSTALL)]}
     observed = installation(root)
-    state = next((name for name, values in expected["installations"].items()
+    state = next((name for name, values in installations.items()
                   if values == observed), "unexpected")
     registry = read(root / SPEC / "integration.json")
     folder = root / SPEC / "integrations"
@@ -160,13 +181,58 @@ def snapshot(root):
     for name in [*f.SKILLS, "speckit"]:
         path = folder / (name + ".manifest.json")
         if path.exists():
-            drift[name] = f.inspect_manifest(root, path)["drift"]
+            manifest = f.inspect_manifest(root, path)
+            drift[name] = manifest["drift"]
+            if profile and name == DEFAULT and state == "authorized-drift":
+                stale = {key: {kind: manifest[kind][key] for kind in ("recorded", "actual")}
+                         for key in drift[name]}
+                require(stale == profile["stale"], "Unrecognized stale records")
+    if profile and state in ("installed", "authorized-drift"):
+        allowed = {name: [] for name in (*f.SKILLS, "speckit")}
+        if state == "authorized-drift":
+            allowed[DEFAULT] = sorted(profile["stale"])
+        require(drift == allowed and registry["default_integration"] == DEFAULT
+                and set(missing) == HISTORICAL, "Unexpected integration state")
     return dict(state=state, **observed, version=registry["version"], default=registry["default_integration"],
                 registered=registry["installed_integrations"], missing=missing,
                 historical=sorted(HISTORICAL.intersection(missing)), drift=drift)
 
 
-def probe(root):
+def effective(root, manifest):
+    log = []
+    source = root / SOURCE
+    installed = SPEC / "presets/lewo"
+    for relative in ["preset.yml", *f.CONTRIBUTIONS.values()]:
+        require((source / relative).read_bytes() == (root / installed / relative).read_bytes(),
+                f"Installed copy differs for {relative}")
+    registry = read(root / SPEC / "presets/.registry")["presets"]["lewo"]
+    require(registry["enabled"] and registry["priority"] == 5, "Unexpected preset selection")
+    commands = {name for kind, name in f.CONTRIBUTIONS if kind == "command"}
+    require(registry["source"] == "local" and registry["version"] == manifest["preset"]["version"]
+            and registry["manifest_hash"] == "sha256:" + f.sha256(source / "preset.yml"),
+            "Unexpected preset provenance")
+    for key, names in (("registered_commands", commands),
+                       ("registered_skills", {name.replace(".", "-") for name in commands})):
+        entries = registry[key]
+        require(set(entries) == set(f.SKILLS) and all(sorted(v) == sorted(names) for v in entries.values()),
+                "Unexpected command registration")
+    checked = []
+    for kind, name in f.CONTRIBUTIONS:
+        if kind == "command":
+            for agent, path in f.SKILLS.items():
+                output = root / path.parents[1] / name.replace(".", "-") / "SKILL.md"
+                f.compare_skill(source, output, agent, manifest, name.removeprefix("speckit."))
+                checked.append(str(output.relative_to(root)))
+        else:
+            artifact = execute(root, ["cli", "artifact", "info", "template:" + name, "--json"], log)
+            payload = execute(root, ["with", "bash", ".specify/scripts/bash/resolve-template.sh",
+                                     name, "--json"], log)
+            f.compare_resolution(root, source, name, json.loads(artifact), json.loads(payload))
+            checked.append(name)
+    return dict(checked=checked, operations=log)
+
+
+def probe(root, profile=None):
     """Run only inside the pinned environment."""
     project, lock, release = config(root)
     f.validate_runtime(project, lock, release)
@@ -180,20 +246,14 @@ def probe(root):
         return result
     result.update(preset_valid=True, preset=manifest["preset"]["version"],
                   compatibility=manifest["requires"]["speckit_version"])
-    state = snapshot(root)["state"]
-    if state in ("installed", "authorized-drift") and candidate(root) == receipt(root, "expected.json")["candidate"]:
-        for agent, path in f.SKILLS.items():
-            f.compare_skill(root / SOURCE, root / path, agent, manifest)
-        payload = subprocess.check_output(
-            ["bash", ".specify/scripts/bash/resolve-template.sh", "tasks-template", "--json"],
-            cwd=root, env=dict(os.environ, SPECKIT_PYTHON_EXECUTABLE=sys.executable))
-        require(json.loads(payload)["TEMPLATE_CONTENT"].encode() ==
-                (root / SOURCE / "templates/tasks-template.md").read_bytes(), "Effective template mismatch")
-        result["effective"] = "both tasks skills and template"
+    state = snapshot(root, profile)["state"]
+    expected = profile or receipt(root, "expected.json")
+    if state in ("installed", "authorized-drift") and candidate(root) == expected["candidate"]:
+        result["effective"] = effective(root, manifest)
     return result
 
 
-def runtime(root):
+def runtime(root, profile=None):
     env = root / TOOLS / ".venv"
     python = env / "bin/python"
     require(env.resolve() == env, "Symlinked environment")
@@ -202,20 +262,23 @@ def runtime(root):
     require(python.parent.resolve() == python.parent and (env / "pyvenv.cfg").is_file(),
             "Unexpected virtual environment location")
     clean = {key: os.environ[key] for key in ("HOME", "PATH", "LANG") if key in os.environ}
-    proc = subprocess.run([python, "-IB", root / TOOLS / "lifecycle.py"], cwd=root,
+    proc = subprocess.run([python, "-IB", root / TOOLS / "lifecycle.py",
+                           *(["proposed"] if profile else [])], cwd=root,
                           env=clean, capture_output=True)
     if proc.returncode:
         return dict(status="invalid runtime, preset or effective output")
     return json.loads(proc.stdout)
 
 
-def status(root):
+def status(root, profile=None):
     head = identity(root)
-    state = snapshot(root)
+    state = snapshot(root, profile)
     inputs = candidate(root)
-    reviewed = inputs == receipt(root, "expected.json")["candidate"]
+    reviewed = profile is None and inputs == receipt(root, "expected.json")["candidate"]
     project, _, release = config(root)
-    local = runtime(root)
+    if profile:
+        require(inputs == profile["candidate"], "Unrecognized candidate inputs")
+    local = runtime(root, profile)
     # Display simple declarations even without a YAML interpreter. Only probe validates them.
     source = (root / SOURCE / "preset.yml").read_text()
     def declaration(key):
@@ -226,7 +289,10 @@ def status(root):
                 revision=head, candidate=vars(release), acceptance=project["tool"]["lewo-speckit"]["acceptance"],
                 preset=declaration("version"), compatibility=declaration("speckit_version"),
                 inputs=inputs, reviewed=reviewed, runtime=local, artifacts=state, effective=local.get("effective", "unverified"),
-                representative=reviewed and state["state"] == "installed" and "effective" in local,
+                profile="proposed" if profile else "historical",
+                technical_review="proposed" if profile else ("accepted" if reviewed else "unknown"),
+                stale=profile["stale"] if profile else {},
+                representative=(reviewed or profile is not None) and state["state"] == "installed" and "effective" in local,
                 complete=False, activation=False)
 
 
@@ -235,7 +301,7 @@ def plan(root, action, report):
     legacy = read(root / TOOLS / "legacy-review.json") if state == "legacy" else {}
     ops = []
     blocks = ["in-place activation unavailable"]
-    if not report["reviewed"]:
+    if not report["reviewed"] and report.get("profile") != "proposed":
         blocks.append("candidate inputs require review")
     elif state == "legacy" and action == "install":
         ops = INSTALL + REPAIR
@@ -243,15 +309,19 @@ def plan(root, action, report):
         ops = REPAIR
     elif state != "installed":
         blocks.append("no reviewed transition for this input")
+    if state == "authorized-drift" and not report["runtime"].get("effective"):
+        blocks.append("effective verification required")
+        ops = []
     if not report["runtime"].get("preset_valid"):
         blocks.append("runtime verification required")
     return dict(action=action, blocked=blocks, cli=ops, affected=list(f.SKILLS),
                 shared=[".specify/" + name for name in
                         ("templates", "scripts", "integrations", "integration.json", "init-options.json",
                          "presets", ".gitignore")],
-                expected="refresh shared scaffold and skills, replace tasks, remove obsolete taskstoissues skills"
+                expected="refresh shared scaffold and skills, apply preset contributions, remove obsolete taskstoissues skills"
                          if ops else "no writes",
                 at_risk=sorted(legacy.get("customized", {})) if ops else [],
+                permitted_stale=report.get("stale", {}),
                 reconciliation=REPAIR if ops else [],
                 scope="non-exhaustive, exact output checked only in fresh clone",
                 requires=["reviewed origin and step fingerprints", "locked runtime sync and provenance",
@@ -289,37 +359,57 @@ def transition(root, revision, expected, commands, log, measure):
 
 
 def apply(root, review, action, log):
-    report = status(root)
-    require(report["reviewed"], "Unreviewed candidate")
+    profile = review if "candidate" in review else None
+    report = status(root, profile)
+    require(report["reviewed"] or profile is not None, "Unreviewed candidate")
+
+    def measure(target):
+        if profile is None:
+            return historical(target)
+        require(candidate(target) == profile["candidate"], "Changed candidate")
+        return installation(target)
+
     if report["representative"]:
         return report
     state = report["artifacts"]["state"]
     require(report["runtime"].get("preset_valid"), "Invalid runtime or preset")
-    operations = plan(root, action, report)["cli"]
+    operation_plan = plan(root, action, report)
+    operations = operation_plan["cli"]
     if action == "install":
         require(state == "legacy", "Unreviewed installation input")
         transition(root, review["origin"], review["states"][:len(INSTALL)+1],
-                   operations[:len(INSTALL)], log, historical)
+                   operations[:len(INSTALL)], log, measure)
         return apply(root, review, "reconcile", log)
     require(state == "authorized-drift" and report["runtime"].get("effective"),
             "Unreviewed reconciliation input")
-    transition(root, review["origin"], review["states"][len(INSTALL):], operations, log, historical)
-    result = status(root)
+    start = len(log)
+    log_entry = dict(artifacts=report["artifacts"], effective=report["runtime"]["effective"],
+                     plan=operation_plan)
+    transition(root, review["origin"], review["states"][len(INSTALL):], operations, log, measure)
+    log[start]["authorization"] = log_entry
+    result = status(root, profile)
     require(result["representative"], "Final verification failed")
     return result
 
 
-def prepare(owner, result):
+def prepare(owner, result, profile=None):
     caller = identity(owner)
-    review = receipt(owner)
-    expected = receipt(owner, "expected.json")
+    review = receipt(owner) if profile is None else profile
     baseline = review["origin"]
-    require(f.COMMIT.fullmatch(baseline) and f.sha256(owner / TOOLS / "experiment.json")
-            == expected["historical_receipt"], "Unexpected historical receipt")
-    git(owner, "merge-base", "--is-ancestor", baseline, caller)
     inputs = candidate(owner)
-    require(inputs == expected["candidate"], "Unreviewed candidate inputs")
-    tooling = inventory(owner, OVERLAY)
+    if profile is not None:
+        require(profile == proposed(owner), "Unexpected review profile")
+        require(installation(owner) in [review["states"][i] for i in (0, len(INSTALL), -1)],
+                "Unknown caller installation")
+        paths = PROFILE_FILES
+    else:
+        expected = receipt(owner, "expected.json")
+        require(f.COMMIT.fullmatch(baseline) and f.sha256(owner / TOOLS / "experiment.json")
+                == expected["historical_receipt"], "Unexpected historical receipt")
+        require(inputs == expected["candidate"], "Unreviewed candidate inputs")
+        paths = OVERLAY
+    git(owner, "merge-base", "--is-ancestor", baseline, caller)
+    tooling = inventory(owner, paths)
     root = Path(tempfile.mkdtemp(prefix="speckit-", dir="/tmp")) / "checkout"
     result.update(target=str(root), caller=caller, baseline=baseline, inputs=inputs,
                   tooling=fingerprint(tooling), operations=[], verified=False)
@@ -329,22 +419,31 @@ def prepare(owner, result):
     git(root, "merge-base", "--is-ancestor", baseline, caller)
     git(root, "switch", "--detach", baseline)
     destination(root, baseline)
-    require(not git(root, "status", "--porcelain", "--ignored")
-            and historical(root) == review["states"][0] and candidate(root) == inputs,
-            "Unexpected clone input")
-    for path in OVERLAY:
-        require((root / path).resolve() == root / path, "Unsafe overlay destination")
-        with (root / path).open("xb") as dest:
-            dest.write((owner / path).read_bytes())
-        shutil.copymode(owner / path, root / path)
-    require(inventory(root, OVERLAY) == tooling and not os.path.lexists(root / TOOLS / ".venv"),
-            "Unexpected tooling or runtime before provisioning")
+    require(not git(root, "status", "--porcelain", "--ignored"), "Dirty clone")
+    if profile:
+        require(installation(root) == review["states"][0] and
+                candidate(root)["configuration"] == inputs["configuration"], "Unexpected clone input")
+    else:
+        require(historical(root) == review["states"][0] and candidate(root) == inputs,
+                "Unexpected clone input")
+    # Only the pinned, clean profile baseline contains files we may replace.
+    for name, marker in tooling.items():
+        path = root / name
+        require(path.resolve() == path, "Unsafe overlay destination")
+        if marker == "directory":
+            path.mkdir(exist_ok=True)
+            continue
+        with path.open("wb" if profile else "xb") as dest:
+            dest.write((owner / name).read_bytes())
+        shutil.copymode(owner / name, path)
+    require(inventory(root, paths) == tooling and candidate(root) == inputs
+            and not os.path.lexists(root / TOOLS / ".venv"), "Unexpected tooling or runtime")
     destination(root, baseline)
     return root, review
 
 
-def experiment(owner, result):
-    root, review = prepare(owner, result)
+def experiment(owner, result, profile=None):
+    root, review = prepare(owner, result, profile)
     log = result["operations"]
     execute(root, ["sync"], log)
     f.verify_cli_version(config(root)[2], json.loads(execute(root, ["cli", "version", "--json"], log)))
@@ -355,7 +454,8 @@ def experiment(owner, result):
         require(apply(root, review, action, log) == report and len(log) == count
                 and before == inventory_bytes(root), f"Repeat {action} changed state")
     destination(root, review["origin"])
-    result.update(verified=True, repeat_forces=0, repeated=["reconcile", "install"], final=report)
+    result.update(verified=True, acceptance=report["acceptance"], complete=False, activation=False,
+                  repeat_forces=0, repeated=["reconcile", "install"], final=report)
 
 
 def inventory_bytes(root):
@@ -369,6 +469,8 @@ def main(root):
     for action in ("status", "verify", "check-updates", "install", "reconcile"):
         sub = subs.add_parser(action, allow_abbrev=False)
         sub.add_argument("--json", action="store_true", help="compact JSON")
+        if action != "check-updates":
+            sub.add_argument("--profile", choices=["proposed"], help="select pinned review-only expectations")
         if action in ("install", "reconcile"):
             group = sub.add_mutually_exclusive_group(required=True)
             group.add_argument("--dry-run", action="store_true")
@@ -379,11 +481,12 @@ def main(root):
     try:
         identity(root)
         require(git(Path.cwd(), "rev-parse", "--show-toplevel") == str(root), "Cross-checkout invocation")
+        profile = proposed(root) if getattr(args, "profile", None) else None
         if getattr(args, "experiment", False):
-            experiment(root, result)
+            experiment(root, result, profile)
             code = 0
         else:
-            result = status(root)
+            result = status(root, profile)
             state = result["artifacts"]["state"]
             if args.action == "check-updates":
                 result["latest"] = discovery(root, config(root)[2])
@@ -392,11 +495,12 @@ def main(root):
                 code = 0
             elif getattr(args, "dry_run", False):
                 result["plan"] = plan(root, args.action, result)
-                code = int(state == "unexpected" or not result["reviewed"])
+                code = int(state == "unexpected" or (not profile and not result["reviewed"])
+                           or result["runtime"]["status"].startswith("invalid"))
             elif args.action == "verify":
                 code = int(not result["representative"])
             else:
-                code = 1 if (state == "unexpected" or not result["reviewed"]
+                code = 1 if (state == "unexpected" or (not profile and not result["reviewed"])
                              or result["runtime"]["status"].startswith("invalid")) else 3
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, StopIteration,
             subprocess.SubprocessError) as error:
@@ -415,4 +519,5 @@ def main(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(probe(f.ROOT.parents[1])))
+    root = f.ROOT.parents[1]
+    print(json.dumps(probe(root, proposed(root) if sys.argv[1:] == ["proposed"] else None)))

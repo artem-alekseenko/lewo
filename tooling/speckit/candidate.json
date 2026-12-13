@@ -1,0 +1,55 @@
+{
+  "origin": "c982c145692b4675a29764105d5add426f0981b7",
+  "candidate": {
+    "source": "5b1abdacc615553539a90abaedba8ccfe16ecd9357ef2afaf6878c287abeabae",
+    "configuration": "c2ce1d61ddd728a20f35170ddcf6c0a1e1a154767d7447241e76b601835aa453"
+  },
+  "states": [
+    {
+      "managed": "e940343fdab56667a9032850ffd2bccadeb24b4688bea48e7ad1b2183436f865",
+      "registry": "972b1e724f717c21ca6c1b66281b8c9a2b4f9331e9cd3dda5a2fc7e298fe1841"
+    },
+    {
+      "managed": "a52158cb1410f119a70a27de3e0deda0439f750ebbb99a3006131d9489f518c2",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    {
+      "managed": "acea6fda21c157c414378f20f3006de77328282d49d9515addfe8ad1f50010f7",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    {
+      "managed": "5a2dfe23f27ca821893e290fdbddd11448bd524bcc2341196463504c47f324cb",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    {
+      "managed": "a008880a66fd5d398d94fa1deed225d65928d7b2330f3d90d0a3a42fa560cd36",
+      "registry": "4400fa4c225bfec4f0655e82dd6b15ecd68771f9a19f9eae2283c676ea9bcb95"
+    },
+    {
+      "managed": "976a34a713904d727e4ebdeaf39db52468cc19e040628fab1c4e82e67ac824a8",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    {
+      "managed": "90b4a06ad2379405194205f40f7a501f05688952affbddee4e7080e91afb3947",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    },
+    {
+      "managed": "fe1b439e6f33791e108570270e9d380bed402796686f7ef4d0885d1c93887da2",
+      "registry": "4400fa4c225bfec4f0655e82dd6b15ecd68771f9a19f9eae2283c676ea9bcb95"
+    },
+    {
+      "managed": "90b4a06ad2379405194205f40f7a501f05688952affbddee4e7080e91afb3947",
+      "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
+    }
+  ],
+  "stale": {
+    ".cursor/skills/speckit-specify/SKILL.md": {
+      "recorded": "d8f8bb9903513805c1b71e52704b2133e6b87ff19267e2cbd0d5046cc1680d24",
+      "actual": "acededa8cb27169aac4fe76bd7999cb3b1e70a570fbc668297706a99a10d9ba6"
+    },
+    ".cursor/skills/speckit-tasks/SKILL.md": {
+      "recorded": "bd066da39633148c770ffb55fe9f9dab6c4165f8c192d8f2e1e6e148c515058f",
+      "actual": "e6c2d9bfdf36ca42e7ba517a1be1578d4808df3a1e04b234f6302426579d1d4a"
+    }
+  }
+}

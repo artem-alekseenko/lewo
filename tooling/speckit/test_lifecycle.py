@@ -363,10 +363,24 @@ class RuntimeIntegration(Base):
 
 @unittest.skipUnless(os.getenv("SK_HISTORY_TESTS") == "1", "explicit historical integration")
 class HistoricalIntegration(Base):
+    def setUp(self):
+        super().setUp()
+        # Exercise the historical manager with its immutable tasks-only inputs.
+        self.historical = self.root / "historical"
+        life.git(ROOT, "clone", "--no-local", "--no-checkout", str(ROOT), str(self.historical))
+        baseline = "c982c145692b4675a29764105d5add426f0981b7"
+        life.git(self.historical, "switch", "--detach", baseline)
+        life.destination(self.historical, baseline)
+
+    def historical_cli(self, *args):
+        return subprocess.run([self.historical / "scripts/speckit", *args, "--json"],
+                              cwd=self.historical, capture_output=True, text=True)
+
     def test_status_and_previews(self):
-        before = life.inventory_bytes(ROOT)
+        life.execute(self.historical, ["sync"], [])
+        before = life.inventory_bytes(self.historical)
         for args in [("status",), ("install", "--dry-run"), ("reconcile", "--dry-run")]:
-            result = self.run_cli(*args, "--json")
+            result = self.historical_cli(*args)
             self.assertEqual(result.returncode, 3 if args[0] == "status" else 0, result.stderr)
             data = json.loads(result.stdout)
             self.assertFalse(data["activation"])
@@ -374,10 +388,10 @@ class HistoricalIntegration(Base):
             self.assertEqual(data["artifacts"]["state"], "legacy")
             self.assertEqual(set(data["artifacts"]["missing"]), life.HISTORICAL)
             self.assertEqual(data["runtime"]["status"], "provisioned")
-            self.assertEqual(life.inventory_bytes(ROOT), before)
+            self.assertEqual(life.inventory_bytes(self.historical), before)
 
     def test_experiment(self):
-        result = self.run_cli("install", "--experiment", "--json")
+        result = self.historical_cli("install", "--experiment")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertTrue(data["verified"])

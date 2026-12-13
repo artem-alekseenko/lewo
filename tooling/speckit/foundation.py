@@ -17,6 +17,8 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT = re.compile(r"[a-f0-9]{40}")
 
 CONTRIBUTIONS = {
+    ("command", "speckit.specify"): "commands/speckit.specify.md",
+    ("template", "spec-template"): "templates/spec-template.md",
     ("command", "speckit.tasks"): "commands/speckit.tasks.md",
     ("template", "tasks-template"): "templates/tasks-template.md",
 }
@@ -153,11 +155,17 @@ def preset_manifest(source, release):
     from packaging.specifiers import SpecifierSet
 
     try:
+        if (source.resolve() != source.absolute() or (source / "preset.yml").is_symlink()
+                or any(path.is_symlink() for path in source.rglob("*"))):
+            raise ValueError("Unsafe preset link")
         manifest = yaml.safe_load((source / "preset.yml").read_text())
         contributions = manifest["provides"]["templates"]
         paths = {(entry["type"], entry["name"]): entry["file"] for entry in contributions}
         if len(contributions) != len(CONTRIBUTIONS) or paths != CONTRIBUTIONS:
             raise ValueError("Incorrect LEWO preset contributions or paths")
+        files = {str(path.relative_to(source)) for path in source.rglob("*") if not path.is_dir()}
+        if files != {"preset.yml", *paths.values()}:
+            raise ValueError("Missing or unexpected preset files")
         for entry in contributions:
             path = source / entry["file"]
             if entry.get("strategy") != "replace" or not path.is_file() or path.stat().st_size == 0:
@@ -241,15 +249,27 @@ def compare_template(checkout, source, payload):
         raise ValueError("Effective Bash tasks template differs from the installed LEWO source")
 
 
-def compare_skill(source, output, agent, manifest):
+def compare_resolution(checkout, source, name, artifact, payload):
+    relative = CONTRIBUTIONS["template", name]
+    installed = Path(".specify/presets/lewo") / relative
+    active = [item for item in artifact["stack"] if item["active"]]
+    canonical = (source / relative).read_bytes()
+    if (len(active) != 1 or active[0].get("presetId") != "lewo"
+            or active[0].get("strategy") != "replace" or active[0].get("sourcePath") != str(installed)
+            or payload.get("TEMPLATE_NAME") != name or payload["TEMPLATE_CONTENT"].encode() != canonical
+            or (checkout / installed).read_bytes() != canonical):
+        raise ValueError(f"Unexpected resolution for {name}")
+
+
+def compare_skill(source, output, agent, manifest, name="tasks"):
     import yaml
 
-    command = source / CONTRIBUTIONS["command", "speckit.tasks"]
+    command = source / CONTRIBUTIONS["command", "speckit." + name]
     _, frontmatter, body = command.read_text().split("---\n", 2)
     _, rendered_metadata, rendered = output.read_text().split("---\n", 2)
     source_metadata = yaml.safe_load(frontmatter)
     expected_metadata = {
-        "name": "speckit-tasks",
+        "name": "speckit-" + name,
         "description": source_metadata["description"],
         "compatibility": "Requires spec-kit project structure with .specify/ directory",
         "metadata": {
@@ -259,7 +279,7 @@ def compare_skill(source, output, agent, manifest):
         },
     }
     if yaml.safe_load(rendered_metadata) != expected_metadata:
-        raise ValueError(f"Unexpected {agent} tasks skill metadata")
+        raise ValueError(f"Unexpected {agent} {name} skill metadata")
 
     prefix = {"codex": "$", "cursor-agent": "/"}[agent]
     hook_example = (
@@ -274,9 +294,14 @@ def compare_skill(source, output, agent, manifest):
         .replace("{ARGS}", "$ARGUMENTS")
         .replace(anchor, hook_example + anchor)
     )
-    expected = "\n# Speckit Tasks Skill\n\n" + expected_body.removeprefix("\n")
+    if name == "specify":
+        expected_body = expected_body.replace("`/memory/constitution.md`", "`.specify/memory/constitution.md`")
+        for target in ("specify", "plan", "tasks", "clarify"):
+            expected_body = expected_body.replace(f"__SPECKIT_COMMAND_{target.upper()}__",
+                                                  f"{prefix}speckit-{target}")
+    expected = f"\n# Speckit {name.title()} Skill\n\n" + expected_body.removeprefix("\n")
     if rendered != expected:
-        raise ValueError(f"Unexpected {agent} tasks skill body")
+        raise ValueError(f"Unexpected {agent} {name} skill body")
 
 
 def main():

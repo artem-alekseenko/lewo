@@ -2,7 +2,32 @@
 
 **Proposed foundation. Verify in disposable clones. Primary checkout activation is deferred.**
 
-This package carries the reviewed SK-UPGRADE-03 tasks command and historical tasks template. The other LEWO customizations still live in the existing integration files and templates. A target CLI refresh would replace those live customizations with upstream output. Historical sample rows will be fixed in SK-MIG-06.
+The preset carries the reviewed tasks command and historical tasks template plus the proposed specify command and specification template. The other LEWO customizations still live in the existing integration files and templates. A target CLI refresh would replace those live customizations with upstream output. Historical sample rows will be fixed in SK-MIG-06.
+
+## SK-MIG-03 review
+
+Use the shared manager from the migration root. See [the review profile
+contract](LIFECYCLE.md#proposed-candidate-review) for exit codes, safety
+boundaries, historical reproduction and the next contribution procedure.
+
+```bash
+./scripts/speckit status --profile proposed --json
+./scripts/speckit install --dry-run --profile proposed --json
+./scripts/speckit install --experiment --profile proposed --json
+```
+
+Keep preset version 0.1.0 during this unpublished migration. There is no
+per-contribution bump rule and the version renders into both tasks skills.
+Git and GitHub extensions remain deferred. The caller selects the checkout
+and any desired branch separately. Specify accepts an explicit directory or
+allocates one under specs independently of Git. Set SPECIFY_FEATURE_NO_PERSIST=1
+for disposable work and pass the directory to later commands. The standalone
+Bash creator allocates under specs and does not implement the explicit override.
+
+The original tasks-only experiment and verify_prototype.py require the
+accepted historical checkout. The history integration tests recover it with
+a detached clone of c982c145692b4675a29764105d5add426f0981b7. Neither historical
+receipt changes. SK_HISTORY_TESTS=1 also runs the expanded proof.
 
 ## Version and source ownership
 
@@ -27,6 +52,7 @@ scratch="$(mktemp -d)"
 tag="$(./tooling/speckit/.venv/bin/python -c 'import tomllib; print(tomllib.load(open("tooling/speckit/pyproject.toml", "rb"))["tool"]["lewo-speckit"]["release-tag"])')"
 curl -fsSL "https://api.github.com/repos/github/spec-kit/releases/tags/$tag" -o "$scratch/configured-release.json"
 ./tooling/speckit/.venv/bin/python -I tooling/speckit/foundation.py release --metadata "$scratch/configured-release.json"
+# Only in the SK-MIG-02 historical checkout for the next two commands.
 baseline="$(./tooling/speckit/.venv/bin/python -c 'import json; print(json.load(open("tooling/speckit/legacy-review.json"))["baseline"])')"
 ./tooling/speckit/.venv/bin/python tooling/speckit/verify_prototype.py "$baseline" "$scratch/proof"
 ```

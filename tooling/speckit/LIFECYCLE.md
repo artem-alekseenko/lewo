@@ -7,6 +7,78 @@ a future rollout for a specific reviewed revision, lock and generated tree.
 Future launchers must verify that revision against an independently trusted
 owner approval and check local artifacts before use. This proof has no such grant.
 
+## Proposed candidate review
+
+The manager accepts `--profile proposed` on status, verify, install and
+reconcile. Omitting it selects the historical expectations. The expanded
+source fails that historical comparison with exit 1. No fallback occurs.
+The selector names one repository-owned review input, never a file path,
+revision or destination. Use trusted tooling and one writer.
+
+```bash
+./scripts/speckit status --profile proposed --json
+./scripts/speckit verify --profile proposed --json
+./scripts/speckit install --dry-run --profile proposed --json
+./scripts/speckit reconcile --dry-run --profile proposed --json
+./scripts/speckit install --experiment --profile proposed --json
+./scripts/speckit reconcile --experiment --profile proposed --json
+```
+
+On the unchanged legacy installation the respective exits are 3, 1, 0, 0,
+0 and 0. Status reports missing historical manifests. Verify requires an
+installed representative. The install preview includes the repair sequence.
+Reconcile alone has no legacy transition. Both experiments independently
+start at the profile origin in new detached clones and exercise the entire
+sequence, including a real repair. Neither accepts a destination. In the
+retained target, verify with the same selector exits 0 and both previews
+have empty operation lists. Diagnostics and previews work offline. Source
+or profile mismatches fail before clone allocation. Unknown installations
+fail closed. Ordinary writes remain unavailable.
+
+The SHA-256 pin in lifecycle.py binds the exact independently derived
+candidate.json bytes. The origin pins a clean base with the locked runtime
+configuration and initial installation. The candidate object binds source
+and configuration separately. The states array contains managed and registry
+digests before the first CLI write and after each INSTALL and REPAIR step.
+The stale map names each permitted default-integration path and its prior
+recorded and effective hashes. The entire installation digest binds all
+siblings and the other manifests. No count-based exception is used.
+
+Only in the verified fresh clone does the manager overlay the preset,
+profile, launcher and verification code. The existing transition executor
+checks candidate and installation identities plus protected paths around
+each write. Before repair the locked probe compares all explicit command
+renderings, installed copies, preset provenance and template layers and
+Bash content. The repair log includes the pre-force plan and checks.
+Repeats may run read-only resolution but must leave the raw inventory and
+write log unchanged. Historical receipts stay immutable. Replay the original
+proof from a detached SK-MIG-02 checkout as in HistoricalIntegration.
+
+The JSON fields profile and technical_review identify the selected evidence
+and review state. The proposed profile keeps reviewed false, acceptance
+proposed, complete false and activation false even when representative is
+true. The pin detects mismatched evidence under trusted tooling. It grants
+no operational authority. After review the owner can record technical
+acceptance of the exact profile digest, candidate identities and reviewed
+revision in the migration acceptance record. Preserve that receipt and
+revision for replay. This decision requires no activation or change to the
+runtime acceptance field.
+
+For the next contribution, extend the explicit foundation inventory and any
+render-specific checks. Use an isolated reference generation to compare all
+intermediate inventories to the previous review, including stale identities,
+effective content and unaffected files. Supply independently checked values
+in candidate.json and update the review pin together. Re-run both experiments
+and the full suite before requesting human review. The same clone, probe,
+plan, transition and no-op logic applies. Retain the prior review by revision.
+The synthetic template test exercises the additional resolution path.
+Review unreadable-hook readiness consistently in later migrations.
+
+## Historical interface
+
+The following tasks-only examples and receipt descriptions apply to the
+accepted SK-MIG-02 checkout without a selector.
+
 | Command under ./scripts/speckit | Contract |
 |---|---|
 | status | Offline. Exit 3 for qualified findings including historical missing manifests, 1 for unexpected drift or invalid runtime. |

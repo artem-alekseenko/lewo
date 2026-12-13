@@ -1,0 +1,336 @@
+"""Synthetic negative fixtures and explicitly requested real candidate proof."""
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+import foundation as f
+import lifecycle as life
+
+
+OWNER = f.ROOT.parents[1]
+
+
+class Specify(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve()
+        self.source = self.root / life.SOURCE
+        shutil.copytree(OWNER / life.SOURCE, self.source)
+        self.release = life.config(OWNER)[2]
+        self.manifest = f.preset_manifest(self.source, self.release)
+        self.proposal = life.proposed(OWNER)
+
+    def test_four_replacements(self):
+        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify")}
+                         | {("template", n + "-template") for n in ("tasks", "spec")})
+        self.assertEqual(life.candidate(OWNER), self.proposal["candidate"])
+        self.assertEqual(f.sha256(self.source / "templates/tasks-template.md"),
+                         "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114")
+
+    def test_missing_or_redirected(self):
+        for relative in ("commands/speckit.specify.md", "templates/spec-template.md"):
+            path = self.source / relative
+            other = self.root / path.name
+            path.rename(other)
+            with self.assertRaises(ValueError):
+                f.preset_manifest(self.source, self.release)
+            path.symlink_to(other)
+            with self.assertRaises(ValueError):
+                f.preset_manifest(self.source, self.release)
+            path.unlink()
+            other.rename(path)
+
+    def test_contribution_declarations(self):
+        manifest = self.source / "preset.yml"
+        original = manifest.read_text()
+        for change in ("duplicate", "missing", "unexpected", "escape", "strategy"):
+            data = yaml.safe_load(original)
+            entries = data["provides"]["templates"]
+            if change == "duplicate":
+                entries.append(entries[-1])
+            elif change == "missing":
+                entries.pop()
+            elif change == "strategy":
+                entries[-1]["strategy"] = "append"
+            else:
+                entries[-1]["file"] = "../outside" if change == "escape" else "commands/other.md"
+            manifest.write_text(yaml.safe_dump(data))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                f.preset_manifest(self.source, self.release)
+
+    def test_template(self):
+        name = "spec-template"
+        path = ".specify/presets/lewo/templates/spec-template.md"
+        active = dict(active=True, presetId="lewo", strategy="replace", sourcePath=path)
+        installed = self.root / path
+        installed.parent.mkdir(parents=True)
+        canonical = (self.source / "templates/spec-template.md").read_text()
+        payload = dict(TEMPLATE_NAME=name, TEMPLATE_CONTENT=canonical)
+
+        def check():
+            f.compare_resolution(self.root, self.source, name, dict(stack=[active]), payload)
+
+        with self.assertRaises(FileNotFoundError):
+            check()
+        installed.write_text(canonical)
+        check()
+        with patch.dict(active, presetId=None), self.assertRaises(ValueError):
+            check()
+        with patch.dict(payload, TEMPLATE_CONTENT="upstream"), self.assertRaises(ValueError):
+            check()
+        installed.write_text("changed")
+        with self.assertRaises(ValueError):
+            check()
+
+    def test_unknown_drift_cannot_force(self):
+        for relative in life.CONFIG:
+            shutil.copy(OWNER / relative, self.root / relative)
+        for folder in [".agents", ".cursor", ".specify"]:
+            (self.root / folder).mkdir()
+        for name in ("integration.json", "init-options.json"):
+            (self.root / ".specify" / name).write_text("{}")
+        skill = self.root / ".cursor/skills/speckit-specify/SKILL.md"
+        template = self.root / ".specify/presets/lewo/templates/spec-template.md"
+        for path in (skill, template):
+            path.parent.mkdir(parents=True)
+            path.write_text("fixture")
+        manifest = self.root / ".specify/fixture.json"
+        manifest.write_text("{}")
+        (self.root / ".specify/integration.json").write_text(json.dumps(dict(
+            version="test", installed_integrations=[], default_integration="cursor-agent")))
+        self.proposal["states"][5] = life.installation(self.root)
+        for target in (template, skill, manifest):
+            if target == manifest:
+                skill.write_text("unknown")
+                manifest.write_text(json.dumps(dict(files={str(skill.relative_to(self.root)): f.sha256(skill)})))
+                self.assertEqual(f.manifest_drift(self.root, manifest), [])
+            else:
+                target.write_text("unknown")
+            with patch.object(life, "identity"), patch.object(life, "git"), patch.object(
+                    life, "runtime", return_value=dict(preset_valid=True)), patch.object(
+                    life, "execute") as execute:
+                with self.assertRaisesRegex(ValueError, "Unreviewed reconciliation"):
+                    life.apply(self.root, self.proposal, "reconcile", [])
+                execute.assert_not_called()
+            target.write_text("fixture")
+
+    def test_proposal_cannot_activate(self):
+        report = life.status(OWNER)
+        self.assertFalse(report["activation"])
+        self.assertFalse(report["reviewed"])
+        for action in ("install", "reconcile"):
+            self.assertEqual(life.plan(OWNER, action, report)["cli"], [])
+
+    def test_history_separate(self):
+        historical = life.receipt(OWNER, "expected.json")
+        self.assertNotEqual(historical["candidate"], self.proposal["candidate"])
+        self.assertEqual(historical["historical_receipt"], f.sha256(f.ROOT / "experiment.json"))
+        with patch.object(life, "execute") as execute, self.assertRaisesRegex(ValueError, "candidate"):
+            life.prepare(OWNER, {})
+        execute.assert_not_called()
+
+    @unittest.skipUnless(os.getenv("SK_HISTORY_TESTS") == "1", "explicit expanded integration")
+    def test_real_install_repair_and_repeat(self):
+        report = {}
+        life.experiment(OWNER, report, self.proposal)
+        self.assertFalse(report["activation"])
+        self.assertEqual([op["after"] for op in report["operations"] if "after" in op],
+                         self.proposal["states"][1:])
+        self.assertEqual(report["repeat_forces"], 0)
+        self.assertEqual(report["repeated"], ["reconcile", "install"])
+        self.assertEqual(set(report["final"]["effective"]["checked"]), {
+            str(path).replace("-tasks/", "-" + name + "/")
+            for path in f.SKILLS.values() for name in ("specify", "tasks")
+        } | {"spec-template", "tasks-template"})
+        auth = report["operations"][2 + len(life.INSTALL)]["authorization"]
+        self.assertEqual(auth["plan"]["permitted_stale"], self.proposal["stale"])
+        self.assertEqual(auth["plan"]["cli"], life.REPAIR)
+        self.assertEqual(report["final"]["artifacts"]["drift"], {"codex": [], "cursor-agent": [], "speckit": []})
+
+    def test_rendered_commands(self):
+        # Construct synthetic outputs from source and check against independent CLI digests.
+        digests = {
+            "tasks": ["ba3f1bf0cea84fb3769c9d4aeac524b3c6720b5a863446edf8fa341efca80ce6",
+                      "e6c2d9bfdf36ca42e7ba517a1be1578d4808df3a1e04b234f6302426579d1d4a"],
+            "specify": ["4391f9ac80f695b3b5fdb791924e3939dca3ef8eca5dee652cc540b89bfc1357",
+                        "acededa8cb27169aac4fe76bd7999cb3b1e70a570fbc668297706a99a10d9ba6"],
+        }
+        output = self.root / "synthetic.md"
+        for name, hashes in digests.items():
+            source = self.source / f"commands/speckit.{name}.md"
+            _, header, body = source.read_text().split("---\n", 2)
+            meta = yaml.safe_load(header)
+            fields = dict(name="speckit-" + name, description=meta["description"],
+                          compatibility="Requires spec-kit project structure with .specify/ directory",
+                          metadata=dict(author="github-spec-kit", source="preset:lewo", version="0.1.0"))
+            for agent, prefix, digest in zip(("codex", "cursor-agent"), ("$", "/"), hashes):
+                rendered = body.replace("{ARGS}", "$ARGUMENTS").replace("{SCRIPT}", ".specify/" + meta["scripts"]["sh"])
+                rendered = rendered.replace("`/memory/", "`.specify/memory/")
+                for target in ("SPECIFY", "PLAN", "TASKS", "CLARIFY"):
+                    rendered = rendered.replace("__SPECKIT_COMMAND_" + target + "__",
+                                                prefix + "speckit-" + target.lower())
+                rendered = rendered.replace("- For each executable hook,",
+                    "- When constructing command invocations from hook command names, replace dots "
+                    "(`.`) with hyphens (`-`). For example, `speckit.git.commit` → `"
+                    + prefix + "speckit-git-commit`.\n- For each executable hook,")
+                text = "---\n" + yaml.safe_dump(fields, sort_keys=False) + "---\n\n# Speckit " + name.title() + " Skill\n" + rendered
+                output.write_text(text)
+                self.assertEqual(f.sha256(output), digest, (agent, name))
+                f.compare_skill(self.source, output, agent, self.manifest, name)
+                if name == "specify":
+                    self.assert_hooks(text)
+                    for token in ("Paid operations", "$ARGUMENTS", "resolve-template.sh",
+                                  "preset:lewo", prefix + "speckit-specify", "before_specify", "after_specify"):
+                        self.assertIn(token, text)
+                        output.write_text(text.replace(token, "broken"))
+                        with self.assertRaises(ValueError):
+                            f.compare_skill(self.source, output, agent, self.manifest, name)
+                    output.write_text(text + "extra")
+                    with self.assertRaises(ValueError):
+                        f.compare_skill(self.source, output, agent, self.manifest, name)
+
+    def assert_hooks(self, text):
+        before, after = text.split("## Mandatory Post-Execution Hooks")
+        for phase, block in (("before_specify", before), ("after_specify", after)):
+            self.assertIn(f"report the read or parse error and that `{phase}` hooks were unchecked", block)
+            self.assertIn("Mandatory hook status is unknown", block)
+            self.assertIn("actually invoke the hook and wait", block)
+            self.assertIn("leave condition evaluation to the HookExecutor", block)
+        self.assertIn("authorization applies before dispatch in both hook phases", before)
+        self.assertIn("lacks authorization, cannot run or fails, stop", before)
+        self.assertIn("Optional suggestions require explicit opt-in", before)
+        self.assertIn("Never create or switch branches, commit, push, publish", before)
+        self.assertIn("Disclosure does not count as execution", after)
+        self.assertIn("Unknown mandatory hook status blocks successful completion and readiness "
+                      "for planning even with a complete checklist", after)
+
+    def test_hook_readiness(self):
+        self.assert_hooks((self.source / "commands/speckit.specify.md").read_text())
+
+    def test_immutable_history_and_policy(self):
+        for name, digest in {
+            "experiment.json": "4d1c0366f97b78b4213ab18c9bf27ca9066f1c0aa3f574fadcc82d6ce5c17da3",
+            "expected.json": "547175b9edd90bb36c46870d54f1c8197ad9e1b5cd0de2c03a353491b383ac22",
+            "lewo-preset/commands/speckit.tasks.md": "0f6bb786820dcc90103731023d16e2fa718d5689142d51410cbb4ce6b8cd7b14",
+            "lewo-preset/templates/spec-template.md": "4a53b550943a81966fa3c410874ec2c403b4838469ae1a23e1e9652a4723ae81",
+        }.items():
+            self.assertEqual(f.sha256(f.ROOT / name), digest)
+
+    def test_explicit_profile(self):
+        report = life.status(OWNER, self.proposal)
+        self.assertFalse(report["reviewed"] or report["activation"] or report["complete"])
+        self.assertEqual(report["technical_review"], "proposed")
+        self.assertEqual(life.plan(OWNER, "install", report)["cli"], life.INSTALL + life.REPAIR)
+        self.assertEqual(life.plan(OWNER, "reconcile", report)["cli"], [])
+        self.assertEqual(set(report["stale"]), {
+            ".cursor/skills/speckit-specify/SKILL.md", ".cursor/skills/speckit-tasks/SKILL.md"})
+
+    def test_profile_and_destination_arguments(self):
+        for args in (["install"], ["reconcile"], ["install", "--experiment", str(self.root)],
+                     ["reconcile", "--experiment", "--destination", str(self.root)]):
+            with patch("sys.argv", ["speckit", *args, "--profile", "proposed"]), patch(
+                    "sys.stderr"), patch.object(life, "experiment") as experiment, patch.object(
+                    life, "execute") as run, self.assertRaises(SystemExit) as error:
+                life.main(OWNER)
+            self.assertEqual(error.exception.code, 2)
+            experiment.assert_not_called()
+            run.assert_not_called()
+
+    def test_profile_tampering_stops_before_clone(self):
+        for relative in life.CONFIG:
+            shutil.copy(OWNER / relative, self.root / relative)
+        path = self.root / life.TOOLS / "candidate.json"
+        with patch.object(life, "identity"), patch.object(life, "git"), patch.object(
+                life, "execute") as run, patch.object(life.tempfile, "mkdtemp") as allocate:
+            for data in ("{", "{}", '{"states":[],"states":[]}', json.dumps(dict(self.proposal, stale={}))):
+                path.write_text(data)
+                with self.assertRaises(ValueError):
+                    life.experiment(self.root, {}, self.proposal)
+            shutil.copy(f.ROOT / "candidate.json", path)
+            for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.specify.md"]:
+                target = self.root / relative
+                original = target.read_bytes()
+                target.write_bytes(original + b" ")
+                with self.assertRaisesRegex(ValueError, "candidate inputs"):
+                    life.experiment(self.root, {}, self.proposal)
+                target.write_bytes(original)
+            with patch.object(life, "installation", return_value={}), self.assertRaisesRegex(
+                    ValueError, "Unknown caller"):
+                life.experiment(self.root, {}, self.proposal)
+            run.assert_not_called()
+            allocate.assert_not_called()
+
+    def test_extra_template_uses_shared_verifier(self):
+        name = "synthetic-template"
+        relative = "templates/synthetic-template.md"
+        (self.source / relative).write_text("synthetic only")
+        self.manifest["provides"]["templates"].append(
+            dict(type="template", name=name, file=relative, strategy="replace"))
+        (self.source / "preset.yml").write_text(yaml.safe_dump(self.manifest))
+        mirror = self.root / ".specify/presets/lewo"
+        shutil.copytree(self.source, mirror)
+        registry = dict(source="local", enabled=True, priority=5, version="0.1.0",
+                        manifest_hash="sha256:" + f.sha256(mirror / "preset.yml"))
+        for key, sep in (("registered_commands", "."), ("registered_skills", "-")):
+            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify")] for a in f.SKILLS}
+        (mirror.parent / ".registry").write_text(json.dumps(dict(presets=dict(lewo=registry))))
+
+        def resolve(root, args, log):
+            self.assertNotIn("--force", args)
+            template = args[-2].removeprefix("template:")
+            item = mirror / "templates" / (template + ".md")
+            if args[0] == "cli":
+                return json.dumps(dict(stack=[dict(active=True, presetId="lewo", strategy="replace",
+                                                   sourcePath=str(item.relative_to(root)))]))
+            return json.dumps(dict(TEMPLATE_NAME=template, TEMPLATE_CONTENT=item.read_text()))
+
+        with patch.dict(f.CONTRIBUTIONS, {("template", name): relative}), patch.object(
+                life, "execute", side_effect=resolve), patch.object(f, "compare_skill") as skills:
+            manifest = f.preset_manifest(self.source, self.release)
+            report = life.effective(self.root, manifest)
+            self.assertIn(name, report["checked"])
+            self.assertEqual(skills.call_count, 4)
+            (mirror / relative).write_text("unexpected")
+            with self.assertRaisesRegex(ValueError, "Installed copy"):
+                life.effective(self.root, manifest)
+
+    def test_stale_records_bind_paths_and_both_hashes(self):
+        # Match the installation fingerprint in this synthetic fixture so the
+        # independent stale-record check must reject a wrong path or digest.
+        state = self.proposal["states"][len(life.INSTALL)]
+        folder = self.root / ".specify/integrations"
+        folder.mkdir(parents=True)
+        registry = dict(default_integration=life.DEFAULT, version="fixture",
+                        installed_integrations=[*f.SKILLS, *life.HISTORICAL])
+        (folder.parent / "integration.json").write_text(json.dumps(registry))
+        for name in (*f.SKILLS, "speckit"):
+            (folder / (name + ".manifest.json")).touch()
+        stale = self.proposal["stale"]
+
+        def inspect(root, manifest):
+            if manifest.name != "cursor-agent.manifest.json":
+                return dict(drift=[])
+            return dict(drift=sorted(stale), recorded={k: v["recorded"] for k, v in stale.items()},
+                        actual={k: v["actual"] for k, v in stale.items()})
+
+        with patch.object(life, "installation", return_value=state), patch.object(
+                f, "inspect_manifest", side_effect=inspect), patch.object(life, "identity"), patch.object(
+                life, "execute") as run:
+            self.assertEqual(life.snapshot(self.root, self.proposal)["state"], "authorized-drift")
+            for key in ("recorded", "actual", "path"):
+                changes = json.loads(json.dumps(stale))
+                first = next(iter(changes))
+                if key == "path":
+                    changes["other"] = changes.pop(first)
+                else:
+                    changes[first][key] = "0" * 64
+                with self.assertRaisesRegex(ValueError, "stale records"):
+                    life.apply(self.root, dict(self.proposal, stale=changes), "reconcile", [])
+            run.assert_not_called()
