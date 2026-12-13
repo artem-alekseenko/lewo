@@ -1,7 +1,7 @@
 {
-  "origin": "1e40fa87f8ee7518b0253d095a0380a180f19475",
+  "origin": "855aa7ae2f02835baa70e17bfacddd611c5e97d3",
   "candidate": {
-    "source": "45222106256f56f8348b2b6e8bba13b5bada6cc01f8a6147cca18b50d257ad76",
+    "source": "46c43db227478c2616f1bce452beb3db2cab495595897003bc9376630220b3db",
     "configuration": "c2ce1d61ddd728a20f35170ddcf6c0a1e1a154767d7447241e76b601835aa453"
   },
   "states": [
@@ -18,27 +18,27 @@
       "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
     },
     {
-      "managed": "9a4dc4d0d3ee5deb133b6916cd3c0ef00340f6e59d0d357ad12667fe8e7ba848",
+      "managed": "96d2830d094b9c51882d831100bfde6eaa458e4f7bec132e8295ccf5f2dc3525",
       "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
     },
     {
-      "managed": "dea12db7993c7d4c96ef51f4dca88982e34c1a3af8c3f6ca81997cd47fc9ebcf",
+      "managed": "c6da489d04544dc5b443bff99306a7097254a519fed4bf5d117d6c35d9b3b83d",
       "registry": "4400fa4c225bfec4f0655e82dd6b15ecd68771f9a19f9eae2283c676ea9bcb95"
     },
     {
-      "managed": "b7c1a12e036b76ccfcb6ea8ce56943befa88bf893650fa9194599e87fcb3596d",
+      "managed": "640d43118dd5d67bc205977d20d9ea1d81c60897f53b1390d4dc52f621b48387",
       "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
     },
     {
-      "managed": "912c3d1e3ef4bad4c564d448d75d7a630bd66b81099b6666ec0d51bca8ac38eb",
+      "managed": "0a8a3aac4db406674ec426c873237cc3f6a6090fd661031493de134fab5f284d",
       "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
     },
     {
-      "managed": "1e501fb0e5230f27adf5b8e7172da2ea4c8e7e816e881e59a0d20df2b1dadfd4",
+      "managed": "fc64600b3f14da51ba3f572fa91e2e03a103ada4384c343335c9c28e4080e6df",
       "registry": "4400fa4c225bfec4f0655e82dd6b15ecd68771f9a19f9eae2283c676ea9bcb95"
     },
     {
-      "managed": "912c3d1e3ef4bad4c564d448d75d7a630bd66b81099b6666ec0d51bca8ac38eb",
+      "managed": "0a8a3aac4db406674ec426c873237cc3f6a6090fd661031493de134fab5f284d",
       "registry": "dd08770770420541ff935a12ad90611c53fdbf1500e455a64460ed8e451d311b"
     }
   ],
@@ -46,6 +46,10 @@
     ".cursor/skills/speckit-clarify/SKILL.md": {
       "recorded": "648c30630cbc9dca2e460dbff088a5ab5e7d3129e62d78023716200ca6188049",
       "actual": "4c922ff23ee20b3e13559bba458bf70ec8534db4227e04fe4dcf5460c8d12a3f"
+    },
+    ".cursor/skills/speckit-plan/SKILL.md": {
+      "recorded": "72caadb3f9e1c83c3ac09a7bb1e5ed3c069d891a463a952bd112fa5792cca1e6",
+      "actual": "e88bbc756bf5b22f0b25ab56e548cf585d881c2c7af1c2c428387e8272d1998e"
     },
     ".cursor/skills/speckit-specify/SKILL.md": {
       "recorded": "d8f8bb9903513805c1b71e52704b2133e6b87ff19267e2cbd0d5046cc1680d24",

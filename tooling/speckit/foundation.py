@@ -17,6 +17,8 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT = re.compile(r"[a-f0-9]{40}")
 
 CONTRIBUTIONS = {
+    ("command", "speckit.plan"): "commands/speckit.plan.md",
+    ("template", "plan-template"): "templates/plan-template.md",
     ("command", "speckit.clarify"): "commands/speckit.clarify.md",
     ("command", "speckit.specify"): "commands/speckit.specify.md",
     ("template", "spec-template"): "templates/spec-template.md",
@@ -295,7 +297,7 @@ def compare_skill(source, output, agent, manifest, name="tasks"):
         .replace("{ARGS}", "$ARGUMENTS")
         .replace(anchor, hook_example + anchor)
     )
-    if name in ("specify", "clarify"):
+    if name in ("specify", "clarify", "plan"):
         expected_body = expected_body.replace("`/memory/constitution.md`", "`.specify/memory/constitution.md`")
         for target in ("specify", "plan", "tasks", "clarify"):
             expected_body = expected_body.replace(f"__SPECKIT_COMMAND_{target.upper()}__",

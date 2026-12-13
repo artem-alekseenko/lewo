@@ -1,8 +1,10 @@
 """Synthetic negative fixtures and explicitly requested real candidate proof."""
+from datetime import date
 import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,15 +29,16 @@ class Specify(unittest.TestCase):
         self.manifest = f.preset_manifest(self.source, self.release)
         self.proposal = life.proposed(OWNER)
 
-    def test_five_replacements(self):
-        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify", "clarify")}
-                         | {("template", n + "-template") for n in ("tasks", "spec")})
+    def test_seven_replacements(self):
+        self.assertEqual(set(f.CONTRIBUTIONS), {("command", "speckit." + n) for n in ("tasks", "specify", "clarify", "plan")}
+                         | {("template", n + "-template") for n in ("tasks", "spec", "plan")})
         self.assertEqual(life.candidate(OWNER), self.proposal["candidate"])
         self.assertEqual(f.sha256(self.source / "templates/tasks-template.md"),
                          "24720b35b98cbffe1a5c580c526a6f80d8fc1c9b447281833b6c44a9045d3114")
 
     def test_missing_or_redirected(self):
-        for relative in ("commands/speckit.clarify.md", "commands/speckit.specify.md", "templates/spec-template.md"):
+        for relative in ("commands/speckit.plan.md", "templates/plan-template.md",
+                         "commands/speckit.clarify.md", "commands/speckit.specify.md", "templates/spec-template.md"):
             path = self.source / relative
             other = self.root / path.name
             path.rename(other)
@@ -50,7 +53,7 @@ class Specify(unittest.TestCase):
     def test_contribution_declarations(self):
         manifest = self.source / "preset.yml"
         original = manifest.read_text()
-        for command in ("speckit.specify", "speckit.clarify"):
+        for command in ("speckit.specify", "speckit.clarify", "speckit.plan", "plan-template"):
             self.check_declarations(manifest, original, command)
 
     def check_declarations(self, manifest, original, command):
@@ -71,12 +74,17 @@ class Specify(unittest.TestCase):
                 f.preset_manifest(self.source, self.release)
 
     def test_template(self):
-        name = "spec-template"
-        path = ".specify/presets/lewo/templates/spec-template.md"
+        self.check_template("spec-template")
+
+    def test_plan_resolution(self):
+        self.check_template("plan-template")
+
+    def check_template(self, name):
+        path = f".specify/presets/lewo/templates/{name}.md"
         active = dict(active=True, presetId="lewo", strategy="replace", sourcePath=path)
         installed = self.root / path
         installed.parent.mkdir(parents=True)
-        canonical = (self.source / "templates/spec-template.md").read_text()
+        canonical = (self.source / "templates" / (name + ".md")).read_text()
         payload = dict(TEMPLATE_NAME=name, TEMPLATE_CONTENT=canonical)
 
         def check():
@@ -104,8 +112,10 @@ class Specify(unittest.TestCase):
         skill = self.root / ".cursor/skills/speckit-specify/SKILL.md"
         clarify = self.root / ".cursor/skills/speckit-clarify/SKILL.md"
         template = self.root / ".specify/presets/lewo/templates/spec-template.md"
-        for path in (skill, clarify, template):
-            path.parent.mkdir(parents=True)
+        plan = self.root / ".cursor/skills/speckit-plan/SKILL.md"
+        plan_template = template.with_name("plan-template.md")
+        for path in (skill, clarify, template, plan, plan_template):
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture")
         manifest = self.root / ".specify/fixture.json"
         manifest.write_text("{}")
@@ -113,6 +123,7 @@ class Specify(unittest.TestCase):
             version="test", installed_integrations=[], default_integration="cursor-agent")))
         self.proposal["states"][5] = life.installation(self.root)
         for target, changed in ((template, None), (skill, None), (clarify, None),
+                                (plan, None), (plan_template, None), (manifest, plan),
                                 (manifest, skill), (manifest, clarify)):
             if target == manifest:
                 changed.write_text("unknown")
@@ -158,16 +169,65 @@ class Specify(unittest.TestCase):
         self.assertEqual(report["repeated"], ["reconcile", "install"])
         self.assertEqual(set(report["final"]["effective"]["checked"]), {
             str(path).replace("-tasks/", "-" + name + "/")
-            for path in f.SKILLS.values() for name in ("specify", "tasks", "clarify")
-        } | {"spec-template", "tasks-template"})
+            for path in f.SKILLS.values() for name in ("specify", "tasks", "clarify", "plan")
+        } | {"spec-template", "tasks-template", "plan-template"})
         auth = report["operations"][2 + len(life.INSTALL)]["authorization"]
         self.assertEqual(auth["plan"]["permitted_stale"], self.proposal["stale"])
         self.assertEqual(auth["plan"]["cli"], life.REPAIR)
         self.assertEqual(report["final"]["artifacts"]["drift"], {"codex": [], "cursor-agent": [], "speckit": []})
+        self.check_plan_setup(Path(report["target"]))
+
+    def check_plan_setup(self, checkout):
+        # Exercise the installed Bash stack on synthetic files only.
+        folder = self.root / ".specify"
+        for name in ("scripts", "presets", "templates"):
+            shutil.copytree(checkout / ".specify" / name, folder / name)
+        feature = self.root / "specs/fixture"
+        feature.mkdir(parents=True)
+        pointer = folder / "feature.json"
+        pointer.write_text('{"feature_directory":"specs/other"}')
+        spec = feature / "spec.md"
+        plan = feature / "plan.md"
+        env = dict(PATH=os.environ["PATH"], SPECIFY_FEATURE_NO_PERSIST="1",
+                   SPECIFY_FEATURE_DIRECTORY="specs/fixture",
+                   SPECKIT_PYTHON_EXECUTABLE=str(checkout / life.TOOLS / ".venv/bin/python"))
+
+        def run(script, *args):
+            return json.loads(subprocess.check_output(
+                ["bash", folder / "scripts/bash" / script, "--json", *args], cwd=self.root, env=env))
+
+        expected = dict(FEATURE_DIR=str(feature), FEATURE_SPEC=str(spec), IMPL_PLAN=str(plan), BRANCH="fixture")
+        # Paths-only succeeds even with an absent or redirected spec. Illustrate
+        # the prompt precondition with a spy, without running setup on either.
+        with patch("subprocess.run", wraps=subprocess.run) as calls:
+            for redirected in (False, True):
+                if redirected:
+                    spec.symlink_to(pointer)
+                paths = run("check-prerequisites.sh", "--paths-only")
+                self.assertEqual(paths, dict(expected, REPO_ROOT=str(self.root), TASKS=str(feature / "tasks.md")))
+                selected = Path(paths["FEATURE_SPEC"])
+                if selected.is_file() and not selected.is_symlink():
+                    run("setup-plan.sh")
+            self.assertFalse(any("setup-plan.sh" in str(call) for call in calls.call_args_list))
+        self.assertFalse(plan.exists())
+        spec.unlink()
+        spec.write_text("# Synthetic feature")
+        template = (self.source / "templates/plan-template.md").read_bytes()
+        today = date.today()
+        self.assertEqual(run("setup-plan.sh"), expected)
+        self.assertIn(plan.read_bytes(), [template.replace(b"[DATE]", d.isoformat().encode())
+                                         for d in (today, date.today())])
+        plan.write_text("accepted")
+        self.assertEqual(run("setup-plan.sh"), expected)
+        self.assertEqual(plan.read_text(), "accepted")
+        self.assertEqual(pointer.read_text(), '{"feature_directory":"specs/other"}')
+        self.assertEqual(spec.read_text(), "# Synthetic feature")
 
     def test_rendered_commands(self):
         # Construct synthetic outputs from source and check against independent CLI digests.
         digests = {
+            "plan": ["4f924ceecadfe6f9b75723af29abb140890d676cba63d6ed6ad21b450f2d0ca0",
+                     "e88bbc756bf5b22f0b25ab56e548cf585d881c2c7af1c2c428387e8272d1998e"],
             "clarify": ["49c35e63ff4ddd05fc1fcb9e06b1114464728406468412a7a83f3595e0de94c4",
                         "4c922ff23ee20b3e13559bba458bf70ec8534db4227e04fe4dcf5460c8d12a3f"],
             "tasks": ["ba3f1bf0cea84fb3769c9d4aeac524b3c6720b5a863446edf8fa341efca80ce6",
@@ -197,11 +257,14 @@ class Specify(unittest.TestCase):
                 output.write_text(text)
                 self.assertEqual(f.sha256(output), digest, (agent, name))
                 f.compare_skill(self.source, output, agent, self.manifest, name)
-                if name == "clarify":
+                if name in ("clarify", "plan"):
                     self.assert_hooks(text, name)
-                    for token in ("paid-operation attribution", "$ARGUMENTS", "preset:lewo",
+                    required = (("TypeSpec as the canonical source", "risk-based test strategy",
+                                 ".specify/scripts/bash/setup-plan.sh --json", prefix + "speckit-tasks")
+                                if name == "plan" else ("paid-operation attribution",
                                   ".specify/scripts/bash/check-prerequisites.sh --json --paths-only",
-                                  prefix + "speckit-plan", prefix + "speckit-clarify"):
+                                  prefix + "speckit-plan"))
+                    for token in (*required, "$ARGUMENTS", "preset:lewo", prefix + "speckit-clarify"):
                         self.assertIn(token, text)
                         output.write_text(text.replace(token, ""))
                         with self.assertRaises(ValueError):
@@ -233,14 +296,35 @@ class Specify(unittest.TestCase):
         self.assertIn("Optional suggestions require explicit opt-in", before)
         self.assertIn("Never create or switch branches, commit, push, publish", before)
         self.assertIn("Disclosure does not count as execution", after)
-        self.assertIn("Unknown mandatory hook status blocks successful completion and readiness "
-                      "for planning even with a complete checklist", after)
+        target = ("task generation even with complete artifacts" if name == "plan"
+                  else "planning even with a complete checklist")
+        self.assertIn("Unknown mandatory hook status blocks successful completion and readiness for " + target, after)
+
+    def test_plan_contract(self):
+        text = (self.source / "commands/speckit.plan.md").read_text()
+        template = (self.source / "templates/plan-template.md").read_text()
+        self.assert_hooks(text, "plan")
+        for term in ("before Phase 0", "after Phase 1", "complete Complexity Tracking",
+                     "linked ADR", "unresolved material product decisions", "Stop without inventing",
+                     "MUST NOT be edited manually", "compatibility fixtures before consumers",
+                     "TypeSpec as the canonical source", "risk-based test strategy",
+                     "SPECIFY_FEATURE_NO_PERSIST=1", "symlink redirects", "regular spec.md",
+                     "explicitly authorized", "resolve-template.sh plan-template --json"):
+            self.assertIn(term, text)
+        self.assertLess(text.index("--paths-only"), text.index("{SCRIPT}"))
+        self.assertLess(text.index("regular spec.md"), text.index("hooks.before_plan"))
+        gates = template.split("## Constitution Check")[1].split("## Design and Verification")[0]
+        self.assertEqual(gates.count("[STATUS]"), 14)
+        for term in ("ADR paths", "Simpler Alternative Rejected Because", "Mitigation",
+                     "Risk-based test strategy", "consumer tests", "runtime validation"):
+            self.assertIn(term, template)
 
     def test_hook_readiness(self):
         self.assert_hooks((self.source / "commands/speckit.specify.md").read_text())
 
     def test_immutable_history_and_policy(self):
         for name, digest in {
+            "lewo-preset/commands/speckit.clarify.md": "bff7bcb3582babca6e78e35bade6bb491ce95ed7a221371cbf7e264668c5764e",
             "legacy-review.json": "da702f07b9fa076a091a2a573c3acc08017232790218f3aa40c13f43b09c28a4",
             "lewo-preset/commands/speckit.specify.md": "2b175724958d635a0e24f240758d2a628f186ca64da3bb845cab2ddb9dc9167e",
             "experiment.json": "4d1c0366f97b78b4213ab18c9bf27ca9066f1c0aa3f574fadcc82d6ce5c17da3",
@@ -257,7 +341,7 @@ class Specify(unittest.TestCase):
         self.assertEqual(life.plan(OWNER, "install", report)["cli"], life.INSTALL + life.REPAIR)
         self.assertEqual(life.plan(OWNER, "reconcile", report)["cli"], [])
         self.assertEqual(set(report["stale"]), {
-            ".cursor/skills/speckit-clarify/SKILL.md",
+            ".cursor/skills/speckit-plan/SKILL.md", ".cursor/skills/speckit-clarify/SKILL.md",
             ".cursor/skills/speckit-specify/SKILL.md", ".cursor/skills/speckit-tasks/SKILL.md"})
 
     def test_profile_and_destination_arguments(self):
@@ -283,7 +367,8 @@ class Specify(unittest.TestCase):
                     life.experiment(self.root, {}, self.proposal)
             shutil.copy(f.ROOT / "candidate.json", path)
             for relative in [*life.CONFIG, life.SOURCE / "commands/speckit.specify.md",
-                             life.SOURCE / "commands/speckit.clarify.md"]:
+                             life.SOURCE / "commands/speckit.clarify.md", life.SOURCE / "commands/speckit.plan.md",
+                             life.SOURCE / "templates/plan-template.md"]:
                 target = self.root / relative
                 original = target.read_bytes()
                 target.write_bytes(original + b" ")
@@ -308,7 +393,7 @@ class Specify(unittest.TestCase):
         registry = dict(source="local", enabled=True, priority=5, version="0.1.0",
                         manifest_hash="sha256:" + f.sha256(mirror / "preset.yml"))
         for key, sep in (("registered_commands", "."), ("registered_skills", "-")):
-            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify", "clarify")] for a in f.SKILLS}
+            registry[key] = {a: ["speckit" + sep + n for n in ("tasks", "specify", "clarify", "plan")] for a in f.SKILLS}
         (mirror.parent / ".registry").write_text(json.dumps(dict(presets=dict(lewo=registry))))
 
         def resolve(root, args, log):
@@ -325,7 +410,7 @@ class Specify(unittest.TestCase):
             manifest = f.preset_manifest(self.source, self.release)
             report = life.effective(self.root, manifest)
             self.assertIn(name, report["checked"])
-            self.assertEqual(skills.call_count, 6)
+            self.assertEqual(skills.call_count, 8)
             (mirror / relative).write_text("unexpected")
             with self.assertRaisesRegex(ValueError, "Installed copy"):
                 life.effective(self.root, manifest)

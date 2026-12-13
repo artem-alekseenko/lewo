@@ -3,7 +3,7 @@ preset:
   id: lewo
   name: LEWO
   version: "0.1.0"
-  description: "LEWO specification and task authoring commands and templates"
+  description: "LEWO specification, planning and task authoring commands and templates"
   author: LEWO
 requires:
   speckit_version: "==1.5.0"
@@ -28,4 +28,12 @@ provides:
     - type: command
       name: speckit.clarify
       file: commands/speckit.clarify.md
+      strategy: replace
+    - type: command
+      name: speckit.plan
+      file: commands/speckit.plan.md
+      strategy: replace
+    - type: template
+      name: plan-template
+      file: templates/plan-template.md
       strategy: replace
