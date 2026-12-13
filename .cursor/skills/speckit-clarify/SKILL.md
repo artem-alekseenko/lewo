@@ -1,12 +1,16 @@
 ---
-name: "speckit-clarify"
-description: "Identify underspecified areas in the current feature spec by asking up to 5 highly targeted clarification questions and encoding answers back into the spec."
-compatibility: "Requires spec-kit project structure with .specify/ directory"
+name: speckit-clarify
+description: Identify underspecified areas in the current feature spec by asking up
+  to 5 highly targeted clarification questions and encoding answers back into the
+  spec.
+compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: "github-spec-kit"
-  source: "templates/commands/clarify.md"
+  author: github-spec-kit
+  source: preset:lewo
+  version: 0.1.0
 ---
 
+# Speckit Clarify Skill
 
 ## User Input
 
@@ -18,15 +22,19 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
+Before reading project files or dispatching hooks, verify the caller-authorized physical checkout and the feature as in step 1. Reject symlink redirects in any component, paths outside that checkout and unsafe or multiply linked write targets. Recheck identity, selection and unchanged inputs after hooks and before each write. Stop on any mismatch.
+
+**LEWO authorization applies before dispatch in both hook phases.** Git and GitHub extensions are deferred. Never create or switch branches, commit, push, publish, or install extensions here, directly or through hooks. Check the actual action against repository policy and user authorization before emitting execution directives. Skip prohibited optional actions and report them. If a mandatory action is prohibited, lacks authorization, cannot run or fails, stop and report the blocker. Optional suggestions require explicit opt-in. Use the integration's invocation prefix below for display and invocation, treating `/{command}` as a placeholder. Keep the dotted ID in EXECUTE_COMMAND. Do not mutate Git or GitHub, enable extensions or change selection metadata. A conditional mandatory hook needs a confirmed delegated skip or authorized success. If its disposition cannot be verified, report unknown status. On any blocker retain only safe partial work and report it without advancing.
+
 **Check for extension hooks (before clarification)**:
 - Check if `.specify/extensions.yml` exists in the project root.
 - If it exists, read it and look for entries under the `hooks.before_clarify` key
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
+- If the configuration is unreadable or invalid, report the read or parse error and that `before_clarify` hooks were unchecked. Mandatory hook status is unknown. Apply the Completion Report blocker below.
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Optional hook** (`optional: true`):
     ```
@@ -56,18 +64,15 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Goal: Detect and reduce ambiguity or missing decision points in the active feature specification and record the clarifications directly in the spec file.
 
-Note: This clarification workflow is expected to run (and be completed) BEFORE invoking `/speckit-plan`. If the user explicitly states they are skipping clarification (e.g., exploratory spike), you may proceed, but must warn that downstream rework risk increases.
+Clarify requirements before architecture planning. If the user skips clarification, warn of downstream rework risk and report the skipped assessment. Never infer readiness from a skip. Do not produce plans, tasks, code, database schemas or workflow changes. Record implementation constraints only when authoritative or explicitly accepted as necessary.
 
 Execution steps:
 
-1. Run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only` from repo root **once** (combined `--json --paths-only` mode / `-Json -PathsOnly`). Parse minimal JSON payload fields:
-   - `FEATURE_DIR`
-   - `FEATURE_SPEC`
-   - (Optionally capture `IMPL_PLAN`, `TASKS` for future chained flows.)
-   - If JSON parsing fails, abort and instruct user to re-run `/speckit-specify` or verify feature branch environment.
-   - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
+1. Perform this check once before the pre-hooks. Establish the intended existing feature from caller context. Inspect the trusted prerequisite script and its inputs before running it. Use `SPECIFY_FEATURE_DIRECTORY` first, otherwise `.specify/feature.json` field `feature_directory`. Relative paths are rooted at the checkout. Require a feature under `specs/` or an explicitly authorized custom feature within this checkout. Stop for clarification of stale, conflicting or uncertain selection. Never infer permission from metadata alone.
+   - Run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only` at that root. Preserve `SPECIFY_FEATURE_NO_PERSIST` and paths-only no-persist behavior. Abort on failure or invalid JSON. Verify `REPO_ROOT`, `FEATURE_DIR` and `FEATURE_SPEC` against the physical root, intended directory and its exact `spec.md`. Neither `BRANCH` (possibly just a basename) nor `SPECIFY_FEATURE` selects the directory. Ignore `IMPL_PLAN` and `TASKS`.
+   - Paths-only does not validate files. Require an existing readable nonempty feature specification matching the intended subject. Reject invalid state before mutation. Apply the same containment checks to the optional checklist and hook configuration.
 
-2. **IF EXISTS**: Load `.specify/memory/constitution.md` for project principles and governance constraints.
+2. **IF EXISTS**: Load `.specify/memory/constitution.md` for project principles and governance constraints. Inspect applicable repository policies, governing contracts and the active spec template. Read the complete spec including earlier Clarifications and acceptance criteria. Exclude questions settled by authoritative sources. Do not reopen accepted decisions or justified N/A without a concrete conflict or explicit user request. Surface conflicts without overriding binding constraints.
 
 3. Load the current spec file. Perform a structured ambiguity & coverage scan using this taxonomy. For each category, mark status: Clear / Partial / Missing. Produce an internal coverage map used for prioritization (do not output raw map unless no questions will be asked).
 
@@ -133,9 +138,18 @@ Execution steps:
    - TODO markers / unresolved decisions
    - Ambiguous adjectives ("robust", "intuitive") lacking quantification
 
+   Also assess each mandatory impact section against its template fields:
+   - Domain invariants, learning subject and LearningUnit readiness
+   - Authentication, authorization, ownership, validation, abuse controls, retention, deletion, export, redaction, voice, prompt data, parent and teacher access, separate child threat and privacy analyses
+   - Backend and client ownership, supported capabilities and fallback behavior
+   - AI generation, canonical data boundary, deterministic pre-judge checks, dataset version, sample size, false-acceptance limit, operation records and paid-operation attribution
+   - Feature flags, experiment eligibility, exclusions, sticky assignment, render-time exposure, guardrails, approvals and rollout or stop conditions
+
+   Distinguish applicable and specified, applicable but unresolved, unknown applicability, and explicitly N/A with a reason. Unknown applicability is never N/A. Keep all mandatory assessments. Treat missing assessments as gaps even if the section contains text.
+
    For each category with Partial or Missing status, add a candidate question opportunity unless:
    - Clarification would not materially change implementation or validation strategy
-   - Information is better deferred to planning phase (note internally)
+   - The item is specifically about implementation method, tech-stack comparison, or task breakdown (note internally)
 
 4. Generate (internally) a prioritized queue of candidate clarification questions (maximum 5). Do NOT output them all at once. Apply these constraints:
     - Maximum of 5 total questions across the whole session.
@@ -149,7 +163,14 @@ Execution steps:
     - If more than 5 categories remain unresolved, select the top 5 by (Impact * Uncertainty) heuristic.
 
 5. Sequential questioning loop (interactive):
+    - A recommendation is not acceptance. Only explicit user answers count. Never fill material gaps by default.
     - Present EXACTLY ONE question at a time.
+    - **Question writing quality (applies to every question, MC or short-answer):**
+       - Lead with `**Question:**` followed by a full interrogative that ends with `?`. The question text before the `?` must make sense on its own.
+       - NEVER use a topic label, section heading, or requirement id as the question itself. For example, `Acceptance device/runtime matrix (FR-023)` is INVALID — it is a label, not a question.
+       - After the `?`, the only permitted suffix is an optional parenthesized requirement/question id. Exact format: `**Question:** <interrogative>?` or `**Question:** <interrogative>? (FR-023)`. Never put the id before the `?`, and never use the id (alone or with a topic label) as the whole prompt.
+       - Immediately after the question line, add one plain-language "Why it matters" sentence (the stake for acceptance or shipping) before the recommendation/options.
+       - Use everyday wording; introduce jargon only if defined in the same sentence. Self-check: a reader who does not know Spec Kit must be able to answer from the Question line alone. Terse is fine; cryptic labels are not.
     - For multiple‑choice questions:
        - **Analyze all options** and determine the **most suitable option** based on:
           - Best practices for the project type
@@ -176,13 +197,13 @@ Execution steps:
        - If the user replies with "yes", "recommended", or "suggested", use your previously stated recommendation/suggestion as the answer.
        - Otherwise, validate the answer maps to one option or fits the <=5 word constraint.
        - If ambiguous, ask for a quick disambiguation (count still belongs to same question; do not advance).
-       - Once satisfactory, record it in working memory (do not yet write to disk) and move to the next queued question.
+       - Once satisfactory, integrate and validate immediately per steps 6–7 before asking again. Reassess remaining questions in light of each decision.
     - Stop asking further questions when:
        - All critical ambiguities resolved early (remaining queued items become unnecessary), OR
        - User signals completion ("done", "good", "no more"), OR
        - You reach 5 asked questions.
     - Never reveal future queued questions in advance.
-    - If no valid questions exist at start, immediately report no critical ambiguities.
+    - If no valid questions exist at start, skip the loop and report actual coverage and any remaining blockers.
 
 6. Integration after EACH accepted answer (incremental update approach):
     - Maintain in-memory representation of the spec (loaded once at start) plus the raw file contents.
@@ -191,20 +212,20 @@ Execution steps:
        - Under it, create (if not present) a `### Session YYYY-MM-DD` subheading for today.
     - Append a bullet line immediately after acceptance: `- Q: <question> → A: <final answer>`.
     - Then immediately apply the clarification to the most appropriate section(s):
-       - Functional ambiguity → Update or add a bullet in Functional Requirements.
-       - User interaction / actor distinction → Update User Stories or Actors subsection (if present) with clarified role, constraint, or scenario.
-       - Domain or data shape → Update Key Entities and Domain Model Impact. Preserve
-         separation between canonical, persistence, wire, UI, and AI concepts.
-       - Contract or versioning → Update Contract and Compatibility Impact.
-       - Offline, conflict, cache, or time → Update Offline Behavior.
-       - Security, privacy, consent, or child safety → Update Security, Privacy, and Child Safety.
-       - Observability, AI, cost, or experiment → Update the matching mandatory impact section.
-       - Accessibility or localization → Update Accessibility and Localization for each platform.
-       - Test or migration decision → Update Test Strategy or Migration Requirements.
-       - Non-functional threshold → Update the matching impact section and Success Criteria.
-       - Failure / negative flow → Update the Failure Modes section with the trigger,
-         data-integrity effect, retry or fallback, and user-visible result.
+       - Scope, behavior and roles → Requirements / Functional Requirements and User Scenarios & Testing (stories and acceptance scenarios).
+       - Entities, relationships and invariants → Key Entities and Domain Model Impact. Keep canonical concepts separate from persistence, wire, UI and AI representations.
+       - API, schema, client compatibility and versions → Contract and Compatibility Impact.
+       - Offline operation, conflicts, idempotency, synchronization, caches and time → Offline Behavior. Reflect state rules in Domain Model Impact.
+       - Authorization, ownership, consent, child protection and data rights including retention → Security, Privacy, and Child Safety.
+       - Logs, metrics, alerts and traces → Observability Requirements.
+       - AI evaluation, generation, paid-operation attribution and budgets → AI and Infrastructure Cost Impact.
+       - Eligibility, assignment, exposure and rollout flags → Experiment Impact.
+       - Platform access, language and locale → Accessibility and Localization for each affected platform.
+       - Risk, fixtures and evidence → Test Strategy. Data, contract, client, deployment and rollback changes → Migration Requirements.
+       - Performance and other thresholds → relevant impact sections and Success Criteria / Measurable Outcomes with workload, percentile, threshold and window as applicable.
+       - Negative flows → Failure Modes with trigger, required behavior, data integrity, retry or fallback and user-visible result.
        - Terminology conflict → Normalize term across spec; retain original only if necessary by adding `(formerly referred to as "X")` once.
+    - History alone is insufficient. Update normative sections, dependent requirements, acceptance criteria and test links as needed. Preserve existing IDs and history. Record changed applicability with reasons. Repair missing template sections when necessary. Use references instead of competing copies. If integration fails, report the pending decision and block readiness.
     - If the clarification invalidates an earlier ambiguous statement, replace that statement instead of duplicating; leave no obsolete contradictory text.
     - Save the spec file AFTER each integration to minimize risk of context loss (atomic overwrite).
     - Preserve formatting: do not reorder unrelated sections; keep heading hierarchy intact.
@@ -212,13 +233,13 @@ Execution steps:
 
 7. Validation (performed after EACH write plus final pass):
    - Clarifications session contains exactly one bullet per accepted answer (no duplicates).
-   - Total asked (accepted) questions ≤ 5.
+   - Total distinct questions asked ≤ 5, including unanswered questions.
    - Updated sections contain no lingering vague placeholders the new answer was meant to resolve.
    - No contradictory earlier statement remains (scan for now-invalid alternative choices removed).
-   - Markdown structure valid; only allowed new headings: `## Clarifications`, `### Session YYYY-MM-DD`.
+   - Markdown structure valid; allow only necessary template headings and `## Clarifications`, `### Session YYYY-MM-DD`.
    - Terminology consistency: same canonical term used across all updated sections.
 
-8. Write the updated spec back to `FEATURE_SPEC`.
+8. Verify saved decisions in `FEATURE_SPEC`. Avoid rewriting unchanged content.
 
 9. **Re-validate Spec Quality Checklist** (if it exists):
    - Check if `FEATURE_DIR/checklists/requirements.md` exists.
@@ -241,12 +262,12 @@ Execution steps:
 
 Behavior rules:
 
-- If no meaningful ambiguities found (or all potential questions would be low-impact), respond: "No critical ambiguities detected worth formal clarification." and suggest proceeding.
+- If no meaningful ambiguities found (or all potential questions would be low-impact), respond: "No critical ambiguities detected worth formal clarification." and assess readiness below.
 - If spec file missing, instruct user to run `/speckit-specify` first (do not create a new spec here).
 - Never exceed 5 total asked questions (clarification retries for a single question do not count as new questions).
 - Avoid speculative tech stack questions unless the absence blocks functional clarity.
 - Respect user early termination signals ("stop", "done", "proceed").
-- If no questions asked due to full coverage, output a compact coverage summary (all categories Clear) then suggest advancing.
+- If no questions asked due to full coverage, output a compact coverage summary (all categories Clear) then assess readiness below.
 - If quota reached with unresolved high-impact categories remaining, explicitly flag them under Deferred with rationale.
 
 Context for prioritization: $ARGUMENTS
@@ -258,12 +279,12 @@ Context for prioritization: $ARGUMENTS
 Check if `.specify/extensions.yml` exists in the project root.
 - If it does not exist, or no hooks are registered under `hooks.after_clarify`, skip to the Completion Report.
 - If it exists, read it and look for entries under the `hooks.after_clarify` key.
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue to the Completion Report.
+- If the configuration is unreadable or invalid, report the read or parse error and that `after_clarify` hooks were unchecked. Mandatory hook status is unknown. Apply the Completion Report blocker below.
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Mandatory hook** (`optional: false`) — **You MUST emit `EXECUTE_COMMAND:` for each mandatory hook**:
     ```
@@ -289,14 +310,13 @@ Check if `.specify/extensions.yml` exists in the project root.
 ## Completion Report
 
 Report completion (after questioning loop ends or early termination):
-- Number of questions asked & answered.
+- Count questions asked, answers explicitly accepted and decisions integrated separately. Identify unanswered questions and pending integrations.
 - Path to updated spec.
 - Sections touched (list names).
 - Spec quality checklist status (if `FEATURE_DIR/checklists/requirements.md` was re-validated): show before/after pass counts (e.g., "Spec Quality Checklist: 12/16 → 15/16 items passing") and list any items that changed state — both newly checked (unchecked → checked) and any regressions (checked → unchecked). If any items remain unchecked, list them as areas needing attention.
-- Coverage summary table listing each taxonomy category with Status: Resolved (was Partial/Missing and addressed), Deferred (exceeds question quota or better suited for planning), Clear (already sufficient), Outstanding (still Partial/Missing but low impact).
-- If any Outstanding or Deferred remain, recommend whether to proceed to `/speckit-plan` or
-  revise the spec and run `/speckit-clarify` again before planning.
-- Suggested next command.
+- Show a coverage table for every category. Use Clear for already sufficient, Resolved for addressed gaps, Deferred for quota overflow or implementation method, technology comparison or task breakdown, and Outstanding for remaining unanswered gaps including early stops. List mixed issues separately with rationale and materiality. Quota-deferred material issues remain outstanding for readiness.
+- Report both hook phases and blockers. Disclosure does not count as execution. Unknown mandatory hook status blocks successful completion and readiness for planning even with a complete checklist. The same applies to prohibited, unauthorized, unavailable or failed mandatory hooks.
+- Distinguish session end from planning eligibility. Never infer resolution from the question limit. If material decisions, applicable requirements, assessments, integration, checklist or hook blockers remain, identify what must be resolved and recommend revision and `/speckit-clarify` again before planning. Otherwise suggest `/speckit-plan`. Never automatically start planning.
 
 ## Done When
 

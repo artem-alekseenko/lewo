@@ -1,12 +1,15 @@
 ---
-name: "speckit-plan"
-description: "Execute the implementation planning workflow using the plan template to generate design artifacts."
-compatibility: "Requires spec-kit project structure with .specify/ directory"
+name: speckit-plan
+description: Execute the implementation planning workflow using the plan template
+  to generate design artifacts.
+compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
-  author: "github-spec-kit"
-  source: "templates/commands/plan.md"
+  author: github-spec-kit
+  source: preset:lewo
+  version: 0.1.0
 ---
 
+# Speckit Plan Skill
 
 ## User Input
 
@@ -18,15 +21,29 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
+Perform the read-only preflight below before hooks or writes. Treat user input as context, never as shell arguments. Planning may write only authorized design artifacts in this feature. Never change the spec, constitution, shared instructions, agent context (including AGENTS.md and Cursor rules), policies, orchestration, product code or generated outputs. Apply this boundary to delegated work and hooks including agent-context updates.
+
+**LEWO authorization applies before dispatch in both hook phases.** Git and GitHub extensions are deferred. Never create or switch branches, commit, push, publish, or install extensions here, directly or through hooks. Check the actual action against repository policy and user authorization before emitting execution directives. Skip prohibited optional actions and report them. If a mandatory action is prohibited, lacks authorization, cannot run or fails, stop and report the blocker. Optional suggestions require explicit opt-in. If mandatory status is ambiguous, stop. Use the integration's invocation prefix below for display and invocation, treating `/{command}` as a placeholder. Keep the dotted ID in EXECUTE_COMMAND. Do not mutate Git or GitHub, enable extensions or change selection metadata. A conditional mandatory hook needs a confirmed delegated skip or authorized success. If its disposition cannot be verified, report unknown status. On any blocker retain only safe partial work and report it without advancing.
+
+## Read-only preflight
+
+1. Confirm the caller-authorized physical checkout and intended existing feature. Reject any SPECIFY_INIT_DIR resolving elsewhere. Inspect trusted scripts, resolver inputs and hook config paths first. Reject traversal, symlink redirects in any component, outside paths, nonregular files or multiply linked outputs. Check every destination including new parents and nested contracts and ADRs. Stop on ambiguity or changes. Recheck containment, selection, input identity and expected file contents after hooks and before each write.
+2. From that root set `SPECIFY_FEATURE_NO_PERSIST=1` for all scripts and hooks. Check `SPECIFY_FEATURE_DIRECTORY` first, otherwise `.specify/feature.json` field `feature_directory`. Resolve relative paths from the root. Require the intended directory under specs/ or an explicitly authorized custom directory inside this checkout. Stop for conflicting or stale selection. Neither SPECIFY_FEATURE nor BRANCH (possibly a basename) authorizes a path.
+3. Run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`. Verify REPO_ROOT, FEATURE_DIR, FEATURE_SPEC and IMPL_PLAN against the physical root, intended directory, its exact spec.md and plan.md. Paths-only does no file validation. Require a readable nonempty regular spec.md matching this feature. Inspect existing artifacts. Stop before setup unless updates to existing outputs are explicitly authorized. Merge authorized updates preserving accepted decisions and unrelated content.
+4. Read the full spec including Clarifications, assumptions and all mandatory sections, `.specify/memory/constitution.md`, applicable repository and module policies, current architecture, contracts, tests, tooling, deployment constraints and previous decisions. Check prior Specify and Clarify readiness, including hook blockers and deferred material questions. Stop on unresolved blockers. Reuse settled answers and justified N/A unless evidence conflicts. Unknown applicability needs investigation. Route unresolved material product decisions, missing acceptance targets and product conflicts to `$speckit-clarify`. Stop without inventing requirements or rewriting the spec.
+5. With the locked environment resolve `.specify/scripts/bash/resolve-template.sh plan-template --json`. Check TEMPLATE_NAME and nonempty TEMPLATE_CONTENT against the approved effective composition and source stack (LEWO replacement, no unauthorized override or fallback). Stop on script failure, invalid JSON or mismatch throughout.
+
+## Before planning
+
 **Check for extension hooks (before planning)**:
 - Check if `.specify/extensions.yml` exists in the project root.
 - If it exists, read it and look for entries under the `hooks.before_plan` key
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
+- If the configuration is unreadable or invalid, report the read or parse error and that `before_plan` hooks were unchecked. Mandatory hook status is unknown. Stop and report the blocker.
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `$speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Optional hook** (`optional: true`):
     ```
@@ -54,19 +71,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-1. **Setup**: Run `.specify/scripts/bash/setup-plan.sh --json` from repo root and parse JSON for FEATURE_SPEC, IMPL_PLAN, SPECS_DIR, BRANCH. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
-
-2. **Load context**: Read FEATURE_SPEC and `.specify/memory/constitution.md`. Load IMPL_PLAN template (already copied).
-
-3. **Execute plan workflow**: Follow the structure in IMPL_PLAN template to:
-   - Fill Technical Context (mark unknowns as "NEEDS CLARIFICATION")
-   - Fill every Constitution Check row with evidence, N/A plus a specific reason, or a
-     documented violation linked to complete Complexity Tracking and an ADR
-   - Evaluate gates (ERROR if a violation is unexplained or unjustified)
-   - Phase 0: Generate research.md (resolve all NEEDS CLARIFICATION)
-   - Phase 1: Generate data-model.md, canonical TypeSpec contracts, required ADRs, and quickstart.md
-   - Map the specification's risk-based test strategy to design fixtures, datasets, and matrices
-   - Re-evaluate Constitution Check post-design
+1. After successful preflight and before_plan checks, run `.specify/scripts/bash/setup-plan.sh --json` at that root. Setup can create directories and write before returning. Match FEATURE_SPEC, IMPL_PLAN, FEATURE_DIR and BRANCH to preflight. Verify a new plan equals the resolved template with [DATE] replaced by local YYYY-MM-DD, or that an existing plan was preserved. Use the effective template for both paths.
+2. Fill Summary and Technical Context. Mark technical unknowns NEEDS CLARIFICATION. Trace stories, FR, AC, DM, FM and SC identities through decisions, artifacts and verification. Keep each relevant specification obligation and specific N/A reason visible.
+3. Perform Constitution Check before Phase 0 and again after Phase 1. Record both results for every row with feature evidence. PASS requires compliance, N/A requires a specific reason. For VIOLATION require policy authority, complete Complexity Tracking and a linked ADR before passing either gate. A table or ADR alone grants no exception or amendment. Stop for unresolved, unauthorized or unjustified violations.
+4. Execute the phases below in order. Then run the post-hook checks and report.
 
 ## Mandatory Post-Execution Hooks
 
@@ -75,12 +83,12 @@ You **MUST** consider the user input before proceeding (if not empty).
 Check if `.specify/extensions.yml` exists in the project root.
 - If it does not exist, or no hooks are registered under `hooks.after_plan`, skip to the Completion Report.
 - If it exists, read it and look for entries under the `hooks.after_plan` key.
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue to the Completion Report.
+- If the configuration is unreadable or invalid, report the read or parse error and that `after_plan` hooks were unchecked. Mandatory hook status is unknown. Stop and report the blocker.
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `$speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Mandatory hook** (`optional: false`) — **You MUST emit `EXECUTE_COMMAND:` for each mandatory hook**:
     ```
@@ -105,78 +113,21 @@ Check if `.specify/extensions.yml` exists in the project root.
 
 ## Completion Report
 
-Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated artifacts.
+Disclosure does not count as execution. Unknown mandatory hook status blocks successful completion and readiness for task generation even with complete artifacts. Require confirmed success or delegated non-applicability for every required hook. Report actual branch and feature identifier separately, plan and artifact paths, technical decisions, outstanding research, both gate results, ADRs and exceptions, compatibility, test coverage strategy, hook outcomes and blockers. Retain safe partial artifacts on failure. Only declare readiness for `$speckit-tasks` after Phase 1 when all applicable obligations are evidenced, consistent and resolved. End here without generating tasks.md, invoking handoffs or implementing tasks.
 
 ## Phases
 
 ### Phase 0: Outline & Research
 
-1. **Extract unknowns from Technical Context** above:
-   - For each NEEDS CLARIFICATION → research task
-   - For each dependency → best practices task
-   - For each integration → patterns task
-
-2. **Generate and dispatch research agents**:
-
-   ```text
-   For each unknown in Technical Context:
-     Task: "Research {unknown} for {feature context}"
-   For each technology choice:
-     Task: "Find best practices for {tech} in {domain}"
-   ```
-
-3. **Consolidate findings** in `research.md` using format:
-   - Decision: [what was chosen]
-   - Rationale: [why chosen]
-   - Alternatives considered: [what else evaluated]
-
-**Output**: research.md with all NEEDS CLARIFICATION resolved
+For each technical uncertainty, dependency and integration, examine existing implementations, constraints, relevant practices and alternatives. Delegate research only when authorized. Consolidate in research.md as Decision, Rationale and Alternatives considered, citing evidence, rejection reasons, remaining risks and verification needs. Report unavailable evidence honestly. Resolve all NEEDS CLARIFICATION before design or stop.
 
 ### Phase 1: Design & Contracts
 
-**Prerequisites:** `research.md` complete
+1. In data-model.md map entities and value objects, fields, identity, ownership, relationships, validation and failure boundaries, invariants and transitions to requirements. Separate canonical domain concepts from persistence, generated wire types, UI and AI output. Record deterministic inputs, rule versions and server-time dependencies. Explain absent impact.
+2. Define external interfaces before implementation in contracts/ with schema and compatibility fixtures. Use TypeSpec as the canonical source wherever it expresses wire shape, constraints and version metadata. If inadequate, name the alternative authority and limitation in an accepted ADR. A proposed exception alone blocks readiness. Reference existing canonical paths without creating competing definitions. Keep database schemas, internal entities and UI implementation out of TypeSpec. For internal-only features explain N/A.
+   Record operations, source changes, mappings and runtime validation. Generated OpenAPI, JSON Schema, Protocol Buffers, SDK inputs, client/server types and documentation MUST NOT be edited manually. Specify approved pinned tools and configuration, reproducible generation commands, stable output and CI regeneration failing on any unexplained repository diff. Plan generation and compatibility fixtures before consumers. Plan the authoritative regeneration and drift gate after TypeSpec edits. Require explicit breaking versions, migration guidance and consumer compatibility tests.
+3. Create or reference required ADRs in feature-local adrs/ (follow existing numbered slug names). Apply all constitution XIV triggers even for conforming designs, TypeSpec exceptions and every violation. Include requirement, decision, measured evidence, alternatives and consequences. Keep research, plan and ADRs consistent.
+4. Complete the template including the risk-based test strategy. Map selected levels to risks, fixtures, datasets, matrices and observable outcomes. Verify omission reasons in the spec. Write quickstart.md with prerequisites, setup and run/test commands, expected end-to-end results and links to contracts and data model. Exclude implementation bodies, migrations and full test suites.
+5. Repeat the constitution gate. Check consistency and completeness before after_plan.
 
-1. **Extract entities from feature spec** → `data-model.md`:
-   - Entity name, fields, relationships
-   - Validation rules from requirements
-   - State transitions if applicable
-   - Separate canonical domain concepts from persistence models and generated wire models
-   - Record deterministic inputs, rule versions, and server-time dependencies
-
-2. **Define interface contracts** (if project has external interfaces) → `/contracts/`:
-   - Identify what interfaces the project exposes to users or other systems
-   - Use TypeSpec as the canonical source when it can express the wire shape, constraints,
-     and version metadata
-   - Record an ADR when TypeSpec cannot express a required external contract
-   - Treat emitted OpenAPI, JSON Schema, Protocol Buffers, SDK inputs, and documentation
-     as derived artifacts that MUST NOT be edited manually
-   - Pin generation tools and configuration, require stable generated output, and configure
-     CI to regenerate derived artifacts and fail on any unexplained repository diff
-   - Keep database schemas, internal domain entities, and UI implementation details out of TypeSpec
-   - Define compatibility fixtures, versioning, fallbacks, and migration guidance
-   - Skip if project is purely internal (build scripts, one-off tools, etc.)
-
-3. **Create required ADRs** → `adrs/`:
-   - Record each constitution-triggered architecture decision
-   - Include the requirement, decision, measured evidence, alternatives, and consequences
-   - Record and justify any Constitution Check violation
-
-4. **Create quickstart validation guide** → `quickstart.md`:
-   - Document runnable validation scenarios that prove the feature works end-to-end
-   - Include prerequisites, setup commands, test/run commands, and expected outcomes
-   - Use links or references to contracts and data model details instead of duplicating them
-   - Do not include full implementation code, model/service/controller bodies, migrations, or complete test suites
-   - Keep this artifact as a validation/run guide; implementation details belong in `tasks.md` and the implementation phase
-
-**Output**: data-model.md, /contracts/*, required /adrs/*, quickstart.md
-
-## Key rules
-
-- Use absolute paths for filesystem operations; use project-relative paths for references in documentation
-- ERROR on gate failures or unresolved clarifications
-
-## Done When
-
-- [ ] Plan workflow executed and design artifacts generated
-- [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
-- [ ] Completion reported to user with branch, plan path, and generated artifacts
+Use absolute paths for filesystem operations and project-relative references in documentation.

@@ -7,187 +7,156 @@ description: "Task list template for feature implementation"
 
 **Input**: Design documents from `/specs/[###-feature-name]/`
 
-**Prerequisites**: `plan.md` and `spec.md` are required. Use `research.md`,
-`data-model.md`, `contracts/`, `adrs/`, and `quickstart.md` when present.
+**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
-**Tests**: Every feature MUST include the tasks required by the test strategy in
-`spec.md`. Each test task MUST trace to an invariant, acceptance criterion, failure mode,
-or compatibility risk. Arbitrary coverage percentages MUST NOT determine task selection.
+**Tests**: The examples below include test tasks. Tests are OPTIONAL - only include them if explicitly requested in the feature specification.
 
-**Organization**: Tasks are grouped by user story. Each story MUST remain independently
-implementable and testable after foundational work.
+**Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
 
-## Format: `[ID] [P?] [Story?] Description`
+## Format: `[ID] [P?] [Story] Description`
 
-- **[P]**: The task MAY run in parallel because it changes different files and has no
-  dependency on an incomplete task.
-- **[Story]**: The user story label, such as `[US1]`.
-- Every description MUST include an exact file path.
-- Every task MUST cite a requirement, risk, contract, plan decision, or ADR in its description.
-- Every task is one concern (about 1–6 files, roughly ≤300 changed lines of non-test
-  code), states 1–3 checkable acceptance criteria and declares `(validation: …)`.
-  Split rather than combine; see the Task Size rules in the speckit-tasks skill.
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
+- Include exact file paths in descriptions
 
 ## Path Conventions
 
-- **Backend module**: `backend/src/modules/[module]/domain/`, `application/`, `adapters/`
-- **Canonical wire contracts**: `contracts/*.tsp`
-- **Web**: `web/src/features/`, `web/tests/`
-- **Android**: `android/app/src/main/`, `android/app/src/test/`
-- **iOS**: `ios/Sources/`, `ios/Tests/`
-- **Deployment**: `deploy/docker/`, `deploy/compose/`
-- Paths below are examples. The generated task list MUST use paths from `plan.md`.
-- Generate accessibility, localization, compatibility, and client implementation tasks
-  only for platforms affected by the current specification.
-- Do not create implementation tasks for platforms explicitly declared out of scope.
-- Contract compatibility tasks MAY still be required for future consumers when the
-  specification requires them.
+- **Single project**: `src/`, `tests/` at repository root
+- **Web app**: `backend/src/`, `frontend/src/`
+- **Mobile**: `api/src/`, `ios/src/` or `android/src/`
+- Paths shown below assume single project - adjust based on plan.md structure
 
 <!--
   ============================================================================
-  The tasks below are samples. /speckit-tasks MUST replace them with tasks derived from:
-  - prioritized user stories and measurable acceptance criteria in spec.md;
-  - domain invariants and failure modes;
-  - the complete test strategy;
-  - TypeSpec contracts, schema fixtures, and consumer compatibility requirements;
-  - offline, security, privacy, observability, AI, cost, accessibility, localization,
-    container, and migration impact sections;
-  - data-model.md, research.md, quickstart.md, and ADRs.
+  IMPORTANT: The tasks below are SAMPLE TASKS for illustration purposes only.
 
-  Do not retain irrelevant sample tasks. Do not defer a requirement needed by a story to
-  the final phase. Every generated task MUST use the checklist format.
+  The /speckit-tasks command MUST replace these with actual tasks based on:
+  - User stories from spec.md (with their priorities P1, P2, P3...)
+  - Feature requirements from plan.md
+  - Entities from data-model.md
+  - Endpoints from contracts/
+
+  Tasks MUST be organized by user story so each story can be:
+  - Implemented independently
+  - Tested independently
+  - Delivered as an MVP increment
+
+  DO NOT keep these sample tasks in the generated tasks.md file.
   ============================================================================
 -->
 
-## Phase 1: Setup (Shared Tooling)
+## Phase 1: Setup (Shared Infrastructure)
 
-**Purpose**: Create only the structure and tooling required by the plan.
+**Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create the planned module and client directory structure in [exact paths] (refs: plan Project Structure)
-- [ ] T002 Configure pinned build, lint, and formatting tools in [exact config paths] (refs: plan Technical Context)
-- [ ] T003 [P] Configure canonical TypeSpec sources and pinned emitters in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T004 [P] Configure pinned contract generation for stable output and CI regeneration checks that fail on unexplained repository diffs in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T005 [P] Configure Docker Compose with production images, dependency parity, and compatible substitutes in [exact path] (refs: plan Delivery)
+- [ ] T001 Create project structure per implementation plan
+- [ ] T002 Initialize [language] project with [framework] dependencies
+- [ ] T003 [P] Configure linting and formatting tools
 
 ---
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-**Purpose**: Complete shared requirements that block every affected story.
+**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
 
-**CRITICAL**: No dependent story work MAY begin until its foundational prerequisites are
-complete.
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-Select only applicable tasks. Add requirement or risk references to every task.
+Examples of foundational tasks (adjust based on your project):
 
-- [ ] T006 Define separate domain, persistence, and generated wire model boundaries in [exact paths] (refs: Domain Model Impact)
-- [ ] T007 [P] Add module-boundary enforcement tests in [exact test path] (refs: Constitution V)
-- [ ] T008 Define canonical TypeSpec contracts and compatibility fixtures in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] T009 [P] Implement authentication, authorization, ownership, and input-limit foundations in [exact paths] (refs: Security, Privacy, and Child Safety)
-- [ ] T010 [P] Implement structured log, metric, trace, and correlation foundations in [exact paths] (refs: Observability Requirements)
-- [ ] T011 Implement stable operation IDs, idempotency, sync, conflict, cache, and time foundations in [exact paths] (refs: Offline Behavior)
-- [ ] T012 Define reviewed migrations and forward and rollback fixtures in [exact paths] (refs: Migration Requirements)
-- [ ] T013 [P] Add structured configuration and secret-handling controls in [exact paths] (refs: Security, Privacy, and Child Safety)
-- [ ] T014 [P] Add multi-stage non-root Dockerfiles, readiness, liveness, and graceful shutdown in [exact paths] (refs: plan Delivery)
-- [ ] T015 Add applicable CI gates for module boundaries, required tests, migrations, containers, and secret scanning in [exact paths] (refs: Constitution Delivery and Compliance)
+- [ ] T004 Setup database schema and migrations framework
+- [ ] T005 [P] Implement authentication/authorization framework
+- [ ] T006 [P] Setup API routing and middleware structure
+- [ ] T007 Create base models/entities that all stories depend on
+- [ ] T008 Configure error handling and logging infrastructure
+- [ ] T009 Setup environment configuration management
 
-**Checkpoint**: Required foundations and their linked tests pass.
+**Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
 ---
 
-## Phase 3: User Story 1 - [Title] (Priority: P1)
+## Phase 3: User Story 1 - [Title] (Priority: P1) 🎯 MVP
 
-**Goal**: [State the value delivered by this story.]
+**Goal**: [Brief description of what this story delivers]
 
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
+**Independent Test**: [How to verify this story works on its own]
 
-### Tests for User Story 1
+### Tests for User Story 1 (OPTIONAL - only if tests requested) ⚠️
 
-Include every test selected for this story in `spec.md`. Contract sources and schema
-fixtures MUST exist before consumer implementation. A test-first sequence MAY be used
-when the strategy requires it.
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T016 [P] [US1] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T017 [P] [US1] Add contract and schema fixture tests for [contract IDs] in [exact test path]
-- [ ] T018 [P] [US1] Add offline, accessibility, localization, or security tests for [risk IDs] in [exact test path]
+- [ ] T010 [P] [US1] Contract test for [endpoint] in tests/contract/test_[name].py
+- [ ] T011 [P] [US1] Integration test for [user journey] in tests/integration/test_[name].py
 
 ### Implementation for User Story 1
 
-- [ ] T019 [P] [US1] Implement canonical domain behavior for [DM/FR IDs] in [exact domain path]
-- [ ] T020 [P] [US1] Implement persistence mapping for [FR IDs] in [exact adapter path]
-- [ ] T021 [US1] Implement application use case for [FR/AC IDs] in [exact application path]
-- [ ] T022 [US1] Implement API or semantic screen adapter from [TypeSpec contract] in [exact adapter path]
-- [ ] T023 [US1] Implement client behavior for [AC IDs] on [affected platform(s)] in [exact paths]
-- [ ] T024 [US1] Add story observability and paid-operation attribution for [risk IDs] in [exact paths]
+- [ ] T012 [P] [US1] Create [Entity1] model in src/models/[entity1].py
+- [ ] T013 [P] [US1] Create [Entity2] model in src/models/[entity2].py
+- [ ] T014 [US1] Implement [Service] in src/services/[service].py (depends on T012, T013)
+- [ ] T015 [US1] Implement [endpoint/feature] in src/[location]/[file].py
+- [ ] T016 [US1] Add validation and error handling
+- [ ] T017 [US1] Add logging for user story 1 operations
 
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
+**Checkpoint**: At this point, User Story 1 should be fully functional and testable independently
 
 ---
 
 ## Phase 4: User Story 2 - [Title] (Priority: P2)
 
-**Goal**: [State the value delivered by this story.]
+**Goal**: [Brief description of what this story delivers]
 
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
+**Independent Test**: [How to verify this story works on its own]
 
-### Tests for User Story 2
+### Tests for User Story 2 (OPTIONAL - only if tests requested) ⚠️
 
-- [ ] T025 [P] [US2] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T026 [P] [US2] Add compatibility, sync, or fault tests for [risk IDs] in [exact test path]
+- [ ] T018 [P] [US2] Contract test for [endpoint] in tests/contract/test_[name].py
+- [ ] T019 [P] [US2] Integration test for [user journey] in tests/integration/test_[name].py
 
 ### Implementation for User Story 2
 
-- [ ] T027 [P] [US2] Implement domain or client state for [DM/FR IDs] in [exact path]
-- [ ] T028 [US2] Implement application use case for [FR/AC IDs] in [exact path]
-- [ ] T029 [US2] Implement affected contract adapters and clients for [contract/AC IDs] in [exact paths]
-- [ ] T030 [US2] Add story observability and cost controls for [risk IDs] in [exact paths]
+- [ ] T020 [P] [US2] Create [Entity] model in src/models/[entity].py
+- [ ] T021 [US2] Implement [Service] in src/services/[service].py
+- [ ] T022 [US2] Implement [endpoint/feature] in src/[location]/[file].py
+- [ ] T023 [US2] Integrate with User Story 1 components (if needed)
 
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
+**Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
 
 ---
 
 ## Phase 5: User Story 3 - [Title] (Priority: P3)
 
-**Goal**: [State the value delivered by this story.]
+**Goal**: [Brief description of what this story delivers]
 
-**Independent Test**: [Reference the story acceptance criteria and measurable threshold.]
+**Independent Test**: [How to verify this story works on its own]
 
-### Tests for User Story 3
+### Tests for User Story 3 (OPTIONAL - only if tests requested) ⚠️
 
-- [ ] T031 [P] [US3] Add [test type] for [FR/AC/FM/DM IDs] in [exact test path]
-- [ ] T032 [P] [US3] Add platform or failure-mode tests for [risk IDs] in [exact test path]
+- [ ] T024 [P] [US3] Contract test for [endpoint] in tests/contract/test_[name].py
+- [ ] T025 [P] [US3] Integration test for [user journey] in tests/integration/test_[name].py
 
 ### Implementation for User Story 3
 
-- [ ] T033 [P] [US3] Implement domain or client state for [DM/FR IDs] in [exact path]
-- [ ] T034 [US3] Implement application use case for [FR/AC IDs] in [exact path]
-- [ ] T035 [US3] Implement affected adapters and clients for [contract/AC IDs] in [exact paths]
+- [ ] T026 [P] [US3] Create [Entity] model in src/models/[entity].py
+- [ ] T027 [US3] Implement [Service] in src/services/[service].py
+- [ ] T028 [US3] Implement [endpoint/feature] in src/[location]/[file].py
 
-**Checkpoint**: All linked acceptance criteria and required tests pass independently.
+**Checkpoint**: All user stories should now be independently functional
 
 ---
 
-[Add more story phases when required.]
+[Add more user story phases as needed, following the same pattern]
 
-## Phase N: Cross-Story and Release Validation
+---
 
-**Purpose**: Validate requirements that span completed stories. This phase MUST NOT hold
-work required for an earlier story checkpoint.
+## Phase N: Polish & Cross-Cutting Concerns
 
-Select applicable tasks and replace every placeholder with a measured target and path.
+**Purpose**: Improvements that affect multiple user stories
 
-- [ ] TXXX [P] Regenerate derived contract artifacts, verify no unexplained repository diff, and validate consumer compatibility in [exact paths] (refs: Contract and Compatibility Impact)
-- [ ] TXXX [P] Run migration forward and rollback tests with [fixture] in [exact paths] (refs: Migration Requirements)
-- [ ] TXXX [P] Run offline synchronization and conflict tests for [risk IDs] in [exact paths] (refs: Offline Behavior)
-- [ ] TXXX [P] Validate named security and privacy threats in [exact test paths] (refs: Security, Privacy, and Child Safety)
-- [ ] TXXX [P] Run required accessibility and localization tests for [affected platform(s)] in [exact paths] (refs: Accessibility and Localization)
-- [ ] TXXX [P] Run load and fault-injection tests at [threshold] in [exact paths] (refs: Test Strategy)
-- [ ] TXXX [P] Run versioned AI evaluations or experiment A/A tests in [exact paths] (refs: AI and Experiment Impact)
-- [ ] TXXX [P] Validate backup and restore at [recovery thresholds] in [exact paths] (refs: Test Strategy)
-- [ ] TXXX Validate non-root images, lifecycle checks, shutdown, and immutable digest deployment in [exact paths] (refs: plan Delivery)
-- [ ] TXXX Validate paid-operation attribution and cost budget at [threshold] in [exact paths] (refs: AI and Infrastructure Cost Impact)
-- [ ] TXXX Validate quickstart scenarios and expected results in [quickstart path] (refs: plan Quickstart)
-- [ ] TXXX Record or update required ADRs in [ADR paths] (refs: plan Complexity Tracking)
+- [ ] TXXX [P] Documentation updates in docs/
+- [ ] TXXX Code cleanup and refactoring
+- [ ] TXXX Performance optimization across all stories
+- [ ] TXXX [P] Additional unit tests (if requested) in tests/unit/
+- [ ] TXXX Security hardening
+- [ ] TXXX Run quickstart.md validation
 
 ---
 
@@ -195,67 +164,89 @@ Select applicable tasks and replace every placeholder with a measured target and
 
 ### Phase Dependencies
 
-- **Setup**: Has no dependencies.
-- **Foundational**: Depends on Setup. It blocks affected user stories.
-- **User Stories**: Depend only on their named foundational prerequisites where possible.
-- **Cross-Story Validation**: Depends on every included story.
+- **Setup (Phase 1)**: No dependencies - can start immediately
+- **Foundational (Phase 2)**: Depends on Setup completion - BLOCKS all user stories
+- **User Stories (Phase 3+)**: All depend on Foundational phase completion
+  - User stories can then proceed in parallel (if staffed)
+  - Or sequentially in priority order (P1 → P2 → P3)
+- **Polish (Final Phase)**: Depends on all desired user stories being complete
 
-### Contract and Migration Dependencies
+### User Story Dependencies
 
-- Canonical TypeSpec MUST exist before generated artifacts and consumer implementation.
-- Generated artifacts MUST be regenerated, never edited manually.
-- Compatibility fixtures MUST exist before a breaking consumer change.
-- Reviewed migrations MUST exist before code that depends on the new schema.
-- Domain entities MUST remain separate from persistence and generated wire models.
+- **User Story 1 (P1)**: Can start after Foundational (Phase 2) - No dependencies on other stories
+- **User Story 2 (P2)**: Can start after Foundational (Phase 2) - May integrate with US1 but should be independently testable
+- **User Story 3 (P3)**: Can start after Foundational (Phase 2) - May integrate with US1/US2 but should be independently testable
 
 ### Within Each User Story
 
-- Contract sources and compatibility fixtures precede consumers.
-- Domain behavior precedes application orchestration.
-- Application orchestration precedes adapters and client integration.
-- The declared test strategy MUST pass before the story checkpoint.
-- Tasks that modify the same file MUST run sequentially.
+- Tests (if included) MUST be written and FAIL before implementation
+- Models before services
+- Services before endpoints
+- Core implementation before integration
+- Story complete before moving to next priority
 
 ### Parallel Opportunities
 
-- Tasks marked `[P]` MAY run in parallel only when their files and prerequisites differ.
-- Different stories MAY run in parallel after their foundations are complete.
-- Platform tests MAY run in parallel when they do not share generated inputs.
+- All Setup tasks marked [P] can run in parallel
+- All Foundational tasks marked [P] can run in parallel (within Phase 2)
+- Once Foundational phase completes, all user stories can start in parallel (if team capacity allows)
+- All tests for a user story marked [P] can run in parallel
+- Models within a story marked [P] can run in parallel
+- Different user stories can be worked on in parallel by different team members
 
 ---
 
 ## Parallel Example: User Story 1
 
-```text
-Task: "Add domain property tests for DM-001 in backend/tests/domain/[file]"
-Task: "Add accessibility tests for AC-US1-001 on [affected platform] in [exact path]"
-Task: "Add localization tests for AC-US1-001 on [affected platform] in [exact path]"
+```bash
+# Launch all tests for User Story 1 together (if tests requested):
+Task: "Contract test for [endpoint] in tests/contract/test_[name].py"
+Task: "Integration test for [user journey] in tests/integration/test_[name].py"
+
+# Launch all models for User Story 1 together:
+Task: "Create [Entity1] model in src/models/[entity1].py"
+Task: "Create [Entity2] model in src/models/[entity2].py"
 ```
 
 ---
 
 ## Implementation Strategy
 
-### MVP First
+### MVP First (User Story 1 Only)
 
-1. Complete Setup.
-2. Complete the foundations required by User Story 1.
-3. Complete User Story 1 and its declared tests.
-4. Validate its measurable acceptance criteria independently.
-5. Deploy only when all applicable release gates pass.
+1. Complete Phase 1: Setup
+2. Complete Phase 2: Foundational (CRITICAL - blocks all stories)
+3. Complete Phase 3: User Story 1
+4. **STOP and VALIDATE**: Test User Story 1 independently
+5. Deploy/demo if ready
 
 ### Incremental Delivery
 
-1. Deliver each story only after its checkpoint passes.
-2. Preserve contract and data compatibility between increments.
-3. Re-run affected cross-story validation after each increment.
+1. Complete Setup + Foundational → Foundation ready
+2. Add User Story 1 → Test independently → Deploy/Demo (MVP!)
+3. Add User Story 2 → Test independently → Deploy/Demo
+4. Add User Story 3 → Test independently → Deploy/Demo
+5. Each story adds value without breaking previous stories
+
+### Parallel Team Strategy
+
+With multiple developers:
+
+1. Team completes Setup + Foundational together
+2. Once Foundational is done:
+   - Developer A: User Story 1
+   - Developer B: User Story 2
+   - Developer C: User Story 3
+3. Stories complete and integrate independently
+
+---
 
 ## Notes
 
-- `[P]` means different files and no incomplete dependency.
-- `[US#]` provides story traceability.
-- A requirement, risk, contract, plan decision, or ADR reference MUST appear in every task.
-- Security, observability, offline correctness, accessibility, localization, and cost work
-  MUST remain in the story phase when required by that story.
-- Vague tasks such as "improve performance" or "harden security" MUST be replaced with a
-  measured threshold or named threat.
+- [P] tasks = different files, no dependencies
+- [Story] label maps task to specific user story for traceability
+- Each user story should be independently completable and testable
+- Verify tests fail before implementing
+- Commit after each task or logical group
+- Stop at any checkpoint to validate story independently
+- Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence

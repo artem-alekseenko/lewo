@@ -66,27 +66,32 @@ export SPECIFY_FEATURE_DIRECTORY=specs/016-example-feature
 ```
 
 Confirm FEATURE_DIR and the files. Paths-only does not establish existence.
-The directory override takes precedence over feature.json. A branch or
-SPECIFY_FEATURE alone cannot select a plan.
+Keep both exports set for each authoring session. To switch, change only
+SPECIFY_FEATURE_DIRECTORY and recheck the paths. The native .specify/feature.json
+is an ignored local fallback. Without an explicit directory it can select an
+old feature even with persistence disabled. Stop on missing or conflicting
+selection. A branch or SPECIFY_FEATURE alone cannot select a plan.
 
 ### Launch an interactive agent
 
-Grok Build is primary. From the same shell, choose one launcher below.
-Append `--version` to check the executable before opening a session.
+All four integrations are equally supported. From the same shell, launch
+whichever application you use. Switching tools requires no configuration
+change, `integration use` or reinstall. Spec Kit installation and verification
+do not require the applications or check their versions. Before launching,
+append `--version` if needed to confirm which application the name resolves to.
 
 | Tool | Launcher | Project skills | Example invocation |
 | --- | --- | --- | --- |
-| Grok Build | `"$rt" with grok` | `.grok/skills` | `/speckit-plan` |
+| Claude Code | `"$rt" with claude` | `.claude/skills` | `/speckit-plan` |
 | Codex | `"$rt" with codex` | `.agents/skills` | `$speckit-plan` |
-| Claude Code | `"$rt" with claude` when installed | `.claude/skills` | `/speckit-plan` |
-| Cursor | `"$rt" with "$HOME/.local/share/cursor-agent/versions/2026.12.02-5c6ebdc/cursor-agent"` | `.cursor/skills` | `/speckit-plan` |
+| Cursor | `"$rt" with cursor-agent` | `.cursor/skills` | `/speckit-plan` |
+| Grok Build | `"$rt" with grok` | `.grok/skills` | `/speckit-plan` |
 
-Check `"$rt" with grok inspect --json` for `projectTrusted` and the skill
-source paths. Grok hides project skills in an untrusted checkout. It also
-scans `.agents/skills`. Its native project tree takes priority.
-Each skill lives under `speckit-<name>/SKILL.md`. On the reviewed machine
-`agent`, `cursor-agent` and `cursor agent` start Grok. Recheck the absolute
-Cursor path after an application update. Claude Code was absent from PATH.
+Each skill lives under `speckit-<name>/SKILL.md`. Use the invocation syntax
+above for shared references such as `speckit.plan` or `/speckit-plan`.
+For Grok discovery diagnostics, `"$rt" with grok inspect --json` reports
+`projectTrusted` and skill sources. Untrusted checkouts can hide project skills.
+
 The wrapper passes SPECKIT_PYTHON_EXECUTABLE to children. If a shell filters
 it, run each Bash script through `"$rt" with` again. Check the pin with
 `"$rt" cli version --json`. Tasks and Analyze use the standalone

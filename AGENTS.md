@@ -4,6 +4,18 @@ The owner works alone and wants an uninterrupted product flow. Spend effort on
 the product, not on coordinating agents. Infrastructure problems get a short,
 bounded fix or an escape hatch, never a multi-hour investigation loop.
 
+## Spec Kit authoring
+
+Choose any configured agent. Follow the [authoring guide](tooling/speckit/README.md)
+with `SPECIFY_FEATURE_NO_PERSIST=1`
+and `SPECIFY_FEATURE_DIRECTORY=specs/<intended-feature>`. Give each new feature
+its own specification directory and independent task graph. Never use stock
+`speckit.converge` for LEWO authoring. Never rewrite historical, accepted,
+frozen or bound plans through authoring commands. Put additional work on a
+frozen feature in a new follow-up feature. Every new plan must pass the
+[Compatibility Gate](tooling/speckit/compatibility.md) on its final tasks.md
+bytes. Structural compatibility grants no execution authority.
+
 ## Temporal-first task execution
 
 When a user brings a feature, implementation plan, task list, or multi-step build
@@ -22,8 +34,9 @@ concern (about 1–6 files, roughly ≤300 changed lines of non-test code), stat
 1–3 checkable acceptance criteria in its own text and declares its checks with
 `(validation: …)`. Do not use `(scope: …)` declarations. Split design, backend,
 frontend, tests and documentation into separate tasks; when in doubt, split.
-Avoid open-ended goals ("harden", "detect any", "prevent all"). Before starting
-a campaign, split any unfinished task that does not meet these rules.
+Avoid open-ended goals ("harden", "detect any", "prevent all"). Before freezing
+a plan, split any unfinished task that does not meet these rules. Stop handoff
+if a frozen plan fails these checks.
 
 ## Starting and monitoring a campaign
 

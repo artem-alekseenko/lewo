@@ -2,8 +2,8 @@
 
 Use Linux, Bash, Git, Python 3.11+ for the launcher and the exact uv version
 in pyproject.toml. Run from the owning checkout. Use one writer and an
-isolated clone for installation. SK-MIG-11 leaves the tracked legacy output
-in place until SK-MIG-12. A failed legacy verification is expected.
+isolated clone for installation. After sync, verify the checked-in installation
+before making changes. Stop on unexpected drift.
 
 ## Commands
 
@@ -25,6 +25,14 @@ checks of the pin, runtime, installed preset, native manifests, skill bytes,
 template layers and Bash resolution. Status also shows installation metadata.
 Only check-updates queries the official release API and resolves the Git tag.
 It leaves the pin alone and fails on a moved current tag.
+
+Spec Kit v1.5.0 always assigns a default for a nonempty installation.
+It falls back to the first installed ID. The explicit `default = "grok"`
+keeps `integration.json`, `init-options.json` and shared Bash and core
+template command references deterministic. Shared hints use `/speckit-…`.
+Each integration renders its own skills with its native invocation syntax.
+The default neither restricts other integrations nor selects an application,
+model or Temporal provider. See [launchers](README.md#launch-an-interactive-agent).
 
 ### Change integrations or refresh the preset
 
@@ -50,19 +58,6 @@ Unrelated skills, settings and feature selection stay in place. Keep upstream
 upgrades separate from removals. Replacement is per file. Discard a partial
 candidate after failure. Never edit generated files or hashes.
 
-### One-time transition
-
-The old checkout contains customized skills and templates. Normal install
-refuses this drift. In a fresh disposable clone, compare the three old
-manifest inventories, all recorded hashes and every customization against
-the reviewed Git revision. Review the exact replacement set of 20 agent
-SKILL.md files, five Bash scripts, five templates, three manifests and
-integration.json and init-options.json. Move just those 35 files out of
-the clone after review. Stop on any discrepancy. Keep memory, workflows,
-feature.json and unrelated files in place. Run dry-run, install and verify.
-The two obsolete taskstoissues skills stay absent. Stock Converge ships
-with upstream and has no LEWO replacement. Do not invoke it.
-
 ### What to review in Git
 
 Review the pin, lock, preset and launcher together with each configured
@@ -72,12 +67,12 @@ scripts/bash, templates, presets/.registry and presets/lewo. Keep executable
 bits. Comparison ignores only a parsed UTC
 installed_at value there. File hashes and rendered bytes remain checked.
 Keep .venv, caches, local feature.json, extension overrides, adapter packages,
-machine provenance and trust settings local. Ignoring an already tracked
-pointer does not untrack it. That transition belongs to SK-MIG-12.
+machine provenance and trust settings local. The native .specify/.gitignore
+keeps feature.json local. Leave it absent for explicit selection.
 
-## Future upgrades after activation
+## Future upgrades
 
-1. Run check-updates. Record the stable tag and its full revision. Compare
+1. Run `./scripts/speckit check-updates`. Record the stable tag and its full revision. Compare
    upstream core_pack commands, templates, integration rendering and Bash
    interfaces between the two Git revisions. Review any changed private
    rendering helpers used by the verifier.
