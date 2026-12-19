@@ -317,5 +317,8 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-data:
-    name: lewo-language-profile-onboarding_postgres-data
+  # No fixed name: Compose names the volume <project>_postgres-data. The default
+  # project keeps lewo-language-profile-onboarding_postgres-data, and another
+  # COMPOSE_PROJECT_NAME gets its own database, so smoke-local.sh --up there
+  # cannot delete the developer volume.
+  postgres-data: {}

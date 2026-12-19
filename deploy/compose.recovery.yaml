@@ -109,5 +109,5 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-recovery-data:
-    name: lewo-language-profile-onboarding_postgres-recovery-data
+  # Project-scoped like postgres-data in compose.yaml.
+  postgres-recovery-data: {}
