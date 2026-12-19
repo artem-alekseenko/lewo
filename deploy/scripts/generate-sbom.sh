@@ -53,11 +53,6 @@ require_digest_pinned_image() {
   esac
 }
 
-image_exists() {
-  # Discard inspect JSON: Config.Env must never be printed (FR-SEC-005).
-  docker image inspect "${IMAGE}" >/dev/null 2>&1
-}
-
 validate_cdx() {
   local path="$1"
   local label="$2"
@@ -103,13 +98,26 @@ syft_docker() {
     -q "${source}" -o "cyclonedx-json=/out/${dest_name}"
 }
 
+# Remove prior reports before attempting a new check.
+if [[ -d "${OUTPUT_DIR}" ]]; then
+  rm -f -- "${OUTPUT_DIR}/${APP_SBOM_NAME}" "${OUTPUT_DIR}/${CARGO_SBOM_NAME}" "${OUTPUT_DIR}/${NPM_SBOM_NAME}"
+fi
+
 command -v docker >/dev/null 2>&1 || fail "docker is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to validate SBOM JSON"
 
 [[ -f "${CARGO_LOCK}" ]] || fail "missing ${CARGO_LOCK}"
 [[ -f "${NPM_LOCK}" ]] || fail "missing ${NPM_LOCK}"
 
-image_exists || fail "application image '${IMAGE}' is missing; run docker compose build app"
+if ! IMAGE_ID="$(docker image inspect --format '{{.Id}}' "${IMAGE}" 2>/dev/null)"; then
+  fail "application image '${IMAGE}' is missing; run docker compose build app"
+fi
+if [[ ! "${IMAGE_ID}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  fail "image id is not an immutable sha256 digest"
+fi
+if [[ "${IMAGE}" =~ ^sha256:[0-9a-f]{64}$ && "${IMAGE_ID}" != "${IMAGE}" ]]; then
+  fail "resolved image id differs from the requested immutable id"
+fi
 
 use_local_syft=0
 if command -v syft >/dev/null 2>&1; then
@@ -129,14 +137,17 @@ in_dir="${work}/in"
 out_dir="${work}/out"
 mkdir -p "${in_dir}" "${out_dir}"
 
+if ! docker save -o "${in_dir}/image.tar" "${IMAGE_ID}"; then
+  fail "unable to save application image '${IMAGE}' for SBOM scanning"
+fi
+python3 "${SCRIPT_DIR}/verify-image-archive.py" "${in_dir}/image.tar" "${IMAGE_ID}" \
+  || fail "unable to verify saved image identity"
+
 if [[ "${use_local_syft}" -eq 1 ]]; then
-  syft_local "docker:${IMAGE}" "${out_dir}/${APP_SBOM_NAME}"
+  syft_local "docker-archive:${in_dir}/image.tar" "${out_dir}/${APP_SBOM_NAME}"
   syft_local "${CARGO_LOCK}" "${out_dir}/${CARGO_SBOM_NAME}"
   syft_local "${NPM_LOCK}" "${out_dir}/${NPM_SBOM_NAME}"
 else
-  if ! docker save -o "${in_dir}/image.tar" "${IMAGE}"; then
-    fail "unable to save application image '${IMAGE}' for SBOM scanning"
-  fi
   cp "${CARGO_LOCK}" "${in_dir}/Cargo.lock"
   cp "${NPM_LOCK}" "${in_dir}/package-lock.json"
   syft_docker "${in_dir}" "${out_dir}" "docker-archive:/in/image.tar" "${APP_SBOM_NAME}"

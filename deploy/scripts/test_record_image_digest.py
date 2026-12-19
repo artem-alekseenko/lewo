@@ -10,6 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .image_archive_test_fixtures import inspect_and_save_stub
+else:
+    from image_archive_test_fixtures import inspect_and_save_stub
+
 SCRIPT = Path(__file__).with_name("record-image-digest.sh")
 VALID_ID = "sha256:" + ("ab" * 32)
 NONROOT = "65532:65532"
@@ -71,6 +76,20 @@ class RecordImageDigestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("record-image-digest FAIL:", result.stderr)
         self.assertIn("missing", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_tag_retargeting_does_not_change_the_user_inspection(self) -> None:
+        self.install_docker(inspect_and_save_stub(self.tmpdir, image_id=VALID_ID) + "exit 1\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.output.read_text(encoding="utf-8"), VALID_ID + "\n")
+
+    def test_failed_inspection_removes_previous_digest(self) -> None:
+        self.output.parent.mkdir(parents=True)
+        self.output.write_text(VALID_ID + "\n", encoding="utf-8")
+        self.install_docker("#!/bin/sh\nexit 1\n")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.output.exists())
 
     def test_rejects_non_digest_image_id(self) -> None:

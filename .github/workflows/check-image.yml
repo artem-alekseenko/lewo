@@ -111,6 +111,9 @@ jobs:
         id: record-image-digest
         shell: bash
         run: |
+          # The checkout may contain historical evidence from another image.
+          rm -f -- artifacts/security/image-vuln-scan/image.json
+          rm -f -- artifacts/security/secret-scan/{repository,image}.json
           bash deploy/scripts/record-image-digest.sh
           printf 'image_id=%s\n' "$(cat artifacts/security/image-digest.txt)" >> "$GITHUB_OUTPUT"
 
@@ -118,6 +121,8 @@ jobs:
       - name: Generate application image and dependency SBOMs
         id: sbom
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         shell: bash
         run: |
           bash deploy/scripts/generate-sbom.sh
@@ -127,15 +132,17 @@ jobs:
       - name: Scan repository and application image for secrets
         id: scan-secrets
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         shell: bash
         run: |
-          # The checkout contains historical reports. Upload only newly generated evidence.
-          rm -f -- artifacts/security/secret-scan/{repository,image}.json
           bash deploy/scripts/secret-scan.sh
 
       - name: Scan final application image for vulnerabilities
         id: scan-image
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         run: bash deploy/scripts/image-vuln-scan.sh
 
       - name: Upload SBOM artifacts
@@ -150,7 +157,9 @@ jobs:
         if: >-
           ${{ !cancelled() && (steps.scan-secrets.outcome == 'success' ||
               (steps.scan-secrets.outcome == 'failure' &&
-               hashFiles('artifacts/security/secret-scan/*.json') != '')) }}
+               hashFiles('artifacts/security/secret-scan/*.json') != '' &&
+               hashFiles('artifacts/security/secret-scan/repository.json') != '' &&
+               hashFiles('artifacts/security/secret-scan/image.json') != '')) }}
         uses: actions/upload-artifact@v7
         with:
           name: repository-and-image-secret-scan

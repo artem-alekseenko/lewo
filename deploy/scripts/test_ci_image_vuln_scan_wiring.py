@@ -60,6 +60,25 @@ class CiImageVulnScanWiringTests(unittest.TestCase):
         self.assertIn("ADR-0006", self.ci)
         self.assertIn("FR-SEC-005", self.ci)
 
+    def test_all_image_checks_use_recorded_id_without_changing_publication_tag(self) -> None:
+        binding = "LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}"
+        for step_id in ("sbom", "scan-secrets", "scan-image"):
+            with self.subTest(step=step_id):
+                step = self.text.split(f"        id: {step_id}\n", 1)[1].split("      - name:", 1)[0]
+                self.assertIn("steps.record-image-digest.outcome == 'success'", step)
+                self.assertIn("        env:\n          " + binding, step)
+        self.assertEqual(self.text.count(binding), 3)
+        self.assertIn("printf 'LEWO_APP_IMAGE=%s\\n' \"$image\" >> \"$GITHUB_ENV\"", self.text)
+        publish = self.text.split("        id: publish\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("LEWO_SCANNED_IMAGE_ID: ${{ steps.record-image-digest.outputs.image_id }}", publish)
+        self.assertNotIn("LEWO_APP_IMAGE:", publish)
+        self.assertIn("bash deploy/scripts/publish-production-image.sh", publish)
+
+    def test_historical_vulnerability_report_removed_before_recording_id(self) -> None:
+        record = self.text.split("        id: record-image-digest\n", 1)[1].split("      - name:", 1)[0]
+        self.assertLess(record.index("rm -f -- artifacts/security/image-vuln-scan/image.json"),
+                        record.index("bash deploy/scripts/record-image-digest.sh"))
+
     def test_workflow_does_not_reimplement_vulnerability_scanning(self) -> None:
         self.assertNotRegex(self.text, r"(?m)^\s+run:\s+trivy\b")
         self.assertNotIn("trivy-action", self.text)
