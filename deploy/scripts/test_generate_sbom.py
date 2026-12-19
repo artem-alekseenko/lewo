@@ -10,8 +10,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .image_archive_test_fixtures import CONFIG_SECRET, VALID_ID, inspect_and_save_stub
+else:
+    from image_archive_test_fixtures import CONFIG_SECRET, VALID_ID, inspect_and_save_stub
+
 SCRIPT = Path(__file__).with_name("generate-sbom.sh")
-VALID_ID = "sha256:" + ("ab" * 32)
 PINNED_SYFT = (
     "anchore/syft:v1.57.2@"
     "sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a"
@@ -39,6 +43,9 @@ class GenerateSbomTests(unittest.TestCase):
         self.script = script_dir / "generate-sbom.sh"
         self.script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
         self.script.chmod(self.script.stat().st_mode | stat.S_IXUSR)
+        (script_dir / "verify-image-archive.py").write_bytes(
+            SCRIPT.with_name("verify-image-archive.py").read_bytes()
+        )
         (self.repo / "backend").mkdir()
         (self.repo / "web").mkdir()
         (self.repo / "backend" / "Cargo.lock").write_text("# cargo lock\n", encoding="utf-8")
@@ -66,42 +73,14 @@ class GenerateSbomTests(unittest.TestCase):
         write_executable(self.bin_dir / "syft", body)
 
     def install_inspect_only_docker(self, missing: bool = False) -> None:
-        if missing:
-            body = "#!/bin/sh\necho missing >&2\nexit 1\n"
-        else:
-            body = (
-                "#!/bin/sh\n"
-                "if [ \"$1\" = image ] && [ \"$2\" = inspect ]; then\n"
-                f"  echo {VALID_ID}\n"
-                "  exit 0\n"
-                "fi\n"
-                "echo unexpected docker args >&2\n"
-                "exit 1\n"
-            )
-        self.install_docker(body)
+        self.install_docker(inspect_and_save_stub(self.tmpdir, missing=missing)
+                            + "exit 1\n")
 
-    def install_docker_fallback(self) -> None:
+    def install_docker_fallback(self, *, archive_kind: str = "matching") -> None:
         self.install_docker(
-            "#!/bin/sh\n"
-            "set -eu\n"
-            "if [ \"${1:-}\" = image ] && [ \"${2:-}\" = inspect ]; then\n"
-            f"  echo {VALID_ID}\n"
-            "  exit 0\n"
-            "fi\n"
-            "if [ \"${1:-}\" = save ]; then\n"
-            "  out=\"\"\n"
-            "  while [ $# -gt 0 ]; do\n"
-            "    if [ \"$1\" = \"-o\" ]; then\n"
-            "      shift\n"
-            "      out=\"$1\"\n"
-            "    fi\n"
-            "    shift || true\n"
-            "  done\n"
-            "  mkdir -p \"$(dirname \"$out\")\"\n"
-            "  printf 'fake-tar\\n' > \"$out\"\n"
-            "  exit 0\n"
-            "fi\n"
-            "if [ \"${1:-}\" = run ]; then\n"
+            inspect_and_save_stub(self.tmpdir, archive_kind=archive_kind)
+            + "if [ \"${1:-}\" = run ]; then\n"
+            f"  touch '{self.tmpdir / 'scanner-invoked'}'\n"
             "  host_out=\"\"\n"
             "  dest=\"\"\n"
             "  shift\n"
@@ -136,6 +115,11 @@ class GenerateSbomTests(unittest.TestCase):
         self.install_syft(
             "#!/bin/sh\n"
             "set -eu\n"
+            f"touch '{self.tmpdir / 'scanner-invoked'}'\n"
+            "case \"$2\" in\n"
+            "  docker-archive:*) [ -f \"${2#docker-archive:}\" ] ;;\n"
+            "  docker:*) exit 1 ;;\n"
+            "esac\n"
             "dest=\"\"\n"
             "while [ $# -gt 0 ]; do\n"
             "  case \"$1\" in\n"
@@ -216,6 +200,9 @@ class GenerateSbomTests(unittest.TestCase):
             self.assertFalse(path.exists())
 
     def test_invalid_syft_json_is_not_published(self) -> None:
+        for path in self.output_paths():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stale report", encoding="utf-8")
         self.install_inspect_only_docker()
         self.install_syft(
             "#!/bin/sh\n"
@@ -264,6 +251,8 @@ class GenerateSbomTests(unittest.TestCase):
         self.install_working_syft()
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The stub retargets the original tag as soon as it resolves the ID.
+        self.assertEqual((self.tmpdir / "exported-id").read_text(), VALID_ID)
         for path in self.output_paths():
             self.assertTrue(path.is_file(), path)
             self.assertIn("CycloneDX", path.read_text(encoding="utf-8"))
@@ -277,6 +266,8 @@ class GenerateSbomTests(unittest.TestCase):
         self.install_docker_fallback()
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The stub retargets the original tag as soon as it resolves the ID.
+        self.assertEqual((self.tmpdir / "exported-id").read_text(), VALID_ID)
         for path in self.output_paths():
             self.assertTrue(path.is_file(), path)
             self.assertIn("CycloneDX", path.read_text(encoding="utf-8"))
@@ -290,6 +281,45 @@ class GenerateSbomTests(unittest.TestCase):
         self.assertIn("digest-pinned", result.stderr)
         for path in self.output_paths():
             self.assertFalse(path.exists())
+
+    def test_invalid_archive_rejects_stale_reports_before_any_scanner_invocation(self) -> None:
+        for kind in ("mismatch", "malformed", "missing", "ambiguous"):
+            for local in (False, True):
+                with self.subTest(archive=kind, local=local):
+                    (self.tmpdir / "tag-resolved").unlink(missing_ok=True)
+                    (self.bin_dir / "syft").unlink(missing_ok=True)
+                    self.install_docker_fallback(archive_kind=kind)
+                    if local:
+                        self.install_working_syft()
+                    for path in self.output_paths():
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("stale report", encoding="utf-8")
+                    result = self.run_script()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("image archive identity FAIL:", result.stderr)
+                    self.assertNotIn(CONFIG_SECRET, result.stdout + result.stderr)
+                    self.assertFalse((self.tmpdir / "scanner-invoked").exists())
+                    for path in self.output_paths():
+                        self.assertFalse(path.exists())
+
+    def test_interrupted_scanner_leaves_no_stale_reports(self) -> None:
+        self.install_docker_fallback()
+        self.install_syft("#!/bin/sh\nexit 143\n")
+        for path in self.output_paths():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stale report", encoding="utf-8")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        for path in self.output_paths():
+            self.assertFalse(path.exists())
+
+    def test_explicit_immutable_id_cannot_resolve_to_a_different_id(self) -> None:
+        self.install_docker_fallback()
+        self.env["LEWO_APP_IMAGE"] = "sha256:" + "c" * 64
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the requested immutable id", result.stderr)
+        self.assertFalse((self.tmpdir / "scanner-invoked").exists())
 
     def test_default_syft_image_pin_is_present(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")

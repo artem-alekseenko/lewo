@@ -23,6 +23,11 @@ pass() {
   printf 'record-image-digest OK: %s\n' "$1"
 }
 
+# A failed attempt must not leave an earlier digest as its result.
+if [[ -e "${OUTPUT}" || -L "${OUTPUT}" ]]; then
+  rm -f -- "${OUTPUT}"
+fi
+
 command -v docker >/dev/null 2>&1 || fail "docker is required"
 
 id=""
@@ -30,22 +35,15 @@ user=""
 if ! id="$(docker image inspect --format '{{.Id}}' "${IMAGE}" 2>/dev/null)"; then
   fail "application image '${IMAGE}' is missing; run docker compose build app"
 fi
-if ! user="$(docker image inspect --format '{{.Config.User}}' "${IMAGE}" 2>/dev/null)"; then
+if [[ ! "${id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  fail "image id is not an immutable sha256 digest"
+fi
+if [[ "${IMAGE}" =~ ^sha256:[0-9a-f]{64}$ && "${id}" != "${IMAGE}" ]]; then
+  fail "resolved image id differs from the requested immutable id"
+fi
+if ! user="$(docker image inspect --format '{{.Config.User}}' "${id}" 2>/dev/null)"; then
   fail "application image '${IMAGE}' is missing; run docker compose build app"
 fi
-
-id="$(printf '%s' "${id}" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
-case "${id}" in
-  sha256:*)
-    hex="${id#sha256:}"
-    if [[ "${#hex}" -ne 64 || "${hex}" == *[!0-9a-f]* ]]; then
-      fail "image id is not an immutable sha256 digest"
-    fi
-    ;;
-  *)
-    fail "image id is not an immutable sha256 digest"
-    ;;
-esac
 
 case "${user}" in
   "${NONROOT_USER}" | "65532") ;;

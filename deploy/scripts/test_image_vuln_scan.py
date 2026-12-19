@@ -12,6 +12,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .image_archive_test_fixtures import CONFIG_SECRET, VALID_ID, inspect_and_save_stub
+else:
+    from image_archive_test_fixtures import CONFIG_SECRET, VALID_ID, inspect_and_save_stub
+
 SCRIPT = Path(__file__).with_name("image-vuln-scan.sh")
 HELPER = Path(__file__).with_name("image_vuln_scan.py")
 POLICY = Path(__file__).resolve().parents[1] / "SECURITY_SCAN_POLICY.md"
@@ -24,7 +29,6 @@ PINNED_TRIVY = (
     "aquasec/trivy:0.76.2@"
     "sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 )
-VALID_ID = "sha256:" + ("ab" * 32)
 NONROOT = "65532:65532"
 SECRET = "lewo-test-bearer-token-do-not-leak"
 CLEAN_JSON = '{"SchemaVersion":2,"Results":[]}\n'
@@ -252,6 +256,9 @@ class ImageVulnScriptTests(unittest.TestCase):
         self.script = script_dir / "image-vuln-scan.sh"
         self.script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
         self.script.chmod(self.script.stat().st_mode | stat.S_IXUSR)
+        (script_dir / "verify-image-archive.py").write_bytes(
+            SCRIPT.with_name("verify-image-archive.py").read_bytes()
+        )
         (script_dir / "image_vuln_scan.py").write_text(
             HELPER.read_text(encoding="utf-8"), encoding="utf-8"
         )
@@ -281,44 +288,8 @@ class ImageVulnScriptTests(unittest.TestCase):
     def install_trivy(self, body: str) -> None:
         write_executable(self.bin_dir / "trivy", body)
 
-    def inspect_and_save_prefix(self, *, missing: bool = False, user: str = NONROOT, image_id: str = VALID_ID) -> str:
-        if missing:
-            return (
-                "#!/bin/sh\n"
-                "if [ \"${1:-}\" = image ] && [ \"${2:-}\" = inspect ]; then\n"
-                "  echo missing >&2\n"
-                "  exit 1\n"
-                "fi\n"
-            )
-        return (
-            "#!/bin/sh\n"
-            "set -eu\n"
-            f"VALID={image_id}\n"
-            f"USER={user}\n"
-            "if [ \"${1:-}\" = image ] && [ \"${2:-}\" = inspect ]; then\n"
-            "  case \"${3:-}\" in\n"
-            "    --format)\n"
-            "      if echo \"$4\" | grep -q Config.User; then echo \"$USER\"; else echo \"$VALID\"; fi\n"
-            "      exit 0\n"
-            "      ;;\n"
-            "  esac\n"
-            "  echo '{\"Config\":{\"Env\":[\"should-not-print\"]}}'\n"
-            "  exit 0\n"
-            "fi\n"
-            "if [ \"${1:-}\" = save ]; then\n"
-            "  out=\"\"\n"
-            "  while [ $# -gt 0 ]; do\n"
-            "    if [ \"$1\" = \"-o\" ]; then\n"
-            "      shift\n"
-            "      out=\"$1\"\n"
-            "    fi\n"
-            "    shift || true\n"
-            "  done\n"
-            "  mkdir -p \"$(dirname \"$out\")\"\n"
-            "  printf 'fake-tar\\n' > \"$out\"\n"
-            "  exit 0\n"
-            "fi\n"
-        )
+    def inspect_and_save_prefix(self, **inspect: str) -> str:
+        return inspect_and_save_stub(self.tmpdir, **inspect)
 
     def install_working_trivy(self, payload: str = CLEAN_JSON) -> None:
         image_file = self.tmpdir / "trivy-image.json"
@@ -327,6 +298,7 @@ class ImageVulnScriptTests(unittest.TestCase):
         self.install_trivy(
             "#!/bin/sh\n"
             "set -eu\n"
+            f"touch '{self.tmpdir / 'scanner-invoked'}'\n"
             f"printf '%s' \"${{LEWO_POSTGRES_PASSWORD-UNSET}}\" > '{env_probe}'\n"
             "if [ -n \"${LEWO_POSTGRES_PASSWORD:-}\" ]; then\n"
             "  echo host secret environment forwarded to local trivy >&2\n"
@@ -361,6 +333,7 @@ class ImageVulnScriptTests(unittest.TestCase):
         self.install_docker(
             prefix
             + "if [ \"${1:-}\" = run ]; then\n"
+            f"  touch '{self.tmpdir / 'scanner-invoked'}'\n"
             "  host_out=\"\"\n"
             "  dest=\"\"\n"
             "  saw_sock=0\n"
@@ -499,6 +472,8 @@ class ImageVulnScriptTests(unittest.TestCase):
         self.install_working_trivy()
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The stub retargets the original tag as soon as it resolves the ID.
+        self.assertEqual((self.tmpdir / "exported-id").read_text(), VALID_ID)
         self.assertEqual(self.digest_path.read_text(encoding="utf-8"), VALID_ID + "\n")
         published = (self.out_dir / "image.json").read_text(encoding="utf-8")
         self.assertNotIn(SECRET, published)
@@ -558,15 +533,59 @@ class ImageVulnScriptTests(unittest.TestCase):
         self.install_docker_fallback()
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The stub retargets the original tag as soon as it resolves the ID.
+        self.assertEqual((self.tmpdir / "exported-id").read_text(), VALID_ID)
         self.assertTrue((self.out_dir / "image.json").is_file())
         self.assertEqual(self.digest_path.read_text(encoding="utf-8"), VALID_ID + "\n")
         self.assertIn("image-vuln-scan OK:", result.stdout)
+
+    def test_invalid_archive_rejects_stale_reports_before_any_scanner_invocation(self) -> None:
+        for kind in ("mismatch", "malformed", "missing", "ambiguous"):
+            for local in (False, True):
+                with self.subTest(archive=kind, local=local):
+                    (self.tmpdir / "tag-resolved").unlink(missing_ok=True)
+                    (self.bin_dir / "trivy").unlink(missing_ok=True)
+                    self.install_docker_fallback(archive_kind=kind)
+                    if local:
+                        self.install_working_trivy()
+                    for path in (self.out_dir / "image.json",):
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("stale report", encoding="utf-8")
+                    result = self.run_script()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("image archive identity FAIL:", result.stderr)
+                    self.assertNotIn(CONFIG_SECRET, result.stdout + result.stderr)
+                    self.assertFalse((self.tmpdir / "scanner-invoked").exists())
+                    for path in (self.out_dir / "image.json",):
+                        self.assertFalse(path.exists())
+
+    def test_interrupted_scanner_leaves_no_stale_reports(self) -> None:
+        self.install_docker_fallback()
+        self.install_trivy("#!/bin/sh\nexit 143\n")
+        for path in (self.out_dir / "image.json",):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stale report", encoding="utf-8")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        for path in (self.out_dir / "image.json",):
+            self.assertFalse(path.exists())
+
+    def test_explicit_immutable_id_cannot_resolve_to_a_different_id(self) -> None:
+        self.install_docker_fallback()
+        self.env["LEWO_APP_IMAGE"] = "sha256:" + "c" * 64
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the requested immutable id", result.stderr)
+        self.assertFalse((self.tmpdir / "scanner-invoked").exists())
 
     def test_default_trivy_image_pin_is_present(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertIn(PINNED_TRIVY, text)
 
     def test_invalid_scanner_json_is_not_a_clean_pass(self) -> None:
+        for path in (self.out_dir / "image.json",):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stale report", encoding="utf-8")
         self.install_docker_fallback(payload="not-json\n")
         self.install_working_trivy(payload="not-json\n")
         result = self.run_script()
