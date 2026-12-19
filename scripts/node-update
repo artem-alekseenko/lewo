@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Update or check the single LEWO Node.js version.
+
+The root .nvmrc holds the exact Node.js version. Files that cannot read it at
+run time carry derived pins (release checksums, the container image digest).
+This tool rewrites them from .nvmrc and verifies that they agree.
+
+Usage:
+  scripts/node-update latest        newest stable release of the current major
+  scripts/node-update 26.16.0       a specific stable release (any major)
+  scripts/node-update --check       offline: fail if any pin disagrees with .nvmrc
+
+Run it with `python3 -I`. It only contacts nodejs.org and Docker Hub when
+updating, and it changes no file until every remote lookup has succeeded.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NVMRC = ROOT / ".nvmrc"
+PINS_JSON = ROOT / "agent-orchestration/deploy/production/pins.json"
+PINS_YML = ROOT / "deploy/ansible/roles/lewo_agent_orchestration/vars/pins.yml"
+LIFECYCLE_ENV = ROOT / "agent-orchestration/deploy/production/env/lifecycle.env"
+LIFECYCLE_LIBS = [
+    ROOT / "agent-orchestration/deploy/production/lifecycle/lib.sh",
+    ROOT / "deploy/ansible/roles/lewo_agent_orchestration/files/lifecycle/lib.sh",
+]
+CONTAINERFILE = ROOT / "deploy/Containerfile"
+# Committed Ansible renders that tests compare with the role templates.
+SYSTEMD_FIXTURES = ROOT / "agent-orchestration/deploy/production/systemd"
+TOOLS_NODE_RE = re.compile(r"(/tools/node-v)([^/\s]+)")
+IMAGE_VARIANT = "bookworm-slim"
+PLATFORMS = {"node": "linux-x64", "node_arm64": "linux-arm64"}
+
+VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+LIB_RE = re.compile(r'^LEWO_NODE_VERSION="\$\{LEWO_NODE_VERSION:-([^}]+)\}"$', re.M)
+ENV_RE = re.compile(r"^LEWO_NODE_VERSION=(.*)$", re.M)
+YML_RE = {
+    key: re.compile(rf'^{key}: "([^"]*)"$', re.M)
+    for key in ("node_version", "node_dist_url", "node_sha256", "node_arm64_dist_url", "node_arm64_sha256")
+}
+IMAGE_RE = re.compile(r"^ARG NODE_IMAGE=node:(\S+)-" + IMAGE_VARIANT + r"@(sha256:[0-9a-f]{64})$", re.M)
+IMAGE_COMMENT_RE = re.compile(r"^(# Stage: hashed Vue production assets \(Node )\S+( LTS\)\.)$", re.M)
+
+
+def fetch(url: str, headers: dict[str, str] | None = None, method: str = "GET"):
+    request = urllib.request.Request(url, headers={"User-Agent": "lewo-node-update", **(headers or {})}, method=method)
+    return urllib.request.urlopen(request, timeout=30)
+
+
+def dist_url(version: str, platform: str) -> str:
+    return f"https://nodejs.org/dist/v{version}/node-v{version}-{platform}.tar.xz"
+
+
+def read_version() -> str:
+    version = NVMRC.read_text().strip().removeprefix("v")
+    if not VERSION_RE.match(version):
+        sys.exit(f".nvmrc must hold an exact version such as 26.15.1, not {version!r}")
+    return version
+
+
+def resolve(request: str, current: str) -> str:
+    with fetch("https://nodejs.org/dist/index.json") as response:
+        releases = [r["version"].removeprefix("v") for r in json.load(response)]
+    stable = [v for v in releases if VERSION_RE.match(v)]
+    if request == "latest":
+        major = current.split(".")[0]
+        candidates = [v for v in stable if v.split(".")[0] == major]
+        if not candidates:
+            sys.exit(f"no stable Node.js {major}.x release found")
+        return max(candidates, key=lambda v: tuple(map(int, v.split("."))))
+    version = request.removeprefix("v")
+    if version not in stable:
+        sys.exit(f"{request} is not a stable Node.js release on nodejs.org")
+    return version
+
+
+def checksums(version: str) -> dict[str, str]:
+    with fetch(f"https://nodejs.org/dist/v{version}/SHASUMS256.txt") as response:
+        lines = response.read().decode().splitlines()
+    sums = {name: digest for digest, name in (line.split() for line in lines if line.strip())}
+    result = {}
+    for key, platform in PLATFORMS.items():
+        name = f"node-v{version}-{platform}.tar.xz"
+        if name not in sums:
+            sys.exit(f"SHASUMS256.txt for v{version} has no {name}")
+        result[key] = sums[name]
+    return result
+
+
+def image_digest(version: str) -> str:
+    tag = f"{version}-{IMAGE_VARIANT}"
+    token_url = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull"
+    with fetch(token_url) as response:
+        token = json.load(response)["token"]
+    accept = ", ".join([
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+    ])
+    with fetch(
+        f"https://registry-1.docker.io/v2/library/node/manifests/{tag}",
+        {"Authorization": f"Bearer {token}", "Accept": accept},
+        method="HEAD",
+    ) as response:
+        digest = response.headers.get("Docker-Content-Digest", "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        sys.exit(f"Docker Hub returned no digest for node:{tag}")
+    return digest
+
+
+def replace_one(text: str, pattern: re.Pattern[str], replacement, path: Path) -> str:
+    updated, count = pattern.subn(replacement, text)
+    if count != 1:
+        sys.exit(f"{path.relative_to(ROOT)}: expected exactly one match for {pattern.pattern}")
+    return updated
+
+
+def update(request: str) -> None:
+    current = read_version()
+    version = resolve(request, current)
+    sums = checksums(version)
+    digest = image_digest(version)
+
+    NVMRC.write_text(version + "\n")
+
+    pins = json.loads(PINS_JSON.read_text())
+    for key in PLATFORMS:
+        pins[f"{key}_dist_url"] = dist_url(version, PLATFORMS[key])
+        pins[f"{key}_sha256"] = sums[key]
+    pins["node_version"] = version
+    PINS_JSON.write_text(json.dumps(pins, indent=2, sort_keys=True) + "\n")
+
+    yml = PINS_YML.read_text()
+    values = {"node_version": version}
+    for key in PLATFORMS:
+        values[f"{key}_dist_url"] = dist_url(version, PLATFORMS[key])
+        values[f"{key}_sha256"] = sums[key]
+    for key, value in values.items():
+        yml = replace_one(yml, YML_RE[key], f'{key}: "{value}"', PINS_YML)
+    PINS_YML.write_text(yml)
+
+    LIFECYCLE_ENV.write_text(replace_one(LIFECYCLE_ENV.read_text(), ENV_RE, f"LEWO_NODE_VERSION={version}", LIFECYCLE_ENV))
+    for lib in LIFECYCLE_LIBS:
+        line = f'LEWO_NODE_VERSION="${{LEWO_NODE_VERSION:-{version}}}"'
+        lib.write_text(replace_one(lib.read_text(), LIB_RE, lambda _: line, lib))
+
+    for unit in sorted(SYSTEMD_FIXTURES.glob("*.service")):
+        unit.write_text(TOOLS_NODE_RE.sub(lambda m: m[1] + version, unit.read_text()))
+
+    containerfile = CONTAINERFILE.read_text()
+    containerfile = replace_one(
+        containerfile, IMAGE_RE, lambda _: f"ARG NODE_IMAGE=node:{version}-{IMAGE_VARIANT}@{digest}", CONTAINERFILE
+    )
+    containerfile = replace_one(containerfile, IMAGE_COMMENT_RE, lambda m: f"{m[1]}{version}{m[2]}", CONTAINERFILE)
+    CONTAINERFILE.write_text(containerfile)
+
+    print(f"Node.js {current} -> {version}")
+    print("Next: nvm install && nvm use; run the orchestrator, web and contract checks; open a PR.")
+    print("The production orchestrator host changes only after an approved deployment.")
+
+
+def check() -> None:
+    version = read_version()
+    problems = []
+
+    def expect(label: str, actual, wanted) -> None:
+        if actual != wanted:
+            problems.append(f"{label}: {actual!r} != {wanted!r}")
+
+    pins = json.loads(PINS_JSON.read_text())
+    expect("pins.json node_version", pins.get("node_version"), version)
+    yml = PINS_YML.read_text()
+    match = YML_RE["node_version"].search(yml)
+    expect("pins.yml node_version", match and match[1], version)
+    for key, platform in PLATFORMS.items():
+        expect(f"pins.json {key}_dist_url", pins.get(f"{key}_dist_url"), dist_url(version, platform))
+        match = YML_RE[f"{key}_dist_url"].search(yml)
+        expect(f"pins.yml {key}_dist_url", match and match[1], dist_url(version, platform))
+        match = YML_RE[f"{key}_sha256"].search(yml)
+        expect(f"pins.yml {key}_sha256 matches pins.json", match and match[1], pins.get(f"{key}_sha256"))
+        if not re.fullmatch(r"[0-9a-f]{64}", str(pins.get(f"{key}_sha256"))):
+            problems.append(f"pins.json {key}_sha256 is not a sha256 digest")
+    match = ENV_RE.search(LIFECYCLE_ENV.read_text())
+    expect("lifecycle.env LEWO_NODE_VERSION", match and match[1], version)
+    for lib in LIFECYCLE_LIBS:
+        matches = LIB_RE.findall(lib.read_text())
+        expect(f"{lib.relative_to(ROOT)} default", matches, [version])
+    match = IMAGE_RE.search(CONTAINERFILE.read_text())
+    expect("Containerfile NODE_IMAGE version", match and match[1], version)
+    for unit in sorted(SYSTEMD_FIXTURES.glob("*.service")):
+        for found in set(m[2] for m in TOOLS_NODE_RE.finditer(unit.read_text())):
+            expect(f"{unit.relative_to(ROOT)} node path", found, version)
+
+    stray = []
+    for path in [*LIFECYCLE_LIBS[0].parent.glob("*.sh"), *LIFECYCLE_LIBS[1].parent.glob("*.sh"),
+                 ROOT / "deploy/ansible/playbooks/restore.yml"]:
+        if re.search(r"LEWO_NODE_VERSION:-\d|node_version \| default\(", path.read_text()) and path not in LIFECYCLE_LIBS:
+            stray.append(str(path.relative_to(ROOT)))
+    if stray:
+        problems.append("hard-coded Node fallback outside lib.sh: " + ", ".join(sorted(stray)))
+
+    if problems:
+        print("Node.js pins disagree with .nvmrc " + version + ":", *problems, sep="\n  ", file=sys.stderr)
+        print("Run scripts/node-update " + version + " to regenerate them.", file=sys.stderr)
+        sys.exit(1)
+    print(f"Node.js pins match .nvmrc {version}")
+
+
+def main(argv: list[str]) -> None:
+    if len(argv) != 1 or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        sys.exit(0 if argv and argv[0] in {"-h", "--help"} else 2)
+    if argv[0] == "--check":
+        check()
+    else:
+        update(argv[0])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

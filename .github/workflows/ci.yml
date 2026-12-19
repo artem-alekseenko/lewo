@@ -106,6 +106,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: agent-orchestration/package-lock.json
+      - name: Check Node.js pins against .nvmrc
+        run: python3 -I scripts/node-update --check
       - run: npm --prefix agent-orchestration ci --ignore-scripts
       - name: Check incoming commit messages
         env:

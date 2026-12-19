@@ -106,7 +106,7 @@ if [[ "$DATA_ONLY" -eq 1 && "$START_WORKERS" -eq 1 ]]; then
   die "--data-only cannot start Workers/Temporal"
 fi
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 EVIDENCE_DIR="${LEWO_STATE_DIR}/restore-evidence"
 mkdir -p "$EVIDENCE_DIR"

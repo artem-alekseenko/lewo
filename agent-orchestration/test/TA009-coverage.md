@@ -138,4 +138,4 @@ idempotency, discriminated `ValidationStageResult` /
   deliberately creates a new session/process group is outside POSIX
   process-group kill and is a TA013 container/cgroup deployment control — not
   claimed as TA009 cancellation coverage.
-- Orchestration toolchain baseline: Node `>=26.5.0 <27`, npm not constrained.
+- Orchestration toolchain baseline: Node `>=26 <27` (exact version in the root `.nvmrc`), npm not constrained.
