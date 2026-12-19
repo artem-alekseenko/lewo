@@ -102,6 +102,8 @@ function submitForm(wrapper: VueWrapper): void {
   expect(submit.attributes("disabled")).toBeUndefined();
   const form = (submit.element as HTMLButtonElement).form;
   expect(form).not.toBeNull();
+  // requestSubmit() does nothing for a form outside the document (HTML spec, jsdom >= 31.1).
+  expect(form!.isConnected).toBe(true);
   form!.requestSubmit(submit.element as HTMLButtonElement);
 }
 
@@ -114,6 +116,7 @@ function mountGate(
     token: FAKE_AUTH_TOKEN,
   });
   return mount(AccountGate, {
+    attachTo: document.body,
     props: {
       session: control.session,
       tokens,

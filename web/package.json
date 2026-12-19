@@ -23,21 +23,21 @@
   "dependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "firebase": "13.4.0",
+    "firebase": "13.5.1",
     "idb": "8.0.4",
-    "vue": "3.5.46",
-    "vue-i18n": "11.4.24"
+    "vue": "3.5.48",
+    "vue-i18n": "11.5.2"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@vitejs/plugin-vue": "6.0.11",
+    "@playwright/test": "1.66.1",
+    "@vitejs/plugin-vue": "6.1.2",
     "@vue/test-utils": "2.6.0",
     "axe-core": "4.14.1",
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "typescript": "6.0.3",
-    "vite": "8.4.0",
+    "vite": "8.4.4",
     "vitest": "5.1.2",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.4.3"
   },
   "allowScripts": {
     "@firebase/util@1.15.3": true,
@@ -48,8 +48,8 @@
       "@grpc/grpc-js": "1.14.7"
     },
     "js-beautify": {
-      "editorconfig": "4.0.1",
-      "glob": "14.0.6"
+      "editorconfig": "4.0.3",
+      "glob": "14.0.9"
     }
   }
 }
