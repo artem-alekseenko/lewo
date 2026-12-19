@@ -323,7 +323,7 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
         build_args = self.root / "build-args"
         self.stub("docker", """
             case "$*" in
-              'buildx create --name lewo-candidate --driver docker-container') ;;
+              "buildx create --name lewo-candidate --driver docker-container --driver-opt image=moby/buildkit:$LEWO_PROD_BUILDKIT_VERSION") ;;
               'buildx version') printf '%s\\n' "$LEWO_PROD_BUILDX_VERSION" ;;
               'buildx inspect --bootstrap lewo-candidate') printf 'BuildKit version: %s\\n' "$LEWO_PROD_BUILDKIT_VERSION" ;;
               'buildx build '*) printf '%s\\n' "$@" > "$FIXTURE_BUILD_ARGS" ;;
@@ -354,6 +354,10 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
                                   "oci-mediatypes=true,image-manifest=true,ignore-error=true", args)
                 self.assertIn(f"public_input_sha256={self.fingerprint}\n", self.output.read_text())
                 self.assertIn(f"image_id={DIGEST}\nattempt=1\n", self.output.read_text())
+        missing = self.run_step(self.build, "Build the production image", LEWO_PROD_BUILDKIT_VERSION="",
+                                LEWO_BUILD_SHA=sha, GITHUB_WORKSPACE=str(self.root))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Set LEWO_PROD_BUILDKIT_VERSION", missing.stderr)
 
     def test_invalid_cache_index_never_contacts_registry(self):
         cache = self.root / "production-build-cache"

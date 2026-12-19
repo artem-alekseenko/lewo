@@ -150,13 +150,17 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: lewo-prod
           VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
           VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
+          LEWO_PROD_BUILDKIT_VERSION: ${{ vars.LEWO_PROD_BUILDKIT_VERSION }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
+          : "${LEWO_PROD_BUILDKIT_VERSION:?Set LEWO_PROD_BUILDKIT_VERSION}"
           : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
           : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
           evidence="$GITHUB_WORKSPACE/candidate-tooling/deploy/scripts/candidate_evidence.py"
           python3 "$evidence" verify-source "$PWD"
-          docker buildx create --name lewo-candidate --driver docker-container
+          # Pin BuildKit to the configured version so a moved floating tag cannot change the fingerprint.
+          docker buildx create --name lewo-candidate --driver docker-container \
+            --driver-opt "image=moby/buildkit:$LEWO_PROD_BUILDKIT_VERSION"
           fingerprint=$(python3 "$evidence" fingerprint lewo-candidate)
           printf 'public_input_sha256=%s\n' "$fingerprint" >> "$GITHUB_OUTPUT"
 
