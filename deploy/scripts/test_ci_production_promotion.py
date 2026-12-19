@@ -53,9 +53,14 @@ class CiEventWiringTests(unittest.TestCase):
         ci = CI_WORKFLOW.read_text()
         self.assertRegex(
             ci,
-            r"(?m)^on:\n  push:\n    branches-ignore: \[test\]\n    tags: .*\n  pull_request:\n  workflow_dispatch:",
+            r"(?m)^on:\n  push:\n    branches: \[main\]\n    tags: .*\n  pull_request:\n    paths:\n"
+            r"(?:      - .*\n)+  workflow_dispatch:",
         )
         triggers = ci.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        # Image checks read the scan policy, so a policy edit must still run CI.
+        self.assertIn("      - 'deploy/SECURITY_SCAN_POLICY.md'\n", triggers)
+        self.assertLess(triggers.index("'!**/*.md'"), triggers.index("'deploy/SECURITY_SCAN_POLICY.md'"))
+        self.assertIn("  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", ci)
         self.assertEqual(re.findall(r"(?m)^        required: (.*)$", triggers), ["false"] * 3)
         test_deploy = CI_WORKFLOW.with_name("deploy-test.yml").read_text()
         self.assertIn("\non:\n  push:\n    branches: [test]\n\n", test_deploy)

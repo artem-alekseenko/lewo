@@ -36,11 +36,19 @@
 
 name: CI
 
+# Actions minutes: branch work runs once through pull_request, not again on push.
+# Pull requests that change only docs/ or Markdown skip CI; the scan policy is
+# kept because the image checks read it. Full suites remain manual.
 on:
   push:
-    branches-ignore: [test]
+    branches: [main]
     tags: ['**']
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'deploy/SECURITY_SCAN_POLICY.md'
   workflow_dispatch:
     # Leave all recovery inputs blank to run the full suites on the selected ref.
     inputs:
@@ -59,6 +67,12 @@ on:
 
 permissions:
   contents: read
+
+# A newer run for the same pull request or branch cancels the older one.
+# Pushes to main are never cancelled because they promote and deploy.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -114,6 +128,11 @@ jobs:
         with:
           toolchain: "1.100.1"
           components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
 
       - name: Install Node.js
         uses: actions/setup-node@v7
@@ -466,6 +485,11 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
 
       - name: Disk usage before quickstart filters
         run: df -h
