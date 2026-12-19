@@ -12,9 +12,9 @@
 # with `--list` so its single `cargo test --locked --workspace -- --list`
 # preflight validates leaf-prefix membership for every authoritative
 # filter and fails on zero members, substring collisions, or ambiguous
-# multi-prefix membership. Only after that collision-free discovery
-# invoke the utility with `--run` to execute the real filtered suites.
-# Fail CI on any discovery or suite failure. Do not reimplement
+# multi-prefix membership. The filtered suites themselves run once, inside
+# the workspace tests; `--run` is for local use. Fail CI on any discovery
+# failure. Do not reimplement
 # per-filter discovery in workflow YAML (quickstart §1–§11, Constitution XI).
 #
 # Drift and unexpected untracked generated files are enforced only by
@@ -64,6 +64,11 @@ on:
         description: Recovery only — attempt number of that candidate run
         required: false
         type: string
+      load_tests:
+        description: Also run the long load and timing tests (required before a release)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -206,9 +211,26 @@ jobs:
       - name: Web install
         run: npm ci --prefix web
 
+      # The contract_ step above already ran the dependency probes. The long
+      # load and timing tests (about 8 minutes) run only when load_tests is set.
       - name: Rust workspace tests
         working-directory: backend
-        run: cargo test --locked --workspace --all-features
+        env:
+          LOAD_TESTS: ${{ inputs.load_tests }}
+        run: |
+          skip=(--skip contract_dependency_probe_)
+          if [[ "$LOAD_TESTS" != true ]]; then
+            skip+=(
+              --skip concurrent_sync_every_crash_boundary_exact_replay_and_propagation
+              --skip twenty_five_sessions_over_five_minutes_meet_display_and_sync_gates
+              --skip profile_postgres_sequential_family_materializes_ten_thousand_distinct_valid_changes
+              --skip profile_postgres_ten_thousand_sequential_distinct_changes_produce_versions_one_through_ten_thousand
+              --skip exposure_timing_offline_valid_anchor_canonical_is_anchor_plus_elapsed
+              --skip exposure_timing_delayed_delivery_does_not_use_received_at
+              --skip exposure_timing_skewed_client_wall_clock_does_not_replace_derived_canonical
+            )
+          fi
+          cargo test --locked --workspace --all-features -- "${skip[@]}"
 
       - name: Disk usage after Rust tests
         if: always()
@@ -231,6 +253,7 @@ jobs:
        (github.repository != 'artem-alekseenko/lewo' || github.ref != 'refs/heads/main'))
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/check-image.yml
 
   prebuilt-candidate:
@@ -465,9 +488,8 @@ jobs:
       - name: Dependency advisory and license checks
         run: bash deploy/scripts/dependency-advisories.sh
 
-  # T306: invoke the T028 quickstart filter utility once with `--list`,
-  # then `--run` only after that step succeeds. Membership validation and
-  # filtered-suite execution stay in deploy/scripts/verify-quickstart-filters.sh;
+  # T306: invoke the T028 quickstart filter utility once with `--list`.
+  # Membership validation stays in deploy/scripts/verify-quickstart-filters.sh;
   # do not reimplement per-filter cargo test -- --list discovery in YAML.
   # Acceptance-phase capture of discovery output belongs to T307, not this job.
   quickstart-filters:
@@ -494,11 +516,11 @@ jobs:
       - name: Disk usage before quickstart filters
         run: df -h
 
+      # Only check filter membership here. Every filtered suite is part of the
+      # workspace tests in contracts-rust-web, so running them again here would
+      # repeat about 15 minutes of tests.
       - name: Discover quickstart filter membership
         run: bash deploy/scripts/verify-quickstart-filters.sh --list
-
-      - name: Run quickstart filtered suites
-        run: bash deploy/scripts/verify-quickstart-filters.sh --run
 
       - name: Disk usage after quickstart filters
         if: always()

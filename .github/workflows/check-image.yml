@@ -40,13 +40,28 @@ jobs:
           ref: ${{ inputs.production && github.workflow_sha || github.sha }}
           persist-credentials: false
 
+      # Pull requests read main's production build cache and never write to it.
+      - name: Log in to read the private production build cache
+        if: ${{ !inputs.production }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build the check image
         if: ${{ !inputs.production }}
         shell: bash
         env:
           DOCKER_DEFAULT_PLATFORM: linux/amd64
+          # The default docker driver cannot import a registry cache.
+          BUILDX_BUILDER: lewo-check
+          COMPOSE_FILE: compose.yaml:.github/ci/compose.check-image-cache.yaml
         run: |
+          docker buildx create --name lewo-check --driver docker-container
           docker compose build app
+          # Later steps run repository scripts; they get no registry credentials.
+          docker logout ghcr.io
           echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
 
       - name: Check out the frozen candidate inputs as data

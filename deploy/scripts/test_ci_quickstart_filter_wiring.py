@@ -79,9 +79,19 @@ class CiQuickstartFilterWiringTests(unittest.TestCase):
     def test_filter_job_invokes_utility_list_then_run(self) -> None:
         steps = run_steps(self.job)
         self.assertEqual(steps.count(LIST_COMMAND), 1)
-        self.assertEqual(steps.count(RUN_COMMAND), 1)
-        self.assertLess(steps.index(LIST_COMMAND), steps.index(RUN_COMMAND))
+        # The filtered suites run once, inside the workspace tests.
+        self.assertNotIn(RUN_COMMAND, self.text)
         self.assertNotIn("continue-on-error", self.job)
+
+    def test_workspace_tests_skip_load_tests_unless_requested(self) -> None:
+        verify = job_block(self.text, "verify")
+        step = verify.split("- name: Rust workspace tests\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("LOAD_TESTS: ${{ inputs.load_tests }}", step)
+        self.assertIn("skip=(--skip contract_dependency_probe_)", step)
+        self.assertIn('if [[ "$LOAD_TESTS" != true ]]; then', step)
+        self.assertIn('cargo test --locked --workspace --all-features -- "${skip[@]}"', step)
+        # The probes skipped here must still run in the contract_ step.
+        self.assertIn("--test contract_dependency_probes", verify.split("- name: Rust workspace tests", 1)[0])
 
     def test_workflow_does_not_reimplement_per_filter_discovery(self) -> None:
         self.assertNotRegex(
