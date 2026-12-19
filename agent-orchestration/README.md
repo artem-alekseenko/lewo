@@ -205,7 +205,7 @@ separate explicit operator action after review.
 
 | Tool | Baseline |
 |------|----------|
-| Node.js | `>=26.5.0 <27` (`.nvmrc` and deployment pin `26.13.1`) |
+| Node.js | `>=26 <27` (exact version: root `.nvmrc`; update with `scripts/node-update.sh`) |
 | npm | not constrained |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
