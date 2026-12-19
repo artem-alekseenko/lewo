@@ -10,12 +10,12 @@ import unittest
 
 if __package__:
     from .image_archive_test_fixtures import (
-        CONFIG, CONFIG_NAME, CONFIG_SECRET, OTHER_CONFIG, VALID_ID,
+        CONFIG, CONFIG_NAME, CONFIG_SECRET, OTHER_CONFIG, VALID_ID, OCIArchiveFixture,
         write_image_archive, write_tar,
     )
 else:
     from image_archive_test_fixtures import (
-        CONFIG, CONFIG_NAME, CONFIG_SECRET, OTHER_CONFIG, VALID_ID,
+        CONFIG, CONFIG_NAME, CONFIG_SECRET, OTHER_CONFIG, VALID_ID, OCIArchiveFixture,
         write_image_archive, write_tar,
     )
 
@@ -95,6 +95,186 @@ class ImageArchiveIdentityTests(unittest.TestCase):
         self.assert_rejected()
         write_image_archive(self.archive)
         self.assert_rejected("sha256:abcd")
+
+
+    def oci_fixture(self, *, attestation=True):
+        fixture = OCIArchiveFixture()
+        selected = fixture.select()
+        descriptors = [selected]
+        if attestation:
+            descriptors.append(fixture.attestation())
+        index = fixture.index(descriptors)
+        fixture.root(index)
+        return fixture, index
+
+    def test_accepts_oci_index_and_selected_manifest_and_config_identities(self):
+        for attestation in (False, True):
+            fixture, index = self.oci_fixture(attestation=attestation)
+            fixture.write(self.archive)
+            for descriptor in (index, fixture.selected, fixture.config_descriptor):
+                with self.subTest(attestation=attestation, media_type=descriptor["mediaType"]):
+                    result = self.verify(descriptor["digest"])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_accepts_direct_oci_platform_manifest(self):
+        fixture = OCIArchiveFixture()
+        selected = fixture.select()
+        del selected["platform"]
+        fixture.root(selected)
+        fixture.write(self.archive)
+        self.assertEqual(self.verify(selected["digest"]).returncode, 0)
+
+    def test_rejects_corrupted_referenced_index_manifest_config_and_layers(self):
+        for part in ("index", "selected", "config", "layer", "attestation"):
+            with self.subTest(part=part):
+                fixture, index = self.oci_fixture()
+                att = json.loads(fixture.entries[fixture.name(index)])["manifests"][1]
+                descriptor = {
+                    "index": index, "selected": fixture.selected,
+                    "config": fixture.config_descriptor, "layer": fixture.layers[0],
+                    "attestation": att,
+                }[part]
+                name = fixture.name(descriptor)
+                data = fixture.entries[name]
+                fixture.entries[name] = bytes([data[0] ^ 1]) + data[1:]
+                fixture.write(self.archive)
+                for identity in (index, fixture.config_descriptor):
+                    self.assert_rejected(identity["digest"])
+
+    def test_rejects_incorrect_descriptor_sizes(self):
+        for part in ("root", "platform", "config", "layer", "attestation"):
+            with self.subTest(part=part):
+                fixture = OCIArchiveFixture()
+                if part in ("config", "layer"):
+                    descriptor = fixture.config_descriptor if part == "config" else fixture.layers[0]
+                    descriptor["size"] += 1
+                selected = fixture.select()
+                attestation = fixture.attestation()
+                if part in ("platform", "attestation"):
+                    descriptor = selected if part == "platform" else attestation
+                    descriptor["size"] += 1
+                index = fixture.index([selected, attestation])
+                if part == "root":
+                    index["size"] += 1
+                fixture.root(index)
+                fixture.write(self.archive)
+                self.assert_rejected(index["digest"])
+
+    def test_rejects_unreachable_matching_blob_and_nonselected_attestation(self):
+        fixture, index = self.oci_fixture()
+        unreachable = fixture.blob(OTHER_CONFIG, "application/vnd.oci.image.config.v1+json")
+        attestation = json.loads(fixture.entries[fixture.name(index)])["manifests"][1]
+        fixture.write(self.archive)
+        for descriptor in (unreachable, attestation):
+            self.assert_rejected(descriptor["digest"])
+
+    def test_rejects_wrong_or_ambiguous_platform_selection(self):
+        for platform in (None, {}, {"os": "linux", "architecture": "arm64"},
+                         {"os": "unknown", "architecture": "unknown"}):
+            with self.subTest(platform=platform):
+                fixture = OCIArchiveFixture()
+                selected = fixture.select()
+                selected["platform"] = platform
+                index = fixture.index([selected])
+                fixture.root(index)
+                fixture.write(self.archive)
+                self.assert_rejected(index["digest"])
+        fixture = OCIArchiveFixture()
+        selected = fixture.select()
+        index = fixture.index([selected, selected.copy()])
+        fixture.root(index)
+        fixture.write(self.archive)
+        self.assert_rejected(index["digest"])
+
+    def test_rejects_mismatched_docker_manifest_config_and_layer_order(self):
+        for part in ("Config", "Layers"):
+            with self.subTest(part=part):
+                fixture, index = self.oci_fixture()
+                if part == "Config":
+                    fixture.docker_manifest["Config"] = fixture.name(fixture.layers[0])
+                else:
+                    fixture.docker_manifest["Layers"].reverse()
+                fixture.root(index)
+                fixture.write(self.archive)
+                self.assert_rejected(index["digest"])
+
+    def test_rejects_missing_malformed_duplicate_and_unsafe_oci_metadata(self):
+        for part in ("index.json", "oci-layout", "platform", "config", "layer"):
+            for damage in ("missing", "malformed", "duplicate", "alias"):
+                with self.subTest(part=part, damage=damage):
+                    fixture, index = self.oci_fixture()
+                    name = {
+                        "platform": fixture.name(fixture.selected),
+                        "config": fixture.name(fixture.config_descriptor),
+                        "layer": fixture.name(fixture.layers[0]),
+                    }.get(part, part)
+                    data = fixture.entries[name]
+                    if damage == "missing":
+                        del fixture.entries[name]
+                    elif damage == "malformed":
+                        fixture.entries[name] = b'{invalid'
+                    elif damage == "alias":
+                        fixture.entries["./" + name] = data
+                    entries = list(fixture.entries.items())
+                    if damage == "duplicate":
+                        entries.append((name, data))
+                    write_tar(self.archive, entries)
+                    self.assert_rejected(index["digest"])
+                    # Even when the config digest is requested, the OCI graph must pass.
+                    self.assert_rejected(fixture.config_descriptor["digest"])
+
+    def test_rejects_hashed_duplicate_json_keys_and_malformed_descriptor_types(self):
+        fixture = OCIArchiveFixture()
+        selected = fixture.select()
+        index = fixture.blob(
+            b'{"schemaVersion":2,"schemaVersion":2,"manifests":[]}',
+            "application/vnd.oci.image.index.v1+json",
+        )
+        fixture.root(index)
+        fixture.write(self.archive)
+        self.assert_rejected(index["digest"])
+        for value in ([], None, True):
+            with self.subTest(media_type=value):
+                fixture = OCIArchiveFixture()
+                selected = fixture.select()
+                selected["mediaType"] = value
+                index = fixture.index([selected])
+                fixture.root(index)
+                fixture.write(self.archive)
+                self.assert_rejected(index["digest"])
+
+    def test_rejects_hashed_malformed_config_and_platform_manifest(self):
+        for part in ("config", "manifest"):
+            for document in (b"[]", b'{invalid', b'{"a":1,"a":2}'):
+                with self.subTest(part=part, document=document):
+                    fixture = OCIArchiveFixture()
+                    if part == "config":
+                        config = fixture.blob(document, "application/vnd.oci.image.config.v1+json")
+                        fixture.manifest["config"] = config
+                        fixture.docker_manifest["Config"] = fixture.name(config)
+                        selected = fixture.select()
+                    else:
+                        selected = fixture.blob(document, "application/vnd.oci.image.manifest.v1+json")
+                        selected["platform"] = fixture.platform
+                    index = fixture.index([selected])
+                    fixture.root(index)
+                    fixture.write(self.archive)
+                    self.assert_rejected(index["digest"])
+
+    def test_rejects_unrecognized_or_unrelated_attestation(self):
+        for damage in ("marker", "reference"):
+            with self.subTest(damage=damage):
+                fixture = OCIArchiveFixture()
+                selected = fixture.select()
+                attestation = fixture.attestation()
+                if damage == "marker":
+                    attestation["annotations"].clear()
+                else:
+                    attestation["annotations"]["vnd.docker.reference.digest"] = VALID_ID
+                index = fixture.index([selected, attestation])
+                fixture.root(index)
+                fixture.write(self.archive)
+                self.assert_rejected(index["digest"])
 
 
 if __name__ == "__main__":

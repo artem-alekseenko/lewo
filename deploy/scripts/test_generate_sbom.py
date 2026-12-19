@@ -282,8 +282,17 @@ class GenerateSbomTests(unittest.TestCase):
         for path in self.output_paths():
             self.assertFalse(path.exists())
 
+    def test_oci_archive_reaches_scanner_with_immutable_index_identity(self) -> None:
+        self.install_docker_fallback(archive_kind="oci-matching")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.tmpdir / "scanner-invoked").exists())
+        exported = (self.tmpdir / "exported-id").read_text()
+        self.assertRegex(exported, r"^sha256:[0-9a-f]{64}$")
+        self.assertNotEqual(exported, VALID_ID)
+
     def test_invalid_archive_rejects_stale_reports_before_any_scanner_invocation(self) -> None:
-        for kind in ("mismatch", "malformed", "missing", "ambiguous"):
+        for kind in ("mismatch", "malformed", "missing", "ambiguous", "oci-mismatch"):
             for local in (False, True):
                 with self.subTest(archive=kind, local=local):
                     (self.tmpdir / "tag-resolved").unlink(missing_ok=True)
