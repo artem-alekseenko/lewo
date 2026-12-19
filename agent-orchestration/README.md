@@ -1065,7 +1065,7 @@ network, or publication credentials. Replay:
 `remote-publication-ta018-happy.history.json`. Publication uses only the final
 `executionBaseRevision` — not baseline details.
 
-Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.27.0` spelling:
+Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.28.0` spelling:
 
 - `workflowIdConflictPolicy: "FAIL"` — second start while running is rejected
 - `workflowIdReusePolicy: "REJECT_DUPLICATE"` — start after a closed/terminal
@@ -1137,13 +1137,13 @@ cancellation-only path.
 
 | Package | Pin |
 |---------|-----|
-| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.27.0` |
+| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.28.0` |
 | `@noble/hashes` | exact `2.4.0` (Workflow-safe SHA-256 for ExecutionScopeKey / digests) |
 | `ajv` | exact `8.20.0` (Draft 2020-12 runtime validation of committed `.agent` schemas) |
 
 ### SDK pin invariant
 
-All direct `@temporalio/*` dependencies must share one exact version (`1.27.0`).
+All direct `@temporalio/*` dependencies must share one exact version (`1.28.0`).
 Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
 `scripts/verify-temporal-sdk-pins.cjs`. The deprecated `temporalio` meta-package
 is forbidden.
