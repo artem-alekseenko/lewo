@@ -83,7 +83,7 @@ x-app-image: &app-image
 
 services:
   postgres:
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: unless-stopped
     environment:
       POSTGRES_USER: lewo_migrate
@@ -105,7 +105,7 @@ services:
       start_period: 10s
 
   otel-collector:
-    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
     restart: unless-stopped
     user: "10001:10001"
     read_only: true
@@ -136,7 +136,7 @@ services:
         condition: service_healthy
 
   login-roles:
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: "no"
     environment:
       PGHOST: postgres

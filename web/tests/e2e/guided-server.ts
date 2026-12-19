@@ -28,7 +28,7 @@ export const GUIDED_SERVER_COMMAND = [
 
 /** Same PostgreSQL 19.0 pin as `test_support::postgres::PG_IMAGE_TAG`. */
 const PG_IMAGE =
-  "postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e";
+  "postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6";
 
 const HMAC_BYTES = 32;
 const LIVE_TIMEOUT_MS = 180_000;

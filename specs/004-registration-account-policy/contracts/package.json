@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "26.14.0" },
+  "engines": { "node": "26.15.1" },
   "scripts": { "check": "tsp compile . --no-emit", "generate": "tsp compile ." },
   "devDependencies": {
     "@typespec/compiler": "1.19.0",
