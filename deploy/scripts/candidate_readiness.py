@@ -39,10 +39,15 @@ def _post_status(head, state, description, url):
 
 
 def _dispatch(number, head):
+    # A run started with the workflow's own token never emits workflow_run, so the
+    # readiness report would never fire. Dispatch with the GitHub App token instead.
+    token = os.environ.get("DISPATCH_TOKEN", "")
+    if not token:
+        raise ValueError("Set DISPATCH_TOKEN to a GitHub App token with Actions write on the repository")
     subprocess.run(
         ["gh", "workflow", "run", WORKFLOW, "--repo", f"github.com/{REPOSITORY}",
          "--ref", "main", "-f", f"pr_number={number}", "-f", f"expected_head={head}"],
-        check=True, timeout=30,
+        check=True, timeout=30, env=os.environ | {"GH_TOKEN": token},
     )
 
 
@@ -114,7 +119,7 @@ def request(event_name, event, url):
         _post_status(head, "pending", "Preparing production candidate", url)
         try:
             _dispatch(number, head)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             _post_status(head, "failure", "Could not request a production candidate", url)
             raise
     else:
