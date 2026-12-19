@@ -1,0 +1,9 @@
+# CI-only overlay for the pull request image check (check-image.yml).
+# Read the BuildKit cache that exact-main production candidate builds publish.
+# The Rust dependency layers match, so a PR build reuses them. This overlay only
+# reads the cache: the job has packages: read and never exports a cache.
+services:
+  app:
+    build:
+      cache_from:
+        - type=registry,ref=ghcr.io/artem-alekseenko/lewo-production-build-cache:main
