@@ -52,7 +52,7 @@ explicit before anything is learned.
    - Only canonical knowledge is served to users other than its originator.
    - Promotion to canonical follows the staged decisions of Principle VII or an
      approved deterministic or dictionary check.
-7. **User-entered knowledge.** A word and translation typed by a user (feature 017,
+7. **User-entered knowledge.** A word and translation typed by a user (feature 018,
    no AI) becomes a candidate with source `user`. It is visible only to that user until
    promoted. Promotion removes the link to the contributing user, so canonical
    knowledge holds no personal data (Principle I).
@@ -67,7 +67,7 @@ explicit before anything is learned.
   `Sense`. The review rules for `Draft` units belong to the review ADR.
 - Homographs with different lexical categories are different `Lexeme`s. Homographs
   within one category are separated by `Sense`.
-- The first features need no AI provider. Feature 017 can create candidates manually
+- The first features need no AI provider. Feature 018 can create candidates manually
   and exercise the model.
 
 ## Rejected alternatives

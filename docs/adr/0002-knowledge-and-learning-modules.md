@@ -26,7 +26,7 @@ cache layer beyond PostgreSQL is needed now (D5).
 1. **New module `knowledge`** owns, in schema `knowledge`:
    - `Lexeme`, `Sense`, `Concept`, usage examples and their candidate or canonical status;
    - provenance records;
-   - from feature 019, the record of external provider requests used for storage-first
+   - from feature 020, the record of external provider requests used for storage-first
      lookup (Principle XV).
 
    Its public interface:
@@ -34,7 +34,7 @@ cache layer beyond PostgreSQL is needed now (D5).
    - returns `Sense`s of a `Concept`;
    - records user-entered candidates;
    - deletes or anonymizes everything a given user contributed.
-2. **New module `learning`** owns `LearningUnit` and, from feature 018, `Review`,
+2. **New module `learning`** owns `LearningUnit` and, from feature 019, `Review`,
    `Probe`, `SkillState` and `ReviewSchedule`, in schema `learning`.
    - It references knowledge only by opaque `ConceptId` and `SenseId` values obtained
      through the `knowledge` interface.
@@ -64,7 +64,7 @@ cache layer beyond PostgreSQL is needed now (D5).
 - `learning` must tolerate a referenced candidate being removed: the affected language
   of the `LearningUnit` returns to `Draft`.
 - Retention periods for provider responses and candidates are still undecided. They
-  are fixed by the storage-first ADR before feature 019 (decision D4).
+  are fixed by the storage-first ADR before feature 020 (decision D4).
 
 ## Rejected alternatives
 
