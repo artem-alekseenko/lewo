@@ -206,7 +206,7 @@ separate explicit operator action after review.
 | Tool | Baseline |
 |------|----------|
 | Node.js | `>=26.5.0 <27` (`.nvmrc` and deployment pin `26.13.1`) |
-| npm | `>=11.17.0 <12` (`packageManager` pin `npm@11.20.0`) |
+| npm | not constrained |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
 | Temporal CLI (`temporal`) | required to regenerate replay fixtures |
@@ -216,8 +216,8 @@ Supported Node/npm are enforced by the combination of:
 - `package.json` `engines` — compatibility metadata for the supported ranges
 - project-local `.npmrc` `engine-strict=true` — npm `install`/`ci` fail-fast when
   the current runtime/package manager does not satisfy `engines`
-- npm 11 `devEngines` (`onFail: "error"`) — source-workspace enforcement before
-  npm `install`/`ci`/`run` under npm 11
+- npm `devEngines` runtime (`onFail: "error"`) — Node enforcement before
+  npm `install`/`ci`/`run`
 
 `engines` alone is not a hard gate. Node 26 is the intentionally selected
 orchestration workspace runtime (not Node 24).
