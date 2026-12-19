@@ -48,7 +48,7 @@
 services:
   postgres-recovery:
     profiles: ["recovery"]
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: "no"
     environment:
       POSTGRES_USER: lewo_migrate
@@ -69,7 +69,7 @@ services:
 
   restore-test:
     profiles: ["recovery"]
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: "no"
     user: "999:999"
     read_only: true
@@ -109,5 +109,5 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-recovery-data:
-    name: lewo-language-profile-onboarding_postgres-recovery-data
+  # Project-scoped like postgres-data in compose.yaml.
+  postgres-recovery-data: {}

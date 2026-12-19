@@ -83,16 +83,16 @@
   "dependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@noble/hashes": "2.4.0",
-    "@temporalio/activity": "1.27.0",
-    "@temporalio/client": "1.27.0",
-    "@temporalio/worker": "1.27.0",
-    "@temporalio/workflow": "1.27.0",
+    "@noble/hashes": "2.5.1",
+    "@temporalio/activity": "1.28.0",
+    "@temporalio/client": "1.28.0",
+    "@temporalio/worker": "1.28.0",
+    "@temporalio/workflow": "1.28.0",
     "ajv": "8.20.0"
   },
   "devDependencies": {
-    "@temporalio/testing": "1.27.0",
-    "@types/node": "26.6.11",
-    "typescript": "7.0.2"
+    "@temporalio/testing": "1.28.0",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   }
 }

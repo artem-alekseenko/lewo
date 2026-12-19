@@ -61,6 +61,8 @@ function submitEnabledControl(control: HTMLButtonElement): void {
   expect(control.disabled).toBe(false);
   const form = control.form;
   expect(form).not.toBeNull();
+  // requestSubmit() does nothing for a form outside the document (HTML spec, jsdom >= 31.1).
+  expect(form!.isConnected).toBe(true);
   form!.requestSubmit(control);
 }
 
@@ -295,6 +297,7 @@ describe("AccountGate policy mounting", () => {
       throw new Error(`unexpected path ${requestPathname(input)}`);
     });
     const wrapper = mount(AccountGate, {
+      attachTo: document.body,
       props: {
         session,
         tokens,
@@ -365,6 +368,7 @@ describe("AccountGate policy mounting", () => {
       throw new Error(`unexpected path ${requestPathname(input)}`);
     });
     const wrapper = mount(AccountGate, {
+      attachTo: document.body,
       props: {
         session,
         tokens,
@@ -444,6 +448,7 @@ describe("AccountGate policy mounting", () => {
       return syncGate;
     });
     const wrapper = mount(AccountGate, {
+      attachTo: document.body,
       props: {
         session,
         tokens,

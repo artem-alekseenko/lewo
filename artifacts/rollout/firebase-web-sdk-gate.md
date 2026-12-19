@@ -2,16 +2,16 @@
 
 **Feature**: `001-language-profile-onboarding`
 **Task**: T021 / T022 / T023
-**Date**: 2026-11-29 (revalidated after the dependency upgrade)
-**Status**: **Accepted — firebase 13.4.0**
+**Date**: 2026-12-19 (revalidated for 13.5.1; previously accepted 13.4.0 on 2026-11-29)
+**Status**: **Accepted — firebase 13.5.1**
 
 ## Candidate
 
 | Item | Value |
 |------|-------|
 | Package | `firebase` |
-| Version | **13.4.0** (exact pin in `web/package.json` + lockfile) |
-| Node | 24.22.3 LTS |
+| Version | **13.5.1** (exact pin in `web/package.json` + lockfile) |
+| Node | 26.14.0 |
 | Probe | `web/tests/contract/firebase_token_probe.test.ts` |
 
 ## Exact commands
@@ -47,11 +47,11 @@ This gate states only that:
 
 ## Decision
 
-**Selected version: `firebase` 13.4.0**
+**Selected version: `firebase` 13.5.1**
 Keep the exact version and `web/package-lock.json` pinned. No replacement.
 
-The probe passed 5/5 and `npm run build` succeeded with the 13.4.0 pin.
-The previously accepted version was 12.16.0.
+The probe passed 5/5 and `npm run build` succeeded with the 13.5.1 pin.
+The previously accepted version was 13.4.0.
 
 ## Web toolchain pins
 

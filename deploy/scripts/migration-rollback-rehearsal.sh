@@ -47,7 +47,7 @@ REHEARSAL_SCRIPT="${REPO_ROOT}/deploy/scripts/migration-rollback-rehearsal.sh"
 CONTRACT_SERVICE="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/v1/service.tsp"
 CONTRACT_MAIN="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/main.tsp"
 CONTRACT_V2_DIR="${REPO_ROOT}/specs/001-language-profile-onboarding/contracts/v2"
-PG_IMAGE_PIN="postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+PG_IMAGE_PIN="postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6"
 PG_MAJOR_REQUIRED=19
 CONTRACT_MAJOR_REQUIRED=1
 
