@@ -103,7 +103,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version-file: agent-orchestration/.nvmrc
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: agent-orchestration/package-lock.json
       - run: npm --prefix agent-orchestration ci --ignore-scripts
@@ -142,7 +142,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.15.1"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
@@ -476,7 +476,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.15.1"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 

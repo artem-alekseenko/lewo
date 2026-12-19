@@ -13,7 +13,7 @@ if [ ! -f "$package_dir/node_modules/@commitlint/cli/cli.js" ]; then
 fi
 
 # Git clients can invoke hooks without the interactive shell's nvm PATH.
-node_version=$(cat "$package_dir/.nvmrc")
+node_version=$(cat "$package_dir/../.nvmrc")
 nvm_dir=${NVM_DIR:-${HOME:-}/.nvm}
 node_dir=${LEWO_NODE_DIR:-$nvm_dir/versions/node/v${node_version#v}/bin}
 if [ -x "$node_dir/node" ]; then

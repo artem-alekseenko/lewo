@@ -14,7 +14,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-ACCOUNT_POLICY_NODE_VERSION="v26.15.1"
+ACCOUNT_POLICY_NODE_VERSION="v$(tr -d '[:space:]' < "${REPO_ROOT}/.nvmrc")"
 
 CONTRACTS=""
 GENERATED=""

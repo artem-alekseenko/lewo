@@ -60,7 +60,7 @@ test("CLI is bounded, deterministic and read-only with process and network spies
   const root = path.resolve(__dirname, "../../..");
   const local = (name: string) => path.join(cwd, name);
   const launcher = "scripts/speckit-check-plan";
-  for (const name of [launcher, launcher + ".cjs", "agent-orchestration/src", "agent-orchestration/.nvmrc"]) {
+  for (const name of [launcher, launcher + ".cjs", "agent-orchestration/src", ".nvmrc"]) {
     fs.cpSync(path.join(root, name), local(name), { recursive: true });
   }
   fs.symlinkSync(path.join(root, "agent-orchestration/node_modules"), local("agent-orchestration/node_modules"));
