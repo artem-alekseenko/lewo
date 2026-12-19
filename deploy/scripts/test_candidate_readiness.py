@@ -165,5 +165,22 @@ class CandidateReadinessTests(unittest.TestCase):
         self.status.assert_not_called()
 
 
+
+class DispatchTokenTests(unittest.TestCase):
+    def test_dispatch_uses_the_app_token_not_the_workflow_token(self):
+        env = {"GH_TOKEN": "workflow-token", "DISPATCH_TOKEN": "app-token"}
+        with patch.dict("os.environ", env), patch("candidate_readiness.subprocess.run") as run:
+            readiness._dispatch(17, "a" * 40)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][:3], ["gh", "workflow", "run"])
+        self.assertEqual(kwargs["env"]["GH_TOKEN"], "app-token")
+
+    def test_dispatch_without_app_token_never_calls_github(self):
+        with patch.dict("os.environ", {"DISPATCH_TOKEN": ""}), patch("candidate_readiness.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "DISPATCH_TOKEN"):
+                readiness._dispatch(17, "a" * 40)
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
