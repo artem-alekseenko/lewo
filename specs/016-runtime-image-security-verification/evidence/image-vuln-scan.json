@@ -1,0 +1,383 @@
+{
+  "allowlisted_count": 0,
+  "below_threshold_count": 41,
+  "fail_severities": [
+    "CRITICAL",
+    "HIGH"
+  ],
+  "findings": [
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-102010"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114690"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114691"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115455"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-125709"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-95619"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "gcc-14-base",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115456"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-145112"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-146837"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-146838"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-148716"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2010-4756"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2018-20796"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2019-1010022"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2019-1010023"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2019-1010024"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2019-1010025"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "2.41-12+deb13u6",
+      "pkg_name": "libc6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2019-9192"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-102010"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114690"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114691"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115455"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-125709"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-95619"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgcc-s1",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115456"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-102010"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114690"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114691"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115455"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-125709"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-95619"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libgomp1",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115456"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "3.5.10-1~deb13u1",
+      "pkg_name": "libssl3t64",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-95690"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "3.5.10-1~deb13u1",
+      "pkg_name": "libssl3t64",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-121481"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-102010"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114690"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-114691"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115455"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-125709"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "MEDIUM",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-95619"
+    },
+    {
+      "allowlisted": false,
+      "fails_policy": false,
+      "installed_version": "14.2.0-19",
+      "pkg_name": "libstdc++6",
+      "severity": "LOW",
+      "target": "/in/image.tar (debian 13.8)",
+      "vulnerability_id": "CVE-2026-115456"
+    }
+  ],
+  "image_digest": "sha256:5c5b2ae7b802a4eec26cbca9343c488752d7f407d4c0fda87723440ab5a0161e",
+  "remaining_count": 0,
+  "scan": "image-vulnerability",
+  "schema_version": 1
+}
