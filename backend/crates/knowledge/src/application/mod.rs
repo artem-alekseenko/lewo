@@ -7,5 +7,6 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod combine;
+pub mod import_snapshot;
 pub mod ports;
 pub mod registry;

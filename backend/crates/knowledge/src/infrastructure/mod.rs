@@ -3,5 +3,7 @@
 //! Persistence adapters for schema `knowledge`. Must not define domain rules;
 //! those belong in `domain`.
 
+pub mod import_audit;
+pub mod l0_repository;
 pub mod quota_ledger;
 pub mod wiktextract;
