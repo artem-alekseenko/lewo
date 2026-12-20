@@ -463,7 +463,11 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
   font-size: 0.875rem;
 }
 
+/* WCAG 2.2 AA 2.5.8: each attribution link is at least 24 px tall. */
 .vocabulary-lookup__attribution a {
+  display: inline-block;
+  min-block-size: 1.5rem;
+  line-height: 1.5rem;
   margin-inline-end: 0.5rem;
   color: oklch(0.38 0.1 260);
 }
