@@ -35,7 +35,7 @@ The design adds:
 - New: `flate2` with the `miniz_oxide` backend (feature ADR 0001).
 
 **Storage**: PostgreSQL 19. New schemas `knowledge` (migrations 6xxx) and `learning` (7xxx),
-plus role grants in `_roles` 4013+. No new store (D5).
+plus role grants in each band after its tables (knowledge/6004, learning/7002), both bands registered in the reviewed migrator. No new store (D5).
 
 **Testing**:
 
@@ -275,7 +275,8 @@ backend/crates/knowledge/src/{domain,application,infrastructure,interface}
 backend/crates/learning/src/{domain,application,infrastructure,interface}
 backend/migrations/knowledge/6xxx_*.sql
 backend/migrations/learning/7xxx_*.sql
-backend/migrations/_roles/4013+_*.sql
+backend/migrations/knowledge/6004_knowledge_roles.sql
+backend/migrations/learning/7002_learning_roles.sql
 backend/crates/api_runtime/src/http/routes/vocabulary.rs
 backend/crates/api_runtime/src/bin/knowledge_import.rs
 backend/crates/api_runtime/src/workers/ (learning outbox → knowledge references; retention)
