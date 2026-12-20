@@ -1,10 +1,10 @@
 //! One-shot knowledge snapshot import composition (feature ADR 0001).
 //!
 //! This boundary loads only the dedicated knowledge-import credential, establishes one
-//! PostgreSQL connection with a fixed search path, and delegates the import to the
-//! public interface owned by `knowledge`. It does not load ordinary runtime settings,
-//! migration-owner credentials, Firebase configuration, static assets, workers, or HTTP
-//! composition.
+//! PostgreSQL connection with a fixed search path, and delegates the import or the version
+//! activation to the public interface owned by `knowledge`. It does not load ordinary
+//! runtime settings, migration-owner credentials, Firebase configuration, static assets,
+//! workers, or HTTP composition.
 
 use std::fmt;
 use std::fs::File;
@@ -12,6 +12,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use knowledge::application::activate_version::{Activation, ActivationError};
 use knowledge::application::import_snapshot::{
     ImportError, ImportReport, SnapshotDigest, VersionLabel,
 };
@@ -99,6 +100,7 @@ pub enum KnowledgeImportRuntimeError {
     ImportDatabaseUnavailable,
     SnapshotFileUnreadable(std::io::Error),
     Import(ImportError),
+    Activation(ActivationError),
 }
 
 impl fmt::Display for KnowledgeImportRuntimeError {
@@ -113,6 +115,7 @@ impl fmt::Display for KnowledgeImportRuntimeError {
                 write!(f, "snapshot file cannot be opened: {error}")
             }
             Self::Import(error) => write!(f, "{error}"),
+            Self::Activation(error) => write!(f, "{error}"),
         }
     }
 }
@@ -137,6 +140,19 @@ pub async fn run_snapshot_import(
         )
         .await
         .map_err(KnowledgeImportRuntimeError::Import)
+}
+
+/// Connects with one import connection and activates the imported version `label`.
+/// The audit record is written to standard output.
+pub async fn run_version_activation(
+    connection: &KnowledgeImportConnection,
+    label: &VersionLabel,
+) -> Result<Activation, KnowledgeImportRuntimeError> {
+    let runtime = SnapshotImportRuntime::new(connect(connection).await?);
+    runtime
+        .activate_wiktextract(label, std::io::stdout())
+        .await
+        .map_err(KnowledgeImportRuntimeError::Activation)
 }
 
 async fn connect(

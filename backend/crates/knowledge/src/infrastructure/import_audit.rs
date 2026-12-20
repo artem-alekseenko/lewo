@@ -1,4 +1,4 @@
-//! Operator import audit record (FR-025).
+//! Operator import and activation audit records (FR-025).
 //!
 //! `knowledge` has no audit table and the import role has no audit grant
 //! (data-model.md, migration 6004), so the record is one JSON line on the
@@ -10,10 +10,11 @@ use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
+use crate::application::activate_version::{Activation, ActivationAuditLog};
 use crate::application::import_snapshot::{AuditError, ImportAuditLog, ImportReport};
 use crate::domain::provenance::SourceId;
 
-/// Writes one JSON line per committed import.
+/// Writes one JSON line per committed import or activation.
 pub struct JsonLinesImportAudit<W: Write + Send> {
     out: Mutex<W>,
 }
@@ -56,6 +57,35 @@ impl<W: Write + Send> ImportAuditLog for JsonLinesImportAudit<W> {
             "lines": report.lines,
             "languages": languages,
         });
+        self.write_line(&record)
+    }
+}
+
+impl<W: Write + Send> ActivationAuditLog for JsonLinesImportAudit<W> {
+    fn record_activation(
+        &self,
+        source_id: &SourceId,
+        activation: &Activation,
+    ) -> Result<(), AuditError> {
+        let superseded = activation.superseded.as_ref();
+        let record = json!({
+            "audit": "knowledge_version_activation",
+            "source_id": source_id.as_str(),
+            "source_version_id": uuid_text(activation.source_version_id.as_bytes()),
+            "version_label": activation.version_label.as_str(),
+            "activated_at_unix_micros": activation.activated_at.as_unix_micros(),
+            "superseded_source_version_id":
+                superseded.map(|version| uuid_text(version.source_version_id.as_bytes())),
+            "superseded_version_label": superseded.map(|version| version.version_label.as_str()),
+            "superseded_delete_after_unix_micros":
+                superseded.map(|version| version.delete_after.as_unix_micros()),
+        });
+        self.write_line(&record)
+    }
+}
+
+impl<W: Write + Send> JsonLinesImportAudit<W> {
+    fn write_line(&self, record: &Value) -> Result<(), AuditError> {
         let mut out = self
             .out
             .lock()
@@ -83,6 +113,7 @@ mod tests {
     use shared_kernel::ServerInstant;
 
     use super::JsonLinesImportAudit;
+    use crate::application::activate_version::{Activation, ActivationAuditLog, SupersededVersion};
     use crate::application::import_snapshot::{
         ImportAuditLog, ImportReport, LanguageCountMap, LanguageCounts, SnapshotDigest,
         VersionLabel,
@@ -125,5 +156,33 @@ mod tests {
             "abababab-abab-abab-abab-abababababab"
         );
         assert_eq!(value["languages"]["ru"]["translations"], 2);
+    }
+
+    #[test]
+    fn writes_activation_with_superseded_deadline() {
+        let activation = Activation {
+            source_version_id: SourceVersionId::from_bytes([0x02; 16]),
+            version_label: VersionLabel::parse("v2").expect("label"),
+            activated_at: ServerInstant::from_unix_micros(7),
+            superseded: Some(SupersededVersion {
+                source_version_id: SourceVersionId::from_bytes([0x01; 16]),
+                version_label: VersionLabel::parse("v1").expect("label"),
+                delete_after: ServerInstant::from_unix_micros(9),
+            }),
+        };
+        let audit = JsonLinesImportAudit::new(Vec::new());
+        audit
+            .record_activation(
+                &SourceId::parse("wiktionary-en-wiktextract").expect("id"),
+                &activation,
+            )
+            .expect("audit written");
+        let text = String::from_utf8(audit.into_inner()).expect("utf-8");
+        assert_eq!(text.lines().count(), 1);
+        let value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(value["audit"], "knowledge_version_activation");
+        assert_eq!(value["version_label"], "v2");
+        assert_eq!(value["superseded_version_label"], "v1");
+        assert_eq!(value["superseded_delete_after_unix_micros"], 9);
     }
 }

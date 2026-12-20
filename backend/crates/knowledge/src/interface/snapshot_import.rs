@@ -1,4 +1,5 @@
-//! Module-owned construction boundary for the operator snapshot import (feature ADR 0001).
+//! Module-owned construction boundary for the operator snapshot import and version
+//! activation (feature ADR 0001).
 //!
 //! Cross-crate composition supplies a prepared `lewo_knowledge_import` pool and the
 //! compressed snapshot reader without importing this module's private infrastructure
@@ -8,6 +9,9 @@ use std::io::{Read, Write};
 
 use sqlx::PgPool;
 
+use crate::application::activate_version::{
+    Activation, ActivationError, ActivationStoreError, activate_version,
+};
 use crate::application::import_snapshot::{
     ImportError, ImportReport, ImportStoreError, SnapshotDigest, VersionLabel, import_snapshot,
 };
@@ -55,5 +59,18 @@ impl SnapshotImportRuntime {
             expected_digest,
         )
         .await
+    }
+
+    /// Activates the imported Wiktextract version `label`, supersedes the active
+    /// one and writes the audit record as one JSON line to `audit_out`.
+    pub async fn activate_wiktextract<W: Write + Send>(
+        &self,
+        label: &VersionLabel,
+        audit_out: W,
+    ) -> Result<Activation, ActivationError> {
+        let source_id = SourceId::parse(WIKTEXTRACT_SOURCE_ID)
+            .map_err(|_| ActivationError::Store(ActivationStoreError::UnknownVersion))?;
+        let audit = JsonLinesImportAudit::new(audit_out);
+        activate_version(&self.store, &audit, &source_id, label).await
     }
 }

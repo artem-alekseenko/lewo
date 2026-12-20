@@ -1,13 +1,17 @@
-//! PostgreSQL L0 import store (FR-015, FM-011, research R5, feature ADR 0001).
+//! PostgreSQL L0 import store (FR-015, FR-016, FM-011, research R5, feature ADR 0001).
 //!
 //! One import is one transaction on the `lewo_knowledge_import` pool. The version
 //! row and every batch are written inside it, so a failed or abandoned import
-//! rolls back and leaves no version. Identifiers and times come from PostgreSQL.
+//! rolls back and leaves no version. Activation is a second, short transaction that
+//! switches the active version. Identifiers and times come from PostgreSQL.
 
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::application::activate_version::{
+    Activation, ActivationStoreError, SupersededVersion, VersionActivationStore,
+};
 use crate::application::import_snapshot::{
     ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
     SnapshotRows, StartedVersion, VersionLabel,
@@ -50,6 +54,29 @@ FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
      AS r (concept_key, lang, lookup_key, display_form, tags)
 ON CONFLICT DO NOTHING
 RETURNING lang";
+
+/// Locks the version to activate so a concurrent activation of it waits.
+const LOCK_VERSION_SQL: &str = "\
+SELECT pg_catalog.uuid_send(source_version_id), status
+FROM knowledge.source_versions
+WHERE source_id = $1 AND version_label = $2
+FOR UPDATE";
+
+/// Supersedes the active version. `now()` is the transaction start, so the deadline
+/// is measured from the activation time written by [`ACTIVATE_SQL`].
+const SUPERSEDE_SQL: &str = "\
+UPDATE knowledge.source_versions
+SET status = 'superseded',
+    delete_after = pg_catalog.now() + pg_catalog.make_interval(days => $2)
+WHERE source_id = $1 AND status = 'active'
+RETURNING pg_catalog.uuid_send(source_version_id), version_label,
+          (extract(epoch FROM delete_after) * 1000000)::bigint";
+
+const ACTIVATE_SQL: &str = "\
+UPDATE knowledge.source_versions
+SET status = 'active', activated_at = pg_catalog.now()
+WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+RETURNING (extract(epoch FROM activated_at) * 1000000)::bigint";
 
 const UNIQUE_VIOLATION: &str = "23505";
 /// SQLSTATE class 23: a row violates a table constraint.
@@ -101,6 +128,77 @@ impl L0ImportStore for PgL0ImportStore {
             },
         }))
     }
+}
+
+#[async_trait]
+impl VersionActivationStore for PgL0ImportStore {
+    async fn activate(
+        &self,
+        source_id: &SourceId,
+        label: &VersionLabel,
+        retention_days: u32,
+    ) -> Result<Activation, ActivationStoreError> {
+        let retention_days =
+            i32::try_from(retention_days).map_err(|_| ActivationStoreError::Unavailable)?;
+        let mut transaction = self.pool.begin().await.map_err(activation_unavailable)?;
+        let (id, status): (Vec<u8>, String) = sqlx::query_as(LOCK_VERSION_SQL)
+            .bind(source_id.as_str())
+            .bind(label.as_str())
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?
+            .ok_or(ActivationStoreError::UnknownVersion)?;
+        if status != "imported" {
+            return Err(ActivationStoreError::NotImported);
+        }
+        let superseded: Option<(Vec<u8>, String, i64)> = sqlx::query_as(SUPERSEDE_SQL)
+            .bind(source_id.as_str())
+            .bind(retention_days)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
+        let activated_at: i64 = sqlx::query_scalar(ACTIVATE_SQL)
+            .bind(id.as_slice())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(database)
+                    if database.code().as_deref() == Some(UNIQUE_VIOLATION) =>
+                {
+                    ActivationStoreError::ConcurrentActivation
+                }
+                _ => activation_unavailable(error),
+            })?;
+        transaction.commit().await.map_err(activation_unavailable)?;
+
+        let superseded = superseded
+            .map(|(id, label, delete_after)| {
+                Ok::<_, ActivationStoreError>(SupersededVersion {
+                    source_version_id: version_id(id)?,
+                    version_label: VersionLabel::parse(&label)
+                        .map_err(|_| ActivationStoreError::Unavailable)?,
+                    delete_after: ServerInstant::from_unix_micros(delete_after),
+                })
+            })
+            .transpose()?;
+        Ok(Activation {
+            source_version_id: version_id(id)?,
+            version_label: label.clone(),
+            activated_at: ServerInstant::from_unix_micros(activated_at),
+            superseded,
+        })
+    }
+}
+
+fn version_id(bytes: Vec<u8>) -> Result<SourceVersionId, ActivationStoreError> {
+    let bytes: [u8; 16] = bytes
+        .try_into()
+        .map_err(|_| ActivationStoreError::Unavailable)?;
+    Ok(SourceVersionId::from_bytes(bytes))
+}
+
+fn activation_unavailable(_: sqlx::Error) -> ActivationStoreError {
+    ActivationStoreError::Unavailable
 }
 
 struct PgL0ImportSession {
