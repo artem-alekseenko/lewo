@@ -1,0 +1,628 @@
+//! Feature 018 vocabulary HTTP routes (T037, US1 scenario 5, AC-US1-003, FM-005).
+//!
+//! The real `lookupVocabulary` and `createVocabularyEntry` routes run behind the
+//! production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
+//! with in-test `language_profile`, `knowledge` and `learning` ports:
+//!
+//! - with `LEWO_VOCABULARY_ENABLED` off no route state is wired, and both paths answer
+//!   `404 not_found`;
+//! - an owner without a completed onboarding is refused with `onboarding_incomplete`;
+//! - lookup and create responses validate against the generated v1 JSON Schemas and
+//!   carry every attribution field;
+//! - the 61st lookup of one owner within a minute is `429 rate_limited` with
+//!   `Retry-After`.
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail, ensure};
+use api_runtime::config::settings::{
+    DEFAULT_AUTH_EVENTS_PER_MINUTE, DEFAULT_AUTH_MUTATIONS_PER_MINUTE,
+    DEFAULT_AUTH_READS_PER_MINUTE, DEFAULT_PREAUTH_REQUESTS_PER_MINUTE, RateLimitSettings,
+    TrustedProxyPeer,
+};
+use api_runtime::http::decode_limits::DecodeLimits;
+use api_runtime::http::rate_limit::GuidedRateLimitState;
+use api_runtime::http::router::{
+    GuidedRouteControls, router_shell, with_guided_route_controls, with_vocabulary_not_found,
+    with_vocabulary_routes,
+};
+use api_runtime::http::routes::vocabulary::{
+    OwnerLanguageSet, OwnerLanguageSets, SourceAttribution, VOCABULARY_ENTRIES_PATH,
+    VOCABULARY_LOOKUPS_PATH, VocabularyKnowledge, VocabularyRouteState,
+};
+use api_runtime::http::trusted_proxy::TrustedProxyState;
+use api_runtime::http::{CorrelationIdProvider, RequestCorrelationId};
+use async_trait::async_trait;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use jsonschema::{Draft, Registry, Validator};
+use knowledge::application::lookup::{Cue, LookupError, LookupRequest, LookupResult, Meaning};
+use knowledge::domain::concept::ConceptId as KnowledgeConceptId;
+use knowledge::domain::language::{LanguageCatalogue, LanguageTag as KnowledgeTag};
+use knowledge::domain::lexeme::{LexicalCategory, SubjectType};
+use knowledge::domain::provenance::{
+    AttributionUrl, Licence, ProvenanceEntry, RuleVersion, RuleVersions, SourceId, SourceVersionId,
+};
+use knowledge::domain::sense::{Gloss, SenseId as KnowledgeSenseId, SenseStatus};
+use knowledge::interface::{KnowledgeStoreError, SelectedSense, SelectionCheck, SenseView};
+use learning::application::outbox::LearningUnitCreatedV1;
+use learning::application::ports::{PortUnavailable, SavedEntry, UnitSession, UnitStore};
+use learning::domain::learning_unit::{
+    ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
+    LearningUnitId,
+};
+use learning::domain::operation::{OperationId, OperationKind, VocabularyOperation};
+use serde_json::{Value, json};
+use shared_kernel::{ProductUserId, ServerInstant};
+use test_support::architecture::find_repo_root;
+use tower::ServiceExt;
+
+const CONTRACTS: &str = "specs/018-vocabulary-core/contracts/generated/json-schema";
+const LOCAL_SCHEME: &str = "json-schema:///";
+const LOOKUP_RESULT: &str = "v1/lookup-result.schema.json";
+const VOCABULARY_ENTRY: &str = "v1/vocabulary-entry.schema.json";
+const API_ERROR: &str = "v1/vocabulary-api-error.schema.json";
+
+const CORRELATION: &str = "00000000-0000-4000-8000-000000000037";
+const HMAC_KEY: [u8; 32] = [0x37; 32];
+const TRUSTED_PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
+const CLIENT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 37)), 443);
+const OWNER: ProductUserId = ProductUserId::from_bytes([0x37; 16]);
+const SET_VERSION: u64 = 3;
+const NOW_MICROS: i64 = 1_766_000_000_000_000;
+
+const DOG: [u8; 16] = [0xd0; 16];
+const DOG_EN: [u8; 16] = [0x11; 16];
+const DOG_RU: [u8; 16] = [0x12; 16];
+const DOG_HE: [u8; 16] = [0x13; 16];
+const UNIT: [u8; 16] = [0x7a; 16];
+
+const SOURCE_ID: &str = "wiktionary-en-wiktextract";
+const ATTRIBUTION_FIELDS: [&str; 6] = [
+    "sourceId",
+    "sourceName",
+    "entryUrl",
+    "licenceId",
+    "licenceUrl",
+    "changeNotice",
+];
+
+#[derive(Debug)]
+struct FixedCorrelation;
+
+impl CorrelationIdProvider for FixedCorrelation {
+    fn next_correlation_id(&self) -> RequestCorrelationId {
+        RequestCorrelationId::new(CORRELATION.to_owned()).expect("fixed correlation")
+    }
+}
+
+/// `language_profile` port: {en, he, ru} with native `ru`, or no completed onboarding.
+struct Sets {
+    onboarded: bool,
+}
+
+fn learning_tag(value: &str) -> LanguageTag {
+    LanguageTag::new(value).expect("language tag")
+}
+
+#[async_trait]
+impl OwnerLanguageSets for Sets {
+    async fn current(
+        &self,
+        _owner: ProductUserId,
+    ) -> Result<Option<OwnerLanguageSet>, PortUnavailable> {
+        if !self.onboarded {
+            return Ok(None);
+        }
+        let set = LanguageSetSnapshot::new(
+            LanguageSetId::from_bytes([0x5e; 16]),
+            LanguageSetVersion::new(SET_VERSION).expect("version"),
+            vec![learning_tag("en"), learning_tag("he"), learning_tag("ru")],
+        )
+        .expect("language set");
+        Ok(Some(OwnerLanguageSet {
+            set,
+            native_language: learning_tag("ru"),
+        }))
+    }
+}
+
+struct AnyLanguage;
+
+impl LanguageCatalogue for AnyLanguage {
+    fn contains(&self, _tag: &str) -> bool {
+        true
+    }
+}
+
+fn knowledge_tag(value: &str) -> KnowledgeTag {
+    KnowledgeTag::parse(value, &AnyLanguage).expect("knowledge tag")
+}
+
+fn provenance(entry_url: &str) -> ProvenanceEntry {
+    let rule = |value: &str| RuleVersion::parse(value).expect("rule version");
+    ProvenanceEntry {
+        source_id: SourceId::parse(SOURCE_ID).expect("source id"),
+        declaration_version: 1,
+        source_version_id: SourceVersionId::from_bytes([0x5f; 16]),
+        licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
+        attribution_url: AttributionUrl::parse(entry_url).expect("attribution url"),
+        retrieved_at: ServerInstant::from_unix_micros(NOW_MICROS),
+        rule_versions: RuleVersions {
+            normalization: rule("lexeme-normalization/1"),
+            mapping: rule("wiktextract-mapping/1"),
+            combining: rule("knowledge-combining/1"),
+        },
+    }
+}
+
+fn sense(id: [u8; 16], language: &str, form: &str) -> SenseView {
+    SenseView {
+        sense_id: KnowledgeSenseId::from_bytes(id),
+        language: knowledge_tag(language),
+        display_form: form.to_owned(),
+        status: SenseStatus::Candidate,
+        // Wiktextract translations come from the English headword page.
+        provenance: vec![provenance("https://en.wiktionary.org/wiki/dog")],
+    }
+}
+
+fn dog_senses() -> Vec<SenseView> {
+    vec![
+        sense(DOG_EN, "en", "dog"),
+        sense(DOG_HE, "he", "כלב"),
+        sense(DOG_RU, "ru", "собака"),
+    ]
+}
+
+/// `knowledge` port answering one found meaning for any lookup.
+struct Knowledge;
+
+#[async_trait]
+impl VocabularyKnowledge for Knowledge {
+    async fn lookup(&self, _request: &LookupRequest) -> Result<LookupResult, LookupError> {
+        let senses = dog_senses();
+        let translations = BTreeMap::from([
+            (knowledge_tag("he"), vec![senses[1].clone()]),
+            (knowledge_tag("ru"), vec![senses[2].clone()]),
+        ]);
+        let preselected = BTreeMap::from([
+            (knowledge_tag("he"), KnowledgeSenseId::from_bytes(DOG_HE)),
+            (knowledge_tag("ru"), KnowledgeSenseId::from_bytes(DOG_RU)),
+        ]);
+        Ok(LookupResult {
+            outcome: knowledge::application::ports::store::LookupOutcome::Found,
+            meanings: vec![Meaning {
+                concept_id: KnowledgeConceptId::from_bytes(DOG),
+                subject_type: SubjectType::Word,
+                category: Some(LexicalCategory::Noun),
+                typed: senses[0].clone(),
+                cue: Cue::Native {
+                    language: knowledge_tag("ru"),
+                    text: "собака".to_owned(),
+                },
+                gloss_en: Gloss::parse("a domesticated canine").expect("gloss"),
+                translations,
+                preselected,
+                missing_languages: Vec::new(),
+                support_count: 1,
+            }],
+        })
+    }
+
+    async fn resolve_selection(
+        &self,
+        _concept_id: KnowledgeConceptId,
+        sense_ids: &[KnowledgeSenseId],
+    ) -> Result<SelectionCheck, KnowledgeStoreError> {
+        let senses = dog_senses();
+        let confirmed = sense_ids
+            .iter()
+            .map(|id| {
+                senses
+                    .iter()
+                    .find(|sense| sense.sense_id == *id)
+                    .map(|sense| SelectedSense {
+                        sense_id: sense.sense_id,
+                        language: sense.language.as_str().to_owned(),
+                    })
+            })
+            .collect::<Option<Vec<_>>>();
+        Ok(confirmed.map_or(SelectionCheck::KnowledgeChanged, SelectionCheck::Confirmed))
+    }
+
+    async fn senses_for_concept(
+        &self,
+        _concept_id: KnowledgeConceptId,
+        _languages: &[KnowledgeTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
+        Ok(dog_senses())
+    }
+}
+
+/// `learning` store of an owner with no units and no operation records.
+struct EmptyUnits;
+
+#[async_trait]
+impl UnitStore for EmptyUnits {
+    async fn begin(&self, _owner: ProductUserId) -> Result<Box<dyn UnitSession>, PortUnavailable> {
+        Ok(Box::new(EmptySession))
+    }
+}
+
+struct EmptySession;
+
+#[async_trait]
+impl UnitSession for EmptySession {
+    fn now(&self) -> ServerInstant {
+        ServerInstant::from_unix_micros(NOW_MICROS)
+    }
+
+    async fn new_unit_id(&mut self) -> Result<LearningUnitId, PortUnavailable> {
+        Ok(LearningUnitId::from_bytes(UNIT))
+    }
+
+    async fn operation(
+        &mut self,
+        _id: OperationId,
+    ) -> Result<Option<VocabularyOperation<Option<SavedEntry>>>, PortUnavailable> {
+        Ok(None)
+    }
+
+    async fn delete_operation(&mut self, _id: OperationId) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn unit_by_concept(
+        &mut self,
+        _concept_id: ConceptId,
+    ) -> Result<Option<learning::application::ports::EntryRecord>, PortUnavailable> {
+        Ok(None)
+    }
+
+    async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
+        Ok(0)
+    }
+
+    async fn insert_unit(&mut self, _unit: &LearningUnit) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_operation(
+        &mut self,
+        _operation: &VocabularyOperation<SavedEntry>,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_audit(
+        &mut self,
+        _kind: OperationKind,
+        _operation_id: OperationId,
+        _unit_id: LearningUnitId,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_created_event(
+        &mut self,
+        _event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+}
+
+fn route_state(onboarded: bool) -> VocabularyRouteState {
+    VocabularyRouteState::new(
+        Arc::new(Sets { onboarded }),
+        Arc::new(Knowledge),
+        Arc::new(EmptyUnits),
+        BTreeMap::from([(
+            SOURCE_ID.to_owned(),
+            SourceAttribution {
+                source_name: "Wiktionary".to_owned(),
+                licence_url: "https://creativecommons.org/licenses/by-sa/4.0/".to_owned(),
+                change_notice: "Extracted and normalised by LEWO.".to_owned(),
+            },
+        )]),
+        Arc::new(FixedCorrelation),
+    )
+}
+
+/// The composition's router order: shell, protected routes under the CL-002
+/// controls, then the vocabulary `not_found` answer. `state` is `None` exactly when
+/// `LEWO_VOCABULARY_ENABLED` is off.
+fn app(state: Option<VocabularyRouteState>) -> Router {
+    let settings = RateLimitSettings {
+        authenticated_reads_per_minute: DEFAULT_AUTH_READS_PER_MINUTE,
+        authenticated_mutations_per_minute: DEFAULT_AUTH_MUTATIONS_PER_MINUTE,
+        authenticated_events_per_minute: DEFAULT_AUTH_EVENTS_PER_MINUTE,
+        pre_authenticated_requests_per_minute: DEFAULT_PREAUTH_REQUESTS_PER_MINUTE,
+    };
+    let controls = GuidedRouteControls {
+        trusted_proxy: TrustedProxyState::from_parts(TrustedProxyPeer::Ip(TRUSTED_PEER), HMAC_KEY),
+        rate_limits: GuidedRateLimitState::from_settings(&settings),
+        decode_limits: DecodeLimits::approved(),
+    };
+    let protected =
+        with_guided_route_controls(with_vocabulary_routes(Router::new(), state), controls);
+    with_vocabulary_not_found(router_shell().merge(protected), Arc::new(FixedCorrelation))
+}
+
+struct Reply {
+    status: StatusCode,
+    retry_after: Option<String>,
+    cache_control: Option<String>,
+    body: Value,
+}
+
+async fn post(app: &Router, path: &str, body: &Value) -> Result<Reply> {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(body)?))?;
+    request.extensions_mut().insert(ConnectInfo(CLIENT));
+    request.extensions_mut().insert(OWNER);
+    let response = app.clone().oneshot(request).await?;
+    let header_text = |name| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(ToOwned::to_owned)
+    };
+    let status = response.status();
+    let retry_after = header_text(header::RETRY_AFTER);
+    let cache_control = header_text(header::CACHE_CONTROL);
+    let bytes = response.into_body().collect().await?.to_bytes();
+    let body = serde_json::from_slice(&bytes)
+        .with_context(|| format!("{path} answered {status} with a non-JSON body"))?;
+    Ok(Reply {
+        status,
+        retry_after,
+        cache_control,
+        body,
+    })
+}
+
+fn lookup_body() -> Value {
+    json!({"language": "en", "form": "dog"})
+}
+
+fn create_body() -> Value {
+    json!({
+        "operationId": "0190a6f0-0000-7000-8000-000000000037",
+        "languageSetVersion": SET_VERSION,
+        "typedLanguage": "en",
+        "conceptId": "d0d0d0d0-d0d0-d0d0-d0d0-d0d0d0d0d0d0",
+        "selections": {
+            "en": "11111111-1111-1111-1111-111111111111",
+            "he": "13131313-1313-1313-1313-131313131313",
+            "ru": "12121212-1212-1212-1212-121212121212",
+        },
+    })
+}
+
+#[tokio::test]
+async fn vocabulary_http_flag_off_answers_not_found_for_both_routes() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(None);
+    for (path, body) in [
+        (VOCABULARY_LOOKUPS_PATH, lookup_body()),
+        (VOCABULARY_ENTRIES_PATH, create_body()),
+    ] {
+        let reply = post(&app, path, &body).await?;
+        ensure!(
+            reply.status == StatusCode::NOT_FOUND,
+            "{path}: {}",
+            reply.body
+        );
+        ensure!(reply.body["code"] == "not_found", "{path}: {}", reply.body);
+        ensure!(reply.cache_control.as_deref() == Some("no-store"), "{path}");
+        schemas.check(API_ERROR, &reply.body)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_refuses_incomplete_onboarding() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(false)));
+    for (path, body) in [
+        (VOCABULARY_LOOKUPS_PATH, lookup_body()),
+        (VOCABULARY_ENTRIES_PATH, create_body()),
+    ] {
+        let reply = post(&app, path, &body).await?;
+        ensure!(
+            reply.status == StatusCode::CONFLICT,
+            "{path}: {}",
+            reply.body
+        );
+        ensure!(
+            reply.body["code"] == "onboarding_incomplete",
+            "{path}: {}",
+            reply.body
+        );
+        schemas.check(API_ERROR, &reply.body)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_lookup_and_create_match_generated_schemas() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+
+    let lookup = post(&app, VOCABULARY_LOOKUPS_PATH, &lookup_body()).await?;
+    ensure!(lookup.status == StatusCode::OK, "lookup: {}", lookup.body);
+    ensure!(lookup.cache_control.as_deref() == Some("no-store"));
+    schemas.check(LOOKUP_RESULT, &lookup.body)?;
+    let meaning = &lookup.body["meanings"][0];
+    let mut senses = vec![&meaning["typed"]];
+    for language in ["he", "ru"] {
+        senses.push(&meaning["translations"][language][0]);
+    }
+    for sense in senses {
+        assert_full_attribution(sense)?;
+    }
+
+    let created = post(&app, VOCABULARY_ENTRIES_PATH, &create_body()).await?;
+    ensure!(
+        created.status == StatusCode::CREATED,
+        "create: {}",
+        created.body
+    );
+    ensure!(created.cache_control.as_deref() == Some("no-store"));
+    schemas.check(VOCABULARY_ENTRY, &created.body)?;
+    ensure!(created.body["status"] == "ready", "{}", created.body);
+    for language in ["en", "he", "ru"] {
+        assert_full_attribution(&created.body["selections"][language])?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_61st_lookup_in_a_minute_is_rate_limited() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+    for attempt in 1..=DEFAULT_AUTH_READS_PER_MINUTE {
+        let reply = post(&app, VOCABULARY_LOOKUPS_PATH, &lookup_body()).await?;
+        ensure!(
+            reply.status == StatusCode::OK,
+            "lookup {attempt} must pass: {}",
+            reply.body
+        );
+    }
+    let limited = post(&app, VOCABULARY_LOOKUPS_PATH, &lookup_body()).await?;
+    ensure!(
+        limited.status == StatusCode::TOO_MANY_REQUESTS,
+        "61st lookup: {} {}",
+        limited.status,
+        limited.body
+    );
+    ensure!(limited.body["code"] == "rate_limited", "{}", limited.body);
+    schemas.check(API_ERROR, &limited.body)?;
+    let retry_after: u32 = limited
+        .retry_after
+        .as_deref()
+        .context("rate_limited without Retry-After")?
+        .parse()
+        .context("Retry-After is not delta-seconds")?;
+    ensure!((1..=60).contains(&retry_after), "Retry-After {retry_after}");
+    Ok(())
+}
+
+/// The sense lists one attribution per confirming source with every contract field
+/// non-empty.
+fn assert_full_attribution(sense: &Value) -> Result<()> {
+    let Some(attribution) = sense["attribution"].as_array() else {
+        bail!("sense without attribution: {sense}");
+    };
+    ensure!(!attribution.is_empty(), "empty attribution: {sense}");
+    for item in attribution {
+        for field in ATTRIBUTION_FIELDS {
+            let present = item[field].as_str().is_some_and(|value| !value.is_empty());
+            ensure!(present, "attribution field `{field}` missing in {item}");
+        }
+        ensure!(item["sourceId"] == SOURCE_ID, "{item}");
+    }
+    Ok(())
+}
+
+/// Generated v1 JSON Schemas resolved from a local store only.
+struct Schemas {
+    registry: Registry<'static>,
+    roots: BTreeMap<String, Value>,
+}
+
+impl Schemas {
+    fn load() -> Result<Self> {
+        let dir = find_repo_root()?.join(CONTRACTS);
+        let mut roots = BTreeMap::new();
+        let mut builder = Registry::new().draft(Draft::Draft202012);
+        for entry in std::fs::read_dir(&dir).with_context(|| format!("read {}", dir.display()))? {
+            let path = entry?.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)?;
+            let schema: Value = serde_json::from_str(&text)?;
+            let id = schema["$id"]
+                .as_str()
+                .with_context(|| format!("no `$id` in {}", path.display()))?
+                .to_owned();
+            let local = absolutize(&schema, &id);
+            builder = builder.add(format!("{LOCAL_SCHEME}{id}"), local.clone())?;
+            roots.insert(id, local);
+        }
+        Ok(Self {
+            registry: builder.prepare()?,
+            roots,
+        })
+    }
+
+    fn validator(&self, root: &str) -> Result<Validator> {
+        let schema = self
+            .roots
+            .get(root)
+            .with_context(|| format!("no schema {root}"))?;
+        jsonschema::options()
+            .with_draft(Draft::Draft202012)
+            .should_validate_formats(true)
+            .with_registry(&self.registry)
+            .build(schema)
+            .map_err(|error| anyhow::anyhow!("compile {root}: {error}"))
+    }
+
+    fn check(&self, root: &str, instance: &Value) -> Result<()> {
+        let errors: Vec<String> = self
+            .validator(root)?
+            .iter_errors(instance)
+            .map(|error| format!("{}: {error}", error.instance_path()))
+            .collect();
+        ensure!(errors.is_empty(), "{root} rejects {instance}: {errors:?}");
+        Ok(())
+    }
+}
+
+/// Pin `$id` and every non-fragment `$ref` to the local scheme.
+fn absolutize(schema: &Value, id: &str) -> Value {
+    let mut value = rewrite_refs(schema);
+    if let Value::Object(map) = &mut value {
+        map.insert(
+            "$id".to_owned(),
+            Value::String(format!("{LOCAL_SCHEME}{id}")),
+        );
+    }
+    value
+}
+
+fn rewrite_refs(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(rewrite_refs).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, child)| {
+                    let child = match (key.as_str(), child) {
+                        ("$ref", Value::String(reference)) if !reference.starts_with('#') => {
+                            Value::String(format!("{LOCAL_SCHEME}{reference}"))
+                        }
+                        _ => rewrite_refs(child),
+                    };
+                    (key.clone(), child)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
