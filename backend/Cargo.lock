@@ -2046,6 +2046,7 @@ dependencies = [
  "identity_access",
  "jsonschema",
  "jsonwebtoken",
+ "knowledge",
  "language_profile",
  "onboarding",
  "rand 0.10.5",

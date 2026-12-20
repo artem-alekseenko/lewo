@@ -14,6 +14,7 @@ identity_access = { path = "../identity_access", features = [
     "firebase-test-support",
     "phase10-test-support",
 ] }
+knowledge = { path = "../knowledge" }
 language_profile = { path = "../language_profile" }
 onboarding = { path = "../onboarding" }
 api_runtime = { path = "../api_runtime", features = ["migration-test-harness"] }
