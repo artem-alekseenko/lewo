@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "applicationContext": "Every fixture assumes the current LanguageSet {he, en, ru} at languageSetVersion 4 and the concepts of lookup/result-found-he-en-ru.json.",
+  "fixtures": [
+    {
+      "path": "lookup/request-he.json",
+      "rootSchema": "v1/lookup-request.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Lookup of an RTL Hebrew form (FR-001)."
+    },
+    {
+      "path": "lookup/result-found-he-en-ru.json",
+      "rootSchema": "v1/lookup-result.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Found lookup with 3 languages including RTL he; two meanings of the homograph ספר."
+    },
+    {
+      "path": "lookup/result-partial.json",
+      "rootSchema": "v1/lookup-result.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Partial outcome: an expression with ru listed in missingLanguages."
+    },
+    {
+      "path": "lookup/result-not-found.json",
+      "rootSchema": "v1/lookup-result.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Not-found outcome carries no meanings."
+    },
+    {
+      "path": "entries/create-request.json",
+      "rootSchema": "v1/create-vocabulary-entry-request.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Save of one concept with one sense per language of the current set."
+    },
+    {
+      "path": "entries/ready.json",
+      "rootSchema": "v1/vocabulary-entry.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Ready entry with a selection for every language of the set."
+    },
+    {
+      "path": "entries/draft.json",
+      "rootSchema": "v1/vocabulary-entry.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "Draft entry whose ru selection is missing."
+    },
+    {
+      "path": "sources/list.json",
+      "rootSchema": "v1/data-source-list.schema.json",
+      "class": "valid",
+      "errorCode": null,
+      "rationale": "About-the-data source list with licence and change notice (FR-020)."
+    },
+    {
+      "path": "lookup/schema-invalid/empty-form.json",
+      "rootSchema": "v1/lookup-request.schema.json",
+      "class": "schema-invalid",
+      "errorCode": null,
+      "rationale": "A form has at least 1 scalar (FR-001)."
+    },
+    {
+      "path": "lookup/schema-invalid/form-101-scalars.json",
+      "rootSchema": "v1/lookup-request.schema.json",
+      "class": "schema-invalid",
+      "errorCode": null,
+      "rationale": "A form has at most 100 scalars; 101 Hebrew letters exceed it (FR-001)."
+    },
+    {
+      "path": "lookup/schema-invalid/unknown-field.json",
+      "rootSchema": "v1/lookup-request.schema.json",
+      "class": "schema-invalid",
+      "errorCode": null,
+      "rationale": "Request objects are sealed; a client-supplied userId is rejected."
+    },
+    {
+      "path": "entries/schema-invalid/missing-operation-id.json",
+      "rootSchema": "v1/create-vocabulary-entry-request.schema.json",
+      "class": "schema-invalid",
+      "errorCode": null,
+      "rationale": "A save is idempotent and requires operationId."
+    },
+    {
+      "path": "entries/schema-invalid/eight-selections.json",
+      "rootSchema": "v1/create-vocabulary-entry-request.schema.json",
+      "class": "schema-invalid",
+      "errorCode": null,
+      "rationale": "A LanguageSet has at most 7 languages, so a save has at most 7 selections."
+    },
+    {
+      "path": "lookup/application-invalid/language-outside-set.json",
+      "rootSchema": "v1/lookup-request.schema.json",
+      "class": "application-invalid",
+      "errorCode": "language_not_in_set",
+      "rationale": "de is a well-formed tag but not a language of the current set."
+    },
+    {
+      "path": "entries/application-invalid/sense-of-another-concept.json",
+      "rootSchema": "v1/create-vocabulary-entry-request.schema.json",
+      "class": "application-invalid",
+      "errorCode": "knowledge_changed",
+      "rationale": "The ru selection is a sense of the barber concept, not of the saved book concept (FR-004)."
+    },
+    {
+      "path": "entries/application-invalid/stale-language-set-version.json",
+      "rootSchema": "v1/create-vocabulary-entry-request.schema.json",
+      "class": "application-invalid",
+      "errorCode": "language_set_changed",
+      "rationale": "languageSetVersion 3 is older than the current version 4 (FM-002)."
+    }
+  ]
+}
