@@ -15,7 +15,11 @@ use sqlx::PgPool;
 pub use crate::application::lookup::SenseView;
 use crate::application::lookup::{self, LookupError, LookupRequest, LookupResult};
 use crate::application::ports::source::KnowledgeSource;
+pub use crate::application::ports::source::QuotaPeriod;
 pub use crate::application::ports::store::KnowledgeStoreError;
+pub use crate::application::ports::telemetry::{
+    LookupTelemetry, NoLookupTelemetry, SourceCallOutcome,
+};
 use crate::application::registry::{RegistryError, SourceRegistry};
 use crate::application::selection;
 pub use crate::application::selection::{SelectedSense, SelectionCheck};
@@ -71,6 +75,7 @@ pub struct KnowledgeLookupRuntime {
     store: PgLookupStore,
     quota: PgQuotaLedger,
     registry: SourceRegistry,
+    telemetry: Arc<dyn LookupTelemetry>,
 }
 
 /// Why [`KnowledgeLookupRuntime`] cannot be built.
@@ -94,11 +99,26 @@ impl KnowledgeLookupRuntime {
             store: PgLookupStore::new(pool.clone()),
             quota: PgQuotaLedger::new(pool),
             registry,
+            telemetry: Arc::new(NoLookupTelemetry),
         })
+    }
+
+    /// Reports source calls, quota skips and quota used ratios to `telemetry`.
+    #[must_use]
+    pub fn with_telemetry(mut self, telemetry: Arc<dyn LookupTelemetry>) -> Self {
+        self.telemetry = telemetry;
+        self
     }
 
     /// Looks up a typed form for the requested languages (FR-002, FR-003).
     pub async fn lookup(&self, request: &LookupRequest) -> Result<LookupResult, LookupError> {
-        lookup::lookup(&self.store, &self.quota, &self.registry, request).await
+        lookup::lookup_observed(
+            &self.store,
+            &self.quota,
+            &self.registry,
+            self.telemetry.as_ref(),
+            request,
+        )
+        .await
     }
 }

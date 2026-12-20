@@ -5,6 +5,7 @@
 //! may appear only on access-controlled logs and traces. Export uses the process
 //! meter provider installed by [`super::telemetry`] and never fails a product path.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -30,10 +31,16 @@ use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 use tracing::Instrument;
 
 use account_policy::interface::{PolicySyncSignal, PolicyTelemetrySink};
+use knowledge::application::ports::store::LookupOutcome;
+use knowledge::domain::provenance::SourceId;
+use knowledge::interface::{LookupTelemetry, QuotaPeriod, SourceCallOutcome};
 
-use super::alert_thresholds::{FaultAlertKind, FaultAlertMonitor};
+use super::alert_thresholds::{
+    FaultAlertKind, FaultAlertMonitor, QuotaRatioAlertMonitor, no_active_source_version_alert,
+};
 use crate::composition::resolve_onboarding_screen::ResolveOnboardingScreenError;
 use crate::http::error_envelope::RequestCorrelationId;
+use crate::http::routes::vocabulary::{VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH};
 use crate::workers::{
     ExperimentAnalysisWorkerSignal, ExperimentAnalysisWorkerSignals, OutboxWorkerSignal,
     OutboxWorkerSignals, RetentionCleanupModule, RetentionClosedReason, RetentionWorkerSignal,
@@ -55,6 +62,9 @@ pub const ALLOWED_METRIC_LABEL_KEYS: &[&str] = &[
     "timing_validation",
     "event_delivery_reason",
     "retry_class",
+    "outcome",
+    "result",
+    "source",
 ];
 
 /// Identifier families that MUST NOT appear as metric labels (FR-OBS-003).
@@ -171,9 +181,115 @@ impl HttpResultClass {
     }
 }
 
+/// Closed vocabulary operations (018 spec `operation`, label key `operation_class`;
+/// the bare `operation` key is a forbidden identifier family under FR-OBS-003).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VocabularyOperation {
+    Lookup,
+    CreateEntry,
+}
+
+impl VocabularyOperation {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Lookup => "vocabulary_lookup",
+            Self::CreateEntry => "vocabulary_create_entry",
+        }
+    }
+
+    /// Route written to the request log.
+    #[must_use]
+    pub const fn route(self) -> &'static str {
+        match self {
+            Self::Lookup => VOCABULARY_LOOKUPS_PATH,
+            Self::CreateEntry => VOCABULARY_ENTRIES_PATH,
+        }
+    }
+}
+
+/// Closed outcomes of one knowledge source call (018 spec Required Outcomes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnowledgeSourceCallOutcome {
+    Answered,
+    Unavailable,
+    NoActiveVersion,
+    QuotaExceeded,
+    SkippedByQuota,
+    TimedOut,
+}
+
+impl KnowledgeSourceCallOutcome {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::Unavailable => "unavailable",
+            Self::NoActiveVersion => "no_active_version",
+            Self::QuotaExceeded => "quota_exceeded",
+            Self::SkippedByQuota => "quota_skipped",
+            Self::TimedOut => "timeout",
+        }
+    }
+
+    const fn from_lookup(outcome: SourceCallOutcome) -> Self {
+        match outcome {
+            SourceCallOutcome::Answered => Self::Answered,
+            SourceCallOutcome::Unavailable => Self::Unavailable,
+            SourceCallOutcome::NoActiveVersion => Self::NoActiveVersion,
+            SourceCallOutcome::QuotaExceeded => Self::QuotaExceeded,
+            SourceCallOutcome::SkippedByQuota => Self::SkippedByQuota,
+            SourceCallOutcome::TimedOut => Self::TimedOut,
+        }
+    }
+}
+
+/// Length of one quota period for the whole-period quota alert. A calendar month
+/// counts as its longest length, so the alert never fires before a whole month.
+#[must_use]
+pub const fn quota_period_duration(period: QuotaPeriod) -> Duration {
+    match period {
+        QuotaPeriod::HourlyUtc => Duration::from_secs(60 * 60),
+        QuotaPeriod::DailyUtc => Duration::from_secs(24 * 60 * 60),
+        QuotaPeriod::CalendarMonthUtc => Duration::from_secs(31 * 24 * 60 * 60),
+    }
+}
+
+/// Knowledge source ids that keep their own `source` label value; others are `other`.
+pub const KNOWN_KNOWLEDGE_SOURCE_LABELS: &[&str] = &["wiktionary-en-wiktextract"];
+
+/// Bounded `source` label value of a knowledge source id.
+#[must_use]
+pub fn knowledge_source_label(source_id: &str) -> &'static str {
+    KNOWN_KNOWLEDGE_SOURCE_LABELS
+        .iter()
+        .copied()
+        .find(|known| *known == source_id)
+        .unwrap_or("other")
+}
+
+/// Spec `knowledge_lookup_total{result=hit|partial|miss|source_unavailable}` value.
+#[must_use]
+pub const fn knowledge_lookup_result(outcome: LookupOutcome) -> &'static str {
+    match outcome {
+        LookupOutcome::Found => "hit",
+        LookupOutcome::Partial => "partial",
+        LookupOutcome::NotFound => "miss",
+        LookupOutcome::SourceUnavailable => "source_unavailable",
+    }
+}
+
 /// Process-wide bounded product signals.
 #[derive(Clone)]
 pub struct ObservabilitySignals {
+    vocabulary_requests: Counter<u64>,
+    vocabulary_request_duration: Histogram<f64>,
+    knowledge_lookups: Counter<u64>,
+    knowledge_source_calls: Counter<u64>,
+    knowledge_quota_used_ratio: Gauge<f64>,
+    quota_ratio_alert_monitor: Arc<QuotaRatioAlertMonitor>,
+    /// Set while the no-active-source-version alert has fired and no source answered.
+    no_active_version_alerted: Arc<AtomicBool>,
     requests: Counter<u64>,
     request_duration: Histogram<f64>,
     policy_sync_duration: Histogram<f64>,
@@ -200,6 +316,28 @@ impl ObservabilitySignals {
     #[must_use]
     pub fn from_meter(meter: Meter) -> Self {
         Self {
+            vocabulary_requests: meter
+                .u64_counter("vocabulary_requests_total")
+                .with_description("Vocabulary requests by closed operation and outcome")
+                .build(),
+            vocabulary_request_duration: meter
+                .f64_histogram("vocabulary_request_duration_seconds")
+                .with_description("Vocabulary request duration in seconds")
+                .build(),
+            knowledge_lookups: meter
+                .u64_counter("knowledge_lookup_total")
+                .with_description("Knowledge lookups by hit, partial, miss or source_unavailable")
+                .build(),
+            knowledge_source_calls: meter
+                .u64_counter("knowledge_source_calls_total")
+                .with_description("Knowledge source calls by bounded source and outcome")
+                .build(),
+            knowledge_quota_used_ratio: meter
+                .f64_gauge("knowledge_quota_used_ratio")
+                .with_description("Used share of a knowledge source free quota")
+                .build(),
+            quota_ratio_alert_monitor: Arc::new(QuotaRatioAlertMonitor::new()),
+            no_active_version_alerted: Arc::new(AtomicBool::new(false)),
             requests: meter
                 .u64_counter("lewo.http.requests")
                 .with_description("HTTP requests by closed operation class and result class")
@@ -282,6 +420,92 @@ impl ObservabilitySignals {
         if result_class == HttpResultClass::ServerError {
             self.dispatch_fault_observation(result_class.as_str(), SystemTime::now(), false);
         }
+    }
+
+    /// One vocabulary request: metrics plus one structured log with route, outcome
+    /// code, latency, source outcome and correlation id. Typed forms are never
+    /// passed here, so they cannot reach logs or metrics (018 spec).
+    pub fn record_vocabulary_request(
+        &self,
+        operation: VocabularyOperation,
+        outcome: &'static str,
+        lookup: Option<LookupOutcome>,
+        duration: Duration,
+        correlation_id: &str,
+    ) {
+        let operation_class = operation.as_str();
+        self.vocabulary_requests.add(
+            1,
+            &[
+                label("operation_class", operation_class),
+                label("outcome", outcome),
+            ],
+        );
+        self.vocabulary_request_duration.record(
+            duration.as_secs_f64(),
+            &[label("operation_class", operation_class)],
+        );
+        let source_outcome = lookup.map_or("none", knowledge_lookup_result);
+        if let Some(lookup) = lookup {
+            self.knowledge_lookups
+                .add(1, &[label("result", knowledge_lookup_result(lookup))]);
+        }
+        tracing::info!(
+            route = operation.route(),
+            operation_class,
+            outcome,
+            latency_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+            source_outcome,
+            correlation_id,
+            "vocabulary.request"
+        );
+    }
+
+    /// One knowledge source call or quota skip with a bounded source label.
+    pub fn record_knowledge_source_call(
+        &self,
+        source_id: &str,
+        outcome: KnowledgeSourceCallOutcome,
+    ) {
+        let source = knowledge_source_label(source_id);
+        self.knowledge_source_calls.add(
+            1,
+            &[label("source", source), label("outcome", outcome.as_str())],
+        );
+    }
+
+    /// Current quota used ratio of a source; evaluates the whole-period alert.
+    ///
+    /// Returns the alert when the ratio stayed at or above 0.9 for `period`.
+    pub fn record_knowledge_quota_used_ratio(
+        &self,
+        source_id: &str,
+        ratio: f64,
+        period: Duration,
+        at: SystemTime,
+    ) -> Option<FaultAlertKind> {
+        let source = knowledge_source_label(source_id);
+        self.knowledge_quota_used_ratio
+            .record(ratio, &[label("source", source)]);
+        self.quota_ratio_alert_monitor
+            .observe(source, ratio, period, at)
+            .then(|| self.emit_fault_alert(FaultAlertKind::KnowledgeQuotaRatio))
+    }
+
+    /// Number of active knowledge source versions; alerts when none is active.
+    ///
+    /// The alert fires once until an active version is observed again.
+    pub fn record_knowledge_active_source_versions(
+        &self,
+        active_versions: usize,
+    ) -> Option<FaultAlertKind> {
+        if !no_active_source_version_alert(active_versions) {
+            self.no_active_version_alerted
+                .store(false, Ordering::Relaxed);
+            return None;
+        }
+        (!self.no_active_version_alerted.swap(true, Ordering::Relaxed))
+            .then(|| self.emit_fault_alert(FaultAlertKind::NoActiveSourceVersion))
     }
 
     /// Bounded account-policy outcome, retry class, and latency.
@@ -644,7 +868,7 @@ impl ObservabilitySignals {
         }
     }
 
-    fn emit_fault_alert(&self, kind: FaultAlertKind) {
+    fn emit_fault_alert(&self, kind: FaultAlertKind) -> FaultAlertKind {
         let result_code = kind.as_str();
         let labels = [
             label("operation_class", OperationClass::Other.as_str()),
@@ -656,6 +880,7 @@ impl ObservabilitySignals {
             result_code,
             "observability.fault_alert"
         );
+        kind
     }
 
     fn record_backlog(
@@ -910,6 +1135,36 @@ pub async fn instrument_http(request: Request, next: Next) -> Response {
         Some(correlation.as_str()),
     );
     response
+}
+
+/// Knowledge lookup telemetry (018 spec Observability): source calls and quota
+/// skips, quota used ratios with the whole-period alert, and the no-active-version
+/// alert. An answered call shows an active version; `no_active_version` shows none.
+impl LookupTelemetry for ObservabilitySignals {
+    fn source_call(&self, source_id: &SourceId, outcome: SourceCallOutcome) {
+        self.record_knowledge_source_call(
+            source_id.as_str(),
+            KnowledgeSourceCallOutcome::from_lookup(outcome),
+        );
+        match outcome {
+            SourceCallOutcome::Answered => {
+                self.record_knowledge_active_source_versions(1);
+            }
+            SourceCallOutcome::NoActiveVersion => {
+                self.record_knowledge_active_source_versions(0);
+            }
+            _ => {}
+        }
+    }
+
+    fn quota_used_ratio(&self, source_id: &SourceId, ratio: f64, period: QuotaPeriod) {
+        self.record_knowledge_quota_used_ratio(
+            source_id.as_str(),
+            ratio,
+            quota_period_duration(period),
+            SystemTime::now(),
+        );
+    }
 }
 
 /// True when `key` is a forbidden unbounded identifier family (FR-OBS-003).

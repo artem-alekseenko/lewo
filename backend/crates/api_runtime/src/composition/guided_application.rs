@@ -63,6 +63,7 @@ use crate::http::router::{
     GuidedRouteControls, router_shell_with_static_assets, with_guided_route_controls,
     with_vocabulary_not_found, with_vocabulary_routes,
 };
+use crate::http::routes::vocabulary::observe_vocabulary_requests;
 use crate::http::routes::{
     LanguageProfileRouteState, OnboardingScreenRouteState, register_language_profile_routes,
     register_onboarding_screen_routes,
@@ -461,7 +462,8 @@ pub(crate) fn layer_protected_api(
     // Request order on protected product routes: bearer auth → policy refresh
     // (fail closed; skipped only for explicit loopback test composition) →
     // identity/consent resolution (inserts ProductUserId) → trusted proxy →
-    // GCRA → JSON decode limits.
+    // GCRA → JSON decode limits. Vocabulary request observation wraps the whole
+    // stack so requests rejected by any of these layers are counted and logged.
     let api = with_controls(api, controls).layer(middleware::from_fn_with_state(
         identity_state,
         resolve_authenticated_identity,
@@ -479,6 +481,7 @@ pub(crate) fn layer_protected_api(
         parts.auth.clone(),
         require_external_auth,
     ))
+    .layer(middleware::from_fn(observe_vocabulary_requests))
 }
 
 pub(crate) fn assemble_policy_api_routes(parts: &GuidedProcessParts) -> Router {

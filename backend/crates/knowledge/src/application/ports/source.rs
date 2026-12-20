@@ -151,6 +151,8 @@ pub struct SourceAnswer {
 pub enum SourceError {
     /// The source has no usable version or cannot be reached.
     Unavailable,
+    /// The source has no active version (FM-008).
+    NoActiveVersion,
     /// The provider reported its quota as exceeded.
     QuotaExceeded,
 }
@@ -159,6 +161,7 @@ impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable => f.write_str("knowledge source is unavailable"),
+            Self::NoActiveVersion => f.write_str("knowledge source has no active version"),
             Self::QuotaExceeded => f.write_str("knowledge source quota is exceeded"),
         }
     }

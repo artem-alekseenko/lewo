@@ -116,7 +116,7 @@ impl WiktionarySource {
             .fetch_optional(&self.pool)
             .await
             .map_err(unavailable)?
-            .ok_or(SourceError::Unavailable)
+            .ok_or(SourceError::NoActiveVersion)
     }
 }
 

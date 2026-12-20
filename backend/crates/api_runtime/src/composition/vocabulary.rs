@@ -27,6 +27,7 @@ use crate::http::routes::vocabulary::{
     KnowledgeVocabulary, OwnerLanguageSet, OwnerLanguageSets, SourceAttribution,
     VocabularyRouteState,
 };
+use crate::observability::ObservabilitySignals;
 
 /// Wired vocabulary routes plus the pools to close on drain.
 #[derive(Clone)]
@@ -56,7 +57,8 @@ impl VocabularyComposition {
             knowledge_pool.clone(),
             vocabulary.knowledge_sources.as_deref(),
         )
-        .map_err(|_| VocabularyCompositionError)?;
+        .map_err(|_| VocabularyCompositionError)?
+        .with_telemetry(Arc::new(ObservabilitySignals::process().clone()));
         let routes = VocabularyRouteState::new(
             Arc::new(ProfileLanguageSets(read_profile)),
             Arc::new(KnowledgeVocabulary {

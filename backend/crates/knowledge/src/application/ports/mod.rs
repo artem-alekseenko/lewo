@@ -6,6 +6,7 @@
 pub mod quota;
 pub mod source;
 pub mod store;
+pub mod telemetry;
 
 pub use source::{
     KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod, QuotaPolicy, QuotaScope, QuotaUnit,

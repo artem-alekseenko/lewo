@@ -45,6 +45,12 @@ WHERE source_id = $1
   AND period_start = 'epoch'::timestamptz + $2::bigint::double precision * interval '1 microsecond'
   AND reserved >= $3";
 
+/// Used plus reserved cost of the current period; no row means nothing is used.
+const USED_SQL: &str = "\
+SELECT used + reserved
+FROM knowledge.source_quota_ledger
+WHERE source_id = $1 AND period_start = date_trunc($2::text, now(), 'UTC')";
+
 /// A cost reserved in the ledger for one call to a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use = "a reservation must be settled or released as exhausted"]
@@ -199,6 +205,26 @@ impl PgQuotaLedger {
             .map_err(unavailable)?;
         affected_one(result.rows_affected())
     }
+
+    /// Used plus reserved share of `policy.limit` for `source_id` in the current
+    /// period (018 spec `knowledge_quota_used_ratio`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QuotaLedgerError::Unavailable`] when the statement fails.
+    pub async fn used_ratio(
+        &self,
+        source_id: &SourceId,
+        policy: &QuotaPolicy,
+    ) -> Result<f64, QuotaLedgerError> {
+        let used: Option<i64> = sqlx::query_scalar(USED_SQL)
+            .bind(source_id.as_str())
+            .bind(period_unit(policy.period))
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(ratio(used.unwrap_or(0), policy.limit))
+    }
 }
 
 #[async_trait]
@@ -229,6 +255,27 @@ impl QuotaGuard for PgQuotaLedger {
             .await
             .map_err(|_| QuotaGuardError)
     }
+
+    async fn used_ratio(
+        &self,
+        declaration: &SourceDeclaration,
+    ) -> Result<Option<f64>, QuotaGuardError> {
+        match &declaration.quota {
+            Some(policy) => Self::used_ratio(self, &declaration.source_id, policy)
+                .await
+                .map(Some)
+                .map_err(|_| QuotaGuardError),
+            None => Ok(None),
+        }
+    }
+}
+
+/// `used / limit`; a zero limit counts as fully used.
+fn ratio(used: i64, limit: u64) -> f64 {
+    if limit == 0 {
+        return 1.0;
+    }
+    used.max(0) as f64 / limit as f64
 }
 
 /// `floor(limit * margin)`, with the margin in whole percent.
@@ -278,6 +325,13 @@ mod tests {
         assert_eq!(cap(&policy(10, QuotaMargin::default())), 9);
         assert_eq!(cap(&policy(15, QuotaMargin::default())), 13);
         assert_eq!(cap(&policy(1, QuotaMargin::default())), 0);
+    }
+
+    #[test]
+    fn used_ratio_is_used_over_declared_limit() {
+        assert!((ratio(9, 10) - 0.9).abs() < f64::EPSILON);
+        assert!(ratio(0, 10).abs() < f64::EPSILON);
+        assert!((ratio(3, 0) - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! [`super::signals::ObservabilitySignals`] recording, and emits a closed alert
 //! kind to the JSON/OTLP sink. It is not a general observability platform.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
@@ -33,6 +33,15 @@ pub const CONSECUTIVE_SYNC_ALERT_RESULT_CODE: &str = "consecutive_sync_failures"
 /// Closed result code written when the fallback/error-rate threshold fires.
 pub const FALLBACK_RATE_ALERT_RESULT_CODE: &str = "fallback_or_error_rate";
 
+/// Knowledge quota used ratio at or above which the quota alert holds (018 spec).
+pub const KNOWLEDGE_QUOTA_RATIO_ALERT_THRESHOLD: f64 = 0.9;
+
+/// Closed result code written when the quota ratio held for a whole period.
+pub const KNOWLEDGE_QUOTA_RATIO_ALERT_RESULT_CODE: &str = "knowledge_quota_ratio";
+
+/// Closed result code written when no knowledge source version is active.
+pub const NO_ACTIVE_SOURCE_VERSION_ALERT_RESULT_CODE: &str = "no_active_source_version";
+
 const MAX_EMITTED_ALERTS: usize = 32;
 
 /// Closed FR-OBS-004 alert kinds emitted by the monitoring configuration.
@@ -40,6 +49,8 @@ const MAX_EMITTED_ALERTS: usize = 32;
 pub enum FaultAlertKind {
     ConsecutiveSyncFailures,
     FallbackOrErrorRate,
+    KnowledgeQuotaRatio,
+    NoActiveSourceVersion,
 }
 
 impl FaultAlertKind {
@@ -48,7 +59,66 @@ impl FaultAlertKind {
         match self {
             Self::ConsecutiveSyncFailures => CONSECUTIVE_SYNC_ALERT_RESULT_CODE,
             Self::FallbackOrErrorRate => FALLBACK_RATE_ALERT_RESULT_CODE,
+            Self::KnowledgeQuotaRatio => KNOWLEDGE_QUOTA_RATIO_ALERT_RESULT_CODE,
+            Self::NoActiveSourceVersion => NO_ACTIVE_SOURCE_VERSION_ALERT_RESULT_CODE,
         }
+    }
+}
+
+/// Alert when no knowledge source version is active (018 spec, FM-008).
+#[must_use]
+pub const fn no_active_source_version_alert(active_versions: usize) -> bool {
+    active_versions == 0
+}
+
+/// Per-source quota used ratio streaks (018 spec Observability alerts).
+///
+/// The alert fires once per streak when every observed ratio of a source stayed at
+/// or above [`KNOWLEDGE_QUOTA_RATIO_ALERT_THRESHOLD`] for at least one whole quota
+/// period. A ratio below the threshold (or not a number) ends the streak. Keys are
+/// bounded source labels.
+#[derive(Debug, Default)]
+pub struct QuotaRatioAlertMonitor {
+    streaks: Mutex<BTreeMap<&'static str, QuotaRatioStreak>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct QuotaRatioStreak {
+    above_since: SystemTime,
+    fired: bool,
+}
+
+impl QuotaRatioAlertMonitor {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record one ratio of `source`; true when the alert fires for this streak.
+    pub fn observe(
+        &self,
+        source: &'static str,
+        ratio: f64,
+        period: Duration,
+        at: SystemTime,
+    ) -> bool {
+        let mut streaks = self.streaks.lock().expect("quota ratio alert lock");
+        if ratio.is_nan() || ratio < KNOWLEDGE_QUOTA_RATIO_ALERT_THRESHOLD {
+            streaks.remove(source);
+            return false;
+        }
+        let streak = streaks.entry(source).or_insert(QuotaRatioStreak {
+            above_since: at,
+            fired: false,
+        });
+        let held = at
+            .duration_since(streak.above_since)
+            .unwrap_or(Duration::ZERO);
+        if streak.fired || held < period {
+            return false;
+        }
+        streak.fired = true;
+        true
     }
 }
 

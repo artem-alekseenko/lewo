@@ -9,18 +9,20 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
+use std::time::Instant;
 
 use async_trait::async_trait;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{DefaultBodyLimit, Extension, State};
+use axum::extract::{DefaultBodyLimit, Extension, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::middleware;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, post};
 use axum::{Json, Router};
 use jsonschema::{Draft, Validator};
 use knowledge::application::lookup::{Cue, LookupError, LookupRequest, LookupResult, Meaning};
+use knowledge::application::ports::store::LookupOutcome;
 use knowledge::domain::concept::ConceptId as KnowledgeConceptId;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag as KnowledgeTag};
 use knowledge::domain::sense::SenseId as KnowledgeSenseId;
@@ -44,10 +46,12 @@ use shared_kernel::ProductUserId;
 use super::language_profile::{format_rfc3339_utc, format_uuid_bytes, parse_uuid_bytes};
 use crate::http::auth_middleware::reject_oversized_bearer;
 use crate::http::error_envelope::{
-    CorrelationIdProvider, RequestCorrelationId, api_error_response,
+    ApiErrorCode, CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
 use crate::http::error_map::{VocabularyError, vocabulary_error_response};
-use crate::observability::instrument_http;
+use crate::observability::{
+    HttpResultClass, ObservabilitySignals, VocabularyOperation, instrument_http,
+};
 
 pub const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 pub const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
@@ -215,16 +219,72 @@ async fn lookup_vocabulary(
     let Some(Extension(owner)) = owner else {
         return authentication_required(&correlation_id);
     };
-    run_lookup(&state, owner, body)
-        .await
-        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+    match run_lookup(&state, owner, body).await {
+        Ok((mut response, lookup)) => {
+            response
+                .extensions_mut()
+                .insert(VocabularySourceOutcome(lookup));
+            response
+        }
+        Err(error) => vocabulary_error_response(error, &correlation_id),
+    }
+}
+
+/// Knowledge lookup outcome of a served lookup, read by
+/// [`observe_vocabulary_requests`] as the request log's source outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VocabularySourceOutcome(pub LookupOutcome);
+
+/// Records the spec request metrics and exactly one request log per request to a
+/// mounted vocabulary operation (018 spec Observability).
+///
+/// Layered outermost on the protected stack, so requests rejected by
+/// authentication, policy, rate-limit or body-limit middleware are recorded too.
+/// The outcome is the response's [`ApiErrorCode`]; otherwise `created` for 201 and
+/// the closed [`HttpResultClass`] for any other status. Only the path, the
+/// response and the correlation id are read: typed forms never reach the record.
+pub async fn observe_vocabulary_requests(request: Request, next: Next) -> Response {
+    let operation = match request.uri().path() {
+        VOCABULARY_LOOKUPS_PATH => VocabularyOperation::Lookup,
+        VOCABULARY_ENTRIES_PATH => VocabularyOperation::CreateEntry,
+        _ => return next.run(request).await,
+    };
+    let correlation_id = request.extensions().get::<RequestCorrelationId>().cloned();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    let lookup = response
+        .extensions()
+        .get::<VocabularySourceOutcome>()
+        .map(|outcome| outcome.0);
+    ObservabilitySignals::process().record_vocabulary_request(
+        operation,
+        vocabulary_outcome(&response),
+        lookup,
+        started.elapsed(),
+        correlation_id
+            .as_ref()
+            .map_or("", RequestCorrelationId::as_str),
+    );
+    response
+}
+
+/// Closed outcome code of a vocabulary response.
+#[must_use]
+pub fn vocabulary_outcome(response: &Response) -> &'static str {
+    if let Some(ApiErrorCode(code)) = response.extensions().get::<ApiErrorCode>() {
+        return code;
+    }
+    match response.status() {
+        StatusCode::CREATED => "created",
+        status => HttpResultClass::from_status(status).as_str(),
+    }
 }
 
 async fn run_lookup(
     state: &VocabularyRouteState,
     owner: ProductUserId,
     body: Result<Bytes, BytesRejection>,
-) -> Result<Response, VocabularyError> {
+) -> Result<(Response, LookupOutcome), VocabularyError> {
     let body: LookupBody = validated(&LOOKUP_REQUEST, body)?;
     let owner_set = state
         .language_sets
@@ -266,7 +326,7 @@ async fn run_lookup(
         "meanings": meanings,
         "languageSetVersion": owner_set.set.version().get(),
     });
-    Ok(no_store(StatusCode::OK, body))
+    Ok((no_store(StatusCode::OK, body), result.outcome))
 }
 
 async fn create_vocabulary_entry(
@@ -611,8 +671,130 @@ fn authentication_required(correlation_id: &RequestCorrelationId) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::{CREATE_ENTRY_REQUEST, LOOKUP_REQUEST};
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::Request;
+    use axum::http::StatusCode;
+    use axum::middleware::{self, Next};
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::post;
+    use knowledge::application::ports::store::LookupOutcome;
     use serde_json::Value;
+    use tower::ServiceExt;
+
+    use super::{
+        CREATE_ENTRY_REQUEST, LOOKUP_REQUEST, VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH,
+        VocabularySourceOutcome, observe_vocabulary_requests,
+    };
+    use crate::http::error_envelope::RequestCorrelationId;
+    use crate::http::error_map::{VocabularyError, vocabulary_error_response};
+
+    const CORRELATION: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const TYPED_FORM: &str = "secretword";
+
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("logs").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn correlation() -> RequestCorrelationId {
+        RequestCorrelationId::new(CORRELATION.to_owned()).expect("correlation id")
+    }
+
+    /// Stands in for rate-limit middleware that answers before the handler runs.
+    async fn reject_marked(request: Request, next: Next) -> Response {
+        if request.headers().contains_key("x-reject") {
+            return vocabulary_error_response(VocabularyError::RateLimited, &correlation());
+        }
+        next.run(request).await
+    }
+
+    async fn attach(mut request: Request, next: Next) -> Response {
+        request.extensions_mut().insert(correlation());
+        next.run(request).await
+    }
+
+    async fn send(router: &Router, path: &str, reject: bool) -> StatusCode {
+        let mut request = Request::post(path);
+        if reject {
+            request = request.header("x-reject", "1");
+        }
+        let body = serde_json::json!({ "language": "en", "form": TYPED_FORM }).to_string();
+        router
+            .clone()
+            .oneshot(request.body(Body::from(body)).expect("request"))
+            .await
+            .expect("response")
+            .status()
+    }
+
+    #[tokio::test]
+    async fn every_vocabulary_request_is_logged_once_including_middleware_rejections() {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let router = Router::new()
+            .route(
+                VOCABULARY_LOOKUPS_PATH,
+                post(|| async {
+                    let mut response = StatusCode::OK.into_response();
+                    response
+                        .extensions_mut()
+                        .insert(VocabularySourceOutcome(LookupOutcome::Partial));
+                    response
+                }),
+            )
+            .route(
+                VOCABULARY_ENTRIES_PATH,
+                post(|| async { StatusCode::CREATED.into_response() }),
+            )
+            .layer(middleware::from_fn(reject_marked))
+            .layer(middleware::from_fn(observe_vocabulary_requests))
+            .layer(middleware::from_fn(attach));
+
+        assert_eq!(
+            send(&router, VOCABULARY_LOOKUPS_PATH, true).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            send(&router, VOCABULARY_LOOKUPS_PATH, false).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(&router, VOCABULARY_ENTRIES_PATH, false).await,
+            StatusCode::CREATED
+        );
+
+        let text = String::from_utf8(logs.0.lock().expect("logs").clone()).expect("utf8");
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("vocabulary.request"))
+            .collect();
+        assert_eq!(lines.len(), 3, "one log per request: {text}");
+        assert!(lines[0].contains("rate_limited"), "{text}");
+        assert!(lines[0].contains("none"), "{text}");
+        assert!(lines[1].contains("partial"), "{text}");
+        assert!(lines[2].contains("created"), "{text}");
+        for line in &lines {
+            assert!(line.contains(CORRELATION) && line.contains("latency_ms"));
+        }
+        assert!(!text.contains(TYPED_FORM), "typed forms never reach logs");
+    }
 
     fn fixture(text: &str) -> Value {
         serde_json::from_str(text).expect("fixture json")

@@ -7,7 +7,9 @@
 //!    the missing languages it supports.
 //! 3. Otherwise ask the other registry sources, in order, for the missing languages
 //!    they support. Each call is under the quota guard and a [`SOURCE_TIMEOUT`]. A
-//!    refused, failed or timed-out source is skipped and stores nothing.
+//!    refused, failed or timed-out source is skipped and stores nothing. Every
+//!    call or quota skip, and the quota used ratio of a metered source, is reported
+//!    to [`LookupTelemetry`].
 //! 4. In one transaction holding an advisory lock on the key: drop answers of
 //!    sources that L1 now shows as already asked, reread L2, combine under
 //!    `knowledge-combining/1`, upsert on natural keys with provenance and write
@@ -34,6 +36,7 @@ use super::ports::store::{
     KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
     SourceQuery, StoredSense,
 };
+use super::ports::telemetry::{LookupTelemetry, NoLookupTelemetry, SourceCallOutcome};
 use super::registry::SourceRegistry;
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
@@ -132,11 +135,22 @@ struct SourceStamp {
     rules: RuleVersions,
 }
 
-/// Looks up `request` storage-first (ADR 0003 section 3).
+/// Looks up `request` storage-first (ADR 0003 section 3) without telemetry.
 pub async fn lookup<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
     registry: &SourceRegistry,
+    request: &LookupRequest,
+) -> Result<LookupResult, LookupError> {
+    lookup_observed(store, quota, registry, &NoLookupTelemetry, request).await
+}
+
+/// Looks up `request` storage-first and reports source calls to `telemetry`.
+pub async fn lookup_observed<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
     request: &LookupRequest,
 ) -> Result<LookupResult, LookupError> {
     let language = &request.language;
@@ -212,7 +226,7 @@ pub async fn lookup<Q: QuotaGuard>(
             lookup_key: form.key().to_owned(),
             target_languages: asked.clone(),
         };
-        let answer = match guarded_call(quota, source, &source_request).await {
+        let answer = match guarded_call(quota, telemetry, source, &source_request).await {
             Ok(Some(answer)) => answer,
             Ok(None) => continue,
             Err(()) => {
@@ -295,8 +309,10 @@ pub async fn lookup<Q: QuotaGuard>(
 
 /// Calls one source under the quota guard and the timeout. `Ok(None)` is a call
 /// the quota did not cover; `Err` is a failed, exhausted or timed-out source.
+/// The outcome, and the used ratio of a metered source, go to `telemetry`.
 async fn guarded_call<Q: QuotaGuard>(
     quota: &Q,
+    telemetry: &dyn LookupTelemetry,
     source: &dyn KnowledgeSource,
     request: &SourceRequest,
 ) -> Result<Option<SourceAnswer>, ()> {
@@ -308,7 +324,11 @@ async fn guarded_call<Q: QuotaGuard>(
     let reservation = match quota.reserve(declaration, cost).await {
         Ok(QuotaGrant::Reserved(reservation)) => Some(reservation),
         Ok(QuotaGrant::Unmetered) => None,
-        Ok(QuotaGrant::Refused) | Err(_) => return Ok(None),
+        Ok(QuotaGrant::Refused) | Err(_) => {
+            telemetry.source_call(&declaration.source_id, SourceCallOutcome::SkippedByQuota);
+            report_used_ratio(quota, telemetry, source).await;
+            return Ok(None);
+        }
     };
     let result = tokio::time::timeout(SOURCE_TIMEOUT, source.lookup(request)).await;
     if let Some(reservation) = reservation {
@@ -317,10 +337,34 @@ async fn guarded_call<Q: QuotaGuard>(
             Ok(Err(SourceError::QuotaExceeded)) => quota.mark_exhausted(reservation).await,
             _ => quota.settle(reservation).await,
         };
+        report_used_ratio(quota, telemetry, source).await;
     }
+    let outcome = match &result {
+        Ok(Ok(_)) => SourceCallOutcome::Answered,
+        Ok(Err(SourceError::Unavailable)) => SourceCallOutcome::Unavailable,
+        Ok(Err(SourceError::NoActiveVersion)) => SourceCallOutcome::NoActiveVersion,
+        Ok(Err(SourceError::QuotaExceeded)) => SourceCallOutcome::QuotaExceeded,
+        Err(_) => SourceCallOutcome::TimedOut,
+    };
+    telemetry.source_call(&declaration.source_id, outcome);
     match result {
         Ok(Ok(answer)) => Ok(Some(answer)),
         Ok(Err(_)) | Err(_) => Err(()),
+    }
+}
+
+/// Reports the used ratio of a metered source; a ledger failure reports nothing.
+async fn report_used_ratio<Q: QuotaGuard>(
+    quota: &Q,
+    telemetry: &dyn LookupTelemetry,
+    source: &dyn KnowledgeSource,
+) {
+    let declaration = source.declaration();
+    let Some(policy) = declaration.quota.as_ref() else {
+        return;
+    };
+    if let Ok(Some(ratio)) = quota.used_ratio(declaration).await {
+        telemetry.quota_used_ratio(&declaration.source_id, ratio, policy.period);
     }
 }
 
@@ -617,16 +661,18 @@ mod tests {
     use async_trait::async_trait;
     use shared_kernel::ServerInstant;
 
-    use super::{Cue, LookupRequest, MAX_MEANINGS, assemble, finish, lookup};
+    use super::{Cue, LookupRequest, MAX_MEANINGS, assemble, finish, lookup, lookup_observed};
     use crate::application::ports::quota::{QuotaGrant, QuotaGuard, QuotaGuardError};
     use crate::application::ports::source::{
-        KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
-        SourceRequest, StoragePermission,
+        KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod, QuotaPolicy, QuotaScope,
+        QuotaUnit, SourceAnswer, SourceDeclaration, SourceError, SourceKind, SourceRequest,
+        StoragePermission,
     };
     use crate::application::ports::store::{
         KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
         SourceQuery, StoredSense,
     };
+    use crate::application::ports::telemetry::{LookupTelemetry, SourceCallOutcome};
     use crate::application::registry::SourceRegistry;
     use crate::domain::concept::ConceptId;
     use crate::domain::language::{LanguageCatalogue, LanguageTag};
@@ -1087,5 +1133,121 @@ mod tests {
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].outcome, LookupOutcome::NotFound);
         assert_eq!(written[0].requested_languages, [lang("fr")]);
+    }
+
+    /// Quota guard that refuses every metered call at a used ratio of 0.95.
+    struct Exhausted;
+
+    #[async_trait]
+    impl QuotaGuard for Exhausted {
+        type Reservation = ();
+
+        async fn reserve(
+            &self,
+            declaration: &SourceDeclaration,
+            _: u64,
+        ) -> Result<QuotaGrant<()>, QuotaGuardError> {
+            Ok(if declaration.quota.is_some() {
+                QuotaGrant::Refused
+            } else {
+                QuotaGrant::Unmetered
+            })
+        }
+
+        async fn settle(&self, (): ()) -> Result<(), QuotaGuardError> {
+            Ok(())
+        }
+
+        async fn mark_exhausted(&self, (): ()) -> Result<(), QuotaGuardError> {
+            Ok(())
+        }
+
+        async fn used_ratio(
+            &self,
+            declaration: &SourceDeclaration,
+        ) -> Result<Option<f64>, QuotaGuardError> {
+            Ok(declaration.quota.as_ref().map(|_| 0.95))
+        }
+    }
+
+    type Ratio = (String, f64, QuotaPeriod);
+
+    #[derive(Default)]
+    struct Recorder {
+        calls: Mutex<Vec<(String, SourceCallOutcome)>>,
+        ratios: Mutex<Vec<Ratio>>,
+    }
+
+    impl LookupTelemetry for Recorder {
+        fn source_call(&self, source_id: &SourceId, outcome: SourceCallOutcome) {
+            self.calls
+                .lock()
+                .expect("lock")
+                .push((source_id.as_str().to_owned(), outcome));
+        }
+
+        fn quota_used_ratio(&self, source_id: &SourceId, ratio: f64, period: QuotaPeriod) {
+            self.ratios
+                .lock()
+                .expect("lock")
+                .push((source_id.as_str().to_owned(), ratio, period));
+        }
+    }
+
+    #[tokio::test]
+    async fn source_calls_and_quota_skips_reach_telemetry() {
+        let (a, b) = (
+            source("a", &["en", "fr"], false),
+            source("b", &["en", "ru"], true),
+        );
+        let telemetry = Recorder::default();
+        lookup_observed(
+            &FakeStore::default(),
+            &Unmetered,
+            &registry(&a, &b),
+            &telemetry,
+            &request("ru"),
+        )
+        .await
+        .expect("lookup");
+        assert_eq!(
+            *telemetry.calls.lock().expect("lock"),
+            [
+                ("a".to_owned(), SourceCallOutcome::Answered),
+                ("b".to_owned(), SourceCallOutcome::Unavailable)
+            ]
+        );
+        assert!(telemetry.ratios.lock().expect("lock").is_empty());
+
+        let mut metered = source("b", &["en", "ru"], false);
+        Arc::get_mut(&mut metered)
+            .expect("unique")
+            .declaration
+            .quota = Some(QuotaPolicy {
+            unit: QuotaUnit::Requests,
+            limit: 10,
+            period: QuotaPeriod::DailyUtc,
+            scope: QuotaScope::PerKey,
+            margin: QuotaMargin::default(),
+        });
+        let telemetry = Recorder::default();
+        lookup_observed(
+            &FakeStore::default(),
+            &Exhausted,
+            &registry(&a, &metered),
+            &telemetry,
+            &request("ru"),
+        )
+        .await
+        .expect("lookup");
+        assert!(asked(&metered).is_empty());
+        assert_eq!(
+            telemetry.calls.lock().expect("lock")[1],
+            ("b".to_owned(), SourceCallOutcome::SkippedByQuota)
+        );
+        assert_eq!(
+            *telemetry.ratios.lock().expect("lock"),
+            [("b".to_owned(), 0.95, QuotaPeriod::DailyUtc)]
+        );
     }
 }
