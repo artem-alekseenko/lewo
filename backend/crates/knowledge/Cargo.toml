@@ -8,8 +8,10 @@ publish.workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
+flate2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 shared_kernel = { path = "../shared_kernel" }
 sqlx = { workspace = true }
 unicode-normalization = { workspace = true }

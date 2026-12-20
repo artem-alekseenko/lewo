@@ -38,6 +38,8 @@ jsonschema = "=0.66.1"
 serde = { version = "1.0.229", features = ["derive"] }
 async-trait = "0.1.92"
 base64 = "0.23.1"
+# Feature 018 ADR 0001: streaming gzip with the pure-Rust miniz_oxide backend.
+flate2 = { version = "1.1.11",default-features = false, features = ["rust_backend"] }
 hex = "0.4.3"
 hmac = "0.13.0"
 rand = "=0.10.5"
