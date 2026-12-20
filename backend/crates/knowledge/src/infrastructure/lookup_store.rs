@@ -1,0 +1,241 @@
+//! PostgreSQL adapter of the lookup store ports (research R6, ADR 0003 sections 3
+//! and 7, FM-013).
+//!
+//! The write session is one transaction that first takes a transaction-scoped
+//! advisory lock on (language, lookup key), so concurrent misses of one key are
+//! serialized. L2 writes go through [`PgKnowledgeRepository`]; the L1 record holds
+//! no user identifier. Times come from PostgreSQL `now()`.
+
+use async_trait::async_trait;
+use shared_kernel::ServerInstant;
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+
+use super::knowledge_repository::PgKnowledgeRepository;
+use crate::application::ports::store::{
+    KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore, SourceQuery,
+    StoredSense,
+};
+use crate::domain::concept::ConceptId;
+use crate::domain::language::LanguageTag;
+use crate::domain::lexeme::LexemeId;
+use crate::domain::normalization::NormalizedForm;
+use crate::domain::provenance::{ProvenanceEntry, SourceId};
+use crate::domain::sense::{Gloss, SenseId};
+
+const LOCK_SQL: &str = "\
+SELECT pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('knowledge.lookup:' || $1 || ':' || $2, 0))";
+
+const NOW_SQL: &str = "SELECT (extract(epoch FROM now()) * 1000000)::bigint";
+
+/// Whether the L1 records of one source at its active version, together, cover
+/// every language in `$4`.
+const SOURCE_ANSWERED_SQL: &str = "\
+SELECT NOT EXISTS (
+    SELECT wanted FROM unnest($4::text[]) AS wanted
+    EXCEPT
+    SELECT asked
+    FROM knowledge.lookup_records AS r
+    JOIN knowledge.source_versions AS v ON v.source_version_id = r.source_version_id
+    CROSS JOIN LATERAL unnest(r.requested_langs) AS asked
+    WHERE v.status = 'active' AND v.source_id = $1 AND r.lang = $2 AND r.lookup_key = $3)";
+
+const INSERT_LOOKUP_RECORD_SQL: &str = "\
+INSERT INTO knowledge.lookup_records
+    (lookup_record_id, source_version_id, lang, lookup_key, requested_langs, outcome,
+     created_at)
+VALUES (pg_catalog.uuidv7(), pg_catalog.encode($1::bytea, 'hex')::uuid, $2, $3,
+        $4::text[], $5, now())";
+
+/// Lookup store over the runtime `lewo_knowledge` pool.
+#[derive(Debug, Clone)]
+pub struct PgLookupStore {
+    pool: PgPool,
+}
+
+impl PgLookupStore {
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Senses of the key and every sense of the concepts they belong to.
+async fn read_key(
+    conn: &mut PgConnection,
+    language: &LanguageTag,
+    form: &NormalizedForm,
+) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
+    let repository = PgKnowledgeRepository;
+    let hits = repository
+        .senses_by_lookup_key(conn, language, form)
+        .await?;
+    let mut concepts: Vec<ConceptId> = hits.iter().map(|sense| sense.concept_id).collect();
+    concepts.sort_unstable();
+    concepts.dedup();
+    let mut senses = Vec::new();
+    for concept_id in concepts {
+        senses.extend(repository.senses_by_concept(conn, concept_id).await?);
+    }
+    Ok(senses)
+}
+
+/// Sources of `queries` whose active-version L1 records cover their languages.
+async fn answered(
+    conn: &mut PgConnection,
+    language: &LanguageTag,
+    lookup_key: &str,
+    queries: &[SourceQuery],
+) -> Result<Vec<SourceId>, KnowledgeStoreError> {
+    let mut sources = Vec::new();
+    for query in queries {
+        let covered: bool = sqlx::query_scalar(SOURCE_ANSWERED_SQL)
+            .bind(query.source_id.as_str())
+            .bind(language.as_str())
+            .bind(lookup_key)
+            .bind(tags(&query.languages))
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(unavailable)?;
+        if covered {
+            sources.push(query.source_id.clone());
+        }
+    }
+    Ok(sources)
+}
+
+fn tags(languages: &[LanguageTag]) -> Vec<&str> {
+    languages.iter().map(LanguageTag::as_str).collect()
+}
+
+fn unavailable(_: sqlx::Error) -> KnowledgeStoreError {
+    KnowledgeStoreError::Unavailable
+}
+
+#[async_trait]
+impl LookupStore for PgLookupStore {
+    async fn read(
+        &self,
+        language: &LanguageTag,
+        form: &NormalizedForm,
+    ) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
+        let mut conn = self.pool.acquire().await.map_err(unavailable)?;
+        read_key(&mut conn, language, form).await
+    }
+
+    async fn answered_sources(
+        &self,
+        language: &LanguageTag,
+        lookup_key: &str,
+        queries: &[SourceQuery],
+    ) -> Result<Vec<SourceId>, KnowledgeStoreError> {
+        let mut conn = self.pool.acquire().await.map_err(unavailable)?;
+        answered(&mut conn, language, lookup_key, queries).await
+    }
+
+    async fn begin(
+        &self,
+        language: &LanguageTag,
+        lookup_key: &str,
+    ) -> Result<Box<dyn LookupSession>, KnowledgeStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query(LOCK_SQL)
+            .bind(language.as_str())
+            .bind(lookup_key)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let now: i64 = sqlx::query_scalar(NOW_SQL)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(Box::new(PgLookupSession {
+            tx,
+            now: ServerInstant::from_unix_micros(now),
+        }))
+    }
+}
+
+/// One lookup transaction holding the advisory lock of its key.
+struct PgLookupSession {
+    tx: Transaction<'static, Postgres>,
+    now: ServerInstant,
+}
+
+#[async_trait]
+impl LookupSession for PgLookupSession {
+    fn now(&self) -> ServerInstant {
+        self.now
+    }
+
+    async fn read(
+        &mut self,
+        language: &LanguageTag,
+        form: &NormalizedForm,
+    ) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
+        read_key(&mut self.tx, language, form).await
+    }
+
+    async fn answered_sources(
+        &mut self,
+        language: &LanguageTag,
+        lookup_key: &str,
+        queries: &[SourceQuery],
+    ) -> Result<Vec<SourceId>, KnowledgeStoreError> {
+        answered(&mut self.tx, language, lookup_key, queries).await
+    }
+
+    async fn upsert_concept(
+        &mut self,
+        source_id: &SourceId,
+        concept_key: &str,
+        provenance: &[ProvenanceEntry],
+    ) -> Result<ConceptId, KnowledgeStoreError> {
+        PgKnowledgeRepository
+            .upsert_concept(&mut self.tx, source_id, concept_key, provenance)
+            .await
+    }
+
+    async fn upsert_lexeme(
+        &mut self,
+        lexeme: LexemeRecord<'_>,
+        provenance: &[ProvenanceEntry],
+    ) -> Result<LexemeId, KnowledgeStoreError> {
+        PgKnowledgeRepository
+            .upsert_lexeme(&mut self.tx, lexeme, provenance)
+            .await
+    }
+
+    async fn upsert_sense(
+        &mut self,
+        lexeme_id: LexemeId,
+        concept_id: ConceptId,
+        gloss: &Gloss,
+        provenance: &[ProvenanceEntry],
+    ) -> Result<SenseId, KnowledgeStoreError> {
+        PgKnowledgeRepository
+            .upsert_sense(&mut self.tx, lexeme_id, concept_id, gloss, provenance)
+            .await
+    }
+
+    async fn record_lookup(&mut self, record: &LookupRecord) -> Result<(), KnowledgeStoreError> {
+        sqlx::query(INSERT_LOOKUP_RECORD_SQL)
+            .bind(record.source_version_id.as_bytes().as_slice())
+            .bind(record.language.as_str())
+            .bind(record.lookup_key.as_str())
+            .bind(tags(&record.requested_languages))
+            .bind(record.outcome.as_str())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), KnowledgeStoreError> {
+        self.tx.commit().await.map_err(unavailable)
+    }
+
+    async fn rollback(self: Box<Self>) -> Result<(), KnowledgeStoreError> {
+        self.tx.rollback().await.map_err(unavailable)
+    }
+}

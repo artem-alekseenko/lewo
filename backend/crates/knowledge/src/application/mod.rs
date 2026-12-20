@@ -9,5 +9,6 @@
 pub mod activate_version;
 pub mod combine;
 pub mod import_snapshot;
+pub mod lookup;
 pub mod ports;
 pub mod registry;

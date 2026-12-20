@@ -172,6 +172,12 @@ pub trait KnowledgeSource: Send + Sync {
     /// The declaration of this source.
     fn declaration(&self) -> &SourceDeclaration;
 
+    /// Version of the rule that maps source data to senses, recorded in every
+    /// provenance entry from this source (FR-013).
+    fn mapping_rule(&self) -> &str {
+        "source-native/1"
+    }
+
     /// Returns the senses of the requested key with translations into the
     /// requested languages only.
     async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError>;

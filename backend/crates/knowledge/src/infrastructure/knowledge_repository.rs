@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use shared_kernel::ServerInstant;
 use sqlx::PgConnection;
 
+pub use crate::application::ports::store::{KnowledgeStoreError, LexemeRecord, StoredSense};
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::{LexemeId, LexicalCategory, SubjectType};
@@ -137,59 +138,6 @@ impl RecordKind {
             Self::Sense => "sense",
         }
     }
-}
-
-/// L2 store failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KnowledgeStoreError {
-    /// PostgreSQL failed or refused the statement.
-    Unavailable,
-    /// A stored row does not decode into the domain types.
-    InvalidStoredRow,
-}
-
-impl std::fmt::Display for KnowledgeStoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Unavailable => "knowledge store is unavailable",
-            Self::InvalidStoredRow => "knowledge store holds an invalid row",
-        })
-    }
-}
-
-impl std::error::Error for KnowledgeStoreError {}
-
-/// Natural key and display form of a lexeme to upsert (DM-005).
-#[derive(Debug, Clone, Copy)]
-pub struct LexemeRecord<'a> {
-    pub language: &'a LanguageTag,
-    /// Normalized form under `lexeme-normalization/1`.
-    pub normalized_form: &'a str,
-    pub display_form: &'a str,
-    pub subject_type: SubjectType,
-    pub category: Option<LexicalCategory>,
-}
-
-/// A stored sense with its lexeme, concept key and provenance.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredSense {
-    pub sense_id: SenseId,
-    pub concept_id: ConceptId,
-    pub lexeme_id: LexemeId,
-    pub gloss: Gloss,
-    /// `withdrawn` senses are returned too; callers do not serve them (DM-007).
-    pub status: SenseStatus,
-    /// Natural key of the concept: the source and its concept key.
-    pub concept_source_id: SourceId,
-    pub concept_key: String,
-    /// Catalogue language tag as stored.
-    pub language: String,
-    pub normalized_form: String,
-    pub display_form: String,
-    pub subject_type: SubjectType,
-    pub category: Option<LexicalCategory>,
-    /// One entry per confirming source, ordered by source id.
-    pub provenance: Vec<ProvenanceEntry>,
 }
 
 /// L2 repository on the runtime role `lewo_knowledge`.

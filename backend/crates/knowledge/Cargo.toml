@@ -14,7 +14,11 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 shared_kernel = { path = "../shared_kernel" }
 sqlx = { workspace = true }
+tokio = { version = "1.54.1", features = ["time"] }
 unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true

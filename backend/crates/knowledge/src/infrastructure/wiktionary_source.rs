@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 use async_trait::async_trait;
 use sqlx::PgPool;
 
+use super::wiktextract::mapping::WIKTEXTRACT_MAPPING_RULE;
 use crate::application::ports::source::{
     KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
     SourceRequest, SourceSense, SourceTranslation, StoragePermission,
@@ -123,6 +124,10 @@ impl WiktionarySource {
 impl KnowledgeSource for WiktionarySource {
     fn declaration(&self) -> &SourceDeclaration {
         &self.declaration
+    }
+
+    fn mapping_rule(&self) -> &str {
+        WIKTEXTRACT_MAPPING_RULE
     }
 
     async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError> {

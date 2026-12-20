@@ -6,6 +6,7 @@
 pub mod import_audit;
 pub mod knowledge_repository;
 pub mod l0_repository;
+pub mod lookup_store;
 pub mod quota_ledger;
 pub mod wiktextract;
 pub mod wiktionary_source;

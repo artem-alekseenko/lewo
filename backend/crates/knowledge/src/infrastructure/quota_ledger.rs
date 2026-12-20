@@ -6,8 +6,10 @@
 
 use std::fmt;
 
+use async_trait::async_trait;
 use sqlx::PgPool;
 
+use crate::application::ports::quota::{QuotaGrant, QuotaGuard, QuotaGuardError};
 use crate::application::ports::{QuotaPeriod, QuotaPolicy, SourceDeclaration};
 use crate::domain::provenance::SourceId;
 
@@ -196,6 +198,36 @@ impl PgQuotaLedger {
             .await
             .map_err(unavailable)?;
         affected_one(result.rows_affected())
+    }
+}
+
+#[async_trait]
+impl QuotaGuard for PgQuotaLedger {
+    type Reservation = QuotaReservation;
+
+    async fn reserve(
+        &self,
+        declaration: &SourceDeclaration,
+        cost: u64,
+    ) -> Result<QuotaGrant<QuotaReservation>, QuotaGuardError> {
+        Ok(match self.reserve_for(declaration, cost).await {
+            Ok(QuotaDecision::Reserved(reservation)) => QuotaGrant::Reserved(reservation),
+            Ok(QuotaDecision::Refused) => QuotaGrant::Refused,
+            Ok(QuotaDecision::Unmetered) => QuotaGrant::Unmetered,
+            Err(_) => return Err(QuotaGuardError),
+        })
+    }
+
+    async fn settle(&self, reservation: QuotaReservation) -> Result<(), QuotaGuardError> {
+        Self::settle(self, reservation)
+            .await
+            .map_err(|_| QuotaGuardError)
+    }
+
+    async fn mark_exhausted(&self, reservation: QuotaReservation) -> Result<(), QuotaGuardError> {
+        Self::mark_exhausted(self, reservation)
+            .await
+            .map_err(|_| QuotaGuardError)
     }
 }
 
