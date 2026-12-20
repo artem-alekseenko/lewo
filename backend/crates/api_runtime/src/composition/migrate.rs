@@ -85,7 +85,7 @@ pub enum MigrationError {
 }
 
 /// Compile-time embedded reviewed migrator
-/// (identity → profile → onboarding → roles → account_policy → knowledge).
+/// (identity → profile → onboarding → roles → account_policy → knowledge → learning).
 ///
 /// Returns [`MigrationError::DuplicateMigrationVersion`] when the embedded set is invalid
 /// rather than panicking.
@@ -97,6 +97,7 @@ pub fn reviewed_migrator() -> Result<Migrator, MigrationError> {
         sqlx::migrate!("../../migrations/_roles"),
         sqlx::migrate!("../../migrations/account_policy"),
         sqlx::migrate!("../../migrations/knowledge"),
+        sqlx::migrate!("../../migrations/learning"),
     ];
     let mut migrations = Vec::new();
     for part in parts {
@@ -314,7 +315,7 @@ mod tests {
         assert_eq!(migrator.migrations[0].version / 1000, 1);
         assert_eq!(
             migrator.migrations.last().map(|m| m.version / 1000),
-            Some(6)
+            Some(7)
         );
     }
 
@@ -338,6 +339,28 @@ mod tests {
         assert!(sql.contains("nologin"));
         assert!(!sql.contains("all tables in schema knowledge to"));
         assert!(!sql.contains("alter default privileges"));
+    }
+
+    #[test]
+    fn reviewed_migrator_embeds_learning_band_with_roles_last() {
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let learning: Vec<i64> = migrator
+            .migrations
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| v / 1000 == 7)
+            .collect();
+        assert_eq!(learning, [7001, 7002]);
+        let roles = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 7002)
+            .expect("learning 7002");
+        let sql = roles.sql.as_str().to_ascii_lowercase();
+        assert!(sql.contains("create role lewo_learning nologin"));
+        assert!(!sql.contains("all tables in schema learning to"));
+        assert!(!sql.contains("alter default privileges"));
+        assert!(!sql.contains("on schema knowledge to"));
     }
 
     #[test]

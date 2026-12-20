@@ -28,9 +28,18 @@ const KNOWLEDGE_TABLES: &[&str] = &[
     "source_versions",
 ];
 
-/// Reviewed ledger including the `knowledge` 6xxx band.
+/// Reviewed ledger up to and including the `knowledge` 6xxx band (later bands excluded).
 fn knowledge_ledger_migrator() -> Result<Migrator> {
-    reviewed_migrator().context("reviewed migrator")
+    let migrations: Vec<_> = reviewed_migrator()
+        .context("reviewed migrator")?
+        .migrations
+        .iter()
+        .filter(|migration| migration.version < 7000)
+        .cloned()
+        .collect();
+    let mut migrator = Migrator::with_migrations(migrations);
+    migrator.set_locking(true);
+    Ok(migrator)
 }
 
 /// Reviewed ledger before the `knowledge` band: features 001 to 004 only.
