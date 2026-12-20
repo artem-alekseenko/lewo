@@ -5,7 +5,7 @@
 //! owner, so retries of one operation and the unit limit are serialized per owner.
 //! Its time is PostgreSQL `clock_timestamp()` read after the lock. Only schema
 //! `learning` is named; knowledge identifiers are opaque UUIDs. Audit records hold
-//! no typed form.
+//! no typed form. Outbox events carry no user id (research R8).
 
 use std::collections::BTreeMap;
 
@@ -14,6 +14,9 @@ use serde_json::{Map, Value, json};
 use shared_kernel::{ProductUserId, ServerInstant};
 use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::application::outbox::{
+    LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION, LearningUnitCreatedV1,
+};
 use crate::application::ports::{EntryRecord, PortUnavailable, SavedEntry, UnitSession, UnitStore};
 use crate::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetVersion, LanguageTag, LearningUnit, LearningUnitId,
@@ -129,6 +132,20 @@ const INSERT_AUDIT_SQL: &str = concat!(
     ", ",
     id!(5),
     ")"
+);
+
+/// Payload `{unit_id, sense_ids}` with canonical UUID strings, senses in the given order.
+const INSERT_OUTBOX_SQL: &str = concat!(
+    "INSERT INTO learning.learning_outbox (event_id, event_type, event_version, unit_id, ",
+    "occurred_at, payload, available_at, attempt_count) SELECT pg_catalog.uuidv7(), $1, $2, ",
+    "e.unit_id, e.at, pg_catalog.jsonb_build_object('unit_id', e.unit_id, 'sense_ids', ",
+    "(SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.encode(t.sense, 'hex')::uuid ",
+    "ORDER BY t.n), '[]'::jsonb) FROM unnest($5::bytea[]) WITH ORDINALITY AS t(sense, n))), ",
+    "e.at, 0 FROM (SELECT ",
+    id!(4),
+    " AS unit_id, ",
+    at!(3),
+    " AS at) AS e"
 );
 
 /// Unit store over the runtime `lewo_learning` pool.
@@ -326,6 +343,27 @@ impl UnitSession for PgUnitSession {
             .bind(self.owner.as_bytes().as_slice())
             .bind(operation_id.as_bytes().as_slice())
             .bind(unit_id.as_bytes().as_slice())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn insert_created_event(
+        &mut self,
+        event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable> {
+        let senses: Vec<&[u8]> = event
+            .sense_ids
+            .iter()
+            .map(|sense| sense.as_bytes().as_slice())
+            .collect();
+        sqlx::query(INSERT_OUTBOX_SQL)
+            .bind(LEARNING_UNIT_CREATED_V1)
+            .bind(LEARNING_UNIT_CREATED_VERSION)
+            .bind(event.occurred_at.as_unix_micros())
+            .bind(event.unit_id.as_bytes().as_slice())
+            .bind(senses)
             .execute(&mut *self.tx)
             .await
             .map_err(unavailable)?;

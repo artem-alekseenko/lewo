@@ -10,7 +10,8 @@
 //! 4. the selection is checked through the `knowledge` port (`knowledge_changed`);
 //! 5. a unit of the same `Concept` is returned as is; otherwise the 10,000 limit is
 //!    enforced and the unit is created;
-//! 6. the operation result and an audit record are written with the unit.
+//! 6. the operation result and an audit record are written with the unit, and a
+//!    created unit appends `LearningUnitCreatedV1` to the outbox (research R8, FR-021).
 //!
 //! A rejection stores nothing.
 
@@ -19,6 +20,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 use shared_kernel::ProductUserId;
 
+use super::outbox::LearningUnitCreatedV1;
 use super::ports::{
     EntryRecord, KnowledgeSelectionPort, LanguageSetPort, PortUnavailable, SavedEntry,
     SelectionVerdict, UnitSession, UnitStore,
@@ -232,6 +234,9 @@ async fn create(
     )
     .map_err(domain_error)?;
     session.insert_unit(&unit).await?;
+    session
+        .insert_created_event(&LearningUnitCreatedV1::of(&unit))
+        .await?;
     Ok(SavedEntry {
         entry: EntryRecord::of(&unit),
         created: true,
@@ -284,6 +289,7 @@ mod tests {
         units: Vec<EntryRecord>,
         operations: Vec<VocabularyOperation<SavedEntry>>,
         audits: usize,
+        events: Vec<LearningUnitCreatedV1>,
         extra_units: u64,
         next_id: u8,
     }
@@ -375,6 +381,13 @@ mod tests {
             self.state.audits += 1;
             Ok(())
         }
+        async fn insert_created_event(
+            &mut self,
+            event: &LearningUnitCreatedV1,
+        ) -> Result<(), PortUnavailable> {
+            self.state.events.push(event.clone());
+            Ok(())
+        }
         async fn commit(self: Box<Self>) -> Result<(), PortUnavailable> {
             *self.shared.lock().expect("lock") = self.state;
             Ok(())
@@ -462,9 +475,14 @@ mod tests {
         use_case.execute(command).await
     }
 
-    fn stored(store: &FakeStore) -> (usize, usize, usize) {
+    fn stored(store: &FakeStore) -> (usize, usize, usize, usize) {
         let state = store.0.lock().expect("lock");
-        (state.units.len(), state.operations.len(), state.audits)
+        (
+            state.units.len(),
+            state.operations.len(),
+            state.audits,
+            state.events.len(),
+        )
     }
 
     #[tokio::test]
@@ -473,13 +491,22 @@ mod tests {
         let first = command(1, &[("en", 1), ("ru", 2)]);
         let saved = run(&store, 2, &first).await.expect("saved");
         assert!(saved.created);
-        assert_eq!(run(&store, 2, &first).await, Ok(saved));
+        assert_eq!(run(&store, 2, &first).await, Ok(saved.clone()));
         let changed = command(1, &[("en", 1), ("fr", 3)]);
         assert_eq!(
             run(&store, 2, &changed).await,
             Err(SaveEntryError::OperationConflict)
         );
-        assert_eq!(stored(&store), (1, 1, 1));
+        assert_eq!(stored(&store), (1, 1, 1, 1));
+        let events = store.0.lock().expect("lock").events.clone();
+        assert_eq!(
+            events,
+            [LearningUnitCreatedV1 {
+                unit_id: saved.entry.unit_id,
+                sense_ids: vec![SenseId::from_bytes([1; 16]), SenseId::from_bytes([2; 16])],
+                occurred_at: saved.entry.created_at,
+            }]
+        );
     }
 
     #[tokio::test]
@@ -493,7 +520,7 @@ mod tests {
             .expect("saved");
         assert!(!again.created);
         assert_eq!(again.entry, first.entry);
-        assert_eq!(stored(&store), (1, 2, 2));
+        assert_eq!(stored(&store), (1, 2, 2, 1));
     }
 
     #[tokio::test]
@@ -527,6 +554,6 @@ mod tests {
             run(&store, 2, &command(1, &valid)).await,
             Err(SaveEntryError::VocabularyLimitReached)
         );
-        assert_eq!(stored(&store), (0, 0, 0));
+        assert_eq!(stored(&store), (0, 0, 0, 0));
     }
 }

@@ -6,5 +6,6 @@
 //! Must not depend on SQLx, PostgreSQL clients, Axum, Firebase SDK types,
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
+pub mod outbox;
 pub mod ports;
 pub mod save_entry;
