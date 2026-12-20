@@ -1,7 +1,13 @@
 /** Public shared contract boundary for generated OpenAPI/JSON Schema consumption. */
-export { contractSchemaIds } from "./schemaIds";
-export type { ContractSchemaId } from "./schemaIds";
-export { createContractAjv, registerGeneratedSchemas, collectSchemaRegistrations } from "./loadSchemas";
+export { contractSchemaIds, vocabularyContractSchemaIds } from "./schemaIds";
+export type { ContractSchemaId, VocabularyContractSchemaId } from "./schemaIds";
+export {
+  createContractAjv,
+  registerGeneratedSchemas,
+  collectSchemaRegistrations,
+  createVocabularyContractAjv,
+  vocabularySchemaModules,
+} from "./loadSchemas";
 export {
   parseAccountAccessUnavailable,
   parseApiError,

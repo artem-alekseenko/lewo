@@ -8,6 +8,11 @@ import optionalExtensionScreenSectionSchema from "../../../../specs/001-language
 import profileMutationRequestSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationRequest.json";
 import profileMutationResultSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationResult.json";
 import screenDocumentSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ScreenDocument.json";
+import createVocabularyEntryRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/CreateVocabularyEntryRequest.json";
+import lookupRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupRequest.json";
+import lookupResultSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupResult.json";
+import vocabularyApiErrorSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyApiError.json";
+import vocabularyEntrySchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntry.json";
 
 type SchemaDocument = { readonly $id?: string };
 
@@ -50,3 +55,24 @@ export const contractSchemaIds = {
 
 export type ContractSchemaId =
   (typeof contractSchemaIds)[keyof typeof contractSchemaIds];
+
+/**
+ * 018 vocabulary root schema identifiers. Resolve them only in the vocabulary
+ * AJV instance built from `vocabularySchemaModules` (separate `$id` namespace).
+ */
+export const vocabularyContractSchemaIds = {
+  createVocabularyEntryRequest: requireGeneratedId(
+    createVocabularyEntryRequestSchema,
+    "CreateVocabularyEntryRequest.json",
+  ),
+  lookupRequest: requireGeneratedId(lookupRequestSchema, "LookupRequest.json"),
+  lookupResult: requireGeneratedId(lookupResultSchema, "LookupResult.json"),
+  vocabularyApiError: requireGeneratedId(
+    vocabularyApiErrorSchema,
+    "VocabularyApiError.json",
+  ),
+  vocabularyEntry: requireGeneratedId(vocabularyEntrySchema, "VocabularyEntry.json"),
+} as const;
+
+export type VocabularyContractSchemaId =
+  (typeof vocabularyContractSchemaIds)[keyof typeof vocabularyContractSchemaIds];
