@@ -500,8 +500,42 @@ model or prove that a particular model actually applies a reasoning effort.
 `audit --task-key` reads durable provenance for any canonical task; T100–T104
 are only the no-argument forensic default.
 Each new provider invocation records token usage from the Codex JSONL terminal
-event or the Cursor headless JSON terminal result when available. Missing
+event or the Cursor or Claude headless JSON terminal result when available. Missing
 terminal usage is recorded as `unavailable`.
+
+**Claude Code backend (`claude`):** both roles run the `claude` CLI directly
+(`-p --output-format json --model <pin> --effort <effort>`, prompt after `--`).
+There is no model-list command, so a pin is proved against the closed
+allowlist `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`,
+`claude-fable-5-2` plus the flags and `--effort` levels documented by
+`claude --help`. Unknown ids fail closed; nothing is substituted. Efforts:
+`low|medium|high|xhigh|max`.
+
+- Executor: `--permission-mode acceptEdits --permission-prompts none`;
+  Edit/Write are approved only inside the worktree. Bash runs only inside
+  Claude Code's own sandbox (`--settings` with `sandbox.enabled`,
+  `failIfUnavailable`, `allowUnsandboxedCommands: false`): read-only
+  filesystem except the worktree, no network hosts. Linux needs `bwrap` and
+  `socat` on PATH (`sudo apt install bubblewrap socat`); the executor Worker
+  refuses to start without them. User settings, plugins, MCP servers and
+  web tools are not loaded. The outcome file protocol is unchanged; the JSON
+  `result` is a second outcome channel, as for Cursor.
+- Reviewer: `--restricted --tools Read,Glob,Grep --permission-mode dontAsk
+  --permission-prompts none --strict-mcp-config`, plus an explicit deny of
+  write, shell, web and subagent tools. File tools are confined to the
+  reviewer view; the review is the JSON `result`.
+- Auth: the subscription login in the Claude config directory (`~/.claude`
+  via HOME), or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` when set.
+  The CLI refreshes the short-lived login token by atomic rename under its
+  own lock, so the config directory is used in place: copying it or
+  mounting it read-only would rotate the owner's refresh token away. There
+  is therefore no LEWO bubblewrap layer around Claude in development, and in
+  production (bubblewrap without HOME) only the API-key or OAuth-token env
+  works.
+- Provenance: tokens, observed model (`modelUsage`) and session id come from
+  the CLI-written JSON. Cost and duration are parsed but have no field in
+  `model-invocation-resource-usage/1`; observed effort stays unproven.
+- Live smoke (billed): `npm run build && node scripts/claude-backend-smoke.cjs`.
 
 The trusted workspace worker checks Docker before Docker-backed gates and
 verifies the Rust workspace lockfile resolves offline before Rust compilation
@@ -708,14 +742,16 @@ npm --prefix agent-orchestration run worker:workspace
 ```bash
 # Required env (fail-closed if missing/invalid):
 #   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
-#   LEWO_EXECUTOR_BACKEND          codex | cursor
+#   LEWO_EXECUTOR_BACKEND          codex | cursor | claude
 # Optional:
 #   LEWO_EXECUTOR_CODEX_MODEL      Codex `-m` model
 #   LEWO_EXECUTOR_CURSOR_MODEL     Cursor `agent --model`
+#   LEWO_EXECUTOR_CLAUDE_MODEL     Claude `--model` (set by the model profile)
 #   LEWO_EXECUTOR_TIMEOUT_MS       child wall-clock timeout (default 30m)
 #   LEWO_EXECUTOR_MAX_STDOUT_BYTES / LEWO_EXECUTOR_MAX_STDERR_BYTES
 #   LEWO_EXECUTOR_CODEX_EXECUTABLE (default: codex)
 #   LEWO_EXECUTOR_CURSOR_EXECUTABLE (default: agent)
+#   LEWO_EXECUTOR_CLAUDE_EXECUTABLE (default: claude)
 # Plus Temporal:
 #   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE
 
@@ -774,9 +810,10 @@ npm --prefix agent-orchestration run worker:report-validator
 # Required env:
 #   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE (optional; defaults apply)
 #   LEWO_STORAGE_ROOT
-#   LEWO_REVIEWER_BACKEND=codex|cursor
+#   LEWO_REVIEWER_BACKEND=codex|cursor|claude
 # Optional:
-#   LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL
+#   LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL / LEWO_REVIEWER_CLAUDE_MODEL
+#   LEWO_REVIEWER_CLAUDE_EXECUTABLE (default: claude)
 #   LEWO_REVIEWER_TIMEOUT_MS
 #   LEWO_REVIEWER_MAX_STDOUT_BYTES / LEWO_REVIEWER_MAX_STDERR_BYTES
 
