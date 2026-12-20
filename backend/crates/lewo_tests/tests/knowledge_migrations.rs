@@ -1,4 +1,5 @@
-//! Feature 018 `knowledge` migration replay (T005) and L2 natural keys (T006).
+//! Feature 018 `knowledge` migration replay (T005), L2 natural keys (T006) and the
+//! absence of user identifier columns (T007, DM-006).
 //!
 //! Spec Migration Requirements: forward replay of the 6xxx band on an empty database and
 //! on a database that already holds feature 001/004 data, with globally unique versions.
@@ -18,12 +19,16 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 
 const KNOWLEDGE_TABLES: &[&str] = &[
     "concepts",
+    "inbox_processed_events",
     "l0_entry_senses",
     "l0_translations",
     "lexemes",
+    "lookup_records",
     "provenance_entries",
+    "sense_references",
     "senses",
     "source_declarations",
+    "source_quota_ledger",
     "source_versions",
 ];
 
@@ -77,6 +82,22 @@ async fn assert_knowledge_schema(pool: &PgPool) -> Result<()> {
     .fetch_one(pool)
     .await?;
     assert_eq!(foreign_fks, 0, "knowledge must not reference other schemas");
+
+    // DM-006 / FR-014: no knowledge table holds a user identifier column.
+    let user_columns: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name::text || '.' || column_name::text
+           FROM information_schema.columns
+          WHERE table_schema = 'knowledge'
+            AND (column_name ILIKE '%user%' OR column_name ILIKE '%owner%'
+                 OR column_name ILIKE '%account%' OR column_name ILIKE '%subject_id%')
+          ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert!(
+        user_columns.is_empty(),
+        "knowledge tables must hold no user id (DM-006): {user_columns:?}"
+    );
 
     let seed: (
         String,
@@ -246,6 +267,7 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
     let combined = knowledge_ledger_migrator()?;
     assert!(combined.migrations.iter().any(|m| m.version == 6001));
     assert!(combined.migrations.iter().any(|m| m.version == 6002));
+    assert!(combined.migrations.iter().any(|m| m.version == 6003));
     Ok(())
 }
 
@@ -369,8 +391,8 @@ async fn knowledge_migrations_replay_on_database_with_001_004_data() -> Result<(
         .filter(|v| !reviewed_before.contains(v))
         .collect();
     assert!(
-        added.contains(&6001) && added.contains(&6002),
-        "6001 and 6002 must be newly applied: {added:?}"
+        added.contains(&6001) && added.contains(&6002) && added.contains(&6003),
+        "6001, 6002 and 6003 must be newly applied: {added:?}"
     );
     assert!(added.iter().all(|v| *v / 1000 == 6), "{added:?}");
     assert_knowledge_schema(&pool).await?;
