@@ -1998,6 +1998,9 @@ dependencies = [
 [[package]]
 name = "knowledge"
 version = "0.1.0"
+dependencies = [
+ "unicode-normalization",
+]
 
 [[package]]
 name = "language_profile"
