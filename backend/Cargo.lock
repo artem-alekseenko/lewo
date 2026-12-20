@@ -1996,6 +1996,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "knowledge"
+version = "0.1.0"
+
+[[package]]
 name = "language_profile"
 version = "0.1.0"
 dependencies = [
@@ -2018,6 +2022,10 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "learning"
+version = "0.1.0"
 
 [[package]]
 name = "lewo_tests"

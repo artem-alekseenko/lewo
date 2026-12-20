@@ -6,6 +6,8 @@ members = [
     "crates/account_policy",
     "crates/language_profile",
     "crates/onboarding",
+    "crates/knowledge",
+    "crates/learning",
     "crates/api_runtime",
     "crates/test_support",
     "crates/lewo_tests",
