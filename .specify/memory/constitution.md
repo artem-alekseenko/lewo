@@ -1,65 +1,33 @@
-<!--
-Sync Impact Report
-- Version change: unratified template -> 1.0.0
-- Modified principles:
-  - Template placeholder 1 -> I. Domain Model First
-  - Template placeholder 2 -> II. Contract-First Development with TypeSpec
-  - Template placeholder 3 -> III. Semantic Backend-Driven UI
-  - Template placeholder 4 -> IV. Experimentation from the First Release
-  - Template placeholder 5 -> V. Modular Architecture
-  - Added VI. Deterministic Learning Core
-  - Added VII. AI Is an Untrusted External Dependency
-  - Added VIII. Offline-First and Idempotent Operations
-  - Added IX. Security, Privacy, and Child Safety
-  - Added X. Observability and Cost Accountability
-  - Added XI. Testing Is Part of the Feature
-  - Added XII. Container-First Delivery
-  - Added XIII. Accessibility, Localization, and Native Platforms
-  - Added XIV. Simplicity and Measurable Decisions
-- Added sections:
-  - Specification Requirements
-  - Delivery and Compliance
-- Removed sections: unnamed template placeholder sections
-- Templates and guidance:
-  - ✅ updated .specify/templates/plan-template.md
-  - ✅ updated .specify/templates/spec-template.md
-  - ✅ updated .specify/templates/tasks-template.md
-  - ✅ updated .agents/skills/speckit-analyze/SKILL.md
-  - ✅ updated .agents/skills/speckit-clarify/SKILL.md
-  - ✅ updated .agents/skills/speckit-converge/SKILL.md
-  - ✅ updated .agents/skills/speckit-implement/SKILL.md
-  - ✅ updated .agents/skills/speckit-plan/SKILL.md
-  - ✅ updated .agents/skills/speckit-specify/SKILL.md
-  - ✅ updated .agents/skills/speckit-tasks/SKILL.md
-  - ✅ updated .specify/workflows/speckit/workflow.yml
-  - ✅ updated .specify/workflows/workflow-registry.json
-  - ✅ reviewed; no change required .agents/skills/speckit-checklist/SKILL.md
-  - ✅ reviewed; no change required .agents/skills/speckit-constitution/SKILL.md
-  - ✅ reviewed; no change required .agents/skills/speckit-taskstoissues/SKILL.md
-  - ✅ reviewed; no change required .specify/integration.json
-  - ✅ reviewed; no change required .specify/init-options.json
-  - ✅ reviewed; no change required .specify/integrations/codex.manifest.json
-  - ✅ reviewed; no change required .specify/integrations/speckit.manifest.json
-- Follow-up TODOs: none
--->
 # Lewo Constitution
 
 ## Core Principles
 
 ### I. Domain Model First
 
-A `WrittenTerm`, a `Meaning`, a language-specific `Representation`, a multilingual
-`LearningUnit`, a `Review`, a `Probe`, a `SkillState`, and a `ReviewSchedule` MUST be
-separate domain concepts. Each `LearningUnit` MUST represent exactly one `Meaning`.
-A `Ready` `LearningUnit` MUST contain at least one `Representation` for every language
-in its `LanguageSet`.
+A `Lexeme`, a `Sense`, a `Concept`, a `LearningUnit`, a `Review`, a `Probe`, a
+`SkillState`, and a `ReviewSchedule` MUST be separate domain concepts.
 
-The system MUST support words, expressions, and grammar patterns as distinct learning
+- A `Lexeme` is a dictionary unit of exactly one catalogue language: a normalized written
+  form with a subject type.
+- A `Concept` is a language-independent meaning.
+- A `Sense` is one meaning of one `Lexeme` and MUST refer to exactly one `Concept`.
+  `Sense`s of different languages that refer to the same `Concept` are translations of
+  each other.
+- A `LearningUnit` is a user's unit of study. It MUST refer to exactly one `Concept`. A
+  `Ready` `LearningUnit` MUST have one `Sense` of that `Concept` for every language in its
+  `LanguageSet`.
+
+The system MUST support words, expressions, and grammar patterns as distinct `Lexeme`
 subject types. Canonical domain rules MUST NOT depend on screen structure, client
 widgets, or AI provider output formats.
 
-Rationale: These boundaries prevent translation ambiguity and keep learning state
-auditable across languages and clients.
+`Lexeme`, `Sense`, `Concept`, translations, and usage examples MUST belong to a shared
+linguistic knowledge base. `LearningUnit`, `Review`, `SkillState`, and `ReviewSchedule`
+MUST belong to one user. Deleting a user's data MUST NOT require deleting shared
+knowledge. Shared knowledge MUST NOT contain a user's personal data.
+
+Rationale: These boundaries prevent translation ambiguity, keep learning state auditable
+across languages and clients, and let knowledge obtained for one user serve all users.
 
 ### II. Contract-First Development with TypeSpec
 
@@ -342,6 +310,36 @@ Requirements below.
 Rationale: Named triggers make architectural review consistent and keep complexity tied
 to measurable needs.
 
+### XV. Storage-First Knowledge Acquisition
+
+Before calling an external knowledge provider, including an LLM, translation service,
+dictionary, or corpus, the system MUST look up its own knowledge base. A provider request
+MUST ask only for knowledge that the knowledge base lacks.
+
+A provider result whose source licence permits storage MUST be persisted with its
+provenance before use. Provenance MUST record the source, source version, licence,
+retrieval time, and, for AI output, every field required by Principle VII. A result that
+has not passed the stages of Principle VII MUST remain a candidate and MUST NOT be served
+as canonical knowledge. A source whose terms forbid storage MUST be marked as such, and
+its results MUST NOT enter the knowledge base.
+
+No storage layer MAY retain data indefinitely. Raw provider responses, candidates, and
+canonical knowledge MUST each have a retention period and a revalidation or removal rule
+recorded in an ADR before the first production use of a provider.
+
+Rationale: Fetching each piece of knowledge once and reusing it lowers cost and latency as
+usage grows, while provenance and retention keep reuse lawful and auditable.
+
+### XVI. Shared Learning Is Explicit
+
+A user's vocabulary, `LearningUnit`s, and progress MUST be visible to another user or group
+only after that user's explicit consent. Consent MUST be revocable and MUST be checked by
+the server for every access. Group membership and group roles MUST be explicit, and each
+role MUST state its permitted operations. Adult access to a child's data MUST also satisfy
+Principle IX.
+
+Rationale: Shared learning is valuable only when each person controls what others see.
+
 ## Specification Requirements
 
 Every feature specification MUST include each item below. An item that does not apply
@@ -407,4 +405,4 @@ The original ratification date MUST remain unchanged. The last-amended date MUST
 for every approved amendment. Each specification, plan, task set, and implementation
 review MUST record constitution compliance or an explicit, justified violation.
 
-**Version**: 1.0.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-07-19
+**Version**: 2.0.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-12-19
