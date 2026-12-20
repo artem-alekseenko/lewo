@@ -135,6 +135,9 @@ const props = defineProps<{
   origin?: string;
 }>();
 
+/** T043: the application shell switches to vocabulary after completion. */
+const emit = defineEmits<{ completed: [] }>();
+
 const composition = props.controller ? undefined : createGuidedOnboardingController({
     ...(props.authTokenProvider === undefined
       ? {}
@@ -163,6 +166,15 @@ onMounted(() => {
 });
 
 onUnmounted(() => { stop(); void composition?.accountGuard.markPrincipalUncertain(); });
+
+watch(
+  () => snapshot.value.phase,
+  (phase) => {
+    if (phase === "completed") {
+      emit("completed");
+    }
+  },
+);
 
 function requiredInteractiveControls(
   host: HTMLElement | null,
