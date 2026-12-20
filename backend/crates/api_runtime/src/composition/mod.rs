@@ -11,3 +11,4 @@ pub mod knowledge_import;
 pub mod lifecycle;
 pub mod migrate;
 pub mod resolve_onboarding_screen;
+mod vocabulary;

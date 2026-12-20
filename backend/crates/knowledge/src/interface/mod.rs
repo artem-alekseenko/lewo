@@ -8,16 +8,23 @@
 
 pub mod snapshot_import;
 
+use std::sync::Arc;
+
 use sqlx::PgPool;
 
 pub use crate::application::lookup::SenseView;
+use crate::application::lookup::{self, LookupError, LookupRequest, LookupResult};
+use crate::application::ports::source::KnowledgeSource;
 pub use crate::application::ports::store::KnowledgeStoreError;
+use crate::application::registry::{RegistryError, SourceRegistry};
 use crate::application::selection;
 pub use crate::application::selection::{SelectedSense, SelectionCheck};
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::sense::SenseId;
 use crate::infrastructure::lookup_store::PgLookupStore;
+use crate::infrastructure::quota_ledger::PgQuotaLedger;
+use crate::infrastructure::wiktionary_source::WiktionarySource;
 
 /// Knowledge facade over the runtime `lewo_knowledge` pool with private adapter
 /// construction.
@@ -54,5 +61,44 @@ impl KnowledgeRuntime {
         languages: &[LanguageTag],
     ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
         selection::senses_for_concept(&self.store, concept_id, languages).await
+    }
+}
+
+/// Storage-first lookup (T030) over the runtime `lewo_knowledge` pool, its free-quota
+/// ledger and the sources enabled by `LEWO_KNOWLEDGE_SOURCES`.
+#[derive(Clone)]
+pub struct KnowledgeLookupRuntime {
+    store: PgLookupStore,
+    quota: PgQuotaLedger,
+    registry: SourceRegistry,
+}
+
+/// Why [`KnowledgeLookupRuntime`] cannot be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KnowledgeLookupSetupError {
+    /// A source adapter declaration is invalid.
+    Source,
+    /// The `LEWO_KNOWLEDGE_SOURCES` value is refused.
+    Registry(RegistryError),
+}
+
+impl KnowledgeLookupRuntime {
+    /// `sources` is the raw `LEWO_KNOWLEDGE_SOURCES` value (unset selects the default).
+    pub fn new(pool: PgPool, sources: Option<&str>) -> Result<Self, KnowledgeLookupSetupError> {
+        let wiktionary: Arc<dyn KnowledgeSource> = Arc::new(
+            WiktionarySource::new(pool.clone()).map_err(|_| KnowledgeLookupSetupError::Source)?,
+        );
+        let registry = SourceRegistry::from_config(sources, &[wiktionary])
+            .map_err(KnowledgeLookupSetupError::Registry)?;
+        Ok(Self {
+            store: PgLookupStore::new(pool.clone()),
+            quota: PgQuotaLedger::new(pool),
+            registry,
+        })
+    }
+
+    /// Looks up a typed form for the requested languages (FR-002, FR-003).
+    pub async fn lookup(&self, request: &LookupRequest) -> Result<LookupResult, LookupError> {
+        lookup::lookup(&self.store, &self.quota, &self.registry, request).await
     }
 }

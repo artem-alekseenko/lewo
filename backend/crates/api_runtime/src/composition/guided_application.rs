@@ -49,6 +49,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use super::resolve_onboarding_screen::ResolveOnboardingScreen;
+use super::vocabulary::VocabularyComposition;
 use crate::config::{
     EnvSettingsSource, KeyMaterialLoadError, PoolBuildError, RuntimeSettings, SchemaScopedPoolSet,
     SettingsError, SettingsSource, load_hmac_secret_bytes,
@@ -60,6 +61,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::resolve_product_user_error_response;
 use crate::http::router::{
     GuidedRouteControls, router_shell_with_static_assets, with_guided_route_controls,
+    with_vocabulary_not_found, with_vocabulary_routes,
 };
 use crate::http::routes::{
     LanguageProfileRouteState, OnboardingScreenRouteState, register_language_profile_routes,
@@ -113,6 +115,8 @@ pub enum GuidedApplicationError {
     DocumentOriginInvalid,
     #[error("guided test auth composition is invalid")]
     TestAuthInvalid,
+    #[error("vocabulary configuration is invalid")]
+    VocabularyInvalid,
     #[error("failed to bind the guided HTTP listener")]
     Bind,
     #[error("guided HTTP server failed")]
@@ -127,6 +131,7 @@ pub struct GuidedApplication {
     identity: IdentityRuntime,
     bind: SocketAddr,
     synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
+    vocabulary: Option<VocabularyComposition>,
 }
 
 impl fmt::Debug for GuidedApplication {
@@ -158,11 +163,10 @@ impl GuidedApplication {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
-            .merge(assemble_policy_api_routes(&parts))
-            .layer(middleware::from_fn_with_state(
-                Arc::clone(&parts.correlation_ids),
-                attach_correlation,
-            ));
+            .merge(assemble_policy_api_routes(&parts));
+        let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
+            middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
+        );
         Ok(Self {
             router,
             readiness: parts.readiness,
@@ -170,6 +174,7 @@ impl GuidedApplication {
             identity: parts.identity,
             bind: parts.bind,
             synthetic_policy_command: parts.synthetic_policy_command,
+            vocabulary: parts.vocabulary,
         })
     }
 
@@ -235,6 +240,9 @@ impl GuidedApplication {
         self.pools.language_profile.pool().close().await;
         self.pools.onboarding.pool().close().await;
         self.pools.account_policy.pool().close().await;
+        if let Some(vocabulary) = &self.vocabulary {
+            vocabulary.close().await;
+        }
         result.map_err(|_| GuidedApplicationError::Serve)
     }
 }
@@ -269,6 +277,8 @@ pub(crate) struct GuidedProcessParts {
     pub(crate) assets: StaticAssetService,
     pub(crate) readiness: ReadinessHandle,
     pub(crate) synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
+    /// Present only when `LEWO_VOCABULARY_ENABLED` is on (research R9).
+    pub(crate) vocabulary: Option<VocabularyComposition>,
 }
 
 pub(crate) fn build_guided_process_parts(
@@ -364,6 +374,12 @@ pub(crate) fn build_guided_process_parts(
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
     let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
     let readiness = ReadinessHandle::new(ReadinessState::Ready);
+    let vocabulary = VocabularyComposition::from_settings(
+        &settings,
+        profile.read_language_profile(),
+        Arc::clone(&correlation_ids),
+    )
+    .map_err(|_| GuidedApplicationError::VocabularyInvalid)?;
     Ok(GuidedProcessParts {
         account_policy,
         settings,
@@ -381,6 +397,7 @@ pub(crate) fn build_guided_process_parts(
         assets,
         readiness,
         synthetic_policy_command,
+        vocabulary,
     })
 }
 
@@ -409,13 +426,21 @@ pub(crate) fn assemble_guided_api_routes(parts: &GuidedProcessParts) -> Router {
             Arc::clone(&parts.correlation_ids),
         ),
     );
-    register_onboarding_screen_routes(
+    let routes = register_onboarding_screen_routes(
         profile_routes,
         OnboardingScreenRouteState::new(
             resolve_product_user,
             resolve_onboarding_screen,
             Arc::clone(&parts.correlation_ids),
         ),
+    );
+    // Vocabulary routes join the authenticated, policy-checked, rate-limited stack.
+    with_vocabulary_routes(
+        routes,
+        parts
+            .vocabulary
+            .as_ref()
+            .map(|vocabulary| vocabulary.routes.clone()),
     )
 }
 

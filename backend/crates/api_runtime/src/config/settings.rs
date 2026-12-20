@@ -308,6 +308,22 @@ pub struct RuntimeSettings {
     pub catalogue: CatalogueSettings,
     pub database: DatabaseSettings,
     pub static_assets: StaticAssetsSettings,
+    /// `LEWO_VOCABULARY_ENABLED` (default `false`): vocabulary routes are mounted only
+    /// when set (feature 018 research R9).
+    pub vocabulary_enabled: bool,
+    /// Vocabulary pools and sources; `Some` exactly when `vocabulary_enabled`.
+    pub vocabulary: Option<VocabularySettings>,
+}
+
+/// Runtime inputs of the vocabulary routes (feature 018), read only when the flag is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VocabularySettings {
+    /// `LEWO_DATABASE_KNOWLEDGE_URL`: runtime `lewo_knowledge` role.
+    pub knowledge_database: DatabaseConnectionSecret,
+    /// `LEWO_DATABASE_LEARNING_URL`: runtime `lewo_learning` role.
+    pub learning_database: DatabaseConnectionSecret,
+    /// Raw `LEWO_KNOWLEDGE_SOURCES` value; unset selects the knowledge default list.
+    pub knowledge_sources: Option<String>,
 }
 
 /// Approved FR-SEC-002 / CL-001 defaults.
@@ -391,6 +407,11 @@ const KEY_DB_IDLE: &str = "LEWO_DATABASE_IDLE_TIMEOUT_SECS";
 const KEY_DB_CONNECT: &str = "LEWO_DATABASE_CONNECT_TIMEOUT_SECS";
 
 const KEY_STATIC_ROOT: &str = "LEWO_STATIC_ASSETS_ROOT";
+
+const KEY_VOCABULARY_ENABLED: &str = "LEWO_VOCABULARY_ENABLED";
+const KEY_DB_KNOWLEDGE: &str = "LEWO_DATABASE_KNOWLEDGE_URL";
+const KEY_DB_LEARNING: &str = "LEWO_DATABASE_LEARNING_URL";
+const KEY_KNOWLEDGE_SOURCES: &str = "LEWO_KNOWLEDGE_SOURCES";
 
 impl RuntimeSettings {
     /// Load and validate settings from `source`, failing closed on any defect.
@@ -639,6 +660,13 @@ impl RuntimeSettings {
             root: require_absolute_path(source, KEY_STATIC_ROOT)?,
         };
 
+        let vocabulary_enabled = optional_bool(source, KEY_VOCABULARY_ENABLED, false)?;
+        let vocabulary = if vocabulary_enabled {
+            Some(load_vocabulary_settings(source, &database)?)
+        } else {
+            None
+        };
+
         Ok(Self {
             http_limits,
             retention,
@@ -650,8 +678,49 @@ impl RuntimeSettings {
             catalogue,
             database,
             static_assets,
+            vocabulary_enabled,
+            vocabulary,
         })
     }
+}
+
+/// Vocabulary pools need their own runtime roles, distinct from the other four.
+fn load_vocabulary_settings(
+    source: &dyn SettingsSource,
+    database: &DatabaseSettings,
+) -> Result<VocabularySettings, SettingsError> {
+    let knowledge_database = parse_database_url(
+        require_nonempty(source, KEY_DB_KNOWLEDGE)?,
+        KEY_DB_KNOWLEDGE,
+    )?;
+    let learning_database =
+        parse_database_url(require_nonempty(source, KEY_DB_LEARNING)?, KEY_DB_LEARNING)?;
+    let others = [
+        &database.account_policy,
+        &database.identity_access,
+        &database.language_profile,
+        &database.onboarding,
+        &knowledge_database,
+    ];
+    for (key, secret, others) in [
+        (KEY_DB_KNOWLEDGE, &knowledge_database, &others[..4]),
+        (KEY_DB_LEARNING, &learning_database, &others[..]),
+    ] {
+        if others
+            .iter()
+            .any(|other| other.url == secret.url || other.role_username == secret.role_username)
+        {
+            return Err(SettingsError::Invalid {
+                setting: key,
+                reason: "database runtime roles must be distinct",
+            });
+        }
+    }
+    Ok(VocabularySettings {
+        knowledge_database,
+        learning_database,
+        knowledge_sources: source.get(KEY_KNOWLEDGE_SOURCES),
+    })
 }
 
 fn require_nonempty(
@@ -1298,5 +1367,41 @@ mod fourth_runtime_pool_tests {
         assert!(!debug.contains("postgres://"));
         assert!(!debug.contains("authDomain"));
         assert!(!debug.contains("service-account"));
+    }
+
+    #[test]
+    fn vocabulary_flag_defaults_to_off_and_parses_booleans() {
+        let settings =
+            RuntimeSettings::load(&injected_map_settings_for_unit_tests()).expect("settings");
+        assert!(!settings.vocabulary_enabled);
+        assert!(settings.vocabulary.is_none());
+
+        let mut source = injected_map_settings_for_unit_tests();
+        source.insert(KEY_VOCABULARY_ENABLED, "true");
+        assert_eq!(
+            RuntimeSettings::load(&source),
+            Err(SettingsError::Missing(KEY_DB_KNOWLEDGE))
+        );
+        source.insert(
+            KEY_DB_KNOWLEDGE,
+            "postgres://knowledge_role:unit-test-secret-d@127.0.0.1:5432/lewo",
+        );
+        source.insert(
+            KEY_DB_LEARNING,
+            "postgres://profile_role:unit-test-secret-b@127.0.0.1:5432/lewo",
+        );
+        assert!(RuntimeSettings::load(&source).is_err(), "shared role");
+        source.insert(
+            KEY_DB_LEARNING,
+            "postgres://learning_role:unit-test-secret-e@127.0.0.1:5432/lewo",
+        );
+        let on = RuntimeSettings::load(&source).expect("on");
+        assert!(on.vocabulary_enabled);
+        let vocabulary = on.vocabulary.expect("vocabulary settings");
+        assert_eq!(vocabulary.knowledge_sources, None);
+        assert!(!format!("{vocabulary:?}").contains("unit-test-secret"));
+
+        source.insert(KEY_VOCABULARY_ENABLED, "maybe");
+        assert!(RuntimeSettings::load(&source).is_err());
     }
 }

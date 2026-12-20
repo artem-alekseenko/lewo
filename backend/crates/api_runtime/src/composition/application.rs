@@ -39,9 +39,12 @@ use super::guided_application::{
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
 };
+use super::vocabulary::VocabularyComposition;
 use crate::config::{EnvSettingsSource, SettingsSource};
 use crate::http::health::health_routes_with_full_readiness;
-use crate::http::router::{router_shell_with_static_assets, with_full_route_controls};
+use crate::http::router::{
+    router_shell_with_static_assets, with_full_route_controls, with_vocabulary_not_found,
+};
 use crate::http::routes::onboarding_events::{
     IssuedDocumentTimingLookup, IssuedDocumentTimingLookupError, OnboardingEventRouteState,
 };
@@ -101,6 +104,7 @@ pub struct Application {
     analysis_stop: ExperimentAnalysisWorkerStop,
     retention_stop: RetentionWorkerStop,
     worker_registry: WorkerRegistry,
+    vocabulary: Option<VocabularyComposition>,
 }
 
 impl fmt::Debug for Application {
@@ -171,11 +175,10 @@ impl Application {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
-            .merge(assemble_policy_api_routes(&parts))
-            .layer(middleware::from_fn_with_state(
-                Arc::clone(&parts.correlation_ids),
-                attach_correlation,
-            ));
+            .merge(assemble_policy_api_routes(&parts));
+        let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
+            middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
+        );
 
         let signals = Arc::new(ProcessWorkerSignals);
         let outbox_worker = OutboxWorker::new(
@@ -243,6 +246,7 @@ impl Application {
             analysis_stop: ExperimentAnalysisWorkerStop::new(),
             retention_stop: RetentionWorkerStop::new(),
             worker_registry,
+            vocabulary: parts.vocabulary,
         })
     }
 
@@ -356,6 +360,9 @@ impl Application {
         self.pools.language_profile.pool().close().await;
         self.pools.onboarding.pool().close().await;
         self.pools.account_policy.pool().close().await;
+        if let Some(vocabulary) = &self.vocabulary {
+            vocabulary.close().await;
+        }
         drain.flush_telemetry(telemetry).await;
         serve_result.map(|_| ()).map_err(|error| match error {
             DrainServeError::Serve => ApplicationError::Serve,
@@ -514,6 +521,95 @@ mod tests {
             !source_text.contains(guided_route_registration),
             "full composition must reuse guided route construction"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    async fn post_vocabulary(application: &Application, path: &str) -> (u16, String, String) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let mut request = axum::http::Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(r#"{"language":"en","form":"dog"}"#))
+            .expect("request");
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                40000,
+            ))));
+        let response = application
+            .router()
+            .oneshot(request)
+            .await
+            .expect("oneshot");
+        let status = response.status().as_u16();
+        let cache = response
+            .headers()
+            .get("cache-control")
+            .map(|value| value.to_str().expect("ascii").to_owned())
+            .unwrap_or_default();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            cache,
+            String::from_utf8(body.to_vec()).expect("utf8"),
+        )
+    }
+
+    #[tokio::test]
+    async fn vocabulary_flag_off_answers_not_found_envelope_for_every_operation() {
+        let (source, dir) = full_settings_source();
+        let application = Application::from_source(&source).expect("assemble");
+        for path in [
+            "/api/v1/vocabulary/lookups",
+            "/api/v1/vocabulary/entries",
+            "/api/v1/vocabulary/entries/0190a6f0-0000-7000-8000-000000000001",
+        ] {
+            let (status, cache, body) = post_vocabulary(&application, path).await;
+            assert_eq!(status, 404, "{path}: {body}");
+            assert_eq!(cache, "no-store", "{path}");
+            assert!(body.contains("\"code\":\"not_found\""), "{path}: {body}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn vocabulary_flag_on_mounts_routes_behind_authentication() {
+        let (source, dir) = full_settings_source();
+        let source = source
+            .with("LEWO_VOCABULARY_ENABLED", "true")
+            .with(
+                "LEWO_DATABASE_KNOWLEDGE_URL",
+                "postgres://knowledge_role:unit-test-secret-d@127.0.0.1:5432/lewo",
+            )
+            .with(
+                "LEWO_DATABASE_LEARNING_URL",
+                "postgres://learning_role:unit-test-secret-e@127.0.0.1:5432/lewo",
+            );
+        let application = Application::from_source(&source).expect("assemble");
+        assert!(application.vocabulary.is_some());
+        for path in ["/api/v1/vocabulary/lookups", "/api/v1/vocabulary/entries"] {
+            let (status, _, body) = post_vocabulary(&application, path).await;
+            assert_eq!(status, 401, "{path}: {body}");
+            assert!(body.contains("authentication_required"), "{path}: {body}");
+        }
+        let (status, _, body) = post_vocabulary(&application, "/api/v1/vocabulary/unknown").await;
+        assert_eq!(status, 404, "{body}");
+
+        let refused = source.with("LEWO_KNOWLEDGE_SOURCES", "unknown-source");
+        assert!(matches!(
+            Application::from_source(&refused),
+            Err(ApplicationError::Guided(
+                GuidedApplicationError::VocabularyInvalid
+            ))
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 
