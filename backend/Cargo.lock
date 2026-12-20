@@ -2052,6 +2052,7 @@ dependencies = [
  "jsonwebtoken",
  "knowledge",
  "language_profile",
+ "learning",
  "onboarding",
  "rand 0.10.5",
  "serde",
