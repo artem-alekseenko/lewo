@@ -1,4 +1,4 @@
-//! Feature 018 `knowledge` migration replay (T005).
+//! Feature 018 `knowledge` migration replay (T005) and L2 natural keys (T006).
 //!
 //! Spec Migration Requirements: forward replay of the 6xxx band on an empty database and
 //! on a database that already holds feature 001/004 data, with globally unique versions.
@@ -13,11 +13,16 @@ use api_runtime::composition::migrate::{
 };
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use sqlx::postgres::PgQueryResult;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 
 const KNOWLEDGE_TABLES: &[&str] = &[
+    "concepts",
     "l0_entry_senses",
     "l0_translations",
+    "lexemes",
+    "provenance_entries",
+    "senses",
     "source_declarations",
     "source_versions",
 ];
@@ -114,6 +119,109 @@ async fn assert_knowledge_schema(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
+fn assert_unique_violation(result: sqlx::Result<PgQueryResult>, what: &str) {
+    let err = result.expect_err(what);
+    let code = err.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23505"), "{what}: {err}");
+}
+
+async fn insert_lexeme(
+    pool: &PgPool,
+    id: &str,
+    lang: &str,
+    subject_type: &str,
+    category: Option<&str>,
+) -> sqlx::Result<PgQueryResult> {
+    sqlx::query(
+        "INSERT INTO knowledge.lexemes (lexeme_id, lang, normalized_form, subject_type,
+             lexical_category, display_form)
+         VALUES ($1::uuid, $2, 'bank', $3, $4, 'bank')",
+    )
+    .bind(id)
+    .bind(lang)
+    .bind(subject_type)
+    .bind(category)
+    .execute(pool)
+    .await
+}
+
+/// DM-005: the Lexeme identity tuple is unique. DM-001: one Sense per (Lexeme, Concept).
+async fn assert_knowledge_base_natural_keys(pool: &PgPool) -> Result<()> {
+    // Homographs: another language, subject type or category is another Lexeme.
+    for (id, lang, subject_type, category) in [
+        (
+            "0190f5d2-0000-7000-8000-000000000101",
+            "en",
+            "word",
+            Some("noun"),
+        ),
+        (
+            "0190f5d2-0000-7000-8000-000000000102",
+            "en",
+            "word",
+            Some("verb"),
+        ),
+        (
+            "0190f5d2-0000-7000-8000-000000000103",
+            "en",
+            "expression",
+            Some("noun"),
+        ),
+        (
+            "0190f5d2-0000-7000-8000-000000000104",
+            "fr",
+            "word",
+            Some("noun"),
+        ),
+        ("0190f5d2-0000-7000-8000-000000000105", "en", "word", None),
+    ] {
+        insert_lexeme(pool, id, lang, subject_type, category)
+            .await
+            .with_context(|| format!("distinct lexeme {lang}/{subject_type}/{category:?}"))?;
+    }
+    for (id, category) in [
+        ("0190f5d2-0000-7000-8000-000000000106", Some("noun")),
+        ("0190f5d2-0000-7000-8000-000000000107", None),
+    ] {
+        assert_unique_violation(
+            insert_lexeme(pool, id, "en", "word", category).await,
+            "a duplicate lexeme identity must be rejected",
+        );
+    }
+
+    let concept_sql = "INSERT INTO knowledge.concepts (concept_id, source_id, concept_key, status)
+         VALUES ($1::uuid, 'wiktionary-en-wiktextract', 'bank|noun|edge of a river', 'candidate')";
+    sqlx::query(concept_sql)
+        .bind("0190f5d2-0000-7000-8000-000000000201")
+        .execute(pool)
+        .await
+        .context("first concept")?;
+    assert_unique_violation(
+        sqlx::query(concept_sql)
+            .bind("0190f5d2-0000-7000-8000-000000000202")
+            .execute(pool)
+            .await,
+        "a duplicate concept key must be rejected",
+    );
+
+    let sense_sql = "INSERT INTO knowledge.senses (sense_id, lexeme_id, concept_id, gloss, status)
+         VALUES ($1::uuid, '0190f5d2-0000-7000-8000-000000000101'::uuid,
+                 '0190f5d2-0000-7000-8000-000000000201'::uuid, 'edge of a river', 'candidate')";
+    sqlx::query(sense_sql)
+        .bind("0190f5d2-0000-7000-8000-000000000301")
+        .execute(pool)
+        .await
+        .context("first sense")?;
+    assert_unique_violation(
+        sqlx::query(sense_sql)
+            .bind("0190f5d2-0000-7000-8000-000000000302")
+            .execute(pool)
+            .await,
+        "a second sense for the same lexeme and concept must be rejected",
+    );
+    Ok(())
+}
+
 async fn migrate_with_knowledge(db: &IsolatedDatabase) -> Result<PgPool> {
     let pool = db.connect_pool().await?;
     knowledge_ledger_migrator()?
@@ -137,6 +245,7 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
     }
     let combined = knowledge_ledger_migrator()?;
     assert!(combined.migrations.iter().any(|m| m.version == 6001));
+    assert!(combined.migrations.iter().any(|m| m.version == 6002));
     Ok(())
 }
 
@@ -183,6 +292,8 @@ async fn knowledge_migrations_replay_on_empty_database() -> Result<()> {
             assert_eq!(code.as_deref(), Some("23505"), "{err}");
         }
     }
+
+    assert_knowledge_base_natural_keys(&pool).await?;
 
     pool.close().await;
     db.cleanup().await
@@ -258,8 +369,8 @@ async fn knowledge_migrations_replay_on_database_with_001_004_data() -> Result<(
         .filter(|v| !reviewed_before.contains(v))
         .collect();
     assert!(
-        added.contains(&6001),
-        "6001 must be newly applied: {added:?}"
+        added.contains(&6001) && added.contains(&6002),
+        "6001 and 6002 must be newly applied: {added:?}"
     );
     assert!(added.iter().all(|v| *v / 1000 == 6), "{added:?}");
     assert_knowledge_schema(&pool).await?;
