@@ -5,10 +5,19 @@
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
 #   2. specs/004-registration-account-policy/contracts
 #      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js from .nvmrc)
-# Account-policy verification uses the exact Node.js version in the root
+#   3. specs/018-vocabulary-core/contracts
+#      (vocabulary; OpenAPI vocabulary.v1.openapi.yaml; Node.js from .nvmrc)
+# Account-policy and vocabulary verification use the exact Node.js version in the root
 # .nvmrc (FR-014). Ambient node is used when it is already that version
 # (CI setup-node). Otherwise the script selects an installed copy under
 # nvm's versions/node layout and fails closed if it is absent.
+# Drift is measured against the generated/ tree under review (the working tree
+# before regeneration), not against Git HEAD. On a clean checkout (CI) the two
+# are identical; before a commit this lets new or changed generated output be
+# verified. Any drift, hand edit or unexpected file still fails the gate.
+# generated/ may contain only regular files and directories with newline-free
+# names; a symbolic link, any other special entry or a newline-bearing name
+# fails the gate instead of escaping the comparison.
 # Do not reimplement this procedure in workflow YAML.
 set -euo pipefail
 
@@ -21,6 +30,7 @@ GENERATED=""
 ENFORCE_NODE_ENGINE=0
 PINNED_NPM=""
 TMP_CONTRACTS=""
+BASELINE_HASHES=""
 FIRST_PATHS=""
 SECOND_PATHS=""
 FIRST_HASHES=""
@@ -40,8 +50,26 @@ require_file() {
   [[ -f "${path}" ]] || die "missing required file: ${path}"
 }
 
+reject_special_entries() {
+  # Fail unless $2 is a real directory holding only regular files and
+  # directories whose names contain no newline. hash_tree compares regular
+  # files only and is line-based, so anything else (symbolic links, FIFOs,
+  # sockets, devices, newline-bearing names) must be rejected explicitly.
+  # Every reported entry keeps its "./" prefix, so even a name made only of
+  # newlines yields nonempty output after command substitution.
+  local label="$1" root="$2" offending
+  [[ ! -L "${root}" ]] || die "${label}: ${root} is a symbolic link"
+  [[ -d "${root}" ]] || die "${label}: ${root} is not a directory"
+  offending="$(cd "${root}" && find . \( ! -type f ! -type d \) -print -o -name $'*\n*' -print)"
+  if [[ -n "${offending}" ]]; then
+    printf '%s\n' "${offending}" >&2
+    die "${label}: ${root} contains entries that are not regular files or directories, or whose names contain a newline"
+  fi
+}
+
 hash_tree() {
   # Emit sorted "relpath<TAB>sha256" lines for every file under $1.
+  # Callers run reject_special_entries first.
   local root="$1"
   (
     cd "${root}"
@@ -61,7 +89,7 @@ cleanup() {
     rm -rf "${TMP_CONTRACTS}"
   fi
   local path
-  for path in "${FIRST_PATHS:-}" "${SECOND_PATHS:-}" "${FIRST_HASHES:-}" "${SECOND_HASHES:-}"; do
+  for path in "${BASELINE_HASHES:-}" "${FIRST_PATHS:-}" "${SECOND_PATHS:-}" "${FIRST_HASHES:-}" "${SECOND_HASHES:-}"; do
     if [[ -n "${path}" ]]; then
       rm -f -- "${path}"
     fi
@@ -145,6 +173,7 @@ verify_project() {
   CONTRACTS="${REPO_ROOT}/${contracts_rel}"
   GENERATED="${CONTRACTS}/generated"
   TMP_CONTRACTS=""
+  BASELINE_HASHES=""
   FIRST_PATHS=""
   SECOND_PATHS=""
   FIRST_HASHES=""
@@ -183,6 +212,13 @@ verify_project() {
     npm_check
   )
 
+  status "${label}: baseline snapshot of the generated/ tree under review"
+  [[ -e "${GENERATED}" || -L "${GENERATED}" ]] \
+    || die "${label}: missing generated/ tree; generate it and include it in the change"
+  reject_special_entries "${label}" "${GENERATED}"
+  BASELINE_HASHES="$(mktemp)"
+  hash_tree "${GENERATED}" >"${BASELINE_HASHES}"
+
   status "${label}: first generation: remove generated/ and npm run generate"
   rm -rf "${GENERATED}"
   (
@@ -195,27 +231,15 @@ verify_project() {
   [[ -f "${GENERATED}/${openapi_rel}" ]] \
     || die "${label}: missing OpenAPI output ${openapi_rel}"
 
-  status "${label}: Git baseline comparison — unstaged (working tree vs HEAD)"
-  if ! git -C "${REPO_ROOT}" diff --exit-code -- "${GENERATED}" >/dev/null; then
-    git -C "${REPO_ROOT}" --no-pager diff --stat -- "${GENERATED}" >&2 || true
-    die "${label}: regeneration changed unstaged tracked files under contracts/generated/"
+  status "${label}: baseline comparison (regenerated vs generated/ under review)"
+  reject_special_entries "${label}" "${GENERATED}"
+  FIRST_HASHES="$(mktemp)"
+  hash_tree "${GENERATED}" >"${FIRST_HASHES}"
+  if ! cmp -s "${BASELINE_HASHES}" "${FIRST_HASHES}"; then
+    diff -u "${BASELINE_HASHES}" "${FIRST_HASHES}" >&2 || true
+    die "${label}: regeneration does not reproduce contracts/generated/ (drift, hand edit or unexpected file)"
   fi
-
-  status "${label}: Git baseline comparison — staged (index vs HEAD)"
-  if ! git -C "${REPO_ROOT}" diff --cached --exit-code -- "${GENERATED}" >/dev/null; then
-    git -C "${REPO_ROOT}" --no-pager diff --cached --stat -- "${GENERATED}" >&2 || true
-    die "${label}: staged contracts/generated/ differs from HEAD baseline"
-  fi
-
-  status "${label}: untracked-file comparison (generated tree only)"
-  local untracked
-  untracked="$(
-    git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- "${GENERATED}" || true
-  )"
-  if [[ -n "${untracked}" ]]; then
-    printf '%s\n' "${untracked}" >&2
-    die "${label}: unexpected untracked files under contracts/generated/"
-  fi
+  status "${label}: baseline comparison: PASS"
 
   status "${label}: second clean generation (temporary project copy)"
   TMP_CONTRACTS="$(mktemp -d "${TMPDIR:-/tmp}/lewo-contracts-XXXXXX")"
@@ -276,9 +300,8 @@ verify_project() {
   status "${label}: path comparison: PASS"
 
   status "${label}: byte-hash comparison"
-  FIRST_HASHES="$(mktemp)"
+  reject_special_entries "${label}" "${TMP_CONTRACTS}/generated"
   SECOND_HASHES="$(mktemp)"
-  hash_tree "${GENERATED}" >"${FIRST_HASHES}"
   hash_tree "${TMP_CONTRACTS}/generated" >"${SECOND_HASHES}"
 
   if ! cmp -s "${FIRST_HASHES}" "${SECOND_HASHES}"; then
@@ -289,6 +312,7 @@ verify_project() {
 
   cleanup
   TMP_CONTRACTS=""
+  BASELINE_HASHES=""
   FIRST_PATHS=""
   SECOND_PATHS=""
   FIRST_HASHES=""
@@ -306,6 +330,12 @@ verify_project \
   "account-policy" \
   "specs/004-registration-account-policy/contracts" \
   "openapi/account-policy.v1.openapi.yaml" \
+  1
+
+verify_project \
+  "vocabulary" \
+  "specs/018-vocabulary-core/contracts" \
+  "openapi/vocabulary.v1.openapi.yaml" \
   1
 
 status "PASS"

@@ -1,0 +1,35 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "SenseView.json",
+    "type": "object",
+    "properties": {
+        "senseId": {
+            "$ref": "SenseId.json"
+        },
+        "language": {
+            "$ref": "LanguageTag.json"
+        },
+        "displayForm": {
+            "type": "string"
+        },
+        "status": {
+            "$ref": "SenseStatus.json"
+        },
+        "attribution": {
+            "type": "array",
+            "items": {
+                "$ref": "Attribution.json"
+            }
+        }
+    },
+    "required": [
+        "senseId",
+        "language",
+        "displayForm",
+        "status",
+        "attribution"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

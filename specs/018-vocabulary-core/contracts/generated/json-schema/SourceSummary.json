@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "SourceSummary.json",
+    "type": "object",
+    "properties": {
+        "sourceId": {
+            "$ref": "SourceId.json"
+        },
+        "sourceName": {
+            "type": "string"
+        },
+        "activeVersionLabel": {
+            "type": "string"
+        },
+        "activatedAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "licenceId": {
+            "$ref": "LicenceId.json"
+        },
+        "licenceUrl": {
+            "type": "string",
+            "format": "uri"
+        },
+        "changeNotice": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "sourceId",
+        "sourceName",
+        "activeVersionLabel",
+        "activatedAt",
+        "licenceId",
+        "licenceUrl",
+        "changeNotice"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

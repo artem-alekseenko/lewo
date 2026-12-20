@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/vocabulary-api-error.schema.json",
+    "type": "object",
+    "properties": {
+        "code": {
+            "$ref": "VocabularyErrorCode.json"
+        },
+        "messageId": {
+            "$ref": "MessageId.json"
+        },
+        "correlationId": {
+            "$ref": "CorrelationId.json"
+        },
+        "context": {
+            "$ref": "VocabularyErrorContext.json"
+        }
+    },
+    "required": [
+        "code",
+        "messageId",
+        "correlationId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Error envelope of 001/004 (code, messageId, correlationId, optional context)."
+}

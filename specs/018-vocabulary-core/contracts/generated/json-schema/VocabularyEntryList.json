@@ -1,0 +1,23 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/vocabulary-entry-list.schema.json",
+    "type": "object",
+    "properties": {
+        "entries": {
+            "type": "array",
+            "items": {
+                "$ref": "v1/vocabulary-entry.schema.json"
+            },
+            "maxItems": 50
+        },
+        "nextCursor": {
+            "$ref": "Cursor.json"
+        }
+    },
+    "required": [
+        "entries"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

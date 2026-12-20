@@ -1,0 +1,54 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LexicalCategory.json",
+    "anyOf": [
+        {
+            "type": "string",
+            "const": "noun"
+        },
+        {
+            "type": "string",
+            "const": "verb"
+        },
+        {
+            "type": "string",
+            "const": "adjective"
+        },
+        {
+            "type": "string",
+            "const": "adverb"
+        },
+        {
+            "type": "string",
+            "const": "pronoun"
+        },
+        {
+            "type": "string",
+            "const": "preposition"
+        },
+        {
+            "type": "string",
+            "const": "conjunction"
+        },
+        {
+            "type": "string",
+            "const": "numeral"
+        },
+        {
+            "type": "string",
+            "const": "interjection"
+        },
+        {
+            "type": "string",
+            "const": "particle"
+        },
+        {
+            "type": "string",
+            "const": "other"
+        },
+        {
+            "type": "string"
+        }
+    ],
+    "description": "Closed, versioned lexical category list; open enum on the wire."
+}

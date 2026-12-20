@@ -1,0 +1,62 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "VocabularyErrorCode.json",
+    "anyOf": [
+        {
+            "type": "string",
+            "const": "invalid_input"
+        },
+        {
+            "type": "string",
+            "const": "invalid_cursor"
+        },
+        {
+            "type": "string",
+            "const": "not_found"
+        },
+        {
+            "type": "string",
+            "const": "language_not_in_set"
+        },
+        {
+            "type": "string",
+            "const": "onboarding_incomplete"
+        },
+        {
+            "type": "string",
+            "const": "operation_conflict"
+        },
+        {
+            "type": "string",
+            "const": "language_set_changed"
+        },
+        {
+            "type": "string",
+            "const": "knowledge_changed"
+        },
+        {
+            "type": "string",
+            "const": "no_translations"
+        },
+        {
+            "type": "string",
+            "const": "vocabulary_limit_reached"
+        },
+        {
+            "type": "string",
+            "const": "language_not_missing"
+        },
+        {
+            "type": "string",
+            "const": "rate_limited"
+        },
+        {
+            "type": "string",
+            "const": "temporarily_unavailable"
+        },
+        {
+            "type": "string"
+        }
+    ],
+    "description": "Vocabulary error codes; open enum, clients ignore unknown values."
+}

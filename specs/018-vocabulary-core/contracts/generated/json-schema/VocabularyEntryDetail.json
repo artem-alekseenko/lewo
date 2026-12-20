@@ -1,0 +1,66 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/vocabulary-entry-detail.schema.json",
+    "type": "object",
+    "properties": {
+        "entryId": {
+            "$ref": "EntryId.json"
+        },
+        "conceptId": {
+            "$ref": "ConceptId.json"
+        },
+        "status": {
+            "$ref": "EntryStatus.json"
+        },
+        "languageSetVersion": {
+            "$ref": "LanguageSetVersion.json"
+        },
+        "typedLanguage": {
+            "$ref": "LanguageTag.json"
+        },
+        "selections": {
+            "$ref": "RecordSenseView.json"
+        },
+        "missingLanguages": {
+            "type": "array",
+            "items": {
+                "$ref": "LanguageTag.json"
+            }
+        },
+        "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server time."
+        },
+        "glossEn": {
+            "$ref": "GlossEn.json"
+        },
+        "lexicalCategory": {
+            "$ref": "LexicalCategory.json"
+        },
+        "subjectType": {
+            "$ref": "SubjectType.json"
+        },
+        "availableForMissing": {
+            "$ref": "RecordArraySenseView.json"
+        }
+    },
+    "required": [
+        "entryId",
+        "conceptId",
+        "status",
+        "languageSetVersion",
+        "typedLanguage",
+        "selections",
+        "missingLanguages",
+        "createdAt",
+        "glossEn",
+        "lexicalCategory",
+        "subjectType",
+        "availableForMissing"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Entry detail with senses that can complete a Draft entry (FR-019)."
+}

@@ -1,0 +1,24 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/confirm-vocabulary-sense-request.schema.json",
+    "type": "object",
+    "properties": {
+        "operationId": {
+            "$ref": "OperationId.json"
+        },
+        "language": {
+            "$ref": "LanguageTag.json"
+        },
+        "senseId": {
+            "$ref": "SenseId.json"
+        }
+    },
+    "required": [
+        "operationId",
+        "language",
+        "senseId"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

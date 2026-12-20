@@ -1,0 +1,12 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "RecordArraySenseView.json",
+    "type": "object",
+    "properties": {},
+    "unevaluatedProperties": {
+        "type": "array",
+        "items": {
+            "$ref": "SenseView.json"
+        }
+    }
+}
