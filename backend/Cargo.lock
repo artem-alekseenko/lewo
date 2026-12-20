@@ -2000,6 +2000,8 @@ name = "knowledge"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "serde",
+ "serde_json",
  "shared_kernel",
  "sqlx",
  "unicode-normalization",

@@ -4,3 +4,4 @@
 //! those belong in `domain`.
 
 pub mod quota_ledger;
+pub mod wiktextract;
