@@ -200,6 +200,7 @@ class ProductionPromotionFixture:
                                           "run_started_at": utc("12:00:10")}),
             "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
             "FIXTURE_POLLED": str(self.root / "polled"),
+            "FIXTURE_CANDIDATE_RUN": json.dumps({"status": "completed", "conclusion": "success", "run_attempt": 1}),
         }
         inputs = json.loads((MANIFEST_FIXTURE / "public-inputs.json").read_text())
         self.fingerprint = json.loads((MANIFEST_FIXTURE / "manifest.json").read_text())["public_input_sha256"]
@@ -225,6 +226,17 @@ class ProductionPromotionFixture:
                 else
                   printf '%s\\n' "$FIXTURE_SERVER_RUN"
                 fi ;;
+              'api --method POST -H X-GitHub-Api-Version: 2026-03-10 repos/artem-alekseenko/lewo/actions/workflows/production-candidate.yml/dispatches --input -')
+                [[ "$GH_TOKEN" == fixture-lewo-ci ]] || exit 97
+                cat > "$FIXTURE_PAYLOAD"
+                printf '{"workflow_run_id":77}\\n' ;;
+              'api repos/artem-alekseenko/lewo/actions/runs/77')
+                if [[ ! -e "$FIXTURE_POLLED" ]]; then
+                  touch "$FIXTURE_POLLED"
+                  printf '%s\\n' '{"status":"in_progress"}'
+                else
+                  printf '%s\\n' "$FIXTURE_CANDIDATE_RUN"
+                fi ;;
               'api repos/artem-alekseenko/lewo/actions/runs/99/attempts/1')
                 [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
                 printf '%s\\n' "$FIXTURE_CI_RUN" ;;
@@ -240,7 +252,7 @@ class ProductionPromotionFixture:
               *) exit 97 ;;
             esac
         """)
-        self.stub("sleep", "[[ \"$1\" == 15 ]]")
+        self.stub("sleep", "[[ \"$1\" == 15 || \"$1\" == 30 ]]")
         self.stub("docker", """
             case "$*" in
               'login ghcr.io --username fixture-actor --password-stdin') [[ "$(cat)" == "$GH_TOKEN" ]] ;;
@@ -474,10 +486,46 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertEqual(report["outcome"], "failed")
         self.assertIsNone(report["server_ready_at"])
 
-    def test_missing_candidate_fails_and_writes_no_dispatch_inputs(self):
-        result = self.run_step(self.candidate, "Resolve and verify the candidate for main", FIXTURE_MISSING_CANDIDATE="1")
+    def test_missing_candidate_on_replay_fails_and_writes_no_dispatch_inputs(self):
+        result = self.run_step(self.candidate, "Resolve and verify the candidate for main",
+                               GITHUB_EVENT_NAME="workflow_dispatch", FIXTURE_MISSING_CANDIDATE="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::No verified production candidate", result.stdout)
+        self.assertFalse(self.output.exists())
+
+    def rebuild(self, **env):
+        name = "Build and verify a candidate for exact main"
+        return self.run_step(self.candidate, name, GH_TOKEN="fixture-lewo-ci", FINGERPRINT=self.fingerprint, **env)
+
+    def test_missing_candidate_on_push_requests_an_exact_main_build(self):
+        self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main",
+                                        FIXTURE_MISSING_CANDIDATE="1"))
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        self.assertEqual(outputs, {"fingerprint": self.fingerprint, "rebuild": "true"})
+        self.assertIn("steps.rebuilt.outputs.source_run", self.candidate)
+        self.assertIn("actions: write", self.candidate)
+
+    def test_exact_main_build_is_verified_and_forwarded(self):
+        self.assert_passed(self.rebuild())
+        self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main"})
+        args = self.verifier_args.read_text().splitlines()
+        self.assertEqual(args[1:], ["--destination", REVISION, "--public-input-sha256", self.fingerprint,
+                                    "--run-id", "77", "--run-attempt", "1"])
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        self.assertEqual(outputs, {"source_run": "42", "source_attempt": "3", "digest": DIGEST})
+
+    def test_failed_exact_main_build_fails_without_outputs(self):
+        failed = json.dumps({"status": "completed", "conclusion": "failure", "run_attempt": 1})
+        result = self.rebuild(FIXTURE_CANDIDATE_RUN=failed)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::Exact-main candidate run 77 did not succeed", result.stdout)
+        self.assertFalse(self.verifier_args.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_exact_main_build_for_superseded_main_is_not_forwarded(self):
+        self.assert_passed(self.rebuild(FIXTURE_MAIN_TIP=OTHER_REVISION))
+        self.assertIn("Outcome `superseded`", self.summary.read_text())
+        self.assertFalse(self.verifier_args.exists())
         self.assertFalse(self.output.exists())
 
     def test_confirmed_deployment_with_identical_inputs_skips_dispatch(self):
