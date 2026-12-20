@@ -27,7 +27,7 @@ export interface BuildInvocationInput {
 export type { BuildInvocationInput as AgentBuildInvocationInput };
 
 /**
- * Minimal executor abstraction: exactly codex | cursor.
+ * Minimal executor abstraction: exactly codex | cursor | claude.
  * No plugin registry, capability negotiation, or fallback graph.
  */
 export interface AgentExecutor {
@@ -60,6 +60,11 @@ export const CHILD_ENV_ALLOWLIST = [
   "CURSOR_API_KEY",
   "CURSOR_API_ENDPOINT",
   "NO_OPEN_BROWSER",
+  // Claude Code CLI auth. Unset by default: the subscription login lives in
+  // the Claude config directory (`~/.claude`) and is read via HOME.
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CONFIG_DIR",
 ] as const;
 
 export function buildChildEnvironment(

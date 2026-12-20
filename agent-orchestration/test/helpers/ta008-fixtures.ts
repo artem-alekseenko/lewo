@@ -112,7 +112,7 @@ export class FakeNodeAgentExecutor implements AgentExecutor {
 export function makeExecutorConfig(input: {
   layout: DevCapabilityLayout;
   repositoryRoot: string;
-  backend?: "codex" | "cursor";
+  backend?: "codex" | "cursor" | "claude";
   processTimeoutMs?: number;
   maxStdoutBytes?: number;
   maxStderrBytes?: number;
@@ -130,6 +130,14 @@ export function makeExecutorConfig(input: {
     maxStderrBytes: input.maxStderrBytes ?? 4_096,
     codexExecutable: "codex",
     cursorAgentExecutable: "agent",
+    claudeExecutable: "claude",
+    ...(input.backend === "claude"
+      ? {
+          claudeModel: "claude-opus-5-5",
+          claudeInvocationModel: "claude-opus-5-5",
+          reasoningEffort: "high",
+        }
+      : {}),
   };
 }
 

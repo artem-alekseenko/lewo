@@ -32,7 +32,10 @@ import {
 } from "./development-runtime.js";
 import { applyDevelopmentOperatorEnvironment } from "../runtime/development-operator-environment.js";
 import { failBoundary } from "../storage/errors.js";
-import type { ModelRuntimeProfile } from "../contracts/model-runtime-profile.js";
+import type {
+  ModelRuntimeBackend,
+  ModelRuntimeProfile,
+} from "../contracts/model-runtime-profile.js";
 import {
   collectHistoricalModelInvocationAudit,
   type HistoricalModelAuditReport,
@@ -88,6 +91,8 @@ const EXPLICIT_MODEL_ENV_KEYS = [
   "LEWO_REVIEWER_CODEX_MODEL",
   "LEWO_EXECUTOR_CURSOR_MODEL",
   "LEWO_REVIEWER_CURSOR_MODEL",
+  "LEWO_EXECUTOR_CLAUDE_MODEL",
+  "LEWO_REVIEWER_CLAUDE_MODEL",
   "LEWO_EXECUTOR_REASONING_EFFORT",
   "LEWO_REVIEWER_REASONING_EFFORT",
   "LEWO_EXECUTOR_INVOCATION_MODEL",
@@ -144,8 +149,8 @@ function observeLegacyRole(
   const backendKey =
     role === "executor" ? "LEWO_EXECUTOR_BACKEND" : "LEWO_REVIEWER_BACKEND";
   const backendRaw = explicit[backendKey];
-  let backend: "codex" | "cursor" | null =
-    backendRaw === "cursor" ? "cursor" : null;
+  let backend: ModelRuntimeBackend | null =
+    backendRaw === "cursor" || backendRaw === "claude" ? backendRaw : null;
   let model: string | null = null;
   let reasoningEffort: string | null = null;
   let invocationModel: string | null = null;
@@ -199,6 +204,15 @@ function observeLegacyRole(
     invocationModel = model;
   } else if (backend === "cursor") {
     model = explicitCursorModel;
+    reasoningEffort = explicitEffort;
+    invocationModel = explicitInvocation;
+  } else if (backend === "claude") {
+    model =
+      explicit[
+        role === "executor"
+          ? "LEWO_EXECUTOR_CLAUDE_MODEL"
+          : "LEWO_REVIEWER_CLAUDE_MODEL"
+      ] ?? null;
     reasoningEffort = explicitEffort;
     invocationModel = explicitInvocation;
   }
@@ -342,6 +356,7 @@ function persistValidatedProfile(input: {
     readonly resolveAuthority?: typeof resolveModelRuntimeAuthority;
     readonly discoverCursor?: ResolveModelRuntimeAuthorityDeps["discoverCursor"];
     readonly discoverCodex?: ResolveModelRuntimeAuthorityDeps["discoverCodex"];
+    readonly discoverClaude?: ResolveModelRuntimeAuthorityDeps["discoverClaude"];
   };
 }): DevelopmentModelsShowResult {
   const decoded = decodeModelRuntimeProfile(input.profile);
@@ -351,6 +366,9 @@ function persistValidatedProfile(input: {
       : {}),
     ...(input.deps?.discoverCodex !== undefined
       ? { discoverCodex: input.deps.discoverCodex }
+      : {}),
+    ...(input.deps?.discoverClaude !== undefined
+      ? { discoverClaude: input.deps.discoverClaude }
       : {}),
   });
   persistModelRuntimeProfile({
@@ -367,6 +385,9 @@ function persistValidatedProfile(input: {
         ...(input.deps?.discoverCodex !== undefined
           ? { discoverCodex: input.deps.discoverCodex }
           : {}),
+        ...(input.deps?.discoverClaude !== undefined
+          ? { discoverClaude: input.deps.discoverClaude }
+          : {}),
       }));
   return showDevelopmentModels(input.operatorEnv, resolve);
 }
@@ -379,6 +400,7 @@ export function initDevelopmentModels(
     readonly isRuntimeLive?: (env: NodeJS.ProcessEnv) => boolean;
     readonly discoverCursor?: ResolveModelRuntimeAuthorityDeps["discoverCursor"];
     readonly discoverCodex?: ResolveModelRuntimeAuthorityDeps["discoverCodex"];
+    readonly discoverClaude?: ResolveModelRuntimeAuthorityDeps["discoverClaude"];
   },
 ): DevelopmentModelsShowResult {
   const operatorEnv = applyDevelopmentOperatorEnvironment({ ...env });
@@ -426,6 +448,9 @@ export function initDevelopmentModels(
       ...(deps?.discoverCodex !== undefined
         ? { discoverCodex: deps.discoverCodex }
         : {}),
+      ...(deps?.discoverClaude !== undefined
+        ? { discoverClaude: deps.discoverClaude }
+        : {}),
     },
   });
 }
@@ -438,6 +463,7 @@ export function setDevelopmentModelRole(
     readonly isRuntimeLive?: (env: NodeJS.ProcessEnv) => boolean;
     readonly discoverCursor?: ResolveModelRuntimeAuthorityDeps["discoverCursor"];
     readonly discoverCodex?: ResolveModelRuntimeAuthorityDeps["discoverCodex"];
+    readonly discoverClaude?: ResolveModelRuntimeAuthorityDeps["discoverClaude"];
   },
 ): DevelopmentModelsShowResult {
   const operatorEnv = applyDevelopmentOperatorEnvironment({ ...env });
@@ -494,6 +520,9 @@ export function setDevelopmentModelRole(
         : {}),
       ...(deps?.discoverCodex !== undefined
         ? { discoverCodex: deps.discoverCodex }
+        : {}),
+      ...(deps?.discoverClaude !== undefined
+        ? { discoverClaude: deps.discoverClaude }
         : {}),
     },
   });

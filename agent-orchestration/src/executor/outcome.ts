@@ -103,7 +103,8 @@ export type AgentOutcomeReadResult =
   | ({ kind: "protocol_invalid" } & AgentOutcomeProtocolInvalid);
 
 /**
- * Cursor's JSON print mode carries the final assistant text in `result`.
+ * Cursor's JSON print mode carries the final assistant text in `result`;
+ * Claude Code `-p --output-format json` uses the same terminal object shape.
  * Accept it only when the worktree outcome leaf is genuinely absent, the CLI
  * output is complete and successful, and the inner text passes the same strict
  * executor outcome decoder as the file protocol. No prose or code fences.

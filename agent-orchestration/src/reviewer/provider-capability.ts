@@ -7,11 +7,15 @@ import {
 import { failBoundary } from "../storage/errors.js";
 import { ensureDirContained } from "../storage/safe-path.js";
 import {
+  assertClaudeCliContract,
   assertCursorReviewerHelpContract,
+  discoverClaudeCapabilityCatalog,
   discoverCursorCapabilityCatalog,
   parseCursorHelpCapabilities,
   parseCursorModelsList,
+  resolveClaudeInvocationModel,
   resolveCursorInvocationModel,
+  type ClaudeCapabilityCatalog,
   type CursorCapabilityCatalog,
 } from "../runtime/model-runtime-capability.js";
 import {
@@ -32,6 +36,8 @@ const CAPABILITY_PROBE_MAX_BUFFER = 1024 * 1024;
  * Cursor (TA029): prove bubblewrap confinement substrate, `--mode ask`
  * help contract, and catalog pin. Never invokes model inference.
  * Ask-mode help is not the filesystem security proof.
+ * Claude: prove the CLI documents the read-only reviewer flags and that the
+ * configured pin is the allowlisted profile model. Never invokes a model.
  */
 export function assertReviewerProviderCapabilities(
   config: ReviewerRuntimeConfig,
@@ -53,10 +59,46 @@ export function assertReviewerProviderCapabilities(
     assertCursorReviewerCapabilities(config);
     return;
   }
+  if (config.backend === "claude") {
+    assertClaudeReviewerCapabilities(config);
+    return;
+  }
   failBoundary(
     "orchestration_invariant_failed",
     "unsupported reviewer backend for capability probe",
   );
+}
+
+export function assertClaudeReviewerCapabilities(
+  config: ReviewerRuntimeConfig,
+  catalog?: ClaudeCapabilityCatalog,
+): void {
+  const model = config.claudeModel?.trim();
+  const effort = config.reasoningEffort?.trim();
+  if (model === undefined || model.length === 0 || effort === undefined || effort.length === 0) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Claude backend requires an explicit model and reasoningEffort",
+    );
+  }
+  const resolved = catalog ?? discoverClaudeCapabilityCatalog(config.claudeExecutable);
+  assertClaudeCliContract(resolved);
+  if (!/--disable-slash-commands\b/.test(resolved.helpText)) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "claude CLI does not document --disable-slash-commands",
+    );
+  }
+  const pin = resolveClaudeInvocationModel({
+    selection: { backend: "claude", model, reasoningEffort: effort },
+    catalog: resolved,
+  });
+  if (config.claudeInvocationModel?.trim() !== pin) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "reviewer Claude invocation model does not match the proven pin",
+    );
+  }
 }
 
 export function assertCursorReviewerCapabilities(

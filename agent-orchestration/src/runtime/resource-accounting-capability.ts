@@ -36,12 +36,26 @@ export const CODEX_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCapa
       "codex exec --json reports terminal usage; interrupted calls can lack usage",
   };
 
+export const CLAUDE_RESOURCE_ACCOUNTING_CAPABILITY: BackendResourceAccountingCapability =
+  {
+    backend: "claude",
+    providerInvocationAccounting: "trusted",
+    tokenAccounting: "unsupported",
+    evidence:
+      "claude -p --output-format json reports terminal usage; interrupted calls can lack usage",
+  };
+
 export function resourceAccountingCapabilityForBackend(
   backend: ModelRuntimeBackend,
 ): BackendResourceAccountingCapability {
-  return backend === "cursor"
-    ? CURSOR_RESOURCE_ACCOUNTING_CAPABILITY
-    : CODEX_RESOURCE_ACCOUNTING_CAPABILITY;
+  switch (backend) {
+    case "cursor":
+      return CURSOR_RESOURCE_ACCOUNTING_CAPABILITY;
+    case "claude":
+      return CLAUDE_RESOURCE_ACCOUNTING_CAPABILITY;
+    default:
+      return CODEX_RESOURCE_ACCOUNTING_CAPABILITY;
+  }
 }
 
 export interface ProfileResourceAccountingCapability {
