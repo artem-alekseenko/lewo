@@ -1,5 +1,58 @@
 //! Inbound adapter boundary for `knowledge`.
 //!
 //! Construction and inbound-adapter boundaries. Domain rules remain in `domain`.
+//!
+//! [`KnowledgeRuntime`] is the public interface that `api_runtime` and `learning`
+//! composition use to check and read senses of a concept (data-model.md public
+//! interface, FR-004, FR-019).
 
 pub mod snapshot_import;
+
+use sqlx::PgPool;
+
+pub use crate::application::lookup::SenseView;
+pub use crate::application::ports::store::KnowledgeStoreError;
+use crate::application::selection;
+pub use crate::application::selection::{SelectedSense, SelectionCheck};
+use crate::domain::concept::ConceptId;
+use crate::domain::language::LanguageTag;
+use crate::domain::sense::SenseId;
+use crate::infrastructure::lookup_store::PgLookupStore;
+
+/// Knowledge facade over the runtime `lewo_knowledge` pool with private adapter
+/// construction.
+#[derive(Debug, Clone)]
+pub struct KnowledgeRuntime {
+    store: PgLookupStore,
+}
+
+impl KnowledgeRuntime {
+    /// Construct the facade from a prepared `lewo_knowledge` pool.
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self {
+            store: PgLookupStore::new(pool),
+        }
+    }
+
+    /// Confirms that every sense of `sense_ids` is a served sense of `concept_id`.
+    /// A sense of another concept, a withdrawn or an unknown sense gives
+    /// [`SelectionCheck::KnowledgeChanged`] (FR-004, FM-003).
+    pub async fn resolve_selection(
+        &self,
+        concept_id: ConceptId,
+        sense_ids: &[SenseId],
+    ) -> Result<SelectionCheck, KnowledgeStoreError> {
+        selection::resolve_selection(&self.store, concept_id, sense_ids).await
+    }
+
+    /// Senses of `concept_id` in `languages` with their status and provenance
+    /// (entry detail and FR-019).
+    pub async fn senses_for_concept(
+        &self,
+        concept_id: ConceptId,
+        languages: &[LanguageTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
+        selection::senses_for_concept(&self.store, concept_id, languages).await
+    }
+}

@@ -12,8 +12,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use super::knowledge_repository::PgKnowledgeRepository;
 use crate::application::ports::store::{
-    KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore, SourceQuery,
-    StoredSense,
+    ConceptSenseStore, KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore,
+    SourceQuery, StoredSense,
 };
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
@@ -110,6 +110,19 @@ fn tags(languages: &[LanguageTag]) -> Vec<&str> {
 
 fn unavailable(_: sqlx::Error) -> KnowledgeStoreError {
     KnowledgeStoreError::Unavailable
+}
+
+#[async_trait]
+impl ConceptSenseStore for PgLookupStore {
+    async fn senses_of_concept(
+        &self,
+        concept_id: ConceptId,
+    ) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
+        let mut conn = self.pool.acquire().await.map_err(unavailable)?;
+        PgKnowledgeRepository
+            .senses_by_concept(&mut conn, concept_id)
+            .await
+    }
 }
 
 #[async_trait]

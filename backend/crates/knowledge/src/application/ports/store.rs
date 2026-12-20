@@ -105,6 +105,17 @@ pub struct SourceQuery {
     pub languages: Vec<LanguageTag>,
 }
 
+/// Read of the L2 senses of one concept (data-model.md public interface).
+#[async_trait]
+pub trait ConceptSenseStore: Send + Sync {
+    /// Every sense of `concept_id` in all languages, `withdrawn` ones included.
+    /// An unknown concept has no senses.
+    async fn senses_of_concept(
+        &self,
+        concept_id: ConceptId,
+    ) -> Result<Vec<StoredSense>, KnowledgeStoreError>;
+}
+
 /// Reads of L2 and L1 outside a write transaction.
 #[async_trait]
 pub trait LookupStore: Send + Sync {
