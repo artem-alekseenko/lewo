@@ -1999,6 +1999,7 @@ dependencies = [
 name = "knowledge"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "shared_kernel",
  "unicode-normalization",
 ]

@@ -1,0 +1,178 @@
+//! `KnowledgeSource` port, `SourceDeclaration` and `QuotaPolicy`
+//! (ADR 0003 sections 1 and 2, data-model.md, FR-011).
+
+use std::fmt;
+
+use async_trait::async_trait;
+
+use crate::domain::language::LanguageTag;
+use crate::domain::lexeme::LexicalCategory;
+use crate::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
+use crate::domain::sense::Gloss;
+
+/// Whether results of a source may enter the knowledge base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StoragePermission {
+    Store,
+    Transient,
+}
+
+/// What produces the answers of a source. `MachineLearned` is AI (Principle VII).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceKind {
+    Dictionary,
+    MachineLearned,
+}
+
+/// Whether user-typed text leaves LEWO when the source is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PrivacyClass {
+    Local,
+    ThirdParty,
+}
+
+/// Unit in which a free quota is counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuotaUnit {
+    Requests,
+    Characters,
+}
+
+/// Quota period and its reset rule. Periods reset at UTC boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuotaPeriod {
+    HourlyUtc,
+    DailyUtc,
+    CalendarMonthUtc,
+}
+
+/// What a free quota is counted against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuotaScope {
+    PerKey,
+    PerOutgoingIp,
+}
+
+/// Share of the free quota LEWO may use, in whole percent from 1 to 100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct QuotaMargin(u8);
+
+impl QuotaMargin {
+    /// The default safety margin of 90% (ADR 0003 section 2).
+    pub const DEFAULT: Self = Self(90);
+
+    /// Accepts 1 to 100 percent.
+    #[must_use]
+    pub const fn from_percent(percent: u8) -> Option<Self> {
+        if matches!(percent, 1..=100) {
+            Some(Self(percent))
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub const fn percent(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for QuotaMargin {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Declared free quota of a source (ADR 0003 section 2).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct QuotaPolicy {
+    pub unit: QuotaUnit,
+    pub limit: u64,
+    pub period: QuotaPeriod,
+    pub scope: QuotaScope,
+    pub margin: QuotaMargin,
+}
+
+/// Versioned declaration of one source (ADR 0003 section 1).
+///
+/// A local snapshot declares no quota (`quota: None`) and skips the ledger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceDeclaration {
+    pub source_id: SourceId,
+    pub declaration_version: u32,
+    pub licence: Licence,
+    pub storage_permission: StoragePermission,
+    pub kind: SourceKind,
+    /// Supported BCP 47 language tags.
+    pub languages: Vec<String>,
+    pub privacy_class: PrivacyClass,
+    pub quota: Option<QuotaPolicy>,
+    /// Template of the attribution URL of one source entry.
+    pub attribution_template: String,
+}
+
+/// One question to a source: a lookup key and the languages to translate into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceRequest {
+    pub language: LanguageTag,
+    /// Lookup key produced by `lexeme-normalization/1`.
+    pub lookup_key: String,
+    pub target_languages: Vec<LanguageTag>,
+}
+
+/// One translation of a source sense.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceTranslation {
+    pub language: LanguageTag,
+    pub display_form: String,
+}
+
+/// One sense as a source returned it, before combining (ADR 0003 section 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceSense {
+    /// Identifier of the sense inside the source.
+    pub source_sense_key: String,
+    pub display_form: String,
+    pub lexical_category: LexicalCategory,
+    pub gloss: Gloss,
+    pub attribution_url: AttributionUrl,
+    pub translations: Vec<SourceTranslation>,
+}
+
+/// Answer of a source for one request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceAnswer {
+    pub source_version_id: SourceVersionId,
+    pub senses: Vec<SourceSense>,
+}
+
+/// Why a source gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceError {
+    /// The source has no usable version or cannot be reached.
+    Unavailable,
+    /// The provider reported its quota as exceeded.
+    QuotaExceeded,
+}
+
+impl fmt::Display for SourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable => f.write_str("knowledge source is unavailable"),
+            Self::QuotaExceeded => f.write_str("knowledge source quota is exceeded"),
+        }
+    }
+}
+
+impl std::error::Error for SourceError {}
+
+/// Provider-neutral port to one external knowledge source (ADR 0003 section 1).
+#[async_trait]
+pub trait KnowledgeSource: Send + Sync {
+    /// The declaration of this source.
+    fn declaration(&self) -> &SourceDeclaration;
+
+    /// Returns the senses of the requested key with translations into the
+    /// requested languages only.
+    async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError>;
+}
