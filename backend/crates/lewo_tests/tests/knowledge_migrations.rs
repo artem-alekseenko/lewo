@@ -3,15 +3,11 @@
 //!
 //! Spec Migration Requirements: forward replay of the 6xxx band on an empty database and
 //! on a database that already holds feature 001/004 data, with globally unique versions.
-//! The 6xxx migrations are appended to the reviewed 1xxx–5xxx ledger in one SQLx
-//! migrator, the same way the reviewed runner combines its directories.
-
-use std::collections::BTreeSet;
+//! The 6xxx band is registered in the reviewed migrator (T008), which rejects duplicate
+//! versions; the prior-data case first applies only the reviewed 1xxx–5xxx ledger.
 
 use anyhow::{Context, Result, ensure};
-use api_runtime::composition::migrate::{
-    MigrationConnection, reviewed_migrator, run_reviewed_migrations,
-};
+use api_runtime::composition::migrate::reviewed_migrator;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgQueryResult;
@@ -32,23 +28,20 @@ const KNOWLEDGE_TABLES: &[&str] = &[
     "source_versions",
 ];
 
-/// Reviewed ledger plus the `knowledge` 6xxx band, rejecting duplicate versions.
+/// Reviewed ledger including the `knowledge` 6xxx band.
 fn knowledge_ledger_migrator() -> Result<Migrator> {
-    let reviewed = reviewed_migrator().context("reviewed migrator")?;
-    let knowledge = sqlx::migrate!("../../migrations/knowledge");
-    let mut migrations: Vec<_> = reviewed.migrations.iter().cloned().collect();
-    migrations.extend(knowledge.migrations.iter().cloned());
-    migrations.sort();
-    let mut seen = BTreeSet::new();
-    for migration in &migrations {
-        ensure!(
-            seen.insert(migration.version),
-            "duplicate migration version {}",
-            migration.version
-        );
-    }
+    reviewed_migrator().context("reviewed migrator")
+}
+
+/// Reviewed ledger before the `knowledge` band: features 001 to 004 only.
+fn prior_ledger_migrator() -> Result<Migrator> {
+    let migrations: Vec<_> = knowledge_ledger_migrator()?
+        .migrations
+        .iter()
+        .filter(|migration| migration.version < 6000)
+        .cloned()
+        .collect();
     let mut migrator = Migrator::with_migrations(migrations);
-    migrator.set_ignore_missing(false);
     migrator.set_locking(true);
     Ok(migrator)
 }
@@ -325,10 +318,11 @@ async fn knowledge_migrations_replay_on_empty_database() -> Result<()> {
 async fn knowledge_migrations_replay_on_database_with_001_004_data() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env.create_isolated_database("knowledge_mig_prior").await?;
-    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+    let pool = db.connect_pool().await?;
+    prior_ledger_migrator()?
+        .run(&pool)
         .await
         .context("apply reviewed 001/004 migrations")?;
-    let pool = db.connect_pool().await?;
 
     // Representative 001 (identity, language profile) and 004 (account policy) rows.
     sqlx::query(
