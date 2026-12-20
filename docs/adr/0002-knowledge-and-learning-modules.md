@@ -1,6 +1,6 @@
 # ADR 0002: Knowledge and Learning Modules
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-20)
 - **Date**: 2026-12-19
 - **Decision owners**: Product owner; backend and product architecture
 - **Related**: Constitution 2.0.0 Principles I, V, IX, XII, XIV, XV;
