@@ -8,7 +8,7 @@ use std::fmt;
 
 use sqlx::PgPool;
 
-use crate::application::ports::{QuotaPeriod, QuotaPolicy};
+use crate::application::ports::{QuotaPeriod, QuotaPolicy, SourceDeclaration};
 use crate::domain::provenance::SourceId;
 
 /// Reserves `cost` in one atomic statement. The row of the current period is
@@ -73,6 +73,8 @@ pub enum QuotaDecision {
     Reserved(QuotaReservation),
     /// The cap would be exceeded or the source is exhausted: skip it (FM-009).
     Refused,
+    /// The source declares no free quota, so the ledger was not used.
+    Unmetered,
 }
 
 /// Ledger failure.
@@ -138,6 +140,23 @@ impl PgQuotaLedger {
             }),
             None => QuotaDecision::Refused,
         })
+    }
+
+    /// Reserves `cost` under the declared quota of a source. A source without a
+    /// quota skips the ledger and is [`QuotaDecision::Unmetered`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QuotaLedgerError::Unavailable`] when the statement fails.
+    pub async fn reserve_for(
+        &self,
+        declaration: &SourceDeclaration,
+        cost: u64,
+    ) -> Result<QuotaDecision, QuotaLedgerError> {
+        match &declaration.quota {
+            Some(policy) => self.reserve(&declaration.source_id, policy, cost).await,
+            None => Ok(QuotaDecision::Unmetered),
+        }
     }
 
     /// Moves the reserved cost to `used` after the call was sent.
