@@ -11,6 +11,7 @@
  */
 
 import assert from "node:assert/strict";
+import { ORDINARY_CHECKS_VERIFICATION_AUTHORITY } from "../../src/plan/verification-authority.js";
 import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -647,6 +648,8 @@ describe("TA017 DevelopmentRunWorkflow integration — autonomous commit path", 
         repositoryKey: REPO_KEY,
         planSourceRevision: planRev,
         sourcePlanLocator: PLAN_LOCATOR,
+        // Same authority the campaign client binds; it is part of planDigest.
+        verificationAuthority: ORDINARY_CHECKS_VERIFICATION_AUTHORITY,
       },
       {
         resolveRepositoryRoot: () => repoRoot,
