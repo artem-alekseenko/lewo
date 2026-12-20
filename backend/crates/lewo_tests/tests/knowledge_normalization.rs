@@ -6,7 +6,8 @@
 //! 1–100 scalar values without control characters are accepted; others are rejected.
 
 use knowledge::domain::normalization::{
-    LEXEME_NORMALIZATION_RULE, MAX_FORM_SCALARS, NormalizationError, normalize,
+    LEXEME_NORMALIZATION_RULE, MAX_FORM_SCALARS, NormalizationError, key_is_normalized_form,
+    lookup_key, normalize,
 };
 
 fn key(language: &str, form: &str) -> String {
@@ -262,6 +263,55 @@ fn empty_forms_and_unsupported_languages_are_rejected() {
     assert_eq!(normalize("he", "\u{05B8}"), Err(NormalizationError::Empty));
     assert_eq!(
         normalize("de", "Haus"),
+        Err(NormalizationError::UnsupportedLanguage)
+    );
+}
+
+#[test]
+fn key_equals_normalized_form_except_in_arabic_hebrew_and_serbian() {
+    for language in ["en", "fr", "it", "pt", "ru", "zh", "pt-BR"] {
+        assert_eq!(key_is_normalized_form(language), Ok(true), "{language}");
+    }
+    for language in ["ar", "he", "sr", "sr-Latn"] {
+        assert_eq!(key_is_normalized_form(language), Ok(false), "{language}");
+    }
+    assert_eq!(
+        key_is_normalized_form("de"),
+        Err(NormalizationError::UnsupportedLanguage)
+    );
+}
+
+#[test]
+fn lookup_key_of_a_normalized_form_equals_the_key_without_the_length_limit() {
+    for (language, form) in [
+        ("en", "Straße"),
+        ("sr", "Љубав"),
+        ("sr", "ǈubav"),
+        ("ar", "\u{0643}\u{064E}\u{062A}\u{064E}\u{0628}\u{064E}"),
+        (
+            "he",
+            "\u{05E9}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}",
+        ),
+        ("zh", "\u{6C34}"),
+    ] {
+        let normalized = normalize(language, form).expect("valid form");
+        assert_eq!(
+            lookup_key(language, normalized.normalized()).as_deref(),
+            Ok(normalized.key()),
+            "{language} {form}"
+        );
+    }
+
+    // Case folding can lengthen a valid form beyond the input limit.
+    let long =
+        normalize("sr", &"\u{0428}\u{00DF}".repeat(MAX_FORM_SCALARS / 2)).expect("valid form");
+    assert!(long.normalized().chars().count() > MAX_FORM_SCALARS);
+    assert_eq!(
+        lookup_key("sr", long.normalized()).as_deref(),
+        Ok(long.key())
+    );
+    assert_eq!(
+        lookup_key("de", "x"),
         Err(NormalizationError::UnsupportedLanguage)
     );
 }

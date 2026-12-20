@@ -105,6 +105,16 @@ impl NormalizedForm {
     }
 }
 
+/// Whether the lookup key of every form in `language_tag` equals its normalized
+/// form. It is false for `ar`, `he` and `sr`, where distinct normalized forms can
+/// share one key.
+pub fn key_is_normalized_form(language_tag: &str) -> Result<bool, NormalizationError> {
+    Ok(matches!(
+        Profile::for_tag(language_tag)?,
+        Profile::Cased | Profile::Uncased
+    ))
+}
+
 /// Applies `lexeme-normalization/1` to `form` in the language `language_tag`.
 pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, NormalizationError> {
     let profile = Profile::for_tag(language_tag)?;
@@ -128,7 +138,32 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
         display.to_owned()
     };
 
-    let key: String = match profile {
+    let key = derive_key(profile, &normalized);
+    if key.is_empty() {
+        return Err(NormalizationError::Empty);
+    }
+
+    Ok(NormalizedForm {
+        display: display.to_owned(),
+        normalized,
+        key,
+    })
+}
+
+/// Derives the lookup key of a stored normalized form in `language_tag`.
+///
+/// The input length limit applies to the form as written, not to its normalized
+/// form, which case folding can lengthen (`ß` → `ss`). So this function checks
+/// neither length nor control characters; it only applies the key step of
+/// [`normalize`]. For a valid form `f`, `lookup_key(tag, normalize(tag, f)?.normalized())`
+/// equals `normalize(tag, f)?.key()`.
+pub fn lookup_key(language_tag: &str, normalized_form: &str) -> Result<String, NormalizationError> {
+    Ok(derive_key(Profile::for_tag(language_tag)?, normalized_form))
+}
+
+/// The key step of `lexeme-normalization/1`, applied to a normalized form.
+fn derive_key(profile: Profile, normalized: &str) -> String {
+    match profile {
         Profile::Arabic => normalized
             .chars()
             .filter(|c| !is_tashkeel(*c))
@@ -139,18 +174,9 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
             .filter(|c| !is_niqqud(*c))
             .nfc()
             .collect(),
-        Profile::Serbian => transliterate_serbian(&normalized).nfc().collect(),
-        Profile::Cased | Profile::Uncased => normalized.clone(),
-    };
-    if key.is_empty() {
-        return Err(NormalizationError::Empty);
+        Profile::Serbian => transliterate_serbian(normalized).nfc().collect(),
+        Profile::Cased | Profile::Uncased => normalized.to_owned(),
     }
-
-    Ok(NormalizedForm {
-        display: display.to_owned(),
-        normalized,
-        key,
-    })
 }
 
 /// Unicode default full case folding (`CaseFolding.txt` statuses C and F),

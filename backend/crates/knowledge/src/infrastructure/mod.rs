@@ -4,6 +4,7 @@
 //! those belong in `domain`.
 
 pub mod import_audit;
+pub mod knowledge_repository;
 pub mod l0_repository;
 pub mod quota_ledger;
 pub mod wiktextract;
