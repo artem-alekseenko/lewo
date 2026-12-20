@@ -244,6 +244,27 @@ class VerifyProductionCandidateTests(CandidateEvidenceFixture, unittest.TestCase
         with self.assertRaisesRegex(ValueError, "image config digest"):
             self.verify()
 
+    def test_policy_fingerprint_ignores_tests_and_fixtures_only(self):
+        def commit(path, text):
+            file = self.repo / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+            git(self.repo, "add", path)
+            git(self.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--quiet", "-m", path)
+            return git(self.repo, "rev-parse", "HEAD")
+
+        base = commit("deploy/scripts/release.py", "policy\n")
+        for path in ("deploy/scripts/test_release.py", "deploy/scripts/fixtures/sample.json",
+                     "deploy/scripts/image_archive_test_fixtures.py"):
+            with self.subTest(path=path):
+                self.assertEqual(policy_fingerprint(self.repo, commit(path, path)), policy_fingerprint(self.repo, base))
+        for path in ("deploy/scripts/release.py", "deploy/scripts/lib/helper.py",
+                     ".github/workflows/production-candidate.yml"):
+            with self.subTest(path=path):
+                before = policy_fingerprint(self.repo, "HEAD")
+                self.assertNotEqual(policy_fingerprint(self.repo, commit(path, path + " changed")), before)
+
     def test_explicit_recovery_requires_exact_current_main(self):
         self.manifest = replace(self.manifest, pr_number=None, head_sha=None, base_sha=None)
         recovery = (self.run["id"], self.run["run_attempt"])
@@ -409,8 +430,9 @@ class ProducerToDispatchTests(CandidateEvidenceFixture, ProductionPromotionFixtu
     def test_expired_produced_candidate_never_dispatches(self):
         expiry = json.loads((FIXTURES / "rejections.json").read_bytes())["expired_at"]
         result = self.promote(FIXTURE_NOW=expiry)
-        self.assertEqual(result.returncode, 1)
+        self.assert_passed(result)
         self.assertIn("scan has expired", result.stderr)
+        self.assertIn("rebuild=true", self.output.read_text())
         self.assertNotIn("source_run=", self.output.read_text())
         self.assertEqual(self.payload.read_text(), "")
 
@@ -426,9 +448,10 @@ class ProducerToDispatchTests(CandidateEvidenceFixture, ProductionPromotionFixtu
         self.assertEqual(git(self.repo, "diff", "--name-only", self.build, docs), "README.md")
         self.set_destination(docs)
         result = self.promote()
-        self.assertEqual(result.returncode, 1)
+        self.assert_passed(result)
         self.assertIn("does not match the full destination tree", result.stderr)
-        self.assertIn("Outcome `missing-candidate`", self.summary.read_text())
+        self.assertIn("building one for exact main", self.summary.read_text())
+        self.assertIn("rebuild=true", self.output.read_text())
         self.assertEqual(self.payload.read_text(), "")
 
 

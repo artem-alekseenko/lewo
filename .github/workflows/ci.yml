@@ -266,17 +266,18 @@ jobs:
         (inputs.revision != '' || inputs.source_run != '' || inputs.source_attempt != '')) ||
        (github.event_name == 'push' && !github.event.deleted))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # A push without a matching candidate builds one for exact main (up to 90 minutes).
+    timeout-minutes: 110
     permissions:
-      actions: read
+      actions: write
       contents: read
       packages: read
       pull-requests: read
       statuses: read
     outputs:
-      source_run: ${{ steps.candidate.outputs.source_run }}
-      source_attempt: ${{ steps.candidate.outputs.source_attempt }}
-      digest: ${{ steps.candidate.outputs.digest }}
+      source_run: ${{ steps.candidate.outputs.source_run || steps.rebuilt.outputs.source_run }}
+      source_attempt: ${{ steps.candidate.outputs.source_attempt || steps.rebuilt.outputs.source_attempt }}
+      digest: ${{ steps.candidate.outputs.digest || steps.rebuilt.outputs.digest }}
       promotion_started_at: ${{ steps.destination.outputs.promotion_started_at }}
     steps:
       - name: Check the destination
@@ -353,10 +354,60 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if ! candidate=$(python3 deploy/scripts/verify_production_candidate.py --destination "$GITHUB_SHA" \
             --public-input-sha256 "$fingerprint" "${recovery[@]}"); then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              # A release policy change or a direct push leaves no usable PR candidate.
+              echo '::warning::No verified PR candidate. Building a candidate for exact main.'
+              printf 'No verified PR candidate for `%s`; building one for exact main.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              printf 'fingerprint=%s\nrebuild=true\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo '::error::No verified production candidate. Prepare exact main, then run CI with the revision, source_run, and source_attempt.'
             printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          source_run=$(jq -er '.run_id | numbers' <<< "$candidate")
+          source_attempt=$(jq -er '.run_attempt | numbers' <<< "$candidate")
+          digest=$(jq -er '.registry_manifest_digest | strings' <<< "$candidate")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'source_run=%s\nsource_attempt=%s\ndigest=%s\n' "$source_run" "$source_attempt" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified [candidate run %s attempt %s](https://github.com/%s/actions/runs/%s/attempts/%s) for `%s`.\n' \
+            "$source_run" "$source_attempt" "$GITHUB_REPOSITORY" "$source_run" "$source_attempt" "$GITHUB_SHA" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and verify a candidate for exact main
+        if: steps.candidate.outputs.rebuild == 'true'
+        id: rebuilt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINGERPRINT: ${{ steps.candidate.outputs.fingerprint }}
+        run: |
+          : "${FINGERPRINT:?Candidate input fingerprint required}"
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/production-candidate.yml/dispatches"
+          response=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" --input - <<< '{"ref":"main"}')
+          run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
+          printf 'Exact-main candidate: [%s](https://github.com/%s/actions/runs/%s)\n' \
+            "$run_id" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          for poll in {1..200}; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+            [[ "$(jq -er .status <<< "$run")" == completed ]] && break
+            sleep 30
+          done
+          if [[ "$(jq -r .status <<< "$run")" != completed || "$(jq -r .conclusion <<< "$run")" != success ]]; then
+            printf '::error::Exact-main candidate run %s did not succeed.\n' "$run_id"
+            printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            printf 'Superseded `%s` by main `%s`.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+            printf '\nOutcome `superseded`.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          attempt=$(jq -er '.run_attempt | numbers' <<< "$run")
+          candidate=$(python3 deploy/scripts/verify_production_candidate.py --destination "$GITHUB_SHA" \
+            --public-input-sha256 "$FINGERPRINT" --run-id "$run_id" --run-attempt "$attempt")
           source_run=$(jq -er '.run_id | numbers' <<< "$candidate")
           source_attempt=$(jq -er '.run_attempt | numbers' <<< "$candidate")
           digest=$(jq -er '.registry_manifest_digest | strings' <<< "$candidate")

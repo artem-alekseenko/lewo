@@ -55,7 +55,7 @@ Merge commit, squash и rebase поддерживаются для однозн�
 
 ## Приёмник и проверка выкладки
 
-**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. При отсутствии подходящего кандидата результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. Приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
+**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. Если push-запуск не находит подходящего кандидата PR, он сам запускает **Prepare production candidate** для точного `main`, ждёт его и проверяет результат. Так бывает после прямого push, при истечении срока кандидата или при изменении отпечатка политики выпуска. Отпечаток считается по файлам политики без тестов `deploy/scripts/test_*.py`, `deploy/scripts/fixtures/` и `image_archive_test_fixtures.py`. Если и эта сборка не прошла, результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. Приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
 
 GitHub App приёмника читает Actions, Contents, Pull requests и Actions Variables в Lewo. Для нового окружения проверьте контракт и короткий путь на изолированном стенде до переключения. [Runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md)
 
@@ -87,7 +87,7 @@ gh run rerun "$ci_run" --repo artem-alekseenko/lewo --failed
 
 ### Выпуск текущего main
 
-Если push-запуск **CI** остановился с `missing-candidate` и текущую ревизию нужно выпустить, подготовьте кандидата для точного SHA `main`. Это применяется после прямого push, при истечении срока кандидата или недоступности артефакта, а также при изменении отпечатка политики выпуска после слияния PR. Например, замена ORAS в `production-candidate.yml` меняет этот отпечаток.
+Push-запуск **CI** сам собирает кандидата для точного `main`, если кандидат PR не подошёл. Ручной путь нужен, только если push-запуск всё равно остановился с `missing-candidate`, например из-за сбоя этой сборки, и текущую ревизию нужно выпустить. Тогда устраните причину и подготовьте кандидата для точного SHA `main`.
 
 #### Подготовить кандидата
 
