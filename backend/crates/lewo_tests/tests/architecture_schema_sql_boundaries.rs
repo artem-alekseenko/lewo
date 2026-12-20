@@ -12,8 +12,9 @@ use anyhow::{Context, Result, bail};
 use test_support::architecture::{
     collect_rust_sources, crate_name_from_repo_path, discover_application_source_rels,
     discover_application_sources, evaluate_application_sql_source, evaluate_composition_source,
-    evaluate_schema_ownership_source, find_repo_root, owning_module_from_path, repo_relative,
-    scan_application_file, scan_composition_file, scan_schema_ownership_file, schema_owners,
+    evaluate_foreign_sql_name_source, evaluate_schema_ownership_source, find_repo_root,
+    knowledge_sql_names, owning_module_from_path, repo_relative, scan_application_file,
+    scan_composition_file, scan_foreign_sql_name_file, scan_schema_ownership_file, schema_owners,
 };
 
 const DOMAIN_MODULES: &[&str] = &[
@@ -21,6 +22,8 @@ const DOMAIN_MODULES: &[&str] = &[
     "language_profile",
     "onboarding",
     "account_policy",
+    "knowledge",
+    "learning",
 ];
 
 /// Application files introduced after the original T040 inventory (export/deletion/
@@ -298,11 +301,172 @@ fn architecture_owning_module_extracts_known_and_unknown_crates() {
 #[test]
 fn architecture_schema_ownership_policy_map_is_deterministic() {
     let owners = schema_owners();
-    assert_eq!(owners.len(), 4);
+    assert_eq!(owners.len(), 6);
     assert_eq!(owners[0], ("identity_access", "identity_access"));
     assert_eq!(owners[1], ("language_profile", "language_profile"));
     assert_eq!(owners[2], ("onboarding", "onboarding"));
     assert_eq!(owners[3], ("account_policy", "account_policy"));
+    assert_eq!(owners[4], ("knowledge", "knowledge"));
+    assert_eq!(owners[5], ("learning", "learning"));
+}
+
+#[test]
+fn architecture_learning_sources_do_not_name_knowledge_schema_or_tables() -> Result<()> {
+    let repo = find_repo_root()?;
+    let files = collect_rust_sources(&repo, "backend/crates/learning/src")?;
+    if files.is_empty() {
+        bail!("learning crate sources missing from discovery");
+    }
+    let mut violations = Vec::new();
+    for path in files {
+        violations.extend(scan_foreign_sql_name_file(
+            &repo,
+            &path,
+            "learning",
+            knowledge_sql_names(),
+        )?);
+    }
+    if !violations.is_empty() {
+        let report = violations
+            .iter()
+            .map(|v| v.format_report())
+            .collect::<Vec<_>>()
+            .join("\n");
+        bail!("learning names the knowledge schema or its tables:\n{report}");
+    }
+    Ok(())
+}
+
+#[test]
+fn architecture_schema_policy_rejects_learning_naming_knowledge_schema() {
+    let source = r#"
+        const Q: &str = "SELECT gloss FROM knowledge.senses WHERE sense_id = $1";
+    "#;
+    let violations = evaluate_schema_ownership_source(
+        "backend/crates/learning/src/infrastructure/synthetic.rs",
+        source,
+        "learning",
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.rule == "schema_ownership_forbids_foreign_schema"),
+        "expected knowledge schema rejection from learning, got {violations:?}"
+    );
+}
+
+fn learning_foreign_sql_names(source: &str) -> Vec<String> {
+    evaluate_foreign_sql_name_source(
+        "backend/crates/learning/src/infrastructure/synthetic.rs",
+        source,
+        "learning",
+        knowledge_sql_names(),
+    )
+    .into_iter()
+    .filter(|v| v.rule == "schema_ownership_forbids_foreign_sql_name")
+    .map(|v| v.token)
+    .collect()
+}
+
+#[test]
+fn architecture_schema_policy_rejects_learning_naming_knowledge_table() {
+    let source = r##"
+        const Q: &str = r#"
+            SELECT gloss
+            FROM senses
+            WHERE sense_id = $1
+        "#;
+    "##;
+    assert_eq!(learning_foreign_sql_names(source), ["senses"]);
+}
+
+#[test]
+fn architecture_schema_policy_rejects_learning_selecting_knowledge_schema() {
+    let cases = [
+        r#"const Q: &str = "SET search_path TO knowledge, pg_catalog";"#,
+        r#"const Q: &str = "SET LOCAL search_path = 'knowledge'";"#,
+        r#"const Q: &str = "SELECT set_config('search_path', 'knowledge', true)";"#,
+        r#"const Q: &str = "SELECT gloss FROM \"knowledge\".senses";"#,
+    ];
+    for source in cases {
+        assert!(
+            learning_foreign_sql_names(source).contains(&"knowledge".to_owned()),
+            "expected knowledge schema rejection for {source}"
+        );
+    }
+}
+
+#[test]
+fn architecture_schema_policy_rejects_learning_statements_on_knowledge_tables() {
+    let cases = [
+        (r#"const Q: &str = "TRUNCATE TABLE senses";"#, "senses"),
+        (
+            r#"const Q: &str = "LOCK TABLE Concepts IN SHARE MODE";"#,
+            "concepts",
+        ),
+        (
+            r#"const Q: &str = concat!("COPY lookup_records ", "TO STDOUT");"#,
+            "lookup_records",
+        ),
+        (
+            r#"const Q: &str = "WITH s AS (TABLE sense_references) SELECT 1";"#,
+            "sense_references",
+        ),
+    ];
+    for (source, table) in cases {
+        assert!(
+            learning_foreign_sql_names(source).contains(&table.to_owned()),
+            "expected {table} rejection for {source}"
+        );
+    }
+}
+
+#[test]
+fn architecture_schema_policy_accepts_learning_owned_tables_with_opaque_ids() {
+    let source = r#"
+        const Q: &str = concat!(
+            "SELECT unit_id, concept_id FROM learning.learning_units ",
+            "JOIN learning.unit_selections USING (unit_id) WHERE sense_id = $1"
+        );
+        const SEARCH_PATH: &str = "SET search_path TO learning, pg_catalog";
+        const ROLE: &str = "lewo_learning";
+    "#;
+    let path = "backend/crates/learning/src/infrastructure/synthetic.rs";
+    let names = learning_foreign_sql_names(source);
+    let schemas = evaluate_schema_ownership_source(path, source, "learning");
+    assert!(
+        names.is_empty() && schemas.is_empty(),
+        "learning-owned SQL with opaque ids rejected: {names:?} {schemas:?}"
+    );
+}
+
+#[test]
+fn architecture_schema_policy_ignores_knowledge_named_rust_identifiers_in_learning() {
+    let source = r#"
+        // knowledge.senses is read through the knowledge port, never by SQL.
+        fn select(knowledge: &dyn KnowledgePort, senses: &[SenseId]) -> Check {
+            knowledge.resolve_selection(senses)
+        }
+    "#;
+    assert!(learning_foreign_sql_names(source).is_empty());
+}
+
+#[test]
+fn architecture_schema_policy_ignores_schema_named_rust_identifiers() {
+    let source = r#"
+        fn option(learning: &LanguageOption, knowledge: &Port) -> Id {
+            knowledge.check(learning.language_option_id())
+        }
+    "#;
+    let violations = evaluate_schema_ownership_source(
+        "backend/crates/language_profile/src/domain/synthetic.rs",
+        source,
+        "language_profile",
+    );
+    assert!(
+        violations.is_empty(),
+        "Rust identifiers sharing a schema name must not count as SQL: {violations:?}"
+    );
 }
 
 #[test]

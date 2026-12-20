@@ -5,7 +5,8 @@
 //! of another module's `infrastructure` namespace and SQLx row types (`FromRow`,
 //! `PgRow`). Production crates must not depend on `test_support`; this helper is not a
 //! production architecture framework. T283 re-applies the same scanner to guided and
-//! final composition and checks that discovery did not skip late sources.
+//! final composition and checks that discovery did not skip late sources. Feature 018
+//! (LEWO-018-T002) adds the `knowledge` and `learning` crates to the module inventory.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -250,6 +251,43 @@ fn architecture_composition_policy_rejects_aliased_infrastructure_import() {
             .iter()
             .any(|v| v.rule == "composition_forbids_module_infrastructure_import"),
         "expected aliased infrastructure rejection, got {violations:?}"
+    );
+}
+
+#[test]
+fn architecture_composition_policy_rejects_knowledge_and_learning_infrastructure_imports() {
+    for (module, source) in [
+        (
+            "knowledge",
+            "use knowledge::infrastructure::PgLookupStore;\n",
+        ),
+        ("learning", "use learning::{infrastructure::PgUnitStore};\n"),
+        (
+            "learning",
+            "use learning as lr;\nuse lr::infrastructure::PgUnitStore;\n",
+        ),
+    ] {
+        let violations =
+            evaluate_composition_source("synthetic/composition/vocabulary_infra.rs", source);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.rule == "composition_forbids_module_infrastructure_import"),
+            "expected {module} infrastructure rejection, got {violations:?}"
+        );
+    }
+}
+
+#[test]
+fn architecture_composition_policy_accepts_knowledge_and_learning_public_api() {
+    let source = r#"
+        use knowledge::application::LookupPort;
+        use learning::{application::SaveLearningUnit, interface};
+    "#;
+    let violations = evaluate_composition_source("synthetic/composition/vocabulary.rs", source);
+    assert!(
+        violations.is_empty(),
+        "knowledge/learning public imports rejected: {violations:?}"
     );
 }
 

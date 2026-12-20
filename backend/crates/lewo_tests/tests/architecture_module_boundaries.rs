@@ -18,6 +18,8 @@ const DOMAIN_MODULES: &[&str] = &[
     "language_profile",
     "onboarding",
     "account_policy",
+    "knowledge",
+    "learning",
 ];
 
 #[test]
