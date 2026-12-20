@@ -1,0 +1,374 @@
+//! Feature 018 mapping rule `wiktextract-mapping/1` on the snapshot fixtures
+//! (T022, FR-017, research R2 and R3).
+//!
+//! `fixtures/wiktextract/v1.jsonl.gz` is a small excerpt in the raw
+//! English-edition shape. It covers every catalogue tag, `dog`, `собака` and
+//! `fixture-no-he`, an English word without a Hebrew translation. `v2` adds
+//! the Hebrew translation, changes the gloss of `cat` and removes `fish`.
+//! Each `.sha256` file holds the SHA-256 of the compressed bytes.
+//!
+//! The fixtures are gzip files whose deflate data uses only stored blocks, so
+//! this test reads them without a decompression dependency.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use knowledge::infrastructure::wiktextract::mapping::{
+    L0EntrySense, L0Translation, MappingCounts, map_line,
+};
+use knowledge::infrastructure::wiktextract::model::parse_line;
+use sha2::{Digest, Sha256};
+
+const SEP: char = '\u{1F}';
+
+/// All rows and counts of one fixture version.
+struct Snapshot {
+    entry_senses: Vec<L0EntrySense>,
+    translations: Vec<L0Translation>,
+    counts: MappingCounts,
+}
+
+impl Snapshot {
+    fn senses_of(&self, concept_key: &str) -> Vec<&L0EntrySense> {
+        self.entry_senses
+            .iter()
+            .filter(|s| s.concept_key == concept_key)
+            .collect()
+    }
+
+    /// (language, lookup key) of the translations of one concept, in order.
+    fn translations_of(&self, concept_key: &str) -> Vec<(&'static str, &str)> {
+        self.translations
+            .iter()
+            .filter(|t| t.concept_key == concept_key)
+            .map(|t| (t.lang, t.lookup_key.as_str()))
+            .collect()
+    }
+}
+
+fn concept(word: &str, gloss: &str) -> String {
+    format!("{word}{SEP}noun{SEP}{gloss}")
+}
+
+/// Reads a fixture version, checks its digest file and maps every line.
+fn map_fixture(version: &str) -> Snapshot {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/wiktextract");
+    let compressed = fs::read(dir.join(format!("{version}.jsonl.gz"))).expect("fixture");
+    let digest = fs::read_to_string(dir.join(format!("{version}.sha256"))).expect("digest");
+    assert_eq!(
+        hex::encode(Sha256::digest(&compressed)),
+        digest.trim(),
+        "{version}.sha256 is the digest of the compressed bytes"
+    );
+    let text = String::from_utf8(gunzip_stored(&compressed)).expect("UTF-8 JSON lines");
+
+    let mut snapshot = Snapshot {
+        entry_senses: Vec::new(),
+        translations: Vec::new(),
+        counts: MappingCounts::default(),
+    };
+    for (index, line) in text.lines().enumerate() {
+        let line = parse_line(line).expect("fixture line decodes");
+        let mapped = map_line(index as u64 + 1, &line, &mut snapshot.counts);
+        snapshot.entry_senses.extend(mapped.entry_senses);
+        snapshot.translations.extend(mapped.translations);
+    }
+    snapshot
+}
+
+/// Decodes a single gzip member (RFC 1952) without optional header fields
+/// whose deflate stream (RFC 1951) has only stored blocks. Checks CRC-32 and
+/// size.
+fn gunzip_stored(bytes: &[u8]) -> Vec<u8> {
+    assert_eq!(&bytes[..4], &[0x1f, 0x8b, 8, 0], "gzip, deflate, no flags");
+    let mut pos = 10;
+    let mut out = Vec::new();
+    loop {
+        let header = bytes[pos];
+        assert_eq!(header & 0b110, 0, "only stored deflate blocks");
+        let len = usize::from(u16::from_le_bytes([bytes[pos + 1], bytes[pos + 2]]));
+        let nlen = u16::from_le_bytes([bytes[pos + 3], bytes[pos + 4]]);
+        assert_eq!(usize::from(!nlen), len, "stored block length check");
+        pos += 5;
+        out.extend_from_slice(&bytes[pos..pos + len]);
+        pos += len;
+        if header & 1 == 1 {
+            break;
+        }
+    }
+    let trailer = &bytes[pos..];
+    assert_eq!(trailer.len(), 8, "one gzip member");
+    let crc = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
+    let size = u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]);
+    assert_eq!(crc, crc32(&out), "gzip CRC-32");
+    assert_eq!(size as usize, out.len(), "gzip size");
+    out
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v1_counts() {
+    let v1 = map_fixture("v1");
+    assert_eq!(
+        v1.counts,
+        MappingCounts {
+            lines: 7,
+            // The `собака` Russian entry and a redirect line.
+            skipped_lines: 2,
+            entry_senses: 7,
+            translations: 26,
+            missing_gloss: 0,
+            invalid_gloss: 0,
+            invalid_form: 0,
+            // `dog` has two senses and one translation without a label.
+            ambiguous_untagged: 1,
+            // `de`.
+            unmapped_code: 1,
+            // `pt` with the `Angola` tag.
+            unmapped_variant: 1,
+            duplicates: 0,
+        }
+    );
+    assert_eq!(v1.entry_senses.len(), 7);
+    assert_eq!(v1.translations.len(), 26);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v1_covers_every_catalogue_tag() {
+    let v1 = map_fixture("v1");
+    let entry_langs: BTreeSet<_> = v1.entry_senses.iter().map(|s| s.lang).collect();
+    assert_eq!(entry_langs, BTreeSet::from(["en"]));
+    // `sr` has no rows of its own: it is served from `sr-Cyrl` or `sr-Latn`.
+    let translation_langs: BTreeSet<_> = v1.translations.iter().map(|t| t.lang).collect();
+    assert_eq!(
+        translation_langs,
+        BTreeSet::from([
+            "ar", "fr", "he", "it", "pt-BR", "pt-PT", "ru", "sr-Cyrl", "sr-Latn", "zh", "zh-Hans",
+            "zh-Hant",
+        ])
+    );
+
+    // Distinct simplified and traditional forms, Serbian script detection and
+    // the Portugal and Brazil tags.
+    let horse = concept("horse", "a large hoofed mammal, equus ferus caballus.");
+    assert_eq!(
+        v1.translations_of(&horse),
+        vec![
+            ("zh", "马"),
+            ("zh-Hans", "马"),
+            ("zh-Hant", "馬"),
+            ("sr-Cyrl", "konj"),
+            ("sr-Latn", "konj"),
+            ("pt-PT", "cavalo"),
+            ("pt-BR", "cavalo"),
+        ]
+    );
+    let variants: Vec<_> = v1
+        .translations
+        .iter()
+        .filter(|t| t.concept_key == horse)
+        .map(|t| t.variant_tags.clone())
+        .collect();
+    assert_eq!(
+        variants,
+        vec![
+            vec!["Simplified-Chinese"],
+            vec!["Simplified-Chinese"],
+            vec!["Traditional-Chinese"],
+            vec![],
+            vec![],
+            vec!["Portugal"],
+            vec!["Brazil"],
+        ]
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v1_dog_rows() {
+    let v1 = map_fixture("v1");
+    let animal = concept("dog", "animal");
+    let person = concept("dog", "a contemptible person.");
+
+    let senses: Vec<_> = v1
+        .entry_senses
+        .iter()
+        .filter(|s| s.lookup_key == "dog")
+        .map(|s| {
+            (
+                s.sense_key.as_str(),
+                s.gloss.as_str(),
+                s.concept_key.as_str(),
+            )
+        })
+        .collect();
+    let mammal = concept("dog", "a domesticated mammal, canis lupus familiaris.");
+    assert_eq!(
+        senses,
+        vec![
+            (
+                "1:s0",
+                "A domesticated mammal, Canis lupus familiaris.",
+                mammal.as_str()
+            ),
+            ("1:s1", "A contemptible person.", person.as_str()),
+            // The "animal" label matches no gloss and adds a sense of its own.
+            ("1:t0", "animal", animal.as_str()),
+        ]
+    );
+
+    assert_eq!(
+        v1.translations_of(&animal),
+        vec![
+            ("fr", "chien"),
+            ("it", "cane"),
+            ("ru", "собака"),
+            ("ar", "كلب"),
+            ("he", "כלב"),
+            ("pt-BR", "cão"),
+            ("pt-PT", "cão"),
+            ("pt-BR", "cachorro"),
+            ("sr-Cyrl", "pas"),
+            ("sr-Latn", "pas"),
+            ("zh", "狗"),
+            ("zh-Hans", "狗"),
+            ("zh-Hant", "狗"),
+        ]
+    );
+    assert_eq!(v1.translations_of(&person), vec![("ru", "мерзавец")]);
+    assert!(v1.translations_of(&mammal).is_empty());
+
+    // Display forms keep script and marks; only the lookup key changes.
+    let display = |lang: &str| {
+        v1.translations
+            .iter()
+            .find(|t| t.concept_key == animal && t.lang == lang)
+            .map(|t| t.display_form.as_str())
+            .expect("row")
+    };
+    assert_eq!(display("sr-Cyrl"), "пас");
+    assert_ne!(display("he"), "כלב");
+    assert_ne!(display("ar"), "كلب");
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v1_sobaka_reaches_dog() {
+    let v1 = map_fixture("v1");
+    // The Russian entry line has no rows of its own. `собака` is found
+    // through the translation row of the English `dog` entry.
+    let concepts: Vec<_> = v1
+        .translations
+        .iter()
+        .filter(|t| t.lang == "ru" && t.lookup_key == "собака")
+        .map(|t| t.concept_key.as_str())
+        .collect();
+    let animal = concept("dog", "animal");
+    assert_eq!(concepts, vec![animal.as_str()]);
+    assert!(v1.entry_senses.iter().all(|s| s.lookup_key != "собака"));
+    let glosses: Vec<_> = v1
+        .senses_of(&animal)
+        .iter()
+        .map(|s| (s.lang, s.gloss.as_str()))
+        .collect();
+    assert_eq!(glosses, vec![("en", "animal")]);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v1_word_without_he() {
+    let v1 = map_fixture("v1");
+    let word = concept(
+        "fixture-no-he",
+        "a fixture word for completing a draft entry.",
+    );
+    assert_eq!(v1.senses_of(&word).len(), 1);
+    assert_eq!(
+        v1.translations_of(&word),
+        vec![("ru", "проверка"), ("fr", "essai")]
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
+    let v1 = map_fixture("v1");
+    let v2 = map_fixture("v2");
+    assert_eq!(
+        v2.counts,
+        MappingCounts {
+            lines: 6,
+            skipped_lines: 2,
+            entry_senses: 6,
+            translations: 26,
+            missing_gloss: 0,
+            invalid_gloss: 0,
+            invalid_form: 0,
+            ambiguous_untagged: 1,
+            unmapped_code: 1,
+            unmapped_variant: 1,
+            duplicates: 0,
+        }
+    );
+
+    // The word without `he` keeps its concept and gains the Hebrew form.
+    let word = concept(
+        "fixture-no-he",
+        "a fixture word for completing a draft entry.",
+    );
+    assert_eq!(
+        v2.translations_of(&word),
+        vec![("ru", "проверка"), ("fr", "essai"), ("he", "בדיקה")]
+    );
+
+    // The changed gloss gives `cat` a new concept.
+    let old_cat = concept("cat", "a small domesticated feline.");
+    let new_cat = concept("cat", "a small domesticated carnivorous feline.");
+    assert_eq!(
+        v1.translations_of(&old_cat),
+        vec![("fr", "chat"), ("it", "gatto")]
+    );
+    assert!(v2.senses_of(&old_cat).is_empty());
+    assert!(v2.translations_of(&old_cat).is_empty());
+    assert_eq!(
+        v2.senses_of(&new_cat)[0].gloss.as_str(),
+        "A small domesticated carnivorous feline."
+    );
+    assert_eq!(
+        v2.translations_of(&new_cat),
+        vec![("fr", "chat"), ("it", "gatto")]
+    );
+
+    // `fish` is removed.
+    assert!(v1.entry_senses.iter().any(|s| s.lookup_key == "fish"));
+    assert!(v2.entry_senses.iter().all(|s| s.lookup_key != "fish"));
+    assert!(v2.translations.iter().all(|t| t.lookup_key != "рыба"));
+
+    // The unchanged `dog` entry maps to identical rows.
+    let dog = |s: &Snapshot| {
+        (
+            s.entry_senses
+                .iter()
+                .filter(|e| e.lookup_key == "dog")
+                .cloned()
+                .collect::<Vec<_>>(),
+            s.translations
+                .iter()
+                .filter(|t| t.concept_key.starts_with("dog\u{1F}"))
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(dog(&v1), dog(&v2));
+}
