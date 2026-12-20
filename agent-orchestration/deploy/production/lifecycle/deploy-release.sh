@@ -26,9 +26,9 @@ done
 [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{7,64}$ ]] || die "invalid sha"
 [[ -n "$SOURCE" && -d "$SOURCE" ]] || die "source required"
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
-NODE_PREFIX="${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}"
+NODE_PREFIX="${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION}"
 
 acquire_lock deploy-switch "deploy-release.sh"
 trap 'release_lock' EXIT

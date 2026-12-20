@@ -32,7 +32,7 @@ done
 acquire_lock retention "retention.sh"
 trap 'release_lock' EXIT
 
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 REPORT_DIR="${LEWO_STATE_DIR}/retention"
 mkdir -p "$REPORT_DIR"

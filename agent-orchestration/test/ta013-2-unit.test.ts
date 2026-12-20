@@ -152,7 +152,8 @@ describe("TA013.2 authoritative Ansible render", () => {
 describe("TA013.2 production deployment fixtures", () => {
   it("pins exact Node / Temporal / PostgreSQL versions without latest", () => {
     const pins = JSON.parse(readFixture("pins.json")) as Record<string, string>;
-    assert.equal(pins["node_version"], "26.13.1");
+    const nvmrc = fs.readFileSync(path.join(REPO_ROOT, ".nvmrc"), "utf8").trim();
+    assert.equal(pins["node_version"], nvmrc);
     assert.equal(pins["temporal_server_version"], "1.32.2");
     assert.match(String(pins["temporal_admin_tools_image"]), /1\.32\.2@sha256:/);
     assert.match(String(pins["postgres_image"]), /19\.0-alpine@sha256:/);

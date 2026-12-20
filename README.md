@@ -32,7 +32,7 @@ keys, identity data, or backups.
 
 - Docker Engine with Docker Compose v2.
 - Python 3, used by the smoke script to probe `/live` and `/ready`.
-- Node.js 26.15.1 and npm, only for the Vue dev server below.
+- Node.js from `.nvmrc` (`nvm use` in any directory) and npm, only for the Vue dev server below.
   The version is pinned in `web/package.json`.
 
 Rust on the host is not required for this start. The image build uses the
@@ -120,6 +120,23 @@ npm run dev --prefix web
 
 Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 `/api` to `http://127.0.0.1:8080`. Port 5173 is fixed.
+
+## Updating Node.js
+
+The root `.nvmrc` is the only hand-edited Node.js version. Manifests accept
+any release of that major (`>=26 <27`).
+
+```bash
+python3 -I scripts/node-update latest    # or an exact version, e.g. 26.16.0
+nvm install && nvm use
+python3 -I scripts/node-update --check   # CI runs the same check
+```
+
+The tool rewrites the derived pins: the orchestrator release checksums, the
+lifecycle default, the systemd fixtures and the web image digest. Then run the
+orchestrator, web and contract checks and open a pull request. A new major
+version also needs the `engines` ranges changed. The production orchestrator
+host changes only after an approved deployment.
 
 ## CI and releases
 

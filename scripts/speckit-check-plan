@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH='' cd -P -- "${0%/*}/.." && pwd)
-if [ ! -r "$root/scripts/speckit-check-plan.cjs" ] || ! command -v node >/dev/null 2>&1 || [ "$(node -v)" != "v$(cat "$root/agent-orchestration/.nvmrc")" ]; then
-  case " $* " in *" --json "*) printf '%s\n' '{"status":"ERROR","code":"runtime_unavailable","message":"Check gate launcher and Node from agent-orchestration/.nvmrc"}' ;;
-    *) echo 'Check gate launcher and Node from agent-orchestration/.nvmrc' >&2 ;;
+if [ ! -r "$root/scripts/speckit-check-plan.cjs" ] || ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]')" != "$(cut -d. -f1 "$root/.nvmrc")" ]; then
+  case " $* " in *" --json "*) printf '%s\n' '{"status":"ERROR","code":"runtime_unavailable","message":"Check gate launcher and the Node major version from .nvmrc"}' ;;
+    *) echo 'Check gate launcher and the Node major version from .nvmrc' >&2 ;;
   esac
   exit 2
 fi
