@@ -9,7 +9,8 @@
  * limited to 16 KiB (spec FR-001 limits) before fetch. Every response body is
  * validated against its generated schema; a body that does not match is
  * rejected and never returned as data. Auth and transport failures from
- * AuthenticatedApiClient propagate fail-closed.
+ * AuthenticatedApiClient, including a response body that cannot be read,
+ * propagate fail-closed.
  */
 
 import type { AuthenticatedApiClient } from "@/shared/contracts/api_client";
@@ -88,9 +89,14 @@ function prepareBody(
   return { ok: true, json };
 }
 
+/**
+ * A body that cannot be read (connection lost mid-response) is a transport
+ * failure and rejects like a failed fetch, so a queued save keeps its id
+ * (FM-001). Only a body that was read but is not JSON is a contract failure.
+ */
 async function readJson(response: Response): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  const text = await response.text();
   try {
-    const text = await response.text();
     return { ok: true, value: JSON.parse(text) as unknown };
   } catch {
     return { ok: false };

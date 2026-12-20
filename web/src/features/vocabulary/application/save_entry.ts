@@ -1,0 +1,436 @@
+/**
+ * Save a looked-up meaning through the offline queue (T042).
+ *
+ * Spec Offline Behavior / FR-006: every save carries one client-generated
+ * UUID operation id. The save is queued first and the queue replays in
+ * creation order, so a later save never overtakes an earlier one.
+ *
+ * FM-001: a network loss (including a response body lost mid-read), auth
+ * pause or retryable server answer keeps the operation queued with the same
+ * id; the server commits it once per id. A retained save is retried with
+ * exponential backoff and expires 7 days after it was queued.
+ * FM-002 / FM-003: `language_set_changed` and `knowledge_changed` remove the
+ * operation and return it to the lookup with a notice.
+ *
+ * Every outcome a replay produces is reported to `onOutcome`, including
+ * outcomes of earlier saves replayed on behalf of a later `save()`.
+ *
+ * Time Source: queue and expiry times use a server-time estimate: the client
+ * clock corrected by the offset learned from the `createdAt` of the last
+ * fresh (201) save. The offset is stored with the account's queue; when it
+ * changes, the stored instants of queued saves shift by the same amount, so
+ * calibration never shortens or extends a save's 7-day retention.
+ *
+ * The queue follows the onboarding offline store pattern: one record per
+ * account binding, changed through an atomic read-modify-write, purged on
+ * sign-out or account switch through `purge()`. Production uses IndexedDB;
+ * tests inject persistence. No bearer token is stored.
+ */
+
+import { openDB, type IDBPDatabase } from "idb";
+import {
+  createOperationId,
+  type OperationIdEntropy,
+} from "@/features/onboarding/application/operation_id";
+import type {
+  CreateVocabularyEntryRequest,
+  LanguageSetVersion,
+  LanguageTag,
+  OperationId,
+  VocabularyEntry,
+} from "../domain/vocabulary_contract";
+import type {
+  CreateVocabularyEntryResult,
+  VocabularyApiFailure,
+} from "../infrastructure/vocabulary_api";
+
+export const VOCABULARY_QUEUE_DB_NAME = "lewo-vocabulary-offline";
+export const VOCABULARY_QUEUE_DB_VERSION = 1;
+export const VOCABULARY_QUEUE_STORE = "queues";
+
+/** Spec Offline Behavior: queued operations expire after 7 days. */
+export const QUEUED_SAVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Backoff after the n-th retained attempt: base · 2^(n−1), capped. */
+export const RETRY_BACKOFF_BASE_MS = 2_000;
+export const RETRY_BACKOFF_MAX_MS = 10 * 60 * 1000;
+
+export type QueuedSave = {
+  readonly kind: "save";
+  readonly operationId: OperationId;
+  /** Typed form, kept so a rejected save can repeat its lookup. */
+  readonly form: string;
+  readonly request: CreateVocabularyEntryRequest;
+  /** Server-time estimate (ISO 8601) when the save was queued. */
+  readonly queuedAt: string;
+  /** `queuedAt` + 7 days; the save is dropped at or after this instant. */
+  readonly expiresAt: string;
+  /** Attempts that kept the save queued. */
+  readonly attempts: number;
+  /** Earliest server-time instant of the next attempt; absent = now. */
+  readonly nextAttemptAt?: string;
+};
+
+/** One account's queue; `operations` is in creation order. */
+export type VocabularyQueueRecord = {
+  readonly accountBindingId: string;
+  readonly operations: readonly QueuedSave[];
+  /** Server time minus client time, learned from a fresh save. */
+  readonly serverOffsetMs?: number;
+};
+
+export type VocabularyQueuePersistence = {
+  read(accountBindingId: string): Promise<VocabularyQueueRecord | undefined>;
+  /** Atomic read-modify-write of one account's record. */
+  update(
+    accountBindingId: string,
+    mutate: (record: VocabularyQueueRecord | undefined) => VocabularyQueueRecord,
+  ): Promise<void>;
+  /** Delete one account's record (sign-out or account switch). */
+  delete(accountBindingId: string): Promise<void>;
+};
+
+export type SaveEntryInput = {
+  readonly languageSetVersion: LanguageSetVersion;
+  readonly typedLanguage: LanguageTag;
+  readonly form: string;
+  readonly conceptId: string;
+  readonly selections: Readonly<Record<LanguageTag, string>>;
+};
+
+export type LookupChangeNotice = "language_set_changed" | "knowledge_changed";
+
+export type SaveEntryOutcome =
+  | {
+      readonly kind: "saved";
+      readonly operationId: OperationId;
+      readonly entry: VocabularyEntry;
+      readonly replayed: boolean;
+    }
+  /** Still queued with the same id; the entry shows "saving" (FM-001). */
+  | { readonly kind: "queued"; readonly operationId: OperationId }
+  /** Nothing stored; repeat the lookup and show the notice (FM-002, FM-003). */
+  | {
+      readonly kind: "return_to_lookup";
+      readonly operationId: OperationId;
+      readonly notice: LookupChangeNotice;
+      readonly messageId: `error.${LookupChangeNotice}`;
+      readonly lookup: { readonly language: LanguageTag; readonly form: string };
+    }
+  /** Not retryable; removed from the queue. */
+  | {
+      readonly kind: "failed";
+      readonly operationId: OperationId;
+      readonly failure: VocabularyApiFailure;
+    }
+  /** Still unsent 7 days after it was queued; removed from the queue. */
+  | {
+      readonly kind: "expired";
+      readonly operationId: OperationId;
+      readonly lookup: { readonly language: LanguageTag; readonly form: string };
+    };
+
+export type SaveEntryService = {
+  /** Queue a new save and replay the queue; returns this save's outcome. */
+  save(input: SaveEntryInput): Promise<SaveEntryOutcome>;
+  /**
+   * Replay due saves in creation order; stops at the first save that stays
+   * queued or is still waiting for its backoff.
+   */
+  replay(): Promise<readonly SaveEntryOutcome[]>;
+  pending(): Promise<readonly QueuedSave[]>;
+  /** Remove this account's queue (sign-out or account switch). */
+  purge(): Promise<void>;
+};
+
+export type SaveEntryClock = { now(): Date };
+
+export type SaveEntryServiceOptions = {
+  readonly accountBindingId: string;
+  readonly createEntry: (request: unknown) => Promise<CreateVocabularyEntryResult>;
+  /** Called once for every outcome a replay produces. */
+  readonly onOutcome?: (outcome: SaveEntryOutcome) => void;
+  readonly persistence?: VocabularyQueuePersistence;
+  readonly entropy?: OperationIdEntropy;
+  /** Client clock; corrected to server time by the stored offset. */
+  readonly clock?: SaveEntryClock;
+};
+
+const RETRYABLE_CODES = new Set(["rate_limited", "temporarily_unavailable"]);
+
+function isRetryable(failure: VocabularyApiFailure): boolean {
+  if (failure.reason === "api_error" && failure.error !== undefined) {
+    return RETRYABLE_CODES.has(failure.error.code) || failure.error.context?.retryable === true;
+  }
+  // A non-contract error body from a gateway (e.g. 502 page) is transient.
+  return failure.reason === "invalid_error" && (failure.status ?? 0) >= 500;
+}
+
+function lookupChange(failure: VocabularyApiFailure): LookupChangeNotice | undefined {
+  const code = failure.reason === "api_error" ? failure.error?.code : undefined;
+  if (code === "language_set_changed") {
+    return "language_set_changed";
+  }
+  return code === "knowledge_changed" ? "knowledge_changed" : undefined;
+}
+
+export function retryBackoffMs(attempts: number): number {
+  return Math.min(RETRY_BACKOFF_BASE_MS * 2 ** Math.max(attempts - 1, 0), RETRY_BACKOFF_MAX_MS);
+}
+
+function shiftIso(iso: string, deltaMs: number): string {
+  return new Date(Date.parse(iso) + deltaMs).toISOString();
+}
+
+/** Shift a queued save's server-time instants by a change of clock offset. */
+function rebase(op: QueuedSave, deltaMs: number): QueuedSave {
+  if (deltaMs === 0) {
+    return op;
+  }
+  return {
+    ...op,
+    queuedAt: shiftIso(op.queuedAt, deltaMs),
+    expiresAt: shiftIso(op.expiresAt, deltaMs),
+    ...(op.nextAttemptAt === undefined
+      ? {}
+      : { nextAttemptAt: shiftIso(op.nextAttemptAt, deltaMs) }),
+  };
+}
+
+let dbPromise: Promise<IDBPDatabase> | undefined;
+
+/** IndexedDB persistence (ADR-0005, pinned `idb`). */
+export function createIdbVocabularyQueuePersistence(): VocabularyQueuePersistence {
+  function open(): Promise<IDBPDatabase> {
+    if (globalThis.indexedDB == null) {
+      return Promise.reject(new Error("indexeddb_unavailable"));
+    }
+    dbPromise ??= openDB(VOCABULARY_QUEUE_DB_NAME, VOCABULARY_QUEUE_DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains(VOCABULARY_QUEUE_STORE)) {
+          db.createObjectStore(VOCABULARY_QUEUE_STORE, { keyPath: "accountBindingId" });
+        }
+      },
+    });
+    return dbPromise;
+  }
+  return {
+    async read(accountBindingId) {
+      const db = await open();
+      return (await db.get(VOCABULARY_QUEUE_STORE, accountBindingId)) as
+        | VocabularyQueueRecord
+        | undefined;
+    },
+    async update(accountBindingId, mutate) {
+      const db = await open();
+      const tx = db.transaction(VOCABULARY_QUEUE_STORE, "readwrite");
+      const store = tx.objectStore(VOCABULARY_QUEUE_STORE);
+      const existing = (await store.get(accountBindingId)) as VocabularyQueueRecord | undefined;
+      await store.put(structuredClone(mutate(existing)));
+      await tx.done;
+    },
+    async delete(accountBindingId) {
+      const db = await open();
+      await db.delete(VOCABULARY_QUEUE_STORE, accountBindingId);
+    },
+  };
+}
+
+type DrainResult = {
+  readonly outcomes: readonly SaveEntryOutcome[];
+  /** The queue still holds a save that is not yet due or stayed queued. */
+  readonly halted: boolean;
+};
+
+export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEntryService {
+  const { accountBindingId, createEntry, entropy, onOutcome } = options;
+  const persistence = options.persistence ?? createIdbVocabularyQueuePersistence();
+  const clock = options.clock ?? { now: () => new Date() };
+  let running: Promise<DrainResult> | undefined;
+
+  function serverNow(record: VocabularyQueueRecord | undefined): number {
+    return clock.now().getTime() + (record?.serverOffsetMs ?? 0);
+  }
+
+  function updateRecord(
+    mutate: (record: VocabularyQueueRecord) => VocabularyQueueRecord,
+  ): Promise<void> {
+    return persistence.update(accountBindingId, (record) =>
+      mutate(record ?? { accountBindingId, operations: [] }),
+    );
+  }
+
+  async function removeSaved(op: QueuedSave, entry: VocabularyEntry, replayed: boolean) {
+    const createdAt = Date.parse(entry.createdAt);
+    // Only a fresh commit's createdAt is "now" on the server.
+    const offset = !replayed && Number.isFinite(createdAt) ? createdAt - clock.now().getTime() : undefined;
+    await updateRecord((record) => {
+      const operations = record.operations.filter((queued) => queued.operationId !== op.operationId);
+      if (offset === undefined) {
+        return { ...record, operations };
+      }
+      // Re-express stored instants in the new estimate so each save keeps
+      // exactly its 7-day retention and backoff across calibration.
+      const delta = offset - (record.serverOffsetMs ?? 0);
+      return {
+        ...record,
+        operations: operations.map((queued) => rebase(queued, delta)),
+        serverOffsetMs: offset,
+      };
+    });
+  }
+
+  async function remove(operationId: OperationId): Promise<void> {
+    await updateRecord((record) => ({
+      ...record,
+      operations: record.operations.filter((op) => op.operationId !== operationId),
+    }));
+  }
+
+  /** Keep the save queued with the same id and schedule its next attempt. */
+  async function retain(op: QueuedSave): Promise<SaveEntryOutcome> {
+    await updateRecord((record) => {
+      const now = serverNow(record);
+      return {
+        ...record,
+        operations: record.operations.map((queued) => {
+          if (queued.operationId !== op.operationId) {
+            return queued;
+          }
+          const attempts = queued.attempts + 1;
+          return {
+            ...queued,
+            attempts,
+            nextAttemptAt: new Date(now + retryBackoffMs(attempts)).toISOString(),
+          };
+        }),
+      };
+    });
+    return { kind: "queued", operationId: op.operationId };
+  }
+
+  async function send(op: QueuedSave): Promise<SaveEntryOutcome> {
+    let result: CreateVocabularyEntryResult;
+    try {
+      result = await createEntry(op.request);
+    } catch {
+      // Network loss, lost response body or auth pause: same id (FM-001).
+      return retain(op);
+    }
+    if (result.ok) {
+      await removeSaved(op, result.entry, result.replayed);
+      return { kind: "saved", operationId: op.operationId, entry: result.entry, replayed: result.replayed };
+    }
+    if (isRetryable(result)) {
+      return retain(op);
+    }
+    await remove(op.operationId);
+    const notice = lookupChange(result);
+    if (notice !== undefined) {
+      return {
+        kind: "return_to_lookup",
+        operationId: op.operationId,
+        notice,
+        messageId: `error.${notice}`,
+        lookup: { language: op.request.typedLanguage, form: op.form },
+      };
+    }
+    return { kind: "failed", operationId: op.operationId, failure: result };
+  }
+
+  /** Atomically drop expired saves; returns them and the remaining head. */
+  async function takeHead(): Promise<{
+    expired: readonly QueuedSave[];
+    head: QueuedSave | undefined;
+    now: number;
+  }> {
+    let expired: QueuedSave[] = [];
+    let head: QueuedSave | undefined;
+    let now = 0;
+    await updateRecord((record) => {
+      now = serverNow(record);
+      expired = record.operations.filter((op) => Date.parse(op.expiresAt) <= now);
+      const live = record.operations.filter((op) => !expired.includes(op));
+      head = live[0];
+      return { ...record, operations: live };
+    });
+    return { expired, head, now };
+  }
+
+  async function drain(): Promise<DrainResult> {
+    const outcomes: SaveEntryOutcome[] = [];
+    const emit = (outcome: SaveEntryOutcome) => {
+      outcomes.push(outcome);
+      onOutcome?.(outcome);
+    };
+    for (;;) {
+      const { expired, head, now } = await takeHead();
+      for (const op of expired) {
+        emit({
+          kind: "expired",
+          operationId: op.operationId,
+          lookup: { language: op.request.typedLanguage, form: op.form },
+        });
+      }
+      if (head === undefined) {
+        return { outcomes, halted: false };
+      }
+      if (head.nextAttemptAt !== undefined && Date.parse(head.nextAttemptAt) > now) {
+        return { outcomes, halted: true };
+      }
+      const outcome = await send(head);
+      emit(outcome);
+      if (outcome.kind === "queued") {
+        return { outcomes, halted: true };
+      }
+    }
+  }
+
+  function run(): Promise<DrainResult> {
+    running ??= drain().finally(() => {
+      running = undefined;
+    });
+    return running;
+  }
+
+  return {
+    async save(input) {
+      const operationId = createOperationId(entropy);
+      await updateRecord((record) => {
+        const queuedAt = serverNow(record);
+        const op: QueuedSave = {
+          kind: "save",
+          operationId,
+          form: input.form,
+          request: {
+            operationId,
+            languageSetVersion: input.languageSetVersion,
+            typedLanguage: input.typedLanguage,
+            conceptId: input.conceptId,
+            selections: { ...input.selections },
+          },
+          queuedAt: new Date(queuedAt).toISOString(),
+          expiresAt: new Date(queuedAt + QUEUED_SAVE_TTL_MS).toISOString(),
+          attempts: 0,
+        };
+        return { ...record, operations: [...record.operations, op] };
+      });
+      // A replay already in flight may have read the queue before this save.
+      let result = await run();
+      let own = result.outcomes.find((outcome) => outcome.operationId === operationId);
+      if (own === undefined && !result.halted) {
+        result = await run();
+        own = result.outcomes.find((outcome) => outcome.operationId === operationId);
+      }
+      return own ?? { kind: "queued", operationId };
+    },
+    async replay() {
+      return (await run()).outcomes;
+    },
+    async pending() {
+      return (await persistence.read(accountBindingId))?.operations ?? [];
+    },
+    purge() {
+      return persistence.delete(accountBindingId);
+    },
+  };
+}

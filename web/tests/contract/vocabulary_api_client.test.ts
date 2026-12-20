@@ -107,6 +107,22 @@ describe("vocabulary API client contract validation", () => {
     expect(replayed).toEqual({ ok: true, entry, replayed: true });
   });
 
+  it("rejects like a transport failure when a success body is cut off", async () => {
+    const cutOff = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("network connection lost"));
+          },
+        }),
+        { status: 201 },
+      );
+
+    await expect(createVocabularyEntry(clientReturning(cutOff).api, createRequest)).rejects.toThrow(
+      "network connection lost",
+    );
+  });
+
   it("parses a schema-valid error envelope and rejects an invalid one", async () => {
     const error = {
       code: "rate_limited",
