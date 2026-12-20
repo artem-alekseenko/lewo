@@ -7,3 +7,4 @@ pub mod import_audit;
 pub mod l0_repository;
 pub mod quota_ledger;
 pub mod wiktextract;
+pub mod wiktionary_source;
