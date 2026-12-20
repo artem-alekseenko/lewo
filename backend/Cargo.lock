@@ -91,6 +91,7 @@ dependencies = [
  "http",
  "http-body-util",
  "identity_access",
+ "knowledge",
  "language_profile",
  "mime_guess",
  "onboarding",
