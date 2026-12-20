@@ -377,6 +377,17 @@ describe("claude backend: executor adapter", () => {
     }
   });
 
+  it("runs Cargo offline because the sandbox blocks the network", () => {
+    const invocation = createAgentExecutor("claude").buildInvocation({
+      workspaceAbsPath: workspace,
+      instruction: "do it",
+      config: executorConfig(),
+      parentEnv: { PATH: "/usr/bin", HOME: "/home/x", CARGO_NET_OFFLINE: "false" },
+    });
+    assert.equal(invocation.env.CARGO_NET_OFFLINE, "true");
+    assert.equal(invocation.env.PATH, "/usr/bin");
+  });
+
   it("runs Bash only inside a mandatory Claude sandbox", () => {
     assert.deepEqual(CLAUDE_EXECUTOR_SANDBOX_SETTINGS.sandbox, {
       enabled: true,

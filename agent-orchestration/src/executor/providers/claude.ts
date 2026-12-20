@@ -23,6 +23,9 @@ export const CLAUDE_EXECUTOR_SANDBOX_SETTINGS = {
   },
 } as const;
 
+/** Tool settings for a child whose sandbox has no network access. */
+export const CLAUDE_EXECUTOR_OFFLINE_ENV = { CARGO_NET_OFFLINE: "true" } as const;
+
 export const CLAUDE_EXECUTOR_DISALLOWED_TOOLS = "WebFetch,WebSearch";
 
 /** Linux programs Claude Code's sandbox needs (`failIfUnavailable` aborts without them). */
@@ -72,6 +75,10 @@ export function assertClaudeExecutorSandboxDependencies(
  * directory is used directly and never copied.
  *
  * The prompt is one argv element after `--`.
+ *
+ * The sandbox blocks every network host, so the child gets
+ * `CARGO_NET_OFFLINE=true`: Cargo resolves from the registry cache the
+ * trusted worker warmed, instead of failing on an index update.
  */
 export class ClaudeAgentExecutor implements AgentExecutor {
   readonly backend = "claude" as const;
@@ -126,7 +133,7 @@ export class ClaudeAgentExecutor implements AgentExecutor {
       executable: input.config.claudeExecutable,
       args,
       cwd: input.workspaceAbsPath,
-      env: buildChildEnvironment(input.parentEnv),
+      env: { ...buildChildEnvironment(input.parentEnv), ...CLAUDE_EXECUTOR_OFFLINE_ENV },
     };
   }
 }
