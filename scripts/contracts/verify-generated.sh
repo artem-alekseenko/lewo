@@ -4,17 +4,17 @@
 #   1. specs/001-language-profile-onboarding/contracts
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
 #   2. specs/004-registration-account-policy/contracts
-#      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js v26.15.1)
-# Account-policy verification uses Node.js v26.15.1 (FR-014,
-# contracts/package.json engines). Ambient node is used when it is already
-# that pin (CI setup-node). Otherwise the script selects an installed
-# v26.15.1 under nvm's versions/node layout and fails closed if it is absent.
+#      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js from .nvmrc)
+# Account-policy verification uses the exact Node.js version in the root
+# .nvmrc (FR-014). Ambient node is used when it is already that version
+# (CI setup-node). Otherwise the script selects an installed copy under
+# nvm's versions/node layout and fails closed if it is absent.
 # Do not reimplement this procedure in workflow YAML.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-ACCOUNT_POLICY_NODE_VERSION="v26.15.1"
+ACCOUNT_POLICY_NODE_VERSION="v$(tr -d '[:space:]' < "${REPO_ROOT}/.nvmrc")"
 
 CONTRACTS=""
 GENERATED=""

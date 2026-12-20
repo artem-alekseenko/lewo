@@ -83,7 +83,7 @@ keeps feature.json local. Leave it absent for explicit selection.
    outside the clone.
 3. Run sync, dry-run, install and verify above. Repeat install and expect an
    empty changes list. Follow the [selection example](README.md) on synthetic
-   files. With Node from agent-orchestration/.nvmrc, locked npm dependencies
+   files. With Node from the root .nvmrc, locked npm dependencies
    and current compiled gate tests, run the following from the candidate root.
 
 ```bash

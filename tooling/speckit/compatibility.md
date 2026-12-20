@@ -1,7 +1,7 @@
 # LEWO new task plan compatibility v1
 
 From the repository root with Node from `agent-orchestration/.nvmrc` and the
-package's locked dependencies already installed (npm 11.20.0), run
+package's locked dependencies already installed (any npm version), run
 
 ```sh
 ./scripts/speckit-check-plan specs/004-example/tasks.md
