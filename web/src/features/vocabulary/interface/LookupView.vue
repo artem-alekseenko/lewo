@@ -69,6 +69,7 @@ const form = ref("");
 const searching = ref(false);
 const result = ref<LookupResult | undefined>(undefined);
 const lookedUpLanguage = ref<LanguageTag>("");
+const lookedUpForm = ref("");
 const statusText = ref("");
 const chosenConceptId = ref<string | undefined>(undefined);
 const selections = ref<Record<string, Record<LanguageTag, SenseId>>>({});
@@ -100,6 +101,22 @@ function directionOf(tag: LanguageTag): "ltr" | "rtl" {
 const inputLanguage = computed(() => languageOf(language.value));
 
 const meanings = computed((): readonly Meaning[] => result.value?.meanings ?? []);
+
+/**
+ * Names the word whose meanings are shown when it is not the typed one: lookup serves
+ * the base word of an inflection (FR-002). Case, stress marks and vowel points alone
+ * do not make another word.
+ */
+const baseFormText = computed(() => {
+  const word = meanings.value[0]?.typed.displayForm;
+  if (word === undefined) {
+    return "";
+  }
+  const collator = new Intl.Collator(lookedUpLanguage.value, { sensitivity: "base" });
+  return collator.compare(word, lookedUpForm.value) === 0
+    ? ""
+    : t("vocabulary.lookup.base_form", [text("word", word), text("typed", lookedUpForm.value)]);
+});
 
 const chosenMeaning = computed(() =>
   meanings.value.find((meaning) => meaning.conceptId === chosenConceptId.value),
@@ -197,6 +214,7 @@ async function onSubmit(): Promise<void> {
   const value = response.result;
   result.value = value;
   lookedUpLanguage.value = typedLanguage;
+  lookedUpForm.value = typed.trim();
   selections.value = Object.fromEntries(
     value.meanings.map((meaning) => [meaning.conceptId, { ...meaning.preselected }]),
   );
@@ -327,6 +345,7 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
     </form>
 
     <p class="vocabulary-lookup__status" role="status" aria-live="polite">
+      <span v-if="baseFormText" class="vocabulary-lookup__base-form">{{ baseFormText }}</span>
       {{ statusText }}
     </p>
 
@@ -451,6 +470,11 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
   flex-direction: column;
   gap: 0.5rem;
   inline-size: 100%;
+}
+
+.vocabulary-lookup__base-form {
+  display: block;
+  font-weight: 600;
 }
 
 .vocabulary-lookup__cue {

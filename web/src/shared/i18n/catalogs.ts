@@ -190,6 +190,7 @@ export const en = {
   vocabulary: {
     heading: "Vocabulary",
     lookup: {
+      base_form: "Showing results for “{word}”, the base form of “{typed}”.",
       heading: "Look up a word",
       language_label: "Language of the word",
       input_label: "Word or expression",
@@ -383,6 +384,7 @@ export const ar = {
   vocabulary: {
     heading: "المفردات",
     lookup: {
+      base_form: "تظهر نتائج «{word}»، وهي الصيغة الأساسية لـ «{typed}».",
       heading: "ابحث عن كلمة",
       language_label: "لغة الكلمة",
       input_label: "كلمة أو تعبير",
@@ -576,6 +578,7 @@ export const he = {
   vocabulary: {
     heading: "אוצר מילים",
     lookup: {
+      base_form: "מוצגות תוצאות עבור „{word}”, צורת הבסיס של „{typed}”.",
       heading: "חיפוש מילה",
       language_label: "שפת המילה",
       input_label: "מילה או ביטוי",
