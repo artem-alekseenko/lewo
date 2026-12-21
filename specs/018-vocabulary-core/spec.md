@@ -326,8 +326,9 @@ the source registry.
 
   When no meaning of the typed form has a native-language translation, and a local source
   marks the form as an inflection, lookup MUST return the meanings of its base word
-  instead, if they serve the user better (`things` gives `thing`, `is` gives `be`). A saved entry then belongs to the base word. (Owner
-  decision, 2026-12-21.)
+  instead, if they serve the user better (`things` gives `thing`, `is` gives `be`).
+  The page MUST name the base word next to the typed form. A saved entry then belongs to
+  the base word. (Owner decisions, 2026-12-21.)
 - **FR-003**: Lookup MUST follow ADR 0003 section 3:
   - read the knowledge base first;
   - call sources only for missing languages;

@@ -115,6 +115,42 @@ describe("vocabulary LookupView", () => {
     expect(wrapper.find(".vocabulary-lookup__gloss").exists()).toBe(false);
   });
 
+  it("names the base word only when the typed form is an inflection of it", async () => {
+    const found = fixture("result-found-he-en-ru.json");
+    const [meaning] = found.meanings;
+    if (meaning === undefined) throw new Error("fixture has no meaning");
+    const served = (displayForm: string): LookupVocabularyResult => ({
+      ok: true,
+      result: {
+        ...found,
+        meanings: [{ ...meaning, typed: { ...meaning.typed, language: "en", displayForm } }],
+      },
+    });
+    const lookup = vi.fn().mockResolvedValue(served("thing"));
+    const wrapper = mount(LookupView, {
+      props: { languages: LANGUAGES, initialLanguage: "en", locale: "en", lookup },
+    });
+    const search = async (form: string) => {
+      await wrapper.get("#vocabulary-lookup-form").setValue(form);
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+    };
+    await search(" things ");
+    expect(wrapper.get('[role="status"] .vocabulary-lookup__base-form').text()).toBe(
+      "Showing results for “thing”, the base form of “things”.",
+    );
+    await search("Thing");
+    expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+  });
+
+  it("does not take vowel points for another word", async () => {
+    const { wrapper } = await lookedUp({
+      ok: true,
+      result: fixture("result-found-he-en-ru.json"),
+    });
+    expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+  });
+
   it("switches meaning and emits the chosen selection on save", async () => {
     const { wrapper } = await lookedUp({
       ok: true,
