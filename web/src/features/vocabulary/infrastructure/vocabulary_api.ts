@@ -1,9 +1,11 @@
 /**
- * Vocabulary API client (T039).
+ * Vocabulary API client (T039, T050).
  *
- * TypeSpec `lookupVocabulary` / `createVocabularyEntry` (contracts/README.md):
+ * TypeSpec operations (contracts/README.md):
  * POST `/api/v1/vocabulary/lookups`  → 200 LookupResult
  * POST `/api/v1/vocabulary/entries`  → 201 VocabularyEntry (replay: 200, same body)
+ * GET  `/api/v1/vocabulary/entries/{entryId}` → 200 VocabularyEntryDetail
+ * POST `/api/v1/vocabulary/entries/{entryId}/selections` → 200 VocabularyEntry
  *
  * Request bodies are validated against the generated request schemas and
  * limited to 16 KiB (spec FR-001 limits) before fetch. Every response body is
@@ -16,16 +18,20 @@
 import type { AuthenticatedApiClient } from "@/shared/contracts/api_client";
 import type { ContractIssue, ContractParseResult } from "@/shared/contracts/types";
 import type {
+  EntryId,
   LookupResult,
   VocabularyApiError,
   VocabularyEntry,
+  VocabularyEntryDetail,
 } from "../domain/vocabulary_contract";
 import {
+  parseConfirmVocabularySenseRequest,
   parseCreateVocabularyEntryRequest,
   parseLookupRequest,
   parseLookupResult,
   parseVocabularyApiError,
   parseVocabularyEntry,
+  parseVocabularyEntryDetail,
 } from "./vocabulary_validate";
 
 export const VOCABULARY_LOOKUPS_PATH = "/api/v1/vocabulary/lookups";
@@ -58,6 +64,14 @@ export type LookupVocabularyResult =
 
 export type CreateVocabularyEntryResult =
   | { readonly ok: true; readonly entry: VocabularyEntry; readonly replayed: boolean }
+  | VocabularyApiFailure;
+
+export type GetVocabularyEntryResult =
+  | { readonly ok: true; readonly entry: VocabularyEntryDetail }
+  | VocabularyApiFailure;
+
+export type ConfirmVocabularySenseResult =
+  | { readonly ok: true; readonly entry: VocabularyEntry }
   | VocabularyApiFailure;
 
 const encoder = new TextEncoder();
@@ -176,9 +190,52 @@ export async function createVocabularyEntry(
     : parsed;
 }
 
+function entryPath(entryId: EntryId): string {
+  return `${VOCABULARY_ENTRIES_PATH}/${encodeURIComponent(entryId)}`;
+}
+
+/** GET an entry with the senses that can complete it (FR-019). */
+export async function getVocabularyEntry(
+  api: AuthenticatedApiClient,
+  entryId: EntryId,
+): Promise<GetVocabularyEntryResult> {
+  const response = await api.request(entryPath(entryId), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (response.status !== 200) {
+    return mapErrorResponse(response);
+  }
+  const parsed = await parseSuccessBody(response, parseVocabularyEntryDetail);
+  return parsed.ok ? { ok: true, entry: parsed.value } : parsed;
+}
+
+/** POST a ConfirmVocabularySenseRequest; a replay returns the original result. */
+export async function confirmVocabularySense(
+  api: AuthenticatedApiClient,
+  entryId: EntryId,
+  request: unknown,
+): Promise<ConfirmVocabularySenseResult> {
+  const prepared = prepareBody(request, parseConfirmVocabularySenseRequest);
+  if (!prepared.ok) {
+    return prepared.failure;
+  }
+  const response = await postJson(api, `${entryPath(entryId)}/selections`, prepared.json);
+  if (response.status !== 200) {
+    return mapErrorResponse(response);
+  }
+  const parsed = await parseSuccessBody(response, parseVocabularyEntry);
+  return parsed.ok ? { ok: true, entry: parsed.value } : parsed;
+}
+
 export type VocabularyApiClient = {
   lookupVocabulary(request: unknown): Promise<LookupVocabularyResult>;
   createVocabularyEntry(request: unknown): Promise<CreateVocabularyEntryResult>;
+  getVocabularyEntry(entryId: EntryId): Promise<GetVocabularyEntryResult>;
+  confirmVocabularySense(
+    entryId: EntryId,
+    request: unknown,
+  ): Promise<ConfirmVocabularySenseResult>;
 };
 
 export function createVocabularyApiClient(api: AuthenticatedApiClient): VocabularyApiClient {
@@ -188,6 +245,12 @@ export function createVocabularyApiClient(api: AuthenticatedApiClient): Vocabula
     },
     createVocabularyEntry(request) {
       return createVocabularyEntry(api, request);
+    },
+    getVocabularyEntry(entryId) {
+      return getVocabularyEntry(api, entryId);
+    },
+    confirmVocabularySense(entryId, request) {
+      return confirmVocabularySense(api, entryId, request);
     },
   };
 }

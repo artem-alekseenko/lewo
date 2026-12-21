@@ -78,6 +78,7 @@ export function openVocabularyAccountSession(
       return createSaveEntryService({
         accountBindingId,
         createEntry: (request) => client.createVocabularyEntry(request),
+        confirmSense: (entryId, request) => client.confirmVocabularySense(entryId, request),
         ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
       });
     },

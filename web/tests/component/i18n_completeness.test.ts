@@ -46,6 +46,7 @@ const VOCABULARY_ERROR_CODES: readonly VocabularyErrorCode[] = [
 const VOCABULARY_SECTIONS = [
   "vocabulary.lookup",
   "vocabulary.meanings",
+  "vocabulary.detail",
   "vocabulary.missing",
   "vocabulary.attribution",
   "vocabulary.about",

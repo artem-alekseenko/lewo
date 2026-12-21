@@ -14,11 +14,13 @@ import {
 import type { ContractParseResult } from "@/shared/contracts/types";
 import { toIssues } from "@/shared/contracts/validate";
 import type {
+  ConfirmVocabularySenseRequest,
   CreateVocabularyEntryRequest,
   LookupRequest,
   LookupResult,
   VocabularyApiError,
   VocabularyEntry,
+  VocabularyEntryDetail,
 } from "../domain/vocabulary_contract";
 
 const vocabularyAjv = createVocabularyContractAjv();
@@ -56,6 +58,18 @@ export function parseVocabularyEntry(
   value: unknown,
 ): ContractParseResult<VocabularyEntry> {
   return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntry, value);
+}
+
+export function parseVocabularyEntryDetail(
+  value: unknown,
+): ContractParseResult<VocabularyEntryDetail> {
+  return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntryDetail, value);
+}
+
+export function parseConfirmVocabularySenseRequest(
+  value: unknown,
+): ContractParseResult<ConfirmVocabularySenseRequest> {
+  return validateVocabulary(vocabularyContractSchemaIds.confirmVocabularySenseRequest, value);
 }
 
 export function parseVocabularyApiError(

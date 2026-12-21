@@ -211,6 +211,13 @@ export const en = {
       status_ready: "Ready",
       status_draft: "Draft",
     },
+    detail: {
+      heading: "Saved entry",
+      confirm: "Confirm the {language} translation",
+      confirming: "Saving the translation.",
+      confirmed: "Translation added.",
+      withdrawn: "The dictionary no longer confirms this translation. Your entry keeps it.",
+    },
     missing: {
       heading: "Missing languages",
       body: "No translation yet for {languages}.",
@@ -381,6 +388,13 @@ export const ar = {
       status_ready: "جاهز",
       status_draft: "مسودة",
     },
+    detail: {
+      heading: "الإدخال المحفوظ",
+      confirm: "تأكيد الترجمة إلى {language}",
+      confirming: "جارٍ حفظ الترجمة.",
+      confirmed: "تمت إضافة الترجمة.",
+      withdrawn: "لم يعد القاموس يؤكد هذه الترجمة. يحتفظ بها إدخالك.",
+    },
     missing: {
       heading: "اللغات الناقصة",
       body: "لا توجد ترجمة بعد إلى {languages}.",
@@ -547,6 +561,13 @@ export const he = {
       saved: "הרשומה נשמרה.",
       status_ready: "מוכנה",
       status_draft: "טיוטה",
+    },
+    detail: {
+      heading: "הרשומה השמורה",
+      confirm: "אישור התרגום ל{language}",
+      confirming: "שומר את התרגום.",
+      confirmed: "התרגום נוסף.",
+      withdrawn: "המילון כבר אינו מאשר תרגום זה. הוא נשמר ברשומה שלכם.",
     },
     missing: {
       heading: "שפות חסרות",

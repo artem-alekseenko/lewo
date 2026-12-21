@@ -1,5 +1,7 @@
 /**
- * Save a looked-up meaning through the offline queue (T042).
+ * Save a looked-up meaning, or confirm a missing sense of a Draft entry
+ * (FR-019), through the offline queue (T042, T050). Both kinds share one queue
+ * with the same order, backoff and expiry.
  *
  * Spec Offline Behavior / FR-006: every save carries one client-generated
  * UUID operation id. The save is queued first and the queue replays in
@@ -33,13 +35,17 @@ import {
   type OperationIdEntropy,
 } from "@/features/onboarding/application/operation_id";
 import type {
+  ConfirmVocabularySenseRequest,
   CreateVocabularyEntryRequest,
+  EntryId,
   LanguageSetVersion,
   LanguageTag,
   OperationId,
+  SenseId,
   VocabularyEntry,
 } from "../domain/vocabulary_contract";
 import type {
+  ConfirmVocabularySenseResult,
   CreateVocabularyEntryResult,
   VocabularyApiFailure,
 } from "../infrastructure/vocabulary_api";
@@ -54,26 +60,42 @@ export const QUEUED_SAVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RETRY_BACKOFF_BASE_MS = 2_000;
 export const RETRY_BACKOFF_MAX_MS = 10 * 60 * 1000;
 
-export type QueuedSave = {
-  readonly kind: "save";
+/** The lookup to repeat when a queued operation is rejected or expires. */
+export type LookupReference = { readonly language: LanguageTag; readonly form: string };
+
+type QueuedOperationState = {
   readonly operationId: OperationId;
-  /** Typed form, kept so a rejected save can repeat its lookup. */
-  readonly form: string;
-  readonly request: CreateVocabularyEntryRequest;
-  /** Server-time estimate (ISO 8601) when the save was queued. */
+  /** Server-time estimate (ISO 8601) when the operation was queued. */
   readonly queuedAt: string;
-  /** `queuedAt` + 7 days; the save is dropped at or after this instant. */
+  /** `queuedAt` + 7 days; the operation is dropped at or after this instant. */
   readonly expiresAt: string;
-  /** Attempts that kept the save queued. */
+  /** Attempts that kept the operation queued. */
   readonly attempts: number;
   /** Earliest server-time instant of the next attempt; absent = now. */
   readonly nextAttemptAt?: string;
 };
 
+export type QueuedSave = QueuedOperationState & {
+  readonly kind: "save";
+  /** Typed form, kept so a rejected save can repeat its lookup. */
+  readonly form: string;
+  readonly request: CreateVocabularyEntryRequest;
+};
+
+/** Confirmation of a missing sense of a Draft entry (FR-019). */
+export type QueuedConfirm = QueuedOperationState & {
+  readonly kind: "confirm";
+  readonly entryId: EntryId;
+  readonly lookup: LookupReference;
+  readonly request: ConfirmVocabularySenseRequest;
+};
+
+export type QueuedOperation = QueuedSave | QueuedConfirm;
+
 /** One account's queue; `operations` is in creation order. */
 export type VocabularyQueueRecord = {
   readonly accountBindingId: string;
-  readonly operations: readonly QueuedSave[];
+  readonly operations: readonly QueuedOperation[];
   /** Server time minus client time, learned from a fresh save. */
   readonly serverOffsetMs?: number;
 };
@@ -97,6 +119,14 @@ export type SaveEntryInput = {
   readonly selections: Readonly<Record<LanguageTag, string>>;
 };
 
+export type ConfirmSenseInput = {
+  readonly entryId: EntryId;
+  readonly language: LanguageTag;
+  readonly senseId: SenseId;
+  /** Typed language and form of the entry. */
+  readonly lookup: LookupReference;
+};
+
 export type LookupChangeNotice = "language_set_changed" | "knowledge_changed";
 
 export type SaveEntryOutcome =
@@ -106,6 +136,11 @@ export type SaveEntryOutcome =
       readonly entry: VocabularyEntry;
       readonly replayed: boolean;
     }
+  | {
+      readonly kind: "confirmed";
+      readonly operationId: OperationId;
+      readonly entry: VocabularyEntry;
+    }
   /** Still queued with the same id; the entry shows "saving" (FM-001). */
   | { readonly kind: "queued"; readonly operationId: OperationId }
   /** Nothing stored; repeat the lookup and show the notice (FM-002, FM-003). */
@@ -114,7 +149,7 @@ export type SaveEntryOutcome =
       readonly operationId: OperationId;
       readonly notice: LookupChangeNotice;
       readonly messageId: `error.${LookupChangeNotice}`;
-      readonly lookup: { readonly language: LanguageTag; readonly form: string };
+      readonly lookup: LookupReference;
     }
   /** Not retryable; removed from the queue. */
   | {
@@ -126,18 +161,20 @@ export type SaveEntryOutcome =
   | {
       readonly kind: "expired";
       readonly operationId: OperationId;
-      readonly lookup: { readonly language: LanguageTag; readonly form: string };
+      readonly lookup: LookupReference;
     };
 
 export type SaveEntryService = {
   /** Queue a new save and replay the queue; returns this save's outcome. */
   save(input: SaveEntryInput): Promise<SaveEntryOutcome>;
+  /** Queue a missing-sense confirmation and replay the queue, like `save`. */
+  confirm(input: ConfirmSenseInput): Promise<SaveEntryOutcome>;
   /**
-   * Replay due saves in creation order; stops at the first save that stays
+   * Replay due operations in creation order; stops at the first one that stays
    * queued or is still waiting for its backoff.
    */
   replay(): Promise<readonly SaveEntryOutcome[]>;
-  pending(): Promise<readonly QueuedSave[]>;
+  pending(): Promise<readonly QueuedOperation[]>;
   /** Remove this account's queue (sign-out or account switch). */
   purge(): Promise<void>;
 };
@@ -147,6 +184,10 @@ export type SaveEntryClock = { now(): Date };
 export type SaveEntryServiceOptions = {
   readonly accountBindingId: string;
   readonly createEntry: (request: unknown) => Promise<CreateVocabularyEntryResult>;
+  readonly confirmSense: (
+    entryId: EntryId,
+    request: unknown,
+  ) => Promise<ConfirmVocabularySenseResult>;
   /** Called once for every outcome a replay produces. */
   readonly onOutcome?: (outcome: SaveEntryOutcome) => void;
   readonly persistence?: VocabularyQueuePersistence;
@@ -181,8 +222,14 @@ function shiftIso(iso: string, deltaMs: number): string {
   return new Date(Date.parse(iso) + deltaMs).toISOString();
 }
 
-/** Shift a queued save's server-time instants by a change of clock offset. */
-function rebase(op: QueuedSave, deltaMs: number): QueuedSave {
+function lookupOf(op: QueuedOperation): LookupReference {
+  return op.kind === "confirm"
+    ? op.lookup
+    : { language: op.request.typedLanguage, form: op.form };
+}
+
+/** Shift a queued operation's server-time instants by a change of clock offset. */
+function rebase(op: QueuedOperation, deltaMs: number): QueuedOperation {
   if (deltaMs === 0) {
     return op;
   }
@@ -242,7 +289,7 @@ type DrainResult = {
 };
 
 export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEntryService {
-  const { accountBindingId, createEntry, entropy, onOutcome } = options;
+  const { accountBindingId, createEntry, confirmSense, entropy, onOutcome } = options;
   const persistence = options.persistence ?? createIdbVocabularyQueuePersistence();
   const clock = options.clock ?? { now: () => new Date() };
   let running: Promise<DrainResult> | undefined;
@@ -259,7 +306,7 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     );
   }
 
-  async function removeSaved(op: QueuedSave, entry: VocabularyEntry, replayed: boolean) {
+  async function removeSaved(op: QueuedOperation, entry: VocabularyEntry, replayed: boolean) {
     const createdAt = Date.parse(entry.createdAt);
     // Only a fresh commit's createdAt is "now" on the server.
     const offset = !replayed && Number.isFinite(createdAt) ? createdAt - clock.now().getTime() : undefined;
@@ -286,8 +333,8 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     }));
   }
 
-  /** Keep the save queued with the same id and schedule its next attempt. */
-  async function retain(op: QueuedSave): Promise<SaveEntryOutcome> {
+  /** Keep the operation queued with the same id and schedule its next attempt. */
+  async function retain(op: QueuedOperation): Promise<SaveEntryOutcome> {
     await updateRecord((record) => {
       const now = serverNow(record);
       return {
@@ -308,17 +355,28 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     return { kind: "queued", operationId: op.operationId };
   }
 
-  async function send(op: QueuedSave): Promise<SaveEntryOutcome> {
-    let result: CreateVocabularyEntryResult;
+  async function send(op: QueuedOperation): Promise<SaveEntryOutcome> {
+    let result:
+      | { readonly ok: true; readonly entry: VocabularyEntry; readonly replayed?: boolean }
+      | VocabularyApiFailure;
     try {
-      result = await createEntry(op.request);
+      result =
+        op.kind === "confirm"
+          ? await confirmSense(op.entryId, op.request)
+          : await createEntry(op.request);
     } catch {
       // Network loss, lost response body or auth pause: same id (FM-001).
       return retain(op);
     }
+    if (result.ok && op.kind === "confirm") {
+      // The entry's createdAt is its save time, so it never calibrates the clock.
+      await remove(op.operationId);
+      return { kind: "confirmed", operationId: op.operationId, entry: result.entry };
+    }
     if (result.ok) {
-      await removeSaved(op, result.entry, result.replayed);
-      return { kind: "saved", operationId: op.operationId, entry: result.entry, replayed: result.replayed };
+      const replayed = result.replayed === true;
+      await removeSaved(op, result.entry, replayed);
+      return { kind: "saved", operationId: op.operationId, entry: result.entry, replayed };
     }
     if (isRetryable(result)) {
       return retain(op);
@@ -331,20 +389,20 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
         operationId: op.operationId,
         notice,
         messageId: `error.${notice}`,
-        lookup: { language: op.request.typedLanguage, form: op.form },
+        lookup: lookupOf(op),
       };
     }
     return { kind: "failed", operationId: op.operationId, failure: result };
   }
 
-  /** Atomically drop expired saves; returns them and the remaining head. */
+  /** Atomically drop expired operations; returns them and the remaining head. */
   async function takeHead(): Promise<{
-    expired: readonly QueuedSave[];
-    head: QueuedSave | undefined;
+    expired: readonly QueuedOperation[];
+    head: QueuedOperation | undefined;
     now: number;
   }> {
-    let expired: QueuedSave[] = [];
-    let head: QueuedSave | undefined;
+    let expired: QueuedOperation[] = [];
+    let head: QueuedOperation | undefined;
     let now = 0;
     await updateRecord((record) => {
       now = serverNow(record);
@@ -368,7 +426,7 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
         emit({
           kind: "expired",
           operationId: op.operationId,
-          lookup: { language: op.request.typedLanguage, form: op.form },
+          lookup: lookupOf(op),
         });
       }
       if (head === undefined) {
@@ -392,36 +450,58 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     return running;
   }
 
-  return {
-    async save(input) {
-      const operationId = createOperationId(entropy);
-      await updateRecord((record) => {
-        const queuedAt = serverNow(record);
-        const op: QueuedSave = {
-          kind: "save",
-          operationId,
-          form: input.form,
-          request: {
-            operationId,
-            languageSetVersion: input.languageSetVersion,
-            typedLanguage: input.typedLanguage,
-            conceptId: input.conceptId,
-            selections: { ...input.selections },
-          },
-          queuedAt: new Date(queuedAt).toISOString(),
-          expiresAt: new Date(queuedAt + QUEUED_SAVE_TTL_MS).toISOString(),
-          attempts: 0,
-        };
-        return { ...record, operations: [...record.operations, op] };
+  /** Queue a new operation and replay the queue; returns its own outcome. */
+  async function submit(
+    build: (state: QueuedOperationState) => QueuedOperation,
+  ): Promise<SaveEntryOutcome> {
+    const operationId = createOperationId(entropy);
+    await updateRecord((record) => {
+      const queuedAt = serverNow(record);
+      const op = build({
+        operationId,
+        queuedAt: new Date(queuedAt).toISOString(),
+        expiresAt: new Date(queuedAt + QUEUED_SAVE_TTL_MS).toISOString(),
+        attempts: 0,
       });
-      // A replay already in flight may have read the queue before this save.
-      let result = await run();
-      let own = result.outcomes.find((outcome) => outcome.operationId === operationId);
-      if (own === undefined && !result.halted) {
-        result = await run();
-        own = result.outcomes.find((outcome) => outcome.operationId === operationId);
-      }
-      return own ?? { kind: "queued", operationId };
+      return { ...record, operations: [...record.operations, op] };
+    });
+    // A replay already in flight may have read the queue before this operation.
+    let result = await run();
+    let own = result.outcomes.find((outcome) => outcome.operationId === operationId);
+    if (own === undefined && !result.halted) {
+      result = await run();
+      own = result.outcomes.find((outcome) => outcome.operationId === operationId);
+    }
+    return own ?? { kind: "queued", operationId };
+  }
+
+  return {
+    save(input) {
+      return submit((state) => ({
+        ...state,
+        kind: "save",
+        form: input.form,
+        request: {
+          operationId: state.operationId,
+          languageSetVersion: input.languageSetVersion,
+          typedLanguage: input.typedLanguage,
+          conceptId: input.conceptId,
+          selections: { ...input.selections },
+        },
+      }));
+    },
+    confirm(input) {
+      return submit((state) => ({
+        ...state,
+        kind: "confirm",
+        entryId: input.entryId,
+        lookup: { ...input.lookup },
+        request: {
+          operationId: state.operationId,
+          language: input.language,
+          senseId: input.senseId,
+        },
+      }));
     },
     async replay() {
       return (await run()).outcomes;

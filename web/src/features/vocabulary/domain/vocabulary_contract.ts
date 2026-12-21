@@ -118,6 +118,22 @@ export type VocabularyEntry = {
   readonly createdAt: string;
 };
 
+/** `v1/vocabulary-entry-detail.schema.json` (FR-019). */
+export type VocabularyEntryDetail = VocabularyEntry & {
+  readonly glossEn: string;
+  readonly lexicalCategory: LexicalCategory;
+  readonly subjectType: SubjectType;
+  /** Served senses that can complete a missing language of a Draft entry. */
+  readonly availableForMissing: Readonly<Record<LanguageTag, readonly SenseView[]>>;
+};
+
+/** `v1/confirm-vocabulary-sense-request.schema.json`. */
+export type ConfirmVocabularySenseRequest = {
+  readonly operationId: OperationId;
+  readonly language: LanguageTag;
+  readonly senseId: SenseId;
+};
+
 export type VocabularyErrorCode = OpenString<
   | "invalid_input"
   | "invalid_cursor"

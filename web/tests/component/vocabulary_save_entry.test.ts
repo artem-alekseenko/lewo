@@ -86,6 +86,7 @@ function setup(createEntry: CreateEntry, extra: Partial<SaveEntryServiceOptions>
   const service = createSaveEntryService({
     accountBindingId: ACCOUNT,
     createEntry,
+    confirmSense: () => Promise.reject(new Error("unexpected confirm")),
     persistence,
     entropy: sequentialEntropy(),
     clock,

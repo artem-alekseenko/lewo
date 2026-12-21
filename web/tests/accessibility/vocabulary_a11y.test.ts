@@ -102,6 +102,7 @@ function mountVocabulary(fetchImpl: typeof fetch) {
   const saveService = createSaveEntryService({
     accountBindingId: ACCOUNT_BINDING_ID,
     createEntry: (request) => client.createVocabularyEntry(request),
+    confirmSense: (entryId, request) => client.confirmVocabularySense(entryId, request),
     persistence: memoryPersistence(),
   });
   const attachTo = document.createElement("main");
