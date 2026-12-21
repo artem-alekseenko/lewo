@@ -14,4 +14,5 @@ pub mod lookup;
 pub mod ports;
 pub mod references;
 pub mod registry;
+pub mod revalidate;
 pub mod selection;

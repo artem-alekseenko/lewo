@@ -223,7 +223,24 @@ pub(super) struct SourcePass {
 
 /// Steps 3 and 4 of the module description: asks the registry sources for the
 /// missing languages and stores the combined answers with provenance and L1 records.
+/// When a source version is replaced after its answer, nothing is stored and the
+/// sources are asked once more at their new versions (FM-012).
 pub(super) async fn ask_sources<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
+    question: &SourceQuestion<'_>,
+) -> Result<SourcePass, KnowledgeStoreError> {
+    match ask_sources_once(store, quota, registry, telemetry, question).await {
+        Err(KnowledgeStoreError::SourceVersionReplaced) => {
+            ask_sources_once(store, quota, registry, telemetry, question).await
+        }
+        pass => pass,
+    }
+}
+
+async fn ask_sources_once<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
     registry: &SourceRegistry,
@@ -885,6 +902,8 @@ mod tests {
         held: Arc<AtomicBool>,
         /// A store read ran while a session was still held.
         read_while_held: AtomicBool,
+        /// The next L1 record names a version that was just replaced.
+        replaced: Arc<AtomicBool>,
     }
 
     fn covered(answered: &[SourceId], queries: &[SourceQuery]) -> Vec<SourceId> {
@@ -932,6 +951,7 @@ mod tests {
                 pending: Vec::new(),
                 written: Arc::clone(&self.written),
                 held: Arc::clone(&self.held),
+                replaced: Arc::clone(&self.replaced),
             }))
         }
     }
@@ -941,6 +961,7 @@ mod tests {
         pending: Vec<LookupRecord>,
         written: Arc<Mutex<Vec<LookupRecord>>>,
         held: Arc<AtomicBool>,
+        replaced: Arc<AtomicBool>,
     }
 
     #[async_trait]
@@ -997,6 +1018,9 @@ mod tests {
             &mut self,
             record: &LookupRecord,
         ) -> Result<(), KnowledgeStoreError> {
+            if self.replaced.swap(false, Ordering::SeqCst) {
+                return Err(KnowledgeStoreError::SourceVersionReplaced);
+            }
             self.pending.push(record.clone());
             Ok(())
         }
@@ -1175,6 +1199,21 @@ mod tests {
         assert!(store.written.lock().expect("lock").is_empty());
         assert!(!store.held.load(Ordering::SeqCst));
         assert!(!store.read_while_held.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn answers_of_a_replaced_version_are_dropped_and_asked_again() {
+        let (a, b) = (
+            source("a", &["en", "fr"], false),
+            source("b", &["en", "ru"], false),
+        );
+        let store = FakeStore::default();
+        store.replaced.store(true, Ordering::SeqCst);
+        lookup(&store, &Unmetered, &registry(&a, &b), &request("ru"))
+            .await
+            .expect("lookup");
+        assert_eq!((asked(&a).len(), asked(&b).len()), (2, 2));
+        assert_eq!(store.written.lock().expect("lock").len(), 2);
     }
 
     #[tokio::test]

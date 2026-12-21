@@ -2,15 +2,17 @@
 //!
 //! One import is one transaction on the `lewo_knowledge_import` pool. The version
 //! row and every batch are written inside it, so a failed or abandoned import
-//! rolls back and leaves no version. Activation is a second, short transaction that
-//! switches the active version. Identifiers and times come from PostgreSQL.
+//! rolls back and leaves no version. Activation is a second transaction that
+//! revalidates L2 and switches the active version. Identifiers and times come from
+//! PostgreSQL.
 
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::{PgPool, Postgres, Transaction};
 
+use super::revalidation_store::PgActivationSession;
 use crate::application::activate_version::{
-    Activation, ActivationStoreError, SupersededVersion, VersionActivationStore,
+    Activation, ActivationSession, ActivationStoreError, SupersededVersion, VersionActivationStore,
 };
 use crate::application::import_snapshot::{
     ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
@@ -54,6 +56,14 @@ FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
      AS r (concept_key, lang, lookup_key, display_form, tags)
 ON CONFLICT DO NOTHING
 RETURNING lang";
+
+/// Name of the advisory lock that an activation holds exclusively and a lookup write
+/// transaction holds shared, so no lookup stores records while they are revalidated
+/// (FM-012).
+pub(super) const ACTIVATION_LOCK: &str = "knowledge.activation";
+
+const LOCK_ACTIVATION_SQL: &str =
+    "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))";
 
 /// Locks the version to activate so a concurrent activation of it waits.
 const LOCK_VERSION_SQL: &str = "\
@@ -132,15 +142,17 @@ impl L0ImportStore for PgL0ImportStore {
 
 #[async_trait]
 impl VersionActivationStore for PgL0ImportStore {
-    async fn activate(
+    async fn begin_activation(
         &self,
         source_id: &SourceId,
         label: &VersionLabel,
-        retention_days: u32,
-    ) -> Result<Activation, ActivationStoreError> {
-        let retention_days =
-            i32::try_from(retention_days).map_err(|_| ActivationStoreError::Unavailable)?;
+    ) -> Result<Box<dyn ActivationSession>, ActivationStoreError> {
         let mut transaction = self.pool.begin().await.map_err(activation_unavailable)?;
+        sqlx::query(LOCK_ACTIVATION_SQL)
+            .bind(ACTIVATION_LOCK)
+            .execute(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
         let (id, status): (Vec<u8>, String) = sqlx::query_as(LOCK_VERSION_SQL)
             .bind(source_id.as_str())
             .bind(label.as_str())
@@ -151,6 +163,29 @@ impl VersionActivationStore for PgL0ImportStore {
         if status != "imported" {
             return Err(ActivationStoreError::NotImported);
         }
+        Ok(Box::new(PgActivationSession {
+            transaction,
+            source_id: source_id.clone(),
+            version_id: version_id(id)?,
+            label: label.clone(),
+        }))
+    }
+}
+
+#[async_trait]
+impl ActivationSession for PgActivationSession {
+    async fn switch(
+        self: Box<Self>,
+        retention_days: u32,
+    ) -> Result<Activation, ActivationStoreError> {
+        let Self {
+            mut transaction,
+            source_id,
+            version_id: activated,
+            label,
+        } = *self;
+        let retention_days =
+            i32::try_from(retention_days).map_err(|_| ActivationStoreError::Unavailable)?;
         let superseded: Option<(Vec<u8>, String, i64)> = sqlx::query_as(SUPERSEDE_SQL)
             .bind(source_id.as_str())
             .bind(retention_days)
@@ -158,7 +193,7 @@ impl VersionActivationStore for PgL0ImportStore {
             .await
             .map_err(activation_unavailable)?;
         let activated_at: i64 = sqlx::query_scalar(ACTIVATE_SQL)
-            .bind(id.as_slice())
+            .bind(activated.as_bytes().as_slice())
             .fetch_one(&mut *transaction)
             .await
             .map_err(|error| match &error {
@@ -182,8 +217,8 @@ impl VersionActivationStore for PgL0ImportStore {
             })
             .transpose()?;
         Ok(Activation {
-            source_version_id: version_id(id)?,
-            version_label: label.clone(),
+            source_version_id: activated,
+            version_label: label,
             activated_at: ServerInstant::from_unix_micros(activated_at),
             superseded,
         })

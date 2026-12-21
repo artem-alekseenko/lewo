@@ -18,6 +18,8 @@ pub enum KnowledgeStoreError {
     Unavailable,
     /// A stored row does not decode into the domain types.
     InvalidStoredRow,
+    /// A source version was replaced after the source answered (FM-012).
+    SourceVersionReplaced,
 }
 
 impl std::fmt::Display for KnowledgeStoreError {
@@ -25,6 +27,7 @@ impl std::fmt::Display for KnowledgeStoreError {
         f.write_str(match self {
             Self::Unavailable => "knowledge store is unavailable",
             Self::InvalidStoredRow => "knowledge store holds an invalid row",
+            Self::SourceVersionReplaced => "source version was replaced during the lookup",
         })
     }
 }
@@ -188,6 +191,8 @@ pub trait LookupSession: Send {
         provenance: &[ProvenanceEntry],
     ) -> Result<SenseId, KnowledgeStoreError>;
 
+    /// Writes one L1 record. Fails with [`KnowledgeStoreError::SourceVersionReplaced`]
+    /// when its source version is no longer active; the caller then drops the session.
     async fn record_lookup(&mut self, record: &LookupRecord) -> Result<(), KnowledgeStoreError>;
 
     async fn commit(self: Box<Self>) -> Result<(), KnowledgeStoreError>;

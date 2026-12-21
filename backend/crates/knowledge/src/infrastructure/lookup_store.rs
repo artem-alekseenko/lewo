@@ -5,12 +5,17 @@
 //! advisory lock on (language, lookup key), so concurrent misses of one key are
 //! serialized. L2 writes go through [`PgKnowledgeRepository`]; the L1 record holds
 //! no user identifier. Times come from PostgreSQL `now()`.
+//!
+//! A version activation revalidates L2 and switches the version in one commit
+//! (FM-012). So a read uses one snapshot for all of its statements, and a write
+//! session waits for a running activation and stores only answers of active versions.
 
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use super::knowledge_repository::PgKnowledgeRepository;
+use super::l0_repository::ACTIVATION_LOCK;
 use crate::application::ports::store::{
     ConceptSenseStore, KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore,
     SourceQuery, StoredSense,
@@ -21,6 +26,11 @@ use crate::domain::lexeme::LexemeId;
 use crate::domain::normalization::NormalizedForm;
 use crate::domain::provenance::{ProvenanceEntry, SourceId};
 use crate::domain::sense::{Gloss, SenseId};
+
+const BEGIN_SNAPSHOT_SQL: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY";
+
+const SHARE_ACTIVATION_LOCK_SQL: &str =
+    "SELECT pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended($1, 0))";
 
 const LOCK_SQL: &str = "\
 SELECT pg_catalog.pg_advisory_xact_lock(
@@ -40,12 +50,15 @@ SELECT NOT EXISTS (
     CROSS JOIN LATERAL unnest(r.requested_langs) AS asked
     WHERE v.status = 'active' AND v.source_id = $1 AND r.lang = $2 AND r.lookup_key = $3)";
 
+/// Inserts nothing when the source version is not active.
 const INSERT_LOOKUP_RECORD_SQL: &str = "\
 INSERT INTO knowledge.lookup_records
     (lookup_record_id, source_version_id, lang, lookup_key, requested_langs, outcome,
      created_at)
-VALUES (pg_catalog.uuidv7(), pg_catalog.encode($1::bytea, 'hex')::uuid, $2, $3,
-        $4::text[], $5, now())";
+SELECT pg_catalog.uuidv7(), v.source_version_id, $2, $3, $4::text[], $5, now()
+FROM knowledge.source_versions AS v
+WHERE v.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+  AND v.status = 'active'";
 
 /// Lookup store over the runtime `lewo_knowledge` pool.
 #[derive(Debug, Clone)]
@@ -58,6 +71,13 @@ impl PgLookupStore {
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+/// A read transaction whose statements all see the same commits.
+async fn snapshot(pool: &PgPool) -> Result<Transaction<'static, Postgres>, KnowledgeStoreError> {
+    pool.begin_with(BEGIN_SNAPSHOT_SQL)
+        .await
+        .map_err(unavailable)
 }
 
 /// Senses of the key and every sense of the concepts they belong to.
@@ -118,7 +138,7 @@ impl ConceptSenseStore for PgLookupStore {
         &self,
         concept_id: ConceptId,
     ) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
-        let mut conn = self.pool.acquire().await.map_err(unavailable)?;
+        let mut conn = snapshot(&self.pool).await?;
         PgKnowledgeRepository
             .senses_by_concept(&mut conn, concept_id)
             .await
@@ -132,7 +152,7 @@ impl LookupStore for PgLookupStore {
         language: &LanguageTag,
         form: &NormalizedForm,
     ) -> Result<Vec<StoredSense>, KnowledgeStoreError> {
-        let mut conn = self.pool.acquire().await.map_err(unavailable)?;
+        let mut conn = snapshot(&self.pool).await?;
         read_key(&mut conn, language, form).await
     }
 
@@ -152,6 +172,11 @@ impl LookupStore for PgLookupStore {
         lookup_key: &str,
     ) -> Result<Box<dyn LookupSession>, KnowledgeStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query(SHARE_ACTIVATION_LOCK_SQL)
+            .bind(ACTIVATION_LOCK)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         sqlx::query(LOCK_SQL)
             .bind(language.as_str())
             .bind(lookup_key)
@@ -232,7 +257,7 @@ impl LookupSession for PgLookupSession {
     }
 
     async fn record_lookup(&mut self, record: &LookupRecord) -> Result<(), KnowledgeStoreError> {
-        sqlx::query(INSERT_LOOKUP_RECORD_SQL)
+        let inserted = sqlx::query(INSERT_LOOKUP_RECORD_SQL)
             .bind(record.source_version_id.as_bytes().as_slice())
             .bind(record.language.as_str())
             .bind(record.lookup_key.as_str())
@@ -241,6 +266,9 @@ impl LookupSession for PgLookupSession {
             .execute(&mut *self.tx)
             .await
             .map_err(unavailable)?;
+        if inserted.rows_affected() == 0 {
+            return Err(KnowledgeStoreError::SourceVersionReplaced);
+        }
         Ok(())
     }
 

@@ -215,7 +215,7 @@ impl KnowledgeSource for WiktionarySource {
 
 /// Entry URL of an English page title: spaces become `_` as in Wiktionary titles,
 /// and every byte outside the URL unreserved set is percent-encoded.
-fn attribution_url(title: &str) -> Result<AttributionUrl, SourceError> {
+pub(super) fn attribution_url(title: &str) -> Result<AttributionUrl, SourceError> {
     let mut encoded = String::with_capacity(title.len());
     for byte in title.replace(' ', "_").bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
