@@ -164,6 +164,7 @@ pub enum VocabularyError {
     KnowledgeChanged,
     NoTranslations,
     VocabularyLimitReached,
+    LanguageNotMissing,
     RateLimited,
     TemporarilyUnavailable,
 }
@@ -213,6 +214,11 @@ impl VocabularyError {
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "vocabulary_limit_reached",
                 "error.vocabulary_limit_reached",
+            ),
+            Self::LanguageNotMissing => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "language_not_missing",
+                "error.language_not_missing",
             ),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -603,6 +609,11 @@ mod tests {
                 VocabularyError::VocabularyLimitReached,
                 422,
                 "vocabulary_limit_reached",
+            ),
+            (
+                VocabularyError::LanguageNotMissing,
+                422,
+                "language_not_missing",
             ),
             (VocabularyError::RateLimited, 429, "rate_limited"),
             (

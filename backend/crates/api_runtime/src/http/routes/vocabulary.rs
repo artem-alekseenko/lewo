@@ -1,7 +1,9 @@
-//! Vocabulary HTTP adapter (LEWO-018-T036, FR-001, research R9).
+//! Vocabulary HTTP adapter (LEWO-018-T036, LEWO-018-T048, FR-001, FR-019, research R9).
 //!
-//! Exposes contract `lookupVocabulary` (`POST /api/v1/vocabulary/lookups`) and
-//! `createVocabularyEntry` (`POST /api/v1/vocabulary/entries`). Bodies are capped at
+//! Exposes contract `lookupVocabulary` (`POST /api/v1/vocabulary/lookups`),
+//! `createVocabularyEntry` (`POST /api/v1/vocabulary/entries`), `getVocabularyEntry`
+//! (`GET /api/v1/vocabulary/entries/{entryId}`) and `confirmVocabularySense`
+//! (`POST /api/v1/vocabulary/entries/{entryId}/selections`). Bodies are capped at
 //! 16 KiB and validated against the v1 request JSON Schemas before decoding. The owner
 //! is the [`ProductUserId`] that identity middleware put into the request; CL-002
 //! read/mutation quotas are applied by [`crate::http::rate_limit`]. Mounting is gated
@@ -13,29 +15,32 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
-use axum::extract::{DefaultBodyLimit, Extension, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use jsonschema::{Draft, Validator};
 use knowledge::application::lookup::{Cue, LookupError, LookupRequest, LookupResult, Meaning};
 use knowledge::application::ports::store::LookupOutcome;
 use knowledge::domain::concept::ConceptId as KnowledgeConceptId;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag as KnowledgeTag};
+use knowledge::domain::lexeme::LexicalCategory;
 use knowledge::domain::sense::SenseId as KnowledgeSenseId;
 use knowledge::interface::{
-    KnowledgeLookupRuntime, KnowledgeRuntime, KnowledgeStoreError, SelectionCheck, SenseView,
+    KnowledgeLookupRuntime, KnowledgeRuntime, KnowledgeStoreError, SelectionCheck, SenseDetails,
+    SenseView,
 };
+use learning::application::confirm_sense::{ConfirmSense, ConfirmSenseCommand, ConfirmSenseError};
 use learning::application::ports::{
     EntryRecord, KnowledgeSelectionPort, LanguageSetPort, PortUnavailable, SelectionVerdict,
-    ServedSense, UnitStore,
+    ServedSense, UnitLanguageSetPort, UnitStore,
 };
 use learning::application::save_entry::{SaveEntry, SaveEntryCommand, SaveEntryError};
 use learning::domain::learning_unit::{
-    ConceptId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, SenseId,
+    ConceptId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnitId, SenseId,
 };
 use learning::domain::operation::OperationId;
 use serde::Deserialize;
@@ -55,6 +60,8 @@ use crate::observability::{
 
 pub const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 pub const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
+pub const VOCABULARY_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/{entryId}";
+pub const VOCABULARY_SELECTIONS_PATH: &str = "/api/v1/vocabulary/entries/{entryId}/selections";
 /// Every vocabulary operation path; answered by [`vocabulary_not_mounted_routes`].
 const VOCABULARY_ANY_PATH: &str = "/api/v1/vocabulary/{*operation}";
 /// Spec Ownership and Input Validation: a request body is at most 16 KiB.
@@ -68,16 +75,17 @@ pub struct OwnerLanguageSet {
     pub native_language: LanguageTag,
 }
 
-/// Current `LanguageSet` of an owner; `None` while onboarding is incomplete.
+/// Current `LanguageSet` of an owner; `None` while onboarding is incomplete. The
+/// supertrait reads the version a stored unit was created under (DM-004).
 #[async_trait]
-pub trait OwnerLanguageSets: Send + Sync {
+pub trait OwnerLanguageSets: UnitLanguageSetPort {
     async fn current(
         &self,
         owner: ProductUserId,
     ) -> Result<Option<OwnerLanguageSet>, PortUnavailable>;
 }
 
-/// The `knowledge` operations the vocabulary routes need (T030, T032).
+/// The `knowledge` operations the vocabulary routes need (T030, T032, T046).
 #[async_trait]
 pub trait VocabularyKnowledge: Send + Sync {
     async fn lookup(&self, request: &LookupRequest) -> Result<LookupResult, LookupError>;
@@ -87,6 +95,17 @@ pub trait VocabularyKnowledge: Send + Sync {
         sense_ids: &[KnowledgeSenseId],
     ) -> Result<SelectionCheck, KnowledgeStoreError>;
     async fn senses_for_concept(
+        &self,
+        concept_id: KnowledgeConceptId,
+        languages: &[KnowledgeTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError>;
+    async fn sense_details(
+        &self,
+        concept_id: KnowledgeConceptId,
+        sense_id: KnowledgeSenseId,
+    ) -> Result<Option<SenseDetails>, KnowledgeStoreError>;
+    /// Served senses in `languages`, after asking the sources for absent ones (FR-019).
+    async fn fill_missing(
         &self,
         concept_id: KnowledgeConceptId,
         languages: &[KnowledgeTag],
@@ -119,6 +138,22 @@ impl VocabularyKnowledge for KnowledgeVocabulary {
         languages: &[KnowledgeTag],
     ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
         self.runtime.senses_for_concept(concept_id, languages).await
+    }
+
+    async fn sense_details(
+        &self,
+        concept_id: KnowledgeConceptId,
+        sense_id: KnowledgeSenseId,
+    ) -> Result<Option<SenseDetails>, KnowledgeStoreError> {
+        self.runtime.sense_details(concept_id, sense_id).await
+    }
+
+    async fn fill_missing(
+        &self,
+        concept_id: KnowledgeConceptId,
+        languages: &[KnowledgeTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
+        self.lookup.fill_missing(concept_id, languages).await
     }
 }
 
@@ -160,11 +195,14 @@ impl VocabularyRouteState {
     }
 }
 
-/// Contract `lookupVocabulary` and `createVocabularyEntry` routes.
+/// Contract `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry` and
+/// `confirmVocabularySense` routes.
 pub fn vocabulary_routes(state: VocabularyRouteState) -> Router {
     Router::new()
         .route(VOCABULARY_LOOKUPS_PATH, post(lookup_vocabulary))
         .route(VOCABULARY_ENTRIES_PATH, post(create_vocabulary_entry))
+        .route(VOCABULARY_ENTRY_PATH, get(get_vocabulary_entry))
+        .route(VOCABULARY_SELECTIONS_PATH, post(confirm_vocabulary_sense))
         .layer(DefaultBodyLimit::max(VOCABULARY_REQUEST_MAX_BYTES))
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
@@ -209,6 +247,14 @@ struct CreateEntryBody {
     selections: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfirmSenseBody {
+    operation_id: String,
+    language: String,
+    sense_id: String,
+}
+
 async fn lookup_vocabulary(
     State(state): State<VocabularyRouteState>,
     owner: Option<Extension<ProductUserId>>,
@@ -247,7 +293,10 @@ pub async fn observe_vocabulary_requests(request: Request, next: Next) -> Respon
     let operation = match request.uri().path() {
         VOCABULARY_LOOKUPS_PATH => VocabularyOperation::Lookup,
         VOCABULARY_ENTRIES_PATH => VocabularyOperation::CreateEntry,
-        _ => return next.run(request).await,
+        path => match entry_operation(request.method(), path) {
+            Some(operation) => operation,
+            None => return next.run(request).await,
+        },
     };
     let correlation_id = request.extensions().get::<RequestCorrelationId>().cloned();
     let started = Instant::now();
@@ -266,6 +315,19 @@ pub async fn observe_vocabulary_requests(request: Request, next: Next) -> Respon
             .map_or("", RequestCorrelationId::as_str),
     );
     response
+}
+
+/// The mounted operation on one entry that a request path names, for the middleware
+/// that runs outside the router. `HEAD` is served by the `GET` route.
+pub(crate) fn entry_operation(method: &Method, path: &str) -> Option<VocabularyOperation> {
+    let entry = path
+        .strip_prefix(VOCABULARY_ENTRIES_PATH)?
+        .strip_prefix('/')?;
+    match (method, entry.split_once('/')) {
+        (&Method::GET | &Method::HEAD, None) => Some(VocabularyOperation::GetEntry),
+        (&Method::POST, Some((_, "selections"))) => Some(VocabularyOperation::ConfirmSense),
+        _ => None,
+    }
 }
 
 /// Closed outcome code of a vocabulary response.
@@ -390,24 +452,177 @@ async fn run_create(
     } else {
         StatusCode::OK
     };
-    let body = entry_json(state, &saved.entry, current.as_ref()).await?;
+    // Missing languages are those of the current set version when the unit was saved
+    // under it.
+    let missing: Vec<&LanguageTag> = current
+        .as_ref()
+        .filter(|set| set.version() == saved.entry.language_set_version)
+        .map(|set| missing_languages(set, &saved.entry))
+        .unwrap_or_default();
+    let body = entry_json(state, &saved.entry, &missing).await?;
     Ok(no_store(status, body))
 }
 
-/// Contract `VocabularyEntry` of a stored unit. Missing languages are those of the
-/// current set version when the unit was saved under it.
+async fn get_vocabulary_entry(
+    State(state): State<VocabularyRouteState>,
+    owner: Option<Extension<ProductUserId>>,
+    correlation: Option<Extension<RequestCorrelationId>>,
+    entry_id: Result<Path<String>, PathRejection>,
+) -> Response {
+    let correlation_id = request_correlation_id(correlation, &state);
+    let Some(Extension(owner)) = owner else {
+        return authentication_required(&correlation_id);
+    };
+    run_detail(&state, owner, entry_id)
+        .await
+        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+}
+
+/// Contract `VocabularyEntryDetail`. For a `Draft` unit the sources are asked for the
+/// missing languages, so senses of a newly activated version are offered (FR-019).
+async fn run_detail(
+    state: &VocabularyRouteState,
+    owner: ProductUserId,
+    entry_id: Result<Path<String>, PathRejection>,
+) -> Result<Response, VocabularyError> {
+    let unit_id = path_unit_id(entry_id)?;
+    let entry = {
+        // Dropped before `knowledge` is asked, which releases the owner's lock.
+        let mut session = state.units.begin(owner).await.map_err(unavailable)?;
+        session.unit(unit_id).await.map_err(unavailable)?
+    }
+    .ok_or(VocabularyError::NotFound)?;
+    let set = state
+        .language_sets
+        .language_set_version(owner, entry.language_set_id, entry.language_set_version)
+        .await
+        .map_err(unavailable)?
+        .ok_or(VocabularyError::TemporarilyUnavailable)?;
+    let missing = missing_languages(&set, &entry);
+    let concept_id = KnowledgeConceptId::from_bytes(*entry.concept_id.as_bytes());
+
+    let mut available: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    if !missing.is_empty() {
+        let offered = state
+            .knowledge
+            .fill_missing(concept_id, &knowledge_tags(&missing)?)
+            .await
+            .map_err(unavailable)?;
+        for sense in &offered {
+            available
+                .entry(sense.language.as_str().to_owned())
+                .or_default()
+                .push(sense_json(state, sense)?);
+        }
+    }
+
+    // The typed form describes the entry, as in a lookup; it may be unselected.
+    let described = entry
+        .selections
+        .get(&entry.typed_language)
+        .or_else(|| entry.selections.values().next())
+        .ok_or(VocabularyError::TemporarilyUnavailable)?;
+    let details = state
+        .knowledge
+        .sense_details(
+            concept_id,
+            KnowledgeSenseId::from_bytes(*described.as_bytes()),
+        )
+        .await
+        .map_err(unavailable)?
+        .ok_or(VocabularyError::TemporarilyUnavailable)?;
+
+    let mut body = entry_json(state, &entry, &missing).await?;
+    body["glossEn"] = json!(details.gloss_en.as_str());
+    body["lexicalCategory"] = json!(category_json(details.category));
+    body["subjectType"] = json!(details.subject_type.as_str());
+    body["availableForMissing"] = json!(available);
+    Ok(no_store(StatusCode::OK, body))
+}
+
+async fn confirm_vocabulary_sense(
+    State(state): State<VocabularyRouteState>,
+    owner: Option<Extension<ProductUserId>>,
+    correlation: Option<Extension<RequestCorrelationId>>,
+    entry_id: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let correlation_id = request_correlation_id(correlation, &state);
+    let Some(Extension(owner)) = owner else {
+        return authentication_required(&correlation_id);
+    };
+    run_confirm(&state, owner, entry_id, body)
+        .await
+        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+}
+
+async fn run_confirm(
+    state: &VocabularyRouteState,
+    owner: ProductUserId,
+    entry_id: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, VocabularyError> {
+    let unit_id = path_unit_id(entry_id)?;
+    let body: ConfirmSenseBody = validated(&CONFIRM_SENSE_REQUEST, body)?;
+    let uuid = |value: &str| parse_uuid_bytes(value).ok_or(VocabularyError::InvalidInput);
+    let command = ConfirmSenseCommand {
+        owner,
+        operation_id: OperationId::from_bytes(uuid(&body.operation_id)?),
+        unit_id,
+        language: LanguageTag::new(&body.language).map_err(|_| VocabularyError::InvalidInput)?,
+        sense_id: SenseId::from_bytes(uuid(&body.sense_id)?),
+    };
+    let unit = ConfirmSense {
+        store: state.units.as_ref(),
+        language_sets: state.language_sets.as_ref(),
+        knowledge: &SelectionAdapter(state.knowledge.as_ref()),
+    }
+    .execute(&command)
+    .await
+    .map_err(confirm_error)?;
+    let missing: Vec<&LanguageTag> = unit.missing_languages().collect();
+    let body = entry_json(state, &EntryRecord::of(&unit), &missing).await?;
+    Ok(no_store(StatusCode::OK, body))
+}
+
+/// The unit named by the path. A malformed id names no entry, so it is `not_found`.
+fn path_unit_id(
+    entry_id: Result<Path<String>, PathRejection>,
+) -> Result<LearningUnitId, VocabularyError> {
+    entry_id
+        .ok()
+        .and_then(|Path(value)| parse_uuid_bytes(&value))
+        .map(LearningUnitId::from_bytes)
+        .ok_or(VocabularyError::NotFound)
+}
+
+/// Languages of `set` without a selected sense in `entry`, in tag order.
+fn missing_languages<'a>(
+    set: &'a LanguageSetSnapshot,
+    entry: &EntryRecord,
+) -> Vec<&'a LanguageTag> {
+    set.languages()
+        .filter(|language| !entry.selections.contains_key(*language))
+        .collect()
+}
+
+/// `knowledge` tags of catalogue languages already accepted by `language_profile`.
+fn knowledge_tags(languages: &[&LanguageTag]) -> Result<Vec<KnowledgeTag>, VocabularyError> {
+    let catalogue = SetCatalogue(languages.iter().map(|language| language.as_str()).collect());
+    languages
+        .iter()
+        .map(|language| KnowledgeTag::parse(language.as_str(), &catalogue))
+        .collect::<Result<_, _>>()
+        .map_err(unavailable)
+}
+
+/// Contract `VocabularyEntry` of a stored unit with its `missing` languages.
 async fn entry_json(
     state: &VocabularyRouteState,
     entry: &EntryRecord,
-    current: Option<&LanguageSetSnapshot>,
+    missing: &[&LanguageTag],
 ) -> Result<Value, VocabularyError> {
-    let catalogue = SetCatalogue(entry.selections.keys().map(LanguageTag::as_str).collect());
-    let languages = entry
-        .selections
-        .keys()
-        .map(|language| KnowledgeTag::parse(language.as_str(), &catalogue))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(unavailable)?;
+    let languages = knowledge_tags(&entry.selections.keys().collect::<Vec<_>>())?;
     let concept_id = KnowledgeConceptId::from_bytes(*entry.concept_id.as_bytes());
     let senses = state
         .knowledge
@@ -422,13 +637,7 @@ async fn entry_json(
             .ok_or(VocabularyError::TemporarilyUnavailable)?;
         selections.insert(language.as_str().to_owned(), sense_json(state, sense)?);
     }
-    let missing: Vec<&str> = current
-        .filter(|set| set.version() == entry.language_set_version)
-        .into_iter()
-        .flat_map(LanguageSetSnapshot::languages)
-        .filter(|language| !entry.selections.contains_key(*language))
-        .map(LanguageTag::as_str)
-        .collect();
+    let missing: Vec<&str> = missing.iter().map(|language| language.as_str()).collect();
     Ok(json!({
         "entryId": format_uuid_bytes(entry.unit_id.as_bytes()),
         "conceptId": format_uuid_bytes(entry.concept_id.as_bytes()),
@@ -471,7 +680,7 @@ fn meaning_json(state: &VocabularyRouteState, meaning: &Meaning) -> Result<Value
     Ok(json!({
         "conceptId": format_uuid_bytes(meaning.concept_id.as_bytes()),
         "subjectType": meaning.subject_type.as_str(),
-        "lexicalCategory": meaning.category.map_or("other", |category| category.as_str()),
+        "lexicalCategory": category_json(meaning.category),
         "typed": sense_json(state, &meaning.typed)?,
         "cue": cue,
         "glossEn": meaning.gloss_en.as_str(),
@@ -480,6 +689,11 @@ fn meaning_json(state: &VocabularyRouteState, meaning: &Meaning) -> Result<Value
         "missingLanguages": missing,
         "supportCount": meaning.support_count,
     }))
+}
+
+/// Contract `LexicalCategory`; an unclassified lexeme is `other`.
+fn category_json(category: Option<LexicalCategory>) -> &'static str {
+    category.map_or("other", |category| category.as_str())
 }
 
 /// Contract `SenseView` with one `Attribution` per confirming source.
@@ -525,6 +739,16 @@ const fn save_error(error: SaveEntryError) -> VocabularyError {
         SaveEntryError::KnowledgeChanged => VocabularyError::KnowledgeChanged,
         SaveEntryError::VocabularyLimitReached => VocabularyError::VocabularyLimitReached,
         SaveEntryError::Unavailable => VocabularyError::TemporarilyUnavailable,
+    }
+}
+
+const fn confirm_error(error: ConfirmSenseError) -> VocabularyError {
+    match error {
+        ConfirmSenseError::NotFound => VocabularyError::NotFound,
+        ConfirmSenseError::OperationConflict => VocabularyError::OperationConflict,
+        ConfirmSenseError::LanguageNotMissing => VocabularyError::LanguageNotMissing,
+        ConfirmSenseError::KnowledgeChanged => VocabularyError::KnowledgeChanged,
+        ConfirmSenseError::Unavailable => VocabularyError::TemporarilyUnavailable,
     }
 }
 
@@ -613,6 +837,19 @@ static CREATE_ENTRY_REQUEST: LazyLock<Validator> = LazyLock::new(|| {
             },
         },
         "required": ["operationId", "languageSetVersion", "typedLanguage", "conceptId", "selections"],
+        "unevaluatedProperties": {"not": {}},
+    }))
+});
+
+static CONFIRM_SENSE_REQUEST: LazyLock<Validator> = LazyLock::new(|| {
+    compile(&json!({
+        "type": "object",
+        "properties": {
+            "operationId": UUID.clone(),
+            "language": LANGUAGE_TAG.clone(),
+            "senseId": UUID.clone(),
+        },
+        "required": ["operationId", "language", "senseId"],
         "unevaluatedProperties": {"not": {}},
     }))
 });

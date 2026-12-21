@@ -378,6 +378,7 @@ pub(crate) fn build_guided_process_parts(
     let vocabulary = VocabularyComposition::from_settings(
         &settings,
         profile.read_language_profile(),
+        profile.read_language_set_version(),
         Arc::clone(&correlation_ids),
     )
     .map_err(|_| GuidedApplicationError::VocabularyInvalid)?;

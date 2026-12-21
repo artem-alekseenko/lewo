@@ -36,7 +36,9 @@ use shared_kernel::ProductUserId;
 use crate::config::settings::{DEFAULT_PREAUTH_REQUESTS_PER_MINUTE, RateLimitSettings};
 use crate::http::error_envelope::{RequestCorrelationId, api_error_response};
 use crate::http::error_map::{VocabularyError, vocabulary_error_response};
+use crate::http::routes::vocabulary::entry_operation;
 use crate::http::trusted_proxy::AbuseScope;
+use crate::observability::VocabularyOperation;
 
 /// Pre-authentication keyed-map ceiling (ADR-0004).
 pub const PRE_AUTH_MAX_KEYS: usize = 10_000;
@@ -289,7 +291,12 @@ fn protected_authenticated_quota(method: &Method, path: &str) -> Option<Authenti
         // CL-002: a lookup counts as a read; saving an entry is a mutation (018 FR-001).
         (&Method::POST, VOCABULARY_LOOKUPS_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Mutation),
-        _ => None,
+        _ => entry_operation(method, path).map(|operation| match operation {
+            VocabularyOperation::Lookup | VocabularyOperation::GetEntry => AuthenticatedQuota::Read,
+            VocabularyOperation::CreateEntry | VocabularyOperation::ConfirmSense => {
+                AuthenticatedQuota::Mutation
+            }
+        }),
     }
 }
 
@@ -618,6 +625,25 @@ mod tests {
             &HMAC_KEY,
         )
         .expect("untrusted uses socket")
+    }
+
+    #[test]
+    fn vocabulary_entry_detail_is_a_read_and_confirmation_a_mutation() {
+        let entry = format!("{VOCABULARY_ENTRIES_PATH}/0190a6f0-0000-7000-8000-000000000001");
+        let selections = format!("{entry}/selections");
+        for (method, path, quota) in [
+            (Method::GET, &entry, Some(AuthenticatedQuota::Read)),
+            (Method::HEAD, &entry, Some(AuthenticatedQuota::Read)),
+            (
+                Method::POST,
+                &selections,
+                Some(AuthenticatedQuota::Mutation),
+            ),
+            (Method::POST, &entry, None),
+            (Method::GET, &selections, None),
+        ] {
+            assert_eq!(protected_authenticated_quota(&method, path), quota);
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Feature 018 vocabulary HTTP routes (T037, US1 scenario 5, AC-US1-003, FM-005).
 //!
-//! The real `lookupVocabulary` and `createVocabularyEntry` routes run behind the
-//! production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
+//! The real `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry` and
+//! `confirmVocabularySense` (T048) routes run behind the production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
 //! with in-test `language_profile`, `knowledge` and `learning` ports:
 //!
 //! - with `LEWO_VOCABULARY_ENABLED` off no route state is wired, and both paths answer
@@ -9,6 +9,8 @@
 //! - an owner without a completed onboarding is refused with `onboarding_incomplete`;
 //! - lookup and create responses validate against the generated v1 JSON Schemas and
 //!   carry every attribution field;
+//! - the detail of a Draft entry offers a sense for its missing language and
+//!   confirming it answers a Ready entry;
 //! - the 61st lookup of one owner within a minute is `429 rate_limited` with
 //!   `Retry-After`.
 
@@ -49,9 +51,13 @@ use knowledge::domain::provenance::{
     AttributionUrl, Licence, ProvenanceEntry, RuleVersion, RuleVersions, SourceId, SourceVersionId,
 };
 use knowledge::domain::sense::{Gloss, SenseId as KnowledgeSenseId, SenseStatus};
-use knowledge::interface::{KnowledgeStoreError, SelectedSense, SelectionCheck, SenseView};
+use knowledge::interface::{
+    KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
+};
 use learning::application::outbox::LearningUnitCreatedV1;
-use learning::application::ports::{PortUnavailable, SavedEntry, UnitSession, UnitStore};
+use learning::application::ports::{
+    EntryRecord, PortUnavailable, SavedEntry, UnitLanguageSetPort, UnitSession, UnitStore,
+};
 use learning::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
     LearningUnitId, SenseId,
@@ -66,6 +72,7 @@ const CONTRACTS: &str = "specs/018-vocabulary-core/contracts/generated/json-sche
 const LOCAL_SCHEME: &str = "json-schema:///";
 const LOOKUP_RESULT: &str = "v1/lookup-result.schema.json";
 const VOCABULARY_ENTRY: &str = "v1/vocabulary-entry.schema.json";
+const VOCABULARY_ENTRY_DETAIL: &str = "v1/vocabulary-entry-detail.schema.json";
 const API_ERROR: &str = "v1/vocabulary-api-error.schema.json";
 
 const CORRELATION: &str = "00000000-0000-4000-8000-000000000037";
@@ -73,7 +80,10 @@ const HMAC_KEY: [u8; 32] = [0x37; 32];
 const TRUSTED_PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
 const CLIENT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 37)), 443);
 const OWNER: ProductUserId = ProductUserId::from_bytes([0x37; 16]);
+const SET_ID: LanguageSetId = LanguageSetId::from_bytes([0x5e; 16]);
 const SET_VERSION: u64 = 3;
+/// Version the Draft entry was created under; it is no longer the current one.
+const DRAFT_SET_VERSION: u64 = 2;
 const NOW_MICROS: i64 = 1_766_000_000_000_000;
 
 const DOG: [u8; 16] = [0xd0; 16];
@@ -81,6 +91,7 @@ const DOG_EN: [u8; 16] = [0x11; 16];
 const DOG_RU: [u8; 16] = [0x12; 16];
 const DOG_HE: [u8; 16] = [0x13; 16];
 const UNIT: [u8; 16] = [0x7a; 16];
+const DRAFT_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/7a7a7a7a-7a7a-7a7a-7a7a-7a7a7a7a7a7a";
 
 const SOURCE_ID: &str = "wiktionary-en-wiktextract";
 const ATTRIBUTION_FIELDS: [&str; 6] = [
@@ -110,6 +121,23 @@ fn learning_tag(value: &str) -> LanguageTag {
     LanguageTag::new(value).expect("language tag")
 }
 
+fn language_set(version: LanguageSetVersion) -> LanguageSetSnapshot {
+    let languages = vec![learning_tag("en"), learning_tag("he"), learning_tag("ru")];
+    LanguageSetSnapshot::new(SET_ID, version, languages).expect("language set")
+}
+
+#[async_trait]
+impl UnitLanguageSetPort for Sets {
+    async fn language_set_version(
+        &self,
+        _owner: ProductUserId,
+        id: LanguageSetId,
+        version: LanguageSetVersion,
+    ) -> Result<Option<LanguageSetSnapshot>, PortUnavailable> {
+        Ok((id == SET_ID).then(|| language_set(version)))
+    }
+}
+
 #[async_trait]
 impl OwnerLanguageSets for Sets {
     async fn current(
@@ -119,14 +147,8 @@ impl OwnerLanguageSets for Sets {
         if !self.onboarded {
             return Ok(None);
         }
-        let set = LanguageSetSnapshot::new(
-            LanguageSetId::from_bytes([0x5e; 16]),
-            LanguageSetVersion::new(SET_VERSION).expect("version"),
-            vec![learning_tag("en"), learning_tag("he"), learning_tag("ru")],
-        )
-        .expect("language set");
         Ok(Some(OwnerLanguageSet {
-            set,
+            set: language_set(LanguageSetVersion::new(SET_VERSION).expect("version")),
             native_language: learning_tag("ru"),
         }))
     }
@@ -243,22 +265,45 @@ impl VocabularyKnowledge for Knowledge {
     ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
         Ok(dog_senses())
     }
-}
 
-/// `learning` store of an owner with no units and no operation records.
-struct EmptyUnits;
+    async fn sense_details(
+        &self,
+        _concept_id: KnowledgeConceptId,
+        sense_id: KnowledgeSenseId,
+    ) -> Result<Option<SenseDetails>, KnowledgeStoreError> {
+        Ok((sense_id.as_bytes() == &DOG_EN).then(|| SenseDetails {
+            gloss_en: Gloss::parse("a domesticated canine").expect("gloss"),
+            subject_type: SubjectType::Word,
+            category: Some(LexicalCategory::Noun),
+        }))
+    }
 
-#[async_trait]
-impl UnitStore for EmptyUnits {
-    async fn begin(&self, _owner: ProductUserId) -> Result<Box<dyn UnitSession>, PortUnavailable> {
-        Ok(Box::new(EmptySession))
+    async fn fill_missing(
+        &self,
+        _concept_id: KnowledgeConceptId,
+        languages: &[KnowledgeTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
+        let mut senses = dog_senses();
+        senses.retain(|sense| languages.contains(&sense.language));
+        Ok(senses)
     }
 }
 
-struct EmptySession;
+/// `learning` store without operation records. It holds one Draft entry of the
+/// concept `DOG` with `he` missing, reachable by its id only.
+struct Units;
 
 #[async_trait]
-impl UnitSession for EmptySession {
+impl UnitStore for Units {
+    async fn begin(&self, _owner: ProductUserId) -> Result<Box<dyn UnitSession>, PortUnavailable> {
+        Ok(Box::new(Session))
+    }
+}
+
+struct Session;
+
+#[async_trait]
+impl UnitSession for Session {
     fn now(&self) -> ServerInstant {
         ServerInstant::from_unix_micros(NOW_MICROS)
     }
@@ -281,15 +326,23 @@ impl UnitSession for EmptySession {
     async fn unit_by_concept(
         &mut self,
         _concept_id: ConceptId,
-    ) -> Result<Option<learning::application::ports::EntryRecord>, PortUnavailable> {
+    ) -> Result<Option<EntryRecord>, PortUnavailable> {
         Ok(None)
     }
 
-    async fn unit(
-        &mut self,
-        _id: LearningUnitId,
-    ) -> Result<Option<learning::application::ports::EntryRecord>, PortUnavailable> {
-        Ok(None)
+    async fn unit(&mut self, id: LearningUnitId) -> Result<Option<EntryRecord>, PortUnavailable> {
+        Ok((id.as_bytes() == &UNIT).then(|| EntryRecord {
+            unit_id: id,
+            concept_id: ConceptId::from_bytes(DOG),
+            language_set_id: SET_ID,
+            language_set_version: LanguageSetVersion::new(DRAFT_SET_VERSION).expect("version"),
+            typed_language: learning_tag("en"),
+            selections: BTreeMap::from([
+                (learning_tag("en"), SenseId::from_bytes(DOG_EN)),
+                (learning_tag("ru"), SenseId::from_bytes(DOG_RU)),
+            ]),
+            created_at: self.now(),
+        }))
     }
 
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
@@ -341,7 +394,7 @@ fn route_state(onboarded: bool) -> VocabularyRouteState {
     VocabularyRouteState::new(
         Arc::new(Sets { onboarded }),
         Arc::new(Knowledge),
-        Arc::new(EmptyUnits),
+        Arc::new(Units),
         BTreeMap::from([(
             SOURCE_ID.to_owned(),
             SourceAttribution {
@@ -382,11 +435,15 @@ struct Reply {
 }
 
 async fn post(app: &Router, path: &str, body: &Value) -> Result<Reply> {
+    send(app, "POST", path, Body::from(serde_json::to_vec(body)?)).await
+}
+
+async fn send(app: &Router, method: &str, path: &str, body: Body) -> Result<Reply> {
     let mut request = Request::builder()
-        .method("POST")
+        .method(method)
         .uri(path)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(serde_json::to_vec(body)?))?;
+        .body(body)?;
     request.extensions_mut().insert(ConnectInfo(CLIENT));
     request.extensions_mut().insert(OWNER);
     let response = app.clone().oneshot(request).await?;
@@ -503,6 +560,86 @@ async fn vocabulary_http_lookup_and_create_match_generated_schemas() -> Result<(
     ensure!(created.body["status"] == "ready", "{}", created.body);
     for language in ["en", "he", "ru"] {
         assert_full_attribution(&created.body["selections"][language])?;
+    }
+    Ok(())
+}
+
+fn confirm_body(language: &str, sense_id: &str) -> Value {
+    json!({
+        "operationId": "0190a6f0-0000-7000-8000-000000000048",
+        "language": language,
+        "senseId": sense_id,
+    })
+}
+
+#[tokio::test]
+async fn vocabulary_http_draft_detail_offers_a_sense_and_confirm_answers_ready() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+
+    let detail = send(&app, "GET", DRAFT_ENTRY_PATH, Body::empty()).await?;
+    ensure!(detail.status == StatusCode::OK, "detail: {}", detail.body);
+    ensure!(detail.cache_control.as_deref() == Some("no-store"));
+    schemas.check(VOCABULARY_ENTRY_DETAIL, &detail.body)?;
+    ensure!(detail.body["status"] == "draft", "{}", detail.body);
+    ensure!(detail.body["languageSetVersion"] == DRAFT_SET_VERSION);
+    ensure!(detail.body["missingLanguages"] == json!(["he"]));
+    ensure!(detail.body["glossEn"] == "a domesticated canine");
+    let available = detail.body["availableForMissing"]
+        .as_object()
+        .context("availableForMissing is not an object")?;
+    ensure!(available.keys().eq(["he"]), "{}", detail.body);
+    let offered = &available["he"][0];
+    assert_full_attribution(offered)?;
+
+    let sense_id = offered["senseId"].as_str().context("senseId")?;
+    let path = format!("{DRAFT_ENTRY_PATH}/selections");
+    let confirmed = post(&app, &path, &confirm_body("he", sense_id)).await?;
+    ensure!(
+        confirmed.status == StatusCode::OK,
+        "confirm: {}",
+        confirmed.body
+    );
+    ensure!(confirmed.cache_control.as_deref() == Some("no-store"));
+    schemas.check(VOCABULARY_ENTRY, &confirmed.body)?;
+    ensure!(confirmed.body["status"] == "ready", "{}", confirmed.body);
+    ensure!(confirmed.body["missingLanguages"] == json!([]));
+    ensure!(confirmed.body["selections"]["he"]["senseId"] == sense_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_detail_and_confirm_refusals_use_contract_codes() -> Result<()> {
+    const HE: &str = "13131313-1313-1313-1313-131313131313";
+    const UNKNOWN: &str = "99999999-9999-9999-9999-999999999999";
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+
+    for id in [UNKNOWN, "not-a-uuid"] {
+        let path = format!("{VOCABULARY_ENTRIES_PATH}/{id}");
+        let detail = send(&app, "GET", &path, Body::empty()).await?;
+        let confirm = post(&app, &format!("{path}/selections"), &confirm_body("he", HE)).await?;
+        for reply in [detail, confirm] {
+            ensure!(reply.status == StatusCode::NOT_FOUND, "{}", reply.body);
+            ensure!(reply.body["code"] == "not_found", "{}", reply.body);
+            schemas.check(API_ERROR, &reply.body)?;
+        }
+    }
+
+    let path = format!("{DRAFT_ENTRY_PATH}/selections");
+    for (body, status, code) in [
+        (confirm_body("ru", HE), 422, "language_not_missing"),
+        (confirm_body("he", UNKNOWN), 409, "knowledge_changed"),
+        (
+            json!({"language": "he", "senseId": HE}),
+            400,
+            "invalid_input",
+        ),
+    ] {
+        let reply = post(&app, &path, &body).await?;
+        ensure!(reply.status.as_u16() == status, "{code}: {}", reply.body);
+        ensure!(reply.body["code"] == code, "{code}: {}", reply.body);
+        schemas.check(API_ERROR, &reply.body)?;
     }
     Ok(())
 }

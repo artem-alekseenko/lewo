@@ -23,7 +23,7 @@ pub use crate::application::ports::telemetry::{
 };
 use crate::application::registry::{RegistryError, SourceRegistry};
 use crate::application::selection;
-pub use crate::application::selection::{SelectedSense, SelectionCheck};
+pub use crate::application::selection::{SelectedSense, SelectionCheck, SenseDetails};
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::sense::SenseId;
@@ -66,6 +66,16 @@ impl KnowledgeRuntime {
         languages: &[LanguageTag],
     ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
         selection::senses_for_concept(&self.store, concept_id, languages).await
+    }
+
+    /// Gloss, subject type and category of a stored sense of `concept_id`
+    /// (entry detail).
+    pub async fn sense_details(
+        &self,
+        concept_id: ConceptId,
+        sense_id: SenseId,
+    ) -> Result<Option<SenseDetails>, KnowledgeStoreError> {
+        selection::sense_details(&self.store, concept_id, sense_id).await
     }
 }
 

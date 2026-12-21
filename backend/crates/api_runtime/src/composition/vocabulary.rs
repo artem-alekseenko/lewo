@@ -2,7 +2,7 @@
 //!
 //! Runs only when `LEWO_VOCABULARY_ENABLED` is on. Builds lazy `knowledge` and
 //! `learning` pools, the knowledge lookup and selection facades, the learning unit
-//! store and a `LanguageSet` reader over the `language_profile` read use case. Uses
+//! store and a `LanguageSet` reader over the `language_profile` read use cases. Uses
 //! module public interfaces only.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,9 +12,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime};
 use language_profile::application::{
-    ReadLanguageProfile, ReadLanguageProfileError, SelectedLanguageOption,
+    LanguageSetId as ProfileLanguageSetId, ReadLanguageProfile, ReadLanguageProfileError,
+    ReadLanguageSetVersion,
 };
-use learning::application::ports::PortUnavailable;
+use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
     LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag,
 };
@@ -45,6 +46,7 @@ impl VocabularyComposition {
     pub(crate) fn from_settings(
         settings: &RuntimeSettings,
         read_profile: ReadLanguageProfile,
+        read_set_version: ReadLanguageSetVersion,
         correlation_ids: Arc<dyn CorrelationIdProvider>,
     ) -> Result<Option<Self>, VocabularyCompositionError> {
         let Some(vocabulary) = settings.vocabulary.as_ref() else {
@@ -60,7 +62,10 @@ impl VocabularyComposition {
         .map_err(|_| VocabularyCompositionError)?
         .with_telemetry(Arc::new(ObservabilitySignals::process().clone()));
         let routes = VocabularyRouteState::new(
-            Arc::new(ProfileLanguageSets(read_profile)),
+            Arc::new(ProfileLanguageSets {
+                current: read_profile,
+                versions: read_set_version,
+            }),
             Arc::new(KnowledgeVocabulary {
                 lookup,
                 runtime: KnowledgeRuntime::new(knowledge_pool),
@@ -90,9 +95,48 @@ fn source_attributions() -> BTreeMap<String, SourceAttribution> {
     )])
 }
 
-/// Current `LanguageSet` (native, learning and target languages) of an owner. A
-/// missing profile means onboarding is incomplete.
-struct ProfileLanguageSets(ReadLanguageProfile);
+/// `LanguageSet`s (native, learning and target languages) of an owner. A missing
+/// profile means onboarding is incomplete.
+struct ProfileLanguageSets {
+    current: ReadLanguageProfile,
+    versions: ReadLanguageSetVersion,
+}
+
+fn snapshot<'a>(
+    id: ProfileLanguageSetId,
+    version: u64,
+    tags: impl Iterator<Item = &'a str>,
+) -> Result<LanguageSetSnapshot, PortUnavailable> {
+    let languages = tags
+        .map(LanguageTag::new)
+        .collect::<Result<BTreeSet<_>, _>>()
+        .map_err(|_| PortUnavailable)?;
+    LanguageSetSnapshot::new(
+        LanguageSetId::from_bytes(id.as_bytes()),
+        LanguageSetVersion::new(version).map_err(|_| PortUnavailable)?,
+        languages.into_iter().collect(),
+    )
+    .map_err(|_| PortUnavailable)
+}
+
+#[async_trait]
+impl UnitLanguageSetPort for ProfileLanguageSets {
+    async fn language_set_version(
+        &self,
+        owner: ProductUserId,
+        id: LanguageSetId,
+        version: LanguageSetVersion,
+    ) -> Result<Option<LanguageSetSnapshot>, PortUnavailable> {
+        let id = ProfileLanguageSetId::from_bytes(*id.as_bytes());
+        let set = match self.versions.read(owner, id).await {
+            Ok(set) if set.version.get() == version.get() => set,
+            Ok(_) | Err(ReadLanguageProfileError::ResourceNotFound) => return Ok(None),
+            Err(_) => return Err(PortUnavailable),
+        };
+        let tags = set.bcp47_tags.iter().map(String::as_str);
+        snapshot(set.language_set_id, set.version.get(), tags).map(Some)
+    }
+}
 
 #[async_trait]
 impl OwnerLanguageSets for ProfileLanguageSets {
@@ -100,28 +144,19 @@ impl OwnerLanguageSets for ProfileLanguageSets {
         &self,
         owner: ProductUserId,
     ) -> Result<Option<OwnerLanguageSet>, PortUnavailable> {
-        let profile = match self.0.read(owner).await {
+        let profile = match self.current.read(owner).await {
             Ok(profile) => profile,
             Err(ReadLanguageProfileError::ResourceNotFound) => return Ok(None),
             Err(_) => return Err(PortUnavailable),
         };
-        let tag = |option: &SelectedLanguageOption| {
-            LanguageTag::new(option.bcp47_tag()).map_err(|_| PortUnavailable)
-        };
-        let languages = iter::once(profile.native_language())
+        let tags = iter::once(profile.native_language())
             .chain(iter::once(profile.learning_language()))
             .chain(profile.target_languages())
-            .map(tag)
-            .collect::<Result<BTreeSet<_>, _>>()?;
-        let set = LanguageSetSnapshot::new(
-            LanguageSetId::from_bytes(profile.language_set_id().as_bytes()),
-            LanguageSetVersion::new(profile.version().get()).map_err(|_| PortUnavailable)?,
-            languages.into_iter().collect(),
-        )
-        .map_err(|_| PortUnavailable)?;
+            .map(|option| option.bcp47_tag());
         Ok(Some(OwnerLanguageSet {
-            set,
-            native_language: tag(profile.native_language())?,
+            set: snapshot(profile.language_set_id(), profile.version().get(), tags)?,
+            native_language: LanguageTag::new(profile.native_language().bcp47_tag())
+                .map_err(|_| PortUnavailable)?,
         }))
     }
 }

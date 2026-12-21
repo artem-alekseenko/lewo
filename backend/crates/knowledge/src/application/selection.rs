@@ -1,5 +1,5 @@
-//! Use cases `resolve_selection` and `senses_for_concept` (data-model.md public
-//! interface, FR-004, FR-019, FM-003).
+//! Use cases `resolve_selection`, `senses_for_concept` and `sense_details`
+//! (data-model.md public interface, FR-004, FR-019, FM-003).
 //!
 //! A selection is confirmed only when every selected sense is a served
 //! (`candidate`) sense of the selected concept. An unknown sense, a sense of
@@ -10,7 +10,8 @@ use super::lookup::SenseView;
 use super::ports::store::{ConceptSenseStore, KnowledgeStoreError, StoredSense};
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
-use crate::domain::sense::{SenseId, SenseStatus};
+use crate::domain::lexeme::{LexicalCategory, SubjectType};
+use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 
 /// A confirmed selected sense and the language it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +19,15 @@ pub struct SelectedSense {
     pub sense_id: SenseId,
     /// Catalogue language tag of the sense, as stored.
     pub language: String,
+}
+
+/// Description of a stored sense for the entry detail (contract
+/// `VocabularyEntryDetail`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SenseDetails {
+    pub gloss_en: Gloss,
+    pub subject_type: SubjectType,
+    pub category: Option<LexicalCategory>,
 }
 
 /// Result of [`resolve_selection`].
@@ -50,6 +60,24 @@ pub async fn senses_for_concept(
 ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
     let senses = store.senses_of_concept(concept_id).await?;
     Ok(concept_views(concept_id, &senses, languages))
+}
+
+/// Description of `sense_id` of `concept_id`, `withdrawn` or not; `None` when the
+/// concept has no such sense.
+pub async fn sense_details(
+    store: &dyn ConceptSenseStore,
+    concept_id: ConceptId,
+    sense_id: SenseId,
+) -> Result<Option<SenseDetails>, KnowledgeStoreError> {
+    let senses = store.senses_of_concept(concept_id).await?;
+    Ok(senses
+        .into_iter()
+        .find(|sense| sense.sense_id == sense_id)
+        .map(|sense| SenseDetails {
+            gloss_en: sense.gloss,
+            subject_type: sense.subject_type,
+            category: sense.category,
+        }))
 }
 
 fn check_selection(

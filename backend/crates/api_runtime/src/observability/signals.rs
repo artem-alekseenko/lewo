@@ -40,7 +40,10 @@ use super::alert_thresholds::{
 };
 use crate::composition::resolve_onboarding_screen::ResolveOnboardingScreenError;
 use crate::http::error_envelope::RequestCorrelationId;
-use crate::http::routes::vocabulary::{VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH};
+use crate::http::routes::vocabulary::{
+    VOCABULARY_ENTRIES_PATH, VOCABULARY_ENTRY_PATH, VOCABULARY_LOOKUPS_PATH,
+    VOCABULARY_SELECTIONS_PATH,
+};
 use crate::workers::{
     ExperimentAnalysisWorkerSignal, ExperimentAnalysisWorkerSignals, OutboxWorkerSignal,
     OutboxWorkerSignals, RetentionCleanupModule, RetentionClosedReason, RetentionWorkerSignal,
@@ -187,6 +190,8 @@ impl HttpResultClass {
 pub enum VocabularyOperation {
     Lookup,
     CreateEntry,
+    GetEntry,
+    ConfirmSense,
 }
 
 impl VocabularyOperation {
@@ -195,15 +200,19 @@ impl VocabularyOperation {
         match self {
             Self::Lookup => "vocabulary_lookup",
             Self::CreateEntry => "vocabulary_create_entry",
+            Self::GetEntry => "vocabulary_get_entry",
+            Self::ConfirmSense => "vocabulary_confirm_sense",
         }
     }
 
-    /// Route written to the request log.
+    /// Route template written to the request log; never the entry id.
     #[must_use]
     pub const fn route(self) -> &'static str {
         match self {
             Self::Lookup => VOCABULARY_LOOKUPS_PATH,
             Self::CreateEntry => VOCABULARY_ENTRIES_PATH,
+            Self::GetEntry => VOCABULARY_ENTRY_PATH,
+            Self::ConfirmSense => VOCABULARY_SELECTIONS_PATH,
         }
     }
 }
