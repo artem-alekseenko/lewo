@@ -29,10 +29,20 @@ probe_direct_http_200() {
   [ "${n}" = "1" ] && [ "${first}" = "200" ]
 }
 
+# The scenario is chosen from a fixed list, never from a free path.
+case "${LEWO_K6_SCENARIO:-onboarding}" in
+  onboarding) scenario=/scripts/onboarding_capacity.js ;;
+  vocabulary) scenario=/scripts/vocabulary_capacity.js ;;
+  *)
+    printf 'k6 FAIL: LEWO_K6_SCENARIO must be onboarding or vocabulary\n' >&2
+    exit 1
+    ;;
+esac
+
 i=0
 while [ "${i}" -lt "${timeout}" ]; do
   if probe_direct_http_200 "${base}/live" && probe_direct_http_200 "${base}/ready"; then
-    exec k6 run /scripts/onboarding_capacity.js
+    exec k6 run "${scenario}"
   fi
   i=$((i + 1))
   sleep 1

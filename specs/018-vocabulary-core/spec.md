@@ -764,7 +764,7 @@ data. The migration version uniqueness test passes.
 - **SC-001**: In a moderated session, at least 9 of 10 adult test users find and add their
   first word with three languages within 60 seconds, without help.
 - **SC-002**: With 25 concurrent users each looking up a word and saving one entry every
-  5 seconds for 5 minutes, half of the lookups hit stored knowledge. The 95th percentile
+  6 seconds for 5 minutes (10 saves a minute, within the CL-002 mutation limit), half of the lookups hit stored knowledge. The 95th percentile
   latency is under 500 ms for lookup and save, with under 0.5% errors.
 - **SC-003**: For a fixed list of the 1,000 most frequent English words, at least 90% of
   lookups with set {en, ru, fr} produce at least one meaning with all three languages.
