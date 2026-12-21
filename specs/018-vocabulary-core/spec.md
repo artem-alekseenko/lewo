@@ -322,6 +322,11 @@ the source registry.
   - for each other language of the set, zero or more translation `Sense`s, with the
     missing languages listed;
   - attribution for every dictionary-derived text.
+
+  When no meaning of the typed form has a translation into the set, and a local source
+  marks the form as an inflection, lookup MUST return the meanings of its base word
+  instead (`things` gives `thing`). A saved entry then belongs to the base word. (Owner
+  decision, 2026-12-21.)
 - **FR-003**: Lookup MUST follow ADR 0003 section 3:
   - read the knowledge base first;
   - call sources only for missing languages;

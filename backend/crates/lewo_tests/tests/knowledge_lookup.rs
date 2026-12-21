@@ -5,7 +5,7 @@
 //! `lewo_knowledge` role. English `dog` with set ru, en, fr yields the animal
 //! meaning with cue `собака`; Russian `собака` reaches the same Concept. Every
 //! served sense carries a Wiktionary entry URL and CC-BY-SA-4.0. Unknown forms
-//! give `not_found`.
+//! give `not_found`. An inflected form without a translation serves its base word.
 
 use std::fs;
 use std::path::PathBuf;
@@ -200,5 +200,36 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
         assert_eq!(unknown.outcome, LookupOutcome::NotFound, "{unknown:#?}");
         assert!(unknown.meanings.is_empty());
     }
+
+    // `dogs` and `houndes` have only untranslated senses that name a base word.
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    for (key, form, base) in [("90:s0", "dogs", "dog"), ("91:s0", "houndes", "zzyzx")] {
+        sqlx::query(
+            "INSERT INTO knowledge.l0_entry_senses
+                 (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                  concept_key, base_form)
+             SELECT source_version_id, $1, 'en', $2, $2, 'noun', 'plural', $2, $3
+             FROM knowledge.source_versions WHERE status = 'active'",
+        )
+        .bind(key)
+        .bind(form)
+        .bind(base)
+        .execute(&operator)
+        .await
+        .with_context(|| format!("insert inflected {form}"))?;
+    }
+    // Asked twice, so the second answer comes from the knowledge base.
+    for _ in 0..2 {
+        let dogs = lookup(&store, &quota, &registry, &request("en", "dogs"))
+            .await
+            .map_err(|e| anyhow::anyhow!("lookup dogs: {e:?}"))?;
+        assert_eq!(dogs, dog, "dogs serves the stored result of dog");
+    }
+    // A base word without a translation changes nothing.
+    let houndes = lookup(&store, &quota, &registry, &request("en", "houndes"))
+        .await
+        .map_err(|e| anyhow::anyhow!("lookup houndes: {e:?}"))?;
+    assert_eq!(houndes.outcome, LookupOutcome::Partial, "{houndes:#?}");
+    assert_eq!(houndes.meanings[0].typed.display_form, "houndes");
     Ok(())
 }

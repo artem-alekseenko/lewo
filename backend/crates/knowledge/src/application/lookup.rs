@@ -16,6 +16,9 @@
 //!    one L1 record per remaining source. Concurrent lookups of one key therefore
 //!    store one result and reuse its identifiers.
 //! 5. Reread the committed rows and return them, never raw source answers.
+//! 6. When no meaning of the typed form has a translation, repeat the steps for the
+//!    base words that a local source names for it (`things` → `thing`) and return the
+//!    first result with a translation. Its meanings belong to the base word.
 //!
 //! The result holds at most [`MAX_MEANINGS`] meanings ordered by support count and
 //! then by source order. Within each language the preselected sense is the first by
@@ -31,7 +34,9 @@ use super::combine::{
     SourceContribution, SourceSenseRef, combine,
 };
 use super::ports::quota::{QuotaGrant, QuotaGuard};
-use super::ports::source::{KnowledgeSource, QuotaUnit, SourceAnswer, SourceError, SourceRequest};
+use super::ports::source::{
+    KnowledgeSource, PrivacyClass, QuotaUnit, SourceAnswer, SourceError, SourceRequest,
+};
 use super::ports::store::{
     KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
     SourceQuery, StoredSense,
@@ -49,6 +54,9 @@ use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 
 /// Time a source may take to answer before it is skipped (FM-010).
 pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Base words tried for one inflected form.
+const MAX_BASE_FORMS: usize = 3;
 
 /// Maximum number of meanings in a result (FR-002).
 pub const MAX_MEANINGS: usize = 20;
@@ -153,6 +161,61 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     telemetry: &dyn LookupTelemetry,
     request: &LookupRequest,
 ) -> Result<LookupResult, LookupError> {
+    let typed = lookup_form(store, quota, registry, telemetry, request).await?;
+    if typed.outcome == LookupOutcome::SourceUnavailable || has_translation(&typed) {
+        return Ok(typed);
+    }
+    for base in base_forms(registry, request).await? {
+        let request = LookupRequest {
+            form: base,
+            ..request.clone()
+        };
+        let result = lookup_form(store, quota, registry, telemetry, &request).await?;
+        if has_translation(&result) {
+            return Ok(result);
+        }
+    }
+    Ok(typed)
+}
+
+fn has_translation(result: &LookupResult) -> bool {
+    result
+        .meanings
+        .iter()
+        .any(|meaning| !meaning.translations.is_empty())
+}
+
+/// Base words of the typed form from the first local source that names any. A failed
+/// source names none, so the typed form's own result is served.
+async fn base_forms(
+    registry: &SourceRegistry,
+    request: &LookupRequest,
+) -> Result<Vec<String>, LookupError> {
+    let language = &request.language;
+    let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
+    for source in registry.sources() {
+        if source.declaration().privacy_class != PrivacyClass::Local {
+            continue;
+        }
+        let call = source.base_forms(language, form.key());
+        if let Ok(Ok(mut bases)) = tokio::time::timeout(SOURCE_TIMEOUT, call).await
+            && !bases.is_empty()
+        {
+            bases.truncate(MAX_BASE_FORMS);
+            return Ok(bases);
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// Steps 1 to 5 of the module description for one form.
+async fn lookup_form<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
+    request: &LookupRequest,
+) -> Result<LookupResult, LookupError> {
     let language = &request.language;
     let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
     let mut targets: Vec<LanguageTag> = Vec::new();
@@ -215,7 +278,9 @@ pub(super) struct SourceQuestion<'a> {
 
 /// What one run of [`ask_sources`] did.
 pub(super) struct SourcePass {
-    /// A source answered, so the knowledge base may have changed.
+    /// A source answered now, or L1 shows that it had already answered. A concurrent
+    /// lookup may have stored that answer after the caller's read, so the caller
+    /// rereads the knowledge base.
     pub(super) answered: bool,
     /// A needed source gave no answer (FM-008, FM-010).
     pub(super) failed: bool,
@@ -332,7 +397,7 @@ async fn ask_sources_once<Q: QuotaGuard>(
     }
     if contributions.is_empty() {
         return Ok(SourcePass {
-            answered: false,
+            answered: !answered.is_empty(),
             failed,
         });
     }

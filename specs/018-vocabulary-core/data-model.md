@@ -52,7 +52,7 @@ combined result (DM-008). Identifiers are reused through natural-key upserts.
 |---|---|---|
 | `source_declarations` | (source_id, declaration_version) | seeded by migration for `wiktionary-en-wiktextract` |
 | `source_versions` | source_version_id | source_id, label, file digest, status (`imported`, `active`, `superseded`, `deleted`), imported_at, activated_at, delete_after |
-| `l0_entry_senses` | (source_version_id, sense_key) | lang, lookup key, display form, POS, gloss, concept key |
+| `l0_entry_senses` | (source_version_id, sense_key) | lang, lookup key, display form, POS, gloss, concept key, base form |
 | `l0_translations` | (source_version_id, concept_key, lang, lookup key) | display form, variant tags |
 | `lexemes` | lexeme_id; unique (lang, normalized form, subject type, category) | |
 | `concepts` | concept_id; unique (source_id, concept key) | |

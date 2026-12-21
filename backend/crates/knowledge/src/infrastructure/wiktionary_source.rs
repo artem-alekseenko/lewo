@@ -20,6 +20,7 @@ use crate::application::ports::source::{
     KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
     SourceRequest, SourceSense, SourceTranslation, StoragePermission,
 };
+use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
 use crate::domain::sense::Gloss;
@@ -76,6 +77,16 @@ WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND concept_key = ANY($2::text[])
   AND lang = ANY($3::text[])
 ORDER BY concept_key, lang, lookup_key";
+
+/// Base words named by the inflected senses of an English form. The word that most
+/// senses name comes first, then the one named earliest in the file.
+const BASE_FORMS_SQL: &str = "\
+SELECT base_form
+FROM knowledge.l0_entry_senses
+WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+  AND lang = $2 AND lookup_key = $3 AND base_form IS NOT NULL
+GROUP BY base_form
+ORDER BY count(*) DESC, min(pg_catalog.split_part(sense_key, ':', 1)::bigint), base_form";
 
 /// (concept key, display form, English title, category, gloss).
 type SenseRow = (String, String, String, String, String);
@@ -210,6 +221,21 @@ impl KnowledgeSource for WiktionarySource {
             source_version_id,
             senses,
         })
+    }
+
+    async fn base_forms(
+        &self,
+        language: &LanguageTag,
+        lookup_key: &str,
+    ) -> Result<Vec<String>, SourceError> {
+        let version = self.active_version().await?;
+        sqlx::query_scalar(BASE_FORMS_SQL)
+            .bind(version.as_slice())
+            .bind(language.as_str())
+            .bind(lookup_key)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)
     }
 }
 

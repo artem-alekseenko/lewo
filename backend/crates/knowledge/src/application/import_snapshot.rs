@@ -80,6 +80,8 @@ pub struct EntrySenseRow {
     pub pos: String,
     pub gloss: String,
     pub concept_key: String,
+    /// Display form of the word this sense inflects.
+    pub base_form: Option<String>,
 }
 
 /// One filtered `l0_translations` row.
@@ -484,6 +486,7 @@ mod tests {
                     pos: "noun".to_owned(),
                     gloss: "animal".to_owned(),
                     concept_key: format!("k{i}"),
+                    base_form: None,
                 })
                 .collect(),
             translations: (0..translations)

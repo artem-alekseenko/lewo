@@ -328,7 +328,7 @@ mod tests {
             .map(|m| m.version)
             .filter(|v| v / 1000 == 6)
             .collect();
-        assert_eq!(knowledge, [6001, 6002, 6003, 6004, 6005]);
+        assert_eq!(knowledge, [6001, 6002, 6003, 6004, 6005, 6006]);
         let roles = migrator
             .migrations
             .iter()
