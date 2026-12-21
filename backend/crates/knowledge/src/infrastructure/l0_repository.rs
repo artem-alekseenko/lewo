@@ -50,11 +50,12 @@ RETURNING lang";
 /// speech; it is stored once. Variant tags contain no comma.
 const INSERT_TRANSLATIONS_SQL: &str = "\
 INSERT INTO knowledge.l0_translations
-    (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+    (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
+     position)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.lang, r.lookup_key,
-       r.display_form, pg_catalog.string_to_array(r.tags, ',')
-FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
-     AS r (concept_key, lang, lookup_key, display_form, tags)
+       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[])
+     AS r (concept_key, lang, lookup_key, display_form, tags, position)
 ON CONFLICT DO NOTHING
 RETURNING lang";
 
@@ -287,6 +288,7 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(column(rows, |r| &r.lookup_key))
                 .bind(column(rows, |r| &r.display_form))
                 .bind(tags)
+                .bind(rows.iter().map(|r| r.position).collect::<Vec<i32>>())
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(rejected_or_unavailable)?;

@@ -36,7 +36,7 @@ Accepted cross-feature decisions (ADR 0001–0004) are not reopened here.
   - Non-English lookup works through a reverse index (language, normalized form) →
     translation rows → `Concept` keys. Glosses always come from the English sense.
   - An English sense with `form_of` keeps the first word it names as its base form. Lookup
-    uses it only when the typed form has no translation (added 2026-12-21, FR-002).
+    uses it only when the typed form has no native-language translation (added 2026-12-21, FR-002).
 - **Rationale**: Translation tables are the only multilingual alignment in the source.
   This matches ADR 0004 option A and ADR 0001 (equivalence as shared `Concept`).
 - **Alternatives**:

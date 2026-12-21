@@ -312,20 +312,21 @@ the source registry.
 - **FR-001**: The system MUST let an authenticated, policy-eligible adult with a completed
   `LanguageSet` look up a form in one language of that set. The form is NFC-normalized and
   trimmed. It has 1 to 100 Unicode scalar values and no control characters.
-- **FR-002**: Lookup MUST return at most 20 meanings, ordered by support count and then by
-  source order. Each meaning carries:
+- **FR-002**: Lookup MUST return at most 20 meanings. Meanings that miss fewer languages of
+  the set come first, then those with a native-language translation, then by support count
+  and source order, which keeps the order of the dictionary (corrected 2026-12-21). Each meaning carries:
   - a `ConceptId`;
   - the typed language's `Sense` with gloss and lexical category;
   - a display cue: the native-language translation when the native language is not the
-    typed language, otherwise the English gloss. The English gloss is always a second
-    line;
+    typed language, otherwise the English gloss. The English gloss is a second
+    line unless it is the cue;
   - for each other language of the set, zero or more translation `Sense`s, with the
     missing languages listed;
   - attribution for every dictionary-derived text.
 
-  When no meaning of the typed form has a translation into the set, and a local source
+  When no meaning of the typed form has a native-language translation, and a local source
   marks the form as an inflection, lookup MUST return the meanings of its base word
-  instead (`things` gives `thing`). A saved entry then belongs to the base word. (Owner
+  instead, if they serve the user better (`things` gives `thing`, `is` gives `be`). A saved entry then belongs to the base word. (Owner
   decision, 2026-12-21.)
 - **FR-003**: Lookup MUST follow ADR 0003 section 3:
   - read the knowledge base first;

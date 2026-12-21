@@ -59,6 +59,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     lang: row.lang.to_owned(),
                     lookup_key: row.lookup_key,
                     display_form: row.display_form,
+                    position: i32::try_from(row.position).unwrap_or(i32::MAX),
                     variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
                 })
                 .collect(),

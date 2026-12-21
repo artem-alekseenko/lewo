@@ -48,7 +48,9 @@ WHERE source_id = $1 AND status = 'active'";
 
 /// One row per `Concept` key reached by the lookup key, either directly through an
 /// English entry sense or through the reverse translation index. The English sense
-/// gives the category, the gloss and the page title.
+/// gives the category, the gloss and the page title. Rows keep the source order: line
+/// number, then index in the line. Stored identifiers follow it, and so does the
+/// order of equally ranked meanings.
 const SENSES_SQL: &str = "\
 WITH hits AS (
     SELECT concept_key, display_form
@@ -61,14 +63,20 @@ WITH hits AS (
     WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
       AND lang = $2 AND lookup_key = $3
 )
+SELECT concept_key, form, title, pos, gloss
+FROM (
 SELECT DISTINCT ON (h.concept_key)
-       h.concept_key, h.display_form, s.display_form, s.pos, s.gloss
+       h.concept_key, h.display_form AS form, s.display_form AS title, s.pos, s.gloss,
+       pg_catalog.split_part(s.sense_key, ':', 1)::bigint AS line,
+       pg_catalog.substr(pg_catalog.split_part(s.sense_key, ':', 2), 2)::bigint AS idx
 FROM hits AS h
 JOIN knowledge.l0_entry_senses AS s
   ON s.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
  AND s.concept_key = h.concept_key
  AND s.lang = 'en'
-ORDER BY h.concept_key, h.display_form, s.sense_key";
+ORDER BY h.concept_key, h.display_form, s.sense_key
+) AS found
+ORDER BY line, idx, concept_key";
 
 const TRANSLATIONS_SQL: &str = "\
 SELECT concept_key, lang, display_form
@@ -76,7 +84,7 @@ FROM knowledge.l0_translations
 WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND concept_key = ANY($2::text[])
   AND lang = ANY($3::text[])
-ORDER BY concept_key, lang, lookup_key";
+ORDER BY concept_key, lang, position, lookup_key";
 
 /// Base words named by the inflected senses of an English form. The word that most
 /// senses name comes first, then the one named earliest in the file.

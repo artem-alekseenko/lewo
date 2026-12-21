@@ -5,7 +5,8 @@
  * - The lookup language is chosen from the user's LanguageSet; the form input
  *   carries that language's `lang` and catalogue `dir`.
  * - Meanings form a native radio group. The native-language cue is the main
- *   line; the English source gloss is a second line marked `lang="en"`.
+ *   line; the English source gloss is a second line marked `lang="en"`, unless
+ *   the cue is that gloss.
  * - Each other language of the set has a translation select preset to the
  *   server's `preselected` sense; the user may change it before saving.
  * - The form input and translation labels carry the language autonym with its
@@ -346,7 +347,7 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
               :lang="meaning.cue.language"
               :dir="directionOf(meaning.cue.language)"
             >{{ meaning.cue.text }}</span>
-            <span class="vocabulary-lookup__gloss" lang="en" dir="ltr">{{
+            <span v-if="meaning.cue.text !== meaning.glossEn" class="vocabulary-lookup__gloss" lang="en" dir="ltr">{{
               meaning.glossEn
             }}</span>
           </label>
