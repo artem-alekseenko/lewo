@@ -235,6 +235,9 @@ function onChoose(tag: LanguageTag, event: Event): void {
   chosen.value = { ...chosen.value, [tag]: (event.target as HTMLSelectElement).value };
 }
 
+/** Move keyboard focus here when the entry is opened from the list. */
+defineExpose({ focus: () => heading.value?.focus() });
+
 onMounted(async () => {
   await load();
   await readQueue();

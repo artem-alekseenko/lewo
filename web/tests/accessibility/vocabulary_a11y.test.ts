@@ -67,10 +67,13 @@ function memoryPersistence(): VocabularyQueuePersistence {
 }
 
 function backendFetch() {
-  return vi.fn<typeof fetch>(async (input) => {
+  return vi.fn<typeof fetch>(async (input, init) => {
     const url = input instanceof URL ? input : new URL(String(input));
     if (url.pathname === VOCABULARY_LOOKUPS_PATH) {
       return jsonResponse(DOG_LOOKUP);
+    }
+    if (url.pathname === VOCABULARY_ENTRIES_PATH && init?.method === "GET") {
+      return jsonResponse({ entries: [] });
     }
     if (url.pathname === VOCABULARY_ENTRIES_PATH) {
       return jsonResponse(readyDogEntry(), 201);
@@ -84,7 +87,11 @@ function postedBodies(
   path: string,
 ): Record<string, unknown>[] {
   return fetchImpl.mock.calls
-    .filter(([input]) => (input instanceof URL ? input : new URL(String(input))).pathname === path)
+    .filter(
+      ([input, init]) =>
+        init?.method === "POST" &&
+        (input instanceof URL ? input : new URL(String(input))).pathname === path,
+    )
     .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
 }
 
@@ -103,6 +110,7 @@ function mountVocabulary(fetchImpl: typeof fetch) {
     accountBindingId: ACCOUNT_BINDING_ID,
     createEntry: (request) => client.createVocabularyEntry(request),
     confirmSense: (entryId, request) => client.confirmVocabularySense(entryId, request),
+    deleteEntry: (entryId, operationId) => client.deleteVocabularyEntry(entryId, operationId),
     persistence: memoryPersistence(),
   });
   const attachTo = document.createElement("main");

@@ -47,6 +47,7 @@ const VOCABULARY_SECTIONS = [
   "vocabulary.lookup",
   "vocabulary.meanings",
   "vocabulary.detail",
+  "vocabulary.list",
   "vocabulary.missing",
   "vocabulary.attribution",
   "vocabulary.about",

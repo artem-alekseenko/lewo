@@ -1,7 +1,7 @@
 /**
- * Save a looked-up meaning, or confirm a missing sense of a Draft entry
- * (FR-019), through the offline queue (T042, T050). Both kinds share one queue
- * with the same order, backoff and expiry.
+ * Save a looked-up meaning, confirm a missing sense of a Draft entry (FR-019)
+ * or delete an entry (FR-008) through the offline queue (T042, T050, T056). All
+ * kinds share one queue with the same order, backoff and expiry.
  *
  * Spec Offline Behavior / FR-006: every save carries one client-generated
  * UUID operation id. The save is queued first and the queue replays in
@@ -14,8 +14,11 @@
  * FM-002 / FM-003: `language_set_changed` and `knowledge_changed` remove the
  * operation and return it to the lookup with a notice.
  *
- * Every outcome a replay produces is reported to `onOutcome`, including
- * outcomes of earlier saves replayed on behalf of a later `save()`.
+ * A delete answered with `not_found` counts as success (spec Offline Behavior).
+ *
+ * Every outcome a replay produces is reported to `onOutcome` and to `subscribe`
+ * listeners, including outcomes of earlier saves replayed on behalf of a later
+ * `save()`.
  *
  * Time Source: queue and expiry times use a server-time estimate: the client
  * clock corrected by the offset learned from the `createdAt` of the last
@@ -47,6 +50,7 @@ import type {
 import type {
   ConfirmVocabularySenseResult,
   CreateVocabularyEntryResult,
+  DeleteVocabularyEntryResult,
   VocabularyApiFailure,
 } from "../infrastructure/vocabulary_api";
 
@@ -90,7 +94,13 @@ export type QueuedConfirm = QueuedOperationState & {
   readonly request: ConfirmVocabularySenseRequest;
 };
 
-export type QueuedOperation = QueuedSave | QueuedConfirm;
+/** Deletion of an entry (FR-008); the request has no body. */
+export type QueuedDelete = QueuedOperationState & {
+  readonly kind: "delete";
+  readonly entryId: EntryId;
+};
+
+export type QueuedOperation = QueuedSave | QueuedConfirm | QueuedDelete;
 
 /** One account's queue; `operations` is in creation order. */
 export type VocabularyQueueRecord = {
@@ -141,6 +151,19 @@ export type SaveEntryOutcome =
       readonly operationId: OperationId;
       readonly entry: VocabularyEntry;
     }
+  /** The entry no longer exists for this user. */
+  | {
+      readonly kind: "deleted";
+      readonly operationId: OperationId;
+      readonly entryId: EntryId;
+    }
+  /** The entry is kept; `failure` is absent when the deletion expired unsent. */
+  | {
+      readonly kind: "delete_failed";
+      readonly operationId: OperationId;
+      readonly entryId: EntryId;
+      readonly failure?: VocabularyApiFailure;
+    }
   /** Still queued with the same id; the entry shows "saving" (FM-001). */
   | { readonly kind: "queued"; readonly operationId: OperationId }
   /** Nothing stored; repeat the lookup and show the notice (FM-002, FM-003). */
@@ -169,6 +192,10 @@ export type SaveEntryService = {
   save(input: SaveEntryInput): Promise<SaveEntryOutcome>;
   /** Queue a missing-sense confirmation and replay the queue, like `save`. */
   confirm(input: ConfirmSenseInput): Promise<SaveEntryOutcome>;
+  /** Queue an entry deletion and replay the queue, like `save`. */
+  delete(entryId: EntryId): Promise<SaveEntryOutcome>;
+  /** Receive the outcomes of every replay; returns the unsubscribe function. */
+  subscribe(listener: (outcome: SaveEntryOutcome) => void): () => void;
   /**
    * Replay due operations in creation order; stops at the first one that stays
    * queued or is still waiting for its backoff.
@@ -188,6 +215,10 @@ export type SaveEntryServiceOptions = {
     entryId: EntryId,
     request: unknown,
   ) => Promise<ConfirmVocabularySenseResult>;
+  readonly deleteEntry: (
+    entryId: EntryId,
+    operationId: OperationId,
+  ) => Promise<DeleteVocabularyEntryResult>;
   /** Called once for every outcome a replay produces. */
   readonly onOutcome?: (outcome: SaveEntryOutcome) => void;
   readonly persistence?: VocabularyQueuePersistence;
@@ -222,7 +253,7 @@ function shiftIso(iso: string, deltaMs: number): string {
   return new Date(Date.parse(iso) + deltaMs).toISOString();
 }
 
-function lookupOf(op: QueuedOperation): LookupReference {
+function lookupOf(op: QueuedSave | QueuedConfirm): LookupReference {
   return op.kind === "confirm"
     ? op.lookup
     : { language: op.request.typedLanguage, form: op.form };
@@ -289,9 +320,10 @@ type DrainResult = {
 };
 
 export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEntryService {
-  const { accountBindingId, createEntry, confirmSense, entropy, onOutcome } = options;
+  const { accountBindingId, createEntry, confirmSense, deleteEntry, entropy, onOutcome } = options;
   const persistence = options.persistence ?? createIdbVocabularyQueuePersistence();
   const clock = options.clock ?? { now: () => new Date() };
+  const listeners = new Set<(outcome: SaveEntryOutcome) => void>();
   let running: Promise<DrainResult> | undefined;
 
   function serverNow(record: VocabularyQueueRecord | undefined): number {
@@ -355,7 +387,28 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     return { kind: "queued", operationId: op.operationId };
   }
 
+  async function sendDelete(op: QueuedDelete): Promise<SaveEntryOutcome> {
+    const { operationId, entryId } = op;
+    let result: DeleteVocabularyEntryResult;
+    try {
+      result = await deleteEntry(entryId, operationId);
+    } catch {
+      return retain(op);
+    }
+    if (!result.ok && isRetryable(result)) {
+      return retain(op);
+    }
+    await remove(operationId);
+    if (result.ok || (result.reason === "api_error" && result.error?.code === "not_found")) {
+      return { kind: "deleted", operationId, entryId };
+    }
+    return { kind: "delete_failed", operationId, entryId, failure: result };
+  }
+
   async function send(op: QueuedOperation): Promise<SaveEntryOutcome> {
+    if (op.kind === "delete") {
+      return sendDelete(op);
+    }
     let result:
       | { readonly ok: true; readonly entry: VocabularyEntry; readonly replayed?: boolean }
       | VocabularyApiFailure;
@@ -419,15 +472,17 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     const emit = (outcome: SaveEntryOutcome) => {
       outcomes.push(outcome);
       onOutcome?.(outcome);
+      listeners.forEach((listener) => listener(outcome));
     };
     for (;;) {
       const { expired, head, now } = await takeHead();
       for (const op of expired) {
-        emit({
-          kind: "expired",
-          operationId: op.operationId,
-          lookup: lookupOf(op),
-        });
+        const { operationId } = op;
+        emit(
+          op.kind === "delete"
+            ? { kind: "delete_failed", operationId, entryId: op.entryId }
+            : { kind: "expired", operationId, lookup: lookupOf(op) },
+        );
       }
       if (head === undefined) {
         return { outcomes, halted: false };
@@ -502,6 +557,15 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
           senseId: input.senseId,
         },
       }));
+    },
+    delete(entryId) {
+      return submit((state) => ({ ...state, kind: "delete", entryId }));
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
     async replay() {
       return (await run()).outcomes;

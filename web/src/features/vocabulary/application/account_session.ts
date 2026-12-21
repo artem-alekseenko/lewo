@@ -79,6 +79,7 @@ export function openVocabularyAccountSession(
         accountBindingId,
         createEntry: (request) => client.createVocabularyEntry(request),
         confirmSense: (entryId, request) => client.confirmVocabularySense(entryId, request),
+        deleteEntry: (entryId, operationId) => client.deleteVocabularyEntry(entryId, operationId),
         ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
       });
     },

@@ -5,12 +5,12 @@
  * Composes the T041 LookupView with the T042 save service. The typed form of
  * the latest lookup travels with the save so a rejected save can return to
  * the lookup (FM-002, FM-003). Each save outcome is announced in a polite
- * live region. A saved entry opens below the lookup, where a Draft entry can be
- * completed (T050).
+ * live region. A saved entry, or an entry opened from the list (T056), opens
+ * below the lookup, where a Draft entry can be completed (T050).
  */
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { formatMessage } from "@/shared/i18n";
-import type { LookupRequest } from "../domain/vocabulary_contract";
+import type { EntryId, LookupRequest } from "../domain/vocabulary_contract";
 import type { VocabularyHome } from "../application/vocabulary_home";
 import type { SaveEntryOutcome, SaveEntryService } from "../application/save_entry";
 import type {
@@ -19,6 +19,7 @@ import type {
 } from "../infrastructure/vocabulary_api";
 import EntryDetail from "./EntryDetail.vue";
 import LookupView, { type LookupSelection } from "./LookupView.vue";
+import VocabularyList from "./VocabularyList.vue";
 
 const props = defineProps<{
   home: VocabularyHome;
@@ -28,7 +29,8 @@ const props = defineProps<{
 }>();
 
 const saveStatus = ref("");
-const savedEntryId = ref<string | undefined>(undefined);
+const openEntryId = ref<EntryId | undefined>(undefined);
+const detail = ref<InstanceType<typeof EntryDetail> | null>(null);
 let lastForm = "";
 
 function t(messageId: string): string {
@@ -56,6 +58,23 @@ function outcomeText(outcome: SaveEntryOutcome): string {
       const code = outcome.failure.error?.code;
       return (code === undefined ? "" : t(`error.${code}`)) || t("error.temporarily_unavailable");
     }
+    case "deleted":
+    case "delete_failed":
+      // VocabularyList announces deletions; a save never ends in one.
+      return "";
+  }
+}
+
+async function onOpen(entryId: EntryId): Promise<void> {
+  openEntryId.value = entryId;
+  await nextTick();
+  detail.value?.focus();
+}
+
+/** A deleted entry leaves the detail too (US3 scenario 2). */
+function onDelete(entryId: EntryId): void {
+  if (openEntryId.value === entryId) {
+    openEntryId.value = undefined;
   }
 }
 
@@ -65,7 +84,7 @@ async function onSave(selection: LookupSelection): Promise<void> {
     const outcome = await props.saveService.save({ ...selection, form: lastForm });
     saveStatus.value = outcomeText(outcome);
     if (outcome.kind === "saved") {
-      savedEntryId.value = outcome.entry.entryId;
+      openEntryId.value = outcome.entry.entryId;
     }
   } catch {
     saveStatus.value = t("error.temporarily_unavailable");
@@ -87,13 +106,23 @@ async function onSave(selection: LookupSelection): Promise<void> {
       {{ saveStatus }}
     </p>
     <EntryDetail
-      v-if="savedEntryId !== undefined"
-      :key="savedEntryId"
-      :entry-id="savedEntryId"
+      v-if="openEntryId !== undefined"
+      :key="openEntryId"
+      ref="detail"
+      :entry-id="openEntryId"
       :languages="home.languages"
       :locale="locale"
       :client="client"
       :save-service="saveService"
+    />
+    <VocabularyList
+      :languages="home.languages"
+      :learning-language="home.learningLanguage"
+      :locale="locale"
+      :client="client"
+      :save-service="saveService"
+      @open="onOpen"
+      @delete="onDelete"
     />
   </section>
 </template>

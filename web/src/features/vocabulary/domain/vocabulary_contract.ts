@@ -127,6 +127,13 @@ export type VocabularyEntryDetail = VocabularyEntry & {
   readonly availableForMissing: Readonly<Record<LanguageTag, readonly SenseView[]>>;
 };
 
+/** `v1/vocabulary-entry-list.schema.json`: one page, newest first (FR-007). */
+export type VocabularyEntryList = {
+  readonly entries: readonly VocabularyEntry[];
+  /** Absent on the last page. */
+  readonly nextCursor?: string;
+};
+
 /** `v1/confirm-vocabulary-sense-request.schema.json`. */
 export type ConfirmVocabularySenseRequest = {
   readonly operationId: OperationId;

@@ -15,6 +15,7 @@ import lookupResultSchema from "../../../../specs/018-vocabulary-core/contracts/
 import vocabularyApiErrorSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyApiError.json";
 import vocabularyEntrySchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntry.json";
 import vocabularyEntryDetailSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntryDetail.json";
+import vocabularyEntryListSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntryList.json";
 
 type SchemaDocument = { readonly $id?: string };
 
@@ -81,6 +82,10 @@ export const vocabularyContractSchemaIds = {
   vocabularyEntryDetail: requireGeneratedId(
     vocabularyEntryDetailSchema,
     "VocabularyEntryDetail.json",
+  ),
+  vocabularyEntryList: requireGeneratedId(
+    vocabularyEntryListSchema,
+    "VocabularyEntryList.json",
   ),
 } as const;
 

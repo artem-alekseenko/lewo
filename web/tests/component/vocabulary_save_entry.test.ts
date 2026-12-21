@@ -87,6 +87,7 @@ function setup(createEntry: CreateEntry, extra: Partial<SaveEntryServiceOptions>
     accountBindingId: ACCOUNT,
     createEntry,
     confirmSense: () => Promise.reject(new Error("unexpected confirm")),
+    deleteEntry: () => Promise.reject(new Error("unexpected delete")),
     persistence,
     entropy: sequentialEntropy(),
     clock,

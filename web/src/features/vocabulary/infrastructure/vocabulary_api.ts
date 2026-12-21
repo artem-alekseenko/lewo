@@ -1,10 +1,12 @@
 /**
- * Vocabulary API client (T039, T050).
+ * Vocabulary API client (T039, T050, T056).
  *
  * TypeSpec operations (contracts/README.md):
  * POST `/api/v1/vocabulary/lookups`  → 200 LookupResult
  * POST `/api/v1/vocabulary/entries`  → 201 VocabularyEntry (replay: 200, same body)
+ * GET  `/api/v1/vocabulary/entries?cursor` → 200 VocabularyEntryList
  * GET  `/api/v1/vocabulary/entries/{entryId}` → 200 VocabularyEntryDetail
+ * DELETE `/api/v1/vocabulary/entries/{entryId}` → 204
  * POST `/api/v1/vocabulary/entries/{entryId}/selections` → 200 VocabularyEntry
  *
  * Request bodies are validated against the generated request schemas and
@@ -20,9 +22,11 @@ import type { ContractIssue, ContractParseResult } from "@/shared/contracts/type
 import type {
   EntryId,
   LookupResult,
+  OperationId,
   VocabularyApiError,
   VocabularyEntry,
   VocabularyEntryDetail,
+  VocabularyEntryList,
 } from "../domain/vocabulary_contract";
 import {
   parseConfirmVocabularySenseRequest,
@@ -32,10 +36,14 @@ import {
   parseVocabularyApiError,
   parseVocabularyEntry,
   parseVocabularyEntryDetail,
+  parseVocabularyEntryList,
 } from "./vocabulary_validate";
 
 export const VOCABULARY_LOOKUPS_PATH = "/api/v1/vocabulary/lookups";
 export const VOCABULARY_ENTRIES_PATH = "/api/v1/vocabulary/entries";
+
+/** Carries the operation id of a request without a body (FR-006). */
+export const OPERATION_ID_HEADER = "Lewo-Operation-Id";
 
 /** Spec FR-001 limits: a request body is at most 16 KiB. */
 export const MAX_VOCABULARY_REQUEST_BYTES = 16 * 1024;
@@ -69,6 +77,12 @@ export type CreateVocabularyEntryResult =
 export type GetVocabularyEntryResult =
   | { readonly ok: true; readonly entry: VocabularyEntryDetail }
   | VocabularyApiFailure;
+
+export type ListVocabularyEntriesResult =
+  | { readonly ok: true; readonly page: VocabularyEntryList }
+  | VocabularyApiFailure;
+
+export type DeleteVocabularyEntryResult = { readonly ok: true } | VocabularyApiFailure;
 
 export type ConfirmVocabularySenseResult =
   | { readonly ok: true; readonly entry: VocabularyEntry }
@@ -194,6 +208,36 @@ function entryPath(entryId: EntryId): string {
   return `${VOCABULARY_ENTRIES_PATH}/${encodeURIComponent(entryId)}`;
 }
 
+/** GET one page of entries, newest first; the server caps a page at 50 (FR-007). */
+export async function listVocabularyEntries(
+  api: AuthenticatedApiClient,
+  cursor?: string,
+): Promise<ListVocabularyEntriesResult> {
+  const query = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  const response = await api.request(`${VOCABULARY_ENTRIES_PATH}${query}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (response.status !== 200) {
+    return mapErrorResponse(response);
+  }
+  const parsed = await parseSuccessBody(response, parseVocabularyEntryList);
+  return parsed.ok ? { ok: true, page: parsed.value } : parsed;
+}
+
+/** DELETE an entry; a repeat or an already deleted entry also returns 204 (FR-008). */
+export async function deleteVocabularyEntry(
+  api: AuthenticatedApiClient,
+  entryId: EntryId,
+  operationId: OperationId,
+): Promise<DeleteVocabularyEntryResult> {
+  const response = await api.request(entryPath(entryId), {
+    method: "DELETE",
+    headers: { Accept: "application/json", [OPERATION_ID_HEADER]: operationId },
+  });
+  return response.status === 204 ? { ok: true } : mapErrorResponse(response);
+}
+
 /** GET an entry with the senses that can complete it (FR-019). */
 export async function getVocabularyEntry(
   api: AuthenticatedApiClient,
@@ -231,7 +275,12 @@ export async function confirmVocabularySense(
 export type VocabularyApiClient = {
   lookupVocabulary(request: unknown): Promise<LookupVocabularyResult>;
   createVocabularyEntry(request: unknown): Promise<CreateVocabularyEntryResult>;
+  listVocabularyEntries(cursor?: string): Promise<ListVocabularyEntriesResult>;
   getVocabularyEntry(entryId: EntryId): Promise<GetVocabularyEntryResult>;
+  deleteVocabularyEntry(
+    entryId: EntryId,
+    operationId: OperationId,
+  ): Promise<DeleteVocabularyEntryResult>;
   confirmVocabularySense(
     entryId: EntryId,
     request: unknown,
@@ -246,8 +295,14 @@ export function createVocabularyApiClient(api: AuthenticatedApiClient): Vocabula
     createVocabularyEntry(request) {
       return createVocabularyEntry(api, request);
     },
+    listVocabularyEntries(cursor) {
+      return listVocabularyEntries(api, cursor);
+    },
     getVocabularyEntry(entryId) {
       return getVocabularyEntry(api, entryId);
+    },
+    deleteVocabularyEntry(entryId, operationId) {
+      return deleteVocabularyEntry(api, entryId, operationId);
     },
     confirmVocabularySense(entryId, request) {
       return confirmVocabularySense(api, entryId, request);

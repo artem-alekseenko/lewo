@@ -88,6 +88,8 @@ async function installBackend(page: Page): Promise<Backend> {
     } else if (pathname === VOCABULARY_LOOKUPS_PATH) {
       backend.lookups.push(jsonBody(request));
       await json(200, DOG_LOOKUP);
+    } else if (pathname === VOCABULARY_ENTRIES_PATH && request.method() === "GET") {
+      await json(200, { entries: [] });
     } else if (pathname === VOCABULARY_ENTRIES_PATH) {
       backend.saves.push(jsonBody(request));
       await json(201, readyDogEntry());

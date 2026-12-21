@@ -21,6 +21,7 @@ import type {
   VocabularyApiError,
   VocabularyEntry,
   VocabularyEntryDetail,
+  VocabularyEntryList,
 } from "../domain/vocabulary_contract";
 
 const vocabularyAjv = createVocabularyContractAjv();
@@ -64,6 +65,12 @@ export function parseVocabularyEntryDetail(
   value: unknown,
 ): ContractParseResult<VocabularyEntryDetail> {
   return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntryDetail, value);
+}
+
+export function parseVocabularyEntryList(
+  value: unknown,
+): ContractParseResult<VocabularyEntryList> {
+  return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntryList, value);
 }
 
 export function parseConfirmVocabularySenseRequest(
