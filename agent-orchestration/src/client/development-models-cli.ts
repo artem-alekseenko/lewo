@@ -2,6 +2,7 @@
  * Exact CLI for development:models show|init|set|audit (TA029).
  */
 
+import type { ModelRuntimeBackend } from "../contracts/model-runtime-profile.js";
 import { assertValidTaskKey } from "../pure/keys.js";
 
 export const DEVELOPMENT_MODELS_SET_ALLOWED_FLAGS = [
@@ -79,7 +80,7 @@ function parseExactFlagPairs(
 
 export interface DevelopmentModelsSetRequest {
   readonly role: "executor" | "reviewer";
-  readonly backend: "codex" | "cursor";
+  readonly backend: ModelRuntimeBackend;
   readonly model: string;
   readonly reasoningEffort: string;
 }
@@ -102,8 +103,8 @@ export function parseDevelopmentModelsSetArgv(
     throw new Error("--role must be executor or reviewer");
   }
   const backend = flags.backend;
-  if (backend !== "codex" && backend !== "cursor") {
-    throw new Error("--backend must be codex or cursor");
+  if (backend !== "codex" && backend !== "cursor" && backend !== "claude") {
+    throw new Error("--backend must be codex, cursor or claude");
   }
   return {
     role,
@@ -114,10 +115,10 @@ export function parseDevelopmentModelsSetArgv(
 }
 
 export interface DevelopmentModelsInitRequest {
-  readonly executorBackend: "codex" | "cursor";
+  readonly executorBackend: ModelRuntimeBackend;
   readonly executorModel: string;
   readonly executorReasoningEffort: string;
-  readonly reviewerBackend: "codex" | "cursor";
+  readonly reviewerBackend: ModelRuntimeBackend;
   readonly reviewerModel: string;
   readonly reviewerReasoningEffort: string;
 }
@@ -125,9 +126,9 @@ export interface DevelopmentModelsInitRequest {
 function parseBackendFlag(
   value: string | undefined,
   flag: string,
-): "codex" | "cursor" {
-  if (value !== "codex" && value !== "cursor") {
-    throw new Error(`${flag} must be codex or cursor`);
+): ModelRuntimeBackend {
+  if (value !== "codex" && value !== "cursor" && value !== "claude") {
+    throw new Error(`${flag} must be codex, cursor or claude`);
   }
   return value;
 }

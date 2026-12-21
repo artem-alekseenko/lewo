@@ -3,7 +3,7 @@ import type { Readable } from "node:stream";
 import { CancelledFailure } from "@temporalio/activity";
 import type { ProviderInvocation } from "./providers/types.js";
 import { failBoundary } from "../storage/errors.js";
-import { collectCodexTurnUsage, collectCursorReviewOutput, readCursorTokenUsage, type ProviderTokenUsage } from "../runtime/model-invocation-resource-usage.js";
+import { collectCodexTurnUsage, collectCursorReviewOutput, readClaudeTokenUsage, readCursorTokenUsage, type ProviderTokenUsage } from "../runtime/model-invocation-resource-usage.js";
 
 export type ProcessTerminationReason =
   | "exit"
@@ -244,7 +244,9 @@ export async function settleAgentProcess(
       : cursorReview !== undefined
         ? cursorReviewOutput?.usage
         : !capturedStdout.truncated && terminationReason === "exit" && code === 0
-          ? readCursorTokenUsage(capturedStdout.bytes)
+          ? options.invocation.backend === "claude"
+            ? readClaudeTokenUsage(capturedStdout.bytes)
+            : readCursorTokenUsage(capturedStdout.bytes)
           : undefined;
     return {
       exitCode: code,

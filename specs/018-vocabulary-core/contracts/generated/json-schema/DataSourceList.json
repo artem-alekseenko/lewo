@@ -1,0 +1,19 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/data-source-list.schema.json",
+    "type": "object",
+    "properties": {
+        "sources": {
+            "type": "array",
+            "items": {
+                "$ref": "SourceSummary.json"
+            }
+        }
+    },
+    "required": [
+        "sources"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

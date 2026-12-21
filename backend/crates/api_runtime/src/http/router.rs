@@ -7,6 +7,8 @@
 //! [`with_full_route_controls`] for the extended four-route set used by full
 //! composition (ADR-0001). Same-origin delivery is assumed; no wildcard CORS.
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -15,7 +17,11 @@ use axum::response::IntoResponse;
 use axum::routing::MethodRouter;
 
 use super::decode_limits::{DecodeLimits, reject_decode_limit_exceeded_with};
+use super::error_envelope::CorrelationIdProvider;
 use super::rate_limit::{GuidedRateLimitState, enforce_guided_rate_limits};
+use super::routes::vocabulary::{
+    VocabularyRouteState, vocabulary_not_mounted_routes, vocabulary_routes,
+};
 use super::static_assets::StaticAssetService;
 use super::trusted_proxy::{TrustedProxyState, attach_abuse_scope};
 
@@ -97,6 +103,28 @@ fn with_protected_route_limit_layers(router: Router, controls: GuidedRouteContro
             controls.trusted_proxy,
             attach_abuse_scope,
         ))
+}
+
+/// Merge the vocabulary routes only when `LEWO_VOCABULARY_ENABLED` is set
+/// ([`crate::config::settings::RuntimeSettings::vocabulary_enabled`], research R9).
+///
+/// Composition wires `state` only when the flag is on; `None` mounts nothing, and
+/// [`with_vocabulary_not_found`] then answers every vocabulary path with `not_found`.
+pub fn with_vocabulary_routes(base: Router, state: Option<VocabularyRouteState>) -> Router {
+    match state {
+        Some(state) => with_routes(base, vocabulary_routes(state)),
+        None => base,
+    }
+}
+
+/// `404 not_found` envelope for `/api/v1/vocabulary/*` paths that no mounted route
+/// serves, for every method. Merge it outside the protected stack so the answer does
+/// not depend on authentication.
+pub fn with_vocabulary_not_found(
+    base: Router,
+    correlation_ids: Arc<dyn CorrelationIdProvider>,
+) -> Router {
+    with_routes(base, vocabulary_not_mounted_routes(correlation_ids))
 }
 
 pub(crate) async fn not_found() -> impl IntoResponse {

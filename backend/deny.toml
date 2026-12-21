@@ -5,6 +5,12 @@
 # This file is the reviewed production policy. It is not the probe-only
 # policy at `backend/dependency-probes/deny.toml`.
 #
+# Admitted production dependencies with their own ADR:
+# - `flate2` with the pure-Rust `miniz_oxide` backend (and its `adler2`,
+#   `crc32fast`, `simd-adler32` dependencies) for streaming snapshot gzip
+#   decompression (specs/018-vocabulary-core/adrs/0001-dictionary-snapshot-import.md).
+#   Their licenses are covered by the allow list below; no exception is needed.
+#
 [graph]
 all-features = true
 

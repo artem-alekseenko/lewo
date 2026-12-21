@@ -1,0 +1,22 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "VocabularyErrorContext.json",
+    "type": "object",
+    "properties": {
+        "field": {
+            "$ref": "FieldPath.json"
+        },
+        "maxAllowed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        },
+        "retryable": {
+            "type": "boolean"
+        }
+    },
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Bounded, machine-readable error context. Never contains typed forms or internal ids."
+}

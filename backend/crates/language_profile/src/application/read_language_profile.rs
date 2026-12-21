@@ -440,7 +440,7 @@ fn annotate_selection(
     })
 }
 
-fn find_option(
+pub(super) fn find_option(
     catalogue: &ValidatedCatalogue,
     option_id: LanguageOptionId,
 ) -> Option<&LanguageOptionRevision> {
@@ -458,7 +458,7 @@ fn supports_role(option: &LanguageOptionRevision, role: LanguageSetRole) -> bool
     }
 }
 
-fn map_profile_repository_error(
+pub(super) fn map_profile_repository_error(
     error: LanguageProfileReadRepositoryError,
 ) -> ReadLanguageProfileError {
     match error {
@@ -469,7 +469,7 @@ fn map_profile_repository_error(
     }
 }
 
-fn map_catalogue_error(error: CatalogueRepositoryError) -> ReadLanguageProfileError {
+pub(super) fn map_catalogue_error(error: CatalogueRepositoryError) -> ReadLanguageProfileError {
     match error {
         CatalogueRepositoryError::Unavailable => ReadLanguageProfileError::CatalogueUnavailable,
         CatalogueRepositoryError::VersionConflict
@@ -485,6 +485,9 @@ fn map_catalogue_error(error: CatalogueRepositoryError) -> ReadLanguageProfileEr
 #[cfg(test)]
 mod tests {
     use super::super::ports::catalogue_repository::CataloguePublicationResult;
+    use super::super::read_language_set_version::{
+        LanguageSetVersionRepository, ReadLanguageSetVersion,
+    };
     use super::*;
     use crate::domain::catalogue::{CatalogueInput, LanguageOptionInput, RoleSupport};
 
@@ -501,6 +504,22 @@ mod tests {
         ) -> Result<Option<StoredActiveLanguageProfile>, LanguageProfileReadRepositoryError>
         {
             self.result.clone()
+        }
+    }
+
+    #[async_trait]
+    impl LanguageSetVersionRepository for FakeProfiles {
+        async fn load_language_set(
+            &self,
+            _product_user_id: ProductUserId,
+            language_set_id: LanguageSetId,
+        ) -> Result<Option<StoredImmutableLanguageSet>, LanguageProfileReadRepositoryError>
+        {
+            Ok(self
+                .result
+                .clone()?
+                .map(|profile| profile.language_set().clone())
+                .filter(|set| set.language_set_id() == language_set_id))
         }
     }
 
@@ -704,6 +723,33 @@ mod tests {
         )
         .expect_err("missing profile");
         assert_eq!(error, ReadLanguageProfileError::ResourceNotFound);
+    }
+
+    #[test]
+    fn accepted_set_is_read_by_id_with_tags_of_its_accepted_catalogue() {
+        let owner = ProductUserId::from_bytes(uuid_bytes(0x11));
+        let read = ReadLanguageSetVersion::new(
+            Arc::new(FakeProfiles {
+                result: Ok(Some(stored_profile())),
+            }),
+            Arc::new(FakeCatalogues {
+                // The option left the current catalogue; the accepted one keeps it.
+                current: Ok(Some(catalogue(2, false, false))),
+                accepted: Ok(Some(catalogue(1, true, true))),
+            }),
+        );
+
+        let id = LanguageSetId::from_bytes(uuid_bytes(0xbb));
+        let set = block_on(read.read(owner, id)).expect("accepted set");
+        assert_eq!(set.language_set_id, id);
+        assert_eq!(set.version, LanguageSetVersion::FIRST);
+        assert_eq!(set.bcp47_tags, ["en", "es", "de"]);
+
+        let unknown = LanguageSetId::from_bytes(uuid_bytes(0xcc));
+        assert_eq!(
+            block_on(read.read(owner, unknown)),
+            Err(ReadLanguageProfileError::ResourceNotFound)
+        );
     }
 
     #[test]

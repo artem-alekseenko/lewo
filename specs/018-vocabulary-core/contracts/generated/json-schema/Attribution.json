@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "Attribution.json",
+    "type": "object",
+    "properties": {
+        "sourceId": {
+            "$ref": "SourceId.json"
+        },
+        "sourceName": {
+            "type": "string"
+        },
+        "entryUrl": {
+            "type": "string",
+            "format": "uri"
+        },
+        "licenceId": {
+            "$ref": "LicenceId.json"
+        },
+        "licenceUrl": {
+            "type": "string",
+            "format": "uri"
+        },
+        "changeNotice": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "sourceId",
+        "sourceName",
+        "entryUrl",
+        "licenceId",
+        "licenceUrl",
+        "changeNotice"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Source attribution shown next to every sense (FR-013)."
+}

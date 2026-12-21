@@ -21,6 +21,10 @@ export interface ExecutorRuntimeConfig {
   cursorModel?: string | undefined;
   /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
   cursorInvocationModel?: string | undefined;
+  /** Claude model id when backend is claude (allowlist-proven pin). */
+  claudeModel?: string | undefined;
+  /** Proven `--model` pin for claude; must equal claudeModel. */
+  claudeInvocationModel?: string | undefined;
   /** Explicit CLI protocol; defaults to the historical Cursor protocol. */
   cursorCliProtocol?: "cursor" | "grok" | undefined;
   /** Backend-compatible reasoning effort (Codex `-c model_reasoning_effort=`). */
@@ -33,6 +37,8 @@ export interface ExecutorRuntimeConfig {
   codexExecutable: string;
   /** Cursor Agent CLI executable (installed as `agent`). */
   cursorAgentExecutable: string;
+  /** Claude Code CLI executable (installed as `claude`). */
+  claudeExecutable: string;
 }
 
 const DEFAULT_TIMEOUT_MS = MODEL_PROCESS_MAX_TIMEOUT_MS;
@@ -79,10 +85,10 @@ export function loadExecutorRuntimeConfig(
       "LEWO_REPOSITORY_ROOT must be an absolute path",
     );
   }
-  if (backendRaw !== "codex" && backendRaw !== "cursor") {
+  if (backendRaw !== "codex" && backendRaw !== "cursor" && backendRaw !== "claude") {
     failBoundary(
       "orchestration_invariant_failed",
-      "LEWO_EXECUTOR_BACKEND must be codex or cursor",
+      "LEWO_EXECUTOR_BACKEND must be codex, cursor or claude",
     );
   }
 
@@ -116,9 +122,14 @@ export function loadExecutorRuntimeConfig(
     env.LEWO_EXECUTOR_CURSOR_EXECUTABLE,
     "agent",
   );
+  const claudeExecutable = normalizeExecutable(
+    env.LEWO_EXECUTOR_CLAUDE_EXECUTABLE,
+    "claude",
+  );
 
   const codexModel = optionalNonEmpty(env.LEWO_EXECUTOR_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_EXECUTOR_CURSOR_MODEL);
+  const claudeModel = optionalNonEmpty(env.LEWO_EXECUTOR_CLAUDE_MODEL);
   const cursorInvocationModel = optionalNonEmpty(
     env.LEWO_EXECUTOR_INVOCATION_MODEL,
   );
@@ -196,6 +207,8 @@ export function loadExecutorRuntimeConfig(
     codexModel,
     cursorModel,
     cursorInvocationModel,
+    claudeModel,
+    claudeInvocationModel: cursorInvocationModel,
     cursorCliProtocol: env.LEWO_CURSOR_CLI_PROTOCOL === "grok" ? "grok" : "cursor",
     reasoningEffort,
     processTimeoutMs,
@@ -203,6 +216,7 @@ export function loadExecutorRuntimeConfig(
     maxStderrBytes,
     codexExecutable,
     cursorAgentExecutable,
+    claudeExecutable,
   };
 }
 

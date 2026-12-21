@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { FAKE_AUTH_TOKEN } from "../../src/app/auth/fake_auth_token_provider";
+import { installEligibleAccountPolicy } from "./account-policy-fixture";
 import {
   GUIDED_SERVER_COMMAND,
   startGuidedServer,
@@ -200,6 +201,7 @@ function pathnameOf(url: string): string {
 }
 
 async function installFakeAuth(page: Page): Promise<void> {
+  await installEligibleAccountPolicy(page);
   await page.addInitScript((token: string) => {
     (
       window as Window & {

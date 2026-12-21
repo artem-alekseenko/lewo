@@ -71,7 +71,13 @@ class AccountPolicyPackagingTests(unittest.TestCase):
         self.assertIn("RUN cargo build --locked --release -p api_runtime", production_build)
         self.assertEqual(
             re.findall(r"--bin (\w+)", production_build),
-            ["api_runtime", "migrate", "import_catalogue", "account_policy_admin"],
+            [
+                "api_runtime",
+                "migrate",
+                "import_catalogue",
+                "account_policy_admin",
+                "knowledge_import",
+            ],
         )
         self.assertNotIn("--features", production_build)
         self.assertNotIn("provision_k6_identities", production_build)
@@ -138,6 +144,36 @@ class AccountPolicyPackagingTests(unittest.TestCase):
         self.assertIn("LEWO_KEY_OPERATION_DIGEST_HMAC_PATH: /run/lewo/keys/operation-digest.hmac", block)
         app = service_block(self.compose, "app")
         self.assertNotIn("account-policy-admin:", app)
+
+    def test_knowledge_import_is_operator_only_and_vocabulary_is_off_by_default(self) -> None:
+        self.assertIn(
+            "COPY --from=rust /src/backend/target/release/knowledge_import /app/knowledge_import",
+            self.containerfile,
+        )
+        block = service_block(self.compose, "knowledge-import")
+        self.assertIn('profiles: ["admin"]', block)
+        self.assertIn('entrypoint: ["/app/knowledge_import"]', block)
+        self.assertEqual(
+            re.findall(r"(?m)^      (LEWO_\w+):", block),
+            ["LEWO_DATABASE_KNOWLEDGE_IMPORT_URL"],
+        )
+        app = service_block(self.compose, "app")
+        self.assertIn("LEWO_VOCABULARY_ENABLED: ${LEWO_VOCABULARY_ENABLED:-false}", app)
+        self.assertNotIn("LEWO_DATABASE_KNOWLEDGE_IMPORT_URL", app)
+
+    def test_web_stage_copies_every_contract_tree_the_web_source_imports(self) -> None:
+        imported = {
+            tree
+            for path in (REPO_ROOT / "web" / "src").rglob("*")
+            if path.suffix in {".ts", ".vue"}
+            for tree in re.findall(
+                r"(?:\.\./)+(specs/[^/\"']+/contracts)/", path.read_text(encoding="utf-8")
+            )
+        }
+        self.assertTrue(imported)
+        web_stage = self.containerfile.split("AS web\n", 1)[1].split("RUN set -eu", 1)[0]
+        for tree in sorted(imported):
+            self.assertIn(f"COPY {tree} /src/{tree}\n", web_stage)
 
     def test_local_logins_keep_runtime_and_admin_membership_separate(self) -> None:
         self.assertIn(

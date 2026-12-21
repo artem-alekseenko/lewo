@@ -1,0 +1,57 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "Meaning.json",
+    "type": "object",
+    "properties": {
+        "conceptId": {
+            "$ref": "ConceptId.json"
+        },
+        "subjectType": {
+            "$ref": "SubjectType.json"
+        },
+        "lexicalCategory": {
+            "$ref": "LexicalCategory.json"
+        },
+        "typed": {
+            "$ref": "SenseView.json"
+        },
+        "cue": {
+            "$ref": "Cue.json"
+        },
+        "glossEn": {
+            "$ref": "GlossEn.json"
+        },
+        "translations": {
+            "$ref": "RecordArraySenseView.json"
+        },
+        "preselected": {
+            "$ref": "RecordSenseId.json"
+        },
+        "missingLanguages": {
+            "type": "array",
+            "items": {
+                "$ref": "LanguageTag.json"
+            }
+        },
+        "supportCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+        }
+    },
+    "required": [
+        "conceptId",
+        "subjectType",
+        "lexicalCategory",
+        "typed",
+        "cue",
+        "glossEn",
+        "translations",
+        "preselected",
+        "missingLanguages",
+        "supportCount"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

@@ -1,6 +1,6 @@
 # ADR 0001: Vocabulary Domain Model
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-20)
 - **Date**: 2026-12-19
 - **Decision owners**: Product owner; backend and product architecture
 - **Related**: Constitution 2.0.0 Principles I, VI, VII, IX, XV;

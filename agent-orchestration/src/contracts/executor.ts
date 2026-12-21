@@ -60,9 +60,10 @@ export interface RunCorrectionInput {
 export type { ExecutionStageResult };
 
 /** Closed executor backend selection (Worker configuration, not Workflow input). */
-export type ExecutorBackend = "codex" | "cursor";
+export type ExecutorBackend = "codex" | "cursor" | "claude";
 
 export const EXECUTOR_BACKENDS: readonly ExecutorBackend[] = [
   "codex",
   "cursor",
+  "claude",
 ] as const;

@@ -1,0 +1,962 @@
+openapi: 3.1.0
+info:
+  title: Lewo Vocabulary
+  version: 0.0.0
+tags: []
+paths:
+  /api/v1/vocabulary/data-sources:
+    get:
+      operationId: listDataSources
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceList'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+  /api/v1/vocabulary/entries:
+    post:
+      operationId: createVocabularyEntry
+      description: 201 on creation; a replay of the same operation returns 200 with the same body.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyEntry'
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyEntry'
+        '400':
+          description: '`invalid_input`, `invalid_cursor`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '409':
+          description: '`operation_conflict`, `language_set_changed`, `knowledge_changed`, `onboarding_incomplete`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '422':
+          description: |-
+            `language_not_in_set`, `no_translations`, `vocabulary_limit_reached`,
+            `language_not_missing`.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '429':
+          description: '`rate_limited` (CL-002, FM-005).'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVocabularyEntryRequest'
+    get:
+      operationId: listVocabularyEntries
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Cursor'
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: uint32
+            minimum: 1
+            maximum: 50
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyEntryList'
+        '400':
+          description: '`invalid_input`, `invalid_cursor`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+  /api/v1/vocabulary/entries/{entryId}:
+    get:
+      operationId: getVocabularyEntry
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/EntryId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyEntryDetail'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+    delete:
+      operationId: deleteVocabularyEntry
+      description: 204 also for a repeat or an already deleted entry.
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/EntryId'
+        - name: Lewo-Operation-Id
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/OperationId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '409':
+          description: '`operation_conflict`, `language_set_changed`, `knowledge_changed`, `onboarding_incomplete`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+  /api/v1/vocabulary/entries/{entryId}/selections:
+    post:
+      operationId: confirmVocabularySense
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/EntryId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyEntry'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '409':
+          description: '`operation_conflict`, `language_set_changed`, `knowledge_changed`, `onboarding_incomplete`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '422':
+          description: |-
+            `language_not_in_set`, `no_translations`, `vocabulary_limit_reached`,
+            `language_not_missing`.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmVocabularySenseRequest'
+  /api/v1/vocabulary/lookups:
+    post:
+      operationId: lookupVocabulary
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LookupResult'
+        '400':
+          description: '`invalid_input`, `invalid_cursor`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '404':
+          description: '`not_found`; also every operation while LEWO_VOCABULARY_ENABLED is off.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '409':
+          description: '`operation_conflict`, `language_set_changed`, `knowledge_changed`, `onboarding_incomplete`.'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '422':
+          description: |-
+            `language_not_in_set`, `no_translations`, `vocabulary_limit_reached`,
+            `language_not_missing`.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '429':
+          description: '`rate_limited` (CL-002, FM-005).'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: true
+              description: Whole seconds until the caller should retry.
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+        '503':
+          description: '`temporarily_unavailable` (FM-014).'
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+                format: uint32
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VocabularyApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LookupRequest'
+security:
+  - BearerAuth: []
+components:
+  schemas:
+    Attribution:
+      type: object
+      required:
+        - sourceId
+        - sourceName
+        - entryUrl
+        - licenceId
+        - licenceUrl
+        - changeNotice
+      properties:
+        sourceId:
+          $ref: '#/components/schemas/SourceId'
+        sourceName:
+          type: string
+        entryUrl:
+          type: string
+          format: uri
+        licenceId:
+          $ref: '#/components/schemas/LicenceId'
+        licenceUrl:
+          type: string
+          format: uri
+        changeNotice:
+          type: string
+      unevaluatedProperties:
+        not: {}
+      description: Source attribution shown next to every sense (FR-013).
+    ConceptId:
+      type: string
+      format: uuid
+    ConfirmVocabularySenseRequest:
+      type: object
+      required:
+        - operationId
+        - language
+        - senseId
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        language:
+          $ref: '#/components/schemas/LanguageTag'
+        senseId:
+          $ref: '#/components/schemas/SenseId'
+      unevaluatedProperties:
+        not: {}
+    CorrelationId:
+      type: string
+      format: uuid
+    CreateVocabularyEntryRequest:
+      type: object
+      required:
+        - operationId
+        - languageSetVersion
+        - typedLanguage
+        - conceptId
+        - selections
+      properties:
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+        languageSetVersion:
+          $ref: '#/components/schemas/LanguageSetVersion'
+        typedLanguage:
+          $ref: '#/components/schemas/LanguageTag'
+        conceptId:
+          $ref: '#/components/schemas/ConceptId'
+        selections:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SenseId'
+          maxProperties: 7
+          description: At most one sense per language of the set (2–7 languages).
+      unevaluatedProperties:
+        not: {}
+    Cue:
+      type: object
+      required:
+        - language
+        - text
+      properties:
+        language:
+          $ref: '#/components/schemas/LanguageTag'
+        text:
+          type: string
+      unevaluatedProperties:
+        not: {}
+      description: Native-language cue that identifies a meaning.
+    Cursor:
+      type: string
+      minLength: 1
+      maxLength: 512
+      description: Opaque server-issued pagination cursor.
+    DataSourceList:
+      type: object
+      required:
+        - sources
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceSummary'
+      unevaluatedProperties:
+        not: {}
+    EntryId:
+      type: string
+      format: uuid
+    EntryStatus:
+      type: string
+      enum:
+        - ready
+        - draft
+    FieldPath:
+      type: string
+      minLength: 1
+      maxLength: 64
+    GlossEn:
+      type: string
+      maxLength: 1000
+      description: English gloss of a sense; at most 1,000 characters (data-model Sense.gloss).
+    LanguageSetVersion:
+      type: integer
+      format: uint32
+      description: LanguageSet version the client observed (001 language profile).
+    LanguageTag:
+      type: string
+      minLength: 2
+      maxLength: 35
+      description: Syntactically bounded tag; membership in the current LanguageSet is an application invariant.
+    LexicalCategory:
+      anyOf:
+        - type: string
+          enum:
+            - noun
+            - verb
+            - adjective
+            - adverb
+            - pronoun
+            - preposition
+            - conjunction
+            - numeral
+            - interjection
+            - particle
+            - other
+        - type: string
+      description: Closed, versioned lexical category list; open enum on the wire.
+    LicenceId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: SPDX licence identifier.
+    LookupOutcome:
+      anyOf:
+        - type: string
+          enum:
+            - found
+            - partial
+            - not_found
+            - source_unavailable
+        - type: string
+      description: Lookup outcome; open enum, clients ignore unknown values.
+    LookupRequest:
+      type: object
+      required:
+        - language
+        - form
+      properties:
+        language:
+          $ref: '#/components/schemas/LanguageTag'
+        form:
+          $ref: '#/components/schemas/TypedForm'
+        operationId:
+          $ref: '#/components/schemas/OperationId'
+      unevaluatedProperties:
+        not: {}
+      description: Lookup is POST so typed text stays out of URLs; it counts as a read (CL-002).
+    LookupResult:
+      type: object
+      required:
+        - outcome
+        - meanings
+        - languageSetVersion
+      properties:
+        outcome:
+          $ref: '#/components/schemas/LookupOutcome'
+        meanings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Meaning'
+          maxItems: 20
+        languageSetVersion:
+          $ref: '#/components/schemas/LanguageSetVersion'
+      unevaluatedProperties:
+        not: {}
+    Meaning:
+      type: object
+      required:
+        - conceptId
+        - subjectType
+        - lexicalCategory
+        - typed
+        - cue
+        - glossEn
+        - translations
+        - preselected
+        - missingLanguages
+        - supportCount
+      properties:
+        conceptId:
+          $ref: '#/components/schemas/ConceptId'
+        subjectType:
+          $ref: '#/components/schemas/SubjectType'
+        lexicalCategory:
+          $ref: '#/components/schemas/LexicalCategory'
+        typed:
+          $ref: '#/components/schemas/SenseView'
+        cue:
+          $ref: '#/components/schemas/Cue'
+        glossEn:
+          $ref: '#/components/schemas/GlossEn'
+        translations:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/SenseView'
+        preselected:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SenseId'
+        missingLanguages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageTag'
+        supportCount:
+          type: integer
+          format: uint32
+      unevaluatedProperties:
+        not: {}
+    MessageId:
+      type: string
+      minLength: 1
+      maxLength: 80
+    OperationId:
+      type: string
+      format: uuid
+      description: Client-generated idempotency key for one vocabulary operation attempt.
+    SenseId:
+      type: string
+      format: uuid
+    SenseStatus:
+      type: string
+      enum:
+        - candidate
+        - withdrawn
+    SenseView:
+      type: object
+      required:
+        - senseId
+        - language
+        - displayForm
+        - status
+        - attribution
+      properties:
+        senseId:
+          $ref: '#/components/schemas/SenseId'
+        language:
+          $ref: '#/components/schemas/LanguageTag'
+        displayForm:
+          type: string
+        status:
+          $ref: '#/components/schemas/SenseStatus'
+        attribution:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attribution'
+      unevaluatedProperties:
+        not: {}
+    SourceId:
+      type: string
+      minLength: 1
+      maxLength: 128
+    SourceSummary:
+      type: object
+      required:
+        - sourceId
+        - sourceName
+        - activeVersionLabel
+        - activatedAt
+        - licenceId
+        - licenceUrl
+        - changeNotice
+      properties:
+        sourceId:
+          $ref: '#/components/schemas/SourceId'
+        sourceName:
+          type: string
+        activeVersionLabel:
+          type: string
+        activatedAt:
+          type: string
+          format: date-time
+        licenceId:
+          $ref: '#/components/schemas/LicenceId'
+        licenceUrl:
+          type: string
+          format: uri
+        changeNotice:
+          type: string
+      unevaluatedProperties:
+        not: {}
+    SubjectType:
+      type: string
+      enum:
+        - word
+        - expression
+        - grammar_pattern
+    TypedForm:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: Typed form; 1–100 Unicode scalars after NFC (FR-001).
+    VocabularyApiError:
+      type: object
+      required:
+        - code
+        - messageId
+        - correlationId
+      properties:
+        code:
+          $ref: '#/components/schemas/VocabularyErrorCode'
+        messageId:
+          $ref: '#/components/schemas/MessageId'
+        correlationId:
+          $ref: '#/components/schemas/CorrelationId'
+        context:
+          $ref: '#/components/schemas/VocabularyErrorContext'
+      unevaluatedProperties:
+        not: {}
+      description: Error envelope of 001/004 (code, messageId, correlationId, optional context).
+    VocabularyEntry:
+      type: object
+      required:
+        - entryId
+        - conceptId
+        - status
+        - languageSetVersion
+        - typedLanguage
+        - selections
+        - missingLanguages
+        - createdAt
+      properties:
+        entryId:
+          $ref: '#/components/schemas/EntryId'
+        conceptId:
+          $ref: '#/components/schemas/ConceptId'
+        status:
+          $ref: '#/components/schemas/EntryStatus'
+        languageSetVersion:
+          $ref: '#/components/schemas/LanguageSetVersion'
+        typedLanguage:
+          $ref: '#/components/schemas/LanguageTag'
+        selections:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SenseView'
+        missingLanguages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageTag'
+        createdAt:
+          type: string
+          format: date-time
+          description: Server time.
+      unevaluatedProperties:
+        not: {}
+    VocabularyEntryDetail:
+      type: object
+      required:
+        - entryId
+        - conceptId
+        - status
+        - languageSetVersion
+        - typedLanguage
+        - selections
+        - missingLanguages
+        - createdAt
+        - glossEn
+        - lexicalCategory
+        - subjectType
+        - availableForMissing
+      properties:
+        entryId:
+          $ref: '#/components/schemas/EntryId'
+        conceptId:
+          $ref: '#/components/schemas/ConceptId'
+        status:
+          $ref: '#/components/schemas/EntryStatus'
+        languageSetVersion:
+          $ref: '#/components/schemas/LanguageSetVersion'
+        typedLanguage:
+          $ref: '#/components/schemas/LanguageTag'
+        selections:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SenseView'
+        missingLanguages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageTag'
+        createdAt:
+          type: string
+          format: date-time
+          description: Server time.
+        glossEn:
+          $ref: '#/components/schemas/GlossEn'
+        lexicalCategory:
+          $ref: '#/components/schemas/LexicalCategory'
+        subjectType:
+          $ref: '#/components/schemas/SubjectType'
+        availableForMissing:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/SenseView'
+      unevaluatedProperties:
+        not: {}
+      description: Entry detail with senses that can complete a Draft entry (FR-019).
+    VocabularyEntryList:
+      type: object
+      required:
+        - entries
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/VocabularyEntry'
+          maxItems: 50
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+      unevaluatedProperties:
+        not: {}
+    VocabularyErrorCode:
+      anyOf:
+        - type: string
+          enum:
+            - invalid_input
+            - invalid_cursor
+            - not_found
+            - language_not_in_set
+            - onboarding_incomplete
+            - operation_conflict
+            - language_set_changed
+            - knowledge_changed
+            - no_translations
+            - vocabulary_limit_reached
+            - language_not_missing
+            - rate_limited
+            - temporarily_unavailable
+        - type: string
+      description: Vocabulary error codes; open enum, clients ignore unknown values.
+    VocabularyErrorContext:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/FieldPath'
+        maxAllowed:
+          type: integer
+          format: uint32
+        retryable:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+      description: Bounded, machine-readable error context. Never contains typed forms or internal ids.
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+servers:
+  - url: https://lewo.app
+    description: Canonical application origin
+    variables: {}

@@ -21,6 +21,7 @@ use crate::application::profile_outbox::{
     DEFAULT_CLAIM_LEASE_MICROS, DEFAULT_MAX_DELIVERY_ATTEMPTS, ProfileOutbox,
 };
 use crate::application::read_language_profile::ReadLanguageProfile;
+use crate::application::read_language_set_version::ReadLanguageSetVersion;
 use crate::infrastructure::crypto::operation_digest::{
     ActiveOperationDigestKey, DigestKeyMaterial, DigestKeyPurpose,
     OPERATION_DIGEST_ENCODING_VERSION, OperationDigest, OperationDigestKeyRing,
@@ -49,6 +50,7 @@ pub struct ProfileRuntime {
     authorize: AuthorizeProfileOperation,
     mutate: MutateLanguageProfile,
     read: ReadLanguageProfile,
+    read_set_version: ReadLanguageSetVersion,
     compact: CompactOperations,
     outbox: ProfileOutbox,
 }
@@ -93,10 +95,10 @@ impl ProfileRuntime {
             Arc::clone(&catalogues),
             audit_policy,
         );
-        let read = ReadLanguageProfile::new(
-            Arc::new(SqlxLanguageProfileReadRepository::new(pool.clone())),
-            catalogues,
-        );
+        let read_repository = Arc::new(SqlxLanguageProfileReadRepository::new(pool.clone()));
+        let read_set_version =
+            ReadLanguageSetVersion::new(read_repository.clone(), Arc::clone(&catalogues));
+        let read = ReadLanguageProfile::new(read_repository, catalogues);
         let outbox = ProfileOutbox::new(
             Arc::new(SqlxProfileOutboxStore::new(pool)),
             DEFAULT_MAX_DELIVERY_ATTEMPTS,
@@ -107,6 +109,7 @@ impl ProfileRuntime {
             authorize,
             mutate,
             read,
+            read_set_version,
             compact,
             outbox,
         })
@@ -128,6 +131,12 @@ impl ProfileRuntime {
     #[must_use]
     pub fn read_language_profile(&self) -> ReadLanguageProfile {
         self.read.clone()
+    }
+
+    /// Owner-scoped read of one accepted `LanguageSet`, active or not.
+    #[must_use]
+    pub fn read_language_set_version(&self) -> ReadLanguageSetVersion {
+        self.read_set_version.clone()
     }
 
     /// Full-operation compaction use case. Callers stay on the application surface.

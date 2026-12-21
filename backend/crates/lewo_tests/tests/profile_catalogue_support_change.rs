@@ -683,6 +683,15 @@ async fn profile_postgres_new_save_replaces_unsupported_option_without_rewriting
     let (active_version, active_set) = active_head(&harness.profile).await?;
     ensure!(active_version == 2);
     ensure!(active_set != language_set_id);
+    let prior = harness
+        .runtime
+        .read_language_set_version()
+        .read(OWNER, first.language_set_id())
+        .await
+        .context("read the replaced LanguageSet version")?;
+    ensure!(prior.language_set_id == first.language_set_id());
+    ensure!(prior.version.get() == 1);
+    ensure!(prior.bcp47_tags[0] == first.native_language().bcp47_tag());
     let versions: Vec<i64> = sqlx::query_scalar(
         "SELECT version
            FROM language_profile.language_sets

@@ -31,6 +31,11 @@
 #   VITE_FIREBASE_APP_ID
 # Optional public selector. Empty keeps the production legal allowlist.
 #   VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT
+# Optional vocabulary settings (feature 018), see ansible/knowledge-import-runbook.md:
+#   LEWO_VOCABULARY_ENABLED             app flag, default false
+#   LEWO_DATABASE_KNOWLEDGE_URL         app, required only when the flag is true
+#   LEWO_DATABASE_LEARNING_URL          app, required only when the flag is true
+#   LEWO_DATABASE_KNOWLEDGE_IMPORT_URL  knowledge-import only, never the app
 #
 # HMAC files in LEWO_KEY_MATERIAL_DIR (absolute host directory):
 #   deleted-identity.hmac
@@ -53,6 +58,9 @@
 # before invoking the admin profile:
 #   docker compose -f deploy/compose.yaml --profile admin run --rm \
 #     account-policy-admin open-beta status
+#
+# The knowledge-import one-shot (feature 018) is also in the admin profile. The operator
+# mounts the pinned snapshot directory as described in ansible/knowledge-import-runbook.md.
 #
 # Load profile (T292, quickstart §10) is the k6 one-shot against this topology and
 # is not started by default. Prefer the wrapper; the equivalent Compose command is:
@@ -181,6 +189,23 @@ services:
       login-roles:
         condition: service_completed_successfully
 
+  knowledge-import:
+    <<: *app-image
+    profiles: ["admin"]
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/knowledge_import"]
+    environment:
+      LEWO_DATABASE_KNOWLEDGE_IMPORT_URL: ${LEWO_DATABASE_KNOWLEDGE_IMPORT_URL:-}
+    networks:
+      - lewo
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   catalogue-import:
     <<: *app-image
     restart: "no"
@@ -227,6 +252,10 @@ services:
       # One connection per approved concurrent onboarding session. Operators may
       # override this after sizing PostgreSQL and the single app replica together.
       LEWO_DATABASE_MAX_CONNECTIONS: ${LEWO_DATABASE_MAX_CONNECTIONS:-25}
+      # Off until a dictionary version is active. The two URLs are read only when it is on.
+      LEWO_VOCABULARY_ENABLED: ${LEWO_VOCABULARY_ENABLED:-false}
+      LEWO_DATABASE_KNOWLEDGE_URL: ${LEWO_DATABASE_KNOWLEDGE_URL:-}
+      LEWO_DATABASE_LEARNING_URL: ${LEWO_DATABASE_LEARNING_URL:-}
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
     networks:

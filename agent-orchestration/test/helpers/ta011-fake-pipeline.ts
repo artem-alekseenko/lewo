@@ -446,15 +446,6 @@ export function createTa011FakeActivities(
   const validationActivities = {
     async runValidation(input: RunValidationInput): Promise<ValidationStageResult> {
       counters.validationCalls += 1;
-      if (infraRetryPending) {
-        infraRetryPending = false;
-        // Retryable Activity failure — Temporal retries; logical counters must not move.
-        throw ApplicationFailure.create({
-          message: "simulated retryable validation failure",
-          nonRetryable: false,
-          type: "SimulatedRetryableFailure",
-        });
-      }
       await maybePauseAtValidation();
       if (failedDomainPending) {
         failedDomainPending = false;
@@ -490,6 +481,17 @@ export function createTa011FakeActivities(
       input: AssembleImplementationReportInput,
     ): Promise<ImplementationReportCandidateEnvelope> {
       counters.assembleCalls += 1;
+      if (infraRetryPending) {
+        infraRetryPending = false;
+        // Retryable Activity failure — Temporal retries; logical counters must not move.
+        // runValidation is single-attempt (drafts survive timeouts), so the
+        // retry is exercised on report assembly, which keeps DEFAULT_RETRY.
+        throw ApplicationFailure.create({
+          message: "simulated retryable report assembly failure",
+          nonRetryable: false,
+          type: "SimulatedRetryableFailure",
+        });
+      }
       if (input.source.kind === "validation" && input.source.validationKind === "passed") {
         return {
           status: "completed",

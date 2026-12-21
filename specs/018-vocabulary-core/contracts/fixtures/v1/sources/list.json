@@ -1,0 +1,22 @@
+{
+  "sources": [
+    {
+      "sourceId": "wiktionary-he",
+      "sourceName": "Wiktionary",
+      "activeVersionLabel": "hewiktionary-20261201",
+      "activatedAt": "2026-12-05T08:00:00Z",
+      "licenceId": "CC-BY-SA-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "changeNotice": "Extracted and normalised by LEWO."
+    },
+    {
+      "sourceId": "wiktionary-ru",
+      "sourceName": "Викисловарь",
+      "activeVersionLabel": "ruwiktionary-20261201",
+      "activatedAt": "2026-12-05T08:00:00Z",
+      "licenceId": "CC-BY-SA-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "changeNotice": "Extracted and normalised by LEWO."
+    }
+  ]
+}

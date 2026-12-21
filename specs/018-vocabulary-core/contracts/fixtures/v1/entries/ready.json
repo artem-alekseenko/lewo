@@ -1,0 +1,32 @@
+{
+  "entryId": "01937b2a-0000-7000-8000-0000000d0001",
+  "conceptId": "01937b2a-0000-7000-8000-00000000c001",
+  "status": "ready",
+  "languageSetVersion": 4,
+  "typedLanguage": "he",
+  "selections": {
+    "he": {
+      "senseId": "01937b2a-0000-7000-8000-00000000a101",
+      "language": "he",
+      "displayForm": "סֵפֶר",
+      "status": "candidate",
+      "attribution": []
+    },
+    "en": {
+      "senseId": "01937b2a-0000-7000-8000-00000000a102",
+      "language": "en",
+      "displayForm": "book",
+      "status": "candidate",
+      "attribution": []
+    },
+    "ru": {
+      "senseId": "01937b2a-0000-7000-8000-00000000a103",
+      "language": "ru",
+      "displayForm": "книга",
+      "status": "candidate",
+      "attribution": []
+    }
+  },
+  "missingLanguages": [],
+  "createdAt": "2026-12-20T10:15:30Z"
+}

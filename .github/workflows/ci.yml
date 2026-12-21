@@ -65,7 +65,7 @@ on:
         required: false
         type: string
       load_tests:
-        description: Also run the long load and timing tests (required before a release)
+        description: Also run the long load and timing tests (needed before a release only if they have not passed locally)
         required: false
         type: boolean
         default: false

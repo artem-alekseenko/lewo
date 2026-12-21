@@ -1,0 +1,21 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "Cue.json",
+    "type": "object",
+    "properties": {
+        "language": {
+            "$ref": "LanguageTag.json"
+        },
+        "text": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "language",
+        "text"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Native-language cue that identifies a meaning."
+}

@@ -18,6 +18,7 @@ pub mod account_policy;
 pub mod language_profile;
 pub mod onboarding_events;
 pub mod onboarding_screens;
+pub mod vocabulary;
 
 pub use language_profile::{LanguageProfileRouteState, language_profile_routes};
 pub use onboarding_events::{OnboardingEventRouteState, onboarding_event_routes};

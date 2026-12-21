@@ -1,4 +1,5 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
+import type { ExecutorBackend } from "../contracts/executor.js";
 import type { ExecutionStageResult } from "../contracts/stages.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import type { NonEmptyExternalBlockCodes } from "../contracts/enums.js";
@@ -14,11 +15,13 @@ export const CREDENTIAL_ENV_KEYS = [
   "OPENAI_API_KEY",
   "CODEX_API_KEY",
   "CURSOR_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
 ] as const;
 
 export interface ExecutorProcessEvidenceV1 {
   schemaVersion: "executor-process-evidence/1";
-  backend: "codex" | "cursor";
+  backend: ExecutorBackend;
   executable: string;
   args: readonly string[];
   exitCode: number | null;
@@ -123,7 +126,7 @@ export function publishBlockedResult(input: {
 }
 
 export function buildProcessEvidence(input: {
-  backend: "codex" | "cursor";
+  backend: ExecutorBackend;
   executable: string;
   args: readonly string[];
   processResult: AgentProcessResult;

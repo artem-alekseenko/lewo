@@ -12,10 +12,14 @@ import {
   isModelRuntimeProfileDigest,
   type ModelInvocationOutcome,
   type ModelInvocationProvenance,
+  type ModelRuntimeBackend,
   type ModelRuntimeProfileDigest,
 } from "../contracts/model-runtime-profile.js";
 import { decodeModelInvocationProvenance } from "../decode/model-runtime-profile.js";
-import { measuredInvocationUsage } from "./model-invocation-resource-usage.js";
+import {
+  extractProviderObservation,
+  measuredInvocationUsage,
+} from "./model-invocation-resource-usage.js";
 import type { ExecutionScopeKey } from "../contracts/identifiers.js";
 import { decodeExecutionScopeKey } from "../decode/artifacts.js";
 import { assertValidTaskKey } from "../pure/keys.js";
@@ -255,7 +259,7 @@ export interface PrepareModelInvocationProvenanceInput {
   readonly role: "executor" | "reviewer";
   readonly idempotencyKey: string;
   readonly taskKey: string;
-  readonly backend: "codex" | "cursor";
+  readonly backend: ModelRuntimeBackend;
   readonly requestedModel: string | undefined;
   readonly requestedReasoningEffort: string | undefined;
   readonly invocationModel: string | undefined;
@@ -271,7 +275,7 @@ export interface PreparedModelInvocationProvenanceAuthority {
   readonly role: "executor" | "reviewer";
   readonly idempotencyKey: string;
   readonly taskKey: string;
-  readonly backend: "codex" | "cursor";
+  readonly backend: ModelRuntimeBackend;
   readonly requestedModel: string;
   readonly requestedReasoningEffort: string;
   readonly invocationModel: string;
@@ -384,7 +388,7 @@ export function prepareModelInvocationProvenanceAuthority(
     }
     throw error;
   }
-  if (input.backend !== "codex" && input.backend !== "cursor") {
+  if (input.backend !== "codex" && input.backend !== "cursor" && input.backend !== "claude") {
     failBoundary(
       "orchestration_invariant_failed",
       "model invocation provenance backend is invalid; refusing spawn",
@@ -550,7 +554,7 @@ export function persistConfiguredModelInvocationProvenance(input: {
   readonly role: "executor" | "reviewer";
   readonly idempotencyKey: string;
   readonly taskKey: string;
-  readonly backend: "codex" | "cursor";
+  readonly backend: ModelRuntimeBackend;
   readonly requestedModel: string | undefined;
   readonly requestedReasoningEffort: string | undefined;
   readonly invocationModel: string | undefined;
@@ -603,9 +607,15 @@ export function persistConfiguredModelInvocationProvenance(input: {
  * observer requires separately proven backend-owned metadata, so the observed
  * fields remain unproven. Requested/invocation authority still answers what
  * the control plane pinned.
+ *
+ * Claude is the exception: its JSON terminal object is serialized by the CLI
+ * (model text is only the JSON-escaped `result` string), and `modelUsage`
+ * keys and `session_id` are CLI-written. Those become the observed model and
+ * backend invocation id. Claude does not report the effort it used, so the
+ * observed effort stays unproven.
  */
 export function observeBackendModelEvidence(input: {
-  readonly backend: "codex" | "cursor";
+  readonly backend: ModelRuntimeBackend;
   readonly stdoutText: string;
   readonly stderrText: string;
   readonly structuredMetadata?: unknown;
@@ -616,10 +626,23 @@ export function observeBackendModelEvidence(input: {
   readonly observedReasoningEffortStatus: "proven" | "unproven";
   readonly backendInvocationId: string | null;
 } {
-  void input.backend;
   void input.stdoutText;
   void input.stderrText;
-  void input.structuredMetadata;
+  const observation = input.backend === "claude"
+    ? extractProviderObservation({
+        backend: input.backend,
+        structuredMetadata: input.structuredMetadata,
+      })
+    : null;
+  if (observation !== null) {
+    return {
+      observedModel: observation.observedModel,
+      observedReasoningEffort: null,
+      observedModelStatus: observation.observedModel === null ? "unproven" : "proven",
+      observedReasoningEffortStatus: "unproven",
+      backendInvocationId: observation.backendInvocationId,
+    };
+  }
   return {
     observedModel: null,
     observedReasoningEffort: null,

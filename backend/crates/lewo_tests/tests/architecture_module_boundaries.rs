@@ -18,6 +18,8 @@ const DOMAIN_MODULES: &[&str] = &[
     "language_profile",
     "onboarding",
     "account_policy",
+    "knowledge",
+    "learning",
 ];
 
 #[test]
@@ -468,4 +470,174 @@ fn architecture_domain_scan_paths_are_sorted() -> Result<()> {
         assert!(Path::new(path).starts_with(&repo));
     }
     Ok(())
+}
+
+/// Modules on the vocabulary lookup path with every normal dependency they may declare.
+/// No entry opens a network connection except `sqlx`, which reaches the LEWO database.
+/// Review FR-018 (feature 018) before extending a list.
+const LOOKUP_MODULE_DEPENDENCIES: &[(&str, &[&str])] = &[
+    (
+        "knowledge",
+        &[
+            "async-trait",
+            "flate2",
+            "serde",
+            "serde_json",
+            "sha2",
+            "shared_kernel",
+            "sqlx",
+            "tokio",
+            "unicode-normalization",
+        ],
+    ),
+    (
+        "learning",
+        &[
+            "async-trait",
+            "hex",
+            "serde_json",
+            "sha2",
+            "shared_kernel",
+            "sqlx",
+        ],
+    ),
+];
+
+/// `api_runtime` sources that serve a lookup. The crate itself has an HTTP client for
+/// Firebase signing keys, so these files are checked by name.
+const LOOKUP_RUNTIME_SOURCES: &[&str] = &[
+    "backend/crates/api_runtime/src/composition/vocabulary.rs",
+    "backend/crates/api_runtime/src/http/routes/vocabulary.rs",
+];
+
+const NETWORK_IDENTIFIERS: &[&str] = &[
+    "TcpSocket",
+    "TcpStream",
+    "ToSocketAddrs",
+    "UdpSocket",
+    "curl",
+    "hyper",
+    "hyper_util",
+    "isahc",
+    "lookup_host",
+    "net",
+    "reqwest",
+    "tonic",
+    "ureq",
+];
+
+/// Entries of `[dependencies]`. Any other table that adds normal or build dependencies is
+/// an error, so a client cannot enter through a target-specific table.
+fn normal_dependencies(manifest: &str) -> Result<Vec<(String, String)>> {
+    let mut table = "";
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            table = line;
+            let adds_dependencies = line.contains("dependencies");
+            if adds_dependencies && line != "[dependencies]" && line != "[dev-dependencies]" {
+                bail!("unsupported dependency table {line}");
+            }
+            continue;
+        }
+        if table != "[dependencies]" {
+            continue;
+        }
+        let (name, value) = line
+            .split_once('=')
+            .with_context(|| format!("dependency must fit on one line: {line}"))?;
+        entries.push((name.trim().to_owned(), value.trim().to_owned()));
+    }
+    Ok(entries)
+}
+
+fn network_identifiers(source: &str) -> Vec<&'static str> {
+    let code = blank_comments_and_literals(source);
+    let used: Vec<&str> = code
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .collect();
+    NETWORK_IDENTIFIERS
+        .iter()
+        .copied()
+        .filter(|name| used.contains(name))
+        .collect()
+}
+
+#[test]
+fn architecture_lookup_modules_declare_only_reviewed_dependencies() -> Result<()> {
+    let repo = find_repo_root()?;
+    for (module, reviewed) in LOOKUP_MODULE_DEPENDENCIES {
+        let path = repo.join(format!("backend/crates/{module}/Cargo.toml"));
+        let manifest =
+            fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let declared = normal_dependencies(&manifest)?;
+        let mut names: Vec<&str> = declared.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, *reviewed, "{module} dependencies changed (FR-018)");
+        for (name, value) in &declared {
+            assert!(
+                !value.contains("package"),
+                "{module} renames dependency {name} (FR-018)"
+            );
+            assert!(
+                name != "tokio" || value.contains("features = [\"time\"]"),
+                "{module} enables tokio features beyond \"time\" (FR-018)"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn architecture_lookup_path_names_no_network_client() -> Result<()> {
+    let repo = find_repo_root()?;
+    let mut files = Vec::new();
+    for (module, _) in LOOKUP_MODULE_DEPENDENCIES {
+        files.extend(collect_rust_sources(
+            &repo,
+            &format!("backend/crates/{module}/src"),
+        )?);
+    }
+    files.extend(LOOKUP_RUNTIME_SOURCES.iter().map(|rel| repo.join(rel)));
+    let mut violations = Vec::new();
+    for path in files {
+        let source =
+            fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        for name in network_identifiers(&source) {
+            violations.push(format!("{}: {name}", repo_relative(&repo, &path)?));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "lookup path names a network client (FR-018):\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn architecture_lookup_network_scan_detects_clients_and_ignores_comments() {
+    assert_eq!(
+        network_identifiers("use reqwest::Client;\n"),
+        vec!["reqwest"]
+    );
+    assert_eq!(
+        network_identifiers("use std::{io, net::TcpStream};\n"),
+        vec!["TcpStream", "net"]
+    );
+    assert!(
+        network_identifiers("// reqwest\nlet planet = \"tokio::net\"; let network = 1;\n")
+            .is_empty()
+    );
+}
+
+#[test]
+fn architecture_lookup_dependency_scan_rejects_target_specific_tables() {
+    let manifest =
+        "[dependencies]\nserde = \"1\"\n[target.'cfg(unix)'.dependencies]\nureq = \"3\"\n";
+    assert!(normal_dependencies(manifest).is_err());
 }

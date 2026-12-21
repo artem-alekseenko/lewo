@@ -10,7 +10,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, PgPool};
 use thiserror::Error;
 
-use super::settings::{DatabaseSettings, RuntimeSettings};
+use super::settings::{DatabaseSettings, RuntimeSettings, VocabularySettings};
 
 /// Compile-time allowlisted owning schemas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,6 +19,10 @@ pub enum OwnedSchema {
     IdentityAccess,
     LanguageProfile,
     Onboarding,
+    /// Feature 018 runtime `lewo_knowledge` role (vocabulary routes only).
+    Knowledge,
+    /// Feature 018 runtime `lewo_learning` role (vocabulary routes only).
+    Learning,
 }
 
 impl OwnedSchema {
@@ -30,6 +34,8 @@ impl OwnedSchema {
             Self::IdentityAccess => "identity_access",
             Self::LanguageProfile => "language_profile",
             Self::Onboarding => "onboarding",
+            Self::Knowledge => "knowledge",
+            Self::Learning => "learning",
         }
     }
 
@@ -41,6 +47,8 @@ impl OwnedSchema {
             Self::IdentityAccess => "SET search_path TO identity_access, pg_catalog",
             Self::LanguageProfile => "SET search_path TO language_profile, pg_catalog",
             Self::Onboarding => "SET search_path TO onboarding, pg_catalog",
+            Self::Knowledge => "SET search_path TO knowledge, pg_catalog",
+            Self::Learning => "SET search_path TO learning, pg_catalog",
         }
     }
 }
@@ -114,6 +122,46 @@ define_pool!(IdentityAccessPool, IdentityAccess);
 define_pool!(AccountPolicyPool, AccountPolicy);
 define_pool!(LanguageProfilePool, LanguageProfile);
 define_pool!(OnboardingPool, Onboarding);
+define_pool!(KnowledgePool, Knowledge);
+define_pool!(LearningPool, Learning);
+
+/// Lazy pools of the vocabulary routes, built only when `LEWO_VOCABULARY_ENABLED`.
+#[derive(Debug, Clone)]
+pub struct VocabularyPoolSet {
+    pub knowledge: KnowledgePool,
+    pub learning: LearningPool,
+}
+
+impl VocabularyPoolSet {
+    /// Construct both pools lazily; timeouts and size come from `database`.
+    pub fn from_settings(
+        database: &DatabaseSettings,
+        vocabulary: &VocabularySettings,
+    ) -> Result<Self, PoolBuildError> {
+        Ok(Self {
+            knowledge: KnowledgePool {
+                pool: build_lazy_pool(
+                    OwnedSchema::Knowledge,
+                    vocabulary.knowledge_database.connection_url(),
+                    database,
+                )?,
+            },
+            learning: LearningPool {
+                pool: build_lazy_pool(
+                    OwnedSchema::Learning,
+                    vocabulary.learning_database.connection_url(),
+                    database,
+                )?,
+            },
+        })
+    }
+
+    /// Close both pools during drain.
+    pub async fn close(&self) {
+        self.knowledge.pool().close().await;
+        self.learning.pool().close().await;
+    }
+}
 
 /// Bundle of the four distinct schema-scoped pool capabilities.
 #[derive(Clone)]

@@ -1,0 +1,318 @@
+//! PostgreSQL L0 import store (FR-015, FR-016, FM-011, research R5, feature ADR 0001).
+//!
+//! One import is one transaction on the `lewo_knowledge_import` pool. The version
+//! row and every batch are written inside it, so a failed or abandoned import
+//! rolls back and leaves no version. Activation is a second transaction that
+//! revalidates L2 and switches the active version. Identifiers and times come from
+//! PostgreSQL.
+
+use async_trait::async_trait;
+use shared_kernel::ServerInstant;
+use sqlx::{PgPool, Postgres, Transaction};
+
+use super::revalidation_store::PgActivationSession;
+use crate::application::activate_version::{
+    Activation, ActivationSession, ActivationStoreError, SupersededVersion, VersionActivationStore,
+};
+use crate::application::import_snapshot::{
+    ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
+    SnapshotRows, StartedVersion, VersionLabel,
+};
+use crate::domain::provenance::{SourceId, SourceVersionId};
+
+/// Creates the version under the latest declaration of the source.
+const BEGIN_SQL: &str = "\
+INSERT INTO knowledge.source_versions
+    (source_version_id, source_id, declaration_version, version_label, file_digest,
+     status, imported_at)
+SELECT pg_catalog.uuidv7(), d.source_id, d.declaration_version, $2, $3,
+       'imported', pg_catalog.now()
+FROM knowledge.source_declarations AS d
+WHERE d.source_id = $1
+ORDER BY d.declaration_version DESC
+LIMIT 1
+RETURNING pg_catalog.uuid_send(source_version_id),
+          (extract(epoch FROM imported_at) * 1000000)::bigint";
+
+/// Sense keys are unique per line and index, so a conflict is a defect and fails.
+const INSERT_ENTRY_SENSES_SQL: &str = "\
+INSERT INTO knowledge.l0_entry_senses
+    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss, concept_key)
+SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.sense_key, r.lang, r.lookup_key,
+       r.display_form, r.pos, r.gloss, r.concept_key
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+            $8::text[])
+     AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key)
+RETURNING lang";
+
+/// The same translation can appear on two entry lines of one word and part of
+/// speech; it is stored once. Variant tags contain no comma.
+const INSERT_TRANSLATIONS_SQL: &str = "\
+INSERT INTO knowledge.l0_translations
+    (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.lang, r.lookup_key,
+       r.display_form, pg_catalog.string_to_array(r.tags, ',')
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
+     AS r (concept_key, lang, lookup_key, display_form, tags)
+ON CONFLICT DO NOTHING
+RETURNING lang";
+
+/// Name of the advisory lock that an activation holds exclusively and a lookup write
+/// transaction holds shared, so no lookup stores records while they are revalidated
+/// (FM-012).
+pub(super) const ACTIVATION_LOCK: &str = "knowledge.activation";
+
+const LOCK_ACTIVATION_SQL: &str =
+    "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))";
+
+/// Locks the version to activate so a concurrent activation of it waits.
+const LOCK_VERSION_SQL: &str = "\
+SELECT pg_catalog.uuid_send(source_version_id), status
+FROM knowledge.source_versions
+WHERE source_id = $1 AND version_label = $2
+FOR UPDATE";
+
+/// Supersedes the active version. `now()` is the transaction start, so the deadline
+/// is measured from the activation time written by [`ACTIVATE_SQL`].
+const SUPERSEDE_SQL: &str = "\
+UPDATE knowledge.source_versions
+SET status = 'superseded',
+    delete_after = pg_catalog.now() + pg_catalog.make_interval(days => $2)
+WHERE source_id = $1 AND status = 'active'
+RETURNING pg_catalog.uuid_send(source_version_id), version_label,
+          (extract(epoch FROM delete_after) * 1000000)::bigint";
+
+const ACTIVATE_SQL: &str = "\
+UPDATE knowledge.source_versions
+SET status = 'active', activated_at = pg_catalog.now()
+WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+RETURNING (extract(epoch FROM activated_at) * 1000000)::bigint";
+
+const UNIQUE_VIOLATION: &str = "23505";
+/// SQLSTATE class 23: a row violates a table constraint.
+const INTEGRITY_CONSTRAINT_CLASS: &str = "23";
+
+/// L0 import store over the operator import pool.
+#[derive(Debug, Clone)]
+pub struct PgL0ImportStore {
+    pool: PgPool,
+}
+
+impl PgL0ImportStore {
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl L0ImportStore for PgL0ImportStore {
+    async fn begin(
+        &self,
+        source_id: &SourceId,
+        label: &VersionLabel,
+        expected_digest: &SnapshotDigest,
+    ) -> Result<Box<dyn L0ImportSession>, ImportStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let row: Option<(Vec<u8>, i64)> = sqlx::query_as(BEGIN_SQL)
+            .bind(source_id.as_str())
+            .bind(label.as_str())
+            .bind(expected_digest.as_bytes().as_slice())
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(database)
+                    if database.code().as_deref() == Some(UNIQUE_VIOLATION) =>
+                {
+                    ImportStoreError::VersionLabelExists
+                }
+                _ => unavailable(error),
+            })?;
+        let (id, imported_at) = row.ok_or(ImportStoreError::UnknownSource)?;
+        let id: [u8; 16] = id.try_into().map_err(|_| ImportStoreError::Unavailable)?;
+        Ok(Box::new(PgL0ImportSession {
+            transaction,
+            version: StartedVersion {
+                source_version_id: SourceVersionId::from_bytes(id),
+                imported_at: ServerInstant::from_unix_micros(imported_at),
+            },
+        }))
+    }
+}
+
+#[async_trait]
+impl VersionActivationStore for PgL0ImportStore {
+    async fn begin_activation(
+        &self,
+        source_id: &SourceId,
+        label: &VersionLabel,
+    ) -> Result<Box<dyn ActivationSession>, ActivationStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(activation_unavailable)?;
+        sqlx::query(LOCK_ACTIVATION_SQL)
+            .bind(ACTIVATION_LOCK)
+            .execute(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
+        let (id, status): (Vec<u8>, String) = sqlx::query_as(LOCK_VERSION_SQL)
+            .bind(source_id.as_str())
+            .bind(label.as_str())
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?
+            .ok_or(ActivationStoreError::UnknownVersion)?;
+        if status != "imported" {
+            return Err(ActivationStoreError::NotImported);
+        }
+        Ok(Box::new(PgActivationSession {
+            transaction,
+            source_id: source_id.clone(),
+            version_id: version_id(id)?,
+            label: label.clone(),
+        }))
+    }
+}
+
+#[async_trait]
+impl ActivationSession for PgActivationSession {
+    async fn switch(
+        self: Box<Self>,
+        retention_days: u32,
+    ) -> Result<Activation, ActivationStoreError> {
+        let Self {
+            mut transaction,
+            source_id,
+            version_id: activated,
+            label,
+        } = *self;
+        let retention_days =
+            i32::try_from(retention_days).map_err(|_| ActivationStoreError::Unavailable)?;
+        let superseded: Option<(Vec<u8>, String, i64)> = sqlx::query_as(SUPERSEDE_SQL)
+            .bind(source_id.as_str())
+            .bind(retention_days)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
+        let activated_at: i64 = sqlx::query_scalar(ACTIVATE_SQL)
+            .bind(activated.as_bytes().as_slice())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(database)
+                    if database.code().as_deref() == Some(UNIQUE_VIOLATION) =>
+                {
+                    ActivationStoreError::ConcurrentActivation
+                }
+                _ => activation_unavailable(error),
+            })?;
+        transaction.commit().await.map_err(activation_unavailable)?;
+
+        let superseded = superseded
+            .map(|(id, label, delete_after)| {
+                Ok::<_, ActivationStoreError>(SupersededVersion {
+                    source_version_id: version_id(id)?,
+                    version_label: VersionLabel::parse(&label)
+                        .map_err(|_| ActivationStoreError::Unavailable)?,
+                    delete_after: ServerInstant::from_unix_micros(delete_after),
+                })
+            })
+            .transpose()?;
+        Ok(Activation {
+            source_version_id: activated,
+            version_label: label,
+            activated_at: ServerInstant::from_unix_micros(activated_at),
+            superseded,
+        })
+    }
+}
+
+fn version_id(bytes: Vec<u8>) -> Result<SourceVersionId, ActivationStoreError> {
+    let bytes: [u8; 16] = bytes
+        .try_into()
+        .map_err(|_| ActivationStoreError::Unavailable)?;
+    Ok(SourceVersionId::from_bytes(bytes))
+}
+
+fn activation_unavailable(_: sqlx::Error) -> ActivationStoreError {
+    ActivationStoreError::Unavailable
+}
+
+struct PgL0ImportSession {
+    transaction: Transaction<'static, Postgres>,
+    version: StartedVersion,
+}
+
+#[async_trait]
+impl L0ImportSession for PgL0ImportSession {
+    fn version(&self) -> StartedVersion {
+        self.version
+    }
+
+    async fn insert_batch(
+        &mut self,
+        batch: &SnapshotRows,
+    ) -> Result<LanguageCountMap, ImportStoreError> {
+        let id = self.version.source_version_id.as_bytes().as_slice();
+        let mut counts = LanguageCountMap::new();
+        if !batch.entry_senses.is_empty() {
+            let rows = &batch.entry_senses;
+            let langs: Vec<String> = sqlx::query_scalar(INSERT_ENTRY_SENSES_SQL)
+                .bind(id)
+                .bind(column(rows, |r| &r.sense_key))
+                .bind(column(rows, |r| &r.lang))
+                .bind(column(rows, |r| &r.lookup_key))
+                .bind(column(rows, |r| &r.display_form))
+                .bind(column(rows, |r| &r.pos))
+                .bind(column(rows, |r| &r.gloss))
+                .bind(column(rows, |r| &r.concept_key))
+                .fetch_all(&mut *self.transaction)
+                .await
+                .map_err(rejected_or_unavailable)?;
+            for lang in langs {
+                counts.entry(lang).or_default().entry_senses += 1;
+            }
+        }
+        if !batch.translations.is_empty() {
+            let rows = &batch.translations;
+            let tags: Vec<String> = rows.iter().map(|r| r.variant_tags.join(",")).collect();
+            let langs: Vec<String> = sqlx::query_scalar(INSERT_TRANSLATIONS_SQL)
+                .bind(id)
+                .bind(column(rows, |r| &r.concept_key))
+                .bind(column(rows, |r| &r.lang))
+                .bind(column(rows, |r| &r.lookup_key))
+                .bind(column(rows, |r| &r.display_form))
+                .bind(tags)
+                .fetch_all(&mut *self.transaction)
+                .await
+                .map_err(rejected_or_unavailable)?;
+            for lang in langs {
+                counts.entry(lang).or_default().translations += 1;
+            }
+        }
+        Ok(counts)
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), ImportStoreError> {
+        self.transaction.commit().await.map_err(unavailable)
+    }
+}
+
+fn column<T>(rows: &[T], field: impl Fn(&T) -> &String) -> Vec<&str> {
+    rows.iter().map(|row| field(row).as_str()).collect()
+}
+
+fn rejected_or_unavailable(error: sqlx::Error) -> ImportStoreError {
+    match &error {
+        sqlx::Error::Database(database)
+            if database
+                .code()
+                .is_some_and(|code| code.starts_with(INTEGRITY_CONSTRAINT_CLASS)) =>
+        {
+            ImportStoreError::RowRejected
+        }
+        _ => unavailable(error),
+    }
+}
+
+fn unavailable(_: sqlx::Error) -> ImportStoreError {
+    ImportStoreError::Unavailable
+}

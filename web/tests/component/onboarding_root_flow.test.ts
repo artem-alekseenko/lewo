@@ -175,6 +175,10 @@ describe("composed onboarding root flow (T221)", () => {
       if (isAccountPolicySyncRequest(input)) {
         return eligiblePolicyResponse();
       }
+      // T043 vocabulary probe: answer as flag off so `release` stays the resolve request.
+      if (String(input).includes("/api/v1/vocabulary/")) {
+        return jsonResponse({}, 404);
+      }
       return new Promise<Response>((resolve) => {
         release = resolve;
       });

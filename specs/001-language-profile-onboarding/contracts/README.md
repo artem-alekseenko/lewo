@@ -34,15 +34,19 @@ The script verifies, in order:
 
 1. lockfile installation (`npm ci`);
 2. compiler-only `npm run check` (warnings as errors);
-3. clean regeneration after removing `generated/`;
-4. required OpenAPI and JSON Schema outputs;
-5. unstaged generated drift (`git diff --exit-code`);
-6. staged generated drift (`git diff --cached --exit-code`);
-7. unexpected untracked generated files;
-8. second clean temporary-copy compiler check (`npm ci`, `npm run check`);
-9. second clean generation in the temporary copy;
-10. complete generated-tree relative-path comparison;
-11. byte-hash (SHA-256) comparison of the complete generated tree, including
+3. a path and SHA-256 snapshot of the `generated/` tree under review, which
+   must contain only regular files and directories with newline-free names
+   (a symbolic link, other special entry or newline-bearing name in any
+   generated tree fails the gate);
+4. clean regeneration after removing `generated/`;
+5. required OpenAPI and JSON Schema outputs;
+6. regenerated tree equals the snapshot (any drift, hand edit, missing or
+   unexpected generated file fails; on a clean checkout the snapshot is `HEAD`,
+   and before a commit it is the candidate change);
+7. second clean temporary-copy compiler check (`npm ci`, `npm run check`);
+8. second clean generation in the temporary copy;
+9. complete generated-tree relative-path comparison;
+10. byte-hash (SHA-256) comparison of the complete generated tree, including
     `generated/openapi/`, `generated/json-schema/`, and any other reviewed
     generated output.
 

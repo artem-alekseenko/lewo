@@ -6,13 +6,14 @@
  * `cargo run -p api_runtime --bin guided_server`. Auth uses T188
  * FakeAuthTokenProvider via an explicit T193 test composition (not Vite mode,
  * public env, query, or storage). First-save HTTP reaches guided_server;
- * Playwright does not fulfill API responses locally.
+ * only the account policy sync is answered locally (account-policy-fixture.ts).
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { FAKE_AUTH_TOKEN } from "../../src/app/auth/fake_auth_token_provider";
+import { installEligibleAccountPolicy } from "./account-policy-fixture";
 import {
   GUIDED_SERVER_COMMAND,
   startGuidedServer,
@@ -72,6 +73,7 @@ function bearerFrom(request: Request): string | undefined {
 }
 
 async function installFakeAuth(page: Page): Promise<void> {
+  await installEligibleAccountPolicy(page);
   await page.addInitScript((token: string) => {
     (
       window as Window & {

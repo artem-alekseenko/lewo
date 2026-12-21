@@ -1,7 +1,7 @@
 //! Final application composition (T277).
 //!
 //! Extends [`super::guided_application`] with event ingestion, worker loops (outbox,
-//! experiment-analysis, retention), full observability, and full readiness. Guided
+//! experiment-analysis, retention, learning outbox), full observability, and full readiness. Guided
 //! profile and screen routes are reused rather than reconstructed (ADR-0006).
 //!
 //! Does not migrate, bind, spawn workers, or install the process tracing subscriber
@@ -39,9 +39,12 @@ use super::guided_application::{
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
 };
+use super::vocabulary::VocabularyComposition;
 use crate::config::{EnvSettingsSource, SettingsSource};
 use crate::http::health::health_routes_with_full_readiness;
-use crate::http::router::{router_shell_with_static_assets, with_full_route_controls};
+use crate::http::router::{
+    router_shell_with_static_assets, with_full_route_controls, with_vocabulary_not_found,
+};
 use crate::http::routes::onboarding_events::{
     IssuedDocumentTimingLookup, IssuedDocumentTimingLookupError, OnboardingEventRouteState,
 };
@@ -54,10 +57,10 @@ use crate::workers::outbox_worker::DEFAULT_IDLE_POLL_INTERVAL as OUTBOX_IDLE_POL
 use crate::workers::retention_worker::DEFAULT_IDLE_POLL_INTERVAL as RETENTION_IDLE_POLL_INTERVAL;
 use crate::workers::{
     DEFAULT_BATCH_LIMIT, ExperimentAnalysisWorker, ExperimentAnalysisWorkerSignal,
-    ExperimentAnalysisWorkerSignals, ExperimentAnalysisWorkerStop, OutboxWorker,
-    OutboxWorkerSignal, OutboxWorkerSignals, OutboxWorkerStop, RetentionWorker,
-    RetentionWorkerSignal, RetentionWorkerSignals, RetentionWorkerStop, WorkerRegistry,
-    WorkerRegistryError, register_retention_worker,
+    ExperimentAnalysisWorkerSignals, ExperimentAnalysisWorkerStop, LEARNING_OUTBOX_WORKER_ID,
+    LearningOutboxWorker, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals, OutboxWorkerStop,
+    RetentionWorker, RetentionWorkerSignal, RetentionWorkerSignals, RetentionWorkerStop,
+    WorkerRegistry, WorkerRegistryError, register_retention_worker,
 };
 
 /// Fail-closed full-composition errors. Messages never include secrets.
@@ -97,10 +100,13 @@ pub struct Application {
     outbox_worker: OutboxWorker,
     analysis_worker: ExperimentAnalysisWorker,
     retention_worker: RetentionWorker,
+    /// Present only while the vocabulary feature is on; stops with the outbox worker.
+    learning_outbox_worker: Option<LearningOutboxWorker>,
     outbox_stop: OutboxWorkerStop,
     analysis_stop: ExperimentAnalysisWorkerStop,
     retention_stop: RetentionWorkerStop,
     worker_registry: WorkerRegistry,
+    vocabulary: Option<VocabularyComposition>,
 }
 
 impl fmt::Debug for Application {
@@ -171,11 +177,10 @@ impl Application {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
-            .merge(assemble_policy_api_routes(&parts))
-            .layer(middleware::from_fn_with_state(
-                Arc::clone(&parts.correlation_ids),
-                attach_correlation,
-            ));
+            .merge(assemble_policy_api_routes(&parts));
+        let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
+            middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
+        );
 
         let signals = Arc::new(ProcessWorkerSignals);
         let outbox_worker = OutboxWorker::new(
@@ -223,11 +228,24 @@ impl Application {
             profile_cleanup,
             onboarding_cleanup,
             DEFAULT_BATCH_LIMIT,
-            signals,
+            signals.clone(),
             RETENTION_IDLE_POLL_INTERVAL,
+        )
+        .with_knowledge(
+            parts
+                .vocabulary
+                .as_ref()
+                .map(VocabularyComposition::knowledge_retention),
         );
         let mut worker_registry = WorkerRegistry::new();
         register_retention_worker(&mut worker_registry)?;
+        let learning_outbox_worker = parts
+            .vocabulary
+            .as_ref()
+            .map(|vocabulary| vocabulary.learning_outbox_worker(signals));
+        if learning_outbox_worker.is_some() {
+            worker_registry.register(LEARNING_OUTBOX_WORKER_ID)?;
+        }
 
         Ok(Self {
             router,
@@ -239,10 +257,12 @@ impl Application {
             outbox_worker,
             analysis_worker,
             retention_worker,
+            learning_outbox_worker,
             outbox_stop: OutboxWorkerStop::new(),
             analysis_stop: ExperimentAnalysisWorkerStop::new(),
             retention_stop: RetentionWorkerStop::new(),
             worker_registry,
+            vocabulary: parts.vocabulary,
         })
     }
 
@@ -332,9 +352,16 @@ impl Application {
             let stop = self.retention_stop.clone();
             async move { worker.run_until_stopped(&stop).await }
         });
+        let learning_outbox_handle = self.learning_outbox_worker.map(|worker| {
+            let stop = self.outbox_stop.clone();
+            tokio::spawn(async move { worker.run_until_stopped(&stop).await })
+        });
         let outbox_abort = outbox_handle.abort_handle();
         let analysis_abort = analysis_handle.abort_handle();
         let retention_abort = retention_handle.abort_handle();
+        let learning_outbox_abort = learning_outbox_handle
+            .as_ref()
+            .map(|handle| handle.abort_handle());
         let join_timeout = drain.timeout();
         let serve_result = serve_until_drained(listener, self.router, drain.clone(), async {
             termination_signal().await;
@@ -344,6 +371,9 @@ impl Application {
             let _ = outbox_handle.await;
             let _ = analysis_handle.await;
             let _ = retention_handle.await;
+            if let Some(handle) = learning_outbox_handle {
+                let _ = handle.await;
+            }
         })
         .await
         .is_err()
@@ -351,11 +381,17 @@ impl Application {
             outbox_abort.abort();
             analysis_abort.abort();
             retention_abort.abort();
+            if let Some(abort) = learning_outbox_abort {
+                abort.abort();
+            }
         }
         self.pools.identity_access.pool().close().await;
         self.pools.language_profile.pool().close().await;
         self.pools.onboarding.pool().close().await;
         self.pools.account_policy.pool().close().await;
+        if let Some(vocabulary) = &self.vocabulary {
+            vocabulary.close().await;
+        }
         drain.flush_telemetry(telemetry).await;
         serve_result.map(|_| ()).map_err(|error| match error {
             DrainServeError::Serve => ApplicationError::Serve,
@@ -514,6 +550,100 @@ mod tests {
             !source_text.contains(guided_route_registration),
             "full composition must reuse guided route construction"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    async fn post_vocabulary(application: &Application, path: &str) -> (u16, String, String) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let mut request = axum::http::Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(r#"{"language":"en","form":"dog"}"#))
+            .expect("request");
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                40000,
+            ))));
+        let response = application
+            .router()
+            .oneshot(request)
+            .await
+            .expect("oneshot");
+        let status = response.status().as_u16();
+        let cache = response
+            .headers()
+            .get("cache-control")
+            .map(|value| value.to_str().expect("ascii").to_owned())
+            .unwrap_or_default();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            cache,
+            String::from_utf8(body.to_vec()).expect("utf8"),
+        )
+    }
+
+    #[tokio::test]
+    async fn vocabulary_flag_off_answers_not_found_envelope_for_every_operation() {
+        let (source, dir) = full_settings_source();
+        let application = Application::from_source(&source).expect("assemble");
+        for path in [
+            "/api/v1/vocabulary/lookups",
+            "/api/v1/vocabulary/entries",
+            "/api/v1/vocabulary/entries/0190a6f0-0000-7000-8000-000000000001",
+        ] {
+            let (status, cache, body) = post_vocabulary(&application, path).await;
+            assert_eq!(status, 404, "{path}: {body}");
+            assert_eq!(cache, "no-store", "{path}");
+            assert!(body.contains("\"code\":\"not_found\""), "{path}: {body}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn vocabulary_flag_on_mounts_routes_behind_authentication() {
+        let (source, dir) = full_settings_source();
+        let source = source
+            .with("LEWO_VOCABULARY_ENABLED", "true")
+            .with(
+                "LEWO_DATABASE_KNOWLEDGE_URL",
+                "postgres://knowledge_role:unit-test-secret-d@127.0.0.1:5432/lewo",
+            )
+            .with(
+                "LEWO_DATABASE_LEARNING_URL",
+                "postgres://learning_role:unit-test-secret-e@127.0.0.1:5432/lewo",
+            );
+        let application = Application::from_source(&source).expect("assemble");
+        assert!(application.vocabulary.is_some());
+        assert!(application.learning_outbox_worker.is_some());
+        assert_eq!(
+            application.worker_ids().last(),
+            Some(&LEARNING_OUTBOX_WORKER_ID)
+        );
+        for path in ["/api/v1/vocabulary/lookups", "/api/v1/vocabulary/entries"] {
+            let (status, _, body) = post_vocabulary(&application, path).await;
+            assert_eq!(status, 401, "{path}: {body}");
+            assert!(body.contains("authentication_required"), "{path}: {body}");
+        }
+        let (status, _, body) = post_vocabulary(&application, "/api/v1/vocabulary/unknown").await;
+        assert_eq!(status, 404, "{body}");
+
+        let refused = source.with("LEWO_KNOWLEDGE_SOURCES", "unknown-source");
+        assert!(matches!(
+            Application::from_source(&refused),
+            Err(ApplicationError::Guided(
+                GuidedApplicationError::VocabularyInvalid
+            ))
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 

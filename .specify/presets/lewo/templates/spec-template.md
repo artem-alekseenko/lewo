@@ -104,7 +104,7 @@ Use a clarification marker only when no safe default exists:
   canonical concept changes.
 -->
 
-**Affected Concepts**: [WrittenTerm, Meaning, Representation, LearningUnit, Review, Probe,
+**Affected Concepts**: [Lexeme, Sense, Concept, LearningUnit, Review, Probe,
 SkillState, ReviewSchedule, or N/A with a reason]
 
 **Invariants**:

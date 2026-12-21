@@ -1,0 +1,36 @@
+{
+  "outcome": "partial",
+  "languageSetVersion": 4,
+  "meanings": [
+    {
+      "conceptId": "01937b2a-0000-7000-8000-00000000c003",
+      "subjectType": "expression",
+      "lexicalCategory": "other",
+      "typed": {
+        "senseId": "01937b2a-0000-7000-8000-00000000a301",
+        "language": "he",
+        "displayForm": "מַזָּל טוֹב",
+        "status": "candidate",
+        "attribution": []
+      },
+      "cue": { "language": "ru", "text": "поздравляю" },
+      "glossEn": "Congratulations.",
+      "translations": {
+        "en": [
+          {
+            "senseId": "01937b2a-0000-7000-8000-00000000a302",
+            "language": "en",
+            "displayForm": "congratulations",
+            "status": "candidate",
+            "attribution": []
+          }
+        ]
+      },
+      "preselected": {
+        "en": "01937b2a-0000-7000-8000-00000000a302"
+      },
+      "missingLanguages": ["ru"],
+      "supportCount": 1
+    }
+  ]
+}

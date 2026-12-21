@@ -23,7 +23,10 @@ governor = { version = "=0.10.4", default-features = false, features = [
 http = "1.5.0"
 http-body-util = "0.1.5"
 identity_access = { path = "../identity_access" }
+jsonschema = { workspace = true }
+knowledge = { path = "../knowledge" }
 language_profile = { path = "../language_profile" }
+learning = { path = "../learning" }
 onboarding = { path = "../onboarding" }
 shared_kernel = { path = "../shared_kernel" }
 sha2 = { workspace = true }
@@ -89,6 +92,10 @@ path = "src/bin/migrate.rs"
 [[bin]]
 name = "import_catalogue"
 path = "src/bin/import_catalogue.rs"
+
+[[bin]]
+name = "knowledge_import"
+path = "src/bin/knowledge_import.rs"
 
 [[bin]]
 name = "guided_server"

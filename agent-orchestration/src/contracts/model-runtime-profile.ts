@@ -3,7 +3,7 @@
  *
  * Distinct concepts — never collapsed into a generic "provider":
  *   role            executor | reviewer
- *   backend         codex | cursor
+ *   backend         codex | cursor | claude
  *   model           backend-specific identifier (logical)
  *   reasoningEffort backend/model-compatible effort
  *
@@ -34,11 +34,35 @@ export const MODEL_RUNTIME_ROLES: readonly ModelRuntimeRole[] = [
   "reviewer",
 ] as const;
 
-export type ModelRuntimeBackend = "codex" | "cursor";
+export type ModelRuntimeBackend = "codex" | "cursor" | "claude";
 
 export const MODEL_RUNTIME_BACKENDS: readonly ModelRuntimeBackend[] = [
   "codex",
   "cursor",
+  "claude",
+] as const;
+
+/** Claude Code CLI `--effort <level>` values (claude 2.1.353 `--help`). */
+export const CLAUDE_REASONING_EFFORTS = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
+export type ClaudeReasoningEffort = (typeof CLAUDE_REASONING_EFFORTS)[number];
+
+/**
+ * Closed allowlist of Claude model ids accepted as invocation pins. The
+ * Claude Code CLI has no model-list command, so this list is the catalog
+ * proof. Unknown ids fail closed; there is no alias or fallback mapping.
+ */
+export const CLAUDE_MODEL_ALLOWLIST = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+  "claude-fable-5-2",
 ] as const;
 
 /**
@@ -79,7 +103,10 @@ export const CODEX_REASONING_EFFORTS: readonly CodexReasoningEffort[] = [
   "xhigh",
 ] as const;
 
-export type ModelReasoningEffort = CursorReasoningEffort | CodexReasoningEffort;
+export type ModelReasoningEffort =
+  | CursorReasoningEffort
+  | CodexReasoningEffort
+  | ClaudeReasoningEffort;
 
 export interface ModelRuntimeRoleSelection {
   readonly backend: ModelRuntimeBackend;

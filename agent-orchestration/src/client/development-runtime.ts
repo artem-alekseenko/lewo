@@ -1338,7 +1338,7 @@ export async function startDevelopmentRuntime(
   }
   log(`[runtime] runtimeIdentity = ${identity.runtimeIdentity}`);
   log(
-    `[runtime] models executor=${env.LEWO_EXECUTOR_BACKEND ?? "unset"}/${env.LEWO_EXECUTOR_CODEX_MODEL ?? env.LEWO_EXECUTOR_CURSOR_MODEL ?? "unset"}/${env.LEWO_EXECUTOR_REASONING_EFFORT ?? "unset"} reviewer=${env.LEWO_REVIEWER_BACKEND ?? "unset"}/${env.LEWO_REVIEWER_CODEX_MODEL ?? env.LEWO_REVIEWER_CURSOR_MODEL ?? "unset"}/${env.LEWO_REVIEWER_REASONING_EFFORT ?? "unset"}`,
+    `[runtime] models executor=${env.LEWO_EXECUTOR_BACKEND ?? "unset"}/${env.LEWO_EXECUTOR_CODEX_MODEL ?? env.LEWO_EXECUTOR_CURSOR_MODEL ?? env.LEWO_EXECUTOR_CLAUDE_MODEL ?? "unset"}/${env.LEWO_EXECUTOR_REASONING_EFFORT ?? "unset"} reviewer=${env.LEWO_REVIEWER_BACKEND ?? "unset"}/${env.LEWO_REVIEWER_CODEX_MODEL ?? env.LEWO_REVIEWER_CURSOR_MODEL ?? env.LEWO_REVIEWER_CLAUDE_MODEL ?? "unset"}/${env.LEWO_REVIEWER_REASONING_EFFORT ?? "unset"}`,
   );
   log(`[runtime] runtimeInstanceId = ${runtimeInstanceId}`);
 

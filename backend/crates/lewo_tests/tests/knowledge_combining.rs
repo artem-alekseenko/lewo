@@ -1,0 +1,298 @@
+//! Feature 018 combining rule `knowledge-combining/1` (T020, ADR 0003 section 4, DM-008).
+//!
+//! Two in-test sources answer one lookup through the `KnowledgeSource` port, and
+//! their answers are combined in registry order. Agreeing results give a support
+//! count of 2, partial results merge their languages into one concept,
+//! conflicting results stay separate, and repeated runs give identical output.
+
+use async_trait::async_trait;
+use knowledge::application::combine::{CombinedResult, SourceContribution, combine};
+use knowledge::application::ports::{
+    KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
+    SourceRequest, SourceSense, SourceTranslation, StoragePermission,
+};
+use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::lexeme::LexicalCategory;
+use knowledge::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
+use knowledge::domain::sense::Gloss;
+
+struct Catalogue;
+
+impl LanguageCatalogue for Catalogue {
+    fn contains(&self, tag: &str) -> bool {
+        matches!(tag, "en" | "ru" | "fr" | "de")
+    }
+}
+
+fn lang(tag: &str) -> LanguageTag {
+    LanguageTag::parse(tag, &Catalogue).expect("language tag")
+}
+
+/// In-test source that answers every request with fixed senses, keeping only
+/// translations into the requested languages.
+struct FixedSource {
+    declaration: SourceDeclaration,
+    version: SourceVersionId,
+    senses: Vec<SourceSense>,
+}
+
+#[async_trait]
+impl KnowledgeSource for FixedSource {
+    fn declaration(&self) -> &SourceDeclaration {
+        &self.declaration
+    }
+
+    async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        let senses = self
+            .senses
+            .iter()
+            .cloned()
+            .map(|mut sense| {
+                sense
+                    .translations
+                    .retain(|translation| request.target_languages.contains(&translation.language));
+                sense
+            })
+            .collect();
+        Ok(SourceAnswer {
+            source_version_id: self.version,
+            senses,
+        })
+    }
+}
+
+fn fixed_source(id: &str, version: u8, senses: Vec<SourceSense>) -> FixedSource {
+    FixedSource {
+        declaration: SourceDeclaration {
+            source_id: SourceId::parse(id).expect("source id"),
+            declaration_version: 1,
+            licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
+            storage_permission: StoragePermission::Store,
+            kind: SourceKind::Dictionary,
+            languages: vec!["en".to_owned(), "ru".to_owned(), "fr".to_owned()],
+            privacy_class: PrivacyClass::Local,
+            quota: None,
+            attribution_template: "https://example.org/{form}".to_owned(),
+        },
+        version: SourceVersionId::from_bytes([version; 16]),
+        senses,
+    }
+}
+
+fn sense(
+    key: &str,
+    form: &str,
+    category: LexicalCategory,
+    translations: &[(&str, &str)],
+) -> SourceSense {
+    SourceSense {
+        source_sense_key: key.to_owned(),
+        display_form: form.to_owned(),
+        lexical_category: category,
+        gloss: Gloss::parse(&format!("gloss {key}")).expect("gloss"),
+        attribution_url: AttributionUrl::parse(&format!("https://example.org/{key}"))
+            .expect("attribution url"),
+        translations: translations
+            .iter()
+            .map(|(tag, form)| SourceTranslation {
+                language: lang(tag),
+                display_form: (*form).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// Asks both sources for English "dog" into Russian and French and combines
+/// their answers in registry order.
+async fn lookup_and_combine(sources: &[&FixedSource]) -> CombinedResult {
+    let targets = [lang("ru"), lang("fr")];
+    let request = SourceRequest {
+        language: lang("en"),
+        lookup_key: "dog".to_owned(),
+        target_languages: targets.to_vec(),
+    };
+    let mut contributions = Vec::new();
+    for source in sources {
+        let answer = source.lookup(&request).await.expect("source answer");
+        contributions.push(SourceContribution {
+            source_id: source.declaration().source_id.clone(),
+            answer,
+        });
+    }
+    combine(&lang("en"), &targets, &[], &contributions)
+}
+
+fn sense_counts(result: &CombinedResult, concept: usize) -> Vec<(String, String, usize)> {
+    result.concepts[concept]
+        .senses
+        .iter()
+        .map(|sense| {
+            (
+                sense.language.as_str().to_owned(),
+                sense.normalized_form.clone(),
+                sense.support_count(),
+            )
+        })
+        .collect()
+}
+
+fn counts(expected: &[(&str, &str, usize)]) -> Vec<(String, String, usize)> {
+    expected
+        .iter()
+        .map(|(language, form, count)| ((*language).to_owned(), (*form).to_owned(), *count))
+        .collect()
+}
+
+#[tokio::test]
+async fn agreeing_results_give_support_count_two() {
+    let noun = LexicalCategory::Noun;
+    let first = fixed_source(
+        "first",
+        1,
+        vec![sense(
+            "f1",
+            "dog",
+            noun,
+            &[("ru", "собака"), ("fr", "chien")],
+        )],
+    );
+    let second = fixed_source(
+        "second",
+        2,
+        vec![sense(
+            "s1",
+            "Dog",
+            noun,
+            &[("ru", "Собака"), ("fr", "Chien")],
+        )],
+    );
+
+    let result = lookup_and_combine(&[&first, &second]).await;
+
+    assert_eq!(result.concepts.len(), 1);
+    let concept = &result.concepts[0];
+    assert_eq!(concept.support_count(), 2);
+    assert_eq!(concept.gloss.as_str(), "gloss f1");
+    assert_eq!(
+        sense_counts(&result, 0),
+        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("fr", "chien", 2)])
+    );
+    let support: Vec<&str> = concept.senses[0]
+        .support
+        .iter()
+        .map(|support| support.source_id.as_str())
+        .collect();
+    assert_eq!(support, ["first", "second"]);
+    assert!(result.missing_languages.is_empty());
+}
+
+#[tokio::test]
+async fn partial_results_merge_languages() {
+    let noun = LexicalCategory::Noun;
+    // The first source knows only Russian; the second adds French. Both are
+    // asked for Russian and French, and an untargeted German form is dropped.
+    let first = fixed_source(
+        "first",
+        1,
+        vec![sense(
+            "f1",
+            "dog",
+            noun,
+            &[("ru", "собака"), ("de", "Hund")],
+        )],
+    );
+    let second = fixed_source(
+        "second",
+        2,
+        vec![sense(
+            "s1",
+            "dog",
+            noun,
+            &[("ru", "собака"), ("fr", "chien")],
+        )],
+    );
+
+    let alone = lookup_and_combine(&[&first]).await;
+    assert_eq!(alone.missing_languages, [lang("fr")]);
+
+    let result = lookup_and_combine(&[&first, &second]).await;
+
+    assert_eq!(result.concepts.len(), 1);
+    let concept = &result.concepts[0];
+    assert!(concept.missing_languages.is_empty());
+    assert!(result.missing_languages.is_empty());
+    assert_eq!(
+        sense_counts(&result, 0),
+        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("fr", "chien", 1)])
+    );
+}
+
+#[tokio::test]
+async fn conflicting_results_stay_separate() {
+    // Same headword, but the sources disagree: a different category, and an
+    // equal category with no equal translation.
+    let first = fixed_source(
+        "first",
+        1,
+        vec![sense(
+            "f1",
+            "dog",
+            LexicalCategory::Noun,
+            &[("ru", "собака")],
+        )],
+    );
+    let second = fixed_source(
+        "second",
+        2,
+        vec![
+            sense("s1", "dog", LexicalCategory::Verb, &[("ru", "собака")]),
+            sense("s2", "dog", LexicalCategory::Noun, &[("ru", "пёс")]),
+        ],
+    );
+
+    let result = lookup_and_combine(&[&first, &second]).await;
+
+    assert_eq!(result.concepts.len(), 3);
+    assert!(
+        result
+            .concepts
+            .iter()
+            .all(|concept| concept.support_count() == 1 && concept.existing_id.is_none())
+    );
+    let glosses: Vec<&str> = result
+        .concepts
+        .iter()
+        .map(|concept| concept.gloss.as_str())
+        .collect();
+    assert_eq!(glosses, ["gloss f1", "gloss s1", "gloss s2"]);
+    assert_eq!(result.missing_languages, [lang("fr")]);
+}
+
+#[tokio::test]
+async fn repeated_runs_give_identical_output() {
+    let noun = LexicalCategory::Noun;
+    let first = fixed_source(
+        "first",
+        1,
+        vec![
+            sense("f1", "dog", noun, &[("ru", "собака")]),
+            sense("f2", "dog", LexicalCategory::Verb, &[("ru", "выслеживать")]),
+        ],
+    );
+    let second = fixed_source(
+        "second",
+        2,
+        vec![sense(
+            "s1",
+            "dog",
+            noun,
+            &[("ru", "собака"), ("fr", "chien")],
+        )],
+    );
+
+    let baseline = lookup_and_combine(&[&first, &second]).await;
+    for _ in 0..5 {
+        assert_eq!(lookup_and_combine(&[&first, &second]).await, baseline);
+    }
+    assert_eq!(baseline.concepts.len(), 2);
+}
