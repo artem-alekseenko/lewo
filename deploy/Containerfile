@@ -30,6 +30,7 @@ RUN npm ci
 
 COPY web /src/web
 COPY specs/001-language-profile-onboarding/contracts /src/specs/001-language-profile-onboarding/contracts
+COPY specs/018-vocabulary-core/contracts /src/specs/018-vocabulary-core/contracts
 
 # Public client Firebase config required for a successful production bundle.
 ARG VITE_FIREBASE_API_KEY
@@ -74,21 +75,25 @@ FROM rust-chef AS rust-deps
 # Match the final build's working directory, profile, package, binaries and features.
 COPY --from=rust-planner /tmp/lewo-recipe.json /tmp/lewo-recipe.json
 RUN cargo chef cook --recipe-path /tmp/lewo-recipe.json --locked --release -p api_runtime \
-        --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin
+        --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin \
+        --bin knowledge_import
 
 FROM rust-deps AS rust
 
 # Restore the real workspace, including its lockfile and compile-time data.
 COPY backend ./
-# Serving binary, migrate/import one-shots, and the non-interactive account-policy
-# admin binary (FR-009). The admin binary is built without the k6-fixture feature.
+# Serving binary, migrate/import one-shots, the non-interactive account-policy admin
+# binary (FR-009) and the operator knowledge importer (feature 018 ADR 0001). The admin
+# binary is built without the k6-fixture feature.
 # Database URLs stay runtime environment, never build-args (FR-008, FR-015).
 RUN cargo build --locked --release -p api_runtime \
         --bin api_runtime --bin migrate --bin import_catalogue --bin account_policy_admin \
+        --bin knowledge_import \
     && test -x /src/backend/target/release/api_runtime \
     && test -x /src/backend/target/release/migrate \
     && test -x /src/backend/target/release/import_catalogue \
-    && test -x /src/backend/target/release/account_policy_admin
+    && test -x /src/backend/target/release/account_policy_admin \
+    && test -x /src/backend/target/release/knowledge_import
 
 # Only the load-test image depends on this extra compilation.
 FROM rust AS rust-k6-fixture
@@ -107,6 +112,7 @@ COPY --from=rust /src/backend/target/release/api_runtime /usr/local/bin/api_runt
 COPY --from=rust /src/backend/target/release/migrate /app/migrate
 COPY --from=rust /src/backend/target/release/import_catalogue /app/import_catalogue
 COPY --from=rust /src/backend/target/release/account_policy_admin /app/account_policy_admin
+COPY --from=rust /src/backend/target/release/knowledge_import /app/knowledge_import
 COPY --from=web /src/web/dist /var/lewo/web/dist
 
 # Same-origin serving: Axum serves /api/v1 plus the compiled Vue shell (T044).
