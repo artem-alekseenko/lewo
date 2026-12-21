@@ -75,7 +75,7 @@ Checkpoint: AC-US1-001..003 pass through the HTTP contract and the web screen on
 
 Checkpoint: AC-US2-001..002 pass with a counting test source.
 
-- [ ] T045 [US2] Add lewo_tests/tests/knowledge_storage_first_reuse.rs with a counting in-test source. For 50 forms × 3 sets, source calls equal the distinct missing pairs. A repeated not-found within 60 days makes no call. 100 parallel identical lookups give one stored result with identical ids (AC-US2-001, AC-US2-002) (depends: T031) (validation: cargo-test:knowledge_storage_first_reuse)
+- [x] T045 [US2] Add lewo_tests/tests/knowledge_storage_first_reuse.rs with a counting in-test source. For 50 forms × 3 sets, source calls equal the distinct missing pairs. A repeated not-found within 60 days makes no call. 100 parallel identical lookups give one stored result with identical ids (AC-US2-001, AC-US2-002) (depends: T031) (validation: cargo-test:knowledge_storage_first_reuse)
 
 ## Phase 5: User Story 4 – Incomplete translations (P2)
 
