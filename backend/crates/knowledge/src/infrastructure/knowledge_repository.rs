@@ -25,6 +25,9 @@ use crate::domain::provenance::{
 };
 use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 
+/// SQLSTATE of a transaction that PostgreSQL aborted to end a deadlock.
+const DEADLOCK_DETECTED: &str = "40P01";
+
 /// A conflicting row means the lexeme exists; it is reread by [`SELECT_LEXEME_SQL`].
 const INSERT_LEXEME_SQL: &str = "\
 INSERT INTO knowledge.lexemes
@@ -427,6 +430,11 @@ fn invalid<E>(_: E) -> KnowledgeStoreError {
     KnowledgeStoreError::InvalidStoredRow
 }
 
-fn unavailable(_: sqlx::Error) -> KnowledgeStoreError {
-    KnowledgeStoreError::Unavailable
+pub(super) fn unavailable(error: sqlx::Error) -> KnowledgeStoreError {
+    let code = error.as_database_error().and_then(|e| e.code());
+    if code.as_deref() == Some(DEADLOCK_DETECTED) {
+        KnowledgeStoreError::Deadlock
+    } else {
+        KnowledgeStoreError::Unavailable
+    }
 }

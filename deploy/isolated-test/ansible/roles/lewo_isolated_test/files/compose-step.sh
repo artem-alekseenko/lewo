@@ -51,6 +51,30 @@ load_passwords() {
   export LEWO_KEY_MATERIAL_DIR=$secrets/keys
 }
 
+# Optional vocabulary settings, one NAME=value per line. Without the file the
+# vocabulary stays off.
+load_vocabulary() {
+  local file=$secrets/vocabulary.env name value
+  [[ -e "$file" || -L "$file" ]] || return 0
+  [[ -f "$file" && ! -L "$file" ]] || {
+    echo "vocabulary record" >&2
+    exit 1
+  }
+  while IFS='=' read -r name value || [[ -n "$name" ]]; do
+    case $name in
+      LEWO_VOCABULARY_ENABLED)
+        [[ "$value" == true || "$value" == false ]] ;;
+      LEWO_DATABASE_KNOWLEDGE_IMPORT_URL|LEWO_DATABASE_KNOWLEDGE_URL|LEWO_DATABASE_LEARNING_URL)
+        [[ "$value" =~ ^postgres://[a-z_]+:[0-9a-f]+@postgres:5432/lewo$ ]] ;;
+      *) false ;;
+    esac || {
+      echo "vocabulary record" >&2
+      exit 1
+    }
+    export "$name=$value"
+  done < "$file"
+}
+
 # docker wait prints the container status and exits 0. Ansible must see
 # the container status, including a non-zero migration or import failure.
 finish_oneshot() {
@@ -100,6 +124,7 @@ main() {
     exit 1
   }
   load_passwords
+  load_vocabulary
   cd "$root/deploy/isolated-test"
   if [[ ${1:-} == oneshot ]]; then
     shift

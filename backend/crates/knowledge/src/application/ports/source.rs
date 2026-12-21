@@ -184,4 +184,14 @@ pub trait KnowledgeSource: Send + Sync {
     /// Returns the senses of the requested key with translations into the
     /// requested languages only.
     async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError>;
+
+    /// Base words of an inflected form, most frequent first. Only a local source may
+    /// implement this, because the call is not under the quota guard.
+    async fn base_forms(
+        &self,
+        _language: &LanguageTag,
+        _lookup_key: &str,
+    ) -> Result<Vec<String>, SourceError> {
+        Ok(Vec::new())
+    }
 }

@@ -28,6 +28,16 @@ pub struct WiktextractLine {
 pub struct WiktextractSense {
     #[serde(default)]
     pub glosses: Vec<String>,
+    /// Words that this sense inflects, for example `thing` for "plural of thing".
+    #[serde(default)]
+    pub form_of: Vec<WiktextractFormOf>,
+}
+
+/// Reference from an inflected sense to its base word.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct WiktextractFormOf {
+    #[serde(default)]
+    pub word: Option<String>,
 }
 
 impl WiktextractSense {

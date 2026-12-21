@@ -5,7 +5,7 @@
 //! `lewo_knowledge` role. English `dog` with set ru, en, fr yields the animal
 //! meaning with cue `собака`; Russian `собака` reaches the same Concept. Every
 //! served sense carries a Wiktionary entry URL and CC-BY-SA-4.0. Unknown forms
-//! give `not_found`.
+//! give `not_found`. An inflected form without a translation serves its base word.
 
 use std::fs;
 use std::path::PathBuf;
@@ -199,6 +199,116 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
             .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))?;
         assert_eq!(unknown.outcome, LookupOutcome::NotFound, "{unknown:#?}");
         assert!(unknown.meanings.is_empty());
+    }
+
+    // `dogs` and `houndes` have only untranslated senses that name a base word.
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    for (key, form, base) in [("90:s0", "dogs", "dog"), ("91:s0", "houndes", "zzyzx")] {
+        sqlx::query(
+            "INSERT INTO knowledge.l0_entry_senses
+                 (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                  concept_key, base_form)
+             SELECT source_version_id, $1, 'en', $2, $2, 'noun', 'plural', $2, $3
+             FROM knowledge.source_versions WHERE status = 'active'",
+        )
+        .bind(key)
+        .bind(form)
+        .bind(base)
+        .execute(&operator)
+        .await
+        .with_context(|| format!("insert inflected {form}"))?;
+    }
+    // Asked twice, so the second answer comes from the knowledge base.
+    for _ in 0..2 {
+        let dogs = lookup(&store, &quota, &registry, &request("en", "dogs"))
+            .await
+            .map_err(|e| anyhow::anyhow!("lookup dogs: {e:?}"))?;
+        assert_eq!(dogs, dog, "dogs serves the stored result of dog");
+    }
+    // A base word without a translation changes nothing.
+    let houndes = lookup(&store, &quota, &registry, &request("en", "houndes"))
+        .await
+        .map_err(|e| anyhow::anyhow!("lookup houndes: {e:?}"))?;
+    assert_eq!(houndes.outcome, LookupOutcome::Partial, "{houndes:#?}");
+    assert_eq!(houndes.meanings[0].typed.display_form, "houndes");
+    Ok(())
+}
+
+/// Forms that share their Russian translations but list them in different orders.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_lookups_of_forms_with_shared_translations_all_succeed() -> Result<()> {
+    const FORMS: usize = 8;
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_parallel")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "WITH v AS (SELECT source_version_id FROM knowledge.source_versions
+                     WHERE status = 'active'),
+              rows AS (SELECT f, i, 'shared' || chr(97 + f) AS form, 'c' || f || '-' || i AS key
+                         FROM generate_series(0, 7) AS f, generate_series(0, 39) AS i),
+              entries AS (
+                INSERT INTO knowledge.l0_entry_senses
+                    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                     concept_key)
+                SELECT source_version_id, (900 + f) || ':s' || i, 'en', form,
+                       CASE WHEN i = 0 THEN upper(form) ELSE form END, 'noun', key, key
+                FROM v, rows)
+         INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, key, 'ru', w, w, '{}'
+         FROM v, rows, LATERAL (SELECT 'слово' || CASE WHEN f % 2 = 0 THEN i ELSE 39 - i END) AS t (w)",
+    )
+    .execute(&operator)
+    .await
+    .context("insert forms with shared translations")?;
+
+    let pool = PgPoolOptions::new()
+        .max_connections(16)
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE lewo_knowledge")
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await?;
+    let store = Arc::new(PgLookupStore::new(pool.clone()));
+    let quota = Arc::new(PgQuotaLedger::new(pool.clone()));
+    let source: Arc<dyn KnowledgeSource> =
+        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry =
+        Arc::new(SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?);
+    let barrier = Arc::new(tokio::sync::Barrier::new(FORMS));
+    let tasks: Vec<_> = ('a'..='h')
+        .map(|letter| {
+            let (store, quota) = (Arc::clone(&store), Arc::clone(&quota));
+            let (registry, barrier) = (Arc::clone(&registry), Arc::clone(&barrier));
+            tokio::spawn(async move {
+                barrier.wait().await;
+                let request = request("en", &format!("shared{letter}"));
+                lookup(&*store, &*quota, &registry, &request).await
+            })
+        })
+        .collect();
+    assert_eq!(tasks.len(), FORMS);
+    for task in tasks {
+        let result = task.await?.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        // French is missing everywhere, so the result is partial but translated.
+        assert_eq!(result.outcome, LookupOutcome::Partial);
+        assert_eq!(result.meanings.len(), 20);
+        let typed = result.meanings[0].typed.display_form.as_str();
+        assert_eq!(typed, typed.to_lowercase(), "the ordinary word is shown");
+        let gloss = result.meanings[0].gloss_en.as_str();
+        assert!(gloss.ends_with("-0"), "source order, got {gloss}");
     }
     Ok(())
 }

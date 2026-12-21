@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
-use super::knowledge_repository::PgKnowledgeRepository;
+use super::knowledge_repository::{PgKnowledgeRepository, unavailable};
 use super::l0_repository::ACTIVATION_LOCK;
 use crate::application::data_sources::{ActiveSourceStore, SourceSummary};
 use crate::application::ports::store::{
@@ -140,10 +140,6 @@ async fn answered(
 
 fn tags(languages: &[LanguageTag]) -> Vec<&str> {
     languages.iter().map(LanguageTag::as_str).collect()
-}
-
-fn unavailable(_: sqlx::Error) -> KnowledgeStoreError {
-    KnowledgeStoreError::Unavailable
 }
 
 #[async_trait]

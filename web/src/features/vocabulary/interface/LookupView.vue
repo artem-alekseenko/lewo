@@ -5,7 +5,8 @@
  * - The lookup language is chosen from the user's LanguageSet; the form input
  *   carries that language's `lang` and catalogue `dir`.
  * - Meanings form a native radio group. The native-language cue is the main
- *   line; the English source gloss is a second line marked `lang="en"`.
+ *   line; the English source gloss is a second line marked `lang="en"`, unless
+ *   the cue is that gloss.
  * - Each other language of the set has a translation select preset to the
  *   server's `preselected` sense; the user may change it before saving.
  * - The form input and translation labels carry the language autonym with its
@@ -68,6 +69,7 @@ const form = ref("");
 const searching = ref(false);
 const result = ref<LookupResult | undefined>(undefined);
 const lookedUpLanguage = ref<LanguageTag>("");
+const lookedUpForm = ref("");
 const statusText = ref("");
 const chosenConceptId = ref<string | undefined>(undefined);
 const selections = ref<Record<string, Record<LanguageTag, SenseId>>>({});
@@ -99,6 +101,22 @@ function directionOf(tag: LanguageTag): "ltr" | "rtl" {
 const inputLanguage = computed(() => languageOf(language.value));
 
 const meanings = computed((): readonly Meaning[] => result.value?.meanings ?? []);
+
+/**
+ * Names the word whose meanings are shown when it is not the typed one: lookup serves
+ * the base word of an inflection (FR-002). Case, stress marks and vowel points alone
+ * do not make another word.
+ */
+const baseFormText = computed(() => {
+  const word = meanings.value[0]?.typed.displayForm;
+  if (word === undefined) {
+    return "";
+  }
+  const collator = new Intl.Collator(lookedUpLanguage.value, { sensitivity: "base" });
+  return collator.compare(word, lookedUpForm.value) === 0
+    ? ""
+    : t("vocabulary.lookup.base_form", [text("word", word), text("typed", lookedUpForm.value)]);
+});
 
 const chosenMeaning = computed(() =>
   meanings.value.find((meaning) => meaning.conceptId === chosenConceptId.value),
@@ -196,6 +214,7 @@ async function onSubmit(): Promise<void> {
   const value = response.result;
   result.value = value;
   lookedUpLanguage.value = typedLanguage;
+  lookedUpForm.value = typed.trim();
   selections.value = Object.fromEntries(
     value.meanings.map((meaning) => [meaning.conceptId, { ...meaning.preselected }]),
   );
@@ -209,7 +228,11 @@ function onSave(): void {
   if (value === undefined || meaning === undefined) {
     return;
   }
-  const chosen: Record<LanguageTag, SenseId> = {};
+  // The looked-up word is a sense of the entry too (FR-004). Without it no entry
+  // could become Ready.
+  const chosen: Record<LanguageTag, SenseId> = {
+    [lookedUpLanguage.value]: meaning.typed.senseId,
+  };
   for (const tag of translationLanguages.value) {
     const sense = selectedSense(tag);
     if (sense !== undefined) {
@@ -322,6 +345,7 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
     </form>
 
     <p class="vocabulary-lookup__status" role="status" aria-live="polite">
+      <span v-if="baseFormText" class="vocabulary-lookup__base-form">{{ baseFormText }}</span>
       {{ statusText }}
     </p>
 
@@ -346,7 +370,7 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
               :lang="meaning.cue.language"
               :dir="directionOf(meaning.cue.language)"
             >{{ meaning.cue.text }}</span>
-            <span class="vocabulary-lookup__gloss" lang="en" dir="ltr">{{
+            <span v-if="meaning.cue.text !== meaning.glossEn" class="vocabulary-lookup__gloss" lang="en" dir="ltr">{{
               meaning.glossEn
             }}</span>
           </label>
@@ -446,6 +470,11 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
   flex-direction: column;
   gap: 0.5rem;
   inline-size: 100%;
+}
+
+.vocabulary-lookup__base-form {
+  display: block;
+  font-weight: 600;
 }
 
 .vocabulary-lookup__cue {

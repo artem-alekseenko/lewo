@@ -18,13 +18,18 @@
 //! tags and the grammatical `NEUTRAL_TAGS`, is dropped and counted, never
 //! guessed. Only a form with no such tag uses the untagged fallback. `sr` has no rows
 //! of its own: it is served from `sr-Cyrl` or `sr-Latn` by the script the user
-//! chose. `zh` receives the simplified forms.
+//! chose. `zh` receives the simplified forms. An untagged Chinese form is a list of
+//! forms separated by `/`: the last one is simplified and the others are traditional.
+//! A single form serves both scripts.
+//!
+//! A sense that the source marks as an inflection keeps its base word, so lookup can
+//! fall back to it.
 
 use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::model::{WiktextractLine, WiktextractTranslation};
+use super::model::{WiktextractLine, WiktextractSense, WiktextractTranslation};
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
@@ -49,6 +54,8 @@ pub struct L0EntrySense {
     pub category: LexicalCategory,
     pub gloss: Gloss,
     pub concept_key: String,
+    /// Display form of the word this sense inflects, if the source names one.
+    pub base_form: Option<String>,
 }
 
 /// A translation row for `knowledge.l0_translations`.
@@ -61,6 +68,8 @@ pub struct L0Translation {
     pub display_form: String,
     /// Source tags that selected the variant, in table order.
     pub variant_tags: Vec<&'static str>,
+    /// Order of the row in the source line, from 0.
+    pub position: usize,
 }
 
 /// Rows produced from one line.
@@ -146,6 +155,11 @@ pub fn map_line(
         category,
         gloss,
         concept_key,
+        base_form: None,
+    };
+    let base_form = |sense: &WiktextractSense| {
+        let base = normalize(ENTRY_LANGUAGE, sense.form_of.first()?.word.as_deref()?).ok()?;
+        (base.key() != headword.key()).then(|| base.display().to_owned())
     };
 
     let mut concept_keys = HashSet::new();
@@ -167,9 +181,10 @@ pub fn map_line(
             counts.duplicates += 1;
             continue;
         }
-        mapped
-            .entry_senses
-            .push(entry_row(format!("{line_number}:s{index}"), gloss, key));
+        mapped.entry_senses.push(L0EntrySense {
+            base_form: base_form(sense),
+            ..entry_row(format!("{line_number}:s{index}"), gloss, key)
+        });
     }
 
     let mut group_rows = HashMap::new();
@@ -179,7 +194,7 @@ pub fn map_line(
             counts.invalid_form += 1;
             continue;
         };
-        let (tags, variant_tags) = match resolve_language(translation, word) {
+        let (forms, variant_tags) = match resolve_forms(translation, word) {
             Ok(resolved) => resolved,
             Err(Unmapped::Code) => {
                 counts.unmapped_code += 1;
@@ -215,16 +230,17 @@ pub fn map_line(
                 }
             },
         };
-        for tag in tags {
+        for (tag, word) in forms {
             let Ok(form) = normalize(tag, word) else {
                 counts.invalid_form += 1;
                 continue;
             };
-            if !translation_keys.insert((key.clone(), *tag, form.key().to_owned())) {
+            if !translation_keys.insert((key.clone(), tag, form.key().to_owned())) {
                 counts.duplicates += 1;
                 continue;
             }
             mapped.translations.push(L0Translation {
+                position: mapped.translations.len(),
                 concept_key: key.clone(),
                 lang: tag,
                 lookup_key: form.key().to_owned(),
@@ -289,6 +305,33 @@ const NEUTRAL_TAGS: &[&str] = &[
     "diminutive",
 ];
 
+/// Catalogue tags with the form each one receives, and the source tags that selected
+/// them.
+type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, &'static [&'static str]);
+
+fn resolve_forms<'a>(
+    translation: &WiktextractTranslation,
+    word: &'a str,
+) -> Result<ResolvedForms<'a>, Unmapped> {
+    let (tags, variant_tags) = resolve_language(translation, word)?;
+    let chinese = matches!(translation.language_code(), Some("cmn" | "zh"));
+    if !chinese || !variant_tags.is_empty() {
+        return Ok((tags.iter().map(|&tag| (tag, word)).collect(), variant_tags));
+    }
+    let parts: Vec<&str> = word.split('/').map(str::trim).collect();
+    if parts.iter().any(|part| part.is_empty()) {
+        return Err(Unmapped::Variant);
+    }
+    let (simplified, traditional) = match parts.as_slice() {
+        [single] => (*single, std::slice::from_ref(single)),
+        [traditional @ .., simplified] => (*simplified, traditional),
+        [] => return Err(Unmapped::Variant),
+    };
+    let mut forms = vec![("zh", simplified), ("zh-Hans", simplified)];
+    forms.extend(traditional.iter().map(|&form| ("zh-Hant", form)));
+    Ok((forms, variant_tags))
+}
+
 /// The R3 table: catalogue tags and the source tags that selected them.
 fn resolve_language(
     translation: &WiktextractTranslation,
@@ -341,7 +384,8 @@ fn resolve_language(
                 &["zh", "zh-Hans", "zh-Hant"],
                 &["Simplified-Chinese", "Traditional-Chinese"],
             )),
-            (false, false) => Err(Unmapped::Variant),
+            // The form itself lists both scripts, see `resolve_forms`.
+            (false, false) => Ok((&["zh", "zh-Hans", "zh-Hant"], &[])),
         },
         _ => Err(Unmapped::Code),
     }
@@ -464,6 +508,54 @@ mod tests {
     }
 
     #[test]
+    fn untagged_chinese_forms_are_split_by_script() {
+        let (mapped, counts) = map(
+            r#"{"word":"radio","lang_code":"en","pos":"noun","senses":[{"glosses":["a device"]}],
+                "translations":[
+                  {"lang_code":"cmn","word":"詞典 /词典"},
+                  {"lang_code":"zh","word":"字典"},
+                  {"lang_code":"cmn","word":"無線電 /無綫電 /无线电"},
+                  {"lang_code":"cmn","word":"詞 /"},
+                  {"lang_code":"cmn","word":"辭林 /辞林","tags":["Hokkien"]}]}"#,
+        );
+        let rows: Vec<_> = mapped
+            .translations
+            .iter()
+            .map(|t| (t.lang, t.display_form.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("zh", "词典"),
+                ("zh-Hans", "词典"),
+                ("zh-Hant", "詞典"),
+                ("zh", "字典"),
+                ("zh-Hans", "字典"),
+                ("zh-Hant", "字典"),
+                ("zh", "无线电"),
+                ("zh-Hans", "无线电"),
+                ("zh-Hant", "無線電"),
+                ("zh-Hant", "無綫電"),
+            ]
+        );
+        assert_eq!(counts.unmapped_variant, 2);
+    }
+
+    #[test]
+    fn inflected_sense_keeps_its_base_form() {
+        let (mapped, _) = map(r#"{"word":"things","lang_code":"en","pos":"noun","senses":[
+                {"glosses":["plural of thing"],"form_of":[{"word":"thing"}]},
+                {"glosses":["One's clothes."]},
+                {"glosses":["obsolete form of things"],"form_of":[{"word":"Things"}]}]}"#);
+        let bases: Vec<_> = mapped
+            .entry_senses
+            .iter()
+            .map(|row| row.base_form.as_deref())
+            .collect();
+        assert_eq!(bases, vec![Some("thing"), None, None]);
+    }
+
+    #[test]
     fn untagged_translation_attaches_only_to_a_single_sense() {
         let (mapped, counts) = map(
             r#"{"word":"cat","lang_code":"en","pos":"noun","senses":[{"glosses":["a feline"]}],
@@ -489,7 +581,7 @@ mod tests {
                 "translations":[
                   {"code":"de","word":"Hund"},
                   {"word":"x"},
-                  {"code":"cmn","word":"狗"},
+                  {"code":"cmn","word":"狗 /"},
                   {"code":"sh","word":"pas","tags":["Cyrillic","Roman"]},
                   {"code":"sh","word":"pasс"}]}"#,
         );

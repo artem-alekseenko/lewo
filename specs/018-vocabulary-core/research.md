@@ -35,6 +35,8 @@ Accepted cross-feature decisions (ADR 0001–0004) are not reopened here.
     import report.
   - Non-English lookup works through a reverse index (language, normalized form) →
     translation rows → `Concept` keys. Glosses always come from the English sense.
+  - An English sense with `form_of` keeps the first word it names as its base form. Lookup
+    uses it only when the typed form has no native-language translation (added 2026-12-21, FR-002).
 - **Rationale**: Translation tables are the only multilingual alignment in the source.
   This matches ADR 0004 option A and ADR 0001 (equivalence as shared `Concept`).
 - **Alternatives**:
@@ -56,7 +58,7 @@ Accepted cross-feature decisions (ADR 0001–0004) are not reopened here.
   | `en`, `fr`, `it`, `ru`, `ar`, `he` | `code` equal to the language subtag |
   | `pt-BR` / `pt-PT` | `code=pt`. A `Brazil` or `Portugal` tag selects the variant. An untagged form serves both. |
   | `sr`, `sr-Cyrl`, `sr-Latn` | `code=sh` (Serbo-Croatian) with `Cyrillic` or `Roman` tag. A form without a tag is classified by script detection. `sr` serves the form in the script the user chose at onboarding (catalogue `requiresScriptSelection`). |
-  | `zh`, `zh-Hans`, `zh-Hant` | `code=cmn` or `zh`, with `Simplified-Chinese` or `Traditional-Chinese` tag. `zh` serves the simplified form. |
+  | `zh`, `zh-Hans`, `zh-Hant` | `code=cmn` or `zh`, with `Simplified-Chinese` or `Traditional-Chinese` tag. The pinned file has no such tags: an untagged form lists its scripts as `詞典 /词典`, where the last part is simplified and the others are traditional. A single form serves both. `zh` serves the simplified form. |
 
 - **Rationale**: These are the catalogue options. The tags are the source's own
   classification. No AI or transliteration library is involved, except the deterministic
@@ -67,6 +69,9 @@ Accepted cross-feature decisions (ADR 0001–0004) are not reopened here.
   file. A mapping task extracts the distinct (`code`, `tags`) pairs for these languages
   from the pinned file and freezes the table before the mapping code is written.
   Unknown pairs are counted, not guessed.
+- **Correction (2026-12-21)**: The pinned 2026-10-01 file showed that Chinese rows carry no
+  script tag. The rule was corrected before any version was activated, so no stored record
+  used the earlier text and the version stays `wiktextract-mapping/1`.
 
 ## R4. Normalization rule `lexeme-normalization/1`
 

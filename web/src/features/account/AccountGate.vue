@@ -85,6 +85,7 @@ const heading = ref<HTMLElement>();
 const feedback = ref<HTMLElement>();
 
 let generation = 0;
+let accountEpoch: number | undefined;
 let stop = () => {};
 let focusedView = "";
 let activeSyncEpoch: number | null = null;
@@ -272,7 +273,8 @@ async function announce(text: string, isError = false): Promise<void> {
   focusVisibly(feedback.value);
 }
 
-async function sync(epoch = generation): Promise<void> {
+/** Checks access. A renewal keeps the screen and the unsaved optional choices. */
+async function sync(epoch = generation, renewal = false): Promise<void> {
   activeSyncEpoch = epoch;
   busy.value = true;
   clearSyncDeadline();
@@ -295,8 +297,10 @@ async function sync(epoch = generation): Promise<void> {
       return;
     }
     state.value = result;
-    analytics.value = result.analytics;
-    marketing.value = result.marketing;
+    if (!renewal) {
+      analytics.value = result.analytics;
+      marketing.value = result.marketing;
+    }
   } catch {
     if (epoch === generation) {
       state.value = null;
@@ -319,6 +323,21 @@ async function sync(epoch = generation): Promise<void> {
 onMounted(() => {
   stop = session.subscribe((snapshot) => {
     const epoch = ++generation;
+    // The provider renews the token about once an hour. The account and its access
+    // are the same, so the mounted screen stays and access is checked behind it.
+    const renewal =
+      state.value?.state === "eligible" &&
+      signedIn.value === true &&
+      snapshot.signedIn &&
+      !pendingLink.value &&
+      !snapshot.pendingLink &&
+      snapshot.accountEpoch !== undefined &&
+      snapshot.accountEpoch === accountEpoch;
+    accountEpoch = snapshot.accountEpoch;
+    if (renewal) {
+      void sync(epoch, true);
+      return;
+    }
     clearPendingOperations();
     state.value = null;
     const accountChanged =

@@ -16,9 +16,13 @@
 //!    one L1 record per remaining source. Concurrent lookups of one key therefore
 //!    store one result and reuse its identifiers.
 //! 5. Reread the committed rows and return them, never raw source answers.
+//! 6. When no meaning of the typed form has a translation, repeat the steps for the
+//!    base words that a local source names for it (`things` → `thing`) and return the
+//!    first result with a translation. Its meanings belong to the base word.
 //!
-//! The result holds at most [`MAX_MEANINGS`] meanings ordered by support count and
-//! then by source order. Within each language the preselected sense is the first by
+//! The result holds at most [`MAX_MEANINGS`] meanings. Meanings that miss fewer
+//! requested languages come first, then those with a native-language translation, then
+//! by support count and source order. Within each language the preselected sense is the first by
 //! support count, then source order.
 
 use std::collections::{BTreeMap, HashMap};
@@ -27,11 +31,13 @@ use std::time::Duration;
 use shared_kernel::ServerInstant;
 
 use super::combine::{
-    CombinedConcept, ExistingConcept, KNOWLEDGE_COMBINING_RULE, MatchKey, SenseSupport,
-    SourceContribution, SourceSenseRef, combine,
+    CombinedConcept, CombinedSense, ExistingConcept, KNOWLEDGE_COMBINING_RULE, MatchKey,
+    SenseSupport, SourceContribution, SourceSenseRef, combine,
 };
 use super::ports::quota::{QuotaGrant, QuotaGuard};
-use super::ports::source::{KnowledgeSource, QuotaUnit, SourceAnswer, SourceError, SourceRequest};
+use super::ports::source::{
+    KnowledgeSource, PrivacyClass, QuotaUnit, SourceAnswer, SourceError, SourceRequest,
+};
 use super::ports::store::{
     KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
     SourceQuery, StoredSense,
@@ -49,6 +55,12 @@ use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 
 /// Time a source may take to answer before it is skipped (FM-010).
 pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Base words tried for one inflected form.
+const MAX_BASE_FORMS: usize = 3;
+
+/// Attempts to store one answer before the lookup fails.
+const STORE_ATTEMPTS: usize = 3;
 
 /// Maximum number of meanings in a result (FR-002).
 pub const MAX_MEANINGS: usize = 20;
@@ -153,6 +165,77 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     telemetry: &dyn LookupTelemetry,
     request: &LookupRequest,
 ) -> Result<LookupResult, LookupError> {
+    let typed = lookup_form(store, quota, registry, telemetry, request).await?;
+    let reached = translated(&typed, request);
+    if typed.outcome == LookupOutcome::SourceUnavailable || reached == Translated::ForUser {
+        return Ok(typed);
+    }
+    for base in base_forms(registry, request).await? {
+        let request = LookupRequest {
+            form: base,
+            ..request.clone()
+        };
+        let result = lookup_form(store, quota, registry, telemetry, &request).await?;
+        if translated(&result, &request) > reached {
+            return Ok(result);
+        }
+    }
+    Ok(typed)
+}
+
+/// How well the translations of a result serve the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Translated {
+    No,
+    /// Only into languages other than the native one.
+    Partly,
+    /// Into the native language, or into any language when the form is native.
+    ForUser,
+}
+
+fn translated(result: &LookupResult, request: &LookupRequest) -> Translated {
+    let native = &request.native_language;
+    let has = |wanted: &dyn Fn(&Meaning) -> bool| result.meanings.iter().any(wanted);
+    if !has(&|meaning| !meaning.translations.is_empty()) {
+        Translated::No
+    } else if *native == request.language || has(&|m| m.translations.contains_key(native)) {
+        Translated::ForUser
+    } else {
+        Translated::Partly
+    }
+}
+
+/// Base words of the typed form from the first local source that names any. A failed
+/// source names none, so the typed form's own result is served.
+async fn base_forms(
+    registry: &SourceRegistry,
+    request: &LookupRequest,
+) -> Result<Vec<String>, LookupError> {
+    let language = &request.language;
+    let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
+    for source in registry.sources() {
+        if source.declaration().privacy_class != PrivacyClass::Local {
+            continue;
+        }
+        let call = source.base_forms(language, form.key());
+        if let Ok(Ok(mut bases)) = tokio::time::timeout(SOURCE_TIMEOUT, call).await
+            && !bases.is_empty()
+        {
+            bases.truncate(MAX_BASE_FORMS);
+            return Ok(bases);
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// Steps 1 to 5 of the module description for one form.
+async fn lookup_form<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
+    request: &LookupRequest,
+) -> Result<LookupResult, LookupError> {
     let language = &request.language;
     let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
     let mut targets: Vec<LanguageTag> = Vec::new();
@@ -215,7 +298,9 @@ pub(super) struct SourceQuestion<'a> {
 
 /// What one run of [`ask_sources`] did.
 pub(super) struct SourcePass {
-    /// A source answered, so the knowledge base may have changed.
+    /// A source answered now, or L1 shows that it had already answered. A concurrent
+    /// lookup may have stored that answer after the caller's read, so the caller
+    /// rereads the knowledge base.
     pub(super) answered: bool,
     /// A needed source gave no answer (FM-008, FM-010).
     pub(super) failed: bool,
@@ -224,7 +309,8 @@ pub(super) struct SourcePass {
 /// Steps 3 and 4 of the module description: asks the registry sources for the
 /// missing languages and stores the combined answers with provenance and L1 records.
 /// When a source version is replaced after its answer, nothing is stored and the
-/// sources are asked once more at their new versions (FM-012).
+/// sources are asked again at their new versions (FM-012). A deadlock with another
+/// lookup also stores nothing and is repeated.
 pub(super) async fn ask_sources<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
@@ -232,12 +318,13 @@ pub(super) async fn ask_sources<Q: QuotaGuard>(
     telemetry: &dyn LookupTelemetry,
     question: &SourceQuestion<'_>,
 ) -> Result<SourcePass, KnowledgeStoreError> {
-    match ask_sources_once(store, quota, registry, telemetry, question).await {
-        Err(KnowledgeStoreError::SourceVersionReplaced) => {
-            ask_sources_once(store, quota, registry, telemetry, question).await
+    for _ in 1..STORE_ATTEMPTS {
+        match ask_sources_once(store, quota, registry, telemetry, question).await {
+            Err(KnowledgeStoreError::SourceVersionReplaced | KnowledgeStoreError::Deadlock) => {}
+            pass => return pass,
         }
-        pass => pass,
     }
+    ask_sources_once(store, quota, registry, telemetry, question).await
 }
 
 async fn ask_sources_once<Q: QuotaGuard>(
@@ -332,7 +419,7 @@ async fn ask_sources_once<Q: QuotaGuard>(
     }
     if contributions.is_empty() {
         return Ok(SourcePass {
-            answered: false,
+            answered: !answered.is_empty(),
             failed,
         });
     }
@@ -369,9 +456,7 @@ async fn ask_sources_once<Q: QuotaGuard>(
             &contributions,
         );
         let now = session.now();
-        for concept in &combined.concepts {
-            store_concept(session.as_mut(), concept, &fresh, &stamps, now).await?;
-        }
+        store_concepts(session.as_mut(), &combined.concepts, &fresh, &stamps, now).await?;
         for (_, record) in &records {
             session.record_lookup(record).await?;
         }
@@ -499,27 +584,18 @@ fn existing_concepts(fresh: &[StoredSense], known: &[LanguageTag]) -> Vec<Existi
     concepts
 }
 
-/// Upserts one combined concept, its lexemes and senses with provenance.
-async fn store_concept(
+/// Upserts the combined concepts, their lexemes and senses with provenance.
+///
+/// Lookups of different forms share concepts and lexemes, and each upsert locks its
+/// row until the commit. Every lookup therefore writes all concepts, then all lexemes
+/// in key order, then all senses, so two lookups do not wait for each other.
+async fn store_concepts(
     session: &mut dyn LookupSession,
-    concept: &CombinedConcept,
+    concepts: &[CombinedConcept],
     fresh: &[StoredSense],
     stamps: &HashMap<SourceId, SourceStamp>,
     now: ServerInstant,
 ) -> Result<(), KnowledgeStoreError> {
-    let natural_key = match concept.existing_id {
-        Some(id) => fresh
-            .iter()
-            .find(|sense| sense.concept_id == id)
-            .map(|sense| (sense.concept_source_id.clone(), sense.concept_key.clone())),
-        None => concept
-            .source_senses
-            .first()
-            .map(|sense| (sense.source_id.clone(), sense.source_sense_key.clone())),
-    };
-    let Some((key_source, key)) = natural_key else {
-        return Ok(());
-    };
     let provenance = |support: &[SenseSupport]| -> Vec<ProvenanceEntry> {
         support
             .iter()
@@ -537,19 +613,33 @@ async fn store_concept(
             })
             .collect()
     };
-    let mut concept_support: Vec<SenseSupport> = Vec::new();
-    for support in concept.senses.iter().flat_map(|sense| &sense.support) {
-        if !concept_support
-            .iter()
-            .any(|known| known.source_id == support.source_id)
-        {
-            concept_support.push(support.clone());
+
+    let mut stored = Vec::with_capacity(concepts.len());
+    for concept in concepts {
+        let Some((source, key)) = natural_key(concept, fresh) else {
+            continue;
+        };
+        let mut support: Vec<SenseSupport> = Vec::new();
+        for entry in concept.senses.iter().flat_map(|sense| &sense.support) {
+            if !support.iter().any(|s| s.source_id == entry.source_id) {
+                support.push(entry.clone());
+            }
+        }
+        let id = session
+            .upsert_concept(&source, &key, &provenance(&support))
+            .await?;
+        stored.push((id, concept));
+    }
+
+    let mut lexemes = BTreeMap::new();
+    for sense in stored.iter().flat_map(|(_, concept)| &concept.senses) {
+        let (kept, _) = lexemes.entry(lexeme_key(sense)).or_insert((sense, None));
+        // The dictionary lists `DOG` before `dog`; the ordinary word is displayed.
+        if has_uppercase(&kept.display_form) && !has_uppercase(&sense.display_form) {
+            *kept = sense;
         }
     }
-    let concept_id = session
-        .upsert_concept(&key_source, &key, &provenance(&concept_support))
-        .await?;
-    for sense in &concept.senses {
+    for (sense, id) in lexemes.values_mut() {
         let entries = provenance(&sense.support);
         if entries.is_empty() {
             continue;
@@ -561,12 +651,49 @@ async fn store_concept(
             subject_type: subject_type(&sense.normalized_form),
             category: Some(sense.category),
         };
-        let lexeme_id = session.upsert_lexeme(lexeme, &entries).await?;
-        session
-            .upsert_sense(lexeme_id, concept_id, &concept.gloss, &entries)
-            .await?;
+        *id = Some(session.upsert_lexeme(lexeme, &entries).await?);
+    }
+
+    for (concept_id, concept) in stored {
+        for sense in &concept.senses {
+            let entries = provenance(&sense.support);
+            let lexeme = lexemes.get(&lexeme_key(sense)).and_then(|(_, id)| *id);
+            if let (Some(lexeme_id), false) = (lexeme, entries.is_empty()) {
+                session
+                    .upsert_sense(lexeme_id, concept_id, &concept.gloss, &entries)
+                    .await?;
+            }
+        }
     }
     Ok(())
+}
+
+/// Source and key that identify the concept: the stored ones, else those of its first
+/// source sense.
+fn natural_key(concept: &CombinedConcept, fresh: &[StoredSense]) -> Option<(SourceId, String)> {
+    match concept.existing_id {
+        Some(id) => fresh
+            .iter()
+            .find(|sense| sense.concept_id == id)
+            .map(|sense| (sense.concept_source_id.clone(), sense.concept_key.clone())),
+        None => concept
+            .source_senses
+            .first()
+            .map(|sense| (sense.source_id.clone(), sense.source_sense_key.clone())),
+    }
+}
+
+fn has_uppercase(form: &str) -> bool {
+    form.chars().any(char::is_uppercase)
+}
+
+/// Identity of the lexeme of a sense; the subject type follows from the form.
+fn lexeme_key(sense: &CombinedSense) -> (&str, &str, &str) {
+    (
+        sense.language.as_str(),
+        &sense.normalized_form,
+        sense.category.as_str(),
+    )
 }
 
 /// A form with whitespace is an expression; any other form is a word.
@@ -719,7 +846,13 @@ fn assemble(
             preselected,
             support_count: sources.len(),
         };
-        ranked.push(((usize::MAX - meaning.support_count, source_rank), meaning));
+        let order = (
+            meaning.missing_languages.len(),
+            !meaning.translations.contains_key(&request.native_language),
+            usize::MAX - meaning.support_count,
+            source_rank,
+        );
+        ranked.push((order, meaning));
     }
     ranked.sort_by_key(|(key, meaning)| (*key, meaning.concept_id));
     ranked
@@ -857,6 +990,32 @@ mod tests {
             }
         );
         assert_eq!(result.meanings[1].missing_languages, [lang("fr")]);
+    }
+
+    #[test]
+    fn translated_meanings_come_before_the_cut_to_the_limit() {
+        // 25 older meanings without a translation, then three translated ones.
+        let mut stored: Vec<StoredSense> = (1..=25)
+            .map(|id| sense(id, id, "en", "dog", &["a", "b"]))
+            .collect();
+        stored.extend([
+            sense(30, 30, "en", "dog", &["a"]),
+            sense(31, 30, "fr", "chien", &["a"]),
+            sense(32, 31, "en", "dog", &["a"]),
+            sense(33, 31, "ru", "пёс", &["a"]),
+            sense(34, 32, "en", "dog", &["a"]),
+            sense(35, 32, "ru", "собака", &["a"]),
+            sense(36, 32, "fr", "chien", &["a"]),
+        ]);
+        let form = normalize("en", "dog").expect("form");
+        let targets = [lang("ru"), lang("fr")];
+        let meanings = assemble(&request("ru"), &form, &targets, &stored, &rank);
+        assert_eq!(meanings.len(), MAX_MEANINGS);
+        let first: Vec<ConceptId> = meanings[..4].iter().map(|m| m.concept_id).collect();
+        assert_eq!(
+            first,
+            [32, 31, 30, 1].map(|id| ConceptId::from_bytes([id; 16]))
+        );
     }
 
     #[test]

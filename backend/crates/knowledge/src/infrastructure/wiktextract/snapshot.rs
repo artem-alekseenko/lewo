@@ -48,6 +48,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     pos: row.category.as_str().to_owned(),
                     gloss: row.gloss.as_str().to_owned(),
                     concept_key: row.concept_key,
+                    base_form: row.base_form,
                 })
                 .collect(),
             translations: mapped
@@ -58,6 +59,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     lang: row.lang.to_owned(),
                     lookup_key: row.lookup_key,
                     display_form: row.display_form,
+                    position: i32::try_from(row.position).unwrap_or(i32::MAX),
                     variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
                 })
                 .collect(),

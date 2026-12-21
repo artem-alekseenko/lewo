@@ -312,16 +312,23 @@ the source registry.
 - **FR-001**: The system MUST let an authenticated, policy-eligible adult with a completed
   `LanguageSet` look up a form in one language of that set. The form is NFC-normalized and
   trimmed. It has 1 to 100 Unicode scalar values and no control characters.
-- **FR-002**: Lookup MUST return at most 20 meanings, ordered by support count and then by
-  source order. Each meaning carries:
+- **FR-002**: Lookup MUST return at most 20 meanings. Meanings that miss fewer languages of
+  the set come first, then those with a native-language translation, then by support count
+  and source order, which keeps the order of the dictionary (corrected 2026-12-21). Each meaning carries:
   - a `ConceptId`;
   - the typed language's `Sense` with gloss and lexical category;
   - a display cue: the native-language translation when the native language is not the
-    typed language, otherwise the English gloss. The English gloss is always a second
-    line;
+    typed language, otherwise the English gloss. The English gloss is a second
+    line unless it is the cue;
   - for each other language of the set, zero or more translation `Sense`s, with the
     missing languages listed;
   - attribution for every dictionary-derived text.
+
+  When no meaning of the typed form has a native-language translation, and a local source
+  marks the form as an inflection, lookup MUST return the meanings of its base word
+  instead, if they serve the user better (`things` gives `thing`, `is` gives `be`).
+  The page MUST name the base word next to the typed form. A saved entry then belongs to
+  the base word. (Owner decisions, 2026-12-21.)
 - **FR-003**: Lookup MUST follow ADR 0003 section 3:
   - read the knowledge base first;
   - call sources only for missing languages;
@@ -542,6 +549,9 @@ contract version header used by existing APIs.
 **Synchronization and Conflicts**:
 
 - Queued operations replay in creation order.
+- The list shows queued saves as being saved and replays the queue when it opens and after
+  each backoff. A token renewal of the same account does not close the screen (added
+  2026-12-21).
 - `language_set_changed` and `knowledge_changed` return the item to the lookup with a
   notice.
 - `not_found` on delete counts as success.
@@ -571,8 +581,9 @@ contract version header used by existing APIs.
 
 - Ownership is checked on every read and mutation.
 - FR-001 limits apply. A request body is at most 16 KiB, with at most 7 languages.
-- Imported lines are validated against the mapping schema; a line over 1 MiB is
-  rejected.
+- Imported lines are validated against the mapping schema; a line over 16 MiB is
+  rejected. (Raised from 1 MiB on 2026-12-21: the pinned 2026-10-01 dump has 10 longer
+  lines, up to 3.6 MB.)
 
 **Abuse Controls**:
 

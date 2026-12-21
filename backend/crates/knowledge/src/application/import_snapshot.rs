@@ -80,6 +80,8 @@ pub struct EntrySenseRow {
     pub pos: String,
     pub gloss: String,
     pub concept_key: String,
+    /// Display form of the word this sense inflects.
+    pub base_form: Option<String>,
 }
 
 /// One filtered `l0_translations` row.
@@ -90,6 +92,8 @@ pub struct TranslationRow {
     pub lookup_key: String,
     pub display_form: String,
     pub variant_tags: Vec<String>,
+    /// Order of the row in its source line, from 0.
+    pub position: i32,
 }
 
 /// Rows of one snapshot line, or one storage batch.
@@ -484,6 +488,7 @@ mod tests {
                     pos: "noun".to_owned(),
                     gloss: "animal".to_owned(),
                     concept_key: format!("k{i}"),
+                    base_form: None,
                 })
                 .collect(),
             translations: (0..translations)
@@ -493,6 +498,7 @@ mod tests {
                     lookup_key: "собака".to_owned(),
                     display_form: "собака".to_owned(),
                     variant_tags: Vec::new(),
+                    position: 0,
                 })
                 .collect(),
         }
