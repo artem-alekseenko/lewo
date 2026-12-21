@@ -54,6 +54,7 @@ const ONBOARDING_EVENTS_PATH: &str = "/api/v1/onboarding/events";
 const VOCABULARY_PREFIX: &str = "/api/v1/vocabulary/";
 const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
+const VOCABULARY_DATA_SOURCES_PATH: &str = "/api/v1/vocabulary/data-sources";
 const FALLBACK_CORRELATION: &str = "00000000-0000-4000-8000-000000000000";
 
 /// Authenticated one-minute quota class for a protected route.
@@ -292,10 +293,14 @@ fn protected_authenticated_quota(method: &Method, path: &str) -> Option<Authenti
         (&Method::POST, VOCABULARY_LOOKUPS_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::GET | &Method::HEAD, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Mutation),
+        (&Method::GET | &Method::HEAD, VOCABULARY_DATA_SOURCES_PATH) => {
+            Some(AuthenticatedQuota::Read)
+        }
         _ => entry_operation(method, path).map(|operation| match operation {
             VocabularyOperation::Lookup
             | VocabularyOperation::ListEntries
-            | VocabularyOperation::GetEntry => AuthenticatedQuota::Read,
+            | VocabularyOperation::GetEntry
+            | VocabularyOperation::ListDataSources => AuthenticatedQuota::Read,
             VocabularyOperation::CreateEntry
             | VocabularyOperation::DeleteEntry
             | VocabularyOperation::ConfirmSense => AuthenticatedQuota::Mutation,
@@ -652,6 +657,10 @@ mod tests {
 
     #[test]
     fn vocabulary_lookup_and_list_are_reads_and_entry_creation_a_mutation() {
+        assert_eq!(
+            protected_authenticated_quota(&Method::GET, VOCABULARY_DATA_SOURCES_PATH),
+            Some(AuthenticatedQuota::Read)
+        );
         assert_eq!(
             protected_authenticated_quota(&Method::POST, VOCABULARY_LOOKUPS_PATH),
             Some(AuthenticatedQuota::Read)

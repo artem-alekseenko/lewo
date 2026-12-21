@@ -41,8 +41,8 @@ use super::alert_thresholds::{
 use crate::composition::resolve_onboarding_screen::ResolveOnboardingScreenError;
 use crate::http::error_envelope::RequestCorrelationId;
 use crate::http::routes::vocabulary::{
-    VOCABULARY_ENTRIES_PATH, VOCABULARY_ENTRY_PATH, VOCABULARY_LOOKUPS_PATH,
-    VOCABULARY_SELECTIONS_PATH,
+    VOCABULARY_DATA_SOURCES_PATH, VOCABULARY_ENTRIES_PATH, VOCABULARY_ENTRY_PATH,
+    VOCABULARY_LOOKUPS_PATH, VOCABULARY_SELECTIONS_PATH,
 };
 use crate::workers::{
     ExperimentAnalysisWorkerSignal, ExperimentAnalysisWorkerSignals, OutboxWorkerSignal,
@@ -194,6 +194,7 @@ pub enum VocabularyOperation {
     GetEntry,
     DeleteEntry,
     ConfirmSense,
+    ListDataSources,
 }
 
 impl VocabularyOperation {
@@ -206,6 +207,7 @@ impl VocabularyOperation {
             Self::GetEntry => "vocabulary_get_entry",
             Self::DeleteEntry => "vocabulary_delete_entry",
             Self::ConfirmSense => "vocabulary_confirm_sense",
+            Self::ListDataSources => "vocabulary_list_data_sources",
         }
     }
 
@@ -217,6 +219,7 @@ impl VocabularyOperation {
             Self::CreateEntry | Self::ListEntries => VOCABULARY_ENTRIES_PATH,
             Self::GetEntry | Self::DeleteEntry => VOCABULARY_ENTRY_PATH,
             Self::ConfirmSense => VOCABULARY_SELECTIONS_PATH,
+            Self::ListDataSources => VOCABULARY_DATA_SOURCES_PATH,
         }
     }
 }

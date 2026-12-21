@@ -1,14 +1,15 @@
-//! Vocabulary HTTP adapter (LEWO-018-T036, LEWO-018-T048, LEWO-018-T052, FR-001,
-//! FR-007, FR-008, FR-019, research R9).
+//! Vocabulary HTTP adapter (LEWO-018-T036, LEWO-018-T048, LEWO-018-T052, LEWO-018-T062,
+//! FR-001, FR-007, FR-008, FR-019, FR-020, research R9).
 //!
 //! Exposes contract `lookupVocabulary` (`POST /api/v1/vocabulary/lookups`),
 //! `createVocabularyEntry` (`POST /api/v1/vocabulary/entries`), `listVocabularyEntries`
 //! (`GET /api/v1/vocabulary/entries`), `getVocabularyEntry`
 //! (`GET /api/v1/vocabulary/entries/{entryId}`), `deleteVocabularyEntry`
-//! (`DELETE /api/v1/vocabulary/entries/{entryId}`) and `confirmVocabularySense`
-//! (`POST /api/v1/vocabulary/entries/{entryId}/selections`). Bodies are capped at
-//! 16 KiB and validated against the v1 request JSON Schemas before decoding. The owner
-//! is the [`ProductUserId`] that identity middleware put into the request; CL-002
+//! (`DELETE /api/v1/vocabulary/entries/{entryId}`), `confirmVocabularySense`
+//! (`POST /api/v1/vocabulary/entries/{entryId}/selections`) and `listDataSources`
+//! (`GET /api/v1/vocabulary/data-sources`). Bodies are capped at 16 KiB and validated
+//! against the v1 request JSON Schemas before decoding. The owner is the
+//! [`ProductUserId`] that identity middleware put into the request; CL-002
 //! read/mutation quotas are applied by [`crate::http::rate_limit`]. Mounting is gated
 //! by [`crate::http::router::with_vocabulary_routes`]. Typed forms are never logged.
 
@@ -34,7 +35,7 @@ use knowledge::domain::lexeme::LexicalCategory;
 use knowledge::domain::sense::SenseId as KnowledgeSenseId;
 use knowledge::interface::{
     KnowledgeLookupRuntime, KnowledgeRuntime, KnowledgeStoreError, SelectionCheck, SenseDetails,
-    SenseView,
+    SenseView, SourceSummary,
 };
 use learning::application::confirm_sense::{ConfirmSense, ConfirmSenseCommand, ConfirmSenseError};
 use learning::application::delete_entry::{DeleteEntryCommand, DeleteEntryError, delete_entry};
@@ -67,6 +68,7 @@ pub const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 pub const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
 pub const VOCABULARY_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/{entryId}";
 pub const VOCABULARY_SELECTIONS_PATH: &str = "/api/v1/vocabulary/entries/{entryId}/selections";
+pub const VOCABULARY_DATA_SOURCES_PATH: &str = "/api/v1/vocabulary/data-sources";
 /// Operation identifier of `deleteVocabularyEntry`, which has no body (FR-006).
 pub const OPERATION_ID_HEADER: &str = "Lewo-Operation-Id";
 /// Every vocabulary operation path; answered by [`vocabulary_not_mounted_routes`].
@@ -117,6 +119,8 @@ pub trait VocabularyKnowledge: Send + Sync {
         concept_id: KnowledgeConceptId,
         languages: &[KnowledgeTag],
     ) -> Result<Vec<SenseView>, KnowledgeStoreError>;
+    /// Enabled sources with their active version, in registry order (FR-020).
+    async fn data_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError>;
 }
 
 /// The [`KnowledgeLookupRuntime`] and [`KnowledgeRuntime`] facades of `knowledge`.
@@ -162,6 +166,10 @@ impl VocabularyKnowledge for KnowledgeVocabulary {
     ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
         self.lookup.fill_missing(concept_id, languages).await
     }
+
+    async fn data_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        self.lookup.data_sources().await
+    }
 }
 
 /// Display fields of a source's attribution that provenance does not carry.
@@ -203,7 +211,8 @@ impl VocabularyRouteState {
 }
 
 /// Contract `lookupVocabulary`, `createVocabularyEntry`, `listVocabularyEntries`,
-/// `getVocabularyEntry`, `deleteVocabularyEntry` and `confirmVocabularySense` routes.
+/// `getVocabularyEntry`, `deleteVocabularyEntry`, `confirmVocabularySense` and
+/// `listDataSources` routes.
 pub fn vocabulary_routes(state: VocabularyRouteState) -> Router {
     Router::new()
         .route(VOCABULARY_LOOKUPS_PATH, post(lookup_vocabulary))
@@ -216,6 +225,7 @@ pub fn vocabulary_routes(state: VocabularyRouteState) -> Router {
             get(get_vocabulary_entry).delete(delete_vocabulary_entry),
         )
         .route(VOCABULARY_SELECTIONS_PATH, post(confirm_vocabulary_sense))
+        .route(VOCABULARY_DATA_SOURCES_PATH, get(list_data_sources))
         .layer(DefaultBodyLimit::max(VOCABULARY_REQUEST_MAX_BYTES))
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
@@ -315,6 +325,9 @@ pub async fn observe_vocabulary_requests(request: Request, next: Next) -> Respon
             VocabularyOperation::ListEntries
         }
         VOCABULARY_ENTRIES_PATH => VocabularyOperation::CreateEntry,
+        VOCABULARY_DATA_SOURCES_PATH if matches!(*request.method(), Method::GET | Method::HEAD) => {
+            VocabularyOperation::ListDataSources
+        }
         path => match entry_operation(request.method(), path) {
             Some(operation) => operation,
             None => return next.run(request).await,
@@ -691,6 +704,40 @@ async fn run_delete(
         .map_err(delete_error)?;
     let no_store = [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))];
     Ok((StatusCode::NO_CONTENT, no_store).into_response())
+}
+
+async fn list_data_sources(
+    State(state): State<VocabularyRouteState>,
+    owner: Option<Extension<ProductUserId>>,
+    correlation: Option<Extension<RequestCorrelationId>>,
+) -> Response {
+    let correlation_id = request_correlation_id(correlation, &state);
+    if owner.is_none() {
+        return authentication_required(&correlation_id);
+    }
+    run_data_sources(&state)
+        .await
+        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+}
+
+/// Contract `DataSourceList` in registry order (FR-020, AC-US6-001).
+async fn run_data_sources(state: &VocabularyRouteState) -> Result<Response, VocabularyError> {
+    let sources = state.knowledge.data_sources().await.map_err(unavailable)?;
+    let sources = sources
+        .iter()
+        .map(|source| {
+            Ok(json!({
+                "sourceId": source.source_id.as_str(),
+                "sourceName": source.source_name,
+                "activeVersionLabel": source.active_version_label,
+                "activatedAt": format_rfc3339_utc(source.activated_at).map_err(unavailable)?,
+                "licenceId": source.licence.as_str(),
+                "licenceUrl": source.licence_url,
+                "changeNotice": source.change_notice,
+            }))
+        })
+        .collect::<Result<Vec<_>, VocabularyError>>()?;
+    Ok(no_store(StatusCode::OK, json!({ "sources": sources })))
 }
 
 /// The unit named by the path. A malformed id names no entry, so it is `not_found`.

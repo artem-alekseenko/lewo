@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use crate::application::fill_missing;
+pub use crate::application::data_sources::SourceSummary;
 pub use crate::application::lookup::SenseView;
 use crate::application::lookup::{self, LookupError, LookupRequest, LookupResult};
 use crate::application::ports::source::KnowledgeSource;
@@ -26,6 +26,7 @@ use crate::application::registry::{RegistryError, SourceRegistry};
 use crate::application::retention::RetentionStore;
 use crate::application::selection;
 pub use crate::application::selection::{SelectedSense, SelectionCheck, SenseDetails};
+use crate::application::{data_sources, fill_missing};
 use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::sense::SenseId;
@@ -149,6 +150,12 @@ impl KnowledgeLookupRuntime {
             request,
         )
         .await
+    }
+
+    /// Enabled sources with their active version, licence and change notice, in
+    /// registry order (FR-020).
+    pub async fn data_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        data_sources::data_sources(&self.store, &self.registry).await
     }
 
     /// Asks the sources for the `languages` in which `concept_id` has no served

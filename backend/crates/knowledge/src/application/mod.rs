@@ -8,6 +8,7 @@
 
 pub mod activate_version;
 pub mod combine;
+pub mod data_sources;
 pub mod fill_missing;
 pub mod import_snapshot;
 pub mod lookup;

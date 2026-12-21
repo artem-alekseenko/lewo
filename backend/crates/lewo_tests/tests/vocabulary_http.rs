@@ -2,8 +2,8 @@
 //!
 //! The real `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry`,
 //! `confirmVocabularySense` (T048), `listVocabularyEntries` and `deleteVocabularyEntry`
-//! (T052) routes run behind the production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
-//! with in-test `language_profile`, `knowledge` and `learning` ports:
+//! (T052) and `listDataSources` (T062) routes run behind the production protected-route
+//! controls (trusted proxy, CL-002 GCRA, decode limits) with in-test `language_profile`, `knowledge` and `learning` ports:
 //!
 //! - with `LEWO_VOCABULARY_ENABLED` off no route state is wired, and both paths answer
 //!   `404 not_found`;
@@ -13,6 +13,8 @@
 //! - the detail of a Draft entry offers a sense for its missing language and
 //!   confirming it answers a Ready entry;
 //! - the list pages by cursor, and a delete answers an empty `204`;
+//! - the data source list is exactly the enabled sources of the registry with their
+//!   active versions, over in-test ports and over PostgreSQL as `lewo_knowledge`;
 //! - the 61st lookup of one owner within a minute is `429 rate_limited` with
 //!   `Retry-After`.
 
@@ -21,6 +23,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
+use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use api_runtime::config::settings::{
     DEFAULT_AUTH_EVENTS_PER_MINUTE, DEFAULT_AUTH_MUTATIONS_PER_MINUTE,
     DEFAULT_AUTH_READS_PER_MINUTE, DEFAULT_PREAUTH_REQUESTS_PER_MINUTE, RateLimitSettings,
@@ -33,8 +36,9 @@ use api_runtime::http::router::{
     with_vocabulary_routes,
 };
 use api_runtime::http::routes::vocabulary::{
-    OPERATION_ID_HEADER, OwnerLanguageSet, OwnerLanguageSets, SourceAttribution,
-    VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH, VocabularyKnowledge, VocabularyRouteState,
+    KnowledgeVocabulary, OPERATION_ID_HEADER, OwnerLanguageSet, OwnerLanguageSets,
+    SourceAttribution, VOCABULARY_DATA_SOURCES_PATH, VOCABULARY_ENTRIES_PATH,
+    VOCABULARY_LOOKUPS_PATH, VocabularyKnowledge, VocabularyRouteState,
 };
 use api_runtime::http::trusted_proxy::TrustedProxyState;
 use api_runtime::http::{CorrelationIdProvider, RequestCorrelationId};
@@ -45,7 +49,13 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use jsonschema::{Draft, Registry, Validator};
+use knowledge::application::data_sources::{ActiveSourceStore, data_sources};
 use knowledge::application::lookup::{Cue, LookupError, LookupRequest, LookupResult, Meaning};
+use knowledge::application::ports::source::{
+    KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
+    SourceRequest, StoragePermission,
+};
+use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::concept::ConceptId as KnowledgeConceptId;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag as KnowledgeTag};
 use knowledge::domain::lexeme::{LexicalCategory, SubjectType};
@@ -54,7 +64,8 @@ use knowledge::domain::provenance::{
 };
 use knowledge::domain::sense::{Gloss, SenseId as KnowledgeSenseId, SenseStatus};
 use knowledge::interface::{
-    KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
+    KnowledgeLookupRuntime, KnowledgeRuntime, KnowledgeStoreError, SelectedSense, SelectionCheck,
+    SenseDetails, SenseView, SourceSummary,
 };
 use learning::application::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
 use learning::application::ports::{
@@ -68,6 +79,8 @@ use learning::domain::learning_unit::{
 use learning::domain::operation::{OperationId, OperationKind, PayloadDigest, VocabularyOperation};
 use serde_json::{Value, json};
 use shared_kernel::{ProductUserId, ServerInstant};
+use sqlx::postgres::PgPoolOptions;
+use test_support::PostgresTestEnv;
 use test_support::architecture::find_repo_root;
 use tower::ServiceExt;
 
@@ -77,6 +90,7 @@ const LOOKUP_RESULT: &str = "v1/lookup-result.schema.json";
 const VOCABULARY_ENTRY: &str = "v1/vocabulary-entry.schema.json";
 const VOCABULARY_ENTRY_DETAIL: &str = "v1/vocabulary-entry-detail.schema.json";
 const VOCABULARY_ENTRY_LIST: &str = "v1/vocabulary-entry-list.schema.json";
+const DATA_SOURCE_LIST: &str = "v1/data-source-list.schema.json";
 const API_ERROR: &str = "v1/vocabulary-api-error.schema.json";
 
 const CORRELATION: &str = "00000000-0000-4000-8000-000000000037";
@@ -102,6 +116,12 @@ const USED_OPERATION: [u8; 16] = [0xcc; 16];
 const DRAFT_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/7a7a7a7a-7a7a-7a7a-7a7a-7a7a7a7a7a7a";
 
 const SOURCE_ID: &str = "wiktionary-en-wiktextract";
+const SECOND_SOURCE: &str = "second-dictionary";
+const DISABLED_SOURCE: &str = "disabled-dictionary";
+/// An enabled source without an active version.
+const NOT_ACTIVATED_SOURCE: &str = "not-activated-dictionary";
+const LICENCE_URL: &str = "https://creativecommons.org/licenses/by-sa/4.0/";
+const CHANGE_NOTICE: &str = "Extracted and normalised by LEWO.";
 const ATTRIBUTION_FIELDS: [&str; 6] = [
     "sourceId",
     "sourceName",
@@ -295,6 +315,71 @@ impl VocabularyKnowledge for Knowledge {
         senses.retain(|sense| languages.contains(&sense.language));
         Ok(senses)
     }
+
+    async fn data_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        data_sources(&ActiveVersions, &registry()).await
+    }
+}
+
+/// A source known by its declaration only.
+struct DeclaredSource(SourceDeclaration);
+
+#[async_trait]
+impl KnowledgeSource for DeclaredSource {
+    fn declaration(&self) -> &SourceDeclaration {
+        &self.0
+    }
+
+    async fn lookup(&self, _request: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        Err(SourceError::Unavailable)
+    }
+}
+
+fn declared_source(id: &str) -> Arc<dyn KnowledgeSource> {
+    Arc::new(DeclaredSource(SourceDeclaration {
+        source_id: SourceId::parse(id).expect("source id"),
+        declaration_version: 1,
+        licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
+        storage_permission: StoragePermission::Store,
+        kind: SourceKind::Dictionary,
+        languages: vec!["en".to_owned()],
+        privacy_class: PrivacyClass::Local,
+        quota: None,
+        attribution_template: "https://example.org/{title}".to_owned(),
+    }))
+}
+
+/// The registry over four available sources; `DISABLED_SOURCE` is not enabled.
+fn registry() -> SourceRegistry {
+    let available = [
+        SOURCE_ID,
+        DISABLED_SOURCE,
+        NOT_ACTIVATED_SOURCE,
+        SECOND_SOURCE,
+    ]
+    .map(declared_source);
+    let enabled = [SECOND_SOURCE, NOT_ACTIVATED_SOURCE, SOURCE_ID].join(",");
+    SourceRegistry::from_config(Some(&enabled), &available).expect("registry")
+}
+
+/// Active versions of every available source but `NOT_ACTIVATED_SOURCE`.
+struct ActiveVersions;
+
+#[async_trait]
+impl ActiveSourceStore for ActiveVersions {
+    async fn active_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        let summary = |id: &str| SourceSummary {
+            source_id: SourceId::parse(id).expect("source id"),
+            source_name: format!("Name of {id}"),
+            active_version_label: format!("{id}-20261201"),
+            activated_at: ServerInstant::from_unix_micros(NOW_MICROS),
+            licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
+            licence_url: LICENCE_URL.to_owned(),
+            change_notice: CHANGE_NOTICE.to_owned(),
+        };
+        let active = [DISABLED_SOURCE, SOURCE_ID, SECOND_SOURCE];
+        Ok(active.map(summary).to_vec())
+    }
 }
 
 /// `learning` store with the one operation record `USED_OPERATION`. It holds the Draft
@@ -437,16 +522,23 @@ impl UnitSession for Session {
 }
 
 fn route_state(onboarded: bool) -> VocabularyRouteState {
+    route_state_over(onboarded, Arc::new(Knowledge))
+}
+
+fn route_state_over(
+    onboarded: bool,
+    knowledge: Arc<dyn VocabularyKnowledge>,
+) -> VocabularyRouteState {
     VocabularyRouteState::new(
         Arc::new(Sets { onboarded }),
-        Arc::new(Knowledge),
+        knowledge,
         Arc::new(Units),
         BTreeMap::from([(
             SOURCE_ID.to_owned(),
             SourceAttribution {
                 source_name: "Wiktionary".to_owned(),
-                licence_url: "https://creativecommons.org/licenses/by-sa/4.0/".to_owned(),
-                change_notice: "Extracted and normalised by LEWO.".to_owned(),
+                licence_url: LICENCE_URL.to_owned(),
+                change_notice: CHANGE_NOTICE.to_owned(),
             },
         )]),
         Arc::new(FixedCorrelation),
@@ -782,6 +874,105 @@ async fn vocabulary_http_delete_answers_empty_204_or_contract_codes() -> Result<
         schemas.check(API_ERROR, &reply.body)?;
     }
     Ok(())
+}
+
+/// Contract `SourceSummary` of a source under the shared test licence.
+fn source_json(id: &str, name: &str, label: &str, activated_at: &str) -> Value {
+    json!({
+        "sourceId": id,
+        "sourceName": name,
+        "activeVersionLabel": label,
+        "activatedAt": activated_at,
+        "licenceId": "CC-BY-SA-4.0",
+        "licenceUrl": LICENCE_URL,
+        "changeNotice": CHANGE_NOTICE,
+    })
+}
+
+/// Asserts that the route lists exactly `expected`, in order.
+async fn assert_data_sources(app: &Router, expected: &[Value]) -> Result<()> {
+    let reply = send(app, "GET", VOCABULARY_DATA_SOURCES_PATH, Body::empty()).await?;
+    ensure!(reply.status == StatusCode::OK, "sources: {}", reply.body);
+    ensure!(reply.cache_control.as_deref() == Some("no-store"));
+    Schemas::load()?.check(DATA_SOURCE_LIST, &reply.body)?;
+    assert_eq!(reply.body, json!({ "sources": expected }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_data_sources_are_the_enabled_sources_of_the_registry() -> Result<()> {
+    let expected = [SECOND_SOURCE, SOURCE_ID].map(|id| {
+        let (name, label) = (format!("Name of {id}"), format!("{id}-20261201"));
+        source_json(id, &name, &label, "2025-12-17T19:33:20Z")
+    });
+    // The list is not personal, so it needs no completed onboarding.
+    assert_data_sources(&app(Some(route_state(false))), &expected).await?;
+
+    let flag_off = app(None);
+    let off = send(
+        &flag_off,
+        "GET",
+        VOCABULARY_DATA_SOURCES_PATH,
+        Body::empty(),
+    )
+    .await?;
+    ensure!(off.status == StatusCode::NOT_FOUND, "{}", off.body);
+    Schemas::load()?.check(API_ERROR, &off.body)
+}
+
+/// A superseded and an active version of the enabled source, and an active version of
+/// a declared source that the default registry does not enable.
+const STORED_SOURCES_SQL: &str = "\
+INSERT INTO knowledge.source_declarations (source_id, declaration_version, source_name,
+    licence_spdx, licence_url, storage_permission, source_kind, privacy_class, languages,
+    attribution_entry_url_template, attribution_change_notice, declared_at)
+SELECT 'disabled-dictionary', declaration_version, source_name, licence_spdx, licence_url,
+    storage_permission, source_kind, privacy_class, languages,
+    attribution_entry_url_template, attribution_change_notice, declared_at
+FROM knowledge.source_declarations;
+INSERT INTO knowledge.source_versions (source_version_id, source_id, declaration_version,
+    version_label, file_digest, status, imported_at, activated_at, delete_after)
+SELECT uuidv7(), v.source_id, 1, v.label, decode(repeat('ab', 32), 'hex'), v.status, now(),
+    v.activated_at::timestamptz, v.delete_after::timestamptz
+FROM (VALUES
+    ('wiktionary-en-wiktextract', '20261101', 'superseded', '2026-11-05T08:00:00Z',
+     '2027-01-04T08:00:00Z'),
+    ('wiktionary-en-wiktextract', '20261201', 'active', '2026-12-05T08:00:00Z', NULL),
+    ('disabled-dictionary', '20261201', 'active', '2026-12-05T08:00:00Z', NULL)
+) AS v (source_id, label, status, activated_at, delete_after)";
+
+#[tokio::test]
+async fn vocabulary_http_data_sources_match_the_stored_registry() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("vocabulary_http").await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE lewo_knowledge")
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await?;
+    let knowledge = KnowledgeVocabulary {
+        lookup: KnowledgeLookupRuntime::new(pool.clone(), None)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        runtime: KnowledgeRuntime::new(pool),
+    };
+    let app = app(Some(route_state_over(true, Arc::new(knowledge))));
+
+    assert_data_sources(&app, &[]).await?;
+
+    let owner = db.connect_pool().await?;
+    sqlx::raw_sql(STORED_SOURCES_SQL).execute(&owner).await?;
+    let active = source_json(SOURCE_ID, "Wiktionary", "20261201", "2026-12-05T08:00:00Z");
+    assert_data_sources(&app, &[active]).await
 }
 
 #[tokio::test]

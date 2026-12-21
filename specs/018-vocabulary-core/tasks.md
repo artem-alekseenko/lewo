@@ -112,7 +112,7 @@ Checkpoint: AC-US5-001 passes and retention deadlines hold under a controlled cl
 
 Checkpoint: AC-US6-001 passes on HTTP and web.
 
-- [ ] T062 [US6] Add data_sources to the knowledge interface and the listDataSources route in backend/crates/api_runtime/src/http/routes/vocabulary.rs. It returns enabled sources with active version label, activation time, licence and change notice. Extend vocabulary_http.rs to compare the response with the registry (FR-020, AC-US6-001) (depends: T036) (validation: cargo-test:vocabulary_http)
+- [x] T062 [US6] Add data_sources to the knowledge interface and the listDataSources route in backend/crates/api_runtime/src/http/routes/vocabulary.rs. It returns enabled sources with active version label, activation time, licence and change notice. Extend vocabulary_http.rs to compare the response with the registry (FR-020, AC-US6-001) (depends: T036) (validation: cargo-test:vocabulary_http)
 - [ ] T063 [US6] Add web/src/features/vocabulary/interface/AboutData.vue, reachable from the vocabulary view, listing each source name, version date, licence link and change notice. A web unit test checks the list against a fixture response (FR-020, AC-US6-001) (depends: T043, T062) (validation: web-typecheck; web-test-unit)
 
 ## Phase 9: Cross-story release validation

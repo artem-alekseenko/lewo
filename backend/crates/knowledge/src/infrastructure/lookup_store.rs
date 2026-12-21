@@ -16,6 +16,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use super::knowledge_repository::PgKnowledgeRepository;
 use super::l0_repository::ACTIVATION_LOCK;
+use crate::application::data_sources::{ActiveSourceStore, SourceSummary};
 use crate::application::ports::store::{
     ConceptSenseStore, KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore,
     SourceQuery, StoredSense,
@@ -24,7 +25,7 @@ use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexemeId;
 use crate::domain::normalization::NormalizedForm;
-use crate::domain::provenance::{ProvenanceEntry, SourceId};
+use crate::domain::provenance::{Licence, ProvenanceEntry, SourceId};
 use crate::domain::sense::{Gloss, SenseId};
 
 const BEGIN_SNAPSHOT_SQL: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY";
@@ -59,6 +60,19 @@ SELECT pg_catalog.uuidv7(), v.source_version_id, $2, $3, $4::text[], $5, now()
 FROM knowledge.source_versions AS v
 WHERE v.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND v.status = 'active'";
+
+/// Active versions with the declaration they were imported under (FR-020).
+const ACTIVE_SOURCES_SQL: &str = "\
+SELECT d.source_id, d.source_name, v.version_label,
+       (extract(epoch FROM v.activated_at) * 1000000)::bigint,
+       d.licence_spdx, d.licence_url, d.attribution_change_notice
+FROM knowledge.source_versions AS v
+JOIN knowledge.source_declarations AS d
+  ON d.source_id = v.source_id AND d.declaration_version = v.declaration_version
+WHERE v.status = 'active'";
+
+/// (source id, name, version label, activated at, licence, licence URL, change notice).
+type ActiveSourceRow = (String, String, String, i64, String, String, String);
 
 /// Lookup store over the runtime `lewo_knowledge` pool.
 #[derive(Debug, Clone)]
@@ -142,6 +156,32 @@ impl ConceptSenseStore for PgLookupStore {
         PgKnowledgeRepository
             .senses_by_concept(&mut conn, concept_id)
             .await
+    }
+}
+
+#[async_trait]
+impl ActiveSourceStore for PgLookupStore {
+    async fn active_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        let rows: Vec<ActiveSourceRow> = sqlx::query_as(ACTIVE_SOURCES_SQL)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        rows.into_iter()
+            .map(
+                |(id, source_name, label, activated_at, licence, licence_url, change_notice)| {
+                    let invalid = |_| KnowledgeStoreError::InvalidStoredRow;
+                    Ok(SourceSummary {
+                        source_id: SourceId::parse(&id).map_err(invalid)?,
+                        source_name,
+                        active_version_label: label,
+                        activated_at: ServerInstant::from_unix_micros(activated_at),
+                        licence: Licence::parse(&licence).map_err(invalid)?,
+                        licence_url,
+                        change_notice,
+                    })
+                },
+            )
+            .collect()
     }
 }
 
