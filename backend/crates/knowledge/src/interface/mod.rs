@@ -21,6 +21,7 @@ pub use crate::application::ports::store::KnowledgeStoreError;
 pub use crate::application::ports::telemetry::{
     LookupTelemetry, NoLookupTelemetry, SourceCallOutcome,
 };
+use crate::application::references::SenseReferenceStore;
 use crate::application::registry::{RegistryError, SourceRegistry};
 use crate::application::selection;
 pub use crate::application::selection::{SelectedSense, SelectionCheck, SenseDetails};
@@ -29,7 +30,15 @@ use crate::domain::language::LanguageTag;
 use crate::domain::sense::SenseId;
 use crate::infrastructure::lookup_store::PgLookupStore;
 use crate::infrastructure::quota_ledger::PgQuotaLedger;
+use crate::infrastructure::reference_store::PgSenseReferenceStore;
 use crate::infrastructure::wiktionary_source::WiktionarySource;
+
+/// `SenseReferenceStore` over the runtime `lewo_knowledge` pool, for the delivery of
+/// `learning` unit events (research R8).
+#[must_use]
+pub fn sense_references(pool: PgPool) -> Arc<dyn SenseReferenceStore> {
+    Arc::new(PgSenseReferenceStore::new(pool))
+}
 
 /// Knowledge facade over the runtime `lewo_knowledge` pool with private adapter
 /// construction.

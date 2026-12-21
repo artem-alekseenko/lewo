@@ -12,5 +12,6 @@ pub mod fill_missing;
 pub mod import_snapshot;
 pub mod lookup;
 pub mod ports;
+pub mod references;
 pub mod registry;
 pub mod selection;

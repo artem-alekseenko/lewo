@@ -1,7 +1,7 @@
 //! Final application composition (T277).
 //!
 //! Extends [`super::guided_application`] with event ingestion, worker loops (outbox,
-//! experiment-analysis, retention), full observability, and full readiness. Guided
+//! experiment-analysis, retention, learning outbox), full observability, and full readiness. Guided
 //! profile and screen routes are reused rather than reconstructed (ADR-0006).
 //!
 //! Does not migrate, bind, spawn workers, or install the process tracing subscriber
@@ -57,10 +57,10 @@ use crate::workers::outbox_worker::DEFAULT_IDLE_POLL_INTERVAL as OUTBOX_IDLE_POL
 use crate::workers::retention_worker::DEFAULT_IDLE_POLL_INTERVAL as RETENTION_IDLE_POLL_INTERVAL;
 use crate::workers::{
     DEFAULT_BATCH_LIMIT, ExperimentAnalysisWorker, ExperimentAnalysisWorkerSignal,
-    ExperimentAnalysisWorkerSignals, ExperimentAnalysisWorkerStop, OutboxWorker,
-    OutboxWorkerSignal, OutboxWorkerSignals, OutboxWorkerStop, RetentionWorker,
-    RetentionWorkerSignal, RetentionWorkerSignals, RetentionWorkerStop, WorkerRegistry,
-    WorkerRegistryError, register_retention_worker,
+    ExperimentAnalysisWorkerSignals, ExperimentAnalysisWorkerStop, LEARNING_OUTBOX_WORKER_ID,
+    LearningOutboxWorker, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals, OutboxWorkerStop,
+    RetentionWorker, RetentionWorkerSignal, RetentionWorkerSignals, RetentionWorkerStop,
+    WorkerRegistry, WorkerRegistryError, register_retention_worker,
 };
 
 /// Fail-closed full-composition errors. Messages never include secrets.
@@ -100,6 +100,8 @@ pub struct Application {
     outbox_worker: OutboxWorker,
     analysis_worker: ExperimentAnalysisWorker,
     retention_worker: RetentionWorker,
+    /// Present only while the vocabulary feature is on; stops with the outbox worker.
+    learning_outbox_worker: Option<LearningOutboxWorker>,
     outbox_stop: OutboxWorkerStop,
     analysis_stop: ExperimentAnalysisWorkerStop,
     retention_stop: RetentionWorkerStop,
@@ -226,11 +228,18 @@ impl Application {
             profile_cleanup,
             onboarding_cleanup,
             DEFAULT_BATCH_LIMIT,
-            signals,
+            signals.clone(),
             RETENTION_IDLE_POLL_INTERVAL,
         );
         let mut worker_registry = WorkerRegistry::new();
         register_retention_worker(&mut worker_registry)?;
+        let learning_outbox_worker = parts
+            .vocabulary
+            .as_ref()
+            .map(|vocabulary| vocabulary.learning_outbox_worker(signals));
+        if learning_outbox_worker.is_some() {
+            worker_registry.register(LEARNING_OUTBOX_WORKER_ID)?;
+        }
 
         Ok(Self {
             router,
@@ -242,6 +251,7 @@ impl Application {
             outbox_worker,
             analysis_worker,
             retention_worker,
+            learning_outbox_worker,
             outbox_stop: OutboxWorkerStop::new(),
             analysis_stop: ExperimentAnalysisWorkerStop::new(),
             retention_stop: RetentionWorkerStop::new(),
@@ -336,9 +346,16 @@ impl Application {
             let stop = self.retention_stop.clone();
             async move { worker.run_until_stopped(&stop).await }
         });
+        let learning_outbox_handle = self.learning_outbox_worker.map(|worker| {
+            let stop = self.outbox_stop.clone();
+            tokio::spawn(async move { worker.run_until_stopped(&stop).await })
+        });
         let outbox_abort = outbox_handle.abort_handle();
         let analysis_abort = analysis_handle.abort_handle();
         let retention_abort = retention_handle.abort_handle();
+        let learning_outbox_abort = learning_outbox_handle
+            .as_ref()
+            .map(|handle| handle.abort_handle());
         let join_timeout = drain.timeout();
         let serve_result = serve_until_drained(listener, self.router, drain.clone(), async {
             termination_signal().await;
@@ -348,6 +365,9 @@ impl Application {
             let _ = outbox_handle.await;
             let _ = analysis_handle.await;
             let _ = retention_handle.await;
+            if let Some(handle) = learning_outbox_handle {
+                let _ = handle.await;
+            }
         })
         .await
         .is_err()
@@ -355,6 +375,9 @@ impl Application {
             outbox_abort.abort();
             analysis_abort.abort();
             retention_abort.abort();
+            if let Some(abort) = learning_outbox_abort {
+                abort.abort();
+            }
         }
         self.pools.identity_access.pool().close().await;
         self.pools.language_profile.pool().close().await;
@@ -595,6 +618,11 @@ mod tests {
             );
         let application = Application::from_source(&source).expect("assemble");
         assert!(application.vocabulary.is_some());
+        assert!(application.learning_outbox_worker.is_some());
+        assert_eq!(
+            application.worker_ids().last(),
+            Some(&LEARNING_OUTBOX_WORKER_ID)
+        );
         for path in ["/api/v1/vocabulary/lookups", "/api/v1/vocabulary/entries"] {
             let (status, _, body) = post_vocabulary(&application, path).await;
             assert_eq!(status, 401, "{path}: {body}");

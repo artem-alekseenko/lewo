@@ -5,8 +5,10 @@
 //! the unit, so the event exists exactly when the change commits. The payload is
 //! `{unit_id, sense_ids}` and carries no user id.
 
+use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 
+use super::ports::PortUnavailable;
 use crate::domain::learning_unit::{DeletedUnit, LearningUnit, LearningUnitId, SenseId};
 
 /// Event type of a created unit.
@@ -63,4 +65,57 @@ impl LearningUnitDeletedV1 {
             occurred_at: unit.at,
         }
     }
+}
+
+/// Identity of one stored outbox event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutboxEventId([u8; 16]);
+
+impl OutboxEventId {
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
+
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+/// An event read back from the outbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LearningUnitEvent {
+    Created(LearningUnitCreatedV1),
+    Deleted(LearningUnitDeletedV1),
+}
+
+/// An event handed to one worker for delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimedEvent {
+    pub event_id: OutboxEventId,
+    pub event: LearningUnitEvent,
+    /// Delivery attempts including this one.
+    pub attempt_count: i32,
+}
+
+/// Delivery side of the outbox. Events are delivered at least once, so the consumer
+/// recognises a repeated [`OutboxEventId`].
+#[async_trait]
+pub trait LearningOutbox: Send + Sync {
+    /// Takes the next available event, or `None`. The event becomes available again
+    /// after a growing delay unless it is acknowledged; it is never given up, because a
+    /// lost event would leave wrong reference counts. A deleted event waits until the
+    /// created event of its unit is acknowledged.
+    async fn claim(&self) -> Result<Option<ClaimedEvent>, PortUnavailable>;
+
+    /// Marks a delivered event as processed; repeating it succeeds.
+    async fn acknowledge(&self, id: OutboxEventId) -> Result<(), PortUnavailable>;
+
+    /// Stores the closed code of a failed attempt.
+    async fn record_failure(
+        &self,
+        id: OutboxEventId,
+        error_code: &'static str,
+    ) -> Result<(), PortUnavailable>;
 }

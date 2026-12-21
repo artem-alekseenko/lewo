@@ -10,7 +10,7 @@ use std::iter;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime};
+use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime, sense_references};
 use language_profile::application::{
     LanguageSetId as ProfileLanguageSetId, ReadLanguageProfile, ReadLanguageProfileError,
     ReadLanguageSetVersion,
@@ -19,7 +19,7 @@ use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
     LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag,
 };
-use learning::interface::unit_store;
+use learning::interface::{learning_outbox, unit_store};
 use shared_kernel::ProductUserId;
 
 use crate::config::{RuntimeSettings, VocabularyPoolSet};
@@ -29,6 +29,8 @@ use crate::http::routes::vocabulary::{
     VocabularyRouteState,
 };
 use crate::observability::ObservabilitySignals;
+use crate::workers::outbox_worker::DEFAULT_IDLE_POLL_INTERVAL;
+use crate::workers::{LearningOutboxWorker, OutboxWorkerSignals};
 
 /// Wired vocabulary routes plus the pools to close on drain.
 #[derive(Clone)]
@@ -75,6 +77,20 @@ impl VocabularyComposition {
             correlation_ids,
         );
         Ok(Some(Self { routes, pools }))
+    }
+
+    /// Worker that delivers `learning` unit events to the `knowledge` sense references
+    /// (research R8). Does not spawn.
+    pub(crate) fn learning_outbox_worker(
+        &self,
+        signals: Arc<dyn OutboxWorkerSignals>,
+    ) -> LearningOutboxWorker {
+        LearningOutboxWorker::new(
+            learning_outbox(self.pools.learning.pool().clone()),
+            sense_references(self.pools.knowledge.pool().clone()),
+            signals,
+            DEFAULT_IDLE_POLL_INTERVAL,
+        )
     }
 
     pub(crate) async fn close(&self) {
