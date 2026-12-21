@@ -127,10 +127,10 @@ impl ConfirmSense<'_> {
             command.operation_id,
             OperationKind::Confirm,
             digest,
-            SavedEntry {
+            Some(SavedEntry {
                 entry: EntryRecord::of(&unit),
                 created: false,
-            },
+            }),
             session.now(),
         );
         session.insert_operation(&operation).await?;

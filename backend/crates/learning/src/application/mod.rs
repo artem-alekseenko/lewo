@@ -7,6 +7,8 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod confirm_sense;
+pub mod delete_entry;
+pub mod list_entries;
 pub mod outbox;
 pub mod ports;
 pub mod save_entry;

@@ -54,9 +54,10 @@ use knowledge::domain::sense::{Gloss, SenseId as KnowledgeSenseId, SenseStatus};
 use knowledge::interface::{
     KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
 };
-use learning::application::outbox::LearningUnitCreatedV1;
+use learning::application::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
 use learning::application::ports::{
-    EntryRecord, PortUnavailable, SavedEntry, UnitLanguageSetPort, UnitSession, UnitStore,
+    EntryPosition, EntryRecord, PortUnavailable, SavedEntry, UnitLanguageSetPort, UnitSession,
+    UnitStore,
 };
 use learning::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
@@ -345,6 +346,14 @@ impl UnitSession for Session {
         }))
     }
 
+    async fn units_after(
+        &mut self,
+        _after: Option<EntryPosition>,
+        _limit: u32,
+    ) -> Result<Vec<EntryRecord>, PortUnavailable> {
+        Ok(Vec::new())
+    }
+
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
         Ok(0)
     }
@@ -362,9 +371,17 @@ impl UnitSession for Session {
         Ok(())
     }
 
+    async fn delete_unit(&mut self, _id: LearningUnitId) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn was_deleted(&mut self, _id: LearningUnitId) -> Result<bool, PortUnavailable> {
+        Ok(false)
+    }
+
     async fn insert_operation(
         &mut self,
-        _operation: &VocabularyOperation<SavedEntry>,
+        _operation: &VocabularyOperation<Option<SavedEntry>>,
     ) -> Result<(), PortUnavailable> {
         Ok(())
     }
@@ -381,6 +398,13 @@ impl UnitSession for Session {
     async fn insert_created_event(
         &mut self,
         _event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_deleted_event(
+        &mut self,
+        _event: &LearningUnitDeletedV1,
     ) -> Result<(), PortUnavailable> {
         Ok(())
     }

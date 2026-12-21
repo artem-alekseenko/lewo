@@ -135,7 +135,7 @@ impl SaveEntry<'_> {
             command.operation_id,
             OperationKind::Save,
             digest,
-            saved.clone(),
+            Some(saved.clone()),
             session.now(),
         );
         session.insert_operation(&operation).await?;
@@ -281,14 +281,18 @@ pub(crate) mod tests {
     use shared_kernel::ServerInstant;
 
     use super::*;
-    use crate::application::ports::ServedSense;
+    use crate::application::outbox::LearningUnitDeletedV1;
+    use crate::application::ports::{EntryPosition, ServedSense};
     use crate::domain::learning_unit::{LanguageSetId, LearningUnitId};
 
     #[derive(Debug, Clone, Default)]
     pub(crate) struct State {
         pub(crate) units: Vec<EntryRecord>,
-        pub(crate) operations: Vec<VocabularyOperation<SavedEntry>>,
+        pub(crate) operations: Vec<VocabularyOperation<Option<SavedEntry>>>,
         pub(crate) audits: usize,
+        /// Units with an audit record of kind `delete`.
+        audited_deletes: Vec<LearningUnitId>,
+        pub(crate) deleted_events: Vec<LearningUnitDeletedV1>,
         events: Vec<LearningUnitCreatedV1>,
         extra_units: u64,
         next_id: u8,
@@ -327,21 +331,7 @@ pub(crate) mod tests {
             &mut self,
             id: OperationId,
         ) -> Result<Option<VocabularyOperation<Option<SavedEntry>>>, PortUnavailable> {
-            Ok(self
-                .state
-                .operations
-                .iter()
-                .find(|o| o.id() == id)
-                .map(|o| {
-                    VocabularyOperation::record(
-                        o.owner(),
-                        o.id(),
-                        o.kind(),
-                        *o.payload_digest(),
-                        Some(o.result().clone()),
-                        o.created_at(),
-                    )
-                }))
+            Ok(self.state.operations.iter().find(|o| o.id() == id).cloned())
         }
         async fn delete_operation(&mut self, id: OperationId) -> Result<(), PortUnavailable> {
             self.state.operations.retain(|o| o.id() != id);
@@ -364,6 +354,20 @@ pub(crate) mod tests {
         ) -> Result<Option<EntryRecord>, PortUnavailable> {
             Ok(self.state.units.iter().find(|u| u.unit_id == id).cloned())
         }
+        async fn units_after(
+            &mut self,
+            after: Option<EntryPosition>,
+            limit: u32,
+        ) -> Result<Vec<EntryRecord>, PortUnavailable> {
+            let key = |at: ServerInstant, id: LearningUnitId| (at.as_unix_micros(), id);
+            let mut units = self.state.units.clone();
+            units.retain(|u| {
+                after.is_none_or(|a| key(u.created_at, u.unit_id) < key(a.created_at, a.unit_id))
+            });
+            units.sort_by_key(|u| std::cmp::Reverse(key(u.created_at, u.unit_id)));
+            units.truncate(limit as usize);
+            Ok(units)
+        }
         async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
             Ok(self.state.units.len() as u64 + self.state.extra_units)
         }
@@ -384,20 +388,30 @@ pub(crate) mod tests {
             unit.selections.insert(language.clone(), sense_id);
             Ok(())
         }
+        async fn delete_unit(&mut self, id: LearningUnitId) -> Result<(), PortUnavailable> {
+            self.state.units.retain(|u| u.unit_id != id);
+            Ok(())
+        }
+        async fn was_deleted(&mut self, id: LearningUnitId) -> Result<bool, PortUnavailable> {
+            Ok(self.state.audited_deletes.contains(&id))
+        }
         async fn insert_operation(
             &mut self,
-            operation: &VocabularyOperation<SavedEntry>,
+            operation: &VocabularyOperation<Option<SavedEntry>>,
         ) -> Result<(), PortUnavailable> {
             self.state.operations.push(operation.clone());
             Ok(())
         }
         async fn insert_audit(
             &mut self,
-            _: OperationKind,
+            kind: OperationKind,
             _: OperationId,
-            _: LearningUnitId,
+            unit_id: LearningUnitId,
         ) -> Result<(), PortUnavailable> {
             self.state.audits += 1;
+            if kind == OperationKind::Delete {
+                self.state.audited_deletes.push(unit_id);
+            }
             Ok(())
         }
         async fn insert_created_event(
@@ -405,6 +419,13 @@ pub(crate) mod tests {
             event: &LearningUnitCreatedV1,
         ) -> Result<(), PortUnavailable> {
             self.state.events.push(event.clone());
+            Ok(())
+        }
+        async fn insert_deleted_event(
+            &mut self,
+            event: &LearningUnitDeletedV1,
+        ) -> Result<(), PortUnavailable> {
+            self.state.deleted_events.push(event.clone());
             Ok(())
         }
         async fn commit(self: Box<Self>) -> Result<(), PortUnavailable> {

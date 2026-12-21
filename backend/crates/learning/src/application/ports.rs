@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use shared_kernel::{ProductUserId, ServerInstant};
 
-use super::outbox::LearningUnitCreatedV1;
+use super::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
 use crate::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
     LearningUnitId, SenseId,
@@ -120,6 +120,13 @@ pub struct SavedEntry {
     pub created: bool,
 }
 
+/// Place of a unit in the owner's list, which is ordered by creation time and then id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryPosition {
+    pub created_at: ServerInstant,
+    pub unit_id: LearningUnitId,
+}
+
 /// Opens owner-scoped write sessions on schema `learning`.
 #[async_trait]
 pub trait UnitStore: Send + Sync {
@@ -155,6 +162,14 @@ pub trait UnitSession: Send {
     /// The owner's unit `id`; `None` also for another owner's unit (FR-009).
     async fn unit(&mut self, id: LearningUnitId) -> Result<Option<EntryRecord>, PortUnavailable>;
 
+    /// At most `limit` units of the owner, newest first, that follow `after` in the
+    /// list (FR-007).
+    async fn units_after(
+        &mut self,
+        after: Option<EntryPosition>,
+        limit: u32,
+    ) -> Result<Vec<EntryRecord>, PortUnavailable>;
+
     /// Number of the owner's units (FR-010).
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable>;
 
@@ -169,10 +184,17 @@ pub trait UnitSession: Send {
         sense_id: SenseId,
     ) -> Result<(), PortUnavailable>;
 
-    /// Inserts the operation record with its result (FR-006).
+    /// Removes the owner's unit `id` with its selections (FR-008).
+    async fn delete_unit(&mut self, id: LearningUnitId) -> Result<(), PortUnavailable>;
+
+    /// Whether the owner has deleted unit `id` before, by its audit record.
+    async fn was_deleted(&mut self, id: LearningUnitId) -> Result<bool, PortUnavailable>;
+
+    /// Inserts the operation record with its result (FR-006). The result is `None` for
+    /// `delete`.
     async fn insert_operation(
         &mut self,
-        operation: &VocabularyOperation<SavedEntry>,
+        operation: &VocabularyOperation<Option<SavedEntry>>,
     ) -> Result<(), PortUnavailable>;
 
     /// Appends an audit record without typed forms (FR-025).
@@ -187,6 +209,12 @@ pub trait UnitSession: Send {
     async fn insert_created_event(
         &mut self,
         event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable>;
+
+    /// Appends a `LearningUnitDeletedV1` event to the outbox (research R8, FR-021).
+    async fn insert_deleted_event(
+        &mut self,
+        event: &LearningUnitDeletedV1,
     ) -> Result<(), PortUnavailable>;
 
     async fn commit(self: Box<Self>) -> Result<(), PortUnavailable>;

@@ -7,7 +7,7 @@
 
 use shared_kernel::ServerInstant;
 
-use crate::domain::learning_unit::{LearningUnit, LearningUnitId, SenseId};
+use crate::domain::learning_unit::{DeletedUnit, LearningUnit, LearningUnitId, SenseId};
 
 /// Event type of a created unit.
 pub const LEARNING_UNIT_CREATED_V1: &str = "LearningUnitCreatedV1";
@@ -33,6 +33,34 @@ impl LearningUnitCreatedV1 {
             unit_id: unit.id(),
             sense_ids: unit.selections().values().copied().collect(),
             occurred_at: unit.created_at(),
+        }
+    }
+}
+
+/// Event type of a deleted unit.
+pub const LEARNING_UNIT_DELETED_V1: &str = "LearningUnitDeletedV1";
+
+/// Version of [`LearningUnitDeletedV1`].
+pub const LEARNING_UNIT_DELETED_VERSION: i32 = 1;
+
+/// A unit that referenced these senses was deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearningUnitDeletedV1 {
+    pub unit_id: LearningUnitId,
+    /// Senses the unit referenced, in language tag order.
+    pub sense_ids: Vec<SenseId>,
+    /// Server commit time of the deletion.
+    pub occurred_at: ServerInstant,
+}
+
+impl LearningUnitDeletedV1 {
+    /// Event of a removed unit; the owner is left out.
+    #[must_use]
+    pub fn of(unit: &DeletedUnit) -> Self {
+        Self {
+            unit_id: unit.unit_id,
+            sense_ids: unit.sense_ids.clone(),
+            occurred_at: unit.at,
         }
     }
 }

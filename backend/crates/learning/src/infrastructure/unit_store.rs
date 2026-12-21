@@ -15,9 +15,12 @@ use shared_kernel::{ProductUserId, ServerInstant};
 use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::application::outbox::{
-    LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION, LearningUnitCreatedV1,
+    LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION, LEARNING_UNIT_DELETED_V1,
+    LEARNING_UNIT_DELETED_VERSION, LearningUnitCreatedV1, LearningUnitDeletedV1,
 };
-use crate::application::ports::{EntryRecord, PortUnavailable, SavedEntry, UnitSession, UnitStore};
+use crate::application::ports::{
+    EntryPosition, EntryRecord, PortUnavailable, SavedEntry, UnitSession, UnitStore,
+};
 use crate::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetVersion, LanguageTag, LearningUnit, LearningUnitId,
     SenseId,
@@ -85,16 +88,44 @@ const UNIT_SQL: &str = concat!(
     id!(2)
 );
 
-const SELECTIONS_SQL: &str = concat!(
-    "SELECT lang, pg_catalog.uuid_send(sense_id) FROM learning.unit_selections ",
-    "WHERE unit_id = ",
+/// Newest first, read along `learning_units_owner_created_idx`.
+const UNITS_AFTER_SQL: &str = concat!(
+    "SELECT pg_catalog.uuid_send(unit_id), pg_catalog.uuid_send(concept_id), ",
+    "pg_catalog.uuid_send(language_set_id), language_set_version, typed_lang, ",
+    "(extract(epoch FROM created_at) * 1000000)::bigint ",
+    "FROM learning.learning_units WHERE product_user_id = ",
     id!(1),
-    " ORDER BY lang"
+    " AND ($2::bigint IS NULL OR (created_at, unit_id) < (",
+    at!(2),
+    ", ",
+    id!(3),
+    ")) ORDER BY created_at DESC, unit_id DESC LIMIT $4::bigint"
 );
+
+const SELECTIONS_SQL: &str = "\
+SELECT pg_catalog.uuid_send(unit_id), lang, pg_catalog.uuid_send(sense_id)
+FROM learning.unit_selections WHERE unit_id IN (
+    SELECT pg_catalog.encode(t.id, 'hex')::uuid FROM unnest($1::bytea[]) AS t(id))";
 
 const COUNT_SQL: &str = concat!(
     "SELECT count(*) FROM learning.learning_units WHERE product_user_id = ",
     id!(1)
+);
+
+/// Selections are removed by the foreign key cascade.
+const DELETE_UNIT_SQL: &str = concat!(
+    "DELETE FROM learning.learning_units WHERE product_user_id = ",
+    id!(1),
+    " AND unit_id = ",
+    id!(2)
+);
+
+const WAS_DELETED_SQL: &str = concat!(
+    "SELECT EXISTS (SELECT 1 FROM learning.learning_audit_records WHERE product_user_id = ",
+    id!(1),
+    " AND unit_id = ",
+    id!(2),
+    " AND kind = 'delete')"
 );
 
 const INSERT_UNIT_SQL: &str = concat!(
@@ -216,27 +247,67 @@ impl PgUnitSession {
             .fetch_optional(&mut *self.tx)
             .await
             .map_err(unavailable)?;
-        let Some((unit_id, concept_id, set_id, version, typed, created_at)) = row else {
+        let Some(row) = row else {
             return Ok(None);
         };
-        let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(SELECTIONS_SQL)
-            .bind(unit_id.as_slice())
+        Ok(self.with_selections(vec![row]).await?.pop())
+    }
+
+    /// Unit records of `rows` in the same order, with their selections.
+    async fn with_selections(
+        &mut self,
+        rows: Vec<UnitRow>,
+    ) -> Result<Vec<EntryRecord>, PortUnavailable> {
+        let unit_ids: Vec<&[u8]> = rows.iter().map(|row| row.0.as_slice()).collect();
+        let selected: Vec<(Vec<u8>, String, Vec<u8>)> = sqlx::query_as(SELECTIONS_SQL)
+            .bind(unit_ids)
             .fetch_all(&mut *self.tx)
             .await
             .map_err(unavailable)?;
-        let mut selections = BTreeMap::new();
-        for (language, sense_id) in rows {
-            selections.insert(tag(&language)?, SenseId::from_bytes(uuid(&sense_id)?));
+        let mut selections: BTreeMap<Vec<u8>, BTreeMap<LanguageTag, SenseId>> = BTreeMap::new();
+        for (unit_id, language, sense_id) in selected {
+            selections
+                .entry(unit_id)
+                .or_default()
+                .insert(tag(&language)?, SenseId::from_bytes(uuid(&sense_id)?));
         }
-        Ok(Some(EntryRecord {
-            unit_id: LearningUnitId::from_bytes(uuid(&unit_id)?),
-            concept_id: ConceptId::from_bytes(uuid(&concept_id)?),
-            language_set_id: LanguageSetId::from_bytes(uuid(&set_id)?),
-            language_set_version: version_of(version)?,
-            typed_language: tag(&typed)?,
-            selections,
-            created_at: ServerInstant::from_unix_micros(created_at),
-        }))
+        let mut entries = Vec::with_capacity(rows.len());
+        for (unit_id, concept_id, set_id, version, typed, created_at) in rows {
+            entries.push(EntryRecord {
+                unit_id: LearningUnitId::from_bytes(uuid(&unit_id)?),
+                concept_id: ConceptId::from_bytes(uuid(&concept_id)?),
+                language_set_id: LanguageSetId::from_bytes(uuid(&set_id)?),
+                language_set_version: version_of(version)?,
+                typed_language: tag(&typed)?,
+                selections: selections.remove(&unit_id).unwrap_or_default(),
+                created_at: ServerInstant::from_unix_micros(created_at),
+            });
+        }
+        Ok(entries)
+    }
+
+    /// Appends one event of a unit to the outbox.
+    async fn insert_event(
+        &mut self,
+        (event_type, event_version): (&'static str, i32),
+        occurred_at: ServerInstant,
+        unit_id: LearningUnitId,
+        sense_ids: &[SenseId],
+    ) -> Result<(), PortUnavailable> {
+        let senses: Vec<&[u8]> = sense_ids
+            .iter()
+            .map(|sense| sense.as_bytes().as_slice())
+            .collect();
+        sqlx::query(INSERT_OUTBOX_SQL)
+            .bind(event_type)
+            .bind(event_version)
+            .bind(occurred_at.as_unix_micros())
+            .bind(unit_id.as_bytes().as_slice())
+            .bind(senses)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 }
 
@@ -307,6 +378,22 @@ impl UnitSession for PgUnitSession {
         self.load_unit(UNIT_SQL, id.as_bytes()).await
     }
 
+    async fn units_after(
+        &mut self,
+        after: Option<EntryPosition>,
+        limit: u32,
+    ) -> Result<Vec<EntryRecord>, PortUnavailable> {
+        let rows: Vec<UnitRow> = sqlx::query_as(UNITS_AFTER_SQL)
+            .bind(self.owner.as_bytes().as_slice())
+            .bind(after.map(|position| position.created_at.as_unix_micros()))
+            .bind(after.map(|position| position.unit_id.as_bytes().to_vec()))
+            .bind(i64::from(limit))
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        self.with_selections(rows).await
+    }
+
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
         let count: i64 = sqlx::query_scalar(COUNT_SQL)
             .bind(self.owner.as_bytes().as_slice())
@@ -361,16 +448,39 @@ impl UnitSession for PgUnitSession {
         Ok(())
     }
 
+    async fn delete_unit(&mut self, id: LearningUnitId) -> Result<(), PortUnavailable> {
+        sqlx::query(DELETE_UNIT_SQL)
+            .bind(self.owner.as_bytes().as_slice())
+            .bind(id.as_bytes().as_slice())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn was_deleted(&mut self, id: LearningUnitId) -> Result<bool, PortUnavailable> {
+        sqlx::query_scalar(WAS_DELETED_SQL)
+            .bind(self.owner.as_bytes().as_slice())
+            .bind(id.as_bytes().as_slice())
+            .fetch_one(&mut *self.tx)
+            .await
+            .map_err(unavailable)
+    }
+
     async fn insert_operation(
         &mut self,
-        operation: &VocabularyOperation<SavedEntry>,
+        operation: &VocabularyOperation<Option<SavedEntry>>,
     ) -> Result<(), PortUnavailable> {
+        let result = operation
+            .result()
+            .as_ref()
+            .map_or_else(|| json!({}), encode_saved);
         sqlx::query(INSERT_OPERATION_SQL)
             .bind(self.owner.as_bytes().as_slice())
             .bind(operation.id().as_bytes().as_slice())
             .bind(kind_str(operation.kind()))
             .bind(operation.payload_digest().0.as_slice())
-            .bind(encode_saved(operation.result()))
+            .bind(result)
             .bind(operation.created_at().as_unix_micros())
             .bind(operation.expires_at().as_unix_micros())
             .execute(&mut *self.tx)
@@ -401,21 +511,18 @@ impl UnitSession for PgUnitSession {
         &mut self,
         event: &LearningUnitCreatedV1,
     ) -> Result<(), PortUnavailable> {
-        let senses: Vec<&[u8]> = event
-            .sense_ids
-            .iter()
-            .map(|sense| sense.as_bytes().as_slice())
-            .collect();
-        sqlx::query(INSERT_OUTBOX_SQL)
-            .bind(LEARNING_UNIT_CREATED_V1)
-            .bind(LEARNING_UNIT_CREATED_VERSION)
-            .bind(event.occurred_at.as_unix_micros())
-            .bind(event.unit_id.as_bytes().as_slice())
-            .bind(senses)
-            .execute(&mut *self.tx)
+        let kind = (LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION);
+        self.insert_event(kind, event.occurred_at, event.unit_id, &event.sense_ids)
             .await
-            .map_err(unavailable)?;
-        Ok(())
+    }
+
+    async fn insert_deleted_event(
+        &mut self,
+        event: &LearningUnitDeletedV1,
+    ) -> Result<(), PortUnavailable> {
+        let kind = (LEARNING_UNIT_DELETED_V1, LEARNING_UNIT_DELETED_VERSION);
+        self.insert_event(kind, event.occurred_at, event.unit_id, &event.sense_ids)
+            .await
     }
 
     async fn commit(self: Box<Self>) -> Result<(), PortUnavailable> {
