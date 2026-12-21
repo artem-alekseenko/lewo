@@ -20,6 +20,7 @@ import {
   ANIMAL_CONCEPT_ID,
   DOG_LOOKUP,
   DOG_PRESELECTED,
+  DOG_SENSES,
   DOG_PROFILE,
   LANGUAGE_PROFILE_PATH,
   LANGUAGE_SET_VERSION,
@@ -194,7 +195,7 @@ test.describe("vocabulary lookup keyboard e2e (T044, AC-US1-001)", () => {
       languageSetVersion: LANGUAGE_SET_VERSION,
       typedLanguage: "en",
       conceptId: ANIMAL_CONCEPT_ID,
-      selections: DOG_PRESELECTED,
+      selections: { en: DOG_SENSES.en.senseId, ...DOG_PRESELECTED },
     });
     expect(backend.saves[0]?.operationId).toEqual(expect.any(String));
     await expectNoAxeViolations(page);

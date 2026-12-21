@@ -33,6 +33,7 @@ import {
   ANIMAL_CONCEPT_ID,
   DOG_LOOKUP,
   DOG_PRESELECTED,
+  DOG_SENSES,
   DOG_PROFILE,
   LANGUAGE_SET_VERSION,
   VOCABULARY_ENTRIES_PATH,
@@ -211,7 +212,7 @@ describe("vocabulary WCAG 2.2 AA automated checks (T044)", () => {
       languageSetVersion: LANGUAGE_SET_VERSION,
       typedLanguage: "en",
       conceptId: ANIMAL_CONCEPT_ID,
-      selections: DOG_PRESELECTED,
+      selections: { en: DOG_SENSES.en.senseId, ...DOG_PRESELECTED },
     });
     const outcome = await save_.mock.results[0]?.value;
     expect(outcome).toMatchObject({

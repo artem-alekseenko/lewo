@@ -146,6 +146,7 @@ describe("vocabulary LookupView", () => {
         conceptId: "01937b2a-0000-7000-8000-00000000c002",
         languageSetVersion: 4,
         selections: {
+          he: "01937b2a-0000-7000-8000-00000000b201",
           ru: "01937b2a-0000-7000-8000-00000000b203",
           en: "01937b2a-0000-7000-8000-00000000b202",
         },
