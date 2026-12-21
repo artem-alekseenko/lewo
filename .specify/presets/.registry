@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "lewo": {
+      "version": "0.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:750e431a17aa0b827ed52e8b66a9aa1dcf78cea324763796a385803980b0d0e0",
+      "enabled": true,
+      "priority": 5,
+      "registered_commands": {
+        "grok": [
+          "speckit.tasks",
+          "speckit.specify",
+          "speckit.clarify",
+          "speckit.plan",
+          "speckit.analyze",
+          "speckit.implement"
+        ],
+        "codex": [
+          "speckit.tasks",
+          "speckit.specify",
+          "speckit.clarify",
+          "speckit.plan",
+          "speckit.analyze",
+          "speckit.implement"
+        ],
+        "claude": [
+          "speckit.tasks",
+          "speckit.specify",
+          "speckit.clarify",
+          "speckit.plan",
+          "speckit.analyze",
+          "speckit.implement"
+        ],
+        "cursor-agent": [
+          "speckit.tasks",
+          "speckit.specify",
+          "speckit.clarify",
+          "speckit.plan",
+          "speckit.analyze",
+          "speckit.implement"
+        ]
+      },
+      "registered_skills": {
+        "grok": [
+          "speckit-tasks",
+          "speckit-specify",
+          "speckit-clarify",
+          "speckit-plan",
+          "speckit-analyze",
+          "speckit-implement"
+        ],
+        "codex": [
+          "speckit-tasks",
+          "speckit-specify",
+          "speckit-clarify",
+          "speckit-plan",
+          "speckit-analyze",
+          "speckit-implement"
+        ],
+        "claude": [
+          "speckit-tasks",
+          "speckit-specify",
+          "speckit-clarify",
+          "speckit-plan",
+          "speckit-analyze",
+          "speckit-implement"
+        ],
+        "cursor-agent": [
+          "speckit-tasks",
+          "speckit-specify",
+          "speckit-clarify",
+          "speckit-plan",
+          "speckit-analyze",
+          "speckit-implement"
+        ]
+      },
+      "installed_at": "2026-12-13T19:22:48.431688+00:00"
+    }
+  }
+}

@@ -3,7 +3,9 @@
 //! Schedules and observes bounded cleanup batches by calling module-owned cleanup
 //! services. Cleanup *rules* stay in those services. This composition loop never
 //! issues SQL, imports SQLx, looks up an owner, or queries another module's private
-//! tables. Registry registration and process lifecycle remain later tasks.
+//! tables. Registry registration and process lifecycle remain later tasks. The
+//! `knowledge` batch (LEWO-018-T059, FR-014, FR-016) runs only while the vocabulary
+//! feature is on.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +15,11 @@ use identity_access::application::{
     CleanupRetention as IdentityCleanupRetention,
     CleanupRetentionCommand as IdentityCleanupCommand,
     CleanupRetentionError as IdentityCleanupError, IdentityCleanupOutcome,
+};
+use knowledge::application::ports::store::KnowledgeStoreError;
+use knowledge::application::retention::{
+    RetentionOutcome as KnowledgeRetentionOutcome, RetentionStore as KnowledgeRetentionStore,
+    run_retention as run_knowledge_retention,
 };
 use language_profile::application::{
     CleanupRetention as LanguageProfileCleanupRetention,
@@ -61,6 +68,7 @@ pub enum RetentionCleanupModule {
     Identity,
     LanguageProfile,
     Onboarding,
+    Knowledge,
 }
 
 /// Closed fail-closed reason for a module cleanup batch (FR-OBS-003).
@@ -80,6 +88,10 @@ pub enum RetentionWorkerSignal {
         language_profile_operations_compacted: u64,
         language_profile_audits_deleted: u64,
         onboarding_deleted: u64,
+    },
+    KnowledgeBatch {
+        lookup_records_deleted: u64,
+        l0_rows_deleted: u64,
     },
     Idle,
     InvalidBatchLimit,
@@ -119,6 +131,7 @@ struct ObservedCounts {
     language_profile_operations_compacted: u64,
     language_profile_audits_deleted: u64,
     onboarding_deleted: u64,
+    knowledge: KnowledgeRetentionOutcome,
 }
 
 impl ObservedCounts {
@@ -152,6 +165,20 @@ impl ObservedCounts {
             language_profile_audits_deleted: self.language_profile_audits_deleted,
             onboarding_deleted: self.onboarding_deleted,
         }
+    }
+
+    /// Emits the counts of every batch that deleted rows. Returns whether any did.
+    fn emit(self, signals: &dyn RetentionWorkerSignals) -> bool {
+        if self.has_work() {
+            signals.emit(self.batch_signal());
+        }
+        if !self.knowledge.is_empty() {
+            signals.emit(RetentionWorkerSignal::KnowledgeBatch {
+                lookup_records_deleted: self.knowledge.lookup_records_deleted,
+                l0_rows_deleted: self.knowledge.l0_rows_deleted,
+            });
+        }
+        self.has_work() || !self.knowledge.is_empty()
     }
 }
 
@@ -202,11 +229,22 @@ fn onboarding_reason(error: OnboardingCleanupError) -> RetentionClosedReason {
     }
 }
 
-/// Tokio poll loop over public identity, language-profile, and onboarding cleanup services.
+fn knowledge_reason(error: KnowledgeStoreError) -> RetentionClosedReason {
+    match error {
+        KnowledgeStoreError::Unavailable | KnowledgeStoreError::SourceVersionReplaced => {
+            RetentionClosedReason::Unavailable
+        }
+        KnowledgeStoreError::InvalidStoredRow => RetentionClosedReason::CorruptStoredState,
+    }
+}
+
+/// Tokio poll loop over public identity, language-profile, onboarding, and knowledge
+/// cleanup services.
 pub struct RetentionWorker {
     identity: IdentityCleanupRetention,
     language_profile: LanguageProfileCleanupRetention,
     onboarding: OnboardingCleanupRetention,
+    knowledge: Option<Arc<dyn KnowledgeRetentionStore>>,
     batch_limit: u32,
     signals: Arc<dyn RetentionWorkerSignals>,
     idle_poll_interval: Duration,
@@ -226,10 +264,18 @@ impl RetentionWorker {
             identity,
             language_profile,
             onboarding,
+            knowledge: None,
             batch_limit,
             signals,
             idle_poll_interval,
         }
+    }
+
+    /// Adds `knowledge` retention; `None` while the vocabulary feature is off.
+    #[must_use]
+    pub fn with_knowledge(mut self, store: Option<Arc<dyn KnowledgeRetentionStore>>) -> Self {
+        self.knowledge = store;
+        self
     }
 
     /// Drain bounded cleanup batches until [`RetentionWorkerStop::request_stop`]. Does not spawn.
@@ -324,18 +370,30 @@ impl RetentionWorker {
             }
         }
 
+        if let Some(store) = &self.knowledge {
+            if stop.is_stop_requested() {
+                return self.finish(counts, unavailable);
+            }
+            match run_knowledge_retention(store.as_ref(), self.batch_limit).await {
+                Ok(outcome) => counts.knowledge = outcome,
+                Err(error) => {
+                    unavailable = true;
+                    self.signals.emit(RetentionWorkerSignal::ModuleFailed {
+                        module: RetentionCleanupModule::Knowledge,
+                        reason: knowledge_reason(error),
+                    });
+                }
+            }
+        }
+
         self.finish(counts, unavailable)
     }
 
     fn finish(&self, counts: ObservedCounts, unavailable: bool) -> RetentionWorkerTick {
+        let deleted = counts.emit(self.signals.as_ref());
         if unavailable {
-            if counts.has_work() {
-                self.signals.emit(counts.batch_signal());
-            }
-            return RetentionWorkerTick::Unavailable;
-        }
-        if counts.has_work() {
-            self.signals.emit(counts.batch_signal());
+            RetentionWorkerTick::Unavailable
+        } else if deleted {
             RetentionWorkerTick::Observed
         } else {
             self.signals.emit(RetentionWorkerSignal::Idle);
@@ -780,6 +838,79 @@ mod tests {
         assert!(!rendered.contains(SESSION));
         assert!(!rendered.contains("product_user"));
         assert!(!rendered.contains("account_binding"));
+    }
+
+    /// Records the retention days and limit of each deletion.
+    struct FakeKnowledgeRetention {
+        calls: Mutex<Vec<(&'static str, u32, u32)>>,
+        l0: Result<u64, KnowledgeStoreError>,
+    }
+
+    #[async_trait]
+    impl KnowledgeRetentionStore for FakeKnowledgeRetention {
+        async fn delete_lookup_records(
+            &self,
+            retention_days: u32,
+            limit: u32,
+        ) -> Result<u64, KnowledgeStoreError> {
+            let call = ("lookup_records", retention_days, limit);
+            self.calls.lock().expect("calls").push(call);
+            Ok(3)
+        }
+
+        async fn delete_expired_l0_rows(&self, limit: u32) -> Result<u64, KnowledgeStoreError> {
+            self.calls.lock().expect("calls").push(("l0", 0, limit));
+            self.l0
+        }
+    }
+
+    fn fake_knowledge(l0: Result<u64, KnowledgeStoreError>) -> Arc<FakeKnowledgeRetention> {
+        Arc::new(FakeKnowledgeRetention {
+            calls: Mutex::new(Vec::new()),
+            l0,
+        })
+    }
+
+    async fn knowledge_tick(
+        store: Arc<FakeKnowledgeRetention>,
+    ) -> (RetentionWorkerTick, Vec<RetentionWorkerSignal>) {
+        let signals = RecordingSignals::new();
+        let harness = harness(ok_identity(), ok_profile(), ok_onboarding(), 25, signals);
+        let worker = harness.worker.with_knowledge(Some(store));
+        let tick = worker.tick(&RetentionWorkerStop::new()).await;
+        (tick, harness.signals.snapshot())
+    }
+
+    #[tokio::test]
+    async fn retention_tick_deletes_expired_knowledge_rows_and_signals_counts() {
+        let store = fake_knowledge(Ok(7));
+        let (tick, signals) = knowledge_tick(Arc::clone(&store)).await;
+        assert_eq!(tick, RetentionWorkerTick::Observed);
+        assert_eq!(
+            store.calls.lock().expect("calls").as_slice(),
+            [("lookup_records", 60, 25), ("l0", 0, 10_000)]
+        );
+        assert_eq!(
+            signals,
+            [RetentionWorkerSignal::KnowledgeBatch {
+                lookup_records_deleted: 3,
+                l0_rows_deleted: 7,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn retention_tick_reports_failed_knowledge_deletion() {
+        let store = fake_knowledge(Err(KnowledgeStoreError::Unavailable));
+        let (tick, signals) = knowledge_tick(store).await;
+        assert_eq!(tick, RetentionWorkerTick::Unavailable);
+        assert_eq!(
+            signals,
+            [RetentionWorkerSignal::ModuleFailed {
+                module: RetentionCleanupModule::Knowledge,
+                reason: RetentionClosedReason::Unavailable,
+            }]
+        );
     }
 
     #[tokio::test]

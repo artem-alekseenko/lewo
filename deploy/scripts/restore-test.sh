@@ -54,7 +54,7 @@ fi
 COMPOSE_FILE="${REPO_ROOT}/deploy/compose.yaml"
 RECOVERY_FILE="${REPO_ROOT}/deploy/compose.recovery.yaml"
 RESTORE_SCRIPT="${REPO_ROOT}/deploy/scripts/restore-test.sh"
-PG_IMAGE_PIN="postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+PG_IMAGE_PIN="postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6"
 PG_MAJOR_REQUIRED=19
 RPO_MAX_SECONDS=$((24 * 60 * 60))
 RTO_MAX_SECONDS=$((4 * 60 * 60))

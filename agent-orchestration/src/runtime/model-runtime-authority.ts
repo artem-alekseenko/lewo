@@ -8,7 +8,10 @@
  * profile. Unused peer backends are never probed.
  */
 
-import type { ModelRuntimeProfile } from "../contracts/model-runtime-profile.js";
+import type {
+  ModelRuntimeBackend,
+  ModelRuntimeProfile,
+} from "../contracts/model-runtime-profile.js";
 import {
   applyModelRuntimeProfileToEnv,
   loadRequiredModelRuntimeProfile,
@@ -16,9 +19,11 @@ import {
   type LoadedModelRuntimeProfile,
 } from "./model-runtime-profile.js";
 import {
+  discoverClaudeCapabilityCatalog,
   discoverCodexCapabilityCatalog,
   discoverCursorCapabilityCatalog,
   resolveInvocationModel,
+  type ClaudeCapabilityCatalog,
   type CodexCapabilityCatalog,
   type CursorCapabilityCatalog,
 } from "./model-runtime-capability.js";
@@ -33,8 +38,10 @@ export interface ModelRuntimeAuthority {
 export interface ResolveModelRuntimeAuthorityDeps {
   readonly discoverCursor?: (executable: string) => CursorCapabilityCatalog;
   readonly discoverCodex?: (executable: string) => CodexCapabilityCatalog;
+  readonly discoverClaude?: (executable: string) => ClaudeCapabilityCatalog;
   readonly cursorExecutable?: string;
   readonly codexExecutable?: string;
+  readonly claudeExecutable?: string;
 }
 
 export interface ProvenModelRuntimePins {
@@ -43,7 +50,7 @@ export interface ProvenModelRuntimePins {
   readonly cursorCliProtocol?: "cursor" | "grok";
 }
 
-function selectedBackends(profile: ModelRuntimeProfile): Set<"codex" | "cursor"> {
+function selectedBackends(profile: ModelRuntimeProfile): Set<ModelRuntimeBackend> {
   return new Set([
     profile.roles.executor.backend,
     profile.roles.reviewer.backend,
@@ -70,9 +77,15 @@ export function proveModelRuntimeProfilePins(
     env.LEWO_EXECUTOR_CODEX_EXECUTABLE?.trim() ??
     env.LEWO_REVIEWER_CODEX_EXECUTABLE?.trim() ??
     "codex";
+  const claudeExecutable =
+    deps?.claudeExecutable ??
+    env.LEWO_EXECUTOR_CLAUDE_EXECUTABLE?.trim() ??
+    env.LEWO_REVIEWER_CLAUDE_EXECUTABLE?.trim() ??
+    "claude";
 
   let cursorCatalog: CursorCapabilityCatalog | undefined;
   let codexCatalog: CodexCapabilityCatalog | undefined;
+  let claudeCatalog: ClaudeCapabilityCatalog | undefined;
   if (needed.has("cursor")) {
     cursorCatalog = (deps?.discoverCursor ?? discoverCursorCapabilityCatalog)(
       cursorExecutable,
@@ -84,15 +97,23 @@ export function proveModelRuntimeProfilePins(
     );
   }
 
+  if (needed.has("claude")) {
+    claudeCatalog = (deps?.discoverClaude ?? discoverClaudeCapabilityCatalog)(
+      claudeExecutable,
+    );
+  }
+
   const executorInvocationModel = resolveInvocationModel({
     selection: profile.roles.executor,
     ...(cursorCatalog !== undefined ? { cursorCatalog } : {}),
     ...(codexCatalog !== undefined ? { codexCatalog } : {}),
+    ...(claudeCatalog !== undefined ? { claudeCatalog } : {}),
   });
   const reviewerInvocationModel = resolveInvocationModel({
     selection: profile.roles.reviewer,
     ...(cursorCatalog !== undefined ? { cursorCatalog } : {}),
     ...(codexCatalog !== undefined ? { codexCatalog } : {}),
+    ...(claudeCatalog !== undefined ? { claudeCatalog } : {}),
   });
   if (
     executorInvocationModel.includes("\0") ||

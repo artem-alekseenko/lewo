@@ -11,6 +11,7 @@ import type { ReviewerRuntimeConfig } from "./config.js";
 import type { ReviewerProvider } from "./providers/index.js";
 import { wrapProviderInvocationForSandbox } from "../runtime/provider-sandbox.js";
 import { wrapCursorReviewerInvocation } from "../runtime/cursor-reviewer-sandbox.js";
+import { summarizeClaudePrintResult } from "../runtime/model-invocation-resource-usage.js";
 
 /**
  * Untrusted model/provider result. Must never carry trusted envelope fields.
@@ -145,6 +146,8 @@ export class ProcessReviewerModel {
         reviewResultBytes = processResult.cursorReviewMessage?.byteLength
           ? processResult.cursorReviewMessage
           : new TextEncoder().encode("Cursor stream has no final assistant message");
+      } else if (rawInvocation.backend === "claude") {
+        reviewResultBytes = extractClaudeReviewResultBytes(processResult.stdout);
       } else {
         reviewResultBytes = extractCodexReviewResultBytes(outputLastMessagePath, processResult.stdout.bytes);
       }
@@ -330,6 +333,24 @@ export class FakeReviewerModel {
 export type ReviewerModel = {
   run(input: ReviewerModelRunInput): Promise<ReviewerModelRawResult>;
 };
+
+/**
+ * The Claude review is the `result` string of a complete, successful JSON
+ * terminal object. Anything else yields a fixed non-review message that the
+ * review decoder rejects.
+ */
+export function extractClaudeReviewResultBytes(
+  stdout: AgentProcessResult["stdout"],
+): Uint8Array {
+  const message = stdout.truncated
+    ? null
+    : summarizeClaudePrintResult(stdout.bytes)?.finalMessage ?? null;
+  return new TextEncoder().encode(
+    message !== null && message.length > 0
+      ? message
+      : "Claude result has no final assistant message",
+  );
+}
 
 function extractCodexReviewResultBytes(outputLastMessagePath: string, stdout: Uint8Array): Uint8Array {
   try {

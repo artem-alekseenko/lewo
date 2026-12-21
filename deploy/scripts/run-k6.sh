@@ -16,6 +16,9 @@
 #
 # This wrapper does not parse p95/p99 gates, project monthly cost, or decide
 # AI/media absence. Those remain later tasks.
+#
+# --vocabulary runs the 018 SC-002 scenario instead, through the override
+# deploy/k6/vocabulary.compose.yaml. k6 fails that run when a threshold is missed.
 
 set -euo pipefail
 
@@ -28,6 +31,11 @@ Usage:
   deploy/scripts/run-k6.sh --topology-only
       Repository topology checks only (compose load profile, pin, scenario,
       readiness gate).
+  deploy/scripts/run-k6.sh --vocabulary [--topology-only]
+      The same with the vocabulary scenario (018 SC-002): 25 users, 5 minutes.
+      Needs LEWO_VOCABULARY_ENABLED=true with its database URLs, an active
+      fixture snapshot and 25 onboarded users. The summary file is
+      vocabulary-summary.json.
 
 Environment:
   LEWO_K6_BEARER_TOKENS         JSON array or newline-separated bearers
@@ -50,6 +58,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE_FILE="${REPO_ROOT}/deploy/compose.yaml"
 SCENARIO_FILE="${REPO_ROOT}/deploy/k6/onboarding_capacity.js"
 WAIT_SCRIPT="${REPO_ROOT}/deploy/k6/wait_and_run.sh"
+VOCABULARY_SCENARIO_FILE="${REPO_ROOT}/deploy/k6/vocabulary_capacity.js"
+VOCABULARY_COMPOSE_FILE="${REPO_ROOT}/deploy/k6/vocabulary.compose.yaml"
 TOKEN_PLACEHOLDER="${REPO_ROOT}/deploy/k6/placeholders/absent"
 SUMMARY_DIR_DEFAULT="${REPO_ROOT}/deploy/k6/outgoing"
 K6_IMAGE_PIN="grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276"
@@ -59,9 +69,15 @@ READY_BASE_URL="${LEWO_K6_READY_BASE_URL:-http://127.0.0.1:8080}"
 READY_TIMEOUT_SEC="${LEWO_K6_READY_TIMEOUT_SEC:-90}"
 
 mode="run"
+scenario="onboarding"
+compose_files=(-f "${COMPOSE_FILE}")
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --topology-only) mode="topology" ;;
+    --vocabulary)
+      scenario="vocabulary"
+      compose_files=(-f "${COMPOSE_FILE}" -f "${VOCABULARY_COMPOSE_FILE}")
+      ;;
     -h|--help)
       usage
       exit 0
@@ -119,7 +135,7 @@ assert_profile_load() {
 }
 
 compose() {
-  docker compose -f "${COMPOSE_FILE}" "$@"
+  docker compose "${compose_files[@]}" "$@"
 }
 
 require_cmd() {
@@ -266,8 +282,10 @@ assert_readiness_gate() {
     || fail "wait_and_run.sh must parse the direct HTTP status from wget -S headers"
   grep -Fq '[ "${n}" = "1" ] && [ "${first}" = "200" ]' "${WAIT_SCRIPT}" \
     || fail "wait_and_run.sh must require exactly one HTTP 200 and reject redirects"
-  grep -Fq 'exec k6 run /scripts/onboarding_capacity.js' "${WAIT_SCRIPT}" \
-    || fail "wait_and_run.sh must exec k6 run /scripts/onboarding_capacity.js after readiness"
+  grep -Fq 'exec k6 run "${scenario}"' "${WAIT_SCRIPT}" \
+    || fail "wait_and_run.sh must exec the selected k6 scenario after readiness"
+  grep -Fq 'onboarding) scenario=/scripts/onboarding_capacity.js ;;' "${WAIT_SCRIPT}" \
+    || fail "wait_and_run.sh must run onboarding_capacity.js by default"
   if grep -Eq -- '--http-debug' "${WAIT_SCRIPT}"; then
     fail "wait_and_run.sh must not pass --http-debug"
   fi
@@ -360,6 +378,21 @@ check_topology() {
   pass "compose load profile pins k6 2.1.0 and invokes onboarding_capacity.js against app"
 }
 
+check_vocabulary_topology() {
+  require_file "${VOCABULARY_SCENARIO_FILE}" "k6 vocabulary capacity scenario"
+  require_file "${VOCABULARY_COMPOSE_FILE}" "k6 vocabulary compose override"
+  grep -Fq "export const CONCURRENT_USERS = ${CONCURRENT_SESSIONS};" "${VOCABULARY_SCENARIO_FILE}" \
+    || fail "vocabulary scenario must declare ${CONCURRENT_SESSIONS} concurrent users"
+  grep -Fq 'LEWO_K6_SCENARIO: vocabulary' "${VOCABULARY_COMPOSE_FILE}" \
+    || fail "vocabulary override must select the vocabulary scenario"
+  if grep -Eq '^[[:space:]]*entrypoint:' "${VOCABULARY_COMPOSE_FILE}"; then
+    fail "vocabulary override must keep the wait_and_run.sh readiness entrypoint"
+  fi
+  grep -Fq 'vocabulary) scenario=/scripts/vocabulary_capacity.js ;;' "${WAIT_SCRIPT}" \
+    || fail "wait_and_run.sh must map the vocabulary scenario after readiness"
+  pass "vocabulary override runs vocabulary_capacity.js behind the readiness gate"
+}
+
 require_runtime_tokens() {
   require_cmd python3
   count_distinct_tokens >/dev/null
@@ -384,6 +417,12 @@ run_load_profile() {
 }
 
 check_topology
+if [[ "${scenario}" == "vocabulary" ]]; then
+  check_vocabulary_topology
+  if [[ "${mode}" == "run" && "${LEWO_VOCABULARY_ENABLED:-}" != "true" ]]; then
+    fail "the vocabulary scenario needs LEWO_VOCABULARY_ENABLED=true"
+  fi
+fi
 
 case "${mode}" in
   topology)

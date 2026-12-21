@@ -41,9 +41,21 @@ jobs:
           ref: ${{ github.workflow_sha }}
           fetch-depth: ${{ vars.LEWO_CONFIRMED_PRODUCTION != '' && '0' || '1' }}
 
+      # Runs dispatched with github.token do not trigger the readiness report below.
+      - name: Create a token to dispatch the candidate build
+        uses: actions/create-github-app-token@v3
+        id: dispatcher
+        with:
+          client-id: ${{ vars.LEWO_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LEWO_RELEASE_APP_PRIVATE_KEY }}
+          owner: artem-alekseenko
+          repositories: lewo
+          permission-actions: write
+
       - name: Request a candidate for the current PR
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ steps.dispatcher.outputs.token }}
           CONFIRMED_PRODUCTION: ${{ vars.LEWO_CONFIRMED_PRODUCTION }}
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}

@@ -53,52 +53,49 @@ class CiEventWiringTests(unittest.TestCase):
         ci = CI_WORKFLOW.read_text()
         self.assertRegex(
             ci,
-            r"(?m)^on:\n  push:\n    branches-ignore: \[test\]\n    tags: .*\n  pull_request:\n  workflow_dispatch:",
+            r"(?m)^on:\n  push:\n    branches: \[main\]\n    tags: .*\n  pull_request:\n    paths:\n"
+            r"(?:      - .*\n)+  workflow_dispatch:",
         )
         triggers = ci.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^        required: (.*)$", triggers), ["false"] * 3)
+        # Image checks read the scan policy, so a policy edit must still run CI.
+        self.assertIn("      - 'deploy/SECURITY_SCAN_POLICY.md'\n", triggers)
+        self.assertLess(triggers.index("'!**/*.md'"), triggers.index("'deploy/SECURITY_SCAN_POLICY.md'"))
+        self.assertIn("  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", ci)
+        self.assertEqual(re.findall(r"(?m)^        required: (.*)$", triggers), ["false"] * 4)
+        self.assertIn("      load_tests:\n", triggers)
+        self.assertIn("        type: boolean\n        default: false\n", triggers)
         test_deploy = CI_WORKFLOW.with_name("deploy-test.yml").read_text()
         self.assertIn("\non:\n  push:\n    branches: [test]\n\n", test_deploy)
         self.assertIn("VITE_FIREBASE_PROJECT_ID: lewo-test", job_block(test_deploy, "build"))
 
     def test_jobs_for_manual_pr_and_push_events(self):
         ci = CI_WORKFLOW.read_text()
-        jobs = (
-            "verify", "quickstart-filters", "commitlint", "advisories",
-            "check-image", "prebuilt-candidate", "production-image",
-        )
+        jobs = ("verify", "quickstart-filters", "commitlint", "advisories", "check-image", "prebuilt-candidate")
         full = {"verify", "quickstart-filters"}
         pr = {"commitlint", "advisories", "check-image"}
-        legacy_main = full | {"commitlint", "advisories", "production-image"}
         cases = (
-            ("workflow_dispatch", "refs/heads/main", "v2", {}, full),
-            ("workflow_dispatch", "refs/heads/topic", "v2", {}, full),
-            ("workflow_dispatch", "refs/heads/main", "v2", RECOVERY_INPUTS, {"prebuilt-candidate"}),
-            ("workflow_dispatch", "refs/heads/main", "v2", {"inputs.source_attempt": "3"}, {"prebuilt-candidate"}),
-            ("pull_request", "refs/pull/42/merge", "v2", {}, pr),
-            ("push", "refs/heads/topic", "v2", {}, {"advisories", "check-image"}),
-            ("push", "refs/heads/main", "v2", {}, {"commitlint", "prebuilt-candidate"}),
-            ("push", "refs/heads/main", "", {}, legacy_main),
-            ("push", "refs/heads/main", "v1", {}, legacy_main),
-            ("pull_request", "refs/pull/42/merge", "v1", {}, full | pr),
+            ("workflow_dispatch", "refs/heads/main", {}, full),
+            ("workflow_dispatch", "refs/heads/topic", {}, full),
+            ("workflow_dispatch", "refs/heads/main", RECOVERY_INPUTS, {"prebuilt-candidate"}),
+            ("workflow_dispatch", "refs/heads/main", {"inputs.source_attempt": "3"}, {"prebuilt-candidate"}),
+            ("workflow_dispatch", "refs/heads/topic", RECOVERY_INPUTS, set()),
+            ("pull_request", "refs/pull/42/merge", {}, pr),
+            ("push", "refs/heads/topic", {}, {"advisories", "check-image"}),
+            ("push", "refs/heads/main", {}, {"commitlint", "prebuilt-candidate"}),
         )
-        for event, ref, protocol, inputs, expected in cases:
-            with self.subTest(event=event, ref=ref, protocol=protocol, inputs=inputs):
+        for event, ref, inputs, expected in cases:
+            with self.subTest(event=event, ref=ref, inputs=inputs):
                 context = {
                     "github.event_name": event, "github.ref": ref, "github.ref_name": ref.split("/", 2)[-1],
                     "github.repository": "artem-alekseenko/lewo", "github.event.repository.default_branch": "main",
                     "github.event.deleted": False, "github.event.before": REVISION if event == "push" else "",
-                    "vars.LEWO_PRODUCTION_RELEASE_PROTOCOL": protocol,
                     **dict.fromkeys(RECOVERY_INPUTS, ""), **inputs,
-                    **{f"needs.{job}.result": "success" if job in expected else "skipped" for job in jobs},
                 }
                 self.assertEqual({job for job in jobs if guard_allows(job_block(ci, job), context)}, expected)
                 has_candidate = "prebuilt-candidate" in expected and (event == "push" or inputs == RECOVERY_INPUTS)
+                context["needs.prebuilt-candidate.result"] = "success" if has_candidate else "skipped"
                 context["needs.prebuilt-candidate.outputs.source_run"] = "42" if has_candidate else ""
-                self.assertEqual(
-                    guard_allows(job_block(ci, "deploy-production"), context),
-                    has_candidate or "production-image" in expected,
-                )
+                self.assertEqual(guard_allows(job_block(ci, "deploy-production"), context), has_candidate)
 
 
 class TestStandCacheWiringTests(unittest.TestCase):
@@ -189,7 +186,7 @@ class ProductionPromotionFixture:
             "PATH": f"{self.root}:{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
             "GITHUB_SHA": REVISION, "FIXTURE_MAIN_TIP": REVISION,
             "GITHUB_REPOSITORY": "artem-alekseenko/lewo", "GITHUB_EVENT_NAME": "push",
-            "GITHUB_ACTOR": "fixture-actor", "GITHUB_RUN_ID": "99", "V2_ENABLED": "true",
+            "GITHUB_ACTOR": "fixture-actor", "GITHUB_RUN_ID": "99",
             "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_PATH": str(event_path),
             "PROMOTION_STARTED_AT": utc("12:00:12"), "EXPECTED_DIGEST": DIGEST,
             "GITHUB_OUTPUT": str(self.output), "GITHUB_STEP_SUMMARY": str(self.summary),
@@ -203,6 +200,7 @@ class ProductionPromotionFixture:
                                           "run_started_at": utc("12:00:10")}),
             "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
             "FIXTURE_POLLED": str(self.root / "polled"),
+            "FIXTURE_CANDIDATE_RUN": json.dumps({"status": "completed", "conclusion": "success", "run_attempt": 1}),
         }
         inputs = json.loads((MANIFEST_FIXTURE / "public-inputs.json").read_text())
         self.fingerprint = json.loads((MANIFEST_FIXTURE / "manifest.json").read_text())["public_input_sha256"]
@@ -228,6 +226,17 @@ class ProductionPromotionFixture:
                 else
                   printf '%s\\n' "$FIXTURE_SERVER_RUN"
                 fi ;;
+              'api --method POST -H X-GitHub-Api-Version: 2026-03-10 repos/artem-alekseenko/lewo/actions/workflows/production-candidate.yml/dispatches --input -')
+                [[ "$GH_TOKEN" == fixture-lewo-ci ]] || exit 97
+                cat > "$FIXTURE_PAYLOAD"
+                printf '{"workflow_run_id":77}\\n' ;;
+              'api repos/artem-alekseenko/lewo/actions/runs/77')
+                if [[ ! -e "$FIXTURE_POLLED" ]]; then
+                  touch "$FIXTURE_POLLED"
+                  printf '%s\\n' '{"status":"in_progress"}'
+                else
+                  printf '%s\\n' "$FIXTURE_CANDIDATE_RUN"
+                fi ;;
               'api repos/artem-alekseenko/lewo/actions/runs/99/attempts/1')
                 [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
                 printf '%s\\n' "$FIXTURE_CI_RUN" ;;
@@ -243,7 +252,7 @@ class ProductionPromotionFixture:
               *) exit 97 ;;
             esac
         """)
-        self.stub("sleep", "[[ \"$1\" == 15 ]]")
+        self.stub("sleep", "[[ \"$1\" == 15 || \"$1\" == 30 ]]")
         self.stub("docker", """
             case "$*" in
               'login ghcr.io --username fixture-actor --password-stdin') [[ "$(cat)" == "$GH_TOKEN" ]] ;;
@@ -303,7 +312,17 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertIn("packages: write", self.publish)
         self.assertNotIn("actions/checkout", self.publish)
         self.assertIn("artifact-ids: ${{ needs.build-candidate.outputs.cache_artifact_id }}", self.publish)
-        self.assertNotIn("packages:", job_block(self.workflow, "check-image"))
+        # The PR image check may read main's cache, never write it.
+        check = job_block(self.workflow, "check-image")
+        self.assertIn("packages: read", check)
+        self.assertNotIn("packages: write", check)
+        image = CI_WORKFLOW.with_name("check-image.yml").read_text()
+        overlay = (REPO_ROOT / ".github/ci/compose.check-image-cache.yaml").read_text()
+        self.assertIn(f"type=registry,ref={self.cache_ref}\n", overlay)
+        self.assertNotIn("cache_to", overlay)
+        self.assertNotIn("cache-to", image.split("- name: Build the check image\n", 1)[1].split("\n      - ", 1)[0])
+        self.assertIn("COMPOSE_FILE: compose.yaml:.github/ci/compose.check-image-cache.yaml", image)
+        self.assertIn("docker compose build app\n          # Later steps run repository scripts; they get no registry credentials.\n          docker logout ghcr.io\n", image)
         self.assertEqual(self.cache_ref, "ghcr.io/artem-alekseenko/lewo-production-build-cache:main")
 
     def test_candidate_build_fingerprints_and_uses_same_builder(self):
@@ -316,7 +335,7 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
         build_args = self.root / "build-args"
         self.stub("docker", """
             case "$*" in
-              'buildx create --name lewo-candidate --driver docker-container') ;;
+              "buildx create --name lewo-candidate --driver docker-container --driver-opt image=moby/buildkit:$LEWO_PROD_BUILDKIT_VERSION") ;;
               'buildx version') printf '%s\\n' "$LEWO_PROD_BUILDX_VERSION" ;;
               'buildx inspect --bootstrap lewo-candidate') printf 'BuildKit version: %s\\n' "$LEWO_PROD_BUILDKIT_VERSION" ;;
               'buildx build '*) printf '%s\\n' "$@" > "$FIXTURE_BUILD_ARGS" ;;
@@ -347,6 +366,10 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
                                   "oci-mediatypes=true,image-manifest=true,ignore-error=true", args)
                 self.assertIn(f"public_input_sha256={self.fingerprint}\n", self.output.read_text())
                 self.assertIn(f"image_id={DIGEST}\nattempt=1\n", self.output.read_text())
+        missing = self.run_step(self.build, "Build the production image", LEWO_PROD_BUILDKIT_VERSION="",
+                                LEWO_BUILD_SHA=sha, GITHUB_WORKSPACE=str(self.root))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Set LEWO_PROD_BUILDKIT_VERSION", missing.stderr)
 
     def test_invalid_cache_index_never_contacts_registry(self):
         cache = self.root / "production-build-cache"
@@ -361,7 +384,8 @@ class CandidateCacheTests(ProductionPromotionFixture, unittest.TestCase):
 
 class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
     def test_promotion_has_no_build_or_write_permissions(self):
-        self.assertIn("vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2'", self.candidate)
+        self.assertNotIn("LEWO_PRODUCTION_RELEASE_PROTOCOL", self.workflow)
+        self.assertIn("needs: prebuilt-candidate", self.deployment)
         self.assertIn("needs.prebuilt-candidate.result == 'success'", self.deployment)
         self.assertIn("needs.prebuilt-candidate.outputs.source_run != ''", self.deployment)
         self.assertIn("packages: read", self.candidate)
@@ -372,7 +396,7 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         for event in ("push", "workflow_dispatch"):
             with self.subTest(event=event):
                 self.output.write_text("")
-                self.assert_passed(self.run_step(self.candidate, "Require v2 and check the destination", GITHUB_EVENT_NAME=event))
+                self.assert_passed(self.run_step(self.candidate, "Check the destination", GITHUB_EVENT_NAME=event))
                 self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main", GITHUB_EVENT_NAME=event))
                 outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
                 self.assertRegex(outputs.pop("promotion_started_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -393,15 +417,19 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
                     self.assertIn('"trigger": "recovery"', self.summary.read_text())
         self.assertIn("Recovery requested by `fixture-actor`", self.summary.read_text())
 
-    def test_legacy_payload_and_stale_destination(self):
+    def test_stale_destination_is_never_dispatched(self):
         name = "Dispatch the production release and wait for verification"
         self.assert_passed(self.run_step(self.deployment, name, FIXTURE_MAIN_TIP=OTHER_REVISION))
         self.assertFalse(self.payload.exists())
         self.assertIn("Superseded", self.summary.read_text())
-        self.assert_passed(self.run_step(self.deployment, name, SOURCE_RUN="", SOURCE_ATTEMPT=""))
-        self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main", "inputs": {
-            "revision": REVISION, "source_run": "99",
-        }})
+
+    def test_dispatch_requires_candidate_run_and_attempt(self):
+        name = "Dispatch the production release and wait for verification"
+        for missing in ("SOURCE_RUN", "SOURCE_ATTEMPT"):
+            with self.subTest(missing=missing):
+                result = self.run_step(self.deployment, name, **{missing: ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.payload.exists())
 
     def measure(self, result, **env):
         self.summary.write_text("")
@@ -458,10 +486,46 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertEqual(report["outcome"], "failed")
         self.assertIsNone(report["server_ready_at"])
 
-    def test_missing_candidate_fails_and_writes_no_dispatch_inputs(self):
-        result = self.run_step(self.candidate, "Resolve and verify the candidate for main", FIXTURE_MISSING_CANDIDATE="1")
+    def test_missing_candidate_on_replay_fails_and_writes_no_dispatch_inputs(self):
+        result = self.run_step(self.candidate, "Resolve and verify the candidate for main",
+                               GITHUB_EVENT_NAME="workflow_dispatch", FIXTURE_MISSING_CANDIDATE="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::No verified production candidate", result.stdout)
+        self.assertFalse(self.output.exists())
+
+    def rebuild(self, **env):
+        name = "Build and verify a candidate for exact main"
+        return self.run_step(self.candidate, name, GH_TOKEN="fixture-lewo-ci", FINGERPRINT=self.fingerprint, **env)
+
+    def test_missing_candidate_on_push_requests_an_exact_main_build(self):
+        self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main",
+                                        FIXTURE_MISSING_CANDIDATE="1"))
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        self.assertEqual(outputs, {"fingerprint": self.fingerprint, "rebuild": "true"})
+        self.assertIn("steps.rebuilt.outputs.source_run", self.candidate)
+        self.assertIn("actions: write", self.candidate)
+
+    def test_exact_main_build_is_verified_and_forwarded(self):
+        self.assert_passed(self.rebuild())
+        self.assertEqual(json.loads(self.payload.read_text()), {"ref": "main"})
+        args = self.verifier_args.read_text().splitlines()
+        self.assertEqual(args[1:], ["--destination", REVISION, "--public-input-sha256", self.fingerprint,
+                                    "--run-id", "77", "--run-attempt", "1"])
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        self.assertEqual(outputs, {"source_run": "42", "source_attempt": "3", "digest": DIGEST})
+
+    def test_failed_exact_main_build_fails_without_outputs(self):
+        failed = json.dumps({"status": "completed", "conclusion": "failure", "run_attempt": 1})
+        result = self.rebuild(FIXTURE_CANDIDATE_RUN=failed)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::Exact-main candidate run 77 did not succeed", result.stdout)
+        self.assertFalse(self.verifier_args.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_exact_main_build_for_superseded_main_is_not_forwarded(self):
+        self.assert_passed(self.rebuild(FIXTURE_MAIN_TIP=OTHER_REVISION))
+        self.assertIn("Outcome `superseded`", self.summary.read_text())
+        self.assertFalse(self.verifier_args.exists())
         self.assertFalse(self.output.exists())
 
     def test_confirmed_deployment_with_identical_inputs_skips_dispatch(self):
@@ -474,14 +538,14 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_replay_rejects_a_different_revision(self):
-        result = self.run_step(self.candidate, "Require v2 and check the destination",
+        result = self.run_step(self.candidate, "Check the destination",
                                GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_REVISION=OTHER_REVISION)
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
         self.assertFalse(self.output.exists())
 
     def test_replay_rejects_missing_attempt(self):
-        result = self.run_step(self.candidate, "Require v2 and check the destination",
+        result = self.run_step(self.candidate, "Check the destination",
                                GITHUB_EVENT_NAME="workflow_dispatch", REPLAY_ATTEMPT="")
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)

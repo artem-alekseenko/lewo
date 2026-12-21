@@ -16,6 +16,16 @@ const generatedSchemaModules = import.meta.glob(
   { eager: true, import: "default" },
 ) as Record<string, LoadedSchema>;
 
+/**
+ * Generated 018 vocabulary schema tree. It shares `$id` values such as
+ * `CorrelationId.json` with the 001 tree, so it is registered in its own AJV
+ * instance (`createVocabularyContractAjv`), never merged.
+ */
+const vocabularySchemaModules = import.meta.glob(
+  "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/*.json",
+  { eager: true, import: "default" },
+) as Record<string, LoadedSchema>;
+
 const LOCAL_SCHEME = "json-schema:///";
 
 function basename(pathOrId: string): string {
@@ -165,4 +175,25 @@ export function createContractAjv(
   return ajv;
 }
 
-export { generatedSchemaModules, toLocalUri };
+/**
+ * Draft 2020-12 AJV instance for the 018 vocabulary schema tree.
+ * `strictTypes` is off because the generated
+ * `CreateVocabularyEntryRequest.selections` places `maxProperties` beside a
+ * `$ref` without a sibling `type`; that is valid 2020-12 and is still enforced.
+ */
+export function createVocabularyContractAjv(
+  modules: Record<string, LoadedSchema> = vocabularySchemaModules,
+): Ajv2020 {
+  const ajv = new Ajv2020({
+    strict: true,
+    strictTypes: false,
+    allErrors: true,
+    validateSchema: false,
+    validateFormats: true,
+  });
+  addFormats(ajv);
+  registerGeneratedSchemas(ajv, modules);
+  return ajv;
+}
+
+export { generatedSchemaModules, toLocalUri, vocabularySchemaModules };

@@ -39,12 +39,13 @@ import { resolveExactTaskDefinitionFromAuthority } from "../plan/resolve-from-au
 import { preflightTaskEnvironment } from "../workspace/task-environment-preflight.js";
 import { createExecutorActivities } from "../executor/activities.js";
 import { loadExecutorRuntimeConfig } from "../executor/config.js";
-import { ExecutorService } from "../executor/service.js";
+import { ExecutorService, executorRequestedModel } from "../executor/service.js";
+import { assertClaudeExecutorSandboxDependencies } from "../executor/providers/index.js";
 import { createValidationActivities } from "../validation/activities.js";
 import { loadValidationRuntimeConfig } from "../validation/config.js";
 import { ValidationService } from "../validation/service.js";
 import { createReviewerActivities } from "../reviewer/activities.js";
-import { loadReviewerRuntimeConfig } from "../reviewer/config.js";
+import { loadReviewerRuntimeConfig, reviewerRequestedModel } from "../reviewer/config.js";
 import { assertReviewerProviderCapabilities } from "../reviewer/provider-capability.js";
 import { ReviewerService } from "../reviewer/service.js";
 import { createReportValidatorActivities } from "../report-validator/activities.js";
@@ -153,6 +154,9 @@ async function runWorkspaceWorker(): Promise<void> {
 
 async function runExecutorWorker(): Promise<void> {
   const executorConfig = loadExecutorRuntimeConfig();
+  if (executorConfig.backend === "claude") {
+    assertClaudeExecutorSandboxDependencies();
+  }
   const service = new ExecutorService({ config: executorConfig });
   const activities = createExecutorActivities(service);
   const { connection, address, namespace, mode } = await connectTemporal();
@@ -166,10 +170,7 @@ async function runExecutorWorker(): Promise<void> {
   const worker = await Worker.create(workerOptions);
   installWorkerSignalShutdown(worker);
 
-  const executorModel =
-    executorConfig.backend === "cursor"
-      ? executorConfig.cursorModel
-      : executorConfig.codexModel;
+  const executorModel = executorRequestedModel(executorConfig);
   console.error(
     `executor worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("executor")} backend=${executorConfig.backend} model=${executorModel ?? "unset"} reasoningEffort=${executorConfig.reasoningEffort ?? "unset"} mode=${mode}`,
   );
@@ -236,10 +237,7 @@ async function runReviewerWorker(): Promise<void> {
   const worker = await Worker.create(workerOptions);
   installWorkerSignalShutdown(worker);
 
-  const reviewerModel =
-    reviewerConfig.backend === "cursor"
-      ? reviewerConfig.cursorModel
-      : reviewerConfig.codexModel;
+  const reviewerModel = reviewerRequestedModel(reviewerConfig);
   console.error(
     `reviewer worker listening namespace=${namespace} address=${address} taskQueue=${taskQueueForActivityRole("reviewer")} backend=${reviewerConfig.backend} model=${reviewerModel ?? "unset"} reasoningEffort=${reviewerConfig.reasoningEffort ?? "unset"} mode=${mode}`,
   );

@@ -6,9 +6,11 @@
 //! [`experiment_analysis_worker`] and is registered after the outbox worker as a
 //! descriptor only. The retention scheduler loop lives in [`retention_worker`] and
 //! is registered after the outbox and experiment-analysis workers as a descriptor
-//! only. Process lifecycle remains a later task.
+//! only. The learning-outbox loop lives in [`learning_outbox_worker`] and is registered
+//! only while the vocabulary feature is on. Process lifecycle remains a later task.
 
 pub mod experiment_analysis_worker;
+pub mod learning_outbox_worker;
 pub mod outbox_worker;
 pub mod retention_worker;
 pub use experiment_analysis_worker::{
@@ -16,6 +18,7 @@ pub use experiment_analysis_worker::{
     ExperimentAnalysisWorkerStop, ExperimentAnalysisWorkerTick,
     NoopExperimentAnalysisWorkerSignals, analysis_cutoff_at,
 };
+pub use learning_outbox_worker::LearningOutboxWorker;
 pub use outbox_worker::{
     NoopOutboxWorkerSignals, OutboxWorker, OutboxWorkerSignal, OutboxWorkerSignals,
     OutboxWorkerStop, OutboxWorkerTick,
@@ -38,6 +41,9 @@ pub const EXPERIMENT_ANALYSIS_WORKER_ID: &str = "experiment-analysis";
 
 /// Stable descriptor identifier for the retention scheduler worker.
 pub const RETENTION_WORKER_ID: &str = "retention";
+
+/// Stable descriptor identifier for the learning-outbox worker.
+pub const LEARNING_OUTBOX_WORKER_ID: &str = "learning-outbox";
 
 /// Stable worker identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

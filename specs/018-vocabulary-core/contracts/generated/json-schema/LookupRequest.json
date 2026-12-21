@@ -1,0 +1,24 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/lookup-request.schema.json",
+    "type": "object",
+    "properties": {
+        "language": {
+            "$ref": "LanguageTag.json"
+        },
+        "form": {
+            "$ref": "TypedForm.json"
+        },
+        "operationId": {
+            "$ref": "OperationId.json"
+        }
+    },
+    "required": [
+        "language",
+        "form"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "description": "Lookup is POST so typed text stays out of URLs; it counts as a read (CL-002)."
+}

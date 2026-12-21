@@ -27,6 +27,21 @@ You retain rights in content you submit. You permit us to store, process and
 display it as needed to operate, maintain and secure the Service. LEWO's software,
 branding and original materials belong to the operator or its licensors.
 
+## Dictionary text
+
+LEWO provides dictionary lookups. Dictionary text, including definitions and
+translations, comes from [Wiktionary](https://en.wiktionary.org/) and was extracted and
+normalized by LEWO. The text, including LEWO's adaptations of it, is available under the
+[Creative Commons Attribution-ShareAlike 4.0 International licence](https://creativecommons.org/licenses/by-sa/4.0/)
+(CC BY-SA 4.0).
+
+You may copy, share and adapt dictionary text under that licence, including its
+attribution and share-alike conditions. Nothing in these Terms restricts that reuse.
+The licence does not extend to LEWO's software, branding or other materials.
+
+No AI processes dictionary lookups. The draft Privacy Notice describes the lookup
+record, which is kept for 60 days without a link to a user.
+
 ## Limited testing and access
 
 During the current test, access is free until 31 December 2026 at 00:00 UTC+3

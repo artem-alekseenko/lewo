@@ -48,12 +48,19 @@ class CiSecretScanWiringTests(unittest.TestCase):
         self.assertIn("SECURITY_SCAN_POLICY.md", self.ci)
 
     def test_only_fresh_redacted_reports_are_uploaded_even_on_findings(self) -> None:
-        self.assertIn("rm -f -- artifacts/security/secret-scan/{repository,image}.json", self.text)
+        record = self.text.split("        id: record-image-digest\n", 1)[1].split("      - name:", 1)[0]
+        self.assertLess(record.index("rm -f -- artifacts/security/secret-scan/{repository,image}.json"),
+                        record.index("bash deploy/scripts/record-image-digest.sh"))
         self.assertRegex(
             self.text,
             r"steps\.scan-secrets\.outcome == 'failure' &&\s+"
             r"hashFiles\('artifacts/security/secret-scan/\*\.json'\) != ''",
         )
+
+    def test_failed_secret_scan_requires_both_fresh_reports_for_upload(self) -> None:
+        upload = self.text.split("      - name: Upload redacted secret-scan evidence", 1)[1].split("      - name:", 1)[0]
+        for report in ("repository.json", "image.json"):
+            self.assertIn(f"hashFiles('artifacts/security/secret-scan/{report}') != ''", upload)
 
     def test_workflow_does_not_reimplement_secret_scanning(self) -> None:
         self.assertNotRegex(self.text, r"(?m)^\s+run:\s+trivy\b")
@@ -79,6 +86,11 @@ class CiSecretScanWiringTests(unittest.TestCase):
         self.assertIn("docker compose build app", self.text)
         self.assertIn("bash deploy/scripts/dependency-advisories.sh", self.ci)
         self.assertIn("backend/deny.toml", self.ci)
+
+    def test_missing_candidate_build_is_safe_for_ordinary_ci(self) -> None:
+        # GitHub evaluates expressions in this reusable job even when a
+        # candidate-only step will be skipped.
+        self.assertNotRegex(self.text, r"fromJSON\(inputs\.candidate_build\s*\)")
 
     def test_secret_scan_job_does_not_use_runtime_compose_or_host_secrets(self) -> None:
         self.assertNotRegex(self.text, r"(?m)^\s+run:.*deploy/compose\.yaml")

@@ -17,7 +17,7 @@ genuinely future-phase (TA012+) — not omitted for convenience.
 | Executor external block | measure workspace revision before blocked implementation assembly; ExternalBlocked terminal | `ta011-pipeline` (`executor_external_block`; `measureCalls === 1`, `assembleCalls === 1`, `validationCalls === 0`) |
 | Validation external block | blocked source → impl validate → snapshot → reviewer → review validate → ExternalBlocked | `ta011-pipeline` (`validation_external_block`) |
 | Blocked implementation + impossible accepted review | rejected, never `ReadyForCommit` | `ta011-pipeline` (`blocked_impl_impossible_accepted`) |
-| Infrastructure retry | same idempotency identity; no logical/correction/render counters changed | `ta011-pipeline` (`infra_retry_then_success`; validationCalls=2, counters stay 0); also `ta011-correction-service` reuse |
+| Infrastructure retry | same idempotency identity; no logical/correction/render counters changed | `ta011-pipeline` (`infra_retry_then_success`: retryable `assembleImplementationReport` failure; assembleCalls=2, counters stay 0; `runValidation` is single-attempt); also `ta011-correction-service` reuse |
 | Infrastructure retry after physical claim | no duplicate model spawn | `ta011-correction-service` spawn count |
 | Correction trigger artifact digest mutation | fail before correction model invocation → `artifact_digest_mismatch` | `ta011-correction-service` |
 | Same correction key + same digest | reuse | `ta011-correction-service` |

@@ -2,15 +2,15 @@
 
 **Feature**: `001-language-profile-onboarding`
 **Task**: T019 / T020
-**Date**: 2026-11-29 (revalidated after the dependency upgrade)
-**Status**: **Accepted — jsonschema 0.63.2**
+**Date**: 2026-12-19 (revalidated for 0.66.1; previously accepted 0.63.2 on 2026-11-29)
+**Status**: **Accepted — jsonschema 0.66.1**
 
 ## Candidate
 
 | Item | Value |
 |------|-------|
 | Crate | `jsonschema` |
-| Version | **0.63.2** |
+| Version | **0.66.1** |
 | Draft | 2020-12 (`Draft::Draft202012`) |
 | Format validation | enabled (`should_validate_formats(true)`) |
 
@@ -100,8 +100,8 @@ Do not introduce a generalized cross-language schema-store package for this feat
 
 ## Decision
 
-**Selected validator: `jsonschema` 0.63.2**
+**Selected validator: `jsonschema` 0.66.1**
 **`$id` policy: exact keys + unique basename aliases under `contracts/generated/json-schema/`**
 
-The locked `json_schema_draft2020` probe passed every case above with the 0.63.2 pin.
-The previously accepted version was 0.48.1.
+The locked `json_schema_draft2020` probe passed every case above with the 0.66.1 pin.
+The previously accepted version was 0.63.2.

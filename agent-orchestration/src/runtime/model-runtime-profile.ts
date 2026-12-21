@@ -300,21 +300,30 @@ export function applyModelRuntimeProfileToEnv(
   if (invocation.cursorCliProtocol) env.LEWO_CURSOR_CLI_PROTOCOL = invocation.cursorCliProtocol;
   else delete env.LEWO_CURSOR_CLI_PROTOCOL;
   env.LEWO_MODEL_RUNTIME_PROFILE_DIGEST = digestModelRuntimeProfile(profile);
-  if (executor.backend === "codex") {
-    env.LEWO_EXECUTOR_CODEX_MODEL = executor.model;
-    delete env.LEWO_EXECUTOR_CURSOR_MODEL;
-  } else {
-    env.LEWO_EXECUTOR_CURSOR_MODEL = executor.model;
-    delete env.LEWO_EXECUTOR_CODEX_MODEL;
-  }
-  if (reviewer.backend === "codex") {
-    env.LEWO_REVIEWER_CODEX_MODEL = reviewer.model;
-    delete env.LEWO_REVIEWER_CURSOR_MODEL;
-  } else {
-    env.LEWO_REVIEWER_CURSOR_MODEL = reviewer.model;
-    delete env.LEWO_REVIEWER_CODEX_MODEL;
-  }
+  applyRoleModelEnv(env, "EXECUTOR", executor.backend, executor.model);
+  applyRoleModelEnv(env, "REVIEWER", reviewer.backend, reviewer.model);
   return env;
+}
+
+/** Exactly one LEWO_<ROLE>_<BACKEND>_MODEL key is set per role. */
+function applyRoleModelEnv(
+  env: NodeJS.ProcessEnv,
+  role: "EXECUTOR" | "REVIEWER",
+  backend: ModelRuntimeRoleSelection["backend"],
+  model: string,
+): void {
+  const keys = {
+    codex: `LEWO_${role}_CODEX_MODEL`,
+    cursor: `LEWO_${role}_CURSOR_MODEL`,
+    claude: `LEWO_${role}_CLAUDE_MODEL`,
+  } as const;
+  for (const [candidate, key] of Object.entries(keys)) {
+    if (candidate === backend) {
+      env[key] = model;
+    } else {
+      delete env[key];
+    }
+  }
 }
 
 export function resolveModelRuntimeStorageRoot(

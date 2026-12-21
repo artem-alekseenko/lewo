@@ -19,7 +19,7 @@ shift
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
 
-node_dir=${LEWO_NODE_DIR:-$HOME/.nvm/versions/node/v26.13.1/bin}
+node_dir=${LEWO_NODE_DIR:-${NVM_DIR:-$HOME/.nvm}/versions/node/v$(tr -d '[:space:]' < "$repo/.nvmrc")/bin}
 if [ -d "$node_dir" ]; then
   export PATH="$node_dir:$PATH"
 fi

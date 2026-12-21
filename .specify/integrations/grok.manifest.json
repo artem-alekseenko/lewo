@@ -1,0 +1,16 @@
+{
+  "integration": "grok",
+  "version": "1.5.0",
+  "installed_at": "2026-12-13T19:22:48.757757+00:00",
+  "files": {
+    ".grok/skills/speckit-analyze/SKILL.md": "a3a0fad99bed0c8ff8b1e6f1d3a2529b828c7302778bf410193ba2c282d2d701",
+    ".grok/skills/speckit-clarify/SKILL.md": "4c922ff23ee20b3e13559bba458bf70ec8534db4227e04fe4dcf5460c8d12a3f",
+    ".grok/skills/speckit-constitution/SKILL.md": "286efb796a7eef620e34a3fbd32dbbd19cf720b5dcb7a3b4ae2503156bdcf4eb",
+    ".grok/skills/speckit-implement/SKILL.md": "426d6f34746fb6d0e095e018b842e30e1dd6598656a4a4f249da76bab314897c",
+    ".grok/skills/speckit-converge/SKILL.md": "70ec6d8a1c73cbc8adecc48442ebaee2654b00d81f066a7b1682d80e8fcedcfa",
+    ".grok/skills/speckit-plan/SKILL.md": "e88bbc756bf5b22f0b25ab56e548cf585d881c2c7af1c2c428387e8272d1998e",
+    ".grok/skills/speckit-checklist/SKILL.md": "d5bf736ba39ed590b4817ad5d18151686a75fa69b3d4b2d27a036327b84c2428",
+    ".grok/skills/speckit-specify/SKILL.md": "acededa8cb27169aac4fe76bd7999cb3b1e70a570fbc668297706a99a10d9ba6",
+    ".grok/skills/speckit-tasks/SKILL.md": "9a2ee82b1cf4ebd1fbba229612c34dfae253f3e0b013c72e8bd3f8525256ebc7"
+  }
+}

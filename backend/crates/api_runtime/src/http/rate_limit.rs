@@ -35,7 +35,10 @@ use shared_kernel::ProductUserId;
 
 use crate::config::settings::{DEFAULT_PREAUTH_REQUESTS_PER_MINUTE, RateLimitSettings};
 use crate::http::error_envelope::{RequestCorrelationId, api_error_response};
+use crate::http::error_map::{VocabularyError, vocabulary_error_response};
+use crate::http::routes::vocabulary::entry_operation;
 use crate::http::trusted_proxy::AbuseScope;
+use crate::observability::VocabularyOperation;
 
 /// Pre-authentication keyed-map ceiling (ADR-0004).
 pub const PRE_AUTH_MAX_KEYS: usize = 10_000;
@@ -48,6 +51,10 @@ const LANGUAGE_PROFILE_PATH: &str = "/api/v1/language-profile";
 const LANGUAGE_PROFILE_MUTATIONS_PATH: &str = "/api/v1/language-profile/mutations";
 const SCREEN_RESOLVE_PATH: &str = "/api/v1/onboarding/screen-documents:resolve";
 const ONBOARDING_EVENTS_PATH: &str = "/api/v1/onboarding/events";
+const VOCABULARY_PREFIX: &str = "/api/v1/vocabulary/";
+const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
+const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
+const VOCABULARY_DATA_SOURCES_PATH: &str = "/api/v1/vocabulary/data-sources";
 const FALLBACK_CORRELATION: &str = "00000000-0000-4000-8000-000000000000";
 
 /// Authenticated one-minute quota class for a protected route.
@@ -255,21 +262,18 @@ pub async fn enforce_guided_rate_limits(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let policy_surface = path.starts_with("/api/v1/account-policy");
-    if let Err(decision) = state.check_pre_auth(scope) {
-        if policy_surface {
-            return policy_rate_limit_exceeded_response(decision);
+    let decision = state.check_pre_auth(scope).err().or_else(|| {
+        let owner = request.extensions().get::<ProductUserId>().copied()?;
+        state.check_authenticated(owner, quota).err()
+    });
+    match decision {
+        None => next.run(request).await,
+        Some(decision) if policy_surface => policy_rate_limit_exceeded_response(decision),
+        Some(decision) if path.starts_with(VOCABULARY_PREFIX) => {
+            vocabulary_rate_limited_response(&correlation_id, decision)
         }
-        return rate_limit_exceeded_response(&correlation_id, decision);
+        Some(decision) => rate_limit_exceeded_response(&correlation_id, decision),
     }
-    if let Some(owner) = request.extensions().get::<ProductUserId>().copied()
-        && let Err(decision) = state.check_authenticated(owner, quota)
-    {
-        if policy_surface {
-            return policy_rate_limit_exceeded_response(decision);
-        }
-        return rate_limit_exceeded_response(&correlation_id, decision);
-    }
-    next.run(request).await
 }
 
 fn protected_authenticated_quota(method: &Method, path: &str) -> Option<AuthenticatedQuota> {
@@ -285,7 +289,22 @@ fn protected_authenticated_quota(method: &Method, path: &str) -> Option<Authenti
         (&Method::POST, LANGUAGE_PROFILE_MUTATIONS_PATH) => Some(AuthenticatedQuota::Mutation),
         (&Method::POST, SCREEN_RESOLVE_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, ONBOARDING_EVENTS_PATH) => Some(AuthenticatedQuota::Event),
-        _ => None,
+        // CL-002: a lookup counts as a read; saving an entry is a mutation (018 FR-001).
+        (&Method::POST, VOCABULARY_LOOKUPS_PATH) => Some(AuthenticatedQuota::Read),
+        (&Method::GET | &Method::HEAD, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Read),
+        (&Method::POST, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Mutation),
+        (&Method::GET | &Method::HEAD, VOCABULARY_DATA_SOURCES_PATH) => {
+            Some(AuthenticatedQuota::Read)
+        }
+        _ => entry_operation(method, path).map(|operation| match operation {
+            VocabularyOperation::Lookup
+            | VocabularyOperation::ListEntries
+            | VocabularyOperation::GetEntry
+            | VocabularyOperation::ListDataSources => AuthenticatedQuota::Read,
+            VocabularyOperation::CreateEntry
+            | VocabularyOperation::DeleteEntry
+            | VocabularyOperation::ConfirmSense => AuthenticatedQuota::Mutation,
+        }),
     }
 }
 
@@ -365,6 +384,16 @@ fn rate_limit_exceeded_response(
         "error.rate_limit_exceeded",
         correlation_id,
     );
+    attach_retry_after(&mut response, decision);
+    response
+}
+
+/// Vocabulary contract `rate_limited` (429, `Retry-After`, `Cache-Control: no-store`).
+fn vocabulary_rate_limited_response(
+    correlation_id: &RequestCorrelationId,
+    decision: RateLimitDecision,
+) -> Response {
+    let mut response = vocabulary_error_response(VocabularyError::RateLimited, correlation_id);
     attach_retry_after(&mut response, decision);
     response
 }
@@ -604,6 +633,46 @@ mod tests {
             &HMAC_KEY,
         )
         .expect("untrusted uses socket")
+    }
+
+    #[test]
+    fn vocabulary_entry_detail_is_a_read_and_delete_and_confirmation_are_mutations() {
+        let entry = format!("{VOCABULARY_ENTRIES_PATH}/0190a6f0-0000-7000-8000-000000000001");
+        let selections = format!("{entry}/selections");
+        for (method, path, quota) in [
+            (Method::GET, &entry, Some(AuthenticatedQuota::Read)),
+            (Method::HEAD, &entry, Some(AuthenticatedQuota::Read)),
+            (Method::DELETE, &entry, Some(AuthenticatedQuota::Mutation)),
+            (
+                Method::POST,
+                &selections,
+                Some(AuthenticatedQuota::Mutation),
+            ),
+            (Method::POST, &entry, None),
+            (Method::GET, &selections, None),
+        ] {
+            assert_eq!(protected_authenticated_quota(&method, path), quota);
+        }
+    }
+
+    #[test]
+    fn vocabulary_lookup_and_list_are_reads_and_entry_creation_a_mutation() {
+        assert_eq!(
+            protected_authenticated_quota(&Method::GET, VOCABULARY_DATA_SOURCES_PATH),
+            Some(AuthenticatedQuota::Read)
+        );
+        assert_eq!(
+            protected_authenticated_quota(&Method::POST, VOCABULARY_LOOKUPS_PATH),
+            Some(AuthenticatedQuota::Read)
+        );
+        assert_eq!(
+            protected_authenticated_quota(&Method::GET, VOCABULARY_ENTRIES_PATH),
+            Some(AuthenticatedQuota::Read)
+        );
+        assert_eq!(
+            protected_authenticated_quota(&Method::POST, VOCABULARY_ENTRIES_PATH),
+            Some(AuthenticatedQuota::Mutation)
+        );
     }
 
     #[test]

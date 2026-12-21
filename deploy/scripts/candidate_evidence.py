@@ -52,14 +52,27 @@ def configured_fingerprint():
     print(public_input_fingerprint(os.environ, buildx_version=buildx, buildkit_version=buildkit))
 
 
+POLICY_PATHS = (
+    ".github/workflows/production-candidate.yml", ".github/workflows/check-image.yml",
+    "deploy/SECURITY_SCAN_POLICY.md", "deploy/scripts", "backend/deny.toml", "artifacts/rollout",
+)
+
+
+def is_test_only(path):
+    # Tests and their fixtures never run while a candidate is built or promoted.
+    name = path.rsplit("/", 1)[-1]
+    return path.startswith("deploy/scripts/") and (
+        name.startswith("test_") or name == "image_archive_test_fixtures.py"
+        or path.startswith("deploy/scripts/fixtures/"))
+
+
 def policy_fingerprint(checkout, revision):
-    policy_entries = command(
-        "git", "--no-replace-objects", "ls-tree", revision, "--",
-        ".github/workflows/production-candidate.yml", ".github/workflows/check-image.yml",
-        "deploy/SECURITY_SCAN_POLICY.md", "deploy/scripts", "backend/deny.toml", "artifacts/rollout",
+    entries = command(
+        "git", "--no-replace-objects", "ls-tree", "-r", "--full-tree", revision, "--", *POLICY_PATHS,
         cwd=checkout,
-    )
-    # Hash Git tree entries so the policy identity comes from the trusted checkout.
+    ).splitlines()
+    policy_entries = "\n".join(entry for entry in entries if not is_test_only(entry.split("\t", 1)[1]))
+    # Hash Git blob entries so the policy identity comes from the trusted checkout.
     return hashlib.sha256(policy_entries.encode()).hexdigest()
 
 

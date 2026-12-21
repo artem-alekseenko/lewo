@@ -11,6 +11,8 @@ bash deploy/scripts/smoke-local.sh --up
 `docker compose build app` writes `lewo-language-profile-onboarding:local`.
 `--up` does not rebuild that image. It removes the local PostgreSQL volume,
 then runs `docker compose -f deploy/compose.yaml up -d` and probes health.
+The volume belongs to the Compose project: with `COMPOSE_PROJECT_NAME=<name>`,
+`--up` recreates `<name>_postgres-data` and leaves the default volume alone.
 Compose pins PostgreSQL 19; a plain `docker compose up` on a volume left by
 PostgreSQL 18 starts an empty cluster beside the old data, so remove
 `lewo-language-profile-onboarding_postgres-data` first or use `--up`.
@@ -30,7 +32,7 @@ keys, identity data, or backups.
 
 - Docker Engine with Docker Compose v2.
 - Python 3, used by the smoke script to probe `/live` and `/ready`.
-- Node.js 26.14.0 and npm, only for the Vue dev server below.
+- Node.js from `.nvmrc` (`nvm use` in any directory) and npm, only for the Vue dev server below.
   The version is pinned in `web/package.json`.
 
 Rust on the host is not required for this start. The image build uses the
@@ -119,9 +121,26 @@ npm run dev --prefix web
 Vite listens on [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies
 `/api` to `http://127.0.0.1:8080`. Port 5173 is fixed.
 
+## Updating Node.js
+
+The root `.nvmrc` is the only hand-edited Node.js version. Manifests accept
+any release of that major (`>=26 <27`).
+
+```bash
+python3 -I scripts/node-update latest    # or an exact version, e.g. 26.16.0
+nvm install && nvm use
+python3 -I scripts/node-update --check   # CI runs the same check
+```
+
+The tool rewrites the derived pins: the orchestrator release checksums, the
+lifecycle default, the systemd fixtures and the web image digest. Then run the
+orchestrator, web and contract checks and open a pull request. A new major
+version also needs the `engines` ranges changed. The production orchestrator
+host changes only after an approved deployment.
+
 ## CI and releases
 
-Production uses `LEWO_PRODUCTION_RELEASE_PROTOCOL=v2`. For a same-repository
+Production uses verified prebuilt candidates. For a same-repository
 PR to `main` that requires a release, prepare the image before merging and
 verify that GitHub Actions reports `production-candidate/readiness` as
 successful on the current PR head.

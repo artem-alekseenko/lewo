@@ -3,6 +3,9 @@
  *
  * Cursor: parse `agent models` / `--list-models` and `--help` (no inference).
  * Codex: parse `codex exec --help` for `-m` and `-c` (no inference).
+ * Claude: no model-list command exists. Pins are proved against the closed
+ * CLAUDE_MODEL_ALLOWLIST plus `claude --version` / `claude --help` flag and
+ * effort-level documentation (no inference).
  *
  * Proven Cursor Grok 4.6 high pin on installed CLI 2026.08.25-3e8eec8:
  *   catalog id `cursor-grok-4.6-high` (explicit effort suffix, not default).
@@ -11,6 +14,8 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  CLAUDE_MODEL_ALLOWLIST,
+  CLAUDE_REASONING_EFFORTS,
   CURSOR_REASONING_EFFORTS,
   type CursorReasoningEffort,
   type ModelRuntimeBackend,
@@ -45,6 +50,22 @@ export interface CodexCapabilityCatalog {
   readonly execModelFlagDocumented: boolean;
   readonly configOverrideDocumented: boolean;
   readonly reasoningEffortConfigKey: "model_reasoning_effort" | null;
+}
+
+export interface ClaudeCapabilityCatalog {
+  readonly cliVersion: string | null;
+  readonly helpText: string;
+  readonly printDocumented: boolean;
+  readonly jsonOutputDocumented: boolean;
+  readonly modelFlagDocumented: boolean;
+  /** Levels listed by `--effort <level> (...)`; empty when undocumented. */
+  readonly effortLevels: readonly string[];
+  readonly permissionModeDocumented: boolean;
+  readonly restrictedDocumented: boolean;
+  readonly toolsFlagDocumented: boolean;
+  readonly settingsFlagDocumented: boolean;
+  readonly strictMcpConfigDocumented: boolean;
+  readonly noSessionPersistenceDocumented: boolean;
 }
 
 export function parseCursorModelsList(text: string): CursorCatalogEntry[] {
@@ -173,11 +194,118 @@ export function resolveCodexInvocationModel(input: {
   return input.selection.model;
 }
 
+export function isAllowlistedClaudeModel(model: string): boolean {
+  return (CLAUDE_MODEL_ALLOWLIST as readonly string[]).includes(model);
+}
+
+/**
+ * Prove a Claude pin without a catalog: the model must be in the closed
+ * allowlist, the effort must be a contract effort the installed CLI documents,
+ * and the CLI must document every flag the adapters rely on. The returned
+ * `--model` token is the logical model itself; nothing is substituted.
+ */
+export function resolveClaudeInvocationModel(input: {
+  readonly selection: ModelRuntimeRoleSelection;
+  readonly catalog: ClaudeCapabilityCatalog;
+}): string {
+  if (input.selection.backend !== "claude") {
+    failBoundary(
+      "orchestration_invariant_failed",
+      "claude invocation model requires backend=claude",
+    );
+  }
+  if (!isAllowlistedClaudeModel(input.selection.model)) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      `claude model ${input.selection.model} is not in the accepted model allowlist (${CLAUDE_MODEL_ALLOWLIST.join(", ")})`,
+    );
+  }
+  const effort = input.selection.reasoningEffort;
+  if (
+    !(CLAUDE_REASONING_EFFORTS as readonly string[]).includes(effort) ||
+    !input.catalog.effortLevels.includes(effort)
+  ) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      `claude CLI does not document --effort ${effort}`,
+    );
+  }
+  assertClaudeCliContract(input.catalog);
+  return input.selection.model;
+}
+
+export function assertClaudeCliContract(catalog: ClaudeCapabilityCatalog): void {
+  const missing: string[] = [];
+  if (!catalog.printDocumented) missing.push("--print");
+  if (!catalog.jsonOutputDocumented) missing.push("--output-format json");
+  if (!catalog.modelFlagDocumented) missing.push("--model");
+  if (catalog.effortLevels.length === 0) missing.push("--effort");
+  if (!catalog.permissionModeDocumented) missing.push("--permission-mode");
+  if (!catalog.restrictedDocumented) missing.push("--restricted");
+  if (!catalog.toolsFlagDocumented) missing.push("--tools");
+  if (!catalog.settingsFlagDocumented) missing.push("--settings");
+  if (!catalog.strictMcpConfigDocumented) missing.push("--strict-mcp-config");
+  if (!catalog.noSessionPersistenceDocumented) {
+    missing.push("--no-session-persistence");
+  }
+  if (missing.length > 0) {
+    failBoundary(
+      "orchestration_invariant_failed",
+      `claude CLI does not document required flags: ${missing.join(", ")}`,
+    );
+  }
+}
+
+export function parseClaudeHelp(
+  helpText: string,
+  versionText: string,
+): ClaudeCapabilityCatalog {
+  const effortMatch = /--effort <level>[\s\S]{0,240}?\(([a-z, ]+)\)/.exec(helpText);
+  const effortLevels = effortMatch
+    ? effortMatch[1]!.split(",").map((level) => level.trim()).filter((level) => level.length > 0)
+    : [];
+  const versionMatch = /\b(\d+\.\d+\.\d+)\s*\(Claude Code\)/.exec(versionText);
+  return {
+    cliVersion: versionMatch?.[1] ?? null,
+    helpText,
+    printDocumented: /-p, --print\b/.test(helpText),
+    jsonOutputDocumented: /--output-format <format>/.test(helpText) && /"json"/.test(helpText),
+    modelFlagDocumented: /--model <model>/.test(helpText),
+    effortLevels,
+    permissionModeDocumented: /--permission-mode <mode>/.test(helpText) && /"dontAsk"/.test(helpText) &&
+      /"acceptEdits"/.test(helpText),
+    restrictedDocumented: /--restricted\b/.test(helpText),
+    toolsFlagDocumented: /--tools <tools\.\.\.>/.test(helpText),
+    settingsFlagDocumented: /--settings <file-or-json>/.test(helpText),
+    strictMcpConfigDocumented: /--strict-mcp-config\b/.test(helpText),
+    noSessionPersistenceDocumented: /--no-session-persistence\b/.test(helpText),
+  };
+}
+
+export function discoverClaudeCapabilityCatalog(executable: string): ClaudeCapabilityCatalog {
+  const versionText = runCapabilityProbe(executable, ["--version"]);
+  const helpText = runCapabilityProbe(executable, ["--help"]);
+  return parseClaudeHelp(helpText, versionText);
+}
+
 export function resolveInvocationModel(input: {
   readonly selection: ModelRuntimeRoleSelection;
   readonly cursorCatalog?: CursorCapabilityCatalog;
   readonly codexCatalog?: CodexCapabilityCatalog;
+  readonly claudeCatalog?: ClaudeCapabilityCatalog;
 }): string {
+  if (input.selection.backend === "claude") {
+    if (input.claudeCatalog === undefined) {
+      failBoundary(
+        "orchestration_invariant_failed",
+        "claude CLI capability catalog required for selected claude backend",
+      );
+    }
+    return resolveClaudeInvocationModel({
+      selection: input.selection,
+      catalog: input.claudeCatalog,
+    });
+  }
   if (input.selection.backend === "cursor") {
     if (input.cursorCatalog === undefined) {
       failBoundary(
@@ -346,6 +474,7 @@ export function isCursorReasoningEffort(
 export type ModelRuntimeBackendCatalogs = {
   readonly cursor: CursorCapabilityCatalog;
   readonly codex: CodexCapabilityCatalog;
+  readonly claude: ClaudeCapabilityCatalog;
 };
 
 export function resolveRoleInvocationModel(input: {
@@ -354,6 +483,7 @@ export function resolveRoleInvocationModel(input: {
   readonly catalogs: {
     readonly cursor?: CursorCapabilityCatalog;
     readonly codex?: CodexCapabilityCatalog;
+    readonly claude?: ClaudeCapabilityCatalog;
   };
 }): string {
   return resolveInvocationModel({
@@ -363,6 +493,9 @@ export function resolveRoleInvocationModel(input: {
       : {}),
     ...(input.catalogs.codex !== undefined
       ? { codexCatalog: input.catalogs.codex }
+      : {}),
+    ...(input.catalogs.claude !== undefined
+      ? { claudeCatalog: input.catalogs.claude }
       : {}),
   });
 }

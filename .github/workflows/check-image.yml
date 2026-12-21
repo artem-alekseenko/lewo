@@ -20,75 +20,11 @@ on:
         default: ''
 
 jobs:
-  build-production:
-    name: Build legacy production image
-    if: >-
-      inputs.production && github.repository == 'artem-alekseenko/lewo' &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' && !github.event.deleted && inputs.build_sha == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    env:
-      LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
-    outputs:
-      image_id: ${{ steps.build.outputs.image_id }}
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
-    steps:
-      - name: Validate the source SHA
-        shell: bash
-        run: '[[ "$LEWO_BUILD_SHA" =~ ^[0-9a-f]{40}$ ]]'
-
-      - name: Check out the build revision
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.LEWO_BUILD_SHA }}
-          path: build-source
-          persist-credentials: false
-
-      - name: Build the production image
-        id: build
-        shell: bash
-        working-directory: build-source
-        env:
-          VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
-          VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
-          VITE_FIREBASE_PROJECT_ID: lewo-prod
-          VITE_FIREBASE_AUTH_DOMAIN: lewo-prod.firebaseapp.com
-          VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT: ''
-        run: |
-          [[ "$(git rev-parse HEAD)" == "$LEWO_BUILD_SHA" ]]
-          : "${VITE_FIREBASE_API_KEY:?Set LEWO_PROD_FIREBASE_API_KEY}"
-          : "${VITE_FIREBASE_APP_ID:?Set LEWO_PROD_FIREBASE_APP_ID}"
-          image="ghcr.io/artem-alekseenko/lewo:$LEWO_BUILD_SHA"
-          docker buildx build --load --platform linux/amd64 --target production \
-            --file deploy/Containerfile --tag "$image" \
-            --label "org.opencontainers.image.revision=$LEWO_BUILD_SHA" \
-            --build-arg VITE_FIREBASE_API_KEY --build-arg VITE_FIREBASE_APP_ID \
-            --build-arg VITE_FIREBASE_PROJECT_ID --build-arg VITE_FIREBASE_AUTH_DOMAIN \
-            --build-arg VITE_LEWO_DOCUMENT_ORIGIN_CONTEXT .
-          image_id=$(docker image inspect --format '{{.Id}}' "$image")
-          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker image save --platform linux/amd64 \
-            --output "$RUNNER_TEMP/production-image-$GITHUB_RUN_ATTEMPT.tar" "$image"
-          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
-
-      - name: Upload the production image archive
-        id: upload
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ runner.temp }}/production-image-${{ github.run_attempt }}.tar
-          archive: false
-          retention-days: 1
-          if-no-files-found: error
-
   image:
     name: Build and check image
-    needs: build-production
     # The main production caller supplies packages: write for this job.
     if: >-
-      !cancelled() && (!inputs.production || needs.build-production.result == 'success' ||
+      !cancelled() && (!inputs.production ||
         (github.event_name == 'workflow_dispatch' && github.repository == 'artem-alekseenko/lewo' &&
          github.ref == 'refs/heads/main' && inputs.build_sha != '' &&
          inputs.candidate_source != '' && inputs.candidate_build != ''))
@@ -96,7 +32,7 @@ jobs:
     timeout-minutes: 90
     env:
       LEWO_BUILD_SHA: ${{ inputs.build_sha || github.sha }}
-      PRODUCTION_ARCHIVE_ID: ${{ fromJSON(inputs.candidate_build || '{}').artifact_id || needs.build-production.outputs.artifact_id }}
+      PRODUCTION_ARCHIVE_ID: ${{ fromJSON(inputs.candidate_build || '{}').artifact_id }}
     steps:
       - name: Check out the scan and publication tooling
         uses: actions/checkout@v7
@@ -104,17 +40,32 @@ jobs:
           ref: ${{ inputs.production && github.workflow_sha || github.sha }}
           persist-credentials: false
 
+      # Pull requests read main's production build cache and never write to it.
+      - name: Log in to read the private production build cache
+        if: ${{ !inputs.production }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build the check image
         if: ${{ !inputs.production }}
         shell: bash
         env:
           DOCKER_DEFAULT_PLATFORM: linux/amd64
+          # The default docker driver cannot import a registry cache.
+          BUILDX_BUILDER: lewo-check
+          COMPOSE_FILE: compose.yaml:.github/ci/compose.check-image-cache.yaml
         run: |
+          docker buildx create --name lewo-check --driver docker-container
           docker compose build app
+          # Later steps run repository scripts; they get no registry credentials.
+          docker logout ghcr.io
           echo 'LEWO_APP_IMAGE=lewo-language-profile-onboarding:local' >> "$GITHUB_ENV"
 
       - name: Check out the frozen candidate inputs as data
-        if: inputs.production && github.event_name == 'workflow_dispatch'
+        if: inputs.production
         uses: actions/checkout@v7
         with:
           ref: ${{ env.LEWO_BUILD_SHA }}
@@ -122,11 +73,11 @@ jobs:
           persist-credentials: false
 
       - name: Verify candidate source and attempt before scanning
-        if: inputs.production && github.event_name == 'workflow_dispatch'
+        if: inputs.production
         shell: bash
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
-          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build).attempt }}
+          BUILD_ATTEMPT: ${{ fromJSON(inputs.candidate_build || '{}').attempt }}
         run: |
           [[ "$BUILD_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" ]]
           source_root="$GITHUB_WORKSPACE/candidate-source"
@@ -150,7 +101,7 @@ jobs:
         if: inputs.production
         shell: bash
         env:
-          EXPECTED_IMAGE_ID: ${{ fromJSON(inputs.candidate_build || '{}').image_id || needs.build-production.outputs.image_id }}
+          EXPECTED_IMAGE_ID: ${{ fromJSON(inputs.candidate_build || '{}').image_id }}
         run: |
           fail() { printf '%s\n' "$1" >&2; exit 1; }
           shopt -s nullglob dotglob
@@ -175,6 +126,9 @@ jobs:
         id: record-image-digest
         shell: bash
         run: |
+          # The checkout may contain historical evidence from another image.
+          rm -f -- artifacts/security/image-vuln-scan/image.json
+          rm -f -- artifacts/security/secret-scan/{repository,image}.json
           bash deploy/scripts/record-image-digest.sh
           printf 'image_id=%s\n' "$(cat artifacts/security/image-digest.txt)" >> "$GITHUB_OUTPUT"
 
@@ -182,6 +136,8 @@ jobs:
       - name: Generate application image and dependency SBOMs
         id: sbom
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         shell: bash
         run: |
           bash deploy/scripts/generate-sbom.sh
@@ -191,15 +147,17 @@ jobs:
       - name: Scan repository and application image for secrets
         id: scan-secrets
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         shell: bash
         run: |
-          # The checkout contains historical reports. Upload only newly generated evidence.
-          rm -f -- artifacts/security/secret-scan/{repository,image}.json
           bash deploy/scripts/secret-scan.sh
 
       - name: Scan final application image for vulnerabilities
         id: scan-image
         if: ${{ !cancelled() && steps.record-image-digest.outcome == 'success' }}
+        env:
+          LEWO_APP_IMAGE: ${{ steps.record-image-digest.outputs.image_id }}
         run: bash deploy/scripts/image-vuln-scan.sh
 
       - name: Upload SBOM artifacts
@@ -214,7 +172,9 @@ jobs:
         if: >-
           ${{ !cancelled() && (steps.scan-secrets.outcome == 'success' ||
               (steps.scan-secrets.outcome == 'failure' &&
-               hashFiles('artifacts/security/secret-scan/*.json') != '')) }}
+               hashFiles('artifacts/security/secret-scan/*.json') != '' &&
+               hashFiles('artifacts/security/secret-scan/repository.json') != '' &&
+               hashFiles('artifacts/security/secret-scan/image.json') != '')) }}
         uses: actions/upload-artifact@v7
         with:
           name: repository-and-image-secret-scan
@@ -254,11 +214,11 @@ jobs:
           bash deploy/scripts/publish-production-image.sh
 
       - name: Write candidate manifest and SBOM
-        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        if: ${{ success() && inputs.production }}
         env:
           CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
-          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build).public_input_sha256 }}
+          PUBLIC_INPUT_SHA256: ${{ fromJSON(inputs.candidate_build || '{}').public_input_sha256 }}
           LOCAL_CONFIG_ID: ${{ steps.record-image-digest.outputs.image_id }}
           VERIFIED_IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
           SCANNED_AT: ${{ steps.publish.outputs.scanned_at }}
@@ -266,49 +226,10 @@ jobs:
         run: python3 deploy/scripts/candidate_evidence.py write "$RUNNER_TEMP/production-candidate"
 
       - name: Upload promotable candidate evidence
-        if: ${{ success() && inputs.production && github.event_name == 'workflow_dispatch' }}
+        if: ${{ success() && inputs.production }}
         uses: actions/upload-artifact@v7
         with:
           name: production-candidate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/production-candidate/
           retention-days: 2
           if-no-files-found: error
-
-      - name: Write production release inputs
-        if: inputs.production && github.event_name == 'push'
-        shell: bash
-        env:
-          IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
-          SBOM_SHA256: ${{ steps.sbom.outputs.sha256 }}
-        run: |
-          : "${IMAGE_REF:?Verified registry image reference required}"
-          : "${SBOM_SHA256:?Application image SBOM checksum required}"
-          {
-            printf '# LEWO revision: %s\n' "$LEWO_BUILD_SHA"
-            printf '# CI run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-            printf 'lewo_app_image: %s\n' "$IMAGE_REF"
-            printf 'lewo_image_scan_status: passed\n'
-            printf 'lewo_sbom_sha256: %s\n' "$SBOM_SHA256"
-          } > "$RUNNER_TEMP/lewo-production-image.yml"
-
-      - name: Upload production release inputs
-        if: inputs.production && github.event_name == 'push'
-        uses: actions/upload-artifact@v7
-        with:
-          name: production-release-inputs
-          path: ${{ runner.temp }}/lewo-production-image.yml
-          if-no-files-found: error
-
-      - name: Summarize the verified production candidate
-        if: inputs.production && github.event_name == 'push'
-        shell: bash
-        run: |
-          {
-            printf '## Lewo production candidate\n\n'
-            printf 'Source: [%s](%s/%s/actions/runs/%s)\n\n' \
-              "$LEWO_BUILD_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-            printf 'Registry tag: `%s`\n\n' "$LEWO_APP_IMAGE"
-            printf '%s\n' '```yaml'
-            cat "$RUNNER_TEMP/lewo-production-image.yml"
-            printf '%s\n' '```'
-          } >> "$GITHUB_STEP_SUMMARY"

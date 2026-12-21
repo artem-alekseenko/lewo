@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -L "${BASH_SOURCE[0]}" ]]; then
+    echo "Invoke the Spec Kit runtime through its owning checkout, without a launcher symlink." >&2
+    exit 1
+fi
+root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+python="$root/.venv/bin/python"
+
+checkout_root() {
+    local here top
+    here="$(CDPATH= cd -- "$1" && pwd -P)" || return 1
+    top="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" || return 1
+    top="$(CDPATH= cd -- "$top" && pwd -P)" || return 1
+    [[ "$here/" == "${top%/}/"* ]] || return 1
+    printf '%s\n' "$top"
+}
+
+case "${1:-}" in
+    cli|with|sync)
+        git_vars="$(git rev-parse --local-env-vars)"
+        for name in $git_vars GIT_NAMESPACE GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM; do
+            if [[ -v "$name" ]]; then
+                echo "Spec Kit runtime cannot use inherited Git override $name. Unset it and retry." >&2
+                exit 1
+            fi
+        done
+        if ! owner="$(checkout_root "$root")" || ! caller="$(checkout_root .)"; then
+            echo "Spec Kit runtime and caller must be inside the same Git checkout." >&2
+            exit 1
+        fi
+        if [[ "$owner" != "$caller" ]]; then
+            echo "Spec Kit runtime belongs to $owner. Run it from that checkout, not $caller." >&2
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {sync|cli ARGS...|with COMMAND...}" >&2
+        exit 2
+        ;;
+esac
+
+for path in .venv .venv/bin .venv/bin/specify .venv/pyvenv.cfg foundation.py pyproject.toml uv.lock; do
+    if [[ -L "$root/$path" ]]; then
+        echo "Unexpected tooling symlink at $root/$path" >&2
+        exit 1
+    fi
+done
+
+case "$1" in
+    sync)
+        export UV_PROJECT_ENVIRONMENT="$root/.venv"
+        # Install hashed wheels, including the locked build backend, before building the Git source.
+        uv sync --project "$root" --locked --managed-python --no-build --no-install-package specify-cli
+        uv sync --project "$root" --locked --managed-python --no-build-isolation-package specify-cli
+        ;;
+esac
+
+if [[ ! -x "$python" ]]; then
+    echo "Spec Kit runtime is missing or invalid. Run $root/runtime sync." >&2
+    exit 1
+fi
+"$python" -IB "$root/foundation.py"
+export SPECKIT_PYTHON_EXECUTABLE="$python"
+
+case "$1" in
+    cli)
+        shift
+        exec "$root/.venv/bin/specify" "$@"
+        ;;
+    with)
+        shift
+        if [[ "$#" -eq 0 ]]; then
+            echo "A command is required for runtime with." >&2
+            exit 2
+        fi
+        exec "$@"
+        ;;
+esac

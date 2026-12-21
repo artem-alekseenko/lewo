@@ -1,0 +1,547 @@
+//! Mapping rule `wiktextract-mapping/1` (research R2, R3, FR-017).
+//!
+//! One English entry line becomes filtered L0 rows:
+//!
+//! - every English sense with a gloss becomes an entry-sense row whose
+//!   `Concept` key is (English normalized form, lexical category, normalized
+//!   gloss);
+//! - every translation into a catalogue language becomes a translation row.
+//!   A translation with a `sense` label refers to the `Concept` keyed by that
+//!   label, not to a matched gloss. When no English sense has the same key,
+//!   an English entry-sense row is added with the label as its gloss;
+//! - a translation without a `sense` label is attached only when the entry has
+//!   exactly one sense. Otherwise it is dropped and counted.
+//!
+//! Language codes and script or region tags map to catalogue tags through the
+//! fixed R3 table. A code outside the table, a code whose tags do not select
+//! a variant, or a code with variants that carries a tag outside its variant
+//! tags and the grammatical `NEUTRAL_TAGS`, is dropped and counted, never
+//! guessed. Only a form with no such tag uses the untagged fallback. `sr` has no rows
+//! of its own: it is served from `sr-Cyrl` or `sr-Latn` by the script the user
+//! chose. `zh` receives the simplified forms.
+
+use std::collections::{HashMap, HashSet};
+
+use unicode_normalization::UnicodeNormalization;
+
+use super::model::{WiktextractLine, WiktextractTranslation};
+use crate::domain::lexeme::LexicalCategory;
+use crate::domain::normalization::normalize;
+use crate::domain::sense::Gloss;
+
+/// Versioned identifier of this rule, recorded with every stored record.
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/1";
+
+/// The only entry language whose senses become `Concept`s (R2).
+const ENTRY_LANGUAGE: &str = "en";
+
+/// Separates the parts of a `Concept` key. Parts never contain controls.
+const KEY_SEPARATOR: char = '\u{1F}';
+
+/// An English sense row for `knowledge.l0_entry_senses`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct L0EntrySense {
+    /// Unique within one source version: `<line>:s<sense>` or `<line>:t<group>`.
+    pub sense_key: String,
+    pub lang: &'static str,
+    pub lookup_key: String,
+    pub display_form: String,
+    pub category: LexicalCategory,
+    pub gloss: Gloss,
+    pub concept_key: String,
+}
+
+/// A translation row for `knowledge.l0_translations`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct L0Translation {
+    pub concept_key: String,
+    /// Catalogue tag.
+    pub lang: &'static str,
+    pub lookup_key: String,
+    pub display_form: String,
+    /// Source tags that selected the variant, in table order.
+    pub variant_tags: Vec<&'static str>,
+}
+
+/// Rows produced from one line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MappedLine {
+    pub entry_senses: Vec<L0EntrySense>,
+    pub translations: Vec<L0Translation>,
+}
+
+/// Counts for the import report. Each dropped item increments exactly one
+/// reason.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MappingCounts {
+    /// Lines read.
+    pub lines: u64,
+    /// Lines that are not an English entry with a word and part of speech.
+    pub skipped_lines: u64,
+    pub entry_senses: u64,
+    pub translations: u64,
+    /// English senses without a gloss.
+    pub missing_gloss: u64,
+    /// English senses or translation labels that are not a valid gloss.
+    pub invalid_gloss: u64,
+    /// English headwords (whole line) or translations failing
+    /// `lexeme-normalization/1`.
+    pub invalid_form: u64,
+    /// Translations without a `sense` label in an entry with other than one sense.
+    pub ambiguous_untagged: u64,
+    /// Translations whose code is absent or outside the R3 table.
+    pub unmapped_code: u64,
+    /// Translations whose catalogue code has tags that select no variant or
+    /// include an unknown variant label.
+    pub unmapped_variant: u64,
+    /// Rows equal in key to a row already produced from the same line.
+    pub duplicates: u64,
+}
+
+/// Maps a Wiktextract part of speech to the lexical category list.
+#[must_use]
+pub fn lexical_category(pos: &str) -> LexicalCategory {
+    match pos {
+        "noun" => LexicalCategory::Noun,
+        "verb" => LexicalCategory::Verb,
+        "adj" => LexicalCategory::Adjective,
+        "adv" => LexicalCategory::Adverb,
+        "pron" => LexicalCategory::Pronoun,
+        "prep" => LexicalCategory::Preposition,
+        "conj" => LexicalCategory::Conjunction,
+        "num" => LexicalCategory::Numeral,
+        "intj" => LexicalCategory::Interjection,
+        "particle" => LexicalCategory::Particle,
+        _ => LexicalCategory::Other,
+    }
+}
+
+/// Maps line number `line_number` (unique within the file) to L0 rows.
+pub fn map_line(
+    line_number: u64,
+    line: &WiktextractLine,
+    counts: &mut MappingCounts,
+) -> MappedLine {
+    counts.lines += 1;
+    let mut mapped = MappedLine::default();
+
+    let (Some(word), Some(pos)) = (line.word.as_deref(), line.pos.as_deref()) else {
+        counts.skipped_lines += 1;
+        return mapped;
+    };
+    if line.lang_code.as_deref() != Some(ENTRY_LANGUAGE) {
+        counts.skipped_lines += 1;
+        return mapped;
+    }
+    let Ok(headword) = normalize(ENTRY_LANGUAGE, word) else {
+        counts.invalid_form += 1;
+        return mapped;
+    };
+    let category = lexical_category(pos);
+    let entry_row = |sense_key: String, gloss: Gloss, concept_key: String| L0EntrySense {
+        sense_key,
+        lang: ENTRY_LANGUAGE,
+        lookup_key: headword.key().to_owned(),
+        display_form: headword.display().to_owned(),
+        category,
+        gloss,
+        concept_key,
+    };
+
+    let mut concept_keys = HashSet::new();
+    let mut single_sense_key = None;
+    for (index, sense) in line.senses.iter().enumerate() {
+        let Some(text) = sense.gloss().map(str::trim).filter(|g| !g.is_empty()) else {
+            counts.missing_gloss += 1;
+            continue;
+        };
+        let Ok(gloss) = Gloss::parse(text) else {
+            counts.invalid_gloss += 1;
+            continue;
+        };
+        let key = concept_key(headword.normalized(), category, text);
+        if line.senses.len() == 1 {
+            single_sense_key = Some(key.clone());
+        }
+        if !concept_keys.insert(key.clone()) {
+            counts.duplicates += 1;
+            continue;
+        }
+        mapped
+            .entry_senses
+            .push(entry_row(format!("{line_number}:s{index}"), gloss, key));
+    }
+
+    let mut group_rows = HashMap::new();
+    let mut translation_keys = HashSet::new();
+    for translation in &line.translations {
+        let Some(word) = translation.word.as_deref() else {
+            counts.invalid_form += 1;
+            continue;
+        };
+        let (tags, variant_tags) = match resolve_language(translation, word) {
+            Ok(resolved) => resolved,
+            Err(Unmapped::Code) => {
+                counts.unmapped_code += 1;
+                continue;
+            }
+            Err(Unmapped::Variant) => {
+                counts.unmapped_variant += 1;
+                continue;
+            }
+        };
+        let label = translation
+            .sense
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let key = match label {
+            Some(label) => {
+                let Ok(gloss) = Gloss::parse(label) else {
+                    counts.invalid_gloss += 1;
+                    continue;
+                };
+                let key = concept_key(headword.normalized(), category, label);
+                if !concept_keys.contains(&key) {
+                    group_rows.entry(key.clone()).or_insert(gloss);
+                }
+                key
+            }
+            None => match &single_sense_key {
+                Some(key) => key.clone(),
+                None => {
+                    counts.ambiguous_untagged += 1;
+                    continue;
+                }
+            },
+        };
+        for tag in tags {
+            let Ok(form) = normalize(tag, word) else {
+                counts.invalid_form += 1;
+                continue;
+            };
+            if !translation_keys.insert((key.clone(), *tag, form.key().to_owned())) {
+                counts.duplicates += 1;
+                continue;
+            }
+            mapped.translations.push(L0Translation {
+                concept_key: key.clone(),
+                lang: tag,
+                lookup_key: form.key().to_owned(),
+                display_form: form.display().to_owned(),
+                variant_tags: variant_tags.to_vec(),
+            });
+        }
+    }
+
+    // English senses for translation groups whose label matched no gloss, in
+    // order of first appearance.
+    let mut group_index = 0;
+    for translation in &mapped.translations {
+        if let Some(gloss) = group_rows.remove(&translation.concept_key) {
+            mapped.entry_senses.push(entry_row(
+                format!("{line_number}:t{group_index}"),
+                gloss,
+                translation.concept_key.clone(),
+            ));
+            group_index += 1;
+        }
+    }
+
+    counts.entry_senses += mapped.entry_senses.len() as u64;
+    counts.translations += mapped.translations.len() as u64;
+    mapped
+}
+
+/// Why a translation's language has no catalogue tag.
+enum Unmapped {
+    Code,
+    Variant,
+}
+
+/// Source tags that describe grammar or usage, never a region or script.
+/// For a code with variants, every tag must be one of these or one of that
+/// code's variant tags; any other tag is an unknown variant label.
+const NEUTRAL_TAGS: &[&str] = &[
+    "masculine",
+    "feminine",
+    "neuter",
+    "common",
+    "singular",
+    "plural",
+    "animate",
+    "inanimate",
+    "perfective",
+    "imperfective",
+    "transitive",
+    "intransitive",
+    "reflexive",
+    "formal",
+    "informal",
+    "colloquial",
+    "slang",
+    "vulgar",
+    "dated",
+    "archaic",
+    "obsolete",
+    "rare",
+    "literary",
+    "diminutive",
+];
+
+/// The R3 table: catalogue tags and the source tags that selected them.
+fn resolve_language(
+    translation: &WiktextractTranslation,
+    word: &str,
+) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+    let has = |tag: &str| translation.tags.iter().any(|t| t == tag);
+    let only_known = |variant_tags: &[&str]| {
+        translation
+            .tags
+            .iter()
+            .all(|t| variant_tags.contains(&t.as_str()) || NEUTRAL_TAGS.contains(&t.as_str()))
+    };
+    let code = translation.language_code().unwrap_or_default();
+    let known = match code {
+        "pt" => only_known(&["Brazil", "Portugal"]),
+        "sh" => only_known(&["Cyrillic", "Roman"]),
+        "cmn" | "zh" => only_known(&["Simplified-Chinese", "Traditional-Chinese"]),
+        _ => true,
+    };
+    if !known {
+        return Err(Unmapped::Variant);
+    }
+    match code {
+        "en" => Ok((&["en"], &[])),
+        "fr" => Ok((&["fr"], &[])),
+        "it" => Ok((&["it"], &[])),
+        "ru" => Ok((&["ru"], &[])),
+        "ar" => Ok((&["ar"], &[])),
+        "he" => Ok((&["he"], &[])),
+        "pt" => Ok(match (has("Brazil"), has("Portugal")) {
+            (true, false) => (&["pt-BR"], &["Brazil"]),
+            (false, true) => (&["pt-PT"], &["Portugal"]),
+            (true, true) => (&["pt-BR", "pt-PT"], &["Brazil", "Portugal"]),
+            (false, false) => (&["pt-BR", "pt-PT"], &[]),
+        }),
+        "sh" => match (has("Cyrillic"), has("Roman")) {
+            (true, false) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
+            (false, true) => Ok((&["sr-Latn"], &["Roman"])),
+            (true, true) => Err(Unmapped::Variant),
+            (false, false) => match detect_script(word) {
+                Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
+                Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
+                None => Err(Unmapped::Variant),
+            },
+        },
+        "cmn" | "zh" => match (has("Simplified-Chinese"), has("Traditional-Chinese")) {
+            (true, false) => Ok((&["zh", "zh-Hans"], &["Simplified-Chinese"])),
+            (false, true) => Ok((&["zh-Hant"], &["Traditional-Chinese"])),
+            (true, true) => Ok((
+                &["zh", "zh-Hans", "zh-Hant"],
+                &["Simplified-Chinese", "Traditional-Chinese"],
+            )),
+            (false, false) => Err(Unmapped::Variant),
+        },
+        _ => Err(Unmapped::Code),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Cyrillic,
+    Latin,
+}
+
+/// The single script of all letters of `word`, if there is exactly one.
+fn detect_script(word: &str) -> Option<Script> {
+    let mut found = None;
+    for c in word.chars().filter(|c| c.is_alphabetic()) {
+        let script = match c {
+            '\u{0400}'..='\u{04FF}' => Script::Cyrillic,
+            'a'..='z' | 'A'..='Z' | '\u{00C0}'..='\u{024F}' | '\u{1E00}'..='\u{1EFF}' => {
+                Script::Latin
+            }
+            _ => return None,
+        };
+        if found.is_some_and(|f| f != script) {
+            return None;
+        }
+        found = Some(script);
+    }
+    found
+}
+
+/// `Concept` key: English normalized form, category and gloss joined by
+/// [`KEY_SEPARATOR`]. The gloss is NFC, lower-cased, with controls removed
+/// and white space collapsed.
+fn concept_key(english_form: &str, category: LexicalCategory, gloss: &str) -> String {
+    let gloss: String = gloss
+        .nfc()
+        .filter(|c| !c.is_control() || c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let gloss = gloss.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!(
+        "{english_form}{KEY_SEPARATOR}{}{KEY_SEPARATOR}{gloss}",
+        category.as_str()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MappingCounts, map_line};
+    use crate::infrastructure::wiktextract::model::parse_line;
+
+    fn map(json: &str) -> (super::MappedLine, MappingCounts) {
+        let mut counts = MappingCounts::default();
+        let line = parse_line(json).expect("line decodes");
+        (map_line(7, &line, &mut counts), counts)
+    }
+
+    #[test]
+    fn maps_labelled_groups_and_variants() {
+        let (mapped, counts) = map(r#"{"word":"Dog","lang_code":"en","pos":"noun",
+                "senses":[{"glosses":["A domesticated canine."]},{"glosses":["A villain."]}],
+                "translations":[
+                  {"code":"fr","word":"chien","sense":"a  domesticated canine.","tags":["masculine"]},
+                  {"code":"pt","word":"cachorro","sense":"a domesticated canine.","tags":["Brazil"]},
+                  {"code":"pt","word":"cão","sense":"a domesticated canine."},
+                  {"code":"sh","word":"пас","sense":"a domesticated canine.","tags":["Cyrillic"]},
+                  {"code":"sh","word":"pas","sense":"a domesticated canine."},
+                  {"code":"cmn","word":"狗","sense":"a domesticated canine.","tags":["Simplified-Chinese","Traditional-Chinese"]},
+                  {"code":"ru","word":"собака","sense":"pet animal"}]}"#);
+        let rows: Vec<_> = mapped
+            .translations
+            .iter()
+            .map(|t| (t.lang, t.display_form.as_str(), t.variant_tags.clone()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("fr", "chien", vec![]),
+                ("pt-BR", "cachorro", vec!["Brazil"]),
+                ("pt-BR", "cão", vec![]),
+                ("pt-PT", "cão", vec![]),
+                ("sr-Cyrl", "пас", vec!["Cyrillic"]),
+                ("sr-Latn", "pas", vec![]),
+                (
+                    "zh",
+                    "狗",
+                    vec!["Simplified-Chinese", "Traditional-Chinese"]
+                ),
+                (
+                    "zh-Hans",
+                    "狗",
+                    vec!["Simplified-Chinese", "Traditional-Chinese"]
+                ),
+                (
+                    "zh-Hant",
+                    "狗",
+                    vec!["Simplified-Chinese", "Traditional-Chinese"]
+                ),
+                ("ru", "собака", vec![]),
+            ]
+        );
+        let first = &mapped.entry_senses[0];
+        assert_eq!(first.sense_key, "7:s0");
+        assert_eq!(first.lookup_key, "dog");
+        assert_eq!(
+            first.concept_key,
+            "dog\u{1F}noun\u{1F}a domesticated canine."
+        );
+        assert!(
+            mapped.translations[..9]
+                .iter()
+                .all(|t| t.concept_key == first.concept_key)
+        );
+        // The unmatched "pet animal" label adds an English sense of its own.
+        let group = &mapped.entry_senses[2];
+        assert_eq!(group.sense_key, "7:t0");
+        assert_eq!(group.gloss.as_str(), "pet animal");
+        assert_eq!(group.concept_key, mapped.translations[9].concept_key);
+        assert_eq!((counts.entry_senses, counts.translations), (3, 10));
+    }
+
+    #[test]
+    fn untagged_translation_attaches_only_to_a_single_sense() {
+        let (mapped, counts) = map(
+            r#"{"word":"cat","lang_code":"en","pos":"noun","senses":[{"glosses":["a feline"]}],
+                "translations":[{"code":"it","word":"gatto"}]}"#,
+        );
+        assert_eq!(
+            mapped.translations[0].concept_key,
+            mapped.entry_senses[0].concept_key
+        );
+        assert_eq!(counts.ambiguous_untagged, 0);
+
+        let (mapped, counts) = map(r#"{"word":"bank","lang_code":"en","pos":"noun",
+                "senses":[{"glosses":["river side"]},{"glosses":["institution"]}],
+                "translations":[{"code":"it","word":"banca"},{"code":"fr","word":"banque","sense":""}]}"#);
+        assert!(mapped.translations.is_empty());
+        assert_eq!(counts.ambiguous_untagged, 2);
+    }
+
+    #[test]
+    fn unknown_codes_and_tag_pairs_are_counted_not_guessed() {
+        let (mapped, counts) = map(
+            r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["canine"]}],
+                "translations":[
+                  {"code":"de","word":"Hund"},
+                  {"word":"x"},
+                  {"code":"cmn","word":"狗"},
+                  {"code":"sh","word":"pas","tags":["Cyrillic","Roman"]},
+                  {"code":"sh","word":"pasс"}]}"#,
+        );
+        assert!(mapped.translations.is_empty());
+        assert_eq!((counts.unmapped_code, counts.unmapped_variant), (2, 3));
+    }
+
+    #[test]
+    fn unsupported_variant_labels_are_counted_not_treated_as_untagged() {
+        let (mapped, counts) = map(
+            r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["canine"]}],
+                "translations":[
+                  {"code":"pt","word":"cão","tags":["Angola"]},
+                  {"code":"pt","word":"cão","tags":["Brazil","Angola"]},
+                  {"code":"sh","word":"pas","tags":["Glagolitic"]},
+                  {"code":"cmn","word":"狗","tags":["Simplified-Chinese","Taiwan"]}]}"#,
+        );
+        assert!(mapped.translations.is_empty());
+        assert_eq!(counts.unmapped_variant, 4);
+    }
+
+    #[test]
+    fn grammatical_tags_keep_the_untagged_fallback() {
+        let (mapped, counts) = map(
+            r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["canine"]}],
+                "translations":[
+                  {"code":"pt","word":"cão","tags":["masculine"]},
+                  {"code":"sh","word":"pas","tags":["masculine"]},
+                  {"code":"pt","word":"cachorro","tags":["Brazil","masculine"]}]}"#,
+        );
+        let rows: Vec<_> = mapped
+            .translations
+            .iter()
+            .map(|t| (t.lang, t.display_form.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("pt-BR", "cão"),
+                ("pt-PT", "cão"),
+                ("sr-Latn", "pas"),
+                ("pt-BR", "cachorro"),
+            ]
+        );
+        assert_eq!(counts.unmapped_variant, 0);
+    }
+
+    #[test]
+    fn non_english_lines_are_skipped() {
+        let (mapped, counts) = map(r#"{"word":"chien","lang_code":"fr","pos":"noun"}"#);
+        assert_eq!(mapped, super::MappedLine::default());
+        let (_, redirect) = map(r#"{"title":"Dogs","redirect":"dog"}"#);
+        assert_eq!((counts.skipped_lines, redirect.skipped_lines), (1, 1));
+    }
+}

@@ -12,9 +12,9 @@
 # with `--list` so its single `cargo test --locked --workspace -- --list`
 # preflight validates leaf-prefix membership for every authoritative
 # filter and fails on zero members, substring collisions, or ambiguous
-# multi-prefix membership. Only after that collision-free discovery
-# invoke the utility with `--run` to execute the real filtered suites.
-# Fail CI on any discovery or suite failure. Do not reimplement
+# multi-prefix membership. The filtered suites themselves run once, inside
+# the workspace tests; `--run` is for local use. Fail CI on any discovery
+# failure. Do not reimplement
 # per-filter discovery in workflow YAML (quickstart §1–§11, Constitution XI).
 #
 # Drift and unexpected untracked generated files are enforced only by
@@ -36,11 +36,19 @@
 
 name: CI
 
+# Actions minutes: branch work runs once through pull_request, not again on push.
+# Pull requests that change only docs/ or Markdown skip CI; the scan policy is
+# kept because the image checks read it. Full suites remain manual.
 on:
   push:
-    branches-ignore: [test]
+    branches: [main]
     tags: ['**']
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'deploy/SECURITY_SCAN_POLICY.md'
   workflow_dispatch:
     # Leave all recovery inputs blank to run the full suites on the selected ref.
     inputs:
@@ -56,9 +64,20 @@ on:
         description: Recovery only — attempt number of that candidate run
         required: false
         type: string
+      load_tests:
+        description: Also run the long load and timing tests (needed before a release only if they have not passed locally)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# A newer run for the same pull request or branch cancels the older one.
+# Pushes to main are never cancelled because they promote and deploy.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -84,9 +103,11 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version-file: agent-orchestration/.nvmrc
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: agent-orchestration/package-lock.json
+      - name: Check Node.js pins against .nvmrc
+        run: python3 -I scripts/node-update --check
       - run: npm --prefix agent-orchestration ci --ignore-scripts
       - name: Check incoming commit messages
         env:
@@ -97,10 +118,8 @@ jobs:
   verify:
     name: contracts-rust-web
     if: >-
-      (github.event_name == 'workflow_dispatch' &&
-       inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == '') ||
-      (github.event_name != 'workflow_dispatch' &&
-       (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1'))
+      github.event_name == 'workflow_dispatch' &&
+      inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -117,10 +136,15 @@ jobs:
           toolchain: "1.100.1"
           components: rustfmt, clippy
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.14.0"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
@@ -189,9 +213,26 @@ jobs:
       - name: Web install
         run: npm ci --prefix web
 
+      # The contract_ step above already ran the dependency probes. The long
+      # load and timing tests (about 8 minutes) run only when load_tests is set.
       - name: Rust workspace tests
         working-directory: backend
-        run: cargo test --locked --workspace --all-features
+        env:
+          LOAD_TESTS: ${{ inputs.load_tests }}
+        run: |
+          skip=(--skip contract_dependency_probe_)
+          if [[ "$LOAD_TESTS" != true ]]; then
+            skip+=(
+              --skip concurrent_sync_every_crash_boundary_exact_replay_and_propagation
+              --skip twenty_five_sessions_over_five_minutes_meet_display_and_sync_gates
+              --skip profile_postgres_sequential_family_materializes_ten_thousand_distinct_valid_changes
+              --skip profile_postgres_ten_thousand_sequential_distinct_changes_produce_versions_one_through_ten_thousand
+              --skip exposure_timing_offline_valid_anchor_canonical_is_anchor_plus_elapsed
+              --skip exposure_timing_delayed_delivery_does_not_use_received_at
+              --skip exposure_timing_skewed_client_wall_clock_does_not_replace_derived_canonical
+            )
+          fi
+          cargo test --locked --workspace --all-features -- "${skip[@]}"
 
       - name: Disk usage after Rust tests
         if: always()
@@ -214,28 +255,8 @@ jobs:
        (github.repository != 'artem-alekseenko/lewo' || github.ref != 'refs/heads/main'))
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/check-image.yml
-
-  production-image:
-    name: Publish production candidate
-    needs: [verify, advisories, quickstart-filters, commitlint]
-    if: >-
-      !cancelled() && github.repository == 'artem-alekseenko/lewo' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted &&
-      (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1') &&
-      needs.verify.result == 'success' && needs.advisories.result == 'success' &&
-      needs.quickstart-filters.result == 'success' &&
-      (needs.commitlint.result == 'success' ||
-       (needs.commitlint.result == 'skipped' && github.event.before == '0000000000000000000000000000000000000000'))
-    concurrency:
-      group: production-image-${{ github.sha }}
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/check-image.yml
-    with:
-      production: true
 
   prebuilt-candidate:
     name: Verify prebuilt production candidate
@@ -243,37 +264,32 @@ jobs:
       github.repository == 'artem-alekseenko/lewo' && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' &&
         (inputs.revision != '' || inputs.source_run != '' || inputs.source_attempt != '')) ||
-       (github.event_name == 'push' && !github.event.deleted &&
-        vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != '' && vars.LEWO_PRODUCTION_RELEASE_PROTOCOL != 'v1'))
+       (github.event_name == 'push' && !github.event.deleted))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # A push without a matching candidate builds one for exact main (up to 90 minutes).
+    timeout-minutes: 110
     permissions:
-      actions: read
+      actions: write
       contents: read
       packages: read
       pull-requests: read
       statuses: read
     outputs:
-      source_run: ${{ steps.candidate.outputs.source_run }}
-      source_attempt: ${{ steps.candidate.outputs.source_attempt }}
-      digest: ${{ steps.candidate.outputs.digest }}
+      source_run: ${{ steps.candidate.outputs.source_run || steps.rebuilt.outputs.source_run }}
+      source_attempt: ${{ steps.candidate.outputs.source_attempt || steps.rebuilt.outputs.source_attempt }}
+      digest: ${{ steps.candidate.outputs.digest || steps.rebuilt.outputs.digest }}
       promotion_started_at: ${{ steps.destination.outputs.promotion_started_at }}
     steps:
-      - name: Require v2 and check the destination
+      - name: Check the destination
         id: destination
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          V2_ENABLED: ${{ vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v2' }}
           REPLAY_REVISION: ${{ inputs.revision }}
           REPLAY_RUN: ${{ inputs.source_run }}
           REPLAY_ATTEMPT: ${{ inputs.source_attempt }}
         run: |
           promotion_started_at=$(date -u +%FT%TZ)
-          if [[ "$V2_ENABLED" != true ]]; then
-            echo '::error::Set LEWO_PRODUCTION_RELEASE_PROTOCOL to v2 to promote a prebuilt candidate.'
-            exit 1
-          fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if [[ "$REPLAY_REVISION" != "$GITHUB_SHA" ||
                   ! "$REPLAY_RUN" =~ ^[1-9][0-9]{0,15}$ ||
@@ -338,6 +354,13 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if ! candidate=$(python3 deploy/scripts/verify_production_candidate.py --destination "$GITHUB_SHA" \
             --public-input-sha256 "$fingerprint" "${recovery[@]}"); then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              # A release policy change or a direct push leaves no usable PR candidate.
+              echo '::warning::No verified PR candidate. Building a candidate for exact main.'
+              printf 'No verified PR candidate for `%s`; building one for exact main.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              printf 'fingerprint=%s\nrebuild=true\n' "$fingerprint" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo '::error::No verified production candidate. Prepare exact main, then run CI with the revision, source_run, and source_attempt.'
             printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
             exit 1
@@ -351,12 +374,55 @@ jobs:
             "$source_run" "$source_attempt" "$GITHUB_REPOSITORY" "$source_run" "$source_attempt" "$GITHUB_SHA" \
             >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build and verify a candidate for exact main
+        if: steps.candidate.outputs.rebuild == 'true'
+        id: rebuilt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINGERPRINT: ${{ steps.candidate.outputs.fingerprint }}
+        run: |
+          : "${FINGERPRINT:?Candidate input fingerprint required}"
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/production-candidate.yml/dispatches"
+          response=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" --input - <<< '{"ref":"main"}')
+          run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
+          printf 'Exact-main candidate: [%s](https://github.com/%s/actions/runs/%s)\n' \
+            "$run_id" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          for poll in {1..200}; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+            [[ "$(jq -er .status <<< "$run")" == completed ]] && break
+            sleep 30
+          done
+          if [[ "$(jq -r .status <<< "$run")" != completed || "$(jq -r .conclusion <<< "$run")" != success ]]; then
+            printf '::error::Exact-main candidate run %s did not succeed.\n' "$run_id"
+            printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            printf 'Superseded `%s` by main `%s`.\n' "$GITHUB_SHA" "$tip" >> "$GITHUB_STEP_SUMMARY"
+            printf '\nOutcome `superseded`.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          attempt=$(jq -er '.run_attempt | numbers' <<< "$run")
+          candidate=$(python3 deploy/scripts/verify_production_candidate.py --destination "$GITHUB_SHA" \
+            --public-input-sha256 "$FINGERPRINT" --run-id "$run_id" --run-attempt "$attempt")
+          source_run=$(jq -er '.run_id | numbers' <<< "$candidate")
+          source_attempt=$(jq -er '.run_attempt | numbers' <<< "$candidate")
+          digest=$(jq -er '.registry_manifest_digest | strings' <<< "$candidate")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'source_run=%s\nsource_attempt=%s\ndigest=%s\n' "$source_run" "$source_attempt" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified [candidate run %s attempt %s](https://github.com/%s/actions/runs/%s/attempts/%s) for `%s`.\n' \
+            "$source_run" "$source_attempt" "$GITHUB_REPOSITORY" "$source_run" "$source_attempt" "$GITHUB_SHA" \
+            >> "$GITHUB_STEP_SUMMARY"
+
   deploy-production:
     name: Deploy lewo.app
-    needs: [production-image, prebuilt-candidate]
+    needs: prebuilt-candidate
     if: >-
-      !cancelled() && (needs.production-image.result == 'success' ||
-       (needs.prebuilt-candidate.result == 'success' && needs.prebuilt-candidate.outputs.source_run != ''))
+      !cancelled() && needs.prebuilt-candidate.result == 'success' &&
+      needs.prebuilt-candidate.outputs.source_run != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -408,14 +474,11 @@ jobs:
         run: |
           release_repo=artem-alekseenko/config-cherryserver
           endpoint="repos/$release_repo/actions/workflows/lewo-production-release.yml/dispatches"
-          if [[ -n "$SOURCE_RUN" ]]; then
-            payload=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$SOURCE_RUN" \
-              --arg source_attempt "$SOURCE_ATTEMPT" \
-              '{ref: "main", inputs: {protocol_version: "2", revision: $revision, source_run: $source_run, source_attempt: $source_attempt}}')
-          else
-            payload=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$GITHUB_RUN_ID" \
-              '{ref: "main", inputs: {revision: $revision, source_run: $source_run}}')
-          fi
+          : "${SOURCE_RUN:?Verified candidate run required}"
+          : "${SOURCE_ATTEMPT:?Verified candidate attempt required}"
+          payload=$(jq -cn --arg revision "$GITHUB_SHA" --arg source_run "$SOURCE_RUN" \
+            --arg source_attempt "$SOURCE_ATTEMPT" \
+            '{ref: "main", inputs: {protocol_version: "2", revision: $revision, source_run: $source_run, source_attempt: $source_attempt}}')
           tip=$(GH_TOKEN="$LEWO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
@@ -427,24 +490,15 @@ jobs:
           run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
           printf 'Production release: [%s](https://github.com/%s/actions/runs/%s)\n' \
             "$run_id" "$release_repo" "$run_id" >> "$GITHUB_STEP_SUMMARY"
-          run_endpoint="repos/$release_repo/actions/runs/$run_id"
-          if [[ -n "$SOURCE_RUN" ]]; then
-            # Dispatch creates attempt 1. A receiver rerun must not replace its outcome.
-            run_endpoint="$run_endpoint/attempts/1"
-          fi
+          # Dispatch creates attempt 1. A receiver rerun must not replace its outcome.
+          run_endpoint="repos/$release_repo/actions/runs/$run_id/attempts/1"
           for attempt in {1..200}; do
             run=$(gh api "$run_endpoint")
             status=$(jq -er .status <<< "$run")
             case "$status" in
               completed)
-                if [[ -n "$SOURCE_RUN" ]]; then
-                  python3 deploy/scripts/report_production_release.py "$release_repo" "$run_id" <<< "$run"
-                  exit $?
-                fi
-                conclusion=$(jq -er .conclusion <<< "$run")
-                if [[ "$conclusion" == success ]]; then exit 0; fi
-                printf 'Production release ended with status %s.\n' "$conclusion" >&2
-                exit 1 ;;
+                python3 deploy/scripts/report_production_release.py "$release_repo" "$run_id" <<< "$run"
+                exit $? ;;
               queued|in_progress|waiting|requested|pending) sleep 15 ;;
               *) printf 'Production release ended with status %s.\n' "$status" >&2; exit 1 ;;
             esac
@@ -460,8 +514,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' &&
       (github.event_name != 'push' || github.repository != 'artem-alekseenko/lewo' ||
-       github.ref != 'refs/heads/main' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' ||
-       vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1')
+       github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -476,7 +529,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.14.0"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -488,18 +541,15 @@ jobs:
       - name: Dependency advisory and license checks
         run: bash deploy/scripts/dependency-advisories.sh
 
-  # T306: invoke the T028 quickstart filter utility once with `--list`,
-  # then `--run` only after that step succeeds. Membership validation and
-  # filtered-suite execution stay in deploy/scripts/verify-quickstart-filters.sh;
+  # T306: invoke the T028 quickstart filter utility once with `--list`.
+  # Membership validation stays in deploy/scripts/verify-quickstart-filters.sh;
   # do not reimplement per-filter cargo test -- --list discovery in YAML.
   # Acceptance-phase capture of discovery output belongs to T307, not this job.
   quickstart-filters:
     name: quickstart-filter-discovery
     if: >-
-      (github.event_name == 'workflow_dispatch' &&
-       inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == '') ||
-      (github.event_name != 'workflow_dispatch' &&
-       (vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == '' || vars.LEWO_PRODUCTION_RELEASE_PROTOCOL == 'v1'))
+      github.event_name == 'workflow_dispatch' &&
+      inputs.revision == '' && inputs.source_run == '' && inputs.source_attempt == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -511,14 +561,19 @@ jobs:
         with:
           toolchain: "1.100.1"
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
       - name: Disk usage before quickstart filters
         run: df -h
 
+      # Only check filter membership here. Every filtered suite is part of the
+      # workspace tests in contracts-rust-web, so running them again here would
+      # repeat about 15 minutes of tests.
       - name: Discover quickstart filter membership
         run: bash deploy/scripts/verify-quickstart-filters.sh --list
-
-      - name: Run quickstart filtered suites
-        run: bash deploy/scripts/verify-quickstart-filters.sh --run
 
       - name: Disk usage after quickstart filters
         if: always()

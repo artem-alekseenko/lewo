@@ -20,6 +20,10 @@ export interface ReviewerRuntimeConfig {
   cursorModel?: string | undefined;
   /** Catalog/CLI `--model` token that pins model+effort (required for cursor). */
   cursorInvocationModel?: string | undefined;
+  /** Claude model id when backend is claude (allowlist-proven pin). */
+  claudeModel?: string | undefined;
+  /** Proven `--model` pin for claude; must equal claudeModel. */
+  claudeInvocationModel?: string | undefined;
   /** Explicit CLI protocol; defaults to the historical Cursor protocol. */
   cursorCliProtocol?: "cursor" | "grok" | undefined;
   /** Backend-compatible reasoning effort. */
@@ -29,6 +33,7 @@ export interface ReviewerRuntimeConfig {
   maxStderrBytes: number;
   codexExecutable: string;
   cursorAgentExecutable: string;
+  claudeExecutable: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -51,7 +56,8 @@ const MAX_STREAM_BYTES = 8 * 1024 * 1024;
  * profile. Cursor reviewer (TA029) uses non-interactive `--mode ask` with an
  * explicit catalog model pin as defense-in-depth; filesystem confinement is
  * the LEWO bubblewrap reviewer sandbox (required in development too).
- * `--force`/`--yolo` remain forbidden.
+ * `--force`/`--yolo` remain forbidden. Claude reviewer uses `--restricted`
+ * with read-only tools only; see reviewer/providers/claude.ts.
  */
 export function loadReviewerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
@@ -59,10 +65,10 @@ export function loadReviewerRuntimeConfig(
   const mode = loadRuntimeMode(env);
   const backendRaw = env.LEWO_REVIEWER_BACKEND?.trim();
 
-  if (backendRaw !== "codex" && backendRaw !== "cursor") {
+  if (backendRaw !== "codex" && backendRaw !== "cursor" && backendRaw !== "claude") {
     failBoundary(
       "orchestration_invariant_failed",
-      "LEWO_REVIEWER_BACKEND must be codex or cursor",
+      "LEWO_REVIEWER_BACKEND must be codex, cursor or claude",
     );
   }
 
@@ -96,8 +102,13 @@ export function loadReviewerRuntimeConfig(
     env.LEWO_REVIEWER_CURSOR_EXECUTABLE,
     "agent",
   );
+  const claudeExecutable = normalizeExecutable(
+    env.LEWO_REVIEWER_CLAUDE_EXECUTABLE,
+    "claude",
+  );
   const codexModel = optionalNonEmpty(env.LEWO_REVIEWER_CODEX_MODEL);
   const cursorModel = optionalNonEmpty(env.LEWO_REVIEWER_CURSOR_MODEL);
+  const claudeModel = optionalNonEmpty(env.LEWO_REVIEWER_CLAUDE_MODEL);
   const cursorInvocationModel = optionalNonEmpty(
     env.LEWO_REVIEWER_INVOCATION_MODEL,
   );
@@ -145,6 +156,8 @@ export function loadReviewerRuntimeConfig(
     codexModel,
     cursorModel,
     cursorInvocationModel,
+    claudeModel,
+    claudeInvocationModel: cursorInvocationModel,
     cursorCliProtocol: env.LEWO_CURSOR_CLI_PROTOCOL === "grok" ? "grok" : "cursor",
     reasoningEffort,
     processTimeoutMs,
@@ -152,6 +165,7 @@ export function loadReviewerRuntimeConfig(
     maxStderrBytes,
     codexExecutable,
     cursorAgentExecutable,
+    claudeExecutable,
   };
 }
 
@@ -219,4 +233,28 @@ function parseBoundedInt(
     );
   }
   return value;
+}
+
+/** Profile model for the configured backend (provenance `requestedModel`). */
+export function reviewerRequestedModel(config: ReviewerRuntimeConfig): string | undefined {
+  switch (config.backend) {
+    case "cursor":
+      return config.cursorModel;
+    case "claude":
+      return config.claudeModel;
+    default:
+      return config.codexModel;
+  }
+}
+
+/** Argv model pin for the configured backend (provenance `invocationModel`). */
+export function reviewerInvocationModel(config: ReviewerRuntimeConfig): string | undefined {
+  switch (config.backend) {
+    case "cursor":
+      return config.cursorInvocationModel;
+    case "claude":
+      return config.claudeInvocationModel;
+    default:
+      return config.codexModel;
+  }
 }

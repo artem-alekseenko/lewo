@@ -127,7 +127,7 @@ export function reviewerOutputsDir(f: ReviewerFixture, key: string): string {
 
 export function makeReviewerConfig(input: {
   layout: DevCapabilityLayout;
-  backend?: "codex" | "cursor";
+  backend?: "codex" | "cursor" | "claude";
 }): ReviewerRuntimeConfig {
   return {
     capabilities: reviewerCapabilitiesFromLayout(input.layout),
@@ -139,6 +139,14 @@ export function makeReviewerConfig(input: {
     maxStderrBytes: 64_000,
     codexExecutable: "codex",
     cursorAgentExecutable: "agent",
+    claudeExecutable: "claude",
+    ...(input.backend === "claude"
+      ? {
+          claudeModel: "claude-opus-5-5",
+          claudeInvocationModel: "claude-opus-5-5",
+          reasoningEffort: "high",
+        }
+      : {}),
   };
 }
 

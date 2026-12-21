@@ -205,8 +205,8 @@ separate explicit operator action after review.
 
 | Tool | Baseline |
 |------|----------|
-| Node.js | `>=26.5.0 <27` (`.nvmrc` and deployment pin `26.13.1`) |
-| npm | `>=11.17.0 <12` (`packageManager` pin `npm@11.20.0`) |
+| Node.js | `>=26 <27` (exact version: root `.nvmrc`; update with `scripts/node-update.sh`) |
+| npm | not constrained |
 | TypeScript | `6.0.3` (local `devDependency`) |
 | Docker Engine + Compose v2 | required for the local Temporal stack |
 | Temporal CLI (`temporal`) | required to regenerate replay fixtures |
@@ -216,8 +216,8 @@ Supported Node/npm are enforced by the combination of:
 - `package.json` `engines` — compatibility metadata for the supported ranges
 - project-local `.npmrc` `engine-strict=true` — npm `install`/`ci` fail-fast when
   the current runtime/package manager does not satisfy `engines`
-- npm 11 `devEngines` (`onFail: "error"`) — source-workspace enforcement before
-  npm `install`/`ci`/`run` under npm 11
+- npm `devEngines` runtime (`onFail: "error"`) — Node enforcement before
+  npm `install`/`ci`/`run`
 
 `engines` alone is not a hard gate. Node 26 is the intentionally selected
 orchestration workspace runtime (not Node 24).
@@ -500,8 +500,42 @@ model or prove that a particular model actually applies a reasoning effort.
 `audit --task-key` reads durable provenance for any canonical task; T100–T104
 are only the no-argument forensic default.
 Each new provider invocation records token usage from the Codex JSONL terminal
-event or the Cursor headless JSON terminal result when available. Missing
+event or the Cursor or Claude headless JSON terminal result when available. Missing
 terminal usage is recorded as `unavailable`.
+
+**Claude Code backend (`claude`):** both roles run the `claude` CLI directly
+(`-p --output-format json --model <pin> --effort <effort>`, prompt after `--`).
+There is no model-list command, so a pin is proved against the closed
+allowlist `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`,
+`claude-fable-5-2` plus the flags and `--effort` levels documented by
+`claude --help`. Unknown ids fail closed; nothing is substituted. Efforts:
+`low|medium|high|xhigh|max`.
+
+- Executor: `--permission-mode acceptEdits --permission-prompts none`;
+  Edit/Write are approved only inside the worktree. Bash runs only inside
+  Claude Code's own sandbox (`--settings` with `sandbox.enabled`,
+  `failIfUnavailable`, `allowUnsandboxedCommands: false`): read-only
+  filesystem except the worktree, no network hosts. Linux needs `bwrap` and
+  `socat` on PATH (`sudo apt install bubblewrap socat`); the executor Worker
+  refuses to start without them. User settings, plugins, MCP servers and
+  web tools are not loaded. The outcome file protocol is unchanged; the JSON
+  `result` is a second outcome channel, as for Cursor.
+- Reviewer: `--restricted --tools Read,Glob,Grep --permission-mode dontAsk
+  --permission-prompts none --strict-mcp-config`, plus an explicit deny of
+  write, shell, web and subagent tools. File tools are confined to the
+  reviewer view; the review is the JSON `result`.
+- Auth: the subscription login in the Claude config directory (`~/.claude`
+  via HOME), or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` when set.
+  The CLI refreshes the short-lived login token by atomic rename under its
+  own lock, so the config directory is used in place: copying it or
+  mounting it read-only would rotate the owner's refresh token away. There
+  is therefore no LEWO bubblewrap layer around Claude in development, and in
+  production (bubblewrap without HOME) only the API-key or OAuth-token env
+  works.
+- Provenance: tokens, observed model (`modelUsage`) and session id come from
+  the CLI-written JSON. Cost and duration are parsed but have no field in
+  `model-invocation-resource-usage/1`; observed effort stays unproven.
+- Live smoke (billed): `npm run build && node scripts/claude-backend-smoke.cjs`.
 
 The trusted workspace worker checks Docker before Docker-backed gates and
 verifies the Rust workspace lockfile resolves offline before Rust compilation
@@ -708,14 +742,16 @@ npm --prefix agent-orchestration run worker:workspace
 ```bash
 # Required env (fail-closed if missing/invalid):
 #   LEWO_STORAGE_ROOT / LEWO_REPOSITORY_KEY / LEWO_REPOSITORY_ROOT
-#   LEWO_EXECUTOR_BACKEND          codex | cursor
+#   LEWO_EXECUTOR_BACKEND          codex | cursor | claude
 # Optional:
 #   LEWO_EXECUTOR_CODEX_MODEL      Codex `-m` model
 #   LEWO_EXECUTOR_CURSOR_MODEL     Cursor `agent --model`
+#   LEWO_EXECUTOR_CLAUDE_MODEL     Claude `--model` (set by the model profile)
 #   LEWO_EXECUTOR_TIMEOUT_MS       child wall-clock timeout (default 30m)
 #   LEWO_EXECUTOR_MAX_STDOUT_BYTES / LEWO_EXECUTOR_MAX_STDERR_BYTES
 #   LEWO_EXECUTOR_CODEX_EXECUTABLE (default: codex)
 #   LEWO_EXECUTOR_CURSOR_EXECUTABLE (default: agent)
+#   LEWO_EXECUTOR_CLAUDE_EXECUTABLE (default: claude)
 # Plus Temporal:
 #   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE
 
@@ -774,9 +810,10 @@ npm --prefix agent-orchestration run worker:report-validator
 # Required env:
 #   TEMPORAL_ADDRESS / TEMPORAL_NAMESPACE (optional; defaults apply)
 #   LEWO_STORAGE_ROOT
-#   LEWO_REVIEWER_BACKEND=codex|cursor
+#   LEWO_REVIEWER_BACKEND=codex|cursor|claude
 # Optional:
-#   LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL
+#   LEWO_REVIEWER_CODEX_MODEL / LEWO_REVIEWER_CURSOR_MODEL / LEWO_REVIEWER_CLAUDE_MODEL
+#   LEWO_REVIEWER_CLAUDE_EXECUTABLE (default: claude)
 #   LEWO_REVIEWER_TIMEOUT_MS
 #   LEWO_REVIEWER_MAX_STDOUT_BYTES / LEWO_REVIEWER_MAX_STDERR_BYTES
 
@@ -1065,7 +1102,7 @@ network, or publication credentials. Replay:
 `remote-publication-ta018-happy.history.json`. Publication uses only the final
 `executionBaseRevision` — not baseline details.
 
-Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.27.0` spelling:
+Ordinary `workflow:start` uses Temporal SDK `@temporalio/client@1.28.0` spelling:
 
 - `workflowIdConflictPolicy: "FAIL"` — second start while running is rejected
 - `workflowIdReusePolicy: "REJECT_DUPLICATE"` — start after a closed/terminal
@@ -1137,13 +1174,13 @@ cancellation-only path.
 
 | Package | Pin |
 |---------|-----|
-| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.27.0` |
+| `@temporalio/*` (incl. `@temporalio/testing`) | exact `1.28.0` |
 | `@noble/hashes` | exact `2.4.0` (Workflow-safe SHA-256 for ExecutionScopeKey / digests) |
 | `ajv` | exact `8.20.0` (Draft 2020-12 runtime validation of committed `.agent` schemas) |
 
 ### SDK pin invariant
 
-All direct `@temporalio/*` dependencies must share one exact version (`1.27.0`).
+All direct `@temporalio/*` dependencies must share one exact version (`1.28.0`).
 Range operators (`^`, `~`, `>`, `*`, `latest`, …) are rejected by
 `scripts/verify-temporal-sdk-pins.cjs`. The deprecated `temporalio` meta-package
 is forbidden.

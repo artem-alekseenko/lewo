@@ -4,6 +4,9 @@
  * T011 mounts OnboardingView only through AccountGate after eligible policy
  * synchronization (FR-011, AC-US1), including injected-controller test
  * composition. There is no App-level bypass around the gate.
+ * T043 wraps onboarding in VocabularyGate: onboarding renders first and the
+ * vocabulary view replaces it only after completed onboarding while the
+ * vocabulary API is available (018 research R9, R10).
  *
  * This root does not import a router, global state library, or any
  * service worker. Registration of a worker is deferred until that module
@@ -13,6 +16,7 @@ import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
 import type { OnboardingController } from "@/features/onboarding/application/onboarding_controller";
 import OnboardingView from "@/features/onboarding/interface/OnboardingView.vue";
 import AccountGate from "@/features/account/AccountGate.vue";
+import VocabularyGate from "@/features/vocabulary/interface/VocabularyGate.vue";
 
 const props = defineProps<{
   controller?: OnboardingController;
@@ -32,12 +36,20 @@ const props = defineProps<{
         :origin="props.origin"
         v-slot="{ tokens }"
       >
-        <OnboardingView
-          :controller="props.controller"
-          :auth-token-provider="tokens"
+        <VocabularyGate
+          :tokens="tokens"
           :fetch="props.fetch"
           :origin="props.origin"
-        />
+          v-slot="{ recheck }"
+        >
+          <OnboardingView
+            :controller="props.controller"
+            :auth-token-provider="tokens"
+            :fetch="props.fetch"
+            :origin="props.origin"
+            @completed="recheck"
+          />
+        </VocabularyGate>
       </AccountGate>
     </main>
   </div>

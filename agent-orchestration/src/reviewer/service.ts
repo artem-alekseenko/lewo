@@ -27,7 +27,11 @@ import { runRootSegments } from "../storage/layout.js";
 import { hashToSafeFileStem } from "../storage/opaque-id.js";
 import { ensureDirContained, resolveContainedPath } from "../storage/safe-path.js";
 import { FilesystemReviewerAttemptJournal } from "./attempt-journal.js";
-import type { ReviewerRuntimeConfig } from "./config.js";
+import {
+  reviewerInvocationModel,
+  reviewerRequestedModel,
+  type ReviewerRuntimeConfig,
+} from "./config.js";
 import { reviewerEvidenceSetsEqual } from "./evidence-equality.js";
 import {
   buildReviewerInstruction,
@@ -233,15 +237,9 @@ export class ReviewerService {
           idempotencyKey: key,
           taskKey: input.taskKey,
           backend: this.config.backend,
-          requestedModel:
-            this.config.backend === "cursor"
-              ? this.config.cursorModel
-              : this.config.codexModel,
+          requestedModel: reviewerRequestedModel(this.config),
           requestedReasoningEffort: this.config.reasoningEffort,
-          invocationModel:
-            this.config.backend === "cursor"
-              ? this.config.cursorInvocationModel
-              : this.config.codexModel,
+          invocationModel: reviewerInvocationModel(this.config),
           logicalAttempt: input.logicalReviewAttempt,
           renderAttempt: input.renderAttempt,
           ...(this.provenanceStore !== undefined

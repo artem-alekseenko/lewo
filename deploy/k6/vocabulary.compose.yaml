@@ -1,0 +1,29 @@
+# Override of deploy/compose.yaml for `deploy/scripts/run-k6.sh --vocabulary` (018 SC-002).
+#
+# k6 gets a fixed address on its own network and is the trusted proxy peer, so the
+# application accepts the per-user `Forwarded` addresses of vocabulary_capacity.js.
+# Load runs only: never apply this file to a stack that serves real users.
+
+services:
+  app:
+    environment:
+      LEWO_TRUSTED_PROXY_PEER: 172.31.218.10
+    networks:
+      - load
+
+  k6:
+    environment:
+      LEWO_K6_SCENARIO: vocabulary
+      LEWO_K6_SUMMARY_PATH: ${LEWO_K6_SUMMARY_DIR:+/run/lewo/k6/outgoing/vocabulary-summary.json}
+    volumes:
+      - ./k6/vocabulary_capacity.js:/scripts/vocabulary_capacity.js:ro
+    networks: !override
+      load:
+        ipv4_address: 172.31.218.10
+
+networks:
+  load:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.218.0/24

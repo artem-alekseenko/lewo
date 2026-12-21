@@ -1,0 +1,25 @@
+{
+  "entryId": "01937b2a-0000-7000-8000-0000000d0002",
+  "conceptId": "01937b2a-0000-7000-8000-00000000c003",
+  "status": "draft",
+  "languageSetVersion": 4,
+  "typedLanguage": "he",
+  "selections": {
+    "he": {
+      "senseId": "01937b2a-0000-7000-8000-00000000a301",
+      "language": "he",
+      "displayForm": "מַזָּל טוֹב",
+      "status": "candidate",
+      "attribution": []
+    },
+    "en": {
+      "senseId": "01937b2a-0000-7000-8000-00000000a302",
+      "language": "en",
+      "displayForm": "congratulations",
+      "status": "candidate",
+      "attribution": []
+    }
+  },
+  "missingLanguages": ["ru"],
+  "createdAt": "2026-12-20T10:16:00Z"
+}

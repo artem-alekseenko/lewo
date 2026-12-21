@@ -50,6 +50,11 @@ pub trait CorrelationIdProvider: Send + Sync + fmt::Debug {
     fn next_correlation_id(&self) -> RequestCorrelationId;
 }
 
+/// Closed `code` of an `ApiErrorEnvelope` response, kept as a response extension so
+/// outer observability middleware can read the outcome without parsing the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApiErrorCode(pub &'static str);
+
 /// Canonical `ApiErrorEnvelope` fields shared by Phase 9 and later error mapping.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +70,7 @@ pub(crate) fn api_error_response(
     message_id: &'static str,
     correlation_id: &RequestCorrelationId,
 ) -> Response {
-    (
+    let mut response = (
         status,
         Json(ApiErrorEnvelope {
             code,
@@ -73,5 +78,7 @@ pub(crate) fn api_error_response(
             correlation_id: correlation_id.as_str(),
         }),
     )
-        .into_response()
+        .into_response();
+    response.extensions_mut().insert(ApiErrorCode(code));
+    response
 }

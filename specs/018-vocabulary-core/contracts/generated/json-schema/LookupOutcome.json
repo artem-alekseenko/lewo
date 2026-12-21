@@ -1,0 +1,26 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "LookupOutcome.json",
+    "anyOf": [
+        {
+            "type": "string",
+            "const": "found"
+        },
+        {
+            "type": "string",
+            "const": "partial"
+        },
+        {
+            "type": "string",
+            "const": "not_found"
+        },
+        {
+            "type": "string",
+            "const": "source_unavailable"
+        },
+        {
+            "type": "string"
+        }
+    ],
+    "description": "Lookup outcome; open enum, clients ignore unknown values."
+}

@@ -23,7 +23,10 @@ governor = { version = "=0.10.4", default-features = false, features = [
 http = "1.5.0"
 http-body-util = "0.1.5"
 identity_access = { path = "../identity_access" }
+jsonschema = { workspace = true }
+knowledge = { path = "../knowledge" }
 language_profile = { path = "../language_profile" }
+learning = { path = "../learning" }
 onboarding = { path = "../onboarding" }
 shared_kernel = { path = "../shared_kernel" }
 sha2 = { workspace = true }
@@ -46,12 +49,12 @@ tokio = { version = "1.54.1", features = [
 ] }
 tokio-util = { version = "0.7.20", default-features = false, features = ["io"] }
 tower = { version = "=0.5.3", features = ["util"] }
-tracing = { version = "=0.1.44", default-features = false, features = [
+tracing = { version = "=0.1.45", default-features = false, features = [
     "std",
     "attributes",
 ] }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = [
     "env-filter",
     "fmt",
     "json",
@@ -89,6 +92,10 @@ path = "src/bin/migrate.rs"
 [[bin]]
 name = "import_catalogue"
 path = "src/bin/import_catalogue.rs"
+
+[[bin]]
+name = "knowledge_import"
+path = "src/bin/knowledge_import.rs"
 
 [[bin]]
 name = "guided_server"

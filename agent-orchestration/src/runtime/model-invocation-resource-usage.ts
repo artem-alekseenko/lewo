@@ -3,9 +3,23 @@ import type { ModelInvocationResourceUsageV1, TokenUsageV1, TrustedTokenUsageV1 
 import { unavailableInvocationUsage } from "../pure/resource-usage.js";
 
 const PROVIDER_USAGE = Symbol("provider CLI usage");
+const PROVIDER_OBSERVATION = Symbol("provider CLI observation");
 const MAX_EVENT_LENGTH = 16_384;
+const OBSERVED_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
-export type ProviderTokenUsage = TrustedTokenUsageV1 & { readonly [PROVIDER_USAGE]: ModelRuntimeBackend };
+/**
+ * CLI-owned (not model-authored) facts from a terminal result object. Only
+ * the Claude JSON result carries them today.
+ */
+export interface ProviderInvocationObservation {
+  readonly observedModel: string | null;
+  readonly backendInvocationId: string | null;
+}
+
+export type ProviderTokenUsage = TrustedTokenUsageV1 & {
+  readonly [PROVIDER_USAGE]: ModelRuntimeBackend;
+  readonly [PROVIDER_OBSERVATION]?: ProviderInvocationObservation;
+};
 
 function tokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -192,6 +206,133 @@ export function readCursorTokenUsage(bytes: Uint8Array): ProviderTokenUsage | un
   };
 }
 
+/**
+ * Claude Code `-p --output-format json` terminal object (claude 2.1.353).
+ * Accepted only as a successful, complete result.
+ */
+export function readClaudePrintResult(bytes: Uint8Array): Record<string, unknown> | undefined {
+  // Same terminal-object shape as Cursor's print mode.
+  return readCursorPrintResult(bytes);
+}
+
+/**
+ * Parsed Claude JSON result. Fields that are absent or malformed are `null`
+ * (unavailable), never zero or invented.
+ */
+export interface ClaudePrintResultSummary {
+  readonly finalMessage: string | null;
+  readonly usage: ProviderTokenUsage | undefined;
+  readonly observedModel: string | null;
+  readonly sessionId: string | null;
+  readonly totalCostUsd: number | null;
+  readonly durationMs: number | null;
+  readonly durationApiMs: number | null;
+  readonly numTurns: number | null;
+}
+
+function nonNegativeNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function observedToken(value: unknown): string | null {
+  return typeof value === "string" && OBSERVED_TOKEN_PATTERN.test(value) ? value : null;
+}
+
+/**
+ * The model that produced most output tokens. `modelUsage` keys are written by
+ * the CLI; helper models (for example a small model for titles) may appear too.
+ */
+function observeClaudeModel(modelUsage: unknown): string | null {
+  if (typeof modelUsage !== "object" || modelUsage === null || Array.isArray(modelUsage)) {
+    return null;
+  }
+  let best: { model: string; outputTokens: number } | null = null;
+  for (const [model, entry] of Object.entries(modelUsage as Record<string, unknown>)) {
+    const outputTokens = typeof entry === "object" && entry !== null
+      ? (entry as Record<string, unknown>).outputTokens
+      : undefined;
+    if (observedToken(model) === null || !tokenCount(outputTokens)) continue;
+    if (best === null || outputTokens > best.outputTokens) {
+      best = { model, outputTokens };
+    }
+  }
+  return best?.model ?? null;
+}
+
+function decodeClaudeUsage(value: unknown): TrustedTokenUsageV1 | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const usage = value as Record<string, unknown>;
+  const {
+    input_tokens: uncachedInput,
+    output_tokens: outputTokens,
+    cache_read_input_tokens: cacheRead,
+    cache_creation_input_tokens: cacheWrite,
+  } = usage;
+  if (!tokenCount(uncachedInput) || !tokenCount(outputTokens) ||
+      !tokenCount(cacheRead) || !tokenCount(cacheWrite)) return undefined;
+  const inputTokens = uncachedInput + cacheRead + cacheWrite;
+  const totalTokens = inputTokens + outputTokens;
+  if (!tokenCount(inputTokens) || !tokenCount(totalTokens)) return undefined;
+  const details = usage.output_tokens_details;
+  const thinking = typeof details === "object" && details !== null
+    ? (details as Record<string, unknown>).thinking_tokens
+    : undefined;
+  return {
+    status: "trusted",
+    totalTokens,
+    inputTokens,
+    outputTokens,
+    cachedInputTokens: cacheRead,
+    ...(tokenCount(thinking) && thinking <= outputTokens ? { reasoningTokens: thinking } : {}),
+  };
+}
+
+export function summarizeClaudePrintResult(bytes: Uint8Array): ClaudePrintResultSummary | undefined {
+  const result = readClaudePrintResult(bytes);
+  if (result === undefined) return undefined;
+  const observedModel = observeClaudeModel(result.modelUsage);
+  const sessionId = observedToken(result.session_id);
+  const decoded = decodeClaudeUsage(result.usage);
+  const usage: ProviderTokenUsage | undefined = decoded === undefined ? undefined : {
+    ...decoded,
+    [PROVIDER_USAGE]: "claude",
+    [PROVIDER_OBSERVATION]: { observedModel, backendInvocationId: sessionId },
+  };
+  const numTurns = result.num_turns;
+  return {
+    finalMessage: typeof result.result === "string" ? result.result : null,
+    usage,
+    observedModel,
+    sessionId,
+    totalCostUsd: nonNegativeNumber(result.total_cost_usd),
+    durationMs: nonNegativeNumber(result.duration_ms),
+    durationApiMs: nonNegativeNumber(result.duration_api_ms),
+    numTurns: tokenCount(numTurns) ? numTurns : null,
+  };
+}
+
+export function readClaudeTokenUsage(bytes: Uint8Array): ProviderTokenUsage | undefined {
+  return summarizeClaudePrintResult(bytes)?.usage;
+}
+
+/** CLI-owned observation attached to trusted usage metadata, if any. */
+export function extractProviderObservation(input: {
+  readonly backend: ModelRuntimeBackend;
+  readonly structuredMetadata: unknown;
+}): ProviderInvocationObservation | null {
+  const metadata = input.structuredMetadata;
+  if (
+    typeof metadata !== "object" ||
+    metadata === null ||
+    !(PROVIDER_USAGE in metadata) ||
+    metadata[PROVIDER_USAGE] !== input.backend ||
+    !(PROVIDER_OBSERVATION in metadata)
+  ) {
+    return null;
+  }
+  return (metadata as ProviderTokenUsage)[PROVIDER_OBSERVATION] ?? null;
+}
+
 export function extractTrustedTokenUsageFromStructuredMetadata(input: {
   readonly backend: ModelRuntimeBackend;
   readonly structuredMetadata: unknown;
@@ -205,7 +346,11 @@ export function extractTrustedTokenUsageFromStructuredMetadata(input: {
   ) {
     return { status: "unavailable" };
   }
-  const { [PROVIDER_USAGE]: _source, ...usage } = metadata as ProviderTokenUsage;
+  const {
+    [PROVIDER_USAGE]: _source,
+    [PROVIDER_OBSERVATION]: _observation,
+    ...usage
+  } = metadata as ProviderTokenUsage;
   return usage;
 }
 

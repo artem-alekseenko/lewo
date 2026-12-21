@@ -53,11 +53,6 @@ require_digest_pinned_image() {
   esac
 }
 
-image_exists() {
-  # Discard inspect JSON: Config.Env must never be printed (FR-SEC-005).
-  docker image inspect "${IMAGE}" >/dev/null 2>&1
-}
-
 append_skip_args() {
   local scan_root="$1"
   local rel
@@ -140,12 +135,25 @@ trivy_docker() {
     --output "/out/${dest_name}"
 }
 
+# Remove prior reports before attempting a new check.
+if [[ -d "${OUTPUT_DIR}" ]]; then
+  rm -f -- "${OUTPUT_DIR}/${REPO_JSON_NAME}" "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
+fi
+
 command -v docker >/dev/null 2>&1 || fail "docker is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to evaluate scan JSON"
 [[ -f "${PY}" ]] || fail "missing ${PY}"
 [[ -f "${POLICY}" ]] || fail "missing documented policy ${POLICY}"
 
-image_exists || fail "application image '${IMAGE}' is missing; run docker compose build app"
+if ! IMAGE_ID="$(docker image inspect --format '{{.Id}}' "${IMAGE}" 2>/dev/null)"; then
+  fail "application image '${IMAGE}' is missing; run docker compose build app"
+fi
+if [[ ! "${IMAGE_ID}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  fail "image id is not an immutable sha256 digest"
+fi
+if [[ "${IMAGE}" =~ ^sha256:[0-9a-f]{64}$ && "${IMAGE_ID}" != "${IMAGE}" ]]; then
+  fail "resolved image id differs from the requested immutable id"
+fi
 
 use_local_trivy=0
 if command -v trivy >/dev/null 2>&1; then
@@ -168,21 +176,21 @@ trivy_tmp="${work}/trivy-tmp"
 trivy_cache="${work}/trivy-cache"
 mkdir -p "${in_dir}" "${out_dir}" "${trivy_home}" "${trivy_tmp}" "${trivy_cache}"
 
+if ! docker save -o "${in_dir}/image.tar" "${IMAGE_ID}"; then
+  fail "unable to save application image '${IMAGE}' for secret scanning"
+fi
+python3 "${SCRIPT_DIR}/verify-image-archive.py" "${in_dir}/image.tar" "${IMAGE_ID}" \
+  || fail "unable to verify saved image identity"
+
 if [[ "${use_local_trivy}" -eq 1 ]]; then
   append_skip_args "${SOURCE_ROOT}"
   if ! trivy_local filesystem "${SOURCE_ROOT}" "${out_dir}/${REPO_JSON_NAME}" "${skip_args[@]+"${skip_args[@]}"}"; then
     fail "repository secret scan failed"
   fi
-  if ! docker save -o "${in_dir}/image.tar" "${IMAGE}"; then
-    fail "unable to save application image '${IMAGE}' for secret scanning"
-  fi
   if ! trivy_local image "${in_dir}/image.tar" "${out_dir}/${IMAGE_JSON_NAME}"; then
     fail "image secret scan failed"
   fi
 else
-  if ! docker save -o "${in_dir}/image.tar" "${IMAGE}"; then
-    fail "unable to save application image '${IMAGE}' for secret scanning"
-  fi
   append_skip_args "/in/repo"
   # Bind the repository as a separate read-only mount so skip paths stay
   # under /in/repo and the saved image tar is not part of the tree scan.
@@ -232,8 +240,9 @@ if [[ ! -f "${tmp_dest}/${REPO_JSON_NAME}" || ! -f "${tmp_dest}/${IMAGE_JSON_NAM
   fail "redacted secret-scan evidence was not produced"
 fi
 
-install -m 644 "${tmp_dest}/${REPO_JSON_NAME}" "${OUTPUT_DIR}/${REPO_JSON_NAME}"
-install -m 644 "${tmp_dest}/${IMAGE_JSON_NAME}" "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
+chmod 644 "${tmp_dest}/${REPO_JSON_NAME}" "${tmp_dest}/${IMAGE_JSON_NAME}"
+mv -f "${tmp_dest}/${REPO_JSON_NAME}" "${OUTPUT_DIR}/${REPO_JSON_NAME}"
+mv -f "${tmp_dest}/${IMAGE_JSON_NAME}" "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
 rm -rf "${tmp_dest}"
 
 if [[ "${eval_ec}" -ne 0 ]]; then

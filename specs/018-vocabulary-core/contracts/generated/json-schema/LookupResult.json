@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "v1/lookup-result.schema.json",
+    "type": "object",
+    "properties": {
+        "outcome": {
+            "$ref": "LookupOutcome.json"
+        },
+        "meanings": {
+            "type": "array",
+            "items": {
+                "$ref": "Meaning.json"
+            },
+            "maxItems": 20
+        },
+        "languageSetVersion": {
+            "$ref": "LanguageSetVersion.json"
+        }
+    },
+    "required": [
+        "outcome",
+        "meanings",
+        "languageSetVersion"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    }
+}

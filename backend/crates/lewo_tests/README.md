@@ -108,6 +108,9 @@ creates the mechanism but does **not** claim complete filter coverage.
 3. Execute `deploy/scripts/verify-quickstart-filters.sh --run`
 4. Fail when any actual suite fails
 
+CI runs steps 1–2 in `quickstart-filter-discovery`. The filtered suites run once, as part of
+the workspace tests in `contracts-rust-web`; run step 3 locally when you need per-filter output.
+
 Do not treat Phase 3 as a green full-registry gate. Full registry execution belongs to
 later CI/acceptance tasks after every referenced suite exists.
 

@@ -19,6 +19,13 @@
 #   LEWO_KEY_MATERIAL_DIR
 #     exactly /srv/apps/lewo-isolated-test/secrets/keys
 #
+# Optional vocabulary settings (feature 018). compose-step.sh reads them from
+# secrets/vocabulary.env, see ansible/knowledge-import-runbook.md:
+#   LEWO_VOCABULARY_ENABLED             app flag, default false
+#   LEWO_DATABASE_KNOWLEDGE_URL         app, required only when the flag is true
+#   LEWO_DATABASE_LEARNING_URL          app, required only when the flag is true
+#   LEWO_DATABASE_KNOWLEDGE_IMPORT_URL  knowledge-import only, never the app
+#
 # Passwords are URL-safe hex. Compose interpolates them on the host.
 # They are not volume sources. The HMAC directory is mounted read-only
 # at /run/lewo/keys on app only.
@@ -30,7 +37,7 @@ x-isolated-image: &isolated-image
 
 services:
   postgres:
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: unless-stopped
     environment:
       POSTGRES_USER: lewo_migrate
@@ -51,7 +58,7 @@ services:
       start_period: 10s
 
   otel-collector:
-    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
     restart: unless-stopped
     user: "10001:10001"
     read_only: true
@@ -82,7 +89,7 @@ services:
         condition: service_healthy
 
   login-roles:
-    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: "no"
     environment:
       PGHOST: postgres
@@ -126,6 +133,24 @@ services:
       login-roles:
         condition: service_completed_successfully
 
+  # Operator one-shot. The snapshot directory is mounted on the command line.
+  knowledge-import:
+    <<: *isolated-image
+    profiles: ["admin"]
+    restart: "no"
+    read_only: true
+    user: "65532:65532"
+    tmpfs:
+      - /tmp
+    entrypoint: ["/app/knowledge_import"]
+    environment:
+      LEWO_DATABASE_KNOWLEDGE_IMPORT_URL: ${LEWO_DATABASE_KNOWLEDGE_IMPORT_URL:-}
+    networks:
+      - lewo-isolated-test-stand
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   app:
     <<: *isolated-image
     restart: unless-stopped
@@ -150,6 +175,9 @@ services:
       LEWO_DATABASE_ONBOARDING_URL: postgres://lewo_onboarding_login:${LEWO_ONBOARDING_PASSWORD:?LEWO_ONBOARDING_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_ACCOUNT_POLICY_URL: postgres://lewo_account_policy_runtime_login:${LEWO_ACCOUNT_POLICY_PASSWORD:?LEWO_ACCOUNT_POLICY_PASSWORD is required}@postgres:5432/lewo
       LEWO_DATABASE_MAX_CONNECTIONS: "25"
+      LEWO_VOCABULARY_ENABLED: ${LEWO_VOCABULARY_ENABLED:-false}
+      LEWO_DATABASE_KNOWLEDGE_URL: ${LEWO_DATABASE_KNOWLEDGE_URL:-}
+      LEWO_DATABASE_LEARNING_URL: ${LEWO_DATABASE_LEARNING_URL:-}
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
     networks:

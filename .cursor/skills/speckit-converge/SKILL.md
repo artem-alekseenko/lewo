@@ -5,6 +5,7 @@ compatibility: "Requires spec-kit project structure with .specify/ directory"
 metadata:
   author: "github-spec-kit"
   source: "templates/commands/converge.md"
+  version: "1.5.0"
 ---
 
 
@@ -22,12 +23,12 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 - Check if `.specify/extensions.yml` exists in the project root.
 - If it exists, read it and look for entries under the `hooks.before_converge` key
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
+- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were checked, including any mandatory (`optional: false`) hooks registered there, then continue normally
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Optional hook** (`optional: true`):
 
@@ -85,18 +86,16 @@ of the code relative to the feature's artifacts — no git, no branch comparison
 When the codebase already satisfies everything, the command MUST leave `tasks.md`
 **byte-for-byte unchanged** (no empty Convergence header) and report a clean result.
 
-**Constitution Authority**: The project constitution (`.specify/memory/constitution.md`)
-governs convergence. An unexplained or unjustified MUST conflict is the highest-severity
-finding. A plan MAY acknowledge a violation only through the constitution's documented
-exception path: violated rule, evidence, rejected compliant alternative, mitigation, and
-ADR. Do not reverse a complete exception automatically. Verify its mitigation instead.
-If the constitution is an unfilled template, skip constitution checks gracefully.
+**Constitution Authority**: The project constitution (`.specify/memory/constitution.md`) is
+**non-negotiable**. Code that violates a MUST principle is the highest-severity finding and
+produces a corresponding remediation task. If the constitution is an unfilled template,
+skip constitution checks gracefully rather than failing.
 
 ## Execution Steps
 
 ### 1. Initialize Convergence Context
 
-Run `.specify/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
+Run `.specify/scripts/bash/check-prerequisites.sh --json --require-spec --require-tasks --include-tasks` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
 
 - SPEC = FEATURE_DIR/spec.md
 - PLAN = FEATURE_DIR/plan.md
@@ -117,17 +116,7 @@ Load only the minimal necessary context from each artifact:
 - Success Criteria (SC-###) — include only items requiring buildable work; exclude
   post-launch outcome metrics and business KPIs
 - User Stories and their Acceptance Scenarios
-- Domain Model Impact and invariants
-- Failure Modes
-- Contract and Compatibility Impact
-- Offline Behavior
-- Security, Privacy, and Child Safety
-- Observability Requirements
-- AI and Infrastructure Cost Impact
-- Experiment Impact
-- Accessibility and Localization
-- Test Strategy
-- Migration Requirements
+- Edge Cases (if present)
 
 **From plan.md:**
 
@@ -135,7 +124,6 @@ Load only the minimal necessary context from each artifact:
 - Data Model references
 - Phases and named touch-points (files/components the plan says will be created or edited)
 - Technical constraints
-- Constitution Check, Complexity Tracking, referenced ADRs, and exception mitigations
 
 **From tasks.md:**
 
@@ -153,12 +141,6 @@ Create an internal model (do not echo raw artifacts):
 - **Requirements inventory**: one stable key per FR-### / SC-### / user-story acceptance
   scenario (e.g. `US1/AC2`), plus the plan decisions and constitution principles that
   impose buildable obligations.
-- **Exception inventory**: each documented constitution violation, its evidence, rejected
-  compliant alternative, mitigation, and ADR. An incomplete exception remains actionable.
-- **Cross-cutting inventory**: one stable key per buildable domain invariant, failure
-  mode, contract, offline rule, security or privacy control, observability signal, AI or
-  cost obligation, experiment rule, platform requirement, test-strategy item, and
-  migration rule.
 - **Code-scope map**: from the file paths named in `plan.md` and `tasks.md`, plus a keyword
   search for the concepts each requirement describes, derive the set of source files and
   components in scope for assessment. Bound the assessment to these — do **not** infer
@@ -166,14 +148,20 @@ Create an internal model (do not echo raw artifacts):
 
 ### 4. Assess the Codebase and Classify Findings
 
+Include every existing task in the intent inventory, regardless of checkbox state or
+Convergence phase: completion claims are not evidence. Verify current behavior against
+the spec, plan, tasks, and constitution; for corrective task chains, assess the resulting
+behavior, not superseded implementation details. Check both unmet obligations and
+implementation that contradicts, exceeds, or falls outside the stated intent.
+
 For each item in the intent inventory, inspect the current code in scope and produce a
 `Finding` only where there is a gap. Classify every finding by **gap type**:
 
 - **`missing`**: the required work is absent from the code entirely.
 - **`partial`**: the work exists but does not yet fully satisfy the requirement /
   acceptance criterion / plan decision.
-- **`contradicts`**: the code conflicts with stated intent or a constitution MUST and is
-  not covered by a complete documented exception, or it fails the exception's mitigation.
+- **`contradicts`**: the code does something that conflicts with stated intent or a
+  constitution MUST principle.
 - **`unrequested`**: the code contains work not called for by the spec, plan, or tasks
   (surfaced for awareness — converge does **not** delete code, it only appends a task to
   review/justify or remove it).
@@ -189,8 +177,8 @@ severity, and a short human-readable description with the evidence (the file/are
 
 ### 5. Assign Severity
 
-- **CRITICAL**: unexplained or unjustified constitution MUST conflict, or a
-  `missing`/`contradicts` gap that blocks baseline functionality of a P1 user story.
+- **CRITICAL**: violates a constitution MUST principle, or a `missing`/`contradicts` gap
+  that blocks baseline functionality of a P1 user story.
 - **HIGH**: a `missing` or `partial` gap on a core functional requirement or acceptance
   criterion.
 - **MEDIUM**: a `partial` gap on a secondary requirement, or an `unrequested` addition with
@@ -228,7 +216,7 @@ Append to the **end** of `tasks.md`, per the append contract:
    zero-padded IDs `T{M+1:03d}, T{M+2:03d}, …`:
 
    ```markdown
-   - [ ] T042 <imperative description> in <exact file path> (refs: <source-ref>; gap: <gap-type>)
+   - [ ] T042 <imperative description> per <source-ref> (<gap-type>)
    ```
 
    `<source-ref>` traces the task to its origin: e.g. `FR-003`, `SC-002`,
@@ -236,11 +224,8 @@ Append to the **end** of `tasks.md`, per the append contract:
 
    `<gap-type>` is one of `missing`, `partial`, `contradicts`, `unrequested`.
 
-   Every appended task MUST contain the exact implementation or test path from the
-   finding evidence. A directory path is allowed only when the task creates that directory.
-
-   Unexplained constitution-violation and missing-exception-mitigation tasks MUST be
-   emitted first and described as `CRITICAL`.
+   Constitution-violation tasks MUST be emitted first and described as
+   `CRITICAL`.
 4. Never reuse or renumber existing IDs. If a prior Convergence phase exists, add a new,
    separately-numbered one below it — do not touch the old one.
 
@@ -263,14 +248,14 @@ Append to the **end** of `tasks.md`, per the append contract:
 After producing the result, check if `.specify/extensions.yml` exists in the project root.
 
 - If it exists, read it and look for entries under the `hooks.after_converge` key
-- If the YAML cannot be parsed or is invalid, skip hook checking silently and continue normally
+- If the YAML cannot be parsed or is invalid, do not skip silently: tell the user that `.specify/extensions.yml` could not be read (include the parser error) and that no hooks were checked, including any mandatory (`optional: false`) hooks registered there, then continue normally
 - Filter out hooks where `enabled` is explicitly `false`. Treat hooks without an `enabled` field as enabled by default.
 - For each remaining hook, do **not** attempt to interpret or evaluate hook `condition` expressions:
   - If the hook has no `condition` field, or it is null/empty, treat the hook as executable
   - If the hook defines a non-empty `condition`, skip the hook and leave condition evaluation to the HookExecutor implementation
 - Report the convergence outcome (`converged` or `tasks_appended`) in-session before listing
   any hooks, so users can decide whether to run optional follow-up commands.
-- When constructing slash commands from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
+- When constructing command invocations from hook command names, replace dots (`.`) with hyphens (`-`). For example, `speckit.git.commit` → `/speckit-git-commit`.
 - For each executable hook, output the following based on its `optional` flag:
   - **Optional hook** (`optional: true`):
 

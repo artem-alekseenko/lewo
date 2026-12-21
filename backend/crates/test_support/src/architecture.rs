@@ -46,6 +46,8 @@ const BUSINESS_CRATES: &[&str] = &[
     "language_profile",
     "onboarding",
     "account_policy",
+    "knowledge",
+    "learning",
 ];
 
 /// Locate the repository root via deterministic ancestor search.
@@ -1558,6 +1560,30 @@ pub fn schema_owners() -> &'static [(&'static str, &'static str)] {
         ("language_profile", "language_profile"),
         ("onboarding", "onboarding"),
         ("account_policy", "account_policy"),
+        ("knowledge", "knowledge"),
+        ("learning", "learning"),
+    ]
+}
+
+/// Schema `knowledge` and the tables it owns (`specs/018-vocabulary-core/data-model.md`).
+///
+/// `learning` must not name any of these in a string literal (FR-021).
+#[must_use]
+pub fn knowledge_sql_names() -> &'static [&'static str] {
+    &[
+        "knowledge",
+        "source_declarations",
+        "source_versions",
+        "l0_entry_senses",
+        "l0_translations",
+        "lexemes",
+        "concepts",
+        "senses",
+        "provenance_entries",
+        "lookup_records",
+        "source_quota_ledger",
+        "sense_references",
+        "inbox_processed_events",
     ]
 }
 
@@ -1607,10 +1633,25 @@ fn push_foreign_schema_hits(
     }
 }
 
+/// Source-aligned view that keeps only raw-string literal contents.
+///
+/// Rust code is blanked so ordinary identifiers that share a schema name (for example a
+/// `learning` variable followed by a method call) are not mistaken for SQL.
+fn raw_literals_view(source: &str, strings: &[StringLiteral]) -> String {
+    let mut out: Vec<u8> = source.bytes().map(blank_byte).collect();
+    for lit in strings.iter().filter(|lit| lit.is_raw) {
+        let end = lit.content_start + lit.content.len();
+        if let Some(slot) = out.get_mut(lit.content_start..end) {
+            slot.copy_from_slice(lit.content.as_bytes());
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// Reject foreign schema-qualified SQL references (`other_schema.table`).
 ///
-/// Inspects comment-stripped source bytes, decoded normal/byte string contents, and
-/// literal-only `concat!` joins. Raw strings remain undecoded.
+/// Inspects raw string contents (undecoded), decoded normal/byte string contents, and
+/// literal-only `concat!` joins. Rust code outside literals is not SQL and is skipped.
 pub fn evaluate_schema_ownership_source(
     path: &str,
     source: &str,
@@ -1618,6 +1659,7 @@ pub fn evaluate_schema_ownership_source(
 ) -> Vec<ArchitectureViolation> {
     let lexed = lex_transform(source, LexMode::CommentsOnly);
     let code = lexed.view;
+    let raw_view = raw_literals_view(source, &lexed.strings);
     let owned = schema_owners()
         .iter()
         .find(|(module, _)| *module == owning_module)
@@ -1625,10 +1667,10 @@ pub fn evaluate_schema_ownership_source(
         .unwrap_or(owning_module);
 
     let mut violations = Vec::new();
-    // Direct / raw-string appearances in the comments-only view.
+    // Raw-string appearances at their exact source offsets.
     push_foreign_schema_hits(
-        &code,
-        &code,
+        &raw_view,
+        &raw_view,
         None,
         path,
         owning_module,
@@ -1670,6 +1712,66 @@ pub fn evaluate_schema_ownership_source(
         (&a.path, a.line, &a.rule, &a.token).cmp(&(&b.path, b.line, &b.rule, &b.token))
     });
     violations
+}
+
+/// Reject string literals that name a schema or table owned by another module.
+///
+/// The rule is explicit and does not guess whether a literal is SQL: every raw string,
+/// decoded normal/byte string and literal-only `concat!` join is checked, and each
+/// foreign name matches case-insensitively as a whole identifier. This covers every
+/// statement form (`SET search_path TO knowledge`, `TRUNCATE senses`, quoted
+/// `"knowledge"."senses"`). Rust code outside literals is never inspected.
+pub fn evaluate_foreign_sql_name_source(
+    path: &str,
+    source: &str,
+    owning_module: &str,
+    foreign_names: &[&str],
+) -> Vec<ArchitectureViolation> {
+    let lexed = lex_transform(source, LexMode::CommentsOnly);
+    let mut texts: Vec<(usize, String)> = lexed
+        .strings
+        .iter()
+        .map(|lit| (lit.content_start, literal_text_for_sql(lit)))
+        .collect();
+    texts.extend(collect_concat_literal_joins(&lexed.view, &lexed.strings));
+
+    let mut violations = Vec::new();
+    for (offset, text) in texts {
+        let lower = text.to_ascii_lowercase();
+        for (_, token) in find_matches(&lower, foreign_names) {
+            push_unique(
+                &mut violations,
+                ArchitectureViolation {
+                    rule: "schema_ownership_forbids_foreign_sql_name".into(),
+                    path: path.into(),
+                    line: line_of(source, offset.min(source.len())),
+                    token,
+                    owning_module: Some(owning_module.into()),
+                },
+            );
+        }
+    }
+    violations.sort_by(|a, b| {
+        (&a.path, a.line, &a.rule, &a.token).cmp(&(&b.path, b.line, &b.rule, &b.token))
+    });
+    violations
+}
+
+/// Read a file and reject string literals naming the given foreign schemas or tables.
+pub fn scan_foreign_sql_name_file(
+    repo_root: &Path,
+    path: &Path,
+    owning_module: &str,
+    foreign_names: &[&str],
+) -> Result<Vec<ArchitectureViolation>> {
+    let rel = repo_relative(repo_root, path)?;
+    let source = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    Ok(evaluate_foreign_sql_name_source(
+        &rel,
+        &source,
+        owning_module,
+        foreign_names,
+    ))
 }
 
 /// Reject composition imports of another module's private infrastructure namespace

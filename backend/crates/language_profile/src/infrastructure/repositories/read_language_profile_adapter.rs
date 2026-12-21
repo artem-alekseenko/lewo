@@ -1,4 +1,5 @@
-//! SQLx adapter for the `ReadLanguageProfile` application-owned persistence port.
+//! SQLx adapter for the `ReadLanguageProfile` and `ReadLanguageSetVersion`
+//! application-owned persistence ports.
 //!
 //! SQL row decoding stays below the application boundary. The adapter uses the
 //! authenticated `ProductUserId` only in its owner-scoped query and deliberately omits
@@ -7,12 +8,13 @@
 use async_trait::async_trait;
 use shared_kernel::{AccountBindingId, ProductUserId, ServerInstant};
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use crate::application::read_language_profile::{
     LanguageProfileReadRepository, LanguageProfileReadRepositoryError, LanguageSetId,
     StoredActiveLanguageProfile, StoredImmutableLanguageSet,
 };
+use crate::application::read_language_set_version::LanguageSetVersionRepository;
 use crate::domain::catalogue::{CatalogueVersion, LanguageOptionId};
 use crate::domain::language_set::LanguageSetVersion;
 
@@ -63,51 +65,93 @@ impl LanguageProfileReadRepository for SqlxLanguageProfileReadRepository {
             return Ok(None);
         };
 
-        let language_set_text: String = required_column(&row, "language_set_id")?;
-        let language_set_bytes = parse_uuid_text(&language_set_text)
-            .ok_or(LanguageProfileReadRepositoryError::CorruptStoredState)?;
-        let target_rows = sqlx::query(
-            "SELECT target_option_id::pg_catalog.text AS target_option_id
-               FROM language_profile.language_set_targets
-              WHERE language_set_id = $1::uuid
-              ORDER BY target_option_id",
-        )
-        .bind(&language_set_text)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(|_| LanguageProfileReadRepositoryError::Unavailable)?;
-        let target_option_ids = target_rows
-            .iter()
-            .map(|target| parse_language_option_id(target, "target_option_id"))
-            .collect::<Result<Vec<_>, _>>()?;
-
+        let language_set = immutable_set(&mut connection, &row).await?;
         let active_version: i64 = required_column(&row, "active_version")?;
         let stored_version: i64 = required_column(&row, "version")?;
         if active_version != stored_version {
             return Err(LanguageProfileReadRepositoryError::CorruptStoredState);
         }
-        let version = LanguageSetVersion::new(positive_u64(stored_version)?)
-            .map_err(|_| LanguageProfileReadRepositoryError::CorruptStoredState)?;
-        let accepted_catalogue_version =
-            CatalogueVersion::new(positive_u64(required_column(&row, "catalogue_version")?)?)
-                .map_err(|_| LanguageProfileReadRepositoryError::CorruptStoredState)?;
         let binding_text: String = required_column(&row, "account_binding_id")?;
         let updated_at_micros: i64 = required_column(&row, "updated_at_micros")?;
 
         Ok(Some(StoredActiveLanguageProfile::new(
             AccountBindingId::try_from_canonical_uuid_text(&binding_text)
                 .map_err(|_| LanguageProfileReadRepositoryError::CorruptStoredState)?,
-            StoredImmutableLanguageSet::new(
-                LanguageSetId::from_bytes(language_set_bytes),
-                version,
-                accepted_catalogue_version,
-                parse_language_option_id(&row, "native_option_id")?,
-                parse_language_option_id(&row, "learning_option_id")?,
-                target_option_ids,
-            ),
+            language_set,
             ServerInstant::from_unix_micros(updated_at_micros),
         )))
     }
+}
+
+#[async_trait]
+impl LanguageSetVersionRepository for SqlxLanguageProfileReadRepository {
+    async fn load_language_set(
+        &self,
+        product_user_id: ProductUserId,
+        language_set_id: LanguageSetId,
+    ) -> Result<Option<StoredImmutableLanguageSet>, LanguageProfileReadRepositoryError> {
+        let mut connection = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|_| LanguageProfileReadRepositoryError::Unavailable)?;
+        let row = sqlx::query(
+            "SELECT language_set_id::pg_catalog.text AS language_set_id,
+                    version,
+                    catalogue_version,
+                    native_option_id::pg_catalog.text AS native_option_id,
+                    learning_option_id::pg_catalog.text AS learning_option_id
+               FROM language_profile.language_sets
+              WHERE product_user_id = $1::uuid
+                AND language_set_id = $2::uuid",
+        )
+        .bind(uuid_text(product_user_id.as_bytes()))
+        .bind(uuid_text(&language_set_id.as_bytes()))
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|_| LanguageProfileReadRepositoryError::Unavailable)?;
+        match row {
+            Some(row) => immutable_set(&mut connection, &row).await.map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Decodes the `language_sets` columns of `row` and loads the targets of that set.
+async fn immutable_set(
+    connection: &mut PgConnection,
+    row: &PgRow,
+) -> Result<StoredImmutableLanguageSet, LanguageProfileReadRepositoryError> {
+    let language_set_text: String = required_column(row, "language_set_id")?;
+    let language_set_bytes = parse_uuid_text(&language_set_text)
+        .ok_or(LanguageProfileReadRepositoryError::CorruptStoredState)?;
+    let target_rows = sqlx::query(
+        "SELECT target_option_id::pg_catalog.text AS target_option_id
+           FROM language_profile.language_set_targets
+          WHERE language_set_id = $1::uuid
+          ORDER BY target_option_id",
+    )
+    .bind(&language_set_text)
+    .fetch_all(connection)
+    .await
+    .map_err(|_| LanguageProfileReadRepositoryError::Unavailable)?;
+    let target_option_ids = target_rows
+        .iter()
+        .map(|target| parse_language_option_id(target, "target_option_id"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let version = LanguageSetVersion::new(positive_u64(required_column(row, "version")?)?)
+        .map_err(|_| LanguageProfileReadRepositoryError::CorruptStoredState)?;
+    let accepted_catalogue_version =
+        CatalogueVersion::new(positive_u64(required_column(row, "catalogue_version")?)?)
+            .map_err(|_| LanguageProfileReadRepositoryError::CorruptStoredState)?;
+    Ok(StoredImmutableLanguageSet::new(
+        LanguageSetId::from_bytes(language_set_bytes),
+        version,
+        accepted_catalogue_version,
+        parse_language_option_id(row, "native_option_id")?,
+        parse_language_option_id(row, "learning_option_id")?,
+        target_option_ids,
+    ))
 }
 
 fn required_column<T>(row: &PgRow, column: &str) -> Result<T, LanguageProfileReadRepositoryError>

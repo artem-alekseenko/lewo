@@ -94,7 +94,7 @@
         - name: Renew restore transaction lease during authority reapplication
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-renew
               - --lock
@@ -113,7 +113,7 @@
         - name: Renew transaction after ownership/ACL reapplication
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-renew
               - --lock
@@ -140,7 +140,7 @@
         - name: Renew transaction after TLS provisioning
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-renew
               - --lock
@@ -159,7 +159,7 @@
         - name: Renew transaction after secret provisioning
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-renew
               - --lock
@@ -199,7 +199,7 @@
         - name: Renew transaction after validators
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-renew
               - --lock
@@ -223,7 +223,7 @@
         - name: Read restored MANIFEST for compatibility validation
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - validate-restore-compatibility
               - --manifest
@@ -302,7 +302,7 @@
           when: lewo_restore_tx_token | length > 0
           ansible.builtin.command:
             argv:
-              - "{{ lewo_release_root }}/tools/node-v{{ node_version | default('26.13.1') }}/bin/node"
+              - "{{ lewo_release_root }}/tools/node-v{{ node_version }}/bin/node"
               - /usr/local/lib/lewo-agent-orchestration/lifecycle/lifecycle-cli.cjs
               - transaction-release
               - --lock

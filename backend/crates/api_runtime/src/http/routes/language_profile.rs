@@ -725,7 +725,7 @@ fn wire_u32(value: u64) -> Result<u32, ()> {
     u32::try_from(value).map_err(|_| ())
 }
 
-fn parse_uuid_bytes(value: &str) -> Option<[u8; 16]> {
+pub(crate) fn parse_uuid_bytes(value: &str) -> Option<[u8; 16]> {
     let bytes = value.as_bytes();
     if bytes.len() != 36
         || bytes[8] != b'-'
@@ -761,7 +761,7 @@ fn parse_uuid_bytes(value: &str) -> Option<[u8; 16]> {
     Some(decoded)
 }
 
-fn format_uuid_bytes(bytes: &[u8; 16]) -> String {
+pub(crate) fn format_uuid_bytes(bytes: &[u8; 16]) -> String {
     format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-\
          {:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
@@ -784,7 +784,7 @@ fn format_uuid_bytes(bytes: &[u8; 16]) -> String {
     )
 }
 
-fn format_rfc3339_utc(instant: ServerInstant) -> Result<String, ()> {
+pub(crate) fn format_rfc3339_utc(instant: ServerInstant) -> Result<String, ()> {
     let micros = instant.as_unix_micros();
     if micros < 0 {
         return Err(());

@@ -16,7 +16,7 @@ chmod 750 "$METRICS_DIR"
 NAMESPACE="${LEWO_TEMPORAL_NAMESPACE:-lewo-agent-production}"
 NOW="$(date -u +%s)"
 BID="$(boot_id)"
-NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION:-26.13.1}/bin/node}"
+NODE_BIN="${LEWO_NODE_BIN:-${LEWO_RELEASE_ROOT}/tools/node-v${LEWO_NODE_VERSION}/bin/node}"
 CLI="${LEWO_LIFECYCLE_CLI:-${LEWO_LIFECYCLE_LIB}/lifecycle-cli.cjs}"
 
 # Optional Worker unit generation (ActiveEnterTimestamp) — when available,

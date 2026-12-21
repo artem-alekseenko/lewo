@@ -4,8 +4,9 @@ pub mod database;
 pub mod settings;
 
 pub use database::{
-    AccountPolicyPool, IdentityAccessPool, LanguageProfilePool, OnboardingPool, OwnedSchema,
-    PoolBuildError, PoolConnectivityError, SchemaScopedPoolSet,
+    AccountPolicyPool, IdentityAccessPool, KnowledgePool, LanguageProfilePool, LearningPool,
+    OnboardingPool, OwnedSchema, PoolBuildError, PoolConnectivityError, SchemaScopedPoolSet,
+    VocabularyPoolSet,
 };
 pub use settings::{
     DEFAULT_AUTH_EVENTS_PER_MINUTE, DEFAULT_AUTH_MUTATIONS_PER_MINUTE,
@@ -13,5 +14,6 @@ pub use settings::{
     DEFAULT_MAX_TARGET_LANGUAGES, DEFAULT_PREAUTH_REQUESTS_PER_MINUTE,
     DEFAULT_PROFILE_MUTATION_MAX_BYTES, DEFAULT_SCREEN_DOCUMENT_MAX_BYTES, EnvSettingsSource,
     HMAC_SECRET_MAX_BYTES, HMAC_SECRET_MIN_BYTES, KeyMaterialLoadError, MapSettingsSource,
-    RateLimitSettings, RuntimeSettings, SettingsError, SettingsSource, load_hmac_secret_bytes,
+    RateLimitSettings, RuntimeSettings, SettingsError, SettingsSource, VocabularySettings,
+    load_hmac_secret_bytes,
 };

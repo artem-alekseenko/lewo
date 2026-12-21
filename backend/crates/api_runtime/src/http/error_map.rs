@@ -2,9 +2,10 @@
 //!
 //! Translates the Phase 11 `identity_access` application errors into the exact public
 //! error codes, HTTP statuses, and envelope shapes defined in `contracts/v1/errors.tsp`.
+//! [`VocabularyError`] maps the feature 018 vocabulary codes (T036).
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use identity_access::application::AuthorizeActiveUserError;
 use identity_access::application::ports::identity_resolution_unit_of_work::IdentityResolutionApplicationError;
@@ -149,6 +150,109 @@ pub fn authorize_active_user_error_response(
     ObservabilitySignals::process()
         .record_authorize_active_user(result_code, correlation_id.as_str());
     render(map_authorize_active_user_error(error), correlation_id)
+}
+
+/// Vocabulary contract error codes (`specs/018-vocabulary-core/contracts/v1/errors.tsp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VocabularyError {
+    InvalidInput,
+    InvalidCursor,
+    NotFound,
+    LanguageNotInSet,
+    OnboardingIncomplete,
+    OperationConflict,
+    LanguageSetChanged,
+    KnowledgeChanged,
+    NoTranslations,
+    VocabularyLimitReached,
+    LanguageNotMissing,
+    RateLimited,
+    TemporarilyUnavailable,
+}
+
+impl VocabularyError {
+    /// Contract status, `code` and `messageId`.
+    #[must_use]
+    pub const fn mapping(self) -> (StatusCode, &'static str, &'static str) {
+        match self {
+            Self::InvalidInput => (
+                StatusCode::BAD_REQUEST,
+                "invalid_input",
+                "error.invalid_input",
+            ),
+            Self::InvalidCursor => (
+                StatusCode::BAD_REQUEST,
+                "invalid_cursor",
+                "error.invalid_cursor",
+            ),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "error.not_found"),
+            Self::LanguageNotInSet => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "language_not_in_set",
+                "error.language_not_in_set",
+            ),
+            Self::OnboardingIncomplete => (
+                StatusCode::CONFLICT,
+                "onboarding_incomplete",
+                "error.onboarding_incomplete",
+            ),
+            Self::OperationConflict => (
+                StatusCode::CONFLICT,
+                "operation_conflict",
+                "error.operation_conflict",
+            ),
+            Self::LanguageSetChanged => (
+                StatusCode::CONFLICT,
+                "language_set_changed",
+                "error.language_set_changed",
+            ),
+            Self::KnowledgeChanged => (
+                StatusCode::CONFLICT,
+                "knowledge_changed",
+                "error.knowledge_changed",
+            ),
+            Self::NoTranslations => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "no_translations",
+                "error.no_translations",
+            ),
+            Self::VocabularyLimitReached => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "vocabulary_limit_reached",
+                "error.vocabulary_limit_reached",
+            ),
+            Self::LanguageNotMissing => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "language_not_missing",
+                "error.language_not_missing",
+            ),
+            Self::RateLimited => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "error.rate_limited",
+            ),
+            Self::TemporarilyUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "temporarily_unavailable",
+                "error.temporarily_unavailable",
+            ),
+        }
+    }
+}
+
+/// Vocabulary error envelope with `Cache-Control: no-store` (contract `errors.tsp`).
+#[must_use]
+pub fn vocabulary_error_response(
+    error: VocabularyError,
+    correlation_id: &RequestCorrelationId,
+) -> Response {
+    let (status, code, message_id) = error.mapping();
+    let mut response = api_error_response(status, code, message_id, correlation_id);
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 #[derive(Serialize)]
@@ -478,6 +582,68 @@ mod tests {
         let (_, resolve_body) = body_json(resolve_unavailable).await;
         let (_, authorize_body) = body_json(authorize_unavailable).await;
         assert_eq!(resolve_body, authorize_body);
+    }
+
+    #[tokio::test]
+    async fn vocabulary_errors_use_declared_statuses_and_no_store() {
+        let cases = [
+            (VocabularyError::InvalidInput, 400, "invalid_input"),
+            (VocabularyError::InvalidCursor, 400, "invalid_cursor"),
+            (VocabularyError::NotFound, 404, "not_found"),
+            (
+                VocabularyError::OnboardingIncomplete,
+                409,
+                "onboarding_incomplete",
+            ),
+            (
+                VocabularyError::OperationConflict,
+                409,
+                "operation_conflict",
+            ),
+            (
+                VocabularyError::LanguageSetChanged,
+                409,
+                "language_set_changed",
+            ),
+            (VocabularyError::KnowledgeChanged, 409, "knowledge_changed"),
+            (
+                VocabularyError::LanguageNotInSet,
+                422,
+                "language_not_in_set",
+            ),
+            (VocabularyError::NoTranslations, 422, "no_translations"),
+            (
+                VocabularyError::VocabularyLimitReached,
+                422,
+                "vocabulary_limit_reached",
+            ),
+            (
+                VocabularyError::LanguageNotMissing,
+                422,
+                "language_not_missing",
+            ),
+            (VocabularyError::RateLimited, 429, "rate_limited"),
+            (
+                VocabularyError::TemporarilyUnavailable,
+                503,
+                "temporarily_unavailable",
+            ),
+        ];
+        for (error, status, code) in cases {
+            let response = vocabulary_error_response(error, &correlation());
+            assert_eq!(
+                response
+                    .headers()
+                    .get(header::CACHE_CONTROL)
+                    .map(|v| v.as_bytes()),
+                Some(&b"no-store"[..])
+            );
+            let (actual, body) = body_json(response).await;
+            assert_eq!(actual.as_u16(), status, "{error:?}");
+            assert_eq!(body["code"], code);
+            assert_eq!(body["messageId"], format!("error.{code}"));
+            assert_eq!(body["correlationId"], CORRELATION);
+        }
     }
 
     #[tokio::test]

@@ -18,6 +18,7 @@ pub mod ports;
 pub mod profile_outbox;
 pub mod read_catalogue;
 pub mod read_language_profile;
+pub mod read_language_set_version;
 
 pub use audit_policy::{
     ProfileAuditPolicy, ProfileCompactionOutcome, ProfileDataActionOutcome,
@@ -67,4 +68,7 @@ pub use read_language_profile::{
     LanguageProfileReadRepositoryError, LanguageSetId, ReadLanguageProfile,
     ReadLanguageProfileError, SelectedLanguageOption, StoredActiveLanguageProfile,
     StoredImmutableLanguageSet,
+};
+pub use read_language_set_version::{
+    AcceptedLanguageSet, LanguageSetVersionRepository, ReadLanguageSetVersion,
 };

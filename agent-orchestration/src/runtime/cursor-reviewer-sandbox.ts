@@ -606,6 +606,9 @@ function cursorReviewerChildEnv(
   delete env.CODEX_API_KEY;
   delete env.OPENAI_API_KEY;
   delete env.CURSOR_API_KEY;
+  delete env.ANTHROPIC_API_KEY;
+  delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  delete env.CLAUDE_CONFIG_DIR;
   return env;
 }
 

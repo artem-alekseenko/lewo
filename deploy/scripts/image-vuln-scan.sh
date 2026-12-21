@@ -59,22 +59,15 @@ record_image_digest() {
   if ! id="$(docker image inspect --format '{{.Id}}' "${IMAGE}" 2>/dev/null)"; then
     fail "application image '${IMAGE}' is missing; run docker compose build app"
   fi
-  if ! user="$(docker image inspect --format '{{.Config.User}}' "${IMAGE}" 2>/dev/null)"; then
+  if [[ ! "${id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    fail "image id is not an immutable sha256 digest"
+  fi
+  if [[ "${IMAGE}" =~ ^sha256:[0-9a-f]{64}$ && "${id}" != "${IMAGE}" ]]; then
+    fail "resolved image id differs from the requested immutable id"
+  fi
+  if ! user="$(docker image inspect --format '{{.Config.User}}' "${id}" 2>/dev/null)"; then
     fail "application image '${IMAGE}' is missing; run docker compose build app"
   fi
-
-  id="$(printf '%s' "${id}" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
-  case "${id}" in
-    sha256:*)
-      local hex="${id#sha256:}"
-      if [[ "${#hex}" -ne 64 || "${hex}" == *[!0-9a-f]* ]]; then
-        fail "image id is not an immutable sha256 digest"
-      fi
-      ;;
-    *)
-      fail "image id is not an immutable sha256 digest"
-      ;;
-  esac
 
   case "${user}" in
     "${NONROOT_USER}" | "65532") ;;
@@ -109,6 +102,11 @@ run_local_trivy() {
     trivy "$@"
 }
 
+# Remove prior scan evidence before attempting a new check.
+if [[ -d "${OUTPUT_DIR}" ]]; then
+  rm -f -- "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
+fi
+
 command -v docker >/dev/null 2>&1 || fail "docker is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required to evaluate scan JSON"
 [[ -f "${PY}" ]] || fail "missing ${PY}"
@@ -137,9 +135,11 @@ trivy_tmp="${work}/trivy-tmp"
 trivy_cache="${work}/trivy-cache"
 mkdir -p "${in_dir}" "${out_dir}" "${trivy_home}" "${trivy_tmp}" "${trivy_cache}"
 
-if ! docker save -o "${in_dir}/image.tar" "${IMAGE}"; then
+if ! docker save -o "${in_dir}/image.tar" "${IMAGE_DIGEST}"; then
   fail "unable to save application image '${IMAGE}' for vulnerability scanning"
 fi
+python3 "${SCRIPT_DIR}/verify-image-archive.py" "${in_dir}/image.tar" "${IMAGE_DIGEST}" \
+  || fail "unable to verify saved image identity"
 
 if [[ "${use_local_trivy}" -eq 1 ]]; then
   if ! run_local_trivy image \
@@ -191,7 +191,8 @@ if [[ ! -f "${tmp_dest}/${IMAGE_JSON_NAME}" ]]; then
   fail "redacted image-vuln-scan evidence was not produced"
 fi
 
-install -m 644 "${tmp_dest}/${IMAGE_JSON_NAME}" "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
+chmod 644 "${tmp_dest}/${IMAGE_JSON_NAME}"
+mv -f "${tmp_dest}/${IMAGE_JSON_NAME}" "${OUTPUT_DIR}/${IMAGE_JSON_NAME}"
 rm -rf "${tmp_dest}"
 
 if [[ "${eval_ec}" -ne 0 ]]; then

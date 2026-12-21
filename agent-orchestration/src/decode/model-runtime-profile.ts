@@ -1,4 +1,5 @@
 import {
+  CLAUDE_REASONING_EFFORTS,
   CODEX_REASONING_EFFORTS,
   CURSOR_REASONING_EFFORTS,
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
@@ -80,8 +81,8 @@ function assertSafeModelToken(value: unknown, label: string): string {
 }
 
 function decodeBackend(value: unknown, label: string): ModelRuntimeBackend {
-  if (value !== "codex" && value !== "cursor") {
-    failDecode(`${label}: must be codex or cursor`);
+  if (value !== "codex" && value !== "cursor" && value !== "claude") {
+    failDecode(`${label}: must be codex, cursor or claude`);
   }
   return value;
 }
@@ -96,6 +97,14 @@ function decodeReasoningEffort(
     if (!(CURSOR_REASONING_EFFORTS as readonly string[]).includes(effort)) {
       failDecode(
         `${label}: cursor reasoningEffort must be ${CURSOR_REASONING_EFFORTS.join("|")}`,
+      );
+    }
+    return effort;
+  }
+  if (backend === "claude") {
+    if (!(CLAUDE_REASONING_EFFORTS as readonly string[]).includes(effort)) {
+      failDecode(
+        `${label}: claude reasoningEffort must be ${CLAUDE_REASONING_EFFORTS.join("|")}`,
       );
     }
     return effort;
@@ -300,7 +309,7 @@ export function decodeModelInvocationProvenance(
       value.backend as string,
     )
   ) {
-    failDecode(`${label}.backend: must be codex or cursor`);
+    failDecode(`${label}.backend: must be codex, cursor or claude`);
   }
   if (!(OUTCOMES as readonly string[]).includes(value.outcome as string)) {
     failDecode(`${label}.outcome: unsupported`);

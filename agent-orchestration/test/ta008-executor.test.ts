@@ -154,7 +154,7 @@ describe("TA008 executor config + provider invocation", () => {
           LEWO_STORAGE_ROOT: storageRoot,
           LEWO_REPOSITORY_KEY: TA008_REPO_KEY,
           LEWO_REPOSITORY_ROOT: repoRoot,
-          LEWO_EXECUTOR_BACKEND: "claude",
+          LEWO_EXECUTOR_BACKEND: "gemini",
         }),
       (err: unknown) =>
         err instanceof OrchestrationBoundaryError &&

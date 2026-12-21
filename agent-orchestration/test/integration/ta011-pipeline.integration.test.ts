@@ -396,8 +396,9 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
       scenario: "infra_retry_then_success",
     });
     assert.equal(result.outcome, "ready_for_commit");
-    // First attempt throws retryable; Temporal retries → second physical call.
-    assert.equal(counters.validationCalls, 2);
+    // First assembly throws retryable; Temporal retries → second physical call.
+    assert.equal(counters.validationCalls, 1);
+    assert.equal(counters.assembleCalls, 2);
     assert.equal(counters.correctionSpawns, 0);
     assert.equal(attempts.correctionAttempts, 0);
     assert.equal(attempts.logicalImplementationAttempt, 0);

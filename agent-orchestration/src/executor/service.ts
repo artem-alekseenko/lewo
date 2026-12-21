@@ -404,8 +404,9 @@ export class ExecutorService {
       });
 
       const instruction =
-        this.config.backend === "cursor"
-          ? appendCursorOutcomeDeliveryInstruction({
+        this.config.backend === "cursor" || this.config.backend === "claude"
+          ? appendFinalOutcomeDeliveryInstruction({
+              cli: this.config.backend === "cursor" ? "Cursor" : "Claude",
               instruction: input.instruction,
               outcomeLeaf,
               renderAttempt: input.renderAttempt,
@@ -448,15 +449,9 @@ export class ExecutorService {
           idempotencyKey: input.key,
           taskKey: input.taskKey,
           backend: this.config.backend,
-          requestedModel:
-            this.config.backend === "cursor"
-              ? this.config.cursorModel
-              : this.config.codexModel,
+          requestedModel: executorRequestedModel(this.config),
           requestedReasoningEffort: this.config.reasoningEffort,
-          invocationModel:
-            this.config.backend === "cursor"
-              ? this.config.cursorInvocationModel
-              : this.config.codexModel,
+          invocationModel: executorInvocationModel(this.config),
           logicalAttempt: input.logicalImplementationAttempt,
           renderAttempt: input.renderAttempt,
           ...(this.provenanceStore !== undefined
@@ -516,7 +511,7 @@ export class ExecutorService {
           if (read.kind === "protocol_invalid") {
             if (
               read.protocolFailureClass === "outcome_missing" &&
-              this.config.backend === "cursor"
+              (this.config.backend === "cursor" || this.config.backend === "claude")
             ) {
               const finalOutcome = readCursorFinalOutcome(processResult.stdout);
               if (finalOutcome !== null) {
@@ -714,7 +709,37 @@ function isSuccessfulCliTermination(result: AgentProcessResult): boolean {
   );
 }
 
-function appendCursorOutcomeDeliveryInstruction(input: {
+/** Profile model for the configured backend (provenance `requestedModel`). */
+export function executorRequestedModel(config: ExecutorRuntimeConfig): string | undefined {
+  switch (config.backend) {
+    case "cursor":
+      return config.cursorModel;
+    case "claude":
+      return config.claudeModel;
+    default:
+      return config.codexModel;
+  }
+}
+
+/** Argv model pin for the configured backend (provenance `invocationModel`). */
+export function executorInvocationModel(config: ExecutorRuntimeConfig): string | undefined {
+  switch (config.backend) {
+    case "cursor":
+      return config.cursorInvocationModel;
+    case "claude":
+      return config.claudeInvocationModel;
+    default:
+      return config.codexModel;
+  }
+}
+
+/**
+ * Cursor and Claude print a JSON terminal object whose `result` carries the
+ * final assistant text: a second outcome channel when the file is absent.
+ * The Cursor text is unchanged from its original wording.
+ */
+function appendFinalOutcomeDeliveryInstruction(input: {
+  cli: "Cursor" | "Claude";
   instruction: string;
   outcomeLeaf: string;
   renderAttempt: number;
@@ -722,7 +747,7 @@ function appendCursorOutcomeDeliveryInstruction(input: {
   return [
     input.instruction,
     "",
-    "=== CURSOR FINAL OUTCOME DELIVERY ===",
+    `=== ${input.cli.toUpperCase()} FINAL OUTCOME DELIVERY ===`,
     ...(input.renderAttempt === 0
       ? []
       : [
@@ -733,7 +758,7 @@ function appendCursorOutcomeDeliveryInstruction(input: {
     `Before finishing, write the exact executor-agent-outcome/2 JSON object to ${input.outcomeLeaf} at the worktree root.`,
     "Check that this file exists and contains valid JSON after writing it.",
     "Your final assistant response must be only the same JSON object, without",
-    "markdown fences or prose. The Cursor CLI final result is a second delivery",
+    `markdown fences or prose. The ${input.cli} CLI final result is a second delivery`,
     "channel if the file write is absent. Both channels use the strict schema above.",
     "Do not include secrets or invented trusted authority fields in either channel.",
   ].join("\n");
