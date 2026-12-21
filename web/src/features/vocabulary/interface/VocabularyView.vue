@@ -6,7 +6,8 @@
  * the latest lookup travels with the save so a rejected save can return to
  * the lookup (FM-002, FM-003). Each save outcome is announced in a polite
  * live region. A saved entry, or an entry opened from the list (T056), opens
- * below the lookup, where a Draft entry can be completed (T050).
+ * below the lookup, where a Draft entry can be completed (T050). A button at
+ * the end opens "About the data" (T063, FR-020).
  */
 import { nextTick, ref } from "vue";
 import { formatMessage } from "@/shared/i18n";
@@ -17,6 +18,7 @@ import type {
   LookupVocabularyResult,
   VocabularyApiClient,
 } from "../infrastructure/vocabulary_api";
+import AboutData from "./AboutData.vue";
 import EntryDetail from "./EntryDetail.vue";
 import LookupView, { type LookupSelection } from "./LookupView.vue";
 import VocabularyList from "./VocabularyList.vue";
@@ -30,6 +32,7 @@ const props = defineProps<{
 
 const saveStatus = ref("");
 const openEntryId = ref<EntryId | undefined>(undefined);
+const aboutOpen = ref(false);
 const detail = ref<InstanceType<typeof EntryDetail> | null>(null);
 let lastForm = "";
 
@@ -124,5 +127,27 @@ async function onSave(selection: LookupSelection): Promise<void> {
       @open="onOpen"
       @delete="onDelete"
     />
+    <button
+      type="button"
+      class="vocabulary-view__about"
+      :aria-expanded="aboutOpen"
+      @click="aboutOpen = !aboutOpen"
+    >
+      {{ t("vocabulary.about.link") }}
+    </button>
+    <AboutData v-if="aboutOpen" :locale="locale" :client="client" />
   </section>
 </template>
+
+<style scoped>
+/* WCAG 2.2 AA 2.5.8: the button is at least 24 px tall. */
+.vocabulary-view__about {
+  min-block-size: 1.5rem;
+  margin-block-start: 1rem;
+}
+
+.vocabulary-view__about:focus-visible {
+  outline: 0.125rem solid oklch(0.45 0.12 260);
+  outline-offset: 0.125rem;
+}
+</style>

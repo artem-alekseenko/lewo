@@ -141,6 +141,22 @@ export type ConfirmVocabularySenseRequest = {
   readonly senseId: SenseId;
 };
 
+/** `SourceSummary.json`: an enabled source with its active version (FR-020). */
+export type SourceSummary = {
+  readonly sourceId: string;
+  readonly sourceName: string;
+  readonly activeVersionLabel: string;
+  readonly activatedAt: string;
+  readonly licenceId: string;
+  readonly licenceUrl: string;
+  readonly changeNotice: string;
+};
+
+/** `v1/data-source-list.schema.json`. */
+export type DataSourceList = {
+  readonly sources: readonly SourceSummary[];
+};
+
 export type VocabularyErrorCode = OpenString<
   | "invalid_input"
   | "invalid_cursor"

@@ -10,6 +10,7 @@ import profileMutationResultSchema from "../../../../specs/001-language-profile-
 import screenDocumentSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ScreenDocument.json";
 import confirmVocabularySenseRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/ConfirmVocabularySenseRequest.json";
 import createVocabularyEntryRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/CreateVocabularyEntryRequest.json";
+import dataSourceListSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/DataSourceList.json";
 import lookupRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupRequest.json";
 import lookupResultSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupResult.json";
 import vocabularyApiErrorSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyApiError.json";
@@ -72,6 +73,7 @@ export const vocabularyContractSchemaIds = {
     createVocabularyEntryRequestSchema,
     "CreateVocabularyEntryRequest.json",
   ),
+  dataSourceList: requireGeneratedId(dataSourceListSchema, "DataSourceList.json"),
   lookupRequest: requireGeneratedId(lookupRequestSchema, "LookupRequest.json"),
   lookupResult: requireGeneratedId(lookupResultSchema, "LookupResult.json"),
   vocabularyApiError: requireGeneratedId(

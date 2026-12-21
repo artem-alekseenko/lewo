@@ -16,6 +16,7 @@ import { toIssues } from "@/shared/contracts/validate";
 import type {
   ConfirmVocabularySenseRequest,
   CreateVocabularyEntryRequest,
+  DataSourceList,
   LookupRequest,
   LookupResult,
   VocabularyApiError,
@@ -77,6 +78,10 @@ export function parseConfirmVocabularySenseRequest(
   value: unknown,
 ): ContractParseResult<ConfirmVocabularySenseRequest> {
   return validateVocabulary(vocabularyContractSchemaIds.confirmVocabularySenseRequest, value);
+}
+
+export function parseDataSourceList(value: unknown): ContractParseResult<DataSourceList> {
+  return validateVocabulary(vocabularyContractSchemaIds.dataSourceList, value);
 }
 
 export function parseVocabularyApiError(

@@ -1,5 +1,5 @@
 /**
- * Vocabulary API client (T039, T050, T056).
+ * Vocabulary API client (T039, T050, T056, T063).
  *
  * TypeSpec operations (contracts/README.md):
  * POST `/api/v1/vocabulary/lookups`  → 200 LookupResult
@@ -8,6 +8,7 @@
  * GET  `/api/v1/vocabulary/entries/{entryId}` → 200 VocabularyEntryDetail
  * DELETE `/api/v1/vocabulary/entries/{entryId}` → 204
  * POST `/api/v1/vocabulary/entries/{entryId}/selections` → 200 VocabularyEntry
+ * GET  `/api/v1/vocabulary/data-sources` → 200 DataSourceList
  *
  * Request bodies are validated against the generated request schemas and
  * limited to 16 KiB (spec FR-001 limits) before fetch. Every response body is
@@ -20,6 +21,7 @@
 import type { AuthenticatedApiClient } from "@/shared/contracts/api_client";
 import type { ContractIssue, ContractParseResult } from "@/shared/contracts/types";
 import type {
+  DataSourceList,
   EntryId,
   LookupResult,
   OperationId,
@@ -31,6 +33,7 @@ import type {
 import {
   parseConfirmVocabularySenseRequest,
   parseCreateVocabularyEntryRequest,
+  parseDataSourceList,
   parseLookupRequest,
   parseLookupResult,
   parseVocabularyApiError,
@@ -41,6 +44,7 @@ import {
 
 export const VOCABULARY_LOOKUPS_PATH = "/api/v1/vocabulary/lookups";
 export const VOCABULARY_ENTRIES_PATH = "/api/v1/vocabulary/entries";
+export const VOCABULARY_DATA_SOURCES_PATH = "/api/v1/vocabulary/data-sources";
 
 /** Carries the operation id of a request without a body (FR-006). */
 export const OPERATION_ID_HEADER = "Lewo-Operation-Id";
@@ -86,6 +90,10 @@ export type DeleteVocabularyEntryResult = { readonly ok: true } | VocabularyApiF
 
 export type ConfirmVocabularySenseResult =
   | { readonly ok: true; readonly entry: VocabularyEntry }
+  | VocabularyApiFailure;
+
+export type ListDataSourcesResult =
+  | { readonly ok: true; readonly sources: DataSourceList["sources"] }
   | VocabularyApiFailure;
 
 const encoder = new TextEncoder();
@@ -272,6 +280,21 @@ export async function confirmVocabularySense(
   return parsed.ok ? { ok: true, entry: parsed.value } : parsed;
 }
 
+/** GET the enabled sources with their active versions (FR-020). */
+export async function listDataSources(
+  api: AuthenticatedApiClient,
+): Promise<ListDataSourcesResult> {
+  const response = await api.request(VOCABULARY_DATA_SOURCES_PATH, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (response.status !== 200) {
+    return mapErrorResponse(response);
+  }
+  const parsed = await parseSuccessBody(response, parseDataSourceList);
+  return parsed.ok ? { ok: true, sources: parsed.value.sources } : parsed;
+}
+
 export type VocabularyApiClient = {
   lookupVocabulary(request: unknown): Promise<LookupVocabularyResult>;
   createVocabularyEntry(request: unknown): Promise<CreateVocabularyEntryResult>;
@@ -285,6 +308,7 @@ export type VocabularyApiClient = {
     entryId: EntryId,
     request: unknown,
   ): Promise<ConfirmVocabularySenseResult>;
+  listDataSources(): Promise<ListDataSourcesResult>;
 };
 
 export function createVocabularyApiClient(api: AuthenticatedApiClient): VocabularyApiClient {
@@ -306,6 +330,9 @@ export function createVocabularyApiClient(api: AuthenticatedApiClient): Vocabula
     },
     confirmVocabularySense(entryId, request) {
       return confirmVocabularySense(api, entryId, request);
+    },
+    listDataSources() {
+      return listDataSources(api);
     },
   };
 }
