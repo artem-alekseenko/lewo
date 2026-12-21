@@ -190,7 +190,9 @@ impl HttpResultClass {
 pub enum VocabularyOperation {
     Lookup,
     CreateEntry,
+    ListEntries,
     GetEntry,
+    DeleteEntry,
     ConfirmSense,
 }
 
@@ -200,7 +202,9 @@ impl VocabularyOperation {
         match self {
             Self::Lookup => "vocabulary_lookup",
             Self::CreateEntry => "vocabulary_create_entry",
+            Self::ListEntries => "vocabulary_list_entries",
             Self::GetEntry => "vocabulary_get_entry",
+            Self::DeleteEntry => "vocabulary_delete_entry",
             Self::ConfirmSense => "vocabulary_confirm_sense",
         }
     }
@@ -210,8 +214,8 @@ impl VocabularyOperation {
     pub const fn route(self) -> &'static str {
         match self {
             Self::Lookup => VOCABULARY_LOOKUPS_PATH,
-            Self::CreateEntry => VOCABULARY_ENTRIES_PATH,
-            Self::GetEntry => VOCABULARY_ENTRY_PATH,
+            Self::CreateEntry | Self::ListEntries => VOCABULARY_ENTRIES_PATH,
+            Self::GetEntry | Self::DeleteEntry => VOCABULARY_ENTRY_PATH,
             Self::ConfirmSense => VOCABULARY_SELECTIONS_PATH,
         }
     }

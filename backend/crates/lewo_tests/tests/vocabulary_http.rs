@@ -1,7 +1,8 @@
 //! Feature 018 vocabulary HTTP routes (T037, US1 scenario 5, AC-US1-003, FM-005).
 //!
-//! The real `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry` and
-//! `confirmVocabularySense` (T048) routes run behind the production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
+//! The real `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry`,
+//! `confirmVocabularySense` (T048), `listVocabularyEntries` and `deleteVocabularyEntry`
+//! (T052) routes run behind the production protected-route controls (trusted proxy, CL-002 GCRA, decode limits)
 //! with in-test `language_profile`, `knowledge` and `learning` ports:
 //!
 //! - with `LEWO_VOCABULARY_ENABLED` off no route state is wired, and both paths answer
@@ -11,6 +12,7 @@
 //!   carry every attribution field;
 //! - the detail of a Draft entry offers a sense for its missing language and
 //!   confirming it answers a Ready entry;
+//! - the list pages by cursor, and a delete answers an empty `204`;
 //! - the 61st lookup of one owner within a minute is `429 rate_limited` with
 //!   `Retry-After`.
 
@@ -31,8 +33,8 @@ use api_runtime::http::router::{
     with_vocabulary_routes,
 };
 use api_runtime::http::routes::vocabulary::{
-    OwnerLanguageSet, OwnerLanguageSets, SourceAttribution, VOCABULARY_ENTRIES_PATH,
-    VOCABULARY_LOOKUPS_PATH, VocabularyKnowledge, VocabularyRouteState,
+    OPERATION_ID_HEADER, OwnerLanguageSet, OwnerLanguageSets, SourceAttribution,
+    VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH, VocabularyKnowledge, VocabularyRouteState,
 };
 use api_runtime::http::trusted_proxy::TrustedProxyState;
 use api_runtime::http::{CorrelationIdProvider, RequestCorrelationId};
@@ -63,7 +65,7 @@ use learning::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
     LearningUnitId, SenseId,
 };
-use learning::domain::operation::{OperationId, OperationKind, VocabularyOperation};
+use learning::domain::operation::{OperationId, OperationKind, PayloadDigest, VocabularyOperation};
 use serde_json::{Value, json};
 use shared_kernel::{ProductUserId, ServerInstant};
 use test_support::architecture::find_repo_root;
@@ -74,6 +76,7 @@ const LOCAL_SCHEME: &str = "json-schema:///";
 const LOOKUP_RESULT: &str = "v1/lookup-result.schema.json";
 const VOCABULARY_ENTRY: &str = "v1/vocabulary-entry.schema.json";
 const VOCABULARY_ENTRY_DETAIL: &str = "v1/vocabulary-entry-detail.schema.json";
+const VOCABULARY_ENTRY_LIST: &str = "v1/vocabulary-entry-list.schema.json";
 const API_ERROR: &str = "v1/vocabulary-api-error.schema.json";
 
 const CORRELATION: &str = "00000000-0000-4000-8000-000000000037";
@@ -92,6 +95,10 @@ const DOG_EN: [u8; 16] = [0x11; 16];
 const DOG_RU: [u8; 16] = [0x12; 16];
 const DOG_HE: [u8; 16] = [0x13; 16];
 const UNIT: [u8; 16] = [0x7a; 16];
+/// A second Draft entry, listed after `UNIT`.
+const OLDER_UNIT: [u8; 16] = [0x79; 16];
+/// Operation already recorded with another payload.
+const USED_OPERATION: [u8; 16] = [0xcc; 16];
 const DRAFT_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/7a7a7a7a-7a7a-7a7a-7a7a-7a7a7a7a7a7a";
 
 const SOURCE_ID: &str = "wiktionary-en-wiktextract";
@@ -290,9 +297,24 @@ impl VocabularyKnowledge for Knowledge {
     }
 }
 
-/// `learning` store without operation records. It holds one Draft entry of the
-/// concept `DOG` with `he` missing, reachable by its id only.
+/// `learning` store with the one operation record `USED_OPERATION`. It holds the Draft
+/// entries `UNIT` and `OLDER_UNIT` with `he` missing, reachable by id and in the list.
 struct Units;
+
+fn draft_entry(id: [u8; 16]) -> EntryRecord {
+    EntryRecord {
+        unit_id: LearningUnitId::from_bytes(id),
+        concept_id: ConceptId::from_bytes(DOG),
+        language_set_id: SET_ID,
+        language_set_version: LanguageSetVersion::new(DRAFT_SET_VERSION).expect("version"),
+        typed_language: learning_tag("en"),
+        selections: BTreeMap::from([
+            (learning_tag("en"), SenseId::from_bytes(DOG_EN)),
+            (learning_tag("ru"), SenseId::from_bytes(DOG_RU)),
+        ]),
+        created_at: ServerInstant::from_unix_micros(NOW_MICROS),
+    }
+}
 
 #[async_trait]
 impl UnitStore for Units {
@@ -315,9 +337,12 @@ impl UnitSession for Session {
 
     async fn operation(
         &mut self,
-        _id: OperationId,
+        id: OperationId,
     ) -> Result<Option<VocabularyOperation<Option<SavedEntry>>>, PortUnavailable> {
-        Ok(None)
+        Ok((id == OperationId::from_bytes(USED_OPERATION)).then(|| {
+            let digest = PayloadDigest([0; 32]);
+            VocabularyOperation::record(OWNER, id, OperationKind::Delete, digest, None, self.now())
+        }))
     }
 
     async fn delete_operation(&mut self, _id: OperationId) -> Result<(), PortUnavailable> {
@@ -332,26 +357,23 @@ impl UnitSession for Session {
     }
 
     async fn unit(&mut self, id: LearningUnitId) -> Result<Option<EntryRecord>, PortUnavailable> {
-        Ok((id.as_bytes() == &UNIT).then(|| EntryRecord {
-            unit_id: id,
-            concept_id: ConceptId::from_bytes(DOG),
-            language_set_id: SET_ID,
-            language_set_version: LanguageSetVersion::new(DRAFT_SET_VERSION).expect("version"),
-            typed_language: learning_tag("en"),
-            selections: BTreeMap::from([
-                (learning_tag("en"), SenseId::from_bytes(DOG_EN)),
-                (learning_tag("ru"), SenseId::from_bytes(DOG_RU)),
-            ]),
-            created_at: self.now(),
-        }))
+        Ok([UNIT, OLDER_UNIT]
+            .into_iter()
+            .find(|unit| unit == id.as_bytes())
+            .map(draft_entry))
     }
 
     async fn units_after(
         &mut self,
-        _after: Option<EntryPosition>,
-        _limit: u32,
+        after: Option<EntryPosition>,
+        limit: u32,
     ) -> Result<Vec<EntryRecord>, PortUnavailable> {
-        Ok(Vec::new())
+        Ok([UNIT, OLDER_UNIT]
+            .into_iter()
+            .filter(|unit| after.is_none_or(|after| unit < after.unit_id.as_bytes()))
+            .take(limit as usize)
+            .map(draft_entry)
+            .collect())
     }
 
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
@@ -463,11 +485,25 @@ async fn post(app: &Router, path: &str, body: &Value) -> Result<Reply> {
 }
 
 async fn send(app: &Router, method: &str, path: &str, body: Body) -> Result<Reply> {
-    let mut request = Request::builder()
+    let request = Request::builder()
         .method(method)
         .uri(path)
         .header(header::CONTENT_TYPE, "application/json")
         .body(body)?;
+    dispatch(app, request).await
+}
+
+async fn delete(app: &Router, path: &str, operation_id: Option<&str>) -> Result<Reply> {
+    let mut request = Request::delete(path);
+    if let Some(operation_id) = operation_id {
+        request = request.header(OPERATION_ID_HEADER, operation_id);
+    }
+    dispatch(app, request.body(Body::empty())?).await
+}
+
+/// Sends `request` as `OWNER`. An empty response body is read as `null`.
+async fn dispatch(app: &Router, mut request: Request<Body>) -> Result<Reply> {
+    let path = request.uri().path().to_owned();
     request.extensions_mut().insert(ConnectInfo(CLIENT));
     request.extensions_mut().insert(OWNER);
     let response = app.clone().oneshot(request).await?;
@@ -482,8 +518,12 @@ async fn send(app: &Router, method: &str, path: &str, body: Body) -> Result<Repl
     let retry_after = header_text(header::RETRY_AFTER);
     let cache_control = header_text(header::CACHE_CONTROL);
     let bytes = response.into_body().collect().await?.to_bytes();
-    let body = serde_json::from_slice(&bytes)
-        .with_context(|| format!("{path} answered {status} with a non-JSON body"))?;
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .with_context(|| format!("{path} answered {status} with a non-JSON body"))?
+    };
     Ok(Reply {
         status,
         retry_after,
@@ -661,6 +701,82 @@ async fn vocabulary_http_detail_and_confirm_refusals_use_contract_codes() -> Res
         ),
     ] {
         let reply = post(&app, &path, &body).await?;
+        ensure!(reply.status.as_u16() == status, "{code}: {}", reply.body);
+        ensure!(reply.body["code"] == code, "{code}: {}", reply.body);
+        schemas.check(API_ERROR, &reply.body)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_list_pages_by_cursor_and_rejects_bad_queries() -> Result<()> {
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+
+    let mut path = format!("{VOCABULARY_ENTRIES_PATH}?limit=1");
+    for (id, has_next) in [
+        ("7a7a7a7a-7a7a-7a7a-7a7a-7a7a7a7a7a7a", true),
+        ("79797979-7979-7979-7979-797979797979", false),
+    ] {
+        let page = send(&app, "GET", &path, Body::empty()).await?;
+        ensure!(page.status == StatusCode::OK, "list: {}", page.body);
+        ensure!(page.cache_control.as_deref() == Some("no-store"));
+        schemas.check(VOCABULARY_ENTRY_LIST, &page.body)?;
+        let entries = page.body["entries"].as_array().context("entries")?;
+        ensure!(entries.len() == 1, "{}", page.body);
+        ensure!(entries[0]["entryId"] == id, "{}", page.body);
+        ensure!(entries[0]["status"] == "draft", "{}", page.body);
+        ensure!(entries[0]["missingLanguages"] == json!(["he"]));
+        let cursor = page.body.get("nextCursor").and_then(Value::as_str);
+        ensure!(cursor.is_some() == has_next, "{}", page.body);
+        if let Some(cursor) = cursor {
+            path = format!("{VOCABULARY_ENTRIES_PATH}?limit=1&cursor={cursor}");
+        }
+    }
+
+    let all = send(&app, "GET", VOCABULARY_ENTRIES_PATH, Body::empty()).await?;
+    ensure!(
+        all.body["entries"].as_array().map(Vec::len) == Some(2),
+        "{}",
+        all.body
+    );
+
+    for (query, code) in [
+        ("cursor=zz", "invalid_cursor"),
+        ("cursor=", "invalid_cursor"),
+        ("limit=0", "invalid_input"),
+        ("limit=51", "invalid_input"),
+        ("limit=ten", "invalid_input"),
+    ] {
+        let path = format!("{VOCABULARY_ENTRIES_PATH}?{query}");
+        let reply = send(&app, "GET", &path, Body::empty()).await?;
+        ensure!(reply.status.as_u16() == 400, "{query}: {}", reply.body);
+        ensure!(reply.body["code"] == code, "{query}: {}", reply.body);
+        schemas.check(API_ERROR, &reply.body)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn vocabulary_http_delete_answers_empty_204_or_contract_codes() -> Result<()> {
+    const OPERATION: Option<&str> = Some("0190a6f0-0000-7000-8000-000000000052");
+    let schemas = Schemas::load()?;
+    let app = app(Some(route_state(true)));
+
+    let deleted = delete(&app, DRAFT_ENTRY_PATH, OPERATION).await?;
+    ensure!(deleted.status.as_u16() == 204, "{}", deleted.body);
+    ensure!(deleted.cache_control.as_deref() == Some("no-store"));
+    ensure!(deleted.body.is_null(), "{}", deleted.body);
+
+    let unknown = format!("{VOCABULARY_ENTRIES_PATH}/99999999-9999-9999-9999-999999999999");
+    let used = Some("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    for (path, operation, status, code) in [
+        (unknown.as_str(), OPERATION, 404, "not_found"),
+        (DRAFT_ENTRY_PATH, used, 409, "operation_conflict"),
+        (DRAFT_ENTRY_PATH, None, 400, "invalid_input"),
+        (DRAFT_ENTRY_PATH, Some("not-a-uuid"), 400, "invalid_input"),
+    ] {
+        let reply = delete(&app, path, operation).await?;
         ensure!(reply.status.as_u16() == status, "{code}: {}", reply.body);
         ensure!(reply.body["code"] == code, "{code}: {}", reply.body);
         schemas.check(API_ERROR, &reply.body)?;

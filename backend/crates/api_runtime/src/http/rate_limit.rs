@@ -290,12 +290,15 @@ fn protected_authenticated_quota(method: &Method, path: &str) -> Option<Authenti
         (&Method::POST, ONBOARDING_EVENTS_PATH) => Some(AuthenticatedQuota::Event),
         // CL-002: a lookup counts as a read; saving an entry is a mutation (018 FR-001).
         (&Method::POST, VOCABULARY_LOOKUPS_PATH) => Some(AuthenticatedQuota::Read),
+        (&Method::GET | &Method::HEAD, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Read),
         (&Method::POST, VOCABULARY_ENTRIES_PATH) => Some(AuthenticatedQuota::Mutation),
         _ => entry_operation(method, path).map(|operation| match operation {
-            VocabularyOperation::Lookup | VocabularyOperation::GetEntry => AuthenticatedQuota::Read,
-            VocabularyOperation::CreateEntry | VocabularyOperation::ConfirmSense => {
-                AuthenticatedQuota::Mutation
-            }
+            VocabularyOperation::Lookup
+            | VocabularyOperation::ListEntries
+            | VocabularyOperation::GetEntry => AuthenticatedQuota::Read,
+            VocabularyOperation::CreateEntry
+            | VocabularyOperation::DeleteEntry
+            | VocabularyOperation::ConfirmSense => AuthenticatedQuota::Mutation,
         }),
     }
 }
@@ -628,12 +631,13 @@ mod tests {
     }
 
     #[test]
-    fn vocabulary_entry_detail_is_a_read_and_confirmation_a_mutation() {
+    fn vocabulary_entry_detail_is_a_read_and_delete_and_confirmation_are_mutations() {
         let entry = format!("{VOCABULARY_ENTRIES_PATH}/0190a6f0-0000-7000-8000-000000000001");
         let selections = format!("{entry}/selections");
         for (method, path, quota) in [
             (Method::GET, &entry, Some(AuthenticatedQuota::Read)),
             (Method::HEAD, &entry, Some(AuthenticatedQuota::Read)),
+            (Method::DELETE, &entry, Some(AuthenticatedQuota::Mutation)),
             (
                 Method::POST,
                 &selections,
@@ -647,9 +651,13 @@ mod tests {
     }
 
     #[test]
-    fn vocabulary_lookup_is_a_read_and_entry_creation_a_mutation() {
+    fn vocabulary_lookup_and_list_are_reads_and_entry_creation_a_mutation() {
         assert_eq!(
             protected_authenticated_quota(&Method::POST, VOCABULARY_LOOKUPS_PATH),
+            Some(AuthenticatedQuota::Read)
+        );
+        assert_eq!(
+            protected_authenticated_quota(&Method::GET, VOCABULARY_ENTRIES_PATH),
             Some(AuthenticatedQuota::Read)
         );
         assert_eq!(

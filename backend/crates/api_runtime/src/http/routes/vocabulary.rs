@@ -1,23 +1,26 @@
-//! Vocabulary HTTP adapter (LEWO-018-T036, LEWO-018-T048, FR-001, FR-019, research R9).
+//! Vocabulary HTTP adapter (LEWO-018-T036, LEWO-018-T048, LEWO-018-T052, FR-001,
+//! FR-007, FR-008, FR-019, research R9).
 //!
 //! Exposes contract `lookupVocabulary` (`POST /api/v1/vocabulary/lookups`),
-//! `createVocabularyEntry` (`POST /api/v1/vocabulary/entries`), `getVocabularyEntry`
-//! (`GET /api/v1/vocabulary/entries/{entryId}`) and `confirmVocabularySense`
+//! `createVocabularyEntry` (`POST /api/v1/vocabulary/entries`), `listVocabularyEntries`
+//! (`GET /api/v1/vocabulary/entries`), `getVocabularyEntry`
+//! (`GET /api/v1/vocabulary/entries/{entryId}`), `deleteVocabularyEntry`
+//! (`DELETE /api/v1/vocabulary/entries/{entryId}`) and `confirmVocabularySense`
 //! (`POST /api/v1/vocabulary/entries/{entryId}/selections`). Bodies are capped at
 //! 16 KiB and validated against the v1 request JSON Schemas before decoding. The owner
 //! is the [`ProductUserId`] that identity middleware put into the request; CL-002
 //! read/mutation quotas are applied by [`crate::http::rate_limit`]. Mounting is gated
 //! by [`crate::http::router::with_vocabulary_routes`]. Typed forms are never logged.
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use async_trait::async_trait;
 use axum::body::Bytes;
-use axum::extract::rejection::{BytesRejection, PathRejection};
-use axum::extract::{DefaultBodyLimit, Extension, Path, Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -34,6 +37,8 @@ use knowledge::interface::{
     SenseView,
 };
 use learning::application::confirm_sense::{ConfirmSense, ConfirmSenseCommand, ConfirmSenseError};
+use learning::application::delete_entry::{DeleteEntryCommand, DeleteEntryError, delete_entry};
+use learning::application::list_entries::{MAX_PAGE_SIZE, ReadEntriesError, list_entries};
 use learning::application::ports::{
     EntryRecord, KnowledgeSelectionPort, LanguageSetPort, PortUnavailable, SelectionVerdict,
     ServedSense, UnitLanguageSetPort, UnitStore,
@@ -62,6 +67,8 @@ pub const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 pub const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
 pub const VOCABULARY_ENTRY_PATH: &str = "/api/v1/vocabulary/entries/{entryId}";
 pub const VOCABULARY_SELECTIONS_PATH: &str = "/api/v1/vocabulary/entries/{entryId}/selections";
+/// Operation identifier of `deleteVocabularyEntry`, which has no body (FR-006).
+pub const OPERATION_ID_HEADER: &str = "Lewo-Operation-Id";
 /// Every vocabulary operation path; answered by [`vocabulary_not_mounted_routes`].
 const VOCABULARY_ANY_PATH: &str = "/api/v1/vocabulary/{*operation}";
 /// Spec Ownership and Input Validation: a request body is at most 16 KiB.
@@ -195,13 +202,19 @@ impl VocabularyRouteState {
     }
 }
 
-/// Contract `lookupVocabulary`, `createVocabularyEntry`, `getVocabularyEntry` and
-/// `confirmVocabularySense` routes.
+/// Contract `lookupVocabulary`, `createVocabularyEntry`, `listVocabularyEntries`,
+/// `getVocabularyEntry`, `deleteVocabularyEntry` and `confirmVocabularySense` routes.
 pub fn vocabulary_routes(state: VocabularyRouteState) -> Router {
     Router::new()
         .route(VOCABULARY_LOOKUPS_PATH, post(lookup_vocabulary))
-        .route(VOCABULARY_ENTRIES_PATH, post(create_vocabulary_entry))
-        .route(VOCABULARY_ENTRY_PATH, get(get_vocabulary_entry))
+        .route(
+            VOCABULARY_ENTRIES_PATH,
+            get(list_vocabulary_entries).post(create_vocabulary_entry),
+        )
+        .route(
+            VOCABULARY_ENTRY_PATH,
+            get(get_vocabulary_entry).delete(delete_vocabulary_entry),
+        )
         .route(VOCABULARY_SELECTIONS_PATH, post(confirm_vocabulary_sense))
         .layer(DefaultBodyLimit::max(VOCABULARY_REQUEST_MAX_BYTES))
         .with_state(state)
@@ -255,6 +268,12 @@ struct ConfirmSenseBody {
     sense_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct ListEntriesQuery {
+    cursor: Option<String>,
+    limit: Option<u32>,
+}
+
 async fn lookup_vocabulary(
     State(state): State<VocabularyRouteState>,
     owner: Option<Extension<ProductUserId>>,
@@ -292,6 +311,9 @@ pub struct VocabularySourceOutcome(pub LookupOutcome);
 pub async fn observe_vocabulary_requests(request: Request, next: Next) -> Response {
     let operation = match request.uri().path() {
         VOCABULARY_LOOKUPS_PATH => VocabularyOperation::Lookup,
+        VOCABULARY_ENTRIES_PATH if matches!(*request.method(), Method::GET | Method::HEAD) => {
+            VocabularyOperation::ListEntries
+        }
         VOCABULARY_ENTRIES_PATH => VocabularyOperation::CreateEntry,
         path => match entry_operation(request.method(), path) {
             Some(operation) => operation,
@@ -325,6 +347,7 @@ pub(crate) fn entry_operation(method: &Method, path: &str) -> Option<VocabularyO
         .strip_prefix('/')?;
     match (method, entry.split_once('/')) {
         (&Method::GET | &Method::HEAD, None) => Some(VocabularyOperation::GetEntry),
+        (&Method::DELETE, None) => Some(VocabularyOperation::DeleteEntry),
         (&Method::POST, Some((_, "selections"))) => Some(VocabularyOperation::ConfirmSense),
         _ => None,
     }
@@ -463,6 +486,54 @@ async fn run_create(
     Ok(no_store(status, body))
 }
 
+async fn list_vocabulary_entries(
+    State(state): State<VocabularyRouteState>,
+    owner: Option<Extension<ProductUserId>>,
+    correlation: Option<Extension<RequestCorrelationId>>,
+    query: Result<Query<ListEntriesQuery>, QueryRejection>,
+) -> Response {
+    let correlation_id = request_correlation_id(correlation, &state);
+    let Some(Extension(owner)) = owner else {
+        return authentication_required(&correlation_id);
+    };
+    run_list(&state, owner, query)
+        .await
+        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+}
+
+/// Contract `VocabularyEntryList`: one page, newest first (FR-007).
+async fn run_list(
+    state: &VocabularyRouteState,
+    owner: ProductUserId,
+    query: Result<Query<ListEntriesQuery>, QueryRejection>,
+) -> Result<Response, VocabularyError> {
+    let Query(query) = query.map_err(|_| VocabularyError::InvalidInput)?;
+    let limit = query.limit.unwrap_or(MAX_PAGE_SIZE);
+    if !(1..=MAX_PAGE_SIZE).contains(&limit) {
+        return Err(VocabularyError::InvalidInput);
+    }
+    let page = list_entries(state.units.as_ref(), owner, query.cursor.as_deref(), limit)
+        .await
+        .map_err(read_error)?;
+
+    // Entries of a page mostly share a set version, so each version is read once.
+    let mut sets = BTreeMap::new();
+    let mut entries = Vec::with_capacity(page.entries.len());
+    for entry in &page.entries {
+        let set = match sets.entry((entry.language_set_id, entry.language_set_version)) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(slot) => slot.insert(unit_language_set(state, owner, entry).await?),
+        };
+        let missing = missing_languages(set, entry);
+        entries.push(entry_json(state, entry, &missing).await?);
+    }
+    let mut body = json!({ "entries": entries });
+    if let Some(cursor) = page.next_cursor {
+        body["nextCursor"] = json!(cursor);
+    }
+    Ok(no_store(StatusCode::OK, body))
+}
+
 async fn get_vocabulary_entry(
     State(state): State<VocabularyRouteState>,
     owner: Option<Extension<ProductUserId>>,
@@ -492,12 +563,7 @@ async fn run_detail(
         session.unit(unit_id).await.map_err(unavailable)?
     }
     .ok_or(VocabularyError::NotFound)?;
-    let set = state
-        .language_sets
-        .language_set_version(owner, entry.language_set_id, entry.language_set_version)
-        .await
-        .map_err(unavailable)?
-        .ok_or(VocabularyError::TemporarilyUnavailable)?;
+    let set = unit_language_set(state, owner, &entry).await?;
     let missing = missing_languages(&set, &entry);
     let concept_id = KnowledgeConceptId::from_bytes(*entry.concept_id.as_bytes());
 
@@ -585,6 +651,48 @@ async fn run_confirm(
     Ok(no_store(StatusCode::OK, body))
 }
 
+async fn delete_vocabulary_entry(
+    State(state): State<VocabularyRouteState>,
+    owner: Option<Extension<ProductUserId>>,
+    correlation: Option<Extension<RequestCorrelationId>>,
+    entry_id: Result<Path<String>, PathRejection>,
+    headers: HeaderMap,
+) -> Response {
+    let correlation_id = request_correlation_id(correlation, &state);
+    let Some(Extension(owner)) = owner else {
+        return authentication_required(&correlation_id);
+    };
+    run_delete(&state, owner, entry_id, &headers)
+        .await
+        .unwrap_or_else(|error| vocabulary_error_response(error, &correlation_id))
+}
+
+/// `204` also for a repeat or an already deleted entry (FR-008).
+async fn run_delete(
+    state: &VocabularyRouteState,
+    owner: ProductUserId,
+    entry_id: Result<Path<String>, PathRejection>,
+    headers: &HeaderMap,
+) -> Result<Response, VocabularyError> {
+    let unit_id = path_unit_id(entry_id)?;
+    let operation_id = headers
+        .get(OPERATION_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_uuid_bytes)
+        .map(OperationId::from_bytes)
+        .ok_or(VocabularyError::InvalidInput)?;
+    let command = DeleteEntryCommand {
+        owner,
+        operation_id,
+        unit_id,
+    };
+    delete_entry(state.units.as_ref(), &command)
+        .await
+        .map_err(delete_error)?;
+    let no_store = [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))];
+    Ok((StatusCode::NO_CONTENT, no_store).into_response())
+}
+
 /// The unit named by the path. A malformed id names no entry, so it is `not_found`.
 fn path_unit_id(
     entry_id: Result<Path<String>, PathRejection>,
@@ -594,6 +702,20 @@ fn path_unit_id(
         .and_then(|Path(value)| parse_uuid_bytes(&value))
         .map(LearningUnitId::from_bytes)
         .ok_or(VocabularyError::NotFound)
+}
+
+/// The `LanguageSet` version the unit was created under (DM-004).
+async fn unit_language_set(
+    state: &VocabularyRouteState,
+    owner: ProductUserId,
+    entry: &EntryRecord,
+) -> Result<LanguageSetSnapshot, VocabularyError> {
+    state
+        .language_sets
+        .language_set_version(owner, entry.language_set_id, entry.language_set_version)
+        .await
+        .map_err(unavailable)?
+        .ok_or(VocabularyError::TemporarilyUnavailable)
 }
 
 /// Languages of `set` without a selected sense in `entry`, in tag order.
@@ -749,6 +871,22 @@ const fn confirm_error(error: ConfirmSenseError) -> VocabularyError {
         ConfirmSenseError::LanguageNotMissing => VocabularyError::LanguageNotMissing,
         ConfirmSenseError::KnowledgeChanged => VocabularyError::KnowledgeChanged,
         ConfirmSenseError::Unavailable => VocabularyError::TemporarilyUnavailable,
+    }
+}
+
+const fn read_error(error: ReadEntriesError) -> VocabularyError {
+    match error {
+        ReadEntriesError::InvalidCursor => VocabularyError::InvalidCursor,
+        ReadEntriesError::NotFound => VocabularyError::NotFound,
+        ReadEntriesError::Unavailable => VocabularyError::TemporarilyUnavailable,
+    }
+}
+
+const fn delete_error(error: DeleteEntryError) -> VocabularyError {
+    match error {
+        DeleteEntryError::NotFound => VocabularyError::NotFound,
+        DeleteEntryError::OperationConflict => VocabularyError::OperationConflict,
+        DeleteEntryError::Unavailable => VocabularyError::TemporarilyUnavailable,
     }
 }
 

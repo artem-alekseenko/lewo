@@ -156,6 +156,7 @@ pub fn authorize_active_user_error_response(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VocabularyError {
     InvalidInput,
+    InvalidCursor,
     NotFound,
     LanguageNotInSet,
     OnboardingIncomplete,
@@ -178,6 +179,11 @@ impl VocabularyError {
                 StatusCode::BAD_REQUEST,
                 "invalid_input",
                 "error.invalid_input",
+            ),
+            Self::InvalidCursor => (
+                StatusCode::BAD_REQUEST,
+                "invalid_cursor",
+                "error.invalid_cursor",
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "error.not_found"),
             Self::LanguageNotInSet => (
@@ -582,6 +588,7 @@ mod tests {
     async fn vocabulary_errors_use_contract_statuses_and_no_store() {
         let cases = [
             (VocabularyError::InvalidInput, 400, "invalid_input"),
+            (VocabularyError::InvalidCursor, 400, "invalid_cursor"),
             (VocabularyError::NotFound, 404, "not_found"),
             (
                 VocabularyError::OnboardingIncomplete,
