@@ -3,7 +3,16 @@
  * A superseded in-flight operation rejects with {@link AuthFlowError} code
  * `cancelled` and must not be treated as success.
  */
-export type SessionState = { signedIn: boolean; emailVerified: boolean; pendingLink: boolean };
+export type SessionState = {
+  signedIn: boolean;
+  emailVerified: boolean;
+  pendingLink: boolean;
+  /**
+   * Opaque number that changes whenever the signed-in account changes. An equal value
+   * means the same account, for example after a token renewal. Absent means unknown.
+   */
+  accountEpoch?: number;
+};
 export type AuthAction = "register" | "signIn" | "google" | "verify" | "reload" | "reset" | "logout" | "linkGoogle" | "linkPassword" | "completeLink";
 export interface AuthSession {
   subscribe(listener: (state: SessionState) => void): () => void;

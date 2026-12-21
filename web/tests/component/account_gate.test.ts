@@ -201,6 +201,50 @@ describe("AccountGate policy mounting", () => {
     wrapper.unmount();
   });
 
+  it("keeps the mounted screen while a renewed token of the same account is checked", async () => {
+    let listener: (state: SessionState) => void = () => {};
+    const session: AuthSession = {
+      subscribe(onSnapshot) {
+        listener = onSnapshot;
+        return () => {};
+      },
+      async act() {},
+    };
+    const snapshot = (accountEpoch: number): SessionState => ({
+      signedIn: true,
+      emailVerified: true,
+      pendingLink: false,
+      accountEpoch,
+    });
+    let access = eligiblePolicyState();
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(access));
+    const wrapper = mountGate(fetchImpl, session);
+    listener(snapshot(1));
+    await flushPromises();
+    const probe = wrapper.get(".onboarding-probe").element;
+
+    listener(snapshot(1));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".onboarding-probe").element).toBe(probe);
+    await flushPromises();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(wrapper.get(".onboarding-probe").element).toBe(probe);
+
+    // Another account never reuses the screen of the previous one.
+    listener(snapshot(2));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    await flushPromises();
+    expect(wrapper.get(".onboarding-probe").element).not.toBe(probe);
+
+    // A renewal still removes the screen when access was lost meanwhile.
+    access = readPolicyFixture("states/consent-required-unverified.json") as typeof access;
+    listener(snapshot(2));
+    await flushPromises();
+    expect(wrapper.find(".onboarding-probe").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("keeps eligibility when independent optional choices are denied (FR-004)", async () => {
     const eligible = eligiblePolicyState() as {
       analytics: boolean;

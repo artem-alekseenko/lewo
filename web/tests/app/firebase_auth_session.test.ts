@@ -5,6 +5,7 @@ import { FirebaseAuthSession } from "@/app/auth/firebase_auth_session";
 import type { SessionState } from "@/app/auth/auth_session";
 
 type FakeUser = {
+  uid: string;
   email: string | null;
   emailVerified: boolean;
   getIdToken: ReturnType<typeof vi.fn>;
@@ -113,6 +114,7 @@ vi.mock("firebase/auth", () => ({
 
 function user(partial: Partial<FakeUser> = {}): FakeUser {
   return {
+    uid: "synthetic-uid",
     email: "owner@example.com",
     emailVerified: false,
     getIdToken: vi.fn(async () => "synthetic-id-token"),
@@ -155,12 +157,34 @@ describe("FirebaseAuthSession", () => {
       signedIn: true,
       emailVerified: false,
       pendingLink: false,
+      accountEpoch: expect.any(Number),
     });
     expect(Object.keys(seen.at(-1) ?? {})).toEqual([
       "signedIn",
       "emailVerified",
       "pendingLink",
+      "accountEpoch",
     ]);
+    expect(JSON.stringify(seen)).not.toContain("synthetic-uid");
+  });
+
+  it("keeps the account epoch on a token renewal and changes it with the account", () => {
+    firebase.setUser(user());
+    const seen: SessionState[] = [];
+    new FirebaseAuthSession(authHandle()).subscribe((state) => seen.push(state));
+    const epoch = () => seen.at(-1)?.accountEpoch;
+    const first = epoch();
+    expect(first).toEqual(expect.any(Number));
+
+    firebase.emit();
+    expect(epoch()).toBe(first);
+    firebase.setUser(user({ uid: "another-synthetic-uid" }));
+    const second = epoch();
+    expect(second).not.toBe(first);
+    firebase.setUser(null);
+    expect(epoch()).toBeUndefined();
+    firebase.setUser(user({ uid: "another-synthetic-uid" }));
+    expect(epoch()).not.toBe(second);
   });
 
   it("retains a collision credential only in memory until explicit link", async () => {
@@ -623,6 +647,7 @@ describe("FirebaseAuthSession", () => {
       signedIn: true,
       emailVerified: false,
       pendingLink: false,
+      accountEpoch: expect.any(Number),
     });
     expect(JSON.stringify(seen)).not.toContain("first@example.com");
     expect(JSON.stringify(seen)).not.toContain("secret-one");

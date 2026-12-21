@@ -7,8 +7,9 @@
  * - Deleting asks for confirmation inline. All steps are plain buttons, and
  *   focus follows the question and its answer.
  * - A deletion goes through the account's offline queue. Until the server has
- *   accepted it, the entry stays in the list marked as being deleted, and the
- *   queue is replayed after its backoff.
+ *   accepted it, the entry stays in the list marked as being deleted.
+ * - Words whose save is still queued are listed as being saved. The list replays
+ *   the queue when it opens and after each backoff, whatever the queue holds.
  * - Saves, confirmations and deletions settled anywhere on the screen update
  *   the loaded entries.
  * - Attribution links sit next to every piece of dictionary text (FR-020).
@@ -22,6 +23,7 @@ import {
 import {
   retryBackoffMs,
   type QueuedOperation,
+  type QueuedSave,
   type SaveEntryOutcome,
   type SaveEntryService,
 } from "../application/save_entry";
@@ -60,6 +62,8 @@ const entries = shallowRef<readonly VocabularyEntry[]>([]);
 const nextCursor = ref<string | undefined>(undefined);
 const loadState = ref<"loading" | "loaded" | "failed">("loading");
 const deletingIds = shallowRef<ReadonlySet<EntryId>>(new Set());
+/** Queued saves, in the order the user made them. */
+const savingForms = shallowRef<readonly QueuedSave[]>([]);
 const confirmingId = ref<EntryId | undefined>(undefined);
 const statusText = ref("");
 /** Keeps a page that was requested before a deletion from restoring the entry. */
@@ -178,7 +182,7 @@ function focusIn(entryId: EntryId | undefined, control: "open" | "delete" | "que
   (target ?? heading.value)?.focus();
 }
 
-/** Mark queued deletions and schedule their next replay. */
+/** Show queued saves and deletions and schedule the next replay. */
 async function readQueue(): Promise<void> {
   const operations: readonly QueuedOperation[] = await props.saveService
     .pending()
@@ -189,21 +193,38 @@ async function readQueue(): Promise<void> {
   deletingIds.value = new Set(
     operations.flatMap((op) => (op.kind === "delete" ? op.entryId : [])),
   );
+  savingForms.value = operations.filter((op): op is QueuedSave => op.kind === "save");
   clearTimeout(retryTimer);
   const head = operations[0];
-  if (head !== undefined && deletingIds.value.size > 0) {
+  if (head !== undefined) {
     // The queue replays in creation order, so its head decides the backoff.
     retryTimer = setTimeout(() => void replayQueued(), retryBackoffMs(head.attempts));
   }
 }
 
 async function replayQueued(): Promise<void> {
-  await props.saveService.replay().catch(() => []);
+  const outcomes = await props.saveService.replay().catch(() => []);
   await readQueue();
+  if (!mounted) {
+    return;
+  }
+  // The user made these saves earlier, so no other component announces them.
+  for (const outcome of outcomes) {
+    if (outcome.kind === "saved") {
+      statusText.value = t("vocabulary.meanings.saved");
+    } else if (outcome.kind === "return_to_lookup") {
+      statusText.value = t(outcome.messageId);
+    } else if (outcome.kind === "expired") {
+      statusText.value = t("error.operation_expired");
+    } else if (outcome.kind === "failed") {
+      statusText.value = failureText(outcome.failure);
+    }
+  }
 }
 
 /** Outcomes of every queued operation, whichever component replayed it. */
 function onOutcome(outcome: SaveEntryOutcome): void {
+  void readQueue();
   switch (outcome.kind) {
     case "saved":
     case "confirmed": {
@@ -221,7 +242,6 @@ function onOutcome(outcome: SaveEntryOutcome): void {
         outcome.failure === undefined
           ? t("vocabulary.list.delete_expired")
           : failureText(outcome.failure);
-      void readQueue();
       return;
   }
 }
@@ -255,7 +275,7 @@ async function confirmDelete(entryId: EntryId): Promise<void> {
 onMounted(async () => {
   unsubscribe = props.saveService.subscribe(onOutcome);
   await Promise.all([loadPage(), readQueue()]);
-  if (mounted && deletingIds.value.size > 0) {
+  if (mounted && retryTimer !== undefined) {
     await replayQueued();
   }
 });
@@ -274,11 +294,22 @@ onBeforeUnmount(() => {
     </h2>
 
     <p
-      v-if="loadState === 'loaded' && entries.length === 0 && nextCursor === undefined"
+      v-if="loadState === 'loaded' && entries.length === 0 && savingForms.length === 0 && nextCursor === undefined"
       class="vocabulary-list__empty"
     >
       {{ t("vocabulary.list.empty") }}
     </p>
+
+    <ul v-if="savingForms.length > 0" class="vocabulary-list__entries">
+      <li v-for="op in savingForms" :key="op.operationId" class="vocabulary-list__saving">
+        <span
+          class="vocabulary-list__form"
+          :lang="op.request.typedLanguage"
+          :dir="direction(op.request.typedLanguage)"
+        >{{ op.form }}</span>
+        {{ t("vocabulary.meanings.saving") }}
+      </li>
+    </ul>
 
     <ul v-if="entries.length > 0" class="vocabulary-list__entries">
       <li

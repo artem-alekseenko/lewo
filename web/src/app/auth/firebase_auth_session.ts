@@ -77,16 +77,24 @@ export class FirebaseAuthSession implements AuthSession {
   private pending: OAuthCredential | null = null;
   private generation = 0;
   private latest: AuthAction | null = null;
+  private accountUid: string | null = null;
+  private accountEpoch = 0;
   private readonly listeners = new Set<(state: SessionState) => void>();
 
   constructor(private readonly auth: Auth) {}
 
   private snapshot(): SessionState {
     const user = this.auth.currentUser;
+    const uid = user?.uid ?? null;
+    if (uid !== this.accountUid) {
+      this.accountUid = uid;
+      this.accountEpoch += 1;
+    }
     return {
       signedIn: user !== null,
       emailVerified: user?.emailVerified === true,
       pendingLink: this.pending !== null,
+      ...(user === null ? {} : { accountEpoch: this.accountEpoch }),
     };
   }
 
@@ -99,6 +107,8 @@ export class FirebaseAuthSession implements AuthSession {
 
   private failClosed(): void {
     this.pending = null;
+    this.accountUid = null;
+    this.accountEpoch += 1;
     for (const listener of this.listeners) {
       listener(SIGNED_OUT);
     }
