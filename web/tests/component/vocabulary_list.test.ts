@@ -81,11 +81,11 @@ function setup(initial: readonly VocabularyEntry[]) {
   const server = {
     entries: [...initial],
     /** Replaces the regular answer of a method. */
-    override: {} as Partial<Record<"GET" | "DELETE", () => Response | Promise<Response>>>,
+    override: {} as Partial<Record<"GET" | "POST" | "DELETE", () => Response | Promise<Response>>>,
   };
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
-    const method = init?.method as "GET" | "DELETE";
+    const method = init?.method as "GET" | "POST" | "DELETE";
     const answer = server.override[method];
     if (answer !== undefined) {
       return answer();
@@ -300,6 +300,35 @@ describe("vocabulary VocabularyList", () => {
     expect(deletes().map((call) => call.operationId)).toEqual([op?.operationId, op?.operationId]);
     expect(await saveService.pending()).toEqual([]);
     second.unmount();
+  });
+
+  it("shows a save that was interrupted and sends it after reopening", async () => {
+    const { server, open, saveService } = setup([]);
+    server.override.POST = () => Promise.reject(new TypeError("Failed to fetch"));
+    const selections = Object.fromEntries(
+      Object.entries(entry(1).selections).map(([tag, sense]) => [tag, sense.senseId]),
+    );
+    const outcome = await saveService.save({
+      languageSetVersion: 1,
+      typedLanguage: "en",
+      form: "dog",
+      conceptId: entry(1).conceptId,
+      selections,
+    });
+    expect(outcome.kind).toBe("queued");
+
+    const wrapper = await open();
+    expect(wrapper.get(".vocabulary-list__saving").text()).toContain("dog");
+    expect(wrapper.find(".vocabulary-list__empty").exists()).toBe(false);
+
+    server.override.POST = () => json(entry(1), 201);
+    await vi.advanceTimersByTimeAsync(retryBackoffMs(1));
+    await flushPromises();
+    expect(shownIds(wrapper)).toEqual(ids([entry(1)]));
+    expect(wrapper.find(".vocabulary-list__saving").exists()).toBe(false);
+    expect(announced(wrapper)).not.toBe("");
+    expect(await saveService.pending()).toEqual([]);
+    wrapper.unmount();
   });
 
   it("keeps the entry with a notice when the deletion is rejected or expires", async () => {

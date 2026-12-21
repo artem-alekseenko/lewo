@@ -548,6 +548,9 @@ contract version header used by existing APIs.
 **Synchronization and Conflicts**:
 
 - Queued operations replay in creation order.
+- The list shows queued saves as being saved and replays the queue when it opens and after
+  each backoff. A token renewal of the same account does not close the screen (added
+  2026-12-21).
 - `language_set_changed` and `knowledge_changed` return the item to the lookup with a
   notice.
 - `not_found` on delete counts as success.
