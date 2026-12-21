@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_migrator_embeds_knowledge_band_with_roles_last() {
+    fn reviewed_migrator_embeds_knowledge_band_with_least_privilege() {
         let migrator = reviewed_migrator().expect("reviewed migrator");
         let knowledge: Vec<i64> = migrator
             .migrations
@@ -328,7 +328,7 @@ mod tests {
             .map(|m| m.version)
             .filter(|v| v / 1000 == 6)
             .collect();
-        assert_eq!(knowledge, [6001, 6002, 6003, 6004]);
+        assert_eq!(knowledge, [6001, 6002, 6003, 6004, 6005]);
         let roles = migrator
             .migrations
             .iter()
@@ -339,6 +339,14 @@ mod tests {
         assert!(sql.contains("nologin"));
         assert!(!sql.contains("all tables in schema knowledge to"));
         assert!(!sql.contains("alter default privileges"));
+        let retention = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 6005)
+            .expect("knowledge 6005");
+        let sql = retention.sql.as_str().to_ascii_lowercase();
+        assert!(sql.contains("on function knowledge.delete_expired_l0(integer) from public"));
+        assert!(!sql.contains("grant delete"));
     }
 
     #[test]

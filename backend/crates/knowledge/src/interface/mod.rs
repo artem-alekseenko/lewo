@@ -23,6 +23,7 @@ pub use crate::application::ports::telemetry::{
 };
 use crate::application::references::SenseReferenceStore;
 use crate::application::registry::{RegistryError, SourceRegistry};
+use crate::application::retention::RetentionStore;
 use crate::application::selection;
 pub use crate::application::selection::{SelectedSense, SelectionCheck, SenseDetails};
 use crate::domain::concept::ConceptId;
@@ -31,6 +32,7 @@ use crate::domain::sense::SenseId;
 use crate::infrastructure::lookup_store::PgLookupStore;
 use crate::infrastructure::quota_ledger::PgQuotaLedger;
 use crate::infrastructure::reference_store::PgSenseReferenceStore;
+use crate::infrastructure::retention_store::PgRetentionStore;
 use crate::infrastructure::wiktionary_source::WiktionarySource;
 
 /// `SenseReferenceStore` over the runtime `lewo_knowledge` pool, for the delivery of
@@ -38,6 +40,13 @@ use crate::infrastructure::wiktionary_source::WiktionarySource;
 #[must_use]
 pub fn sense_references(pool: PgPool) -> Arc<dyn SenseReferenceStore> {
     Arc::new(PgSenseReferenceStore::new(pool))
+}
+
+/// `RetentionStore` over the runtime `lewo_knowledge` pool, for the retention worker
+/// (FR-014, FR-016).
+#[must_use]
+pub fn retention_store(pool: PgPool) -> Arc<dyn RetentionStore> {
+    Arc::new(PgRetentionStore::new(pool))
 }
 
 /// Knowledge facade over the runtime `lewo_knowledge` pool with private adapter

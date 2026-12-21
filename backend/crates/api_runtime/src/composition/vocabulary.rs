@@ -10,7 +10,10 @@ use std::iter;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime, sense_references};
+use knowledge::application::retention::RetentionStore;
+use knowledge::interface::{
+    KnowledgeLookupRuntime, KnowledgeRuntime, retention_store, sense_references,
+};
 use language_profile::application::{
     LanguageSetId as ProfileLanguageSetId, ReadLanguageProfile, ReadLanguageProfileError,
     ReadLanguageSetVersion,
@@ -91,6 +94,11 @@ impl VocabularyComposition {
             signals,
             DEFAULT_IDLE_POLL_INTERVAL,
         )
+    }
+
+    /// Deletion of expired `knowledge` rows, for the retention worker.
+    pub(crate) fn knowledge_retention(&self) -> Arc<dyn RetentionStore> {
+        retention_store(self.pools.knowledge.pool().clone())
     }
 
     pub(crate) async fn close(&self) {

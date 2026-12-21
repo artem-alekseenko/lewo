@@ -230,6 +230,12 @@ impl Application {
             DEFAULT_BATCH_LIMIT,
             signals.clone(),
             RETENTION_IDLE_POLL_INTERVAL,
+        )
+        .with_knowledge(
+            parts
+                .vocabulary
+                .as_ref()
+                .map(VocabularyComposition::knowledge_retention),
         );
         let mut worker_registry = WorkerRegistry::new();
         register_retention_worker(&mut worker_registry)?;

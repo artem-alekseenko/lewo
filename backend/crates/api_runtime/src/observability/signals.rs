@@ -800,6 +800,30 @@ impl ObservabilitySignals {
         );
     }
 
+    /// Records and logs the removed counts of one `knowledge` retention batch (018 spec
+    /// Observability).
+    fn record_knowledge_retention(&self, lookup_records_deleted: u64, l0_rows_deleted: u64) {
+        let operation_class = OperationClass::RetentionWorker;
+        self.record_backlog(
+            operation_class,
+            "knowledge_lookup_records",
+            lookup_records_deleted,
+        );
+        self.record_backlog(operation_class, "knowledge_l0_rows", l0_rows_deleted);
+        let labels = [
+            label("operation_class", operation_class.as_str()),
+            label("result_code", "knowledge_batch"),
+        ];
+        self.outcomes.add(1, &labels);
+        tracing::info!(
+            operation_class = operation_class.as_str(),
+            result_code = "knowledge_batch",
+            lookup_records_deleted,
+            l0_rows_deleted,
+            "worker.knowledge_retention"
+        );
+    }
+
     fn record_outcome(
         &self,
         operation_class: OperationClass,
@@ -1005,6 +1029,10 @@ impl RetentionWorkerSignals for ObservabilitySignals {
                 );
                 self.record_worker_outcome(OperationClass::RetentionWorker, "batch", &[]);
             }
+            RetentionWorkerSignal::KnowledgeBatch {
+                lookup_records_deleted,
+                l0_rows_deleted,
+            } => self.record_knowledge_retention(lookup_records_deleted, l0_rows_deleted),
             RetentionWorkerSignal::Idle => {
                 self.record_worker_outcome(OperationClass::RetentionWorker, "idle", &[]);
             }
@@ -1348,6 +1376,7 @@ fn retention_module_token(module: RetentionCleanupModule) -> &'static str {
         RetentionCleanupModule::Identity => "identity",
         RetentionCleanupModule::LanguageProfile => "language_profile",
         RetentionCleanupModule::Onboarding => "onboarding",
+        RetentionCleanupModule::Knowledge => "knowledge",
     }
 }
 

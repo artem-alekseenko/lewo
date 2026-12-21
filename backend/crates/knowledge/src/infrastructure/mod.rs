@@ -9,6 +9,7 @@ pub mod l0_repository;
 pub mod lookup_store;
 pub mod quota_ledger;
 pub mod reference_store;
+pub mod retention_store;
 mod revalidation_store;
 pub mod wiktextract;
 pub mod wiktionary_source;
