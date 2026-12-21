@@ -1,5 +1,5 @@
-//! PostgreSQL adapter of [`UnitStore`] over the runtime `lewo_learning` pool
-//! (migrations 7001/7002, FR-006, FR-010, FR-025).
+//! PostgreSQL adapter of [`UnitStore`] and [`LearningDeletionRepository`] over the
+//! runtime `lewo_learning` pool (migrations 7001/7002, FR-006, FR-010, FR-022, FR-025).
 //!
 //! A session is one transaction holding a transaction-scoped advisory lock on the
 //! owner, so retries of one operation and the unit limit are serialized per owner.
@@ -14,6 +14,9 @@ use serde_json::{Map, Value, json};
 use shared_kernel::{ProductUserId, ServerInstant};
 use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::application::deletion_contribution::{
+    LearningDeletionContribution, LearningDeletionRepository,
+};
 use crate::application::outbox::{
     LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION, LEARNING_UNIT_DELETED_V1,
     LEARNING_UNIT_DELETED_VERSION, LearningUnitCreatedV1, LearningUnitDeletedV1,
@@ -190,6 +193,34 @@ const INSERT_OUTBOX_SQL: &str = concat!(
     " AS at) AS e"
 );
 
+/// Removes every unit of the owner and appends one event per unit with the payload of
+/// [`INSERT_OUTBOX_SQL`]. The subquery reads the statement snapshot, in which the
+/// selections still exist; the foreign key cascade removes them.
+const DELETE_OWNER_UNITS_SQL: &str = concat!(
+    "WITH removed AS (DELETE FROM learning.learning_units WHERE product_user_id = ",
+    id!(1),
+    " RETURNING unit_id) ",
+    "INSERT INTO learning.learning_outbox (event_id, event_type, event_version, unit_id, ",
+    "occurred_at, payload, available_at, attempt_count) SELECT pg_catalog.uuidv7(), $2, $3, ",
+    "r.unit_id, e.at, pg_catalog.jsonb_build_object('unit_id', r.unit_id, 'sense_ids', ",
+    "(SELECT COALESCE(pg_catalog.jsonb_agg(s.sense_id ORDER BY s.lang), '[]'::jsonb) ",
+    "FROM learning.unit_selections AS s WHERE s.unit_id = r.unit_id)), ",
+    "e.at, 0 FROM removed AS r CROSS JOIN (SELECT ",
+    at!(4),
+    " AS at) AS e"
+);
+
+const DELETE_OWNER_OPERATIONS_SQL: &str = concat!(
+    "DELETE FROM learning.vocabulary_operations WHERE product_user_id = ",
+    id!(1)
+);
+
+const UNLINK_OWNER_AUDIT_SQL: &str = concat!(
+    "UPDATE learning.learning_audit_records SET product_user_id = NULL ",
+    "WHERE product_user_id = ",
+    id!(1)
+);
+
 /// Unit store over the runtime `lewo_learning` pool.
 #[derive(Debug, Clone)]
 pub struct PgUnitStore {
@@ -201,11 +232,8 @@ impl PgUnitStore {
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-}
 
-#[async_trait]
-impl UnitStore for PgUnitStore {
-    async fn begin(&self, owner: ProductUserId) -> Result<Box<dyn UnitSession>, PortUnavailable> {
+    async fn open(&self, owner: ProductUserId) -> Result<PgUnitSession, PortUnavailable> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query(LOCK_SQL)
             .bind(owner.as_bytes().as_slice())
@@ -216,11 +244,52 @@ impl UnitStore for PgUnitStore {
             .fetch_one(&mut *tx)
             .await
             .map_err(unavailable)?;
-        Ok(Box::new(PgUnitSession {
+        Ok(PgUnitSession {
             tx,
             owner,
             now: ServerInstant::from_unix_micros(now),
-        }))
+        })
+    }
+}
+
+#[async_trait]
+impl UnitStore for PgUnitStore {
+    async fn begin(&self, owner: ProductUserId) -> Result<Box<dyn UnitSession>, PortUnavailable> {
+        Ok(Box::new(self.open(owner).await?))
+    }
+}
+
+#[async_trait]
+impl LearningDeletionRepository for PgUnitStore {
+    async fn delete_owner_data(
+        &self,
+        owner: ProductUserId,
+    ) -> Result<LearningDeletionContribution, PortUnavailable> {
+        let PgUnitSession { mut tx, now, .. } = self.open(owner).await?;
+        let units = sqlx::query(DELETE_OWNER_UNITS_SQL)
+            .bind(owner.as_bytes().as_slice())
+            .bind(LEARNING_UNIT_DELETED_V1)
+            .bind(LEARNING_UNIT_DELETED_VERSION)
+            .bind(now.as_unix_micros())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let operations = sqlx::query(DELETE_OWNER_OPERATIONS_SQL)
+            .bind(owner.as_bytes().as_slice())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let audit_records = sqlx::query(UNLINK_OWNER_AUDIT_SQL)
+            .bind(owner.as_bytes().as_slice())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(LearningDeletionContribution {
+            deleted_units: units.rows_affected(),
+            deleted_operations: operations.rows_affected(),
+            unlinked_audit_records: audit_records.rows_affected(),
+        })
     }
 }
 

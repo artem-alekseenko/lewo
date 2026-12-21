@@ -8,6 +8,8 @@
 
 pub mod confirm_sense;
 pub mod delete_entry;
+pub mod deletion_contribution;
+pub mod export_contribution;
 pub mod list_entries;
 pub mod outbox;
 pub mod ports;

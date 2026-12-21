@@ -2,6 +2,9 @@
 //!
 //! Construction and inbound-adapter boundaries. Domain rules remain in `domain`.
 
+pub mod deletion;
+pub mod export;
+
 use std::sync::Arc;
 
 use sqlx::PgPool;
