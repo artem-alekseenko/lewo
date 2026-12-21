@@ -66,11 +66,22 @@ const DELETE_OPERATION_SQL: &str = concat!(
 );
 
 const UNIT_BY_CONCEPT_SQL: &str = concat!(
-    "SELECT pg_catalog.uuid_send(unit_id), pg_catalog.uuid_send(language_set_id), ",
-    "language_set_version, typed_lang, (extract(epoch FROM created_at) * 1000000)::bigint ",
+    "SELECT pg_catalog.uuid_send(unit_id), pg_catalog.uuid_send(concept_id), ",
+    "pg_catalog.uuid_send(language_set_id), language_set_version, typed_lang, ",
+    "(extract(epoch FROM created_at) * 1000000)::bigint ",
     "FROM learning.learning_units WHERE product_user_id = ",
     id!(1),
     " AND concept_id = ",
+    id!(2)
+);
+
+const UNIT_SQL: &str = concat!(
+    "SELECT pg_catalog.uuid_send(unit_id), pg_catalog.uuid_send(concept_id), ",
+    "pg_catalog.uuid_send(language_set_id), language_set_version, typed_lang, ",
+    "(extract(epoch FROM created_at) * 1000000)::bigint ",
+    "FROM learning.learning_units WHERE product_user_id = ",
+    id!(1),
+    " AND unit_id = ",
     id!(2)
 );
 
@@ -189,6 +200,46 @@ struct PgUnitSession {
     now: ServerInstant,
 }
 
+/// `unit_id`, `concept_id`, `language_set_id`, set version, typed language, created at.
+type UnitRow = (Vec<u8>, Vec<u8>, Vec<u8>, i64, String, i64);
+
+impl PgUnitSession {
+    /// The owner's unit found by `sql` with `key` as its second bind.
+    async fn load_unit(
+        &mut self,
+        sql: &'static str,
+        key: &[u8; 16],
+    ) -> Result<Option<EntryRecord>, PortUnavailable> {
+        let row: Option<UnitRow> = sqlx::query_as(sql)
+            .bind(self.owner.as_bytes().as_slice())
+            .bind(key.as_slice())
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        let Some((unit_id, concept_id, set_id, version, typed, created_at)) = row else {
+            return Ok(None);
+        };
+        let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(SELECTIONS_SQL)
+            .bind(unit_id.as_slice())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        let mut selections = BTreeMap::new();
+        for (language, sense_id) in rows {
+            selections.insert(tag(&language)?, SenseId::from_bytes(uuid(&sense_id)?));
+        }
+        Ok(Some(EntryRecord {
+            unit_id: LearningUnitId::from_bytes(uuid(&unit_id)?),
+            concept_id: ConceptId::from_bytes(uuid(&concept_id)?),
+            language_set_id: LanguageSetId::from_bytes(uuid(&set_id)?),
+            language_set_version: version_of(version)?,
+            typed_language: tag(&typed)?,
+            selections,
+            created_at: ServerInstant::from_unix_micros(created_at),
+        }))
+    }
+}
+
 #[async_trait]
 impl UnitSession for PgUnitSession {
     fn now(&self) -> ServerInstant {
@@ -218,8 +269,10 @@ impl UnitSession for PgUnitSession {
         };
         let kind = kind_of(&kind)?;
         let result = match kind {
-            OperationKind::Save => Some(decode_saved(&result).ok_or(PortUnavailable)?),
-            OperationKind::Confirm | OperationKind::Delete => None,
+            OperationKind::Save | OperationKind::Confirm => {
+                Some(decode_saved(&result).ok_or(PortUnavailable)?)
+            }
+            OperationKind::Delete => None,
         };
         let digest = PayloadDigest(digest.try_into().map_err(|_| PortUnavailable)?);
         Ok(Some(VocabularyOperation::record(
@@ -246,33 +299,12 @@ impl UnitSession for PgUnitSession {
         &mut self,
         concept_id: ConceptId,
     ) -> Result<Option<EntryRecord>, PortUnavailable> {
-        let row: Option<(Vec<u8>, Vec<u8>, i64, String, i64)> = sqlx::query_as(UNIT_BY_CONCEPT_SQL)
-            .bind(self.owner.as_bytes().as_slice())
-            .bind(concept_id.as_bytes().as_slice())
-            .fetch_optional(&mut *self.tx)
+        self.load_unit(UNIT_BY_CONCEPT_SQL, concept_id.as_bytes())
             .await
-            .map_err(unavailable)?;
-        let Some((unit_id, set_id, version, typed, created_at)) = row else {
-            return Ok(None);
-        };
-        let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(SELECTIONS_SQL)
-            .bind(unit_id.as_slice())
-            .fetch_all(&mut *self.tx)
-            .await
-            .map_err(unavailable)?;
-        let mut selections = BTreeMap::new();
-        for (language, sense_id) in rows {
-            selections.insert(tag(&language)?, SenseId::from_bytes(uuid(&sense_id)?));
-        }
-        Ok(Some(EntryRecord {
-            unit_id: LearningUnitId::from_bytes(uuid(&unit_id)?),
-            concept_id,
-            language_set_id: LanguageSetId::from_bytes(uuid(&set_id)?),
-            language_set_version: version_of(version)?,
-            typed_language: tag(&typed)?,
-            selections,
-            created_at: ServerInstant::from_unix_micros(created_at),
-        }))
+    }
+
+    async fn unit(&mut self, id: LearningUnitId) -> Result<Option<EntryRecord>, PortUnavailable> {
+        self.load_unit(UNIT_SQL, id.as_bytes()).await
     }
 
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
@@ -307,6 +339,22 @@ impl UnitSession for PgUnitSession {
             .bind(unit.id().as_bytes().as_slice())
             .bind(languages)
             .bind(senses)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn insert_selection(
+        &mut self,
+        unit_id: LearningUnitId,
+        language: &LanguageTag,
+        sense_id: SenseId,
+    ) -> Result<(), PortUnavailable> {
+        sqlx::query(INSERT_SELECTIONS_SQL)
+            .bind(unit_id.as_bytes().as_slice())
+            .bind(vec![language.as_str()])
+            .bind(vec![sense_id.as_bytes().as_slice()])
             .execute(&mut *self.tx)
             .await
             .map_err(unavailable)?;
@@ -409,7 +457,7 @@ fn kind_of(value: &str) -> Result<OperationKind, PortUnavailable> {
     }
 }
 
-/// Stored `save` result: the returned unit and whether the operation created it.
+/// Stored `save` or `confirm` result: the returned unit and whether the operation created it.
 fn encode_saved(saved: &SavedEntry) -> Value {
     let entry = &saved.entry;
     let selections: Map<String, Value> = entry

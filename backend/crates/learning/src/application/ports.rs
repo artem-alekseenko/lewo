@@ -1,9 +1,10 @@
 //! Ports of the `learning` application layer (FR-021, ADR 0002).
 //!
-//! `learning` reads the `LanguageSet` only through [`LanguageSetPort`] and checks
-//! knowledge records only through [`KnowledgeSelectionPort`]; composition adapts the
-//! `language_profile` and `knowledge` public interfaces to them. [`UnitStore`] is the
-//! repository of schema `learning`.
+//! `learning` reads the `LanguageSet` only through [`LanguageSetPort`] and
+//! [`UnitLanguageSetPort`] and checks knowledge records only through
+//! [`KnowledgeSelectionPort`]; composition adapts the `language_profile` and
+//! `knowledge` public interfaces to them. [`UnitStore`] is the repository of schema
+//! `learning`.
 
 use std::collections::BTreeMap;
 
@@ -36,6 +37,20 @@ pub trait LanguageSetPort: Send + Sync {
     async fn current_language_set(
         &self,
         owner: ProductUserId,
+    ) -> Result<Option<LanguageSetSnapshot>, PortUnavailable>;
+}
+
+/// Accepted `LanguageSet` versions of an owner, read through the `language_profile`
+/// interface. A unit keeps its creation-time version (DM-004), which may no longer be
+/// the current one.
+#[async_trait]
+pub trait UnitLanguageSetPort: Send + Sync {
+    /// `None` when the owner has no such accepted version.
+    async fn language_set_version(
+        &self,
+        owner: ProductUserId,
+        id: LanguageSetId,
+        version: LanguageSetVersion,
     ) -> Result<Option<LanguageSetSnapshot>, PortUnavailable>;
 }
 
@@ -96,11 +111,12 @@ impl EntryRecord {
     }
 }
 
-/// Result of `save`: the unit and whether this operation created it.
+/// Result of `save` or `confirm`: the unit and whether this operation created it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedEntry {
     pub entry: EntryRecord,
-    /// `false` when an existing unit of the same `Concept` was returned.
+    /// `false` when an existing unit of the same `Concept` was returned, and always
+    /// for `confirm`.
     pub created: bool,
 }
 
@@ -121,7 +137,7 @@ pub trait UnitSession: Send {
     async fn new_unit_id(&mut self) -> Result<LearningUnitId, PortUnavailable>;
 
     /// The owner's operation record of `id`, expired or not. The result is `None` for
-    /// a kind other than `save`.
+    /// a kind other than `save` or `confirm`.
     async fn operation(
         &mut self,
         id: OperationId,
@@ -136,11 +152,22 @@ pub trait UnitSession: Send {
         concept_id: ConceptId,
     ) -> Result<Option<EntryRecord>, PortUnavailable>;
 
+    /// The owner's unit `id`; `None` also for another owner's unit (FR-009).
+    async fn unit(&mut self, id: LearningUnitId) -> Result<Option<EntryRecord>, PortUnavailable>;
+
     /// Number of the owner's units (FR-010).
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable>;
 
     /// Inserts the unit and its selections.
     async fn insert_unit(&mut self, unit: &LearningUnit) -> Result<(), PortUnavailable>;
+
+    /// Adds the selected `Sense` of one language to the unit.
+    async fn insert_selection(
+        &mut self,
+        unit_id: LearningUnitId,
+        language: &LanguageTag,
+        sense_id: SenseId,
+    ) -> Result<(), PortUnavailable>;
 
     /// Inserts the operation record with its result (FR-006).
     async fn insert_operation(

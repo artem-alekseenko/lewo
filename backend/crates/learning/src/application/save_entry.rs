@@ -274,7 +274,7 @@ pub fn payload_digest(command: &SaveEntryCommand) -> PayloadDigest {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
@@ -285,17 +285,17 @@ mod tests {
     use crate::domain::learning_unit::{LanguageSetId, LearningUnitId};
 
     #[derive(Debug, Clone, Default)]
-    struct State {
-        units: Vec<EntryRecord>,
-        operations: Vec<VocabularyOperation<SavedEntry>>,
-        audits: usize,
+    pub(crate) struct State {
+        pub(crate) units: Vec<EntryRecord>,
+        pub(crate) operations: Vec<VocabularyOperation<SavedEntry>>,
+        pub(crate) audits: usize,
         events: Vec<LearningUnitCreatedV1>,
         extra_units: u64,
         next_id: u8,
     }
 
     #[derive(Default)]
-    struct FakeStore(Arc<Mutex<State>>);
+    pub(crate) struct FakeStore(pub(crate) Arc<Mutex<State>>);
 
     /// Works on a copy; `commit` publishes it, so a rejection stores nothing.
     struct FakeSession {
@@ -358,11 +358,30 @@ mod tests {
                 .find(|u| u.concept_id == concept_id)
                 .cloned())
         }
+        async fn unit(
+            &mut self,
+            id: LearningUnitId,
+        ) -> Result<Option<EntryRecord>, PortUnavailable> {
+            Ok(self.state.units.iter().find(|u| u.unit_id == id).cloned())
+        }
         async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
             Ok(self.state.units.len() as u64 + self.state.extra_units)
         }
         async fn insert_unit(&mut self, unit: &LearningUnit) -> Result<(), PortUnavailable> {
             self.state.units.push(EntryRecord::of(unit));
+            Ok(())
+        }
+        async fn insert_selection(
+            &mut self,
+            unit_id: LearningUnitId,
+            language: &LanguageTag,
+            sense_id: SenseId,
+        ) -> Result<(), PortUnavailable> {
+            let mut units = self.state.units.iter_mut();
+            let unit = units
+                .find(|u| u.unit_id == unit_id)
+                .ok_or(PortUnavailable)?;
+            unit.selections.insert(language.clone(), sense_id);
             Ok(())
         }
         async fn insert_operation(
@@ -414,7 +433,7 @@ mod tests {
     }
 
     /// Serves senses `[1]` (en), `[2]` (ru) and `[3]` (fr); any other is changed.
-    struct FakeKnowledge;
+    pub(crate) struct FakeKnowledge;
 
     #[async_trait]
     impl KnowledgeSelectionPort for FakeKnowledge {
@@ -440,11 +459,11 @@ mod tests {
         }
     }
 
-    fn tag(value: &str) -> LanguageTag {
+    pub(crate) fn tag(value: &str) -> LanguageTag {
         LanguageTag::new(value).expect("tag")
     }
 
-    fn version(value: u64) -> LanguageSetVersion {
+    pub(crate) fn version(value: u64) -> LanguageSetVersion {
         LanguageSetVersion::new(value).expect("version")
     }
 

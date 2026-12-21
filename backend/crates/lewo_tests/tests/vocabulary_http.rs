@@ -54,7 +54,7 @@ use learning::application::outbox::LearningUnitCreatedV1;
 use learning::application::ports::{PortUnavailable, SavedEntry, UnitSession, UnitStore};
 use learning::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
-    LearningUnitId,
+    LearningUnitId, SenseId,
 };
 use learning::domain::operation::{OperationId, OperationKind, VocabularyOperation};
 use serde_json::{Value, json};
@@ -285,11 +285,27 @@ impl UnitSession for EmptySession {
         Ok(None)
     }
 
+    async fn unit(
+        &mut self,
+        _id: LearningUnitId,
+    ) -> Result<Option<learning::application::ports::EntryRecord>, PortUnavailable> {
+        Ok(None)
+    }
+
     async fn unit_count(&mut self) -> Result<u64, PortUnavailable> {
         Ok(0)
     }
 
     async fn insert_unit(&mut self, _unit: &LearningUnit) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_selection(
+        &mut self,
+        _unit_id: LearningUnitId,
+        _language: &LanguageTag,
+        _sense_id: SenseId,
+    ) -> Result<(), PortUnavailable> {
         Ok(())
     }
 
