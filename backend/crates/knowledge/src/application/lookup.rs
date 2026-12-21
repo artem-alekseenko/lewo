@@ -181,6 +181,61 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         return Ok(finish(request, &form, &targets, &stored, &rank, false));
     }
 
+    let question = SourceQuestion {
+        language,
+        form: &form,
+        targets: &targets,
+        missing: &missing,
+    };
+    let pass = ask_sources(store, quota, registry, telemetry, &question).await?;
+    let stored = if pass.answered {
+        store.read(language, &form).await?
+    } else {
+        stored
+    };
+    Ok(finish(
+        request,
+        &form,
+        &targets,
+        &stored,
+        &rank,
+        pass.failed,
+    ))
+}
+
+/// What the sources are asked about one form.
+pub(super) struct SourceQuestion<'a> {
+    pub(super) language: &'a LanguageTag,
+    pub(super) form: &'a NormalizedForm,
+    /// Languages whose stored senses take part in combining, with `language`.
+    pub(super) targets: &'a [LanguageTag],
+    /// The `targets` that the knowledge base does not cover.
+    pub(super) missing: &'a [LanguageTag],
+}
+
+/// What one run of [`ask_sources`] did.
+pub(super) struct SourcePass {
+    /// A source answered, so the knowledge base may have changed.
+    pub(super) answered: bool,
+    /// A needed source gave no answer (FM-008, FM-010).
+    pub(super) failed: bool,
+}
+
+/// Steps 3 and 4 of the module description: asks the registry sources for the
+/// missing languages and stores the combined answers with provenance and L1 records.
+pub(super) async fn ask_sources<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
+    question: &SourceQuestion<'_>,
+) -> Result<SourcePass, KnowledgeStoreError> {
+    let &SourceQuestion {
+        language,
+        form,
+        targets,
+        missing,
+    } = question;
     // Each source is asked only for the missing languages it supports. A source
     // whose active-version L1 records already cover them has no more data, so the
     // knowledge base answers when this holds for every such source.
@@ -259,7 +314,10 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         contributions.push(SourceContribution { source_id, answer });
     }
     if contributions.is_empty() {
-        return Ok(finish(request, &form, &targets, &stored, &rank, failed));
+        return Ok(SourcePass {
+            answered: false,
+            failed,
+        });
     }
 
     let mut session = store.begin(language, form.key()).await?;
@@ -279,17 +337,17 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     records.retain(|(source_id, _)| !done.contains(source_id));
     contributions.retain(|contribution| !done.contains(&contribution.source_id));
     // The session is consumed on every branch, so the lock and its connection are
-    // released before the reread below takes another connection.
+    // released before the caller's reread takes another connection.
     if contributions.is_empty() {
         session.rollback().await?;
     } else {
-        let fresh = session.read(language, &form).await?;
+        let fresh = session.read(language, form).await?;
         let known: Vec<LanguageTag> = std::iter::once(language.clone())
             .chain(targets.iter().cloned())
             .collect();
         let combined = combine(
             language,
-            &missing,
+            missing,
             &existing_concepts(&fresh, &known),
             &contributions,
         );
@@ -302,9 +360,10 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         }
         session.commit().await?;
     }
-
-    let stored = store.read(language, &form).await?;
-    Ok(finish(request, &form, &targets, &stored, &rank, failed))
+    Ok(SourcePass {
+        answered: true,
+        failed,
+    })
 }
 
 /// Calls one source under the quota guard and the timeout. `Ok(None)` is a call

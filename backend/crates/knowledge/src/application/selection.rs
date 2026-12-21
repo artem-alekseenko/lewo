@@ -75,7 +75,7 @@ fn check_selection(
     SelectionCheck::Confirmed(selected)
 }
 
-fn concept_views(
+pub(super) fn concept_views(
     concept_id: ConceptId,
     senses: &[StoredSense],
     languages: &[LanguageTag],

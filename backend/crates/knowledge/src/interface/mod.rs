@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
+use crate::application::fill_missing;
 pub use crate::application::lookup::SenseView;
 use crate::application::lookup::{self, LookupError, LookupRequest, LookupResult};
 use crate::application::ports::source::KnowledgeSource;
@@ -118,6 +119,25 @@ impl KnowledgeLookupRuntime {
             &self.registry,
             self.telemetry.as_ref(),
             request,
+        )
+        .await
+    }
+
+    /// Asks the sources for the `languages` in which `concept_id` has no served
+    /// sense, stores what they supply with provenance and returns the served senses
+    /// of the concept in `languages` (FR-019).
+    pub async fn fill_missing(
+        &self,
+        concept_id: ConceptId,
+        languages: &[LanguageTag],
+    ) -> Result<Vec<SenseView>, KnowledgeStoreError> {
+        fill_missing::fill_missing(
+            &self.store,
+            &self.quota,
+            &self.registry,
+            self.telemetry.as_ref(),
+            concept_id,
+            languages,
         )
         .await
     }
