@@ -121,15 +121,7 @@ async function tabTo(page: Page, locator: Locator): Promise<void> {
   await expect(locator).toBeFocused();
 }
 
-/**
- * Layout-dependent axe rules run in Chromium only. Firefox content processes
- * crash intermittently while axe walks the page under the parallel suite.
- * The jsdom accessibility test covers the layout-free rules in every run.
- */
 async function expectNoAxeViolations(page: Page): Promise<void> {
-  if (test.info().project.name !== "chromium") {
-    return;
-  }
   await page.addScriptTag({ content: AXE_SOURCE });
   const violations = await page.evaluate(async (tags) => {
     const axe = (window as unknown as {

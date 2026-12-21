@@ -512,7 +512,7 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
 }
 
 #[tokio::test]
-async fn knowledge_retention_deletes_l1_and_l0_only_after_their_deadlines() -> Result<()> {
+async fn retention_knowledge_deletes_l1_and_l0_only_after_their_deadlines() -> Result<()> {
     let harness = Harness::start("knowledge_retention").await?;
     let nothing = RetentionOutcome::default();
     let v1_rows = harness.l0_rows(V1).await?;

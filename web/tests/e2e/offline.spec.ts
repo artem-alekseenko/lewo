@@ -18,6 +18,7 @@ import {
   FAKE_AUTH_TOKEN,
   type FakeAuthTokenSession,
 } from "../../src/app/auth/fake_auth_token_provider";
+import { installEligibleAccountPolicy } from "./account-policy-fixture";
 import {
   GUIDED_SERVER_COMMAND,
   startGuidedServer,
@@ -132,6 +133,7 @@ function isMutationPost(request: Request): boolean {
 }
 
 async function installFakeAuth(page: Page, token: string): Promise<void> {
+  await installEligibleAccountPolicy(page);
   await page.addInitScript((nextToken: string) => {
     (window as TestWindow).__LEWO_EXPLICIT_AUTH_COMPOSITION__ = {
       kind: "test",

@@ -1223,7 +1223,7 @@ mod tests {
     }
 
     #[test]
-    fn request_schemas_accept_and_reject_contract_fixtures() {
+    fn contract_request_schemas_accept_and_reject_fixtures() {
         let valid_lookup = fixture(include_str!(
             "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup/request-he.json"
         ));

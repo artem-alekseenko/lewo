@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn activates_with_five_day_retention_and_audits() {
+    fn activates_with_five_day_window_and_audits() {
         let store = FakeStore::default();
         let (result, audited) = run(&store);
         assert_eq!(

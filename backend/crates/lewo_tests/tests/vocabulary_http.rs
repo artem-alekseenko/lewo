@@ -765,7 +765,7 @@ async fn vocabulary_http_draft_detail_offers_a_sense_and_confirm_answers_ready()
 }
 
 #[tokio::test]
-async fn vocabulary_http_detail_and_confirm_refusals_use_contract_codes() -> Result<()> {
+async fn vocabulary_http_detail_and_confirm_refusals_use_declared_codes() -> Result<()> {
     const HE: &str = "13131313-1313-1313-1313-131313131313";
     const UNKNOWN: &str = "99999999-9999-9999-9999-999999999999";
     let schemas = Schemas::load()?;
@@ -850,7 +850,7 @@ async fn vocabulary_http_list_pages_by_cursor_and_rejects_bad_queries() -> Resul
 }
 
 #[tokio::test]
-async fn vocabulary_http_delete_answers_empty_204_or_contract_codes() -> Result<()> {
+async fn vocabulary_http_delete_answers_empty_204_or_declared_codes() -> Result<()> {
     const OPERATION: Option<&str> = Some("0190a6f0-0000-7000-8000-000000000052");
     let schemas = Schemas::load()?;
     let app = app(Some(route_state(true)));

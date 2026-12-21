@@ -585,7 +585,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn vocabulary_errors_use_contract_statuses_and_no_store() {
+    async fn vocabulary_errors_use_declared_statuses_and_no_store() {
         let cases = [
             (VocabularyError::InvalidInput, 400, "invalid_input"),
             (VocabularyError::InvalidCursor, 400, "invalid_cursor"),

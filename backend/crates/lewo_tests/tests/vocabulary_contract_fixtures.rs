@@ -49,7 +49,7 @@ const OPERATION_IDS: &[&str] = &[
 ];
 
 #[test]
-fn vocabulary_contract_every_generated_schema_parses_and_compiles() -> Result<()> {
+fn contract_vocabulary_every_generated_schema_parses_and_compiles() -> Result<()> {
     let schemas = load_generated_schemas()?;
     let registry = build_registry(&schemas)?;
 
@@ -96,7 +96,7 @@ enum FixtureClass {
 }
 
 #[test]
-fn vocabulary_contract_fixture_manifest_is_complete_and_classified() -> Result<()> {
+fn contract_vocabulary_fixture_manifest_is_complete_and_classified() -> Result<()> {
     let fixtures = contracts_dir()?.join(FIXTURES);
     let manifest = load_manifest()?;
     if manifest.version != 1 {
@@ -162,7 +162,7 @@ fn vocabulary_contract_fixture_manifest_is_complete_and_classified() -> Result<(
 }
 
 #[test]
-fn vocabulary_contract_fixtures_validate_as_classified() -> Result<()> {
+fn contract_vocabulary_fixtures_validate_as_classified() -> Result<()> {
     let schemas = load_generated_schemas()?;
     let registry = build_registry(&schemas)?;
     let fixtures = contracts_dir()?.join(FIXTURES);
@@ -204,7 +204,7 @@ fn vocabulary_contract_fixtures_validate_as_classified() -> Result<()> {
 }
 
 #[test]
-fn vocabulary_contract_publishes_expected_root_schemas() -> Result<()> {
+fn contract_vocabulary_publishes_expected_root_schemas() -> Result<()> {
     let schemas = load_generated_schemas()?;
     for root in ROOT_SCHEMA_IDS {
         if !schemas.contains_key(*root) {
@@ -215,7 +215,7 @@ fn vocabulary_contract_publishes_expected_root_schemas() -> Result<()> {
 }
 
 #[test]
-fn vocabulary_contract_openapi_declares_every_operation() -> Result<()> {
+fn contract_vocabulary_openapi_declares_every_operation() -> Result<()> {
     let path = contracts_dir()?.join("generated/openapi/vocabulary.v1.openapi.yaml");
     let openapi = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     if !openapi.starts_with("openapi: 3.1.0\n") {
