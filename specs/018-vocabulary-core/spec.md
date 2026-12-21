@@ -571,8 +571,9 @@ contract version header used by existing APIs.
 
 - Ownership is checked on every read and mutation.
 - FR-001 limits apply. A request body is at most 16 KiB, with at most 7 languages.
-- Imported lines are validated against the mapping schema; a line over 1 MiB is
-  rejected.
+- Imported lines are validated against the mapping schema; a line over 16 MiB is
+  rejected. (Raised from 1 MiB on 2026-12-21: the pinned 2026-10-01 dump has 10 longer
+  lines, up to 3.6 MB.)
 
 **Abuse Controls**:
 
