@@ -210,7 +210,11 @@ function onSave(): void {
   if (value === undefined || meaning === undefined) {
     return;
   }
-  const chosen: Record<LanguageTag, SenseId> = {};
+  // The looked-up word is a sense of the entry too (FR-004). Without it no entry
+  // could become Ready.
+  const chosen: Record<LanguageTag, SenseId> = {
+    [lookedUpLanguage.value]: meaning.typed.senseId,
+  };
   for (const tag of translationLanguages.value) {
     const sense = selectedSense(tag);
     if (sense !== undefined) {
