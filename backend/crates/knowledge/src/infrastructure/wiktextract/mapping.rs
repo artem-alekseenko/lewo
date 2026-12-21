@@ -68,6 +68,8 @@ pub struct L0Translation {
     pub display_form: String,
     /// Source tags that selected the variant, in table order.
     pub variant_tags: Vec<&'static str>,
+    /// Order of the row in the source line, from 0.
+    pub position: usize,
 }
 
 /// Rows produced from one line.
@@ -238,6 +240,7 @@ pub fn map_line(
                 continue;
             }
             mapped.translations.push(L0Translation {
+                position: mapped.translations.len(),
                 concept_key: key.clone(),
                 lang: tag,
                 lookup_key: form.key().to_owned(),

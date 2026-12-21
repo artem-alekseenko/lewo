@@ -231,9 +231,9 @@ fn onboarding_reason(error: OnboardingCleanupError) -> RetentionClosedReason {
 
 fn knowledge_reason(error: KnowledgeStoreError) -> RetentionClosedReason {
     match error {
-        KnowledgeStoreError::Unavailable | KnowledgeStoreError::SourceVersionReplaced => {
-            RetentionClosedReason::Unavailable
-        }
+        KnowledgeStoreError::Unavailable
+        | KnowledgeStoreError::Deadlock
+        | KnowledgeStoreError::SourceVersionReplaced => RetentionClosedReason::Unavailable,
         KnowledgeStoreError::InvalidStoredRow => RetentionClosedReason::CorruptStoredState,
     }
 }

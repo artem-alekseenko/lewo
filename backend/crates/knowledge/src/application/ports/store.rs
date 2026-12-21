@@ -20,6 +20,8 @@ pub enum KnowledgeStoreError {
     InvalidStoredRow,
     /// A source version was replaced after the source answered (FM-012).
     SourceVersionReplaced,
+    /// Another transaction held rows in the opposite order; nothing was stored.
+    Deadlock,
 }
 
 impl std::fmt::Display for KnowledgeStoreError {
@@ -28,6 +30,7 @@ impl std::fmt::Display for KnowledgeStoreError {
             Self::Unavailable => "knowledge store is unavailable",
             Self::InvalidStoredRow => "knowledge store holds an invalid row",
             Self::SourceVersionReplaced => "source version was replaced during the lookup",
+            Self::Deadlock => "lookup deadlocked with another transaction",
         })
     }
 }

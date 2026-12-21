@@ -102,6 +102,19 @@ describe("vocabulary LookupView", () => {
     );
   });
 
+  it("shows the English gloss once when it is the cue", async () => {
+    const found = fixture("result-found-he-en-ru.json");
+    const [meaning] = found.meanings;
+    if (meaning === undefined) throw new Error("fixture has no meaning");
+    const cue = { language: "en", text: meaning.glossEn };
+    const { wrapper } = await lookedUp({
+      ok: true,
+      result: { ...found, meanings: [{ ...meaning, cue }] },
+    });
+    expect(wrapper.get(".vocabulary-lookup__cue").text()).toBe(meaning.glossEn);
+    expect(wrapper.find(".vocabulary-lookup__gloss").exists()).toBe(false);
+  });
+
   it("switches meaning and emits the chosen selection on save", async () => {
     const { wrapper } = await lookedUp({
       ok: true,
