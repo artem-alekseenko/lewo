@@ -322,6 +322,11 @@ the source registry.
   - for each other language of the set, zero or more translation `Sense`s, with the
     missing languages listed;
   - attribution for every dictionary-derived text.
+
+  When no meaning of the typed form has a translation into the set, and a local source
+  marks the form as an inflection, lookup MUST return the meanings of its base word
+  instead (`things` gives `thing`). A saved entry then belongs to the base word. (Owner
+  decision, 2026-12-21.)
 - **FR-003**: Lookup MUST follow ADR 0003 section 3:
   - read the knowledge base first;
   - call sources only for missing languages;
@@ -571,8 +576,9 @@ contract version header used by existing APIs.
 
 - Ownership is checked on every read and mutation.
 - FR-001 limits apply. A request body is at most 16 KiB, with at most 7 languages.
-- Imported lines are validated against the mapping schema; a line over 1 MiB is
-  rejected.
+- Imported lines are validated against the mapping schema; a line over 16 MiB is
+  rejected. (Raised from 1 MiB on 2026-12-21: the pinned 2026-10-01 dump has 10 longer
+  lines, up to 3.6 MB.)
 
 **Abuse Controls**:
 

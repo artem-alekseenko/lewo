@@ -13,8 +13,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::model::{MalformedLine, WiktextractLine, parse_line};
 
-/// Largest accepted line, without its line terminator: 1 MiB (spec input validation).
-pub const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// Largest accepted line, without its line terminator: 16 MiB (spec input validation).
+/// The longest line of the 2026-10-01 dump has 3,648,186 bytes.
+pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Reading the snapshot failed. `line` is the 1-based line number.
 #[derive(Debug)]
@@ -161,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_line_over_one_mebibyte() {
+    fn rejects_a_line_over_the_limit() {
         let mut text = b"{\"word\":\"dog\"}\n\"".to_vec();
         text.extend(std::iter::repeat_n(b'a', MAX_LINE_BYTES));
         text.extend_from_slice(b"\"\n");

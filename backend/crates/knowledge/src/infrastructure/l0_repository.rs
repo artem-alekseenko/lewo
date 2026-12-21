@@ -37,12 +37,13 @@ RETURNING pg_catalog.uuid_send(source_version_id),
 /// Sense keys are unique per line and index, so a conflict is a defect and fails.
 const INSERT_ENTRY_SENSES_SQL: &str = "\
 INSERT INTO knowledge.l0_entry_senses
-    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss, concept_key)
+    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss, concept_key,
+     base_form)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.sense_key, r.lang, r.lookup_key,
-       r.display_form, r.pos, r.gloss, r.concept_key
+       r.display_form, r.pos, r.gloss, r.concept_key, r.base_form
 FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-            $8::text[])
-     AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key)
+            $8::text[], $9::text[])
+     AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key, base_form)
 RETURNING lang";
 
 /// The same translation can appear on two entry lines of one word and part of
@@ -264,6 +265,11 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(column(rows, |r| &r.pos))
                 .bind(column(rows, |r| &r.gloss))
                 .bind(column(rows, |r| &r.concept_key))
+                .bind(
+                    rows.iter()
+                        .map(|r| r.base_form.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(rejected_or_unavailable)?;

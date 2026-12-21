@@ -48,6 +48,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     pos: row.category.as_str().to_owned(),
                     gloss: row.gloss.as_str().to_owned(),
                     concept_key: row.concept_key,
+                    base_form: row.base_form,
                 })
                 .collect(),
             translations: mapped
