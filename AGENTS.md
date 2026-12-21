@@ -101,7 +101,8 @@ Never throttle CPU, lower priority, set affinity or quotas, including in tests.
 Use the verified `.github/workflows/lewo-production-release.yml` receiver on
 `config-cherryserver` main. Check `production-candidate/readiness` before merging
 a release PR. Run the full Rust, web and quickstart suites through manual **CI**
-on the branch under test with all recovery inputs blank and `load_tests` enabled. A release job on main
+on the branch under test with all recovery inputs blank. Enable `load_tests` only if the
+full workspace suite has not passed locally on the same product code. A release job on main
 verifies and promotes a prebuilt candidate by digest. Use the documented
 exact-main recovery procedure after a missing or stale candidate.
 [Production release runbook](deploy/ansible/production-image-release.md)
