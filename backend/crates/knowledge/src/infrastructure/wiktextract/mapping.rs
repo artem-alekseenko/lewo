@@ -1,4 +1,5 @@
-//! Mapping rule `wiktextract-mapping/1` (research R2, R3, FR-017).
+//! Mapping rule `wiktextract-mapping/3` (research R2, R3, FR-017; feature 020
+//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -22,9 +23,37 @@
 //! forms separated by `/`: the last one is simplified and the others are traditional.
 //! A single form serves both scripts.
 //!
+//! Serbo-Croatian (`sh`) forms follow the label table of feature 020: `Latin` selects
+//! `sr-Latn` like `Roman`, and `Ekavian`, `Serbia` and `Serbian` keep a form. A form
+//! labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`, or labelled with a
+//! Croatian, Bosnian or Montenegrin region without `Ekavian`, `Serbia` or `Serbian`,
+//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`. A kept form
+//! stores its script tags and then these confirming labels in `variant_tags`; the
+//! `Concept` key does not depend on them. Rows equal in meaning, language and match
+//! key are stored once; the kept row takes the union of their confirming labels, in
+//! table order after its script tags, within a line and across lines (feature 022
+//! FR-004). A kept
+//! Serbian form is dropped and counted as `sr_ekavian_pair` when one of its ekavian
+//! counterparts, compared on the search key in Latin letters, is listed for the same
+//! meaning in either script. Forms of other meanings never decide.
+//!
+//! Where a meaning keeps a Serbian Cyrillic form and no Latin form, each Cyrillic row
+//! is followed by a derived `sr-Latn` row (feature 020 FR-008). It carries the rule
+//! `sr-cyrl-latn/1` and the Cyrillic display form, and is counted as `sr_derived_latin`.
+//! A form with a letter outside the Serbian alphabet gets no derived row. Lines can
+//! share a meaning, so a whole snapshot decides pairs over all its lines first and
+//! derives Latin rows only for the kept forms of meanings that keep no Latin form
+//! ([`SerbianRows`], feature 021 FR-001).
+//!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
+//!
+//! `lookup_key` holds the match key of `lexeme-normalization/2`, which equals the
+//! rule 1 key. A translation also holds its search key where it differs, and rows
+//! are deduplicated by match key, so forms that differ only in stress marks, such
+//! as `за́мок` and `замо́к`, stay separate rows (feature 020 FR-003).
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
@@ -33,9 +62,10 @@ use super::model::{WiktextractLine, WiktextractSense, WiktextractTranslation};
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
+use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/1";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/3";
 
 /// The only entry language whose senses become `Concept`s (R2).
 const ENTRY_LANGUAGE: &str = "en";
@@ -64,12 +94,19 @@ pub struct L0Translation {
     pub concept_key: String,
     /// Catalogue tag.
     pub lang: &'static str,
+    /// Match key.
     pub lookup_key: String,
+    /// Search key, only where it differs from the match key.
+    pub search_key: Option<String>,
     pub display_form: String,
     /// Source tags that selected the variant, in table order.
     pub variant_tags: Vec<&'static str>,
     /// Order of the row in the source line, from 0.
     pub position: usize,
+    /// Rule of a derived row (`sr-cyrl-latn/1`); set together with `derived_from`.
+    pub derivation: Option<&'static str>,
+    /// Display form of the Cyrillic row a derived row comes from.
+    pub derived_from: Option<String>,
 }
 
 /// Rows produced from one line.
@@ -94,7 +131,7 @@ pub struct MappingCounts {
     /// English senses or translation labels that are not a valid gloss.
     pub invalid_gloss: u64,
     /// English headwords (whole line) or translations failing
-    /// `lexeme-normalization/1`.
+    /// `lexeme-normalization/2`.
     pub invalid_form: u64,
     /// Translations without a `sense` label in an entry with other than one sense.
     pub ambiguous_untagged: u64,
@@ -103,7 +140,16 @@ pub struct MappingCounts {
     /// Translations whose catalogue code has tags that select no variant or
     /// include an unknown variant label.
     pub unmapped_variant: u64,
-    /// Rows equal in key to a row already produced from the same line.
+    /// Serbo-Croatian translations whose labels put them outside standard
+    /// ekavian Serbian (feature 020 FR-006).
+    pub sr_out_of_scope_label: u64,
+    /// Serbian translations with an ekavian counterpart listed for the same
+    /// meaning (feature 020 FR-007).
+    pub sr_ekavian_pair: u64,
+    /// Latin rows derived from Cyrillic ones (feature 020 FR-008). Not a drop.
+    pub sr_derived_latin: u64,
+    /// Rows equal in key to a row already produced from the same line, or to a
+    /// Serbian row of an earlier line held by [`SerbianRows`].
     pub duplicates: u64,
 }
 
@@ -131,26 +177,39 @@ pub fn map_line(
     line: &WiktextractLine,
     counts: &mut MappingCounts,
 ) -> MappedLine {
+    map_line_listing(line_number, line, true, counts).0
+}
+
+/// [`map_line`] together with the meaning and search key of every Serbian row the
+/// line listed before pairs were dropped. Without `derive` the line gets no derived
+/// Latin rows; each Serbian Cyrillic row then keeps the next position free for the
+/// derived row that [`SerbianRows::release`] may add.
+fn map_line_listing(
+    line_number: u64,
+    line: &WiktextractLine,
+    derive: bool,
+    counts: &mut MappingCounts,
+) -> (MappedLine, HashSet<(String, String)>) {
     counts.lines += 1;
     let mut mapped = MappedLine::default();
 
     let (Some(word), Some(pos)) = (line.word.as_deref(), line.pos.as_deref()) else {
         counts.skipped_lines += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     };
     if line.lang_code.as_deref() != Some(ENTRY_LANGUAGE) {
         counts.skipped_lines += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     }
     let Ok(headword) = normalize(ENTRY_LANGUAGE, word) else {
         counts.invalid_form += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     };
     let category = lexical_category(pos);
     let entry_row = |sense_key: String, gloss: Gloss, concept_key: String| L0EntrySense {
         sense_key,
         lang: ENTRY_LANGUAGE,
-        lookup_key: headword.key().to_owned(),
+        lookup_key: headword.match_key().to_owned(),
         display_form: headword.display().to_owned(),
         category,
         gloss,
@@ -159,7 +218,7 @@ pub fn map_line(
     };
     let base_form = |sense: &WiktextractSense| {
         let base = normalize(ENTRY_LANGUAGE, sense.form_of.first()?.word.as_deref()?).ok()?;
-        (base.key() != headword.key()).then(|| base.display().to_owned())
+        (base.match_key() != headword.match_key()).then(|| base.display().to_owned())
     };
 
     let mut concept_keys = HashSet::new();
@@ -188,7 +247,7 @@ pub fn map_line(
     }
 
     let mut group_rows = HashMap::new();
-    let mut translation_keys = HashSet::new();
+    let mut translation_keys: HashMap<(String, &str, String), usize> = HashMap::new();
     for translation in &line.translations {
         let Some(word) = translation.word.as_deref() else {
             counts.invalid_form += 1;
@@ -202,6 +261,10 @@ pub fn map_line(
             }
             Err(Unmapped::Variant) => {
                 counts.unmapped_variant += 1;
+                continue;
+            }
+            Err(Unmapped::SerbianOutOfScope) => {
+                counts.sr_out_of_scope_label += 1;
                 continue;
             }
         };
@@ -235,19 +298,44 @@ pub fn map_line(
                 counts.invalid_form += 1;
                 continue;
             };
-            if !translation_keys.insert((key.clone(), tag, form.key().to_owned())) {
-                counts.duplicates += 1;
-                continue;
+            match translation_keys.entry((key.clone(), tag, form.match_key().to_owned())) {
+                Entry::Occupied(kept) => {
+                    counts.duplicates += 1;
+                    let kept = &mut mapped.translations[*kept.get()];
+                    merge_labels(&mut kept.variant_tags, &variant_tags);
+                    continue;
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(mapped.translations.len());
+                }
             }
             mapped.translations.push(L0Translation {
                 position: mapped.translations.len(),
                 concept_key: key.clone(),
                 lang: tag,
-                lookup_key: form.key().to_owned(),
+                lookup_key: form.match_key().to_owned(),
+                search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
                 display_form: form.display().to_owned(),
-                variant_tags: variant_tags.to_vec(),
+                variant_tags: variant_tags.clone(),
+                derivation: None,
+                derived_from: None,
             });
         }
+    }
+
+    let listed = serbian_listed(&mapped.translations);
+    drop_ekavian_pairs(&mut mapped.translations, &listed, counts);
+    if derive {
+        add_derived_latin(&mut mapped.translations, counts);
+    }
+    let mut position = 0;
+    for translation in &mut mapped.translations {
+        translation.position = position;
+        position += if !derive && translation.lang == "sr-Cyrl" {
+            2
+        } else {
+            1
+        };
     }
 
     // English senses for translation groups whose label matched no gloss, in
@@ -266,13 +354,171 @@ pub fn map_line(
 
     counts.entry_senses += mapped.entry_senses.len() as u64;
     counts.translations += mapped.translations.len() as u64;
-    mapped
+    (mapped, listed)
+}
+
+fn is_serbian(translation: &L0Translation) -> bool {
+    matches!(translation.lang, "sr-Cyrl" | "sr-Latn")
+}
+
+fn serbian_search_key(translation: &L0Translation) -> String {
+    translation
+        .search_key
+        .as_deref()
+        .unwrap_or(&translation.lookup_key)
+        .to_owned()
+}
+
+/// Adds the confirming labels of a duplicate row to the kept row's tags, after its
+/// script tags and in table order (feature 022 FR-004). Rows of other languages carry
+/// no such label and stay unchanged.
+fn merge_labels(kept: &mut Vec<&'static str>, duplicate: &[&'static str]) {
+    let labels: Vec<_> = SR_SERBIAN_TAGS
+        .iter()
+        .copied()
+        .filter(|label| kept.contains(label) || duplicate.contains(label))
+        .collect();
+    kept.retain(|tag| !SR_SERBIAN_TAGS.contains(tag));
+    kept.extend(labels);
+}
+
+/// Meaning and search key of each Serbian row.
+fn serbian_listed(translations: &[L0Translation]) -> HashSet<(String, String)> {
+    translations
+        .iter()
+        .filter(|t| is_serbian(t))
+        .map(|t| (t.concept_key.clone(), serbian_search_key(t)))
+        .collect()
+}
+
+/// Drops each Serbian row that has an ekavian counterpart in `listed` for the same
+/// meaning. Returns the number of dropped rows.
+fn drop_ekavian_pairs(
+    translations: &mut Vec<L0Translation>,
+    listed: &HashSet<(String, String)>,
+    counts: &mut MappingCounts,
+) -> u64 {
+    let before = translations.len();
+    translations.retain(|t| {
+        !(is_serbian(t)
+            && ekavian_counterparts(&serbian_search_key(t))
+                .into_iter()
+                .any(|counterpart| listed.contains(&(t.concept_key.clone(), counterpart))))
+    });
+    let dropped = (before - translations.len()) as u64;
+    counts.sr_ekavian_pair += dropped;
+    dropped
+}
+
+/// Adds after each Serbian Cyrillic row of a meaning without a Latin row its derived
+/// Latin row, once per meaning and match key.
+fn add_derived_latin(translations: &mut Vec<L0Translation>, counts: &mut MappingCounts) {
+    let with_latin: HashSet<String> = translations
+        .iter()
+        .filter(|t| t.lang == "sr-Latn")
+        .map(|t| t.concept_key.clone())
+        .collect();
+    let mut derived_keys = HashSet::new();
+    for row in std::mem::take(translations) {
+        let derived = (row.lang == "sr-Cyrl" && !with_latin.contains(&row.concept_key))
+            .then(|| derived_latin_row(&row))
+            .flatten()
+            .filter(|d| derived_keys.insert((d.concept_key.clone(), d.lookup_key.clone())));
+        translations.push(row);
+        if let Some(derived) = derived {
+            counts.sr_derived_latin += 1;
+            translations.push(derived);
+        }
+    }
+}
+
+/// The `sr-cyrl-latn/1` Latin row of a Serbian Cyrillic row, if its form derives.
+fn derived_latin_row(cyrillic: &L0Translation) -> Option<L0Translation> {
+    let form = normalize("sr-Latn", &derive_latin(&cyrillic.display_form)?).ok()?;
+    Some(L0Translation {
+        concept_key: cyrillic.concept_key.clone(),
+        lang: "sr-Latn",
+        lookup_key: form.match_key().to_owned(),
+        search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
+        display_form: form.display().to_owned(),
+        variant_tags: Vec::new(),
+        position: cyrillic.position,
+        derivation: Some(SERBIAN_DERIVATION_RULE),
+        derived_from: Some(cyrillic.display_form.clone()),
+    })
+}
+
+/// Serbian rows of a whole snapshot (feature 021 FR-001, research R4; feature 020
+/// FR-007, FR-008). Several lines can give rows to one meaning, so the Serbian rows of
+/// every line are held until the last line. Ekavian pairs are then decided per
+/// meaning over all lines with the rule of [`map_line`], and only the kept rows get
+/// derived Latin rows. A row equal in meaning, language and match key to a held row is
+/// counted as a duplicate and only adds its confirming labels (feature 022 FR-004).
+#[derive(Debug, Default)]
+pub struct SerbianRows {
+    /// Meaning and search key of every Serbian row listed, before any drop.
+    listed: HashSet<(String, String)>,
+    /// Serbian rows kept on their own line, without derived rows.
+    held: Vec<L0Translation>,
+    /// Index in `held` of each meaning, language and match key.
+    held_keys: HashMap<(String, &'static str, String), usize>,
+}
+
+impl SerbianRows {
+    /// Maps one line like [`map_line`], but without derived Latin rows, and takes its
+    /// Serbian rows out of the result. Derived rows are made only by [`Self::release`].
+    pub fn map_line(
+        &mut self,
+        line_number: u64,
+        line: &WiktextractLine,
+        counts: &mut MappingCounts,
+    ) -> MappedLine {
+        let (mut mapped, listed) = map_line_listing(line_number, line, false, counts);
+        self.listed.extend(listed);
+        for row in std::mem::take(&mut mapped.translations) {
+            if !is_serbian(&row) {
+                mapped.translations.push(row);
+                continue;
+            }
+            let key = (row.concept_key.clone(), row.lang, row.lookup_key.clone());
+            match self.held_keys.entry(key) {
+                Entry::Occupied(kept) => {
+                    merge_labels(&mut self.held[*kept.get()].variant_tags, &row.variant_tags);
+                    counts.duplicates += 1;
+                    counts.translations -= 1;
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(self.held.len());
+                    self.held.push(row);
+                }
+            }
+        }
+        mapped
+    }
+
+    /// The held rows without those whose ekavian counterpart some line lists for the
+    /// same meaning, each followed by its derived Latin row where the meaning keeps
+    /// no Latin row. A derived row takes the position its line kept free after its
+    /// Cyrillic row.
+    pub fn release(self, counts: &mut MappingCounts) -> Vec<L0Translation> {
+        let mut rows = self.held;
+        counts.translations -= drop_ekavian_pairs(&mut rows, &self.listed, counts);
+        let kept = rows.len();
+        add_derived_latin(&mut rows, counts);
+        counts.translations += (rows.len() - kept) as u64;
+        for row in rows.iter_mut().filter(|row| row.derivation.is_some()) {
+            row.position += 1;
+        }
+        rows
+    }
 }
 
 /// Why a translation's language has no catalogue tag.
 enum Unmapped {
     Code,
     Variant,
+    /// A Serbo-Croatian label outside standard ekavian Serbian.
+    SerbianOutOfScope,
 }
 
 /// Source tags that describe grammar or usage, never a region or script.
@@ -305,9 +551,25 @@ const NEUTRAL_TAGS: &[&str] = &[
     "diminutive",
 ];
 
+/// Serbo-Croatian script labels, in table order.
+const SR_SCRIPT_TAGS: &[&str] = &["Cyrillic", "Latin", "Roman"];
+/// Serbo-Croatian labels that keep a form, including one with a region label.
+const SR_SERBIAN_TAGS: &[&str] = &["Ekavian", "Serbia", "Serbian"];
+/// Serbo-Croatian dialect labels that drop a form whatever else it has.
+const SR_DIALECT_TAGS: &[&str] = &["Ijekavian", "Ikavian", "Kajkavian", "Chakavian"];
+/// Serbo-Croatian region labels that drop a form without one of `SR_SERBIAN_TAGS`.
+const SR_REGION_TAGS: &[&str] = &[
+    "Croatia",
+    "Croatian",
+    "Bosnia",
+    "Bosnian",
+    "Montenegro",
+    "Montenegrin",
+];
+
 /// Catalogue tags with the form each one receives, and the source tags that selected
 /// them.
-type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, &'static [&'static str]);
+type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, Vec<&'static str>);
 
 fn resolve_forms<'a>(
     translation: &WiktextractTranslation,
@@ -332,11 +594,12 @@ fn resolve_forms<'a>(
     Ok((forms, variant_tags))
 }
 
-/// The R3 table: catalogue tags and the source tags that selected them.
+/// The R3 table: catalogue tags and the source tags that selected them. A Serbian
+/// row also keeps its confirming labels after the script tags (feature 021 FR-002).
 fn resolve_language(
     translation: &WiktextractTranslation,
     word: &str,
-) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+) -> Result<(&'static [&'static str], Vec<&'static str>), Unmapped> {
     let has = |tag: &str| translation.tags.iter().any(|t| t == tag);
     let only_known = |variant_tags: &[&str]| {
         translation
@@ -344,17 +607,29 @@ fn resolve_language(
             .iter()
             .all(|t| variant_tags.contains(&t.as_str()) || NEUTRAL_TAGS.contains(&t.as_str()))
     };
+    let has_any = |tags: &[&str]| tags.iter().any(|&tag| has(tag));
     let code = translation.language_code().unwrap_or_default();
+    if code == "sh"
+        && (has_any(SR_DIALECT_TAGS) || (has_any(SR_REGION_TAGS) && !has_any(SR_SERBIAN_TAGS)))
+    {
+        return Err(Unmapped::SerbianOutOfScope);
+    }
     let known = match code {
         "pt" => only_known(&["Brazil", "Portugal"]),
-        "sh" => only_known(&["Cyrillic", "Roman"]),
+        "sh" => only_known(&[SR_SCRIPT_TAGS, SR_SERBIAN_TAGS, SR_REGION_TAGS].concat()),
         "cmn" | "zh" => only_known(&["Simplified-Chinese", "Traditional-Chinese"]),
         _ => true,
     };
     if !known {
         return Err(Unmapped::Variant);
     }
-    match code {
+    if code == "sh" {
+        let (tags, scripts) = resolve_serbian_script(has, word)?;
+        let labels = SR_SERBIAN_TAGS.iter().copied().filter(|&label| has(label));
+        return Ok((tags, scripts.iter().copied().chain(labels).collect()));
+    }
+    type Selected = (&'static [&'static str], &'static [&'static str]);
+    let selected: Result<Selected, Unmapped> = match code {
         "en" => Ok((&["en"], &[])),
         "fr" => Ok((&["fr"], &[])),
         "it" => Ok((&["it"], &[])),
@@ -367,16 +642,6 @@ fn resolve_language(
             (true, true) => (&["pt-BR", "pt-PT"], &["Brazil", "Portugal"]),
             (false, false) => (&["pt-BR", "pt-PT"], &[]),
         }),
-        "sh" => match (has("Cyrillic"), has("Roman")) {
-            (true, false) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
-            (false, true) => Ok((&["sr-Latn"], &["Roman"])),
-            (true, true) => Err(Unmapped::Variant),
-            (false, false) => match detect_script(word) {
-                Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
-                Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
-                None => Err(Unmapped::Variant),
-            },
-        },
         "cmn" | "zh" => match (has("Simplified-Chinese"), has("Traditional-Chinese")) {
             (true, false) => Ok((&["zh", "zh-Hans"], &["Simplified-Chinese"])),
             (false, true) => Ok((&["zh-Hant"], &["Traditional-Chinese"])),
@@ -388,6 +653,31 @@ fn resolve_language(
             (false, false) => Ok((&["zh", "zh-Hans", "zh-Hant"], &[])),
         },
         _ => Err(Unmapped::Code),
+    };
+    let (tags, variant_tags) = selected?;
+    Ok((tags, variant_tags.to_vec()))
+}
+
+/// The Serbian catalogue tag and the script tags that selected it.
+fn resolve_serbian_script(
+    has: impl Fn(&str) -> bool,
+    word: &str,
+) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+    let latin: &'static [&'static str] = match (has("Latin"), has("Roman")) {
+        (true, true) => &["Latin", "Roman"],
+        (true, false) => &["Latin"],
+        (false, true) => &["Roman"],
+        (false, false) => &[],
+    };
+    match (has("Cyrillic"), latin.is_empty()) {
+        (true, true) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
+        (false, false) => Ok((&["sr-Latn"], latin)),
+        (true, false) => Err(Unmapped::Variant),
+        (false, true) => match detect_script(word) {
+            Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
+            Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
+            None => Err(Unmapped::Variant),
+        },
     }
 }
 

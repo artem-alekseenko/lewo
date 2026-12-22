@@ -14,8 +14,10 @@
 //! because that source keeps the two meanings apart. A candidate that no signal
 //! matches creates a new concept, so conflicting results stay separate.
 //!
-//! Matching compares lookup keys of `lexeme-normalization/1`, which include the
-//! Serbian Cyrillic–Latin mapping. Storage identity uses the normalized form: an
+//! Matching compares match keys of `lexeme-normalization/2`, equal to the lookup
+//! keys of rule 1, which include the Serbian Cyrillic–Latin mapping. Search keys,
+//! which drop stress marks, are not compared, so `за́мок` and `замо́к` never join
+//! two concepts (feature 020 FR-003). Storage identity uses the normalized form: an
 //! equal translation from several sources is one combined sense whose support
 //! lists every confirming source once. The first source in registry order gives
 //! a concept its gloss. Identifiers are not issued here; new concepts are
@@ -26,13 +28,13 @@ use crate::domain::concept::ConceptId;
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::{NormalizationError, NormalizedForm, normalize};
-use crate::domain::provenance::{AttributionUrl, SourceId, SourceVersionId};
+use crate::domain::provenance::{AttributionUrl, Derivation, SourceId, SourceVersionId};
 use crate::domain::sense::Gloss;
 
 /// Versioned identifier of this rule, recorded with every stored record.
 pub const KNOWLEDGE_COMBINING_RULE: &str = "knowledge-combining/1";
 
-/// A form in one language reduced to its `lexeme-normalization/1` lookup key.
+/// A form in one language reduced to its `lexeme-normalization/2` match key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MatchKey {
     language: LanguageTag,
@@ -40,9 +42,9 @@ pub struct MatchKey {
 }
 
 impl MatchKey {
-    /// Normalizes `form` in `language` and keeps its lookup key.
+    /// Normalizes `form` in `language` and keeps its match key.
     pub fn new(language: LanguageTag, form: &str) -> Result<Self, NormalizationError> {
-        let key = normalize(language.as_str(), form)?.key().to_owned();
+        let key = normalize(language.as_str(), form)?.match_key().to_owned();
         Ok(Self { language, key })
     }
 
@@ -73,7 +75,7 @@ pub struct ExistingConcept {
     /// The lexeme the concept was first looked up by.
     pub pivot: MatchKey,
     pub source_senses: Vec<SourceSenseRef>,
-    /// Lookup keys of every sense of the concept.
+    /// Match keys of every sense of the concept.
     pub forms: Vec<MatchKey>,
 }
 
@@ -90,6 +92,10 @@ pub struct SenseSupport {
     pub source_id: SourceId,
     pub source_version_id: SourceVersionId,
     pub attribution_url: AttributionUrl,
+    /// Set when the source derived the form of this sense instead of listing it
+    /// (feature 020 FR-008). A derived form counts as one support like any other
+    /// (DM-003).
+    pub derivation: Option<Derivation>,
 }
 
 /// A sense of a combined concept, stored once per lexeme.
@@ -147,7 +153,7 @@ pub struct CombinedResult {
     pub concepts: Vec<CombinedConcept>,
     /// Requested languages that no combined concept covers.
     pub missing_languages: Vec<LanguageTag>,
-    /// Source forms dropped because they fail `lexeme-normalization/1`.
+    /// Source forms dropped because they fail `lexeme-normalization/2`.
     pub dropped_forms: usize,
 }
 
@@ -173,7 +179,7 @@ impl Slot {
     ) {
         let key = MatchKey {
             language: language.clone(),
-            key: form.key().to_owned(),
+            key: form.match_key().to_owned(),
         };
         if !self.forms.contains(&key) {
             self.forms.push(key);
@@ -196,12 +202,18 @@ impl Slot {
             let last = self.senses.len() - 1;
             &mut self.senses[last]
         };
-        if !sense
+        match sense
             .support
-            .iter()
-            .any(|known| known.source_id == support.source_id)
+            .iter_mut()
+            .find(|known| known.source_id == support.source_id)
         {
-            sense.support.push(support.clone());
+            // A form the source lists anywhere for this sense is not derived.
+            Some(known) => {
+                if support.derivation.is_none() {
+                    known.derivation = None;
+                }
+            }
+            None => sense.support.push(support.clone()),
         }
     }
 }
@@ -239,15 +251,19 @@ pub fn combine(
             let mut translations = Vec::with_capacity(sense.translations.len());
             for translation in &sense.translations {
                 match normalize(translation.language.as_str(), &translation.display_form) {
-                    Ok(form) => translations.push((translation.language.clone(), form)),
+                    Ok(form) => translations.push((
+                        translation.language.clone(),
+                        form,
+                        translation.derivation.clone(),
+                    )),
                     Err(_) => dropped_forms += 1,
                 }
             }
             let translation_keys: Vec<MatchKey> = translations
                 .iter()
-                .map(|(language, form)| MatchKey {
+                .map(|(language, form, _)| MatchKey {
                     language: language.clone(),
-                    key: form.key().to_owned(),
+                    key: form.match_key().to_owned(),
                 })
                 .collect();
             let sense_ref = SourceSenseRef {
@@ -267,7 +283,7 @@ pub fn combine(
                     category: sense.lexical_category,
                     pivot: MatchKey {
                         language: language.clone(),
-                        key: head.key().to_owned(),
+                        key: head.match_key().to_owned(),
                     },
                     source_senses: Vec::new(),
                     forms: Vec::new(),
@@ -283,14 +299,25 @@ pub fn combine(
             if slot.gloss.is_none() {
                 slot.gloss = Some(sense.gloss.clone());
             }
-            let support = SenseSupport {
+            let support = |derivation: &Option<Derivation>| SenseSupport {
                 source_id: contribution.source_id.clone(),
                 source_version_id: contribution.answer.source_version_id,
                 attribution_url: sense.attribution_url.clone(),
+                derivation: derivation.clone(),
             };
-            slot.add_sense(language, &head, sense.lexical_category, &support);
-            for (translation_language, form) in &translations {
-                slot.add_sense(translation_language, form, sense.lexical_category, &support);
+            slot.add_sense(
+                language,
+                &head,
+                sense.lexical_category,
+                &support(&sense.derivation),
+            );
+            for (translation_language, form, derivation) in &translations {
+                slot.add_sense(
+                    translation_language,
+                    form,
+                    sense.lexical_category,
+                    &support(derivation),
+                );
             }
         }
     }
@@ -384,7 +411,9 @@ mod tests {
     use crate::domain::concept::ConceptId;
     use crate::domain::language::{LanguageCatalogue, LanguageTag};
     use crate::domain::lexeme::LexicalCategory;
-    use crate::domain::provenance::{AttributionUrl, SourceId, SourceVersionId};
+    use crate::domain::provenance::{
+        AttributionUrl, Derivation, RuleVersion, SourceId, SourceVersionId,
+    };
     use crate::domain::sense::Gloss;
 
     struct All;
@@ -408,6 +437,7 @@ mod tests {
         SourceSense {
             source_sense_key: key.to_owned(),
             display_form: form.to_owned(),
+            derivation: None,
             lexical_category: category,
             gloss: Gloss::parse(&format!("gloss {key}")).expect("gloss"),
             attribution_url: AttributionUrl::parse(&format!("https://example.org/{key}"))
@@ -417,6 +447,7 @@ mod tests {
                 .map(|(tag, form)| SourceTranslation {
                     language: lang(tag),
                     display_form: (*form).to_owned(),
+                    derivation: None,
                 })
                 .collect(),
         }
@@ -578,5 +609,37 @@ mod tests {
         assert_eq!(first, run(&input));
         assert_eq!(first.dropped_forms, 1);
         assert_eq!(first.missing_languages, [lang("fr")]);
+    }
+
+    #[test]
+    fn a_form_the_source_also_lists_is_not_derived() {
+        let noun = LexicalCategory::Noun;
+        let derivation = Derivation {
+            rule: RuleVersion::parse("sr-cyrl-latn/1").expect("rule"),
+            derived_from: "љубав".to_owned(),
+        };
+        let mut derived = sense("a1", "love", noun, &[("sr-Latn", "ljubav")]);
+        derived.translations[0].derivation = Some(derivation.clone());
+        let listed = sense("a2", "ljubav", noun, &[("en", "love")]);
+        let support = |senses: Vec<SourceSense>, language: &str| {
+            let result = combine(&lang(language), &[], &[], &[source("a", 1, senses)]);
+            result.concepts[0]
+                .senses
+                .iter()
+                .find(|sense| sense.normalized_form == "ljubav")
+                .map(|sense| (sense.support_count(), sense.support[0].derivation.clone()))
+        };
+        assert_eq!(
+            support(vec![derived.clone()], "en"),
+            Some((1, Some(derivation)))
+        );
+        let mut both = derived;
+        both.translations.push(SourceTranslation {
+            language: lang("sr-Latn"),
+            display_form: "Ljubav".to_owned(),
+            derivation: None,
+        });
+        assert_eq!(support(vec![both], "en"), Some((1, None)));
+        assert_eq!(support(vec![listed], "sr-Latn").map(|s| s.1), Some(None));
     }
 }

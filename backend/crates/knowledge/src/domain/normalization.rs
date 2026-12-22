@@ -1,21 +1,28 @@
-//! Normalization rule `lexeme-normalization/1` (research R4, FR-001, DM-005).
+//! Normalization rule `lexeme-normalization/2` (feature 018 research R4 and
+//! DM-005; feature 020 FR-001).
 //!
 //! A looked-up form is NFC-normalized and trimmed, then validated: 1 to 100
-//! Unicode scalar values and no control characters. Three strings result:
+//! Unicode scalar values and no control characters. Four strings result:
 //!
 //! - the display form: NFC and trimmed, marks and script unchanged;
 //! - the normalized form (`Lexeme` identity): the display form with Unicode
 //!   default case folding for the languages with case (`en`, `fr`, `it`,
 //!   `pt`, `ru`, `sr`); `ar`, `he` and `zh` are not folded;
-//! - the lookup key: the normalized form with Arabic tashkeel and Hebrew
-//!   niqqud removed and Serbian Cyrillic transliterated to Latin.
+//! - the match key, the lookup key of `lexeme-normalization/1`: the normalized
+//!   form with Arabic tashkeel and Hebrew niqqud removed and Serbian Cyrillic
+//!   transliterated to Latin;
+//! - the search key: the match key decomposed (NFD), without U+0300 and U+0301
+//!   in Russian and without U+0300, U+0301, U+0304, U+030F and U+0311 on a
+//!   vowel or `r` in Serbian, composed again (NFC). For every other language it
+//!   equals the match key.
 
 use std::fmt;
 
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 /// Versioned identifier of this rule, recorded with stored keys.
-pub const LEXEME_NORMALIZATION_RULE: &str = "lexeme-normalization/1";
+pub const LEXEME_NORMALIZATION_RULE: &str = "lexeme-normalization/2";
 
 /// Maximum number of Unicode scalar values in a form (FR-001).
 pub const MAX_FORM_SCALARS: usize = 100;
@@ -25,7 +32,7 @@ pub const MAX_FORM_SCALARS: usize = 100;
 pub enum NormalizationError {
     /// The language tag is not covered by this rule.
     UnsupportedLanguage,
-    /// The trimmed form, or its lookup key, has no scalar values.
+    /// The trimmed form, or its match or search key, has no scalar values.
     Empty,
     /// The trimmed form has more than [`MAX_FORM_SCALARS`] scalar values.
     TooLong,
@@ -36,7 +43,7 @@ pub enum NormalizationError {
 impl fmt::Display for NormalizationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::UnsupportedLanguage => "language is not covered by lexeme-normalization/1",
+            Self::UnsupportedLanguage => "language is not covered by lexeme-normalization/2",
             Self::Empty => "form is empty",
             Self::TooLong => "form has more than 100 scalar values",
             Self::ControlCharacter => "form contains a control character",
@@ -49,8 +56,10 @@ impl std::error::Error for NormalizationError {}
 /// Per-language behavior selected from the primary language subtag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Profile {
-    /// `en`, `fr`, `it`, `pt`, `ru`: case folding only.
+    /// `en`, `fr`, `it`, `pt`: case folding only.
     Cased,
+    /// `ru`: case folding, stress marks removed from the search key.
+    Russian,
     /// `sr`: case folding, Latin transliteration in the key.
     Serbian,
     /// `ar`: tashkeel removed from the key.
@@ -65,7 +74,8 @@ impl Profile {
     fn for_tag(language_tag: &str) -> Result<Self, NormalizationError> {
         let primary = language_tag.split('-').next().unwrap_or_default();
         let profile = match primary.to_ascii_lowercase().as_str() {
-            "en" | "fr" | "it" | "pt" | "ru" => Self::Cased,
+            "en" | "fr" | "it" | "pt" => Self::Cased,
+            "ru" => Self::Russian,
             "sr" => Self::Serbian,
             "ar" => Self::Arabic,
             "he" => Self::Hebrew,
@@ -76,15 +86,16 @@ impl Profile {
     }
 
     const fn folds_case(self) -> bool {
-        matches!(self, Self::Cased | Self::Serbian)
+        matches!(self, Self::Cased | Self::Russian | Self::Serbian)
     }
 }
 
-/// Result of applying `lexeme-normalization/1` to one form.
+/// Result of applying `lexeme-normalization/2` to one form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedForm {
     display: String,
     normalized: String,
+    match_key: String,
     key: String,
 }
 
@@ -99,15 +110,23 @@ impl NormalizedForm {
         &self.normalized
     }
 
-    /// Lookup key: marks removed and Serbian transliterated (R4).
+    /// Match key, equal to the lookup key of `lexeme-normalization/1`: Arabic
+    /// and Hebrew marks removed, Serbian transliterated. Deduplication and
+    /// combining compare it (feature 020 FR-003).
+    pub fn match_key(&self) -> &str {
+        &self.match_key
+    }
+
+    /// Search key: the match key without Russian and Serbian stress and tone
+    /// marks (feature 020 FR-001). Lookups compare it.
     pub fn key(&self) -> &str {
         &self.key
     }
 }
 
-/// Whether the lookup key of every form in `language_tag` equals its normalized
-/// form. It is false for `ar`, `he` and `sr`, where distinct normalized forms can
-/// share one key.
+/// Whether the search key of every form in `language_tag` equals its normalized
+/// form. It is false for `ar`, `he`, `ru` and `sr`, where distinct normalized
+/// forms can share one key.
 pub fn key_is_normalized_form(language_tag: &str) -> Result<bool, NormalizationError> {
     Ok(matches!(
         Profile::for_tag(language_tag)?,
@@ -115,7 +134,7 @@ pub fn key_is_normalized_form(language_tag: &str) -> Result<bool, NormalizationE
     ))
 }
 
-/// Applies `lexeme-normalization/1` to `form` in the language `language_tag`.
+/// Applies `lexeme-normalization/2` to `form` in the language `language_tag`.
 pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, NormalizationError> {
     let profile = Profile::for_tag(language_tag)?;
 
@@ -138,7 +157,8 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
         display.to_owned()
     };
 
-    let key = derive_key(profile, &normalized);
+    let match_key = derive_match_key(profile, &normalized);
+    let key = derive_search_key(profile, &match_key);
     if key.is_empty() {
         return Err(NormalizationError::Empty);
     }
@@ -146,11 +166,12 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
     Ok(NormalizedForm {
         display: display.to_owned(),
         normalized,
+        match_key,
         key,
     })
 }
 
-/// Derives the lookup key of a stored normalized form in `language_tag`.
+/// Derives the search key of a stored normalized form in `language_tag`.
 ///
 /// The input length limit applies to the form as written, not to its normalized
 /// form, which case folding can lengthen (`ß` → `ss`). So this function checks
@@ -158,11 +179,15 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
 /// [`normalize`]. For a valid form `f`, `lookup_key(tag, normalize(tag, f)?.normalized())`
 /// equals `normalize(tag, f)?.key()`.
 pub fn lookup_key(language_tag: &str, normalized_form: &str) -> Result<String, NormalizationError> {
-    Ok(derive_key(Profile::for_tag(language_tag)?, normalized_form))
+    let profile = Profile::for_tag(language_tag)?;
+    Ok(derive_search_key(
+        profile,
+        &derive_match_key(profile, normalized_form),
+    ))
 }
 
 /// The key step of `lexeme-normalization/1`, applied to a normalized form.
-fn derive_key(profile: Profile, normalized: &str) -> String {
+fn derive_match_key(profile: Profile, normalized: &str) -> String {
     match profile {
         Profile::Arabic => normalized
             .chars()
@@ -175,8 +200,59 @@ fn derive_key(profile: Profile, normalized: &str) -> String {
             .nfc()
             .collect(),
         Profile::Serbian => transliterate_serbian(normalized).nfc().collect(),
-        Profile::Cased | Profile::Uncased => normalized.to_owned(),
+        Profile::Cased | Profile::Russian | Profile::Uncased => normalized.to_owned(),
     }
+}
+
+/// The step `lexeme-normalization/2` adds, applied to a match key (FR-001).
+///
+/// Serbian keys are transliterated again because removing a mark from a
+/// precomposed Cyrillic letter outside the Serbian alphabet, such as `ѝ`,
+/// leaves a Serbian Cyrillic letter. The kept marks are recomposed first, so a
+/// foreign letter with a kept mark, such as `ё`, is not transliterated.
+fn derive_search_key(profile: Profile, match_key: &str) -> String {
+    match profile {
+        Profile::Russian => match_key
+            .nfd()
+            .filter(|c| !matches!(c, '\u{0300}' | '\u{0301}'))
+            .nfc()
+            .collect(),
+        Profile::Serbian => {
+            let mut base = None;
+            let unmarked: String = match_key
+                .nfd()
+                .filter(|&c| {
+                    if !is_combining_mark(c) {
+                        base = Some(c);
+                        return true;
+                    }
+                    !(is_serbian_tone_mark(c) && base.is_some_and(is_serbian_vowel_or_r))
+                })
+                .nfc()
+                .collect();
+            transliterate_serbian(&unmarked).nfc().collect()
+        }
+        Profile::Cased | Profile::Arabic | Profile::Hebrew | Profile::Uncased => {
+            match_key.to_owned()
+        }
+    }
+}
+
+/// Grave, acute, macron, double grave and inverted breve: the Serbian stress
+/// and tone marks.
+fn is_serbian_tone_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}' | '\u{0301}' | '\u{0304}' | '\u{030F}' | '\u{0311}'
+    )
+}
+
+/// Vowels and syllabic `r` of a case-folded Serbian key, in both scripts.
+fn is_serbian_vowel_or_r(c: char) -> bool {
+    matches!(
+        c,
+        'a' | 'e' | 'i' | 'o' | 'u' | 'r' | 'а' | 'е' | 'и' | 'о' | 'у' | 'р'
+    )
 }
 
 /// Unicode default full case folding (`CaseFolding.txt` statuses C and F),

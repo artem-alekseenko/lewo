@@ -2,12 +2,13 @@
 //! FM-008, FM-009, FM-010, FM-013).
 //!
 //! 1. Normalize the form and read L2 for its lookup key.
-//! 2. L2 answers when its served concepts cover every requested language, or when L1
-//!    shows that every enabled source, at its active version, was already asked for
-//!    the missing languages it supports.
-//! 3. Otherwise ask the other registry sources, in order, for the missing languages
-//!    they support. Each call is under the quota guard and a [`SOURCE_TIMEOUT`]. A
-//!    refused, failed or timed-out source is skipped and stores nothing. Every
+//! 2. L2 answers only when L1 shows that every enabled source supporting the typed
+//!    language, at its active version, was already asked for this key for every
+//!    requested language it supports (feature 021 ADR 0001). Stored meanings alone
+//!    do not decide: another form's lookup may have stored them.
+//! 3. Otherwise ask each such source, in registry order, for the requested languages
+//!    it supports and has no such record for. Each call is under the quota guard
+//!    and a [`SOURCE_TIMEOUT`]. A refused, failed or timed-out source is skipped and stores nothing. Every
 //!    call or quota skip, and the quota used ratio of a metered source, is reported
 //!    to [`LookupTelemetry`].
 //! 4. In one transaction holding an advisory lock on the key: drop answers of
@@ -21,9 +22,11 @@
 //!    first result with a translation. Its meanings belong to the base word.
 //!
 //! The result holds at most [`MAX_MEANINGS`] meanings. Meanings that miss fewer
-//! requested languages come first, then those with a native-language translation, then
-//! by support count and source order. Within each language the preselected sense is the first by
-//! support count, then source order.
+//! requested languages come first, then those with a native-language translation, then,
+//! for an English word with a current frequency build, those in the linked prefix of
+//! that word by rank (feature 020 FR-016), then by support count and source order.
+//! Within each language the preselected sense is the first by support count, then
+//! source order.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -61,6 +64,9 @@ const MAX_BASE_FORMS: usize = 3;
 
 /// Attempts to store one answer before the lookup fails.
 const STORE_ATTEMPTS: usize = 3;
+
+/// The only language whose words have frequency ranks (feature 020 FR-016).
+const ENGLISH: &str = "en";
 
 /// Maximum number of meanings in a result (FR-002).
 pub const MAX_MEANINGS: usize = 20;
@@ -256,12 +262,21 @@ async fn lookup_form<Q: QuotaGuard>(
     };
 
     let stored = store.read(language, &form).await?;
-    let missing = uncovered(
-        &assemble(request, &form, &targets, &stored, &rank),
-        &targets,
-    );
+    let ranks = meaning_ranks(store, request, &form, &stored).await?;
+    let unrecorded = unasked(store, registry, language, &form, &targets).await?;
+    let missing: Vec<LanguageTag> = targets
+        .iter()
+        .filter(|target| {
+            unrecorded
+                .iter()
+                .any(|query| query.languages.contains(target))
+        })
+        .cloned()
+        .collect();
     if missing.is_empty() {
-        return Ok(finish(request, &form, &targets, &stored, &rank, false));
+        return Ok(finish(
+            request, &form, &targets, &stored, &ranks, &rank, false,
+        ));
     }
 
     let question = SourceQuestion {
@@ -269,21 +284,82 @@ async fn lookup_form<Q: QuotaGuard>(
         form: &form,
         targets: &targets,
         missing: &missing,
+        per_source: Some(&unrecorded),
     };
     let pass = ask_sources(store, quota, registry, telemetry, &question).await?;
-    let stored = if pass.answered {
-        store.read(language, &form).await?
+    let (stored, ranks) = if pass.answered {
+        let stored = store.read(language, &form).await?;
+        let ranks = meaning_ranks(store, request, &form, &stored).await?;
+        (stored, ranks)
     } else {
-        stored
+        (stored, ranks)
     };
     Ok(finish(
         request,
         &form,
         &targets,
         &stored,
+        &ranks,
         &rank,
         pass.failed,
     ))
+}
+
+/// For each enabled source that supports `language`, the `targets` it supports
+/// and has no L1 record for at its active version for this key, in `targets`
+/// order (feature 021 ADR 0001). Sources without such a target are left out.
+/// Stored meanings do not count: a lookup of another form may have stored them
+/// without asking for this key.
+async fn unasked(
+    store: &dyn LookupStore,
+    registry: &SourceRegistry,
+    language: &LanguageTag,
+    form: &NormalizedForm,
+    targets: &[LanguageTag],
+) -> Result<Vec<SourceQuery>, LookupError> {
+    let mut unrecorded = Vec::new();
+    for source in registry.sources() {
+        let declaration = source.declaration();
+        let supports = |tag: &LanguageTag| declaration.languages.iter().any(|l| l == tag.as_str());
+        if !supports(language) {
+            continue;
+        }
+        let mut languages = Vec::new();
+        for target in targets.iter().filter(|target| supports(target)) {
+            let query = SourceQuery {
+                source_id: declaration.source_id.clone(),
+                languages: vec![target.clone()],
+            };
+            let answered = store
+                .answered_sources(language, form.key(), &[query])
+                .await?;
+            if answered.is_empty() {
+                languages.push(target.clone());
+            }
+        }
+        if !languages.is_empty() {
+            unrecorded.push(SourceQuery {
+                source_id: declaration.source_id.clone(),
+                languages,
+            });
+        }
+    }
+    Ok(unrecorded)
+}
+
+/// Prefix ranks of the meanings of an English word whose `meaning_ranks` row
+/// belongs to that word (feature 020 FR-016). The form is the typed word or the
+/// base word being looked up. Other languages are never ranked.
+async fn meaning_ranks(
+    store: &dyn LookupStore,
+    request: &LookupRequest,
+    form: &NormalizedForm,
+    stored: &[StoredSense],
+) -> Result<BTreeMap<ConceptId, u32>, LookupError> {
+    if request.language.as_str() != ENGLISH {
+        return Ok(BTreeMap::new());
+    }
+    Ok(store.meaning_ranks(form.key(), stored).await?)
 }
 
 /// What the sources are asked about one form.
@@ -292,8 +368,13 @@ pub(super) struct SourceQuestion<'a> {
     pub(super) form: &'a NormalizedForm,
     /// Languages whose stored senses take part in combining, with `language`.
     pub(super) targets: &'a [LanguageTag],
-    /// The `targets` that the knowledge base does not cover.
+    /// The `targets` that the sources are asked for: those without an L1 record of
+    /// a source for a lookup, those the concept has no sense in for `fill_missing`.
     pub(super) missing: &'a [LanguageTag],
+    /// For a lookup, the languages each source is asked for: those it supports and
+    /// has no L1 record for (feature 021 ADR 0001). A source not listed is not
+    /// asked. `None` asks each source for the `missing` languages it supports.
+    pub(super) per_source: Option<&'a [SourceQuery]>,
 }
 
 /// What one run of [`ask_sources`] did.
@@ -339,15 +420,24 @@ async fn ask_sources_once<Q: QuotaGuard>(
         form,
         targets,
         missing,
+        per_source,
     } = question;
-    // Each source is asked only for the missing languages it supports. A source
-    // whose active-version L1 records already cover them has no more data, so the
-    // knowledge base answers when this holds for every such source.
+    // Each source is asked only for the missing languages it supports and, for a
+    // lookup, has no L1 record for. A source whose active-version L1 records
+    // already cover them has no more data, so the knowledge base answers when this
+    // holds for every such source.
     let mut plan: Vec<(&dyn KnowledgeSource, SourceQuery)> = Vec::new();
     for source in registry.sources() {
         let declaration = source.declaration();
         let supports = |tag: &LanguageTag| declaration.languages.iter().any(|l| l == tag.as_str());
-        let asked: Vec<LanguageTag> = missing.iter().filter(|t| supports(t)).cloned().collect();
+        let asked: Vec<LanguageTag> = match per_source {
+            Some(queries) => queries
+                .iter()
+                .find(|query| query.source_id == declaration.source_id)
+                .map(|query| query.languages.clone())
+                .unwrap_or_default(),
+            None => missing.iter().filter(|t| supports(t)).cloned().collect(),
+        };
         if supports(language) && !asked.is_empty() {
             let query = SourceQuery {
                 source_id: declaration.source_id.clone(),
@@ -596,7 +686,9 @@ async fn store_concepts(
     stamps: &HashMap<SourceId, SourceStamp>,
     now: ServerInstant,
 ) -> Result<(), KnowledgeStoreError> {
-    let provenance = |support: &[SenseSupport]| -> Vec<ProvenanceEntry> {
+    // Only the provenance of a sense names a derivation (feature 020 FR-008); a
+    // concept or lexeme entry is written with none.
+    let provenance = |support: &[SenseSupport], of_sense: bool| -> Vec<ProvenanceEntry> {
         support
             .iter()
             .filter_map(|support| {
@@ -609,6 +701,7 @@ async fn store_concepts(
                     attribution_url: support.attribution_url.clone(),
                     retrieved_at: now,
                     rule_versions: stamp.rules.clone(),
+                    derivation: support.derivation.clone().filter(|_| of_sense),
                 })
             })
             .collect()
@@ -626,7 +719,7 @@ async fn store_concepts(
             }
         }
         let id = session
-            .upsert_concept(&source, &key, &provenance(&support))
+            .upsert_concept(&source, &key, &provenance(&support, false))
             .await?;
         stored.push((id, concept));
     }
@@ -640,7 +733,7 @@ async fn store_concepts(
         }
     }
     for (sense, id) in lexemes.values_mut() {
-        let entries = provenance(&sense.support);
+        let entries = provenance(&sense.support, false);
         if entries.is_empty() {
             continue;
         }
@@ -656,7 +749,7 @@ async fn store_concepts(
 
     for (concept_id, concept) in stored {
         for sense in &concept.senses {
-            let entries = provenance(&sense.support);
+            let entries = provenance(&sense.support, true);
             let lexeme = lexemes.get(&lexeme_key(sense)).and_then(|(_, id)| *id);
             if let (Some(lexeme_id), false) = (lexeme, entries.is_empty()) {
                 session
@@ -714,10 +807,11 @@ fn finish(
     form: &NormalizedForm,
     targets: &[LanguageTag],
     stored: &[StoredSense],
+    ranks: &BTreeMap<ConceptId, u32>,
     rank: &dyn Fn(&SourceId) -> usize,
     failed: bool,
 ) -> LookupResult {
-    let meanings = assemble(request, form, targets, stored, rank);
+    let meanings = assemble(request, form, targets, stored, ranks, rank);
     let outcome = if !meanings.is_empty() && uncovered(&meanings, targets).is_empty() {
         LookupOutcome::Found
     } else if failed {
@@ -753,12 +847,14 @@ fn preference(provenance: &[ProvenanceEntry], rank: &dyn Fn(&SourceId) -> usize)
     (usize::MAX - provenance.len(), first)
 }
 
-/// Meanings of the served concepts that the typed form reaches.
+/// Meanings of the served concepts that the typed form reaches. `ranks` holds
+/// the prefix ranks of the shown English word (feature 020 FR-016).
 fn assemble(
     request: &LookupRequest,
     form: &NormalizedForm,
     targets: &[LanguageTag],
     stored: &[StoredSense],
+    ranks: &BTreeMap<ConceptId, u32>,
     rank: &dyn Fn(&SourceId) -> usize,
 ) -> Vec<Meaning> {
     let typed_language = &request.language;
@@ -846,9 +942,11 @@ fn assemble(
             preselected,
             support_count: sources.len(),
         };
+        let prefix_rank = ranks.get(&concept_id).copied();
         let order = (
             meaning.missing_languages.len(),
             !meaning.translations.contains_key(&request.native_language),
+            (prefix_rank.is_none(), prefix_rank),
             usize::MAX - meaning.support_count,
             source_rank,
         );
@@ -864,6 +962,7 @@ fn assemble(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -919,6 +1018,7 @@ mod tests {
                 mapping: rule("m/1"),
                 combining: rule("c/1"),
             },
+            derivation: None,
         }
     }
 
@@ -966,7 +1066,15 @@ mod tests {
         ];
         let targets = [lang("ru"), lang("fr")];
         let form = normalize("en", "Dog").expect("form");
-        let result = finish(&request("ru"), &form, &targets, &stored, &rank, false);
+        let result = finish(
+            &request("ru"),
+            &form,
+            &targets,
+            &stored,
+            &BTreeMap::new(),
+            &rank,
+            false,
+        );
         assert_eq!(result.outcome, LookupOutcome::Found);
         let concepts: Vec<ConceptId> = result.meanings.iter().map(|m| m.concept_id).collect();
         assert_eq!(
@@ -992,6 +1100,40 @@ mod tests {
         assert_eq!(result.meanings[1].missing_languages, [lang("fr")]);
     }
 
+    /// Feature 020 FR-016: ranked meanings come first in rank order among equally
+    /// complete ones, and a rank never lifts a meaning over a more complete one.
+    #[test]
+    fn prefix_ranks_order_equally_complete_meanings_only() {
+        let complete = |id: u8| {
+            [
+                sense(id * 10, id, "en", "dog", &["a"]),
+                sense(id * 10 + 1, id, "ru", "пёс", &["a"]),
+                sense(id * 10 + 2, id, "fr", "chien", &["a"]),
+            ]
+        };
+        let mut stored: Vec<StoredSense> = (1..=4).flat_map(complete).collect();
+        stored.extend([
+            sense(50, 5, "en", "dog", &["a"]),
+            sense(51, 5, "ru", "пёс", &["a"]),
+        ]);
+        let ranks = BTreeMap::from([
+            (ConceptId::from_bytes([3; 16]), 1),
+            (ConceptId::from_bytes([2; 16]), 2),
+            (ConceptId::from_bytes([5; 16]), 3),
+        ]);
+        let form = normalize("en", "dog").expect("form");
+        let targets = [lang("ru"), lang("fr")];
+        let order = |ranks: &BTreeMap<ConceptId, u32>| -> Vec<ConceptId> {
+            assemble(&request("ru"), &form, &targets, &stored, ranks, &rank)
+                .iter()
+                .map(|meaning| meaning.concept_id)
+                .collect()
+        };
+        let ids = |ids: [u8; 5]| ids.map(|id| ConceptId::from_bytes([id; 16])).to_vec();
+        assert_eq!(order(&BTreeMap::new()), ids([1, 2, 3, 4, 5]));
+        assert_eq!(order(&ranks), ids([3, 2, 1, 4, 5]));
+    }
+
     #[test]
     fn translated_meanings_come_before_the_cut_to_the_limit() {
         // 25 older meanings without a translation, then three translated ones.
@@ -1009,7 +1151,14 @@ mod tests {
         ]);
         let form = normalize("en", "dog").expect("form");
         let targets = [lang("ru"), lang("fr")];
-        let meanings = assemble(&request("ru"), &form, &targets, &stored, &rank);
+        let meanings = assemble(
+            &request("ru"),
+            &form,
+            &targets,
+            &stored,
+            &BTreeMap::new(),
+            &rank,
+        );
         assert_eq!(meanings.len(), MAX_MEANINGS);
         let first: Vec<ConceptId> = meanings[..4].iter().map(|m| m.concept_id).collect();
         assert_eq!(
@@ -1025,7 +1174,15 @@ mod tests {
         let stored = [sense(1, 1, "en", "dog", &["a"]), withdrawn];
         let targets = [lang("ru"), lang("fr")];
         let form = normalize("en", "dog").expect("form");
-        let result = finish(&request("en"), &form, &targets, &stored, &rank, false);
+        let result = finish(
+            &request("en"),
+            &form,
+            &targets,
+            &stored,
+            &BTreeMap::new(),
+            &rank,
+            false,
+        );
         assert_eq!(result.outcome, LookupOutcome::Partial);
         let meaning = &result.meanings[0];
         assert_eq!(meaning.cue, Cue::Gloss(meaning.gloss_en.clone()));
@@ -1041,12 +1198,36 @@ mod tests {
         let targets = [lang("ru")];
         let form = normalize("en", "dog").expect("form");
         assert_eq!(
-            assemble(&request("ru"), &form, &targets, &stored, &rank).len(),
+            assemble(
+                &request("ru"),
+                &form,
+                &targets,
+                &stored,
+                &BTreeMap::new(),
+                &rank
+            )
+            .len(),
             MAX_MEANINGS
         );
-        let empty = finish(&request("ru"), &form, &targets, &[], &rank, false);
+        let empty = finish(
+            &request("ru"),
+            &form,
+            &targets,
+            &[],
+            &BTreeMap::new(),
+            &rank,
+            false,
+        );
         assert_eq!(empty.outcome, LookupOutcome::NotFound);
-        let failed = finish(&request("ru"), &form, &targets, &[], &rank, true);
+        let failed = finish(
+            &request("ru"),
+            &form,
+            &targets,
+            &[],
+            &BTreeMap::new(),
+            &rank,
+            true,
+        );
         assert_eq!(failed.outcome, LookupOutcome::SourceUnavailable);
     }
 
@@ -1054,6 +1235,8 @@ mod tests {
     #[derive(Default)]
     struct FakeStore {
         answered_before: Vec<SourceId>,
+        /// Single-language L1 records before the lock, by source.
+        recorded_before: Vec<(SourceId, LanguageTag)>,
         answered_under_lock: Vec<SourceId>,
         queries: Mutex<Vec<SourceQuery>>,
         written: Arc<Mutex<Vec<LookupRecord>>>,
@@ -1096,7 +1279,18 @@ mod tests {
                 .lock()
                 .expect("lock")
                 .extend_from_slice(queries);
-            Ok(covered(&self.answered_before, queries))
+            let mut answered = covered(&self.answered_before, queries);
+            for query in queries {
+                let recorded = |tag: &LanguageTag| {
+                    self.recorded_before
+                        .iter()
+                        .any(|(id, language)| *id == query.source_id && language == tag)
+                };
+                if !answered.contains(&query.source_id) && query.languages.iter().all(recorded) {
+                    answered.push(query.source_id.clone());
+                }
+            }
+            Ok(answered)
         }
 
         async fn begin(
@@ -1323,6 +1517,33 @@ mod tests {
             .expect("lookup");
         assert!(asked(&a).is_empty());
         assert_eq!(asked(&b), [vec![lang("ru")]]);
+    }
+
+    /// Feature 021 ADR 0001: each source is asked only for its own unrecorded
+    /// languages, even when another source lacks a record for a language it has.
+    #[tokio::test]
+    async fn each_source_is_asked_only_for_languages_it_has_no_record_for() {
+        let (a, b) = (
+            source("a", &["en", "fr", "ru"], false),
+            source("b", &["en", "fr", "ru"], false),
+        );
+        let store = FakeStore {
+            recorded_before: vec![(SourceId::parse("a").expect("a"), lang("ru"))],
+            ..FakeStore::default()
+        };
+        lookup(&store, &Unmetered, &registry(&a, &b), &request("ru"))
+            .await
+            .expect("lookup");
+        assert_eq!(asked(&a), [vec![lang("fr")]]);
+        assert_eq!(asked(&b), [vec![lang("ru"), lang("fr")]]);
+        let written: Vec<Vec<LanguageTag>> = store
+            .written
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|record| record.requested_languages.clone())
+            .collect();
+        assert_eq!(written, [vec![lang("fr")], vec![lang("ru"), lang("fr")]]);
     }
 
     #[tokio::test]

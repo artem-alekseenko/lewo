@@ -113,7 +113,7 @@ async fn seed_l2(owner: &PgPool, source_version_id: &str) -> Result<()> {
              combining_rule_version)
          VALUES ('sense', '0190f5d2-0000-7000-8000-000000000c03', 'wiktionary-en-wiktextract',
                  1, $1::uuid, 'CC-BY-SA-4.0', 'https://en.wiktionary.org/wiki/dog',
-                 '2026-12-01T00:00:00Z', 'lexeme-normalization/1', 'wiktextract-mapping/1',
+                 '2026-12-01T00:00:00Z', 'lexeme-normalization/2', 'wiktextract-mapping/3',
                  'knowledge-combining/1')",
     )
     .bind(source_version_id)
@@ -241,4 +241,278 @@ async fn knowledge_snapshot_import_v1_and_failed_imports_leave_state_unchanged()
         .await
         .context("import fixture v2 after the aborted attempts")?;
     Ok(())
+}
+
+/// Feature 020 FR-004: a translation stores its search key where it differs from the
+/// match key, and NULL elsewhere.
+#[tokio::test]
+async fn knowledge_snapshot_import_writes_search_key_where_it_differs() -> Result<()> {
+    use std::io::Write as _;
+
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_search_key")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["A domesticated mammal."]}],"translations":[{"code":"ru","word":"Соба\u0301ка"},{"code":"ru","word":"пёс"}]}"#;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(line.as_bytes())?;
+    encoder.write_all(b"\n")?;
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("stress"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import stressed snapshot")?;
+
+    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT lookup_key, search_key, display_form FROM knowledge.l0_translations
+          WHERE lang = 'ru' ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "соба\u{301}ка".to_owned(),
+                Some("собака".to_owned()),
+                "Соба\u{301}ка".to_owned()
+            ),
+            ("пёс".to_owned(), None, "пёс".to_owned()),
+        ]
+    );
+    Ok(())
+}
+
+/// Feature 020 FR-005, FR-006, FR-009: `Latin`, `Ekavian` and `Serbia` rows are stored,
+/// out-of-scope Serbo-Croatian labels are dropped and counted in the import report.
+/// Feature 021 FR-002: the confirming labels are stored after the script tags.
+#[tokio::test]
+async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<()> {
+    use std::io::Write as _;
+
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_serbian_labels")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"milk","lang_code":"en","pos":"noun","senses":[{"glosses":["A white liquid."]}],"translations":[{"code":"sh","word":"mleko","tags":["Latin"]},{"code":"sh","word":"млеко","tags":["Cyrillic","Ekavian"]},{"code":"sh","word":"hleb","tags":["Serbia"]},{"code":"sh","word":"kruh","tags":["Croatia"]},{"code":"sh","word":"mlijeko","tags":["Ijekavian","Serbia"]}]}"#;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(line.as_bytes())?;
+    encoder.write_all(b"\n")?;
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("serbian-labels"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import Serbian label snapshot")?;
+    assert!(
+        report.dropped.contains(&("sr_out_of_scope_label", 2)),
+        "report counts the out-of-scope labels: {:?}",
+        report.dropped
+    );
+
+    let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+        "SELECT lang, display_form, variant_tags FROM knowledge.l0_translations
+         ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    let row = |lang: &str, form: &str, tags: &[&str]| {
+        (
+            lang.to_owned(),
+            form.to_owned(),
+            tags.iter().map(|&t| t.to_owned()).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row("sr-Latn", "mleko", &["Latin"]),
+            row("sr-Cyrl", "млеко", &["Cyrillic", "Ekavian"]),
+            row("sr-Latn", "hleb", &["Serbia"]),
+        ]
+    );
+    Ok(())
+}
+
+/// Feature 022 FR-004, AC-US3-001: an unlabelled Serbian row and its `Ekavian` duplicate,
+/// in one line or in two lines, are stored as one row with the label after the script
+/// tag, and the report counts one duplicate.
+#[tokio::test]
+async fn knowledge_snapshot_import_merges_labels_of_serbian_duplicates() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_serbian_duplicates")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let milk = |translations: &str| {
+        format!(
+            r#"{{"word":"milk","lang_code":"en","pos":"noun","senses":[{{"glosses":["A white liquid."]}}],"translations":[{translations}]}}"#
+        )
+    };
+    let unlabelled = r#"{"code":"sh","word":"mleko","tags":["Latin"]}"#;
+    let labelled = r#"{"code":"sh","word":"mleko","tags":["Latin","Ekavian"]}"#;
+    let one_line = milk(&format!("{unlabelled},{labelled}"));
+    let (first, second) = (milk(unlabelled), milk(labelled));
+    for (version, lines) in [
+        ("one-line", vec![one_line.as_str()]),
+        ("two-lines", vec![first.as_str(), second.as_str()]),
+    ] {
+        let (snapshot, digest) = gzip_lines(&lines)?;
+        let report = runtime
+            .import_wiktextract(snapshot.as_slice(), label(version), digest, std::io::sink())
+            .await
+            .with_context(|| format!("import {version}"))?;
+        assert!(
+            report.dropped.contains(&("duplicates", 1)),
+            "{version}: {:?}",
+            report.dropped
+        );
+        let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+            "SELECT t.lang, t.display_form, t.variant_tags
+               FROM knowledge.l0_translations t
+               JOIN knowledge.source_versions v USING (source_version_id)
+              WHERE v.version_label = $1",
+        )
+        .bind(version)
+        .fetch_all(&owner)
+        .await?;
+        assert_eq!(
+            rows,
+            vec![(
+                "sr-Latn".to_owned(),
+                "mleko".to_owned(),
+                vec!["Latin".to_owned(), "Ekavian".to_owned()]
+            )],
+            "{version}"
+        );
+    }
+    Ok(())
+}
+
+/// Feature 020 FR-008, FR-009: a meaning with a Cyrillic form only gets a derived Latin
+/// row with its rule and Cyrillic form, and the import report counts it.
+#[tokio::test]
+async fn knowledge_snapshot_import_stores_derived_latin_rows() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_derived_latin")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"life","lang_code":"en","pos":"noun","senses":[{"glosses":["Being alive."]}],"translations":[{"code":"sh","word":"жѝвот","tags":["Cyrillic"]}]}"#;
+    let (snapshot, digest) = gzip_lines(&[line])?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("serbian-derived"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import Cyrillic-only snapshot")?;
+    assert_eq!(report.derived, [("sr_derived_latin", 1)]);
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT lang, display_form, derivation, derived_from
+           FROM knowledge.l0_translations ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            ("sr-Cyrl".to_owned(), "жѝвот".to_owned(), None, None),
+            (
+                "sr-Latn".to_owned(),
+                "žìvot".to_owned(),
+                Some("sr-cyrl-latn/1".to_owned()),
+                Some("жѝвот".to_owned())
+            ),
+        ]
+    );
+
+    // Two lines of one meaning list `вода` and `voda`: in either order the meaning
+    // has a Latin form, so `voda` is stored as listed and nothing is derived.
+    let cyrillic = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["Liquid."]}],"translations":[{"code":"sh","word":"вода","tags":["Cyrillic"]}]}"#;
+    let latin = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["Liquid."]}],"translations":[{"code":"sh","word":"voda","tags":["Latin"]}]}"#;
+    for (version, lines) in [
+        ("water-1", [cyrillic, latin]),
+        ("water-2", [latin, cyrillic]),
+    ] {
+        let (snapshot, digest) = gzip_lines(&lines)?;
+        let report = runtime
+            .import_wiktextract(snapshot.as_slice(), label(version), digest, std::io::sink())
+            .await
+            .with_context(|| format!("import {version}"))?;
+        assert_eq!(report.derived, [("sr_derived_latin", 0)], "{version}");
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT t.lang, t.display_form, t.derivation, t.derived_from
+               FROM knowledge.l0_translations t
+               JOIN knowledge.source_versions v USING (source_version_id)
+              WHERE v.version_label = $1
+              ORDER BY t.lang",
+        )
+        .bind(version)
+        .fetch_all(&owner)
+        .await?;
+        assert_eq!(
+            rows,
+            vec![
+                ("sr-Cyrl".to_owned(), "вода".to_owned(), None, None),
+                ("sr-Latn".to_owned(), "voda".to_owned(), None, None),
+            ],
+            "{version}"
+        );
+    }
+    Ok(())
+}
+
+/// A gzip snapshot of JSON lines and the SHA-256 of its compressed bytes.
+fn gzip_lines(lines: &[&str]) -> Result<(Vec<u8>, SnapshotDigest)> {
+    use std::io::Write as _;
+
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for line in lines {
+        encoder.write_all(line.as_bytes())?;
+        encoder.write_all(b"\n")?;
+    }
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    Ok((snapshot, digest))
 }

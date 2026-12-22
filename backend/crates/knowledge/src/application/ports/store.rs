@@ -1,6 +1,8 @@
 //! L2 knowledge base and L1 lookup record ports (ADR 0003 sections 3 and 7,
 //! research R6, FR-012, FR-013).
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 
@@ -149,6 +151,19 @@ pub trait LookupStore: Send + Sync {
         language: &LanguageTag,
         lookup_key: &str,
     ) -> Result<Box<dyn LookupSession>, KnowledgeStoreError>;
+
+    /// `prefix_rank` of the dictionary concepts of `senses` whose `meaning_ranks`
+    /// row belongs to the English word `english_key`, from the current frequency
+    /// build (feature 020 FR-016, FR-017). Empty when no build is current; a
+    /// store without frequency data ranks nothing.
+    async fn meaning_ranks(
+        &self,
+        english_key: &str,
+        senses: &[StoredSense],
+    ) -> Result<BTreeMap<ConceptId, u32>, KnowledgeStoreError> {
+        let _ = (english_key, senses);
+        Ok(BTreeMap::new())
+    }
 }
 
 /// The write transaction of one lookup. Dropping it without

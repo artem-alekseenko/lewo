@@ -2085,6 +2085,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "flate2",
  "hex",
  "hmac",
  "http-body-util",

@@ -1,0 +1,755 @@
+//! Queue build of feature 020 (T023, FR-011..013, FR-017, FR-018).
+//!
+//! Sources and dictionary rows are written by the owner; the build runs under the
+//! `lewo_knowledge_import` role. A word absent from the dictionary, an untranslated
+//! word and a fully translated word are units; `runs` folds into `run`, `saw` does
+//! not fold into `see` because it has a meaning of its own. The build row records
+//! the active version, both digests and the rule versions, and builds of other
+//! versions are deleted.
+//!
+//! T024 (AC-US3-001, DM-005, FM-002, FM-009): ten builds of equal inputs store
+//! byte-equal units, an interrupted build leaves the previous build unchanged,
+//! and a build without a loaded source stops with that source as its reason.
+//!
+//! T025 (FR-014, FR-015, DM-006): meaning ranks link WordNet senses to meanings
+//! of the same English word only, with one prefix over all its parts of speech.
+//! A linked top sense starts the prefix, an unlinked top sense or a tie at the
+//! top leaves none, and two English words with one WordNet gloss never share a
+//! rank.
+//!
+//! 022 T002 (FR-002, AC-US1-001, AC-US1-002): with many pages of units, a
+//! second build of equal inputs keeps the size of `queue_units`, and a failed
+//! build after the table was emptied keeps every previous unit.
+//!
+//! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
+//! `queue` command exits 2 with the reason while no current build exists, prints
+//! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
+//! other failures exit 1.
+
+use anyhow::{Context, Result};
+use api_runtime::composition::knowledge_import::{
+    FrequencyImportRequest, KnowledgeImportConnection, queue_line, run_frequency_import,
+    run_queue_build, run_queue_read,
+};
+use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use async_trait::async_trait;
+use knowledge::application::build_queue::{
+    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueSession, QueueStore,
+    QueueUnitRow, build_queue,
+};
+use knowledge::application::import_frequency::{
+    FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
+};
+use knowledge::application::import_snapshot::SnapshotDigest;
+use knowledge::domain::provenance::SourceVersionId;
+use knowledge::infrastructure::frequency_store::PgQueueStore;
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use test_support::{IsolatedDatabase, PostgresTestEnv};
+
+const OLD_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f001";
+const ACTIVE_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f002";
+
+/// Pool whose single session runs as the operator import role.
+async fn import_pool(db: &IsolatedDatabase) -> Result<PgPool> {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE lewo_knowledge_import")
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await
+        .context("connect import role pool")
+}
+
+async fn execute(owner: &PgPool, sql: &str) -> Result<()> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+        .execute(owner)
+        .await
+        .with_context(|| sql.to_owned())?;
+    Ok(())
+}
+
+const WORDFREQ_SOURCE_SQL: &str = "INSERT INTO knowledge.frequency_sources (source_id,
+         source_name, version_label, file_digest, licence_spdx, licence_url, change_notice,
+         imported_at)
+     VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', pg_catalog.decode(repeat('aa', 32), 'hex'),
+             'CC-BY-SA-4.0', 'https://example.org/wordfreq', 'fixture', now())";
+
+const WORDNET_SOURCE_SQL: &str = "INSERT INTO knowledge.frequency_sources (source_id,
+         source_name, version_label, file_digest, licence_spdx, licence_url, change_notice,
+         imported_at)
+     VALUES ('wordnet-3', 'WordNet', '3.0', pg_catalog.decode(repeat('bb', 32), 'hex'),
+             'LicenseRef-WordNet-3.0', 'https://example.org/wordnet', 'fixture', now())";
+
+/// Both sources, a superseded version with a build, and the active version.
+async fn seed(owner: &PgPool) -> Result<()> {
+    execute(owner, WORDFREQ_SOURCE_SQL).await?;
+    execute(owner, WORDNET_SOURCE_SQL).await?;
+    execute(
+        owner,
+        "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+         VALUES ('wordfreq-en', 'gonna', 4.00), ('wordfreq-en', 'run', 5.00),
+                ('wordfreq-en', 'runs', 5.00), ('wordfreq-en', 'saw', 5.00),
+                ('wordfreq-en', 'see', 6.00), ('wordfreq-en', 'dog', 5.50)",
+    )
+    .await?;
+    execute(
+        owner,
+        &format!(
+            "INSERT INTO knowledge.source_versions (source_version_id, source_id,
+                 declaration_version, version_label, file_digest, status, imported_at,
+                 activated_at, delete_after)
+             VALUES ('{OLD_VERSION}', 'wiktionary-en-wiktextract', 1, 'old',
+                     pg_catalog.decode(repeat('01', 32), 'hex'), 'superseded', now(), now(),
+                     now() + interval '5 days'),
+                    ('{ACTIVE_VERSION}', 'wiktionary-en-wiktextract', 1, 'active',
+                     pg_catalog.decode(repeat('02', 32), 'hex'), 'active', now(), now(), NULL)"
+        ),
+    )
+    .await?;
+    execute(
+        owner,
+        &format!(
+            "INSERT INTO knowledge.frequency_builds (source_version_id, wordfreq_digest,
+                 wordnet_digest, normalization_rule, queue_rule, link_rule, built_at)
+             VALUES ('{OLD_VERSION}', pg_catalog.decode(repeat('aa', 32), 'hex'),
+                     pg_catalog.decode(repeat('bb', 32), 'hex'), 'lexeme-normalization/2',
+                     'frequency-queue/1', 'wordnet-link/1', now());
+             INSERT INTO knowledge.queue_units (source_version_id, lookup_key, display_form,
+                 form_zipf, lemma_zipf, position)
+             VALUES ('{OLD_VERSION}', 'old', 'old', 5.00, 5.00, 1)"
+        ),
+    )
+    .await?;
+    // `dog` is translated into every target language of the dictionary source,
+    // `quokka` into none; `runs` only inflects `run`; `saw` has
+    // its own meaning beside the inflection of `see`.
+    execute(
+        owner,
+        &format!(
+            "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                 lookup_key, display_form, pos, gloss, concept_key, base_form)
+             VALUES ('{ACTIVE_VERSION}', '1:0', 'en', 'dog', 'dog', 'noun',
+                     'a domesticated canid', 'c-dog', NULL),
+                    ('{ACTIVE_VERSION}', '2:0', 'en', 'quokka', 'quokka', 'noun',
+                     'a small wallaby', 'c-quokka', NULL),
+                    ('{ACTIVE_VERSION}', '3:0', 'en', 'run', 'run', 'verb',
+                     'to move swiftly', 'c-run', NULL),
+                    ('{ACTIVE_VERSION}', '4:0', 'en', 'runs', 'runs', 'noun',
+                     'plural of run', NULL, 'run'),
+                    ('{ACTIVE_VERSION}', '4:1', 'en', 'runs', 'runs', 'verb',
+                     'third-person singular of run', NULL, 'run'),
+                    ('{ACTIVE_VERSION}', '5:0', 'en', 'saw', 'saw', 'noun',
+                     'a cutting tool', 'c-saw', NULL),
+                    ('{ACTIVE_VERSION}', '5:1', 'en', 'saw', 'saw', 'verb',
+                     'simple past of see', NULL, 'see'),
+                    ('{ACTIVE_VERSION}', '6:0', 'en', 'see', 'see', 'verb',
+                     'to perceive with the eyes', 'c-see', NULL);
+             INSERT INTO knowledge.l0_translations (source_version_id, concept_key, lang,
+                 lookup_key, display_form, variant_tags)
+             VALUES ('{ACTIVE_VERSION}', 'c-dog', 'fr', 'chien', 'chien', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'it', 'cane', 'cane', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'pt-BR', 'cachorro', 'cachorro', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'pt-PT', 'cão', 'cão', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'ru', 'собака', 'собака', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'ar', 'كلب', 'كلب', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'he', 'כלב', 'כלב', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'sr', 'пас', 'пас', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'sr-Cyrl', 'пас', 'пас', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'sr-Latn', 'pas', 'pas', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'zh', '狗', '狗', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'zh-Hans', '狗', '狗', '{{}}'),
+                    ('{ACTIVE_VERSION}', 'c-dog', 'zh-Hant', '狗', '狗', '{{}}')"
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+type UnitRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+    Option<String>,
+);
+
+async fn units(owner: &PgPool) -> Result<Vec<UnitRow>> {
+    Ok(sqlx::query_as(
+        "SELECT lookup_key, display_form, form_zipf::text, lemma_zipf::text, position,
+                folded_into
+         FROM knowledge.queue_units
+         ORDER BY position NULLS LAST, lookup_key",
+    )
+    .fetch_all(owner)
+    .await?)
+}
+
+fn unit(
+    key: &str,
+    form: Option<&str>,
+    lemma: Option<&str>,
+    position: Option<i32>,
+    folded_into: Option<&str>,
+) -> UnitRow {
+    (
+        key.to_owned(),
+        key.to_owned(),
+        form.map(str::to_owned),
+        lemma.map(str::to_owned),
+        position,
+        folded_into.map(str::to_owned),
+    )
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_builds_units_of_the_active_version() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_frequency_queue")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed(&owner).await?;
+    let dog_languages: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT lang) FROM knowledge.l0_translations WHERE concept_key = 'c-dog'",
+    )
+    .fetch_one(&owner)
+    .await?;
+    assert_eq!(
+        dog_languages, 13,
+        "dog is translated into every target language"
+    );
+    let store = PgQueueStore::new(import_pool(&db).await?);
+
+    let report = build_queue(&store).await.context("build queue")?;
+    assert_eq!((report.positioned, report.folded), (6, 1));
+    assert_eq!(
+        report.builds_deleted, 1,
+        "the build of the old version stays"
+    );
+
+    // Lemma value of `run`: 10^5 + 10^5 = 10^5.30. `gonna` is absent from the
+    // dictionary, `quokka` untranslated, `dog` fully translated: all are units.
+    let expected = vec![
+        unit("see", Some("6.00"), Some("6.00"), Some(1), None),
+        unit("dog", Some("5.50"), Some("5.50"), Some(2), None),
+        unit("run", Some("5.00"), Some("5.30"), Some(3), None),
+        unit("saw", Some("5.00"), Some("5.00"), Some(4), None),
+        unit("gonna", Some("4.00"), Some("4.00"), Some(5), None),
+        unit("quokka", None, None, Some(6), None),
+        unit("runs", Some("5.00"), None, None, Some("run")),
+    ];
+    assert_eq!(units(&owner).await?, expected);
+
+    let builds: Vec<(String, String, String, String, String, String)> = sqlx::query_as(
+        "SELECT source_version_id::text, pg_catalog.encode(wordfreq_digest, 'hex'),
+                pg_catalog.encode(wordnet_digest, 'hex'), normalization_rule, queue_rule,
+                link_rule
+         FROM knowledge.frequency_builds",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        builds,
+        [(
+            ACTIVE_VERSION.to_owned(),
+            "aa".repeat(32),
+            "bb".repeat(32),
+            "lexeme-normalization/2".to_owned(),
+            "frequency-queue/1".to_owned(),
+            "wordnet-link/1".to_owned(),
+        )]
+    );
+
+    // Building again replaces the build of the active version.
+    let again = build_queue(&store).await.context("build queue again")?;
+    assert_eq!(again.builds_deleted, 0);
+    assert_eq!(units(&owner).await?, expected);
+    Ok(())
+}
+
+/// Migrated database seeded with both sources, the old build and the active version.
+async fn seeded(env: &PostgresTestEnv, name: &str) -> Result<(IsolatedDatabase, PgPool)> {
+    let db = env.create_isolated_database(name).await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed(&owner).await?;
+    Ok((db, owner))
+}
+
+/// Text of every unit row, in key order: the bytes a build stored.
+async fn units_text(owner: &PgPool) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(string_agg(q::text, E'\\n' ORDER BY q.source_version_id, q.lookup_key),
+                         '')
+         FROM knowledge.queue_units q",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+/// Text of every build row and every unit row.
+async fn stored_builds(owner: &PgPool) -> Result<(String, String)> {
+    let builds: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(b::text, E'\\n' ORDER BY b.source_version_id), '')
+         FROM knowledge.frequency_builds b",
+    )
+    .fetch_one(owner)
+    .await?;
+    Ok((builds, units_text(owner).await?))
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_ten_builds_store_byte_equal_units() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_repeat").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+
+    build_queue(&store).await.context("first build")?;
+    let first = units_text(&owner).await?;
+    assert_eq!(first.lines().count(), 7, "every unit is stored: {first}");
+    for build in 2..=10 {
+        build_queue(&store)
+            .await
+            .with_context(|| format!("build {build}"))?;
+        assert_eq!(
+            units_text(&owner).await?,
+            first,
+            "build {build} of equal inputs"
+        );
+    }
+    Ok(())
+}
+
+/// Store whose build is interrupted after its units are written.
+struct InterruptedStore(PgQueueStore);
+
+struct InterruptedSession(Box<dyn QueueSession>);
+
+#[async_trait]
+impl QueueStore for InterruptedStore {
+    async fn begin(&self) -> Result<Box<dyn QueueSession>, FrequencyStoreError> {
+        Ok(Box::new(InterruptedSession(self.0.begin().await?)))
+    }
+}
+
+#[async_trait]
+impl QueueSession for InterruptedSession {
+    fn active_version(&self) -> Option<SourceVersionId> {
+        self.0.active_version()
+    }
+
+    fn source_digest(&self, source: FrequencySource) -> Option<SnapshotDigest> {
+        self.0.source_digest(source)
+    }
+
+    async fn form_frequencies(&mut self) -> Result<Vec<FormFrequencyRow>, FrequencyStoreError> {
+        self.0.form_frequencies().await
+    }
+
+    async fn headwords(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<Headword>, FrequencyStoreError> {
+        self.0.headwords(version).await
+    }
+
+    async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError> {
+        self.0.sense_counts().await
+    }
+
+    async fn english_meanings(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
+        self.0.english_meanings(version).await
+    }
+
+    async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
+        self.0.replace_build(build).await
+    }
+
+    async fn insert_units(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[QueueUnitRow],
+    ) -> Result<(), FrequencyStoreError> {
+        self.0.insert_units(version, rows).await?;
+        Err(FrequencyStoreError::Unavailable)
+    }
+
+    async fn insert_meaning_ranks(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[MeaningRankRow],
+    ) -> Result<(), FrequencyStoreError> {
+        self.0.insert_meaning_ranks(version, rows).await
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), FrequencyStoreError> {
+        self.0.commit().await
+    }
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_interrupted_build_keeps_the_old_build() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_interrupted").await?;
+    let pool = import_pool(&db).await?;
+
+    // Interrupted before any build of the active version: the build of the old
+    // version and its unit are not deleted.
+    let before = stored_builds(&owner).await?;
+    assert!(before.1.contains("old"), "the old build has a unit");
+    let interrupted = InterruptedStore(PgQueueStore::new(pool.clone()));
+    let error = build_queue(&interrupted)
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(stored_builds(&owner).await?, before);
+
+    // Interrupted after a build, with changed inputs: the previous build stays.
+    build_queue(&PgQueueStore::new(pool))
+        .await
+        .context("build")?;
+    execute(
+        &owner,
+        "UPDATE knowledge.form_frequencies SET zipf = 7.00 WHERE lookup_key = 'gonna'",
+    )
+    .await?;
+    let built = stored_builds(&owner).await?;
+    let error = build_queue(&interrupted)
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(stored_builds(&owner).await?, built);
+    Ok(())
+}
+
+/// Wordfreq forms absent from the dictionary; each is one queue unit.
+const MANY_FORMS: i64 = 25_000;
+
+/// Bytes of `queue_units` with its indexes, and the byte allowance of one page
+/// per index and the table.
+async fn queue_size(owner: &PgPool) -> Result<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT pg_catalog.pg_total_relation_size('knowledge.queue_units'),
+                current_setting('block_size')::int8
+                    * (1 + (SELECT count(*) FROM pg_catalog.pg_index
+                            WHERE indrelid = 'knowledge.queue_units'::regclass))",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_second_build_keeps_the_table_size() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_size").await?;
+    execute(
+        &owner,
+        &format!(
+            "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+             SELECT 'wordfreq-en', 'form' || lpad(i::text, 6, '0'), 1.00 + (i % 300) / 100.0
+             FROM generate_series(1, {MANY_FORMS}) AS i"
+        ),
+    )
+    .await?;
+    let pool = import_pool(&db).await?;
+    let store = PgQueueStore::new(pool.clone());
+
+    // AC-US1-001: a second build of equal inputs leaves the table at the size of
+    // the first, give or take one page per relation.
+    build_queue(&store).await.context("first build")?;
+    let first = units_text(&owner).await?;
+    assert!(
+        first.lines().count() > usize::try_from(MANY_FORMS)?,
+        "every form is a unit"
+    );
+    let (first_size, allowance) = queue_size(&owner).await?;
+    assert!(
+        first_size > allowance * 20,
+        "the units fill many pages: {first_size} bytes"
+    );
+    build_queue(&store).await.context("second build")?;
+    let (second_size, _) = queue_size(&owner).await?;
+    assert!(
+        second_size <= first_size + allowance,
+        "second build {second_size} bytes, first {first_size}, allowance {allowance}"
+    );
+    assert_eq!(units_text(&owner).await?, first);
+
+    // AC-US1-002: a build that fails after emptying the table and writing units
+    // rolls back, and every previous unit is present.
+    let error = build_queue(&InterruptedStore(PgQueueStore::new(pool)))
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(units_text(&owner).await?, first);
+    Ok(())
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_missing_source_stops_with_its_reason() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_missing_source").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    let before = stored_builds(&owner).await?;
+
+    let cases = [
+        (FrequencySource::Wordnet3, WORDNET_SOURCE_SQL),
+        (FrequencySource::WordfreqEn, WORDFREQ_SOURCE_SQL),
+    ];
+    for (source, restore_sql) in cases {
+        execute(
+            &owner,
+            &format!(
+                "DELETE FROM knowledge.frequency_sources WHERE source_id = '{}'",
+                source.as_str()
+            ),
+        )
+        .await?;
+        let error = build_queue(&store)
+            .await
+            .expect_err("a build needs both sources");
+        assert_eq!(error, QueueBuildError::SourceNotLoaded(source));
+        assert_eq!(
+            error.to_string(),
+            format!("source not loaded: {}", source.as_str())
+        );
+        assert_eq!(stored_builds(&owner).await?, before, "nothing changes");
+        execute(&owner, restore_sql).await?;
+    }
+    Ok(())
+}
+
+type RankRow = (String, String, String, i32, Option<i32>);
+
+fn rank(concept: &str, word: &str, sense: &str, count: i32, prefix: Option<i32>) -> RankRow {
+    (
+        concept.to_owned(),
+        word.to_owned(),
+        sense.to_owned(),
+        count,
+        prefix,
+    )
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+    // `bank`: three linked senses over two parts of speech. `bat`: the top sense
+    // has no dictionary meaning. `bass`: the two top counts are equal. `car` and
+    // `auto` share one WordNet gloss and each lists the same meaning text.
+    execute(
+        &owner,
+        "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'bank%1:17:01::', 'bank', 'n',
+                 'sloping land beside a body of water; \"they pulled the canoe up\"', 25),
+                ('wordnet-3', 'bank%1:14:00::', 'bank', 'n',
+                 'a financial institution that accepts deposits', 20),
+                ('wordnet-3', 'bank%2:40:00::', 'bank', 'v',
+                 'do business with a bank or keep an account at a bank', 22),
+                ('wordnet-3', 'bat%1:05:00::', 'bat', 'n',
+                 'nocturnal mouselike mammal with forelimbs modified to form wings', 10),
+                ('wordnet-3', 'bat%1:06:00::', 'bat', 'n',
+                 'a club used for hitting a ball in various games', 4),
+                ('wordnet-3', 'bass%1:07:01::', 'bass', 'n',
+                 'the lowest part of the musical range', 5),
+                ('wordnet-3', 'bass%1:13:01::', 'bass', 'n',
+                 'the lean flesh of a saltwater fish of the family Serranidae', 5),
+                ('wordnet-3', 'car%1:06:00::', 'car', 'n',
+                 'a motor vehicle with four wheels; usually propelled by an engine', 70),
+                ('wordnet-3', 'auto%1:06:00::', 'auto', 'n',
+                 'a motor vehicle with four wheels; usually propelled by an engine', 8)",
+    )
+    .await?;
+    let meanings = [
+        (
+            "10:0",
+            "bank",
+            "noun",
+            "the sloping land beside a river or other body of water",
+        ),
+        (
+            "10:1",
+            "bank",
+            "noun",
+            "a financial institution that accepts deposits and lends money",
+        ),
+        ("10:2", "bank", "verb", "to keep an account at a bank"),
+        (
+            "11:0",
+            "bat",
+            "noun",
+            "a club used for hitting the ball in cricket or baseball",
+        ),
+        ("12:0", "bass", "noun", "the lowest part in musical harmony"),
+        (
+            "12:1",
+            "bass",
+            "noun",
+            "an edible saltwater fish of the family Serranidae",
+        ),
+        (
+            "13:0",
+            "car",
+            "noun",
+            "a motor vehicle with four wheels and an engine",
+        ),
+        (
+            "14:0",
+            "auto",
+            "noun",
+            "a motor vehicle with four wheels and an engine",
+        ),
+    ];
+    for (sense_key, word, pos, gloss) in meanings {
+        execute(
+            &owner,
+            &format!(
+                "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                     lookup_key, display_form, pos, gloss, concept_key, base_form)
+                 VALUES ('{ACTIVE_VERSION}', '{sense_key}', 'en', '{word}', '{word}', '{pos}',
+                         '{gloss}', 'c-{word}-{sense_key}', NULL)"
+            ),
+        )
+        .await?;
+    }
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("build queue")?;
+
+    let ranks: Vec<RankRow> = sqlx::query_as(
+        "SELECT concept_key, english_key, wordnet_sense_key, tag_count, prefix_rank
+         FROM knowledge.meaning_ranks
+         WHERE source_version_id::text = $1
+         ORDER BY english_key, prefix_rank NULLS LAST, wordnet_sense_key",
+    )
+    .bind(ACTIVE_VERSION)
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        ranks,
+        [
+            // Two words, one gloss: each sense ranks the meaning of its own word.
+            rank("c-auto-14:0", "auto", "auto%1:06:00::", 8, Some(1)),
+            // Linked top sense: one prefix over nouns and verbs, by count.
+            rank("c-bank-10:0", "bank", "bank%1:17:01::", 25, Some(1)),
+            rank("c-bank-10:2", "bank", "bank%2:40:00::", 22, Some(2)),
+            rank("c-bank-10:1", "bank", "bank%1:14:00::", 20, Some(3)),
+            // Tie at the top: both senses linked, no prefix.
+            rank("c-bass-12:0", "bass", "bass%1:07:01::", 5, None),
+            rank("c-bass-12:1", "bass", "bass%1:13:01::", 5, None),
+            // Unlinked top sense: the linked rarer sense is not ranked.
+            rank("c-bat-11:0", "bat", "bat%1:06:00::", 4, None),
+            rank("c-car-13:0", "car", "car%1:06:00::", 70, Some(1)),
+        ]
+    );
+    for (concept, word, sense, ..) in &ranks {
+        assert!(
+            concept.starts_with(&format!("c-{word}-")) && sense.starts_with(&format!("{word}%")),
+            "a rank belongs to one English word: {concept} {word} {sense}"
+        );
+    }
+    Ok(())
+}
+
+/// Import URL of `db` whose sessions start as the operator import role.
+fn import_connection(db: &IsolatedDatabase) -> Result<KnowledgeImportConnection> {
+    let mut url = url::Url::parse(&db.database_url()).context("database URL")?;
+    url.query_pairs_mut()
+        .append_pair("options", "-c role=lewo_knowledge_import");
+    KnowledgeImportConnection::new(url.to_string()).context("import connection")
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_operator_commands_report_unknown_and_missing_builds()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_operator").await?;
+    let connection = import_connection(&db)?;
+
+    // Only the build of the superseded version exists.
+    let error = run_queue_read(&connection, 10)
+        .await
+        .expect_err("no current build");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "dictionary version changed".to_owned())
+    );
+
+    let build = run_queue_build(&connection).await.context("rank")?;
+    assert_eq!((build.positioned, build.folded), (6, 1));
+    let lines: Vec<String> = run_queue_read(&connection, 10)
+        .await
+        .context("queue")?
+        .iter()
+        .map(queue_line)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "1\tsee\tsee\t6.00\t6.00",
+            "2\tdog\tdog\t5.50\t5.50",
+            "3\trun\trun\t5.30\t5.00",
+            "4\tsaw\tsaw\t5.00\t5.00",
+            "5\tgonna\tgonna\t4.00\t4.00",
+            "6\tquokka\tquokka\tunknown\tunknown",
+        ]
+    );
+
+    execute(
+        &owner,
+        "DELETE FROM knowledge.frequency_sources WHERE source_id = 'wordnet-3'",
+    )
+    .await?;
+    let error = run_queue_read(&connection, 10)
+        .await
+        .expect_err("the build lost a source");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "source changed".to_owned())
+    );
+    let error = run_queue_build(&connection)
+        .await
+        .expect_err("rank needs both sources");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "source not loaded: wordnet-3".to_owned())
+    );
+
+    let request = FrequencyImportRequest::parse(
+        "wordnet-3",
+        std::path::PathBuf::from("/nonexistent/WNdb-3.0.tar.gz"),
+        &"0f".repeat(32),
+        "3.0",
+    )?;
+    let error = run_frequency_import(&connection, request)
+        .await
+        .expect_err("missing file");
+    assert_eq!(error.exit_code(), 1);
+    Ok(())
+}

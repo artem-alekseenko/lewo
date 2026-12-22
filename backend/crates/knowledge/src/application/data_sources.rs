@@ -25,16 +25,21 @@ pub struct SourceSummary {
 pub trait ActiveSourceStore: Send + Sync {
     /// Every source with an active version, enabled or not, in any order.
     async fn active_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError>;
+
+    /// Every loaded frequency source in source id order; its version is the loaded
+    /// file and its activation time the import time (feature 020 FR-020).
+    async fn frequency_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError>;
 }
 
-/// Enabled sources with their active version, in registry order. An enabled source
-/// without an active version supplies no data yet, so it is not listed.
+/// Enabled sources with their active version, in registry order, then the loaded
+/// frequency sources. An enabled source without an active version supplies no data
+/// yet, so it is not listed.
 pub async fn data_sources(
     store: &dyn ActiveSourceStore,
     registry: &SourceRegistry,
 ) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
     let active = store.active_sources().await?;
-    Ok(registry
+    let mut sources: Vec<SourceSummary> = registry
         .sources()
         .iter()
         .filter_map(|source| {
@@ -42,5 +47,7 @@ pub async fn data_sources(
             active.iter().find(|summary| summary.source_id == *id)
         })
         .cloned()
-        .collect())
+        .collect();
+    sources.extend(store.frequency_sources().await?);
+    Ok(sources)
 }

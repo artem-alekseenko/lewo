@@ -58,6 +58,8 @@ start_runtime() {
   local log
   log="$state_dir/runtime-$(date +%Y%m%dT%H%M%S).log"
   nohup npm --prefix agent-orchestration run -s development:runtime >"$log" 2>&1 &
+  # The runtime reads LEWO_COMMIT_TARGET_REF once at start; remember it.
+  printf '%s\n' "$LEWO_COMMIT_TARGET_REF" >"$state_dir/target-ref"
   echo "   runtime log: $log"
   for _ in $(seq 1 120); do
     sleep 5
@@ -86,6 +88,11 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if "(validation:" not in m.group(2):
         print(f"   WARNING {m.group(1)}: no (validation: ...) declaration")
 PY
+
+# A runtime started for another feature would commit to that feature's branch.
+if [ "$(cat "$state_dir/target-ref" 2>/dev/null)" != "$LEWO_COMMIT_TARGET_REF" ]; then
+  start_runtime
+fi
 
 echo "== preflight"
 if ! preflight_out=$(run_preflight "$@" 2>&1); then

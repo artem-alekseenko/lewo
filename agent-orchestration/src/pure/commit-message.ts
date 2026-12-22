@@ -52,9 +52,13 @@ export function campaignCommitHeader(input: {
     /[.!?](?=\s|$)|;\s|\s+\((?=(?:depends|refs|validation):)/u,
     1,
   );
+  // Story labels and parenthesized references ("[US1]", "(FR-001)") are plan
+  // markup: commitlint accepts only the task ID in parentheses at the end.
   const lead = firstClause
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .replace(/`/g, "")
+    .replace(/^\s*(?:\[[^\]]*\]\s*)+/u, "")
+    .replace(/\s*\([^()]*\)/gu, "")
     .replace(/\s+/gu, " ")
     .trim();
   const action = lead.match(/^[a-z]+/i)?.[0].toLowerCase() ?? "";

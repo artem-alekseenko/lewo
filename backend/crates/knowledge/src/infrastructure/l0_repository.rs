@@ -47,15 +47,20 @@ FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text
 RETURNING lang";
 
 /// The same translation can appear on two entry lines of one word and part of
-/// speech; it is stored once. Variant tags contain no comma.
+/// speech; it is stored once. Variant tags contain no comma. The search key is NULL
+/// where it equals the match key (020 FR-004). A derived row carries its rule and
+/// Cyrillic form; other rows have NULL in both (020 FR-008).
 const INSERT_TRANSLATIONS_SQL: &str = "\
 INSERT INTO knowledge.l0_translations
     (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
-     position)
+     position, search_key, derivation, derived_from)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.lang, r.lookup_key,
-       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position
-FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[])
-     AS r (concept_key, lang, lookup_key, display_form, tags, position)
+       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position, r.search_key,
+       r.derivation, r.derived_from
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[],
+            $8::text[], $9::text[], $10::text[])
+     AS r (concept_key, lang, lookup_key, display_form, tags, position, search_key,
+           derivation, derived_from)
 ON CONFLICT DO NOTHING
 RETURNING lang";
 
@@ -73,6 +78,17 @@ SELECT pg_catalog.uuid_send(source_version_id), status
 FROM knowledge.source_versions
 WHERE source_id = $1 AND version_label = $2
 FOR UPDATE";
+
+/// Whether the current role may analyse both L0 tables. Without `MAINTAIN`,
+/// PostgreSQL only warns and skips the table in `ANALYZE` (022 FR-003).
+const MAINTAIN_L0_SQL: &str = "\
+SELECT pg_catalog.has_table_privilege('knowledge.l0_entry_senses', 'MAINTAIN')
+   AND pg_catalog.has_table_privilege('knowledge.l0_translations', 'MAINTAIN')";
+
+/// Refreshes the planner statistics of both L0 tables so revalidation does not plan
+/// on estimates that predate the import (021 FR-005, research R1). The import role
+/// holds `MAINTAIN` on both tables (migration 6010).
+const ANALYZE_L0_SQL: &str = "ANALYZE knowledge.l0_entry_senses, knowledge.l0_translations";
 
 /// Supersedes the active version. `now()` is the transaction start, so the deadline
 /// is measured from the activation time written by [`ACTIVATE_SQL`].
@@ -165,6 +181,17 @@ impl VersionActivationStore for PgL0ImportStore {
         if status != "imported" {
             return Err(ActivationStoreError::NotImported);
         }
+        let may_maintain: bool = sqlx::query_scalar(MAINTAIN_L0_SQL)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
+        if !may_maintain {
+            return Err(ActivationStoreError::MissingMaintain);
+        }
+        sqlx::query(ANALYZE_L0_SQL)
+            .execute(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
         Ok(Box::new(PgActivationSession {
             transaction,
             source_id: source_id.clone(),
@@ -289,6 +316,21 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(column(rows, |r| &r.display_form))
                 .bind(tags)
                 .bind(rows.iter().map(|r| r.position).collect::<Vec<i32>>())
+                .bind(
+                    rows.iter()
+                        .map(|r| r.search_key.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.derivation.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.derived_from.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(rejected_or_unavailable)?;

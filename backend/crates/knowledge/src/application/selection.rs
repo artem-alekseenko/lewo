@@ -173,6 +173,7 @@ mod tests {
                 mapping: rule("m/1"),
                 combining: rule("c/1"),
             },
+            derivation: None,
         }
     }
 

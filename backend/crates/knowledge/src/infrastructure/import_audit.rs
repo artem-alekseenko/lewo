@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use serde_json::{Map, Value, json};
 
 use crate::application::activate_version::{Activation, ActivationAuditLog};
+use crate::application::import_frequency::{FrequencyAuditLog, FrequencyImport, FrequencyOutcome};
 use crate::application::import_snapshot::{AuditError, ImportAuditLog, ImportReport};
 use crate::domain::provenance::SourceId;
 
@@ -84,6 +85,31 @@ impl<W: Write + Send> ActivationAuditLog for JsonLinesImportAudit<W> {
     }
 }
 
+/// Feature 020: source, version, digest, counts and duration; no typed text.
+impl<W: Write + Send> FrequencyAuditLog for JsonLinesImportAudit<W> {
+    fn record_frequency_import(&self, report: &FrequencyImport) -> Result<(), AuditError> {
+        let (outcome, rows, builds_deleted) = match report.outcome {
+            FrequencyOutcome::Unchanged => ("unchanged", None, None),
+            FrequencyOutcome::Loaded(stored) => {
+                ("loaded", Some(stored.rows), Some(stored.builds_deleted))
+            }
+        };
+        let record = json!({
+            "audit": "knowledge_frequency_import",
+            "source_id": report.source.as_str(),
+            "version_label": report.version_label.as_str(),
+            "file_digest_sha256": report.file_digest.to_hex(),
+            "outcome": outcome,
+            "records": report.records,
+            "skipped": report.skipped,
+            "rows": rows,
+            "builds_deleted": builds_deleted,
+            "duration_ms": u64::try_from(report.duration.as_millis()).unwrap_or(u64::MAX),
+        });
+        self.write_line(&record)
+    }
+}
+
 impl<W: Write + Send> JsonLinesImportAudit<W> {
     fn write_line(&self, record: &Value) -> Result<(), AuditError> {
         let mut out = self
@@ -139,6 +165,7 @@ mod tests {
             batches: 1,
             languages,
             dropped: Vec::new(),
+            derived: Vec::new(),
         };
         let audit = JsonLinesImportAudit::new(Vec::new());
         audit

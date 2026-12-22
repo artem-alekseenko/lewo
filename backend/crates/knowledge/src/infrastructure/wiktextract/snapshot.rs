@@ -1,19 +1,23 @@
 //! Wiktextract adapter of the `SnapshotSource` port: reads and maps one line at a
-//! time with `wiktextract-mapping/1` (FR-015, FR-017).
+//! time with `wiktextract-mapping/3` (FR-015, FR-017).
 
 use std::io::Read;
 
-use super::mapping::{MappingCounts, map_line};
+use super::mapping::{L0Translation, MappingCounts, SerbianRows};
 use super::reader::SnapshotReader;
 use crate::application::import_snapshot::{
     EntrySenseRow, SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
     TranslationRow,
 };
 
-/// A gzip Wiktextract snapshot mapped to L0 rows.
+/// A gzip Wiktextract snapshot mapped to L0 rows. Serbian rows come after the last
+/// line, once every line has been seen: ekavian pairs are decided over the whole
+/// snapshot before derived Latin rows are made (feature 021 FR-001, research R4).
 pub struct WiktextractSnapshot<R: Read> {
     reader: SnapshotReader<R>,
     counts: MappingCounts,
+    /// `None` once the Serbian rows were returned.
+    serbian: Option<SerbianRows>,
 }
 
 impl<R: Read> WiktextractSnapshot<R> {
@@ -22,7 +26,22 @@ impl<R: Read> WiktextractSnapshot<R> {
         Self {
             reader: SnapshotReader::new(compressed),
             counts: MappingCounts::default(),
+            serbian: Some(SerbianRows::default()),
         }
+    }
+}
+
+fn translation_row(row: L0Translation) -> TranslationRow {
+    TranslationRow {
+        concept_key: row.concept_key,
+        lang: row.lang.to_owned(),
+        lookup_key: row.lookup_key,
+        search_key: row.search_key,
+        display_form: row.display_form,
+        position: i32::try_from(row.position).unwrap_or(i32::MAX),
+        variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
+        derivation: row.derivation.map(str::to_owned),
+        derived_from: row.derived_from,
     }
 }
 
@@ -33,9 +52,20 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
             .next_line()
             .map_err(|error| SnapshotError(error.to_string()))?
         else {
-            return Ok(None);
+            let Some(serbian) = self.serbian.take() else {
+                return Ok(None);
+            };
+            let translations = serbian.release(&mut self.counts);
+            return Ok(Some(SnapshotRows {
+                entry_senses: Vec::new(),
+                translations: translations.into_iter().map(translation_row).collect(),
+            }));
         };
-        let mapped = map_line(self.counts.lines + 1, &line, &mut self.counts);
+        let line_number = self.counts.lines + 1;
+        let mapped =
+            self.serbian
+                .get_or_insert_default()
+                .map_line(line_number, &line, &mut self.counts);
         Ok(Some(SnapshotRows {
             entry_senses: mapped
                 .entry_senses
@@ -54,14 +84,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
             translations: mapped
                 .translations
                 .into_iter()
-                .map(|row| TranslationRow {
-                    concept_key: row.concept_key,
-                    lang: row.lang.to_owned(),
-                    lookup_key: row.lookup_key,
-                    display_form: row.display_form,
-                    position: i32::try_from(row.position).unwrap_or(i32::MAX),
-                    variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
-                })
+                .map(translation_row)
                 .collect(),
         }))
     }
@@ -85,8 +108,11 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                 ("ambiguous_untagged", c.ambiguous_untagged),
                 ("unmapped_code", c.unmapped_code),
                 ("unmapped_variant", c.unmapped_variant),
+                ("sr_out_of_scope_label", c.sr_out_of_scope_label),
+                ("sr_ekavian_pair", c.sr_ekavian_pair),
                 ("duplicates", c.duplicates),
             ],
+            derived: vec![("sr_derived_latin", c.sr_derived_latin)],
         })
     }
 }
@@ -100,7 +126,7 @@ mod tests {
     use sha2::{Digest as _, Sha256};
 
     use super::WiktextractSnapshot;
-    use crate::application::import_snapshot::SnapshotSource;
+    use crate::application::import_snapshot::{SnapshotSource, SnapshotSummary, TranslationRow};
 
     #[test]
     fn maps_lines_and_reports_the_compressed_digest() {
@@ -126,5 +152,67 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         assert_eq!(summary.digest.to_hex(), expected);
+    }
+
+    /// Rows and the summary of a snapshot read to its end.
+    fn read_all(lines: &[&str]) -> (Vec<TranslationRow>, SnapshotSummary) {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        for line in lines {
+            encoder.write_all(line.as_bytes()).expect("write");
+            encoder.write_all(b"\n").expect("write");
+        }
+        let compressed = encoder.finish().expect("gzip");
+        let mut snapshot = WiktextractSnapshot::new(compressed.as_slice());
+        let mut translations = Vec::new();
+        while let Some(rows) = snapshot.next_rows().expect("line") {
+            translations.extend(rows.translations);
+        }
+        (translations, snapshot.finish().expect("digest"))
+    }
+
+    #[test]
+    fn derives_latin_only_for_meanings_no_line_lists_in_latin() {
+        // Feature 020 FR-008, FR-009: lines that share a meaning decide together.
+        let water_cyrillic = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["liquid"]}],"translations":[{"code":"sh","word":"вода","tags":["Cyrillic"]}]}"#;
+        let water_latin = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["liquid"]}],"translations":[{"code":"sh","word":"voda","tags":["Latin"]}]}"#;
+        let life = r#"{"word":"life","lang_code":"en","pos":"noun","senses":[{"glosses":["being alive"]}],"translations":[{"code":"sh","word":"живот","tags":["Cyrillic"]}]}"#;
+        for lines in [
+            [water_cyrillic, water_latin, life, life],
+            [water_latin, life, water_cyrillic, life],
+        ] {
+            let (translations, summary) = read_all(&lines);
+            let rows: Vec<_> = translations
+                .iter()
+                .filter(|t| t.lang == "sr-Latn")
+                .map(|t| (t.display_form.as_str(), t.derivation.as_deref()))
+                .collect();
+            assert_eq!(
+                rows,
+                [("voda", None), ("život", Some("sr-cyrl-latn/1"))],
+                "{lines:?}"
+            );
+            assert_eq!(summary.derived, [("sr_derived_latin", 1)], "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn drops_ekavian_pairs_listed_on_other_lines() {
+        // Feature 021 FR-001: `mleko` on a later line drops `млијеко` of the same
+        // meaning, compared in Latin letters, and the report counts the pair.
+        let milk = |translation: &str| {
+            format!(
+                r#"{{"word":"milk","lang_code":"en","pos":"noun","senses":[{{"glosses":["liquid"]}}],"translations":[{translation}]}}"#
+            )
+        };
+        let ijekavian = milk(r#"{"code":"sh","word":"млијеко","tags":["Cyrillic"]}"#);
+        let ekavian = milk(r#"{"code":"sh","word":"mleko"}"#);
+        let (translations, summary) = read_all(&[&ijekavian, &ekavian]);
+        let rows: Vec<_> = translations
+            .iter()
+            .map(|t| (t.lang.as_str(), t.display_form.as_str()))
+            .collect();
+        assert_eq!(rows, [("sr-Latn", "mleko")]);
+        assert!(summary.dropped.contains(&("sr_ekavian_pair", 1)));
+        assert_eq!(summary.derived, [("sr_derived_latin", 0)]);
     }
 }
