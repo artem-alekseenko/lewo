@@ -10,15 +10,22 @@
 //! T024 (AC-US3-001, DM-005, FM-002, FM-009): ten builds of equal inputs store
 //! byte-equal units, an interrupted build leaves the previous build unchanged,
 //! and a build without a loaded source stops with that source as its reason.
+//!
+//! T025 (FR-014, FR-015, DM-006): meaning ranks link WordNet senses to meanings
+//! of the same English word only, with one prefix over all its parts of speech.
+//! A linked top sense starts the prefix, an unlinked top sense or a tie at the
+//! top leaves none, and two English words with one WordNet gloss never share a
+//! rank.
 
 use anyhow::{Context, Result};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
 use knowledge::application::build_queue::{
-    BuildRow, Headword, QueueBuildError, QueueSession, QueueStore, QueueUnitRow, build_queue,
+    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueSession, QueueStore,
+    QueueUnitRow, build_queue,
 };
 use knowledge::application::import_frequency::{
-    FormFrequencyRow, FrequencySource, FrequencyStoreError,
+    FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
 };
 use knowledge::application::import_snapshot::SnapshotDigest;
 use knowledge::domain::provenance::SourceVersionId;
@@ -346,6 +353,17 @@ impl QueueSession for InterruptedSession {
         self.0.headwords(version).await
     }
 
+    async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError> {
+        self.0.sense_counts().await
+    }
+
+    async fn english_meanings(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
+        self.0.english_meanings(version).await
+    }
+
     async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
         self.0.replace_build(build).await
     }
@@ -357,6 +375,14 @@ impl QueueSession for InterruptedSession {
     ) -> Result<(), FrequencyStoreError> {
         self.0.insert_units(version, rows).await?;
         Err(FrequencyStoreError::Unavailable)
+    }
+
+    async fn insert_meaning_ranks(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[MeaningRankRow],
+    ) -> Result<(), FrequencyStoreError> {
+        self.0.insert_meaning_ranks(version, rows).await
     }
 
     async fn commit(self: Box<Self>) -> Result<(), FrequencyStoreError> {
@@ -435,6 +461,139 @@ async fn knowledge_frequency_queue_missing_source_stops_with_its_reason() -> Res
         );
         assert_eq!(stored_builds(&owner).await?, before, "nothing changes");
         execute(&owner, restore_sql).await?;
+    }
+    Ok(())
+}
+
+type RankRow = (String, String, String, i32, Option<i32>);
+
+fn rank(concept: &str, word: &str, sense: &str, count: i32, prefix: Option<i32>) -> RankRow {
+    (
+        concept.to_owned(),
+        word.to_owned(),
+        sense.to_owned(),
+        count,
+        prefix,
+    )
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+    // `bank`: three linked senses over two parts of speech. `bat`: the top sense
+    // has no dictionary meaning. `bass`: the two top counts are equal. `car` and
+    // `auto` share one WordNet gloss and each lists the same meaning text.
+    execute(
+        &owner,
+        "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'bank%1:17:01::', 'bank', 'n',
+                 'sloping land beside a body of water; \"they pulled the canoe up\"', 25),
+                ('wordnet-3', 'bank%1:14:00::', 'bank', 'n',
+                 'a financial institution that accepts deposits', 20),
+                ('wordnet-3', 'bank%2:40:00::', 'bank', 'v',
+                 'do business with a bank or keep an account at a bank', 22),
+                ('wordnet-3', 'bat%1:05:00::', 'bat', 'n',
+                 'nocturnal mouselike mammal with forelimbs modified to form wings', 10),
+                ('wordnet-3', 'bat%1:06:00::', 'bat', 'n',
+                 'a club used for hitting a ball in various games', 4),
+                ('wordnet-3', 'bass%1:07:01::', 'bass', 'n',
+                 'the lowest part of the musical range', 5),
+                ('wordnet-3', 'bass%1:13:01::', 'bass', 'n',
+                 'the lean flesh of a saltwater fish of the family Serranidae', 5),
+                ('wordnet-3', 'car%1:06:00::', 'car', 'n',
+                 'a motor vehicle with four wheels; usually propelled by an engine', 70),
+                ('wordnet-3', 'auto%1:06:00::', 'auto', 'n',
+                 'a motor vehicle with four wheels; usually propelled by an engine', 8)",
+    )
+    .await?;
+    let meanings = [
+        (
+            "10:0",
+            "bank",
+            "noun",
+            "the sloping land beside a river or other body of water",
+        ),
+        (
+            "10:1",
+            "bank",
+            "noun",
+            "a financial institution that accepts deposits and lends money",
+        ),
+        ("10:2", "bank", "verb", "to keep an account at a bank"),
+        (
+            "11:0",
+            "bat",
+            "noun",
+            "a club used for hitting the ball in cricket or baseball",
+        ),
+        ("12:0", "bass", "noun", "the lowest part in musical harmony"),
+        (
+            "12:1",
+            "bass",
+            "noun",
+            "an edible saltwater fish of the family Serranidae",
+        ),
+        (
+            "13:0",
+            "car",
+            "noun",
+            "a motor vehicle with four wheels and an engine",
+        ),
+        (
+            "14:0",
+            "auto",
+            "noun",
+            "a motor vehicle with four wheels and an engine",
+        ),
+    ];
+    for (sense_key, word, pos, gloss) in meanings {
+        execute(
+            &owner,
+            &format!(
+                "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                     lookup_key, display_form, pos, gloss, concept_key, base_form)
+                 VALUES ('{ACTIVE_VERSION}', '{sense_key}', 'en', '{word}', '{word}', '{pos}',
+                         '{gloss}', 'c-{word}-{sense_key}', NULL)"
+            ),
+        )
+        .await?;
+    }
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("build queue")?;
+
+    let ranks: Vec<RankRow> = sqlx::query_as(
+        "SELECT concept_key, english_key, wordnet_sense_key, tag_count, prefix_rank
+         FROM knowledge.meaning_ranks
+         WHERE source_version_id::text = $1
+         ORDER BY english_key, prefix_rank NULLS LAST, wordnet_sense_key",
+    )
+    .bind(ACTIVE_VERSION)
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        ranks,
+        [
+            // Two words, one gloss: each sense ranks the meaning of its own word.
+            rank("c-auto-14:0", "auto", "auto%1:06:00::", 8, Some(1)),
+            // Linked top sense: one prefix over nouns and verbs, by count.
+            rank("c-bank-10:0", "bank", "bank%1:17:01::", 25, Some(1)),
+            rank("c-bank-10:2", "bank", "bank%2:40:00::", 22, Some(2)),
+            rank("c-bank-10:1", "bank", "bank%1:14:00::", 20, Some(3)),
+            // Tie at the top: both senses linked, no prefix.
+            rank("c-bass-12:0", "bass", "bass%1:07:01::", 5, None),
+            rank("c-bass-12:1", "bass", "bass%1:13:01::", 5, None),
+            // Unlinked top sense: the linked rarer sense is not ranked.
+            rank("c-bat-11:0", "bat", "bat%1:06:00::", 4, None),
+            rank("c-car-13:0", "car", "car%1:06:00::", 70, Some(1)),
+        ]
+    );
+    for (concept, word, sense, ..) in &ranks {
+        assert!(
+            concept.starts_with(&format!("c-{word}-")) && sense.starts_with(&format!("{word}%")),
+            "a rank belongs to one English word: {concept} {word} {sense}"
+        );
     }
     Ok(())
 }

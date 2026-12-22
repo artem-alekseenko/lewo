@@ -9,19 +9,22 @@
 //! A queue build is one transaction under the same lock. It reads the active
 //! dictionary version only after taking the lock, deletes builds of other
 //! versions, replaces the build of its own version and writes the units
-//! (FR-018).
+//! (FR-018). It also writes the meaning ranks of the build (FR-014, FR-015).
 
 use async_trait::async_trait;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::wiktionary_source::WIKTIONARY_SOURCE_ID;
-use crate::application::build_queue::{BuildRow, Headword, QueueSession, QueueStore, QueueUnitRow};
+use crate::application::build_queue::{
+    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueSession, QueueStore, QueueUnitRow,
+};
 use crate::application::import_frequency::{
     FormFrequencyRow, FrequencySession, FrequencySource, FrequencyStore, FrequencyStoreError,
     SenseCountRow, StoredSource,
 };
 use crate::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use crate::domain::frequency::{Placement, Zipf};
+use crate::domain::lexeme::LexicalCategory;
 use crate::domain::provenance::SourceVersionId;
 
 /// Name of the advisory lock held by a frequency import and a queue build.
@@ -91,6 +94,18 @@ FROM knowledge.l0_entry_senses
 WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
 GROUP BY lookup_key"#;
 
+const WORDNET_SENSES_SQL: &str = "\
+SELECT sense_key, lookup_key, pos, gloss, tag_count
+FROM knowledge.sense_counts
+WHERE source_id = 'wordnet-3'
+ORDER BY lookup_key, sense_key";
+
+const ENGLISH_MEANINGS_SQL: &str = r#"
+SELECT lookup_key, concept_key, pos, gloss
+FROM knowledge.l0_entry_senses
+WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
+ORDER BY lookup_key COLLATE "C", sense_key"#;
+
 /// Queue units and meaning ranks of a deleted build cascade.
 const DELETE_OTHER_BUILDS_SQL: &str = "\
 DELETE FROM knowledge.frequency_builds
@@ -113,6 +128,14 @@ SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.lookup_key, r.display_form,
        r.form_zipf / 100.0, r.lemma_zipf / 100.0, r.position, r.folded_into
 FROM UNNEST($2::text[], $3::text[], $4::int4[], $5::int4[], $6::int4[], $7::text[])
      AS r (lookup_key, display_form, form_zipf, lemma_zipf, position, folded_into)";
+
+const INSERT_MEANING_RANKS_SQL: &str = "\
+INSERT INTO knowledge.meaning_ranks
+    (source_version_id, concept_key, english_key, wordnet_sense_key, tag_count, prefix_rank)
+SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.english_key,
+       r.wordnet_sense_key, r.tag_count, r.prefix_rank
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::int4[], $6::int4[])
+     AS r (concept_key, english_key, wordnet_sense_key, tag_count, prefix_rank)";
 
 /// SQLSTATE class 23: a row violates a table constraint.
 const INTEGRITY_CONSTRAINT_CLASS: &str = "23";
@@ -390,6 +413,49 @@ impl QueueSession for PgQueueSession {
             .collect())
     }
 
+    async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError> {
+        let rows: Vec<(String, String, String, String, Option<i32>)> =
+            sqlx::query_as(WORDNET_SENSES_SQL)
+                .fetch_all(&mut *self.transaction)
+                .await
+                .map_err(store_error)?;
+        rows.into_iter()
+            .map(|(sense_key, lookup_key, pos, gloss, tag_count)| {
+                Ok(SenseCountRow {
+                    sense_key,
+                    lookup_key,
+                    pos,
+                    gloss,
+                    tag_count: tag_count
+                        .map(u32::try_from)
+                        .transpose()
+                        .map_err(|_| FrequencyStoreError::Unavailable)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn english_meanings(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
+        let rows: Vec<(String, Option<String>, String, String)> =
+            sqlx::query_as(ENGLISH_MEANINGS_SQL)
+                .bind(version.as_bytes().as_slice())
+                .fetch_all(&mut *self.transaction)
+                .await
+                .map_err(store_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|(key, concept_key, pos, gloss)| EnglishMeaning {
+                key,
+                concept_key,
+                category: LexicalCategory::from_source(&pos),
+                gloss,
+            })
+            .collect())
+    }
+
     async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
         let version = build.source_version_id.as_bytes().as_slice();
         let deleted = sqlx::query(DELETE_OTHER_BUILDS_SQL)
@@ -462,6 +528,46 @@ impl QueueSession for PgQueueSession {
             )
             .bind(positions)
             .bind(folded_into)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(store_error)?;
+        Ok(())
+    }
+
+    async fn insert_meaning_ranks(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[MeaningRankRow],
+    ) -> Result<(), FrequencyStoreError> {
+        let to_int =
+            |value: u32| i32::try_from(value).map_err(|_| FrequencyStoreError::RowRejected);
+        let tag_counts = rows
+            .iter()
+            .map(|row| to_int(row.tag_count))
+            .collect::<Result<Vec<i32>, _>>()?;
+        let prefix_ranks = rows
+            .iter()
+            .map(|row| row.prefix_rank.map(to_int).transpose())
+            .collect::<Result<Vec<Option<i32>>, _>>()?;
+        sqlx::query(INSERT_MEANING_RANKS_SQL)
+            .bind(version.as_bytes().as_slice())
+            .bind(
+                rows.iter()
+                    .map(|row| row.concept_key.as_str())
+                    .collect::<Vec<_>>(),
+            )
+            .bind(
+                rows.iter()
+                    .map(|row| row.english_key.as_str())
+                    .collect::<Vec<_>>(),
+            )
+            .bind(
+                rows.iter()
+                    .map(|row| row.wordnet_sense_key.as_str())
+                    .collect::<Vec<_>>(),
+            )
+            .bind(tag_counts)
+            .bind(prefix_ranks)
             .execute(&mut *self.transaction)
             .await
             .map_err(store_error)?;

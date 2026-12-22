@@ -12,6 +12,12 @@
 //! The build row records the version, both source digests and the rule
 //! versions (FR-017). Builds of other versions are deleted, and a previous
 //! build of the same version is replaced (FR-018).
+//!
+//! Meaning ranks (FR-014, FR-015, DM-006): for each English search key, its
+//! WordNet senses are linked to its own dictionary meanings by `wordnet-link/1`.
+//! One row is stored per linked, counted sense, keyed by the meaning's
+//! `concept_key`; the linked prefix over all parts of speech of the word gives
+//! `prefix_rank`. Senses and meanings of different words are never compared.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -20,13 +26,16 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 
 use crate::application::import_frequency::{
-    FormFrequencyRow, FrequencySource, FrequencyStoreError,
+    FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
 };
 use crate::application::import_snapshot::SnapshotDigest;
-use crate::application::wordnet_link::LINK_RULE;
+use crate::application::wordnet_link::{
+    DictionaryMeaning, LINK_RULE, WordnetSense, link_senses, linked_prefix,
+};
 use crate::domain::frequency::{
     Placement, QueueUnit, SenseRole, UnitFacts, build_queue as order_units,
 };
+use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::{LEXEME_NORMALIZATION_RULE, normalize};
 use crate::domain::provenance::SourceVersionId;
 
@@ -63,6 +72,30 @@ pub struct BuildRow {
     pub link_rule: &'static str,
 }
 
+/// One English dictionary meaning of the active version, translated or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnglishMeaning {
+    /// English search key of its headword.
+    pub key: String,
+    /// `concept_key` of the meaning; `None` for rows without one, which are
+    /// compared but never ranked.
+    pub concept_key: Option<String>,
+    pub category: LexicalCategory,
+    pub gloss: String,
+}
+
+/// One `meaning_ranks` row: a dictionary meaning linked to a counted WordNet
+/// sense of the same English word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeaningRankRow {
+    pub concept_key: String,
+    pub english_key: String,
+    pub wordnet_sense_key: String,
+    pub tag_count: u32,
+    /// Place in the linked prefix of the word; `None` outside it.
+    pub prefix_rank: Option<u32>,
+}
+
 /// One `queue_units` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueUnitRow {
@@ -97,6 +130,16 @@ pub trait QueueSession: Send {
         version: SourceVersionId,
     ) -> Result<Vec<Headword>, FrequencyStoreError>;
 
+    /// Every WordNet sense, ordered by search key and sense key.
+    async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError>;
+
+    /// English dictionary meanings of a dictionary version, ordered by search
+    /// key and sense key.
+    async fn english_meanings(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError>;
+
     /// Deletes the builds of other versions and the previous build of this
     /// version, then writes the build row. Returns the builds of other versions
     /// deleted.
@@ -107,6 +150,14 @@ pub trait QueueSession: Send {
         &mut self,
         version: SourceVersionId,
         rows: &[QueueUnitRow],
+    ) -> Result<(), FrequencyStoreError>;
+
+    /// Stores meaning ranks of the build written by
+    /// [`replace_build`](Self::replace_build).
+    async fn insert_meaning_ranks(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[MeaningRankRow],
     ) -> Result<(), FrequencyStoreError>;
 
     async fn commit(self: Box<Self>) -> Result<(), FrequencyStoreError>;
@@ -181,6 +232,9 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
     let headwords = session.headwords(version).await?;
     let (facts, mut displays) = unit_facts(forms, headwords);
     let units = order_units(&facts);
+    let senses = session.sense_counts().await?;
+    let meanings = session.english_meanings(version).await?;
+    let ranks = meaning_ranks(&senses, &meanings);
 
     let builds_deleted = session.replace_build(&build).await?;
     let mut positioned = 0;
@@ -203,6 +257,9 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
             }
         }
     }
+    for chunk in ranks.chunks(QUEUE_BATCH_ROWS) {
+        session.insert_meaning_ranks(version, chunk).await?;
+    }
     session.commit().await?;
     Ok(QueueBuild {
         source_version_id: version,
@@ -211,6 +268,76 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
         builds_deleted,
         duration: started.elapsed(),
     })
+}
+
+/// Meaning ranks of every English word (FR-014, FR-015, DM-006).
+///
+/// The senses of one search key are linked by `wordnet-link/1` to the meanings
+/// of the same key only. A link to a meaning without a `concept_key` cannot be
+/// stored and counts as unresolved, so it also ends the prefix. A linked sense
+/// without a count has no row: its count is unknown.
+#[must_use]
+pub fn meaning_ranks(senses: &[SenseCountRow], meanings: &[EnglishMeaning]) -> Vec<MeaningRankRow> {
+    let mut meanings_by_key: BTreeMap<&str, Vec<&EnglishMeaning>> = BTreeMap::new();
+    for meaning in meanings {
+        meanings_by_key
+            .entry(&meaning.key)
+            .or_default()
+            .push(meaning);
+    }
+    let mut senses_by_key: BTreeMap<&str, Vec<&SenseCountRow>> = BTreeMap::new();
+    for sense in senses {
+        senses_by_key
+            .entry(&sense.lookup_key)
+            .or_default()
+            .push(sense);
+    }
+
+    let mut rows = Vec::new();
+    for (key, word_senses) in senses_by_key {
+        let Some(word_meanings) = meanings_by_key.get(key) else {
+            continue;
+        };
+        let wordnet: Vec<WordnetSense<'_>> = word_senses
+            .iter()
+            .map(|sense| WordnetSense {
+                pos: &sense.pos,
+                gloss: &sense.gloss,
+                tag_count: sense.tag_count,
+            })
+            .collect();
+        let dictionary: Vec<DictionaryMeaning<'_>> = word_meanings
+            .iter()
+            .map(|meaning| DictionaryMeaning {
+                category: meaning.category,
+                gloss: &meaning.gloss,
+            })
+            .collect();
+        let links: Vec<Option<usize>> = link_senses(&wordnet, &dictionary)
+            .into_iter()
+            .map(|link| link.filter(|&index| word_meanings[index].concept_key.is_some()))
+            .collect();
+        let mut prefix_ranks: BTreeMap<usize, u32> = BTreeMap::new();
+        for (rank, index) in (1..).zip(linked_prefix(&wordnet, &links)) {
+            prefix_ranks.insert(index, rank);
+        }
+        for (index, (sense, link)) in word_senses.iter().zip(&links).enumerate() {
+            let Some(tag_count) = sense.tag_count else {
+                continue;
+            };
+            let Some(concept_key) = link.and_then(|m| word_meanings[m].concept_key.as_ref()) else {
+                continue;
+            };
+            rows.push(MeaningRankRow {
+                concept_key: concept_key.clone(),
+                english_key: key.to_owned(),
+                wordnet_sense_key: sense.sense_key.clone(),
+                tag_count,
+                prefix_rank: prefix_ranks.get(&index).copied(),
+            });
+        }
+    }
+    rows
 }
 
 /// Facts and display forms of every unit, keyed by English search key.
@@ -245,8 +372,189 @@ fn unit_facts(
 
 #[cfg(test)]
 mod tests {
-    use super::{FormFrequencyRow, Headword, SenseRole, unit_facts};
+    use super::{
+        EnglishMeaning, FormFrequencyRow, Headword, MeaningRankRow, SenseCountRow, SenseRole,
+        meaning_ranks, unit_facts,
+    };
     use crate::domain::frequency::Zipf;
+    use crate::domain::lexeme::LexicalCategory;
+
+    fn sense(key: &str, word: &str, pos: &str, gloss: &str, count: Option<u32>) -> SenseCountRow {
+        SenseCountRow {
+            sense_key: key.to_owned(),
+            lookup_key: word.to_owned(),
+            pos: pos.to_owned(),
+            gloss: gloss.to_owned(),
+            tag_count: count,
+        }
+    }
+
+    fn meaning(
+        word: &str,
+        concept: Option<&str>,
+        category: LexicalCategory,
+        gloss: &str,
+    ) -> EnglishMeaning {
+        EnglishMeaning {
+            key: word.to_owned(),
+            concept_key: concept.map(str::to_owned),
+            category,
+            gloss: gloss.to_owned(),
+        }
+    }
+
+    #[test]
+    fn ranks_follow_the_linked_prefix_of_each_word() {
+        use LexicalCategory::{Noun, Verb};
+        let senses = [
+            sense(
+                "auto%1",
+                "auto",
+                "n",
+                "a motor vehicle with four wheels; usually propelled by an engine",
+                Some(8),
+            ),
+            sense(
+                "bank%1",
+                "bank",
+                "n",
+                "sloping land beside a body of water; \"they pulled the canoe up\"",
+                Some(25),
+            ),
+            sense(
+                "bank%2",
+                "bank",
+                "n",
+                "a financial institution that accepts deposits",
+                Some(20),
+            ),
+            sense(
+                "bank%3",
+                "bank",
+                "v",
+                "do business with a bank or keep an account at a bank",
+                Some(22),
+            ),
+            sense(
+                "bass%1",
+                "bass",
+                "n",
+                "the lowest part of the musical range",
+                Some(5),
+            ),
+            sense(
+                "bass%2",
+                "bass",
+                "n",
+                "the lean flesh of a saltwater fish of the family Serranidae",
+                Some(5),
+            ),
+            sense(
+                "bat%1",
+                "bat",
+                "n",
+                "nocturnal mouselike mammal with forelimbs modified to form wings",
+                Some(10),
+            ),
+            sense(
+                "bat%2",
+                "bat",
+                "n",
+                "a club used for hitting a ball in various games",
+                Some(4),
+            ),
+            sense(
+                "car%1",
+                "car",
+                "n",
+                "a motor vehicle with four wheels; usually propelled by an engine",
+                Some(70),
+            ),
+            sense(
+                "cow%1",
+                "cow",
+                "n",
+                "mature female of mammals of which the male is called bull",
+                Some(9),
+            ),
+        ];
+        let meanings = [
+            meaning(
+                "auto",
+                Some("c-auto"),
+                Noun,
+                "a motor vehicle with four wheels and an engine",
+            ),
+            meaning(
+                "bank",
+                Some("c-shore"),
+                Noun,
+                "the sloping land beside a river or other body of water",
+            ),
+            meaning(
+                "bank",
+                Some("c-money"),
+                Noun,
+                "a financial institution that accepts deposits and lends money",
+            ),
+            meaning(
+                "bank",
+                Some("c-account"),
+                Verb,
+                "to keep an account at a bank",
+            ),
+            meaning(
+                "bass",
+                Some("c-low"),
+                Noun,
+                "the lowest part in musical harmony",
+            ),
+            meaning(
+                "bass",
+                Some("c-fish"),
+                Noun,
+                "an edible saltwater fish of the family Serranidae",
+            ),
+            meaning(
+                "bat",
+                Some("c-club"),
+                Noun,
+                "a club used for hitting the ball in cricket or baseball",
+            ),
+            meaning(
+                "car",
+                Some("c-car"),
+                Noun,
+                "a motor vehicle with four wheels and an engine",
+            ),
+            meaning(
+                "cow",
+                None,
+                Noun,
+                "a mature female of mammals of which the male is a bull",
+            ),
+        ];
+        let row = |concept: &str, word: &str, key: &str, count, rank| MeaningRankRow {
+            concept_key: concept.to_owned(),
+            english_key: word.to_owned(),
+            wordnet_sense_key: key.to_owned(),
+            tag_count: count,
+            prefix_rank: rank,
+        };
+        assert_eq!(
+            meaning_ranks(&senses, &meanings),
+            [
+                row("c-auto", "auto", "auto%1", 8, Some(1)),
+                row("c-shore", "bank", "bank%1", 25, Some(1)),
+                row("c-money", "bank", "bank%2", 20, Some(3)),
+                row("c-account", "bank", "bank%3", 22, Some(2)),
+                row("c-low", "bass", "bass%1", 5, None),
+                row("c-fish", "bass", "bass%2", 5, None),
+                row("c-club", "bat", "bat%2", 4, None),
+                row("c-car", "car", "car%1", 70, Some(1)),
+            ]
+        );
+    }
 
     #[test]
     fn every_wordfreq_key_and_headword_is_a_unit_with_base_keys() {
