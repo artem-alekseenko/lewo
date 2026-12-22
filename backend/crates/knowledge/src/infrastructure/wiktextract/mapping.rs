@@ -32,6 +32,13 @@
 //! counterparts, compared on the search key in Latin letters, is listed for the same
 //! meaning in either script. Forms of other meanings never decide.
 //!
+//! Where a meaning keeps a Serbian Cyrillic form and no Latin form, each Cyrillic row
+//! is followed by a derived `sr-Latn` row (feature 020 FR-008). It carries the rule
+//! `sr-cyrl-latn/1` and the Cyrillic display form, and is counted as `sr_derived_latin`.
+//! A form with a letter outside the Serbian alphabet gets no derived row. Lines can
+//! share a meaning, so a whole snapshot keeps a derived row only if no line lists a
+//! Latin form for its meaning ([`DerivedLatinRows`]).
+//!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
 //!
@@ -48,7 +55,7 @@ use super::model::{WiktextractLine, WiktextractSense, WiktextractTranslation};
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
-use crate::domain::serbian::ekavian_counterparts;
+use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
 pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/2";
@@ -89,6 +96,10 @@ pub struct L0Translation {
     pub variant_tags: Vec<&'static str>,
     /// Order of the row in the source line, from 0.
     pub position: usize,
+    /// Rule of a derived row (`sr-cyrl-latn/1`); set together with `derived_from`.
+    pub derivation: Option<&'static str>,
+    /// Display form of the Cyrillic row a derived row comes from.
+    pub derived_from: Option<String>,
 }
 
 /// Rows produced from one line.
@@ -128,6 +139,8 @@ pub struct MappingCounts {
     /// Serbian translations with an ekavian counterpart listed for the same
     /// meaning (feature 020 FR-007).
     pub sr_ekavian_pair: u64,
+    /// Latin rows derived from Cyrillic ones (feature 020 FR-008). Not a drop.
+    pub sr_derived_latin: u64,
     /// Rows equal in key to a row already produced from the same line.
     pub duplicates: u64,
 }
@@ -276,11 +289,17 @@ pub fn map_line(
                 search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
                 display_form: form.display().to_owned(),
                 variant_tags: variant_tags.to_vec(),
+                derivation: None,
+                derived_from: None,
             });
         }
     }
 
     drop_ekavian_pairs(&mut mapped.translations, counts);
+    add_derived_latin(&mut mapped.translations, counts);
+    for (position, translation) in mapped.translations.iter_mut().enumerate() {
+        translation.position = position;
+    }
 
     // English senses for translation groups whose label matched no gloss, in
     // order of first appearance.
@@ -302,7 +321,7 @@ pub fn map_line(
 }
 
 /// Drops each Serbian row that has an ekavian counterpart listed for the same
-/// meaning and numbers the remaining rows again from 0.
+/// meaning.
 fn drop_ekavian_pairs(translations: &mut Vec<L0Translation>, counts: &mut MappingCounts) {
     let serbian = |t: &L0Translation| matches!(t.lang, "sr-Cyrl" | "sr-Latn");
     let search_key =
@@ -324,8 +343,92 @@ fn drop_ekavian_pairs(translations: &mut Vec<L0Translation>, counts: &mut Mappin
     counts.sr_ekavian_pair += paired.iter().filter(|&&p| p).count() as u64;
     let mut paired = paired.into_iter();
     translations.retain(|_| !paired.next().unwrap_or(false));
-    for (position, translation) in translations.iter_mut().enumerate() {
-        translation.position = position;
+}
+
+/// Adds after each Serbian Cyrillic row of a meaning without a Latin row its derived
+/// Latin row, once per meaning and match key.
+fn add_derived_latin(translations: &mut Vec<L0Translation>, counts: &mut MappingCounts) {
+    let with_latin: HashSet<String> = translations
+        .iter()
+        .filter(|t| t.lang == "sr-Latn")
+        .map(|t| t.concept_key.clone())
+        .collect();
+    let mut derived_keys = HashSet::new();
+    for row in std::mem::take(translations) {
+        let derived = (row.lang == "sr-Cyrl" && !with_latin.contains(&row.concept_key))
+            .then(|| derived_latin_row(&row))
+            .flatten()
+            .filter(|d| derived_keys.insert((d.concept_key.clone(), d.lookup_key.clone())));
+        translations.push(row);
+        if let Some(derived) = derived {
+            counts.sr_derived_latin += 1;
+            translations.push(derived);
+        }
+    }
+}
+
+/// The `sr-cyrl-latn/1` Latin row of a Serbian Cyrillic row, if its form derives.
+fn derived_latin_row(cyrillic: &L0Translation) -> Option<L0Translation> {
+    let form = normalize("sr-Latn", &derive_latin(&cyrillic.display_form)?).ok()?;
+    Some(L0Translation {
+        concept_key: cyrillic.concept_key.clone(),
+        lang: "sr-Latn",
+        lookup_key: form.match_key().to_owned(),
+        search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
+        display_form: form.display().to_owned(),
+        variant_tags: Vec::new(),
+        position: cyrillic.position,
+        derivation: Some(SERBIAN_DERIVATION_RULE),
+        derived_from: Some(cyrillic.display_form.clone()),
+    })
+}
+
+/// Derived Latin rows of a whole snapshot (feature 020 FR-008). Several lines can
+/// give rows to one meaning, so a row derived on one line is held until the last line
+/// and released only if no line lists a Latin form for its meaning.
+#[derive(Debug, Default)]
+pub struct DerivedLatinRows {
+    listed_latin: HashSet<String>,
+    held: Vec<L0Translation>,
+    held_keys: HashSet<(String, String)>,
+    /// Derived rows already counted by `map_line` that will not be stored.
+    withdrawn: u64,
+}
+
+impl DerivedLatinRows {
+    /// Takes the derived rows out of one mapped line and notes the meanings for which
+    /// the line lists a Latin form.
+    pub fn hold(&mut self, translations: &mut Vec<L0Translation>) {
+        for row in std::mem::take(translations) {
+            if row.derivation.is_none() {
+                if row.lang == "sr-Latn" {
+                    self.listed_latin.insert(row.concept_key.clone());
+                }
+                translations.push(row);
+            } else if self
+                .held_keys
+                .insert((row.concept_key.clone(), row.lookup_key.clone()))
+            {
+                self.held.push(row);
+            } else {
+                self.withdrawn += 1;
+            }
+        }
+    }
+
+    /// Derived rows of meanings without a listed Latin form, once per meaning and
+    /// match key. Withdrawn rows are taken off the counts of `map_line`.
+    pub fn release(self, counts: &mut MappingCounts) -> Vec<L0Translation> {
+        let held = self.held.len();
+        let released: Vec<L0Translation> = self
+            .held
+            .into_iter()
+            .filter(|row| !self.listed_latin.contains(&row.concept_key))
+            .collect();
+        let withdrawn = self.withdrawn + (held - released.len()) as u64;
+        counts.sr_derived_latin = counts.sr_derived_latin.saturating_sub(withdrawn);
+        counts.translations = counts.translations.saturating_sub(withdrawn);
+        released
     }
 }
 

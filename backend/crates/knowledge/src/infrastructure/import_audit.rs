@@ -139,6 +139,7 @@ mod tests {
             batches: 1,
             languages,
             dropped: Vec::new(),
+            derived: Vec::new(),
         };
         let audit = JsonLinesImportAudit::new(Vec::new());
         audit

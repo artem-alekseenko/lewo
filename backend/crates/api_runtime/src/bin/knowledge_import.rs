@@ -107,6 +107,9 @@ fn print_report(report: &ImportReport) {
     for (name, count) in &report.dropped {
         println!("  dropped {name}: {count}");
     }
+    for (name, count) in &report.derived {
+        println!("  derived {name}: {count}");
+    }
 }
 
 fn print_activation(activation: &Activation) {

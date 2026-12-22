@@ -3,17 +3,20 @@
 
 use std::io::Read;
 
-use super::mapping::{MappingCounts, map_line};
+use super::mapping::{DerivedLatinRows, L0Translation, MappingCounts, map_line};
 use super::reader::SnapshotReader;
 use crate::application::import_snapshot::{
     EntrySenseRow, SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
     TranslationRow,
 };
 
-/// A gzip Wiktextract snapshot mapped to L0 rows.
+/// A gzip Wiktextract snapshot mapped to L0 rows. Derived Latin rows come after the
+/// last line, once every line has been seen (feature 020 FR-008).
 pub struct WiktextractSnapshot<R: Read> {
     reader: SnapshotReader<R>,
     counts: MappingCounts,
+    /// `None` once the derived rows were returned.
+    derived: Option<DerivedLatinRows>,
 }
 
 impl<R: Read> WiktextractSnapshot<R> {
@@ -22,7 +25,22 @@ impl<R: Read> WiktextractSnapshot<R> {
         Self {
             reader: SnapshotReader::new(compressed),
             counts: MappingCounts::default(),
+            derived: Some(DerivedLatinRows::default()),
         }
+    }
+}
+
+fn translation_row(row: L0Translation) -> TranslationRow {
+    TranslationRow {
+        concept_key: row.concept_key,
+        lang: row.lang.to_owned(),
+        lookup_key: row.lookup_key,
+        search_key: row.search_key,
+        display_form: row.display_form,
+        position: i32::try_from(row.position).unwrap_or(i32::MAX),
+        variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
+        derivation: row.derivation.map(str::to_owned),
+        derived_from: row.derived_from,
     }
 }
 
@@ -33,9 +51,19 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
             .next_line()
             .map_err(|error| SnapshotError(error.to_string()))?
         else {
-            return Ok(None);
+            let Some(derived) = self.derived.take() else {
+                return Ok(None);
+            };
+            let translations = derived.release(&mut self.counts);
+            return Ok(Some(SnapshotRows {
+                entry_senses: Vec::new(),
+                translations: translations.into_iter().map(translation_row).collect(),
+            }));
         };
-        let mapped = map_line(self.counts.lines + 1, &line, &mut self.counts);
+        let mut mapped = map_line(self.counts.lines + 1, &line, &mut self.counts);
+        if let Some(derived) = &mut self.derived {
+            derived.hold(&mut mapped.translations);
+        }
         Ok(Some(SnapshotRows {
             entry_senses: mapped
                 .entry_senses
@@ -54,15 +82,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
             translations: mapped
                 .translations
                 .into_iter()
-                .map(|row| TranslationRow {
-                    concept_key: row.concept_key,
-                    lang: row.lang.to_owned(),
-                    lookup_key: row.lookup_key,
-                    search_key: row.search_key,
-                    display_form: row.display_form,
-                    position: i32::try_from(row.position).unwrap_or(i32::MAX),
-                    variant_tags: row.variant_tags.iter().map(|&t| t.to_owned()).collect(),
-                })
+                .map(translation_row)
                 .collect(),
         }))
     }
@@ -90,6 +110,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                 ("sr_ekavian_pair", c.sr_ekavian_pair),
                 ("duplicates", c.duplicates),
             ],
+            derived: vec![("sr_derived_latin", c.sr_derived_latin)],
         })
     }
 }
@@ -103,7 +124,7 @@ mod tests {
     use sha2::{Digest as _, Sha256};
 
     use super::WiktextractSnapshot;
-    use crate::application::import_snapshot::SnapshotSource;
+    use crate::application::import_snapshot::{SnapshotSource, TranslationRow};
 
     #[test]
     fn maps_lines_and_reports_the_compressed_digest() {
@@ -129,5 +150,46 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         assert_eq!(summary.digest.to_hex(), expected);
+    }
+
+    /// Rows and the derived count of a snapshot read to its end.
+    fn read_all(lines: &[&str]) -> (Vec<TranslationRow>, Vec<(&'static str, u64)>) {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        for line in lines {
+            encoder.write_all(line.as_bytes()).expect("write");
+            encoder.write_all(b"\n").expect("write");
+        }
+        let compressed = encoder.finish().expect("gzip");
+        let mut snapshot = WiktextractSnapshot::new(compressed.as_slice());
+        let mut translations = Vec::new();
+        while let Some(rows) = snapshot.next_rows().expect("line") {
+            translations.extend(rows.translations);
+        }
+        (translations, snapshot.finish().expect("digest").derived)
+    }
+
+    #[test]
+    fn derives_latin_only_for_meanings_no_line_lists_in_latin() {
+        // Feature 020 FR-008, FR-009: lines that share a meaning decide together.
+        let water_cyrillic = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["liquid"]}],"translations":[{"code":"sh","word":"вода","tags":["Cyrillic"]}]}"#;
+        let water_latin = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["liquid"]}],"translations":[{"code":"sh","word":"voda","tags":["Latin"]}]}"#;
+        let life = r#"{"word":"life","lang_code":"en","pos":"noun","senses":[{"glosses":["being alive"]}],"translations":[{"code":"sh","word":"живот","tags":["Cyrillic"]}]}"#;
+        for lines in [
+            [water_cyrillic, water_latin, life, life],
+            [water_latin, life, water_cyrillic, life],
+        ] {
+            let (translations, derived) = read_all(&lines);
+            let rows: Vec<_> = translations
+                .iter()
+                .filter(|t| t.lang == "sr-Latn")
+                .map(|t| (t.display_form.as_str(), t.derivation.as_deref()))
+                .collect();
+            assert_eq!(
+                rows,
+                [("voda", None), ("život", Some("sr-cyrl-latn/1"))],
+                "{lines:?}"
+            );
+            assert_eq!(derived, [("sr_derived_latin", 1)], "{lines:?}");
+        }
     }
 }

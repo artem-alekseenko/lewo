@@ -97,6 +97,10 @@ pub struct TranslationRow {
     pub variant_tags: Vec<String>,
     /// Order of the row in its source line, from 0.
     pub position: i32,
+    /// Rule of a derived row (020 FR-008); set together with `derived_from`.
+    pub derivation: Option<String>,
+    /// Display form the derived row comes from.
+    pub derived_from: Option<String>,
 }
 
 /// Rows of one snapshot line, or one storage batch.
@@ -136,6 +140,8 @@ pub struct SnapshotSummary {
     pub lines: u64,
     /// Named counts of source data that the mapping dropped (research R2, R3).
     pub dropped: Vec<(&'static str, u64)>,
+    /// Named counts of rows that the mapping derived (020 FR-009).
+    pub derived: Vec<(&'static str, u64)>,
 }
 
 /// The snapshot could not be read: an I/O error, an oversized or malformed line.
@@ -218,6 +224,7 @@ pub struct ImportReport {
     pub batches: u64,
     pub languages: LanguageCountMap,
     pub dropped: Vec<(&'static str, u64)>,
+    pub derived: Vec<(&'static str, u64)>,
 }
 
 /// Why an import failed. Every variant except `Audit` leaves no version.
@@ -325,6 +332,7 @@ pub async fn import_snapshot<S: SnapshotSource>(
         batches,
         languages,
         dropped: summary.dropped,
+        derived: summary.derived,
     };
     audit
         .record_import(source_id, &report)
@@ -476,6 +484,7 @@ mod tests {
                 digest: self.digest,
                 lines: 3,
                 dropped: vec![("ambiguous_untagged", 1)],
+                derived: vec![("sr_derived_latin", 2)],
             })
         }
     }
@@ -503,6 +512,8 @@ mod tests {
                     display_form: "собака".to_owned(),
                     variant_tags: Vec::new(),
                     position: 0,
+                    derivation: None,
+                    derived_from: None,
                 })
                 .collect(),
         }
@@ -543,6 +554,7 @@ mod tests {
         assert_eq!(report.languages["en"].entry_senses, 4_000);
         assert_eq!(report.languages["ru"].translations, 21_000);
         assert_eq!(report.dropped, [("ambiguous_untagged", 1)]);
+        assert_eq!(report.derived, [("sr_derived_latin", 2)]);
     }
 
     #[test]

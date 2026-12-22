@@ -143,6 +143,7 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             unmapped_variant: 1,
             sr_out_of_scope_label: 0,
             sr_ekavian_pair: 0,
+            sr_derived_latin: 0,
             duplicates: 0,
         }
     );
@@ -322,6 +323,7 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             unmapped_variant: 1,
             sr_out_of_scope_label: 0,
             sr_ekavian_pair: 0,
+            sr_derived_latin: 0,
             duplicates: 0,
         }
     );
@@ -412,6 +414,8 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
             // Equal keys leave the search key empty.
             ("ru", "запор", "запор", None),
             ("sr-Cyrl", "бра\u{30F}ва", "br\u{201}va", Some("brava")),
+            // The meaning has no Latin form, so one is derived (FR-008).
+            ("sr-Latn", "br\u{201}va", "br\u{201}va", Some("brava")),
         ]
     );
     assert_eq!(counts.duplicates, 0);
@@ -507,8 +511,9 @@ fn knowledge_wiktextract_mapping_serbian_ekavian_pairs() {
     };
     assert_eq!(forms("milk"), vec!["mleko"]);
     assert_eq!(forms("stressed milk"), vec!["ml\u{e9}ko"]);
-    // Cyrillic forms are compared on their Latin search key.
-    assert_eq!(forms("cyrillic milk"), vec!["млеко"]);
+    // Cyrillic forms are compared on their Latin search key; the kept one has no
+    // Latin form, so a Latin row is derived (FR-008).
+    assert_eq!(forms("cyrillic milk"), vec!["млеко", "mleko"]);
     assert_eq!(forms("doctor"), vec!["lekar"]);
     for (gloss, form) in [
         ("field", "polje"),
@@ -529,7 +534,87 @@ fn knowledge_wiktextract_mapping_serbian_ekavian_pairs() {
 
     // `mlijeko`, `mlijéko`, `млијеко`, `ljekar`, `vaseljena` and `tijelo`.
     assert_eq!(counts.sr_ekavian_pair, 6);
-    assert_eq!(counts.translations, 12);
+    assert_eq!(counts.sr_derived_latin, 1);
+    assert_eq!(counts.translations, 13);
     let positions: Vec<_> = mapped.translations.iter().map(|t| t.position).collect();
-    assert_eq!(positions, (0..12).collect::<Vec<_>>());
+    assert_eq!(positions, (0..13).collect::<Vec<_>>());
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_derived_latin() {
+    // Feature 020 FR-008 and FR-009: the derivation rows of the data-model.md case
+    // table. Each `sense` label is one meaning of `life`.
+    let line = parse_line(
+        r#"{"word":"life","lang_code":"en","pos":"noun","senses":[{"glosses":["being alive"]}],
+            "translations":[
+              {"code":"sh","word":"млеко","sense":"milk","tags":["Cyrillic"]},
+              {"code":"sh","word":"млијеко","sense":"milk","tags":["Cyrillic"]},
+              {"code":"sh","word":"вода","sense":"water","tags":["Cyrillic"]},
+              {"code":"sh","word":"voda","sense":"water","tags":["Latin"]},
+              {"code":"sh","word":"жѝвот","sense":"being alive","tags":["Cyrillic"]},
+              {"code":"sh","word":"Љубав","sense":"love"},
+              {"code":"sh","word":"йог","sense":"yoga","tags":["Cyrillic"]}]}"#,
+    )
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let mapped = map_line(1, &line, &mut counts);
+    let meaning = |gloss: &str| format!("life{SEP}noun{SEP}{gloss}");
+    let rows = |gloss: &str| -> Vec<(&str, &str, Option<&str>, Option<&str>)> {
+        mapped
+            .translations
+            .iter()
+            .filter(|t| t.concept_key == meaning(gloss))
+            .map(|t| {
+                (
+                    t.lang,
+                    t.display_form.as_str(),
+                    t.derivation,
+                    t.derived_from.as_deref(),
+                )
+            })
+            .collect()
+    };
+    let derived = Some("sr-cyrl-latn/1");
+    assert_eq!(
+        rows("milk"),
+        vec![
+            ("sr-Cyrl", "млеко", None, None),
+            ("sr-Latn", "mleko", derived, Some("млеко")),
+        ]
+    );
+    assert_eq!(
+        rows("water"),
+        vec![
+            ("sr-Cyrl", "вода", None, None),
+            ("sr-Latn", "voda", None, None)
+        ]
+    );
+    assert_eq!(
+        rows("being alive"),
+        vec![
+            ("sr-Cyrl", "жѝвот", None, None),
+            ("sr-Latn", "žìvot", derived, Some("жѝвот")),
+        ]
+    );
+    assert_eq!(
+        rows("love"),
+        vec![
+            ("sr-Cyrl", "Љубав", None, None),
+            ("sr-Latn", "Ljubav", derived, Some("Љубав")),
+        ]
+    );
+    // A letter outside the Serbian alphabet gives no derived row.
+    assert_eq!(rows("yoga"), vec![("sr-Cyrl", "йог", None, None)]);
+    let derived_row = mapped
+        .translations
+        .iter()
+        .find(|t| t.display_form == "žìvot")
+        .expect("derived row");
+    assert!(derived_row.variant_tags.is_empty());
+
+    assert_eq!(counts.sr_ekavian_pair, 1);
+    assert_eq!(counts.sr_derived_latin, 3);
+    assert_eq!(counts.translations, 9);
+    let positions: Vec<_> = mapped.translations.iter().map(|t| t.position).collect();
+    assert_eq!(positions, (0..9).collect::<Vec<_>>());
 }

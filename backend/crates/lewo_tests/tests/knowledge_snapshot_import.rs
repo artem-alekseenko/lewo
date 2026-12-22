@@ -349,3 +349,101 @@ async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<(
     );
     Ok(())
 }
+
+/// Feature 020 FR-008, FR-009: a meaning with a Cyrillic form only gets a derived Latin
+/// row with its rule and Cyrillic form, and the import report counts it.
+#[tokio::test]
+async fn knowledge_snapshot_import_stores_derived_latin_rows() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_derived_latin")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"life","lang_code":"en","pos":"noun","senses":[{"glosses":["Being alive."]}],"translations":[{"code":"sh","word":"жѝвот","tags":["Cyrillic"]}]}"#;
+    let (snapshot, digest) = gzip_lines(&[line])?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("serbian-derived"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import Cyrillic-only snapshot")?;
+    assert_eq!(report.derived, [("sr_derived_latin", 1)]);
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT lang, display_form, derivation, derived_from
+           FROM knowledge.l0_translations ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            ("sr-Cyrl".to_owned(), "жѝвот".to_owned(), None, None),
+            (
+                "sr-Latn".to_owned(),
+                "žìvot".to_owned(),
+                Some("sr-cyrl-latn/1".to_owned()),
+                Some("жѝвот".to_owned())
+            ),
+        ]
+    );
+
+    // Two lines of one meaning list `вода` and `voda`: in either order the meaning
+    // has a Latin form, so `voda` is stored as listed and nothing is derived.
+    let cyrillic = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["Liquid."]}],"translations":[{"code":"sh","word":"вода","tags":["Cyrillic"]}]}"#;
+    let latin = r#"{"word":"water","lang_code":"en","pos":"noun","senses":[{"glosses":["Liquid."]}],"translations":[{"code":"sh","word":"voda","tags":["Latin"]}]}"#;
+    for (version, lines) in [
+        ("water-1", [cyrillic, latin]),
+        ("water-2", [latin, cyrillic]),
+    ] {
+        let (snapshot, digest) = gzip_lines(&lines)?;
+        let report = runtime
+            .import_wiktextract(snapshot.as_slice(), label(version), digest, std::io::sink())
+            .await
+            .with_context(|| format!("import {version}"))?;
+        assert_eq!(report.derived, [("sr_derived_latin", 0)], "{version}");
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT t.lang, t.display_form, t.derivation, t.derived_from
+               FROM knowledge.l0_translations t
+               JOIN knowledge.source_versions v USING (source_version_id)
+              WHERE v.version_label = $1
+              ORDER BY t.lang",
+        )
+        .bind(version)
+        .fetch_all(&owner)
+        .await?;
+        assert_eq!(
+            rows,
+            vec![
+                ("sr-Cyrl".to_owned(), "вода".to_owned(), None, None),
+                ("sr-Latn".to_owned(), "voda".to_owned(), None, None),
+            ],
+            "{version}"
+        );
+    }
+    Ok(())
+}
+
+/// A gzip snapshot of JSON lines and the SHA-256 of its compressed bytes.
+fn gzip_lines(lines: &[&str]) -> Result<(Vec<u8>, SnapshotDigest)> {
+    use std::io::Write as _;
+
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for line in lines {
+        encoder.write_all(line.as_bytes())?;
+        encoder.write_all(b"\n")?;
+    }
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    Ok((snapshot, digest))
+}

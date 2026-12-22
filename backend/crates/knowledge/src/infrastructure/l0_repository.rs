@@ -48,16 +48,19 @@ RETURNING lang";
 
 /// The same translation can appear on two entry lines of one word and part of
 /// speech; it is stored once. Variant tags contain no comma. The search key is NULL
-/// where it equals the match key (020 FR-004).
+/// where it equals the match key (020 FR-004). A derived row carries its rule and
+/// Cyrillic form; other rows have NULL in both (020 FR-008).
 const INSERT_TRANSLATIONS_SQL: &str = "\
 INSERT INTO knowledge.l0_translations
     (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
-     position, search_key)
+     position, search_key, derivation, derived_from)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.lang, r.lookup_key,
-       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position, r.search_key
+       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position, r.search_key,
+       r.derivation, r.derived_from
 FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[],
-            $8::text[])
-     AS r (concept_key, lang, lookup_key, display_form, tags, position, search_key)
+            $8::text[], $9::text[], $10::text[])
+     AS r (concept_key, lang, lookup_key, display_form, tags, position, search_key,
+           derivation, derived_from)
 ON CONFLICT DO NOTHING
 RETURNING lang";
 
@@ -294,6 +297,16 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(
                     rows.iter()
                         .map(|r| r.search_key.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.derivation.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.derived_from.as_deref())
                         .collect::<Vec<Option<&str>>>(),
                 )
                 .fetch_all(&mut *self.transaction)
