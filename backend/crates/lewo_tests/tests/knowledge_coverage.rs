@@ -25,8 +25,17 @@
 //! c-run none (only `zh`, and `fr` in the superseded version); c-bank-1 it, ru,
 //! sr-Cyrl, sr-Latn (derived only); c-field ru, he, sr-Cyrl, sr-Latn; c-dog fr,
 //! pt-BR, pt-PT, sr-Latn. Ranked: c-water-1, c-water-2, c-dog.
+//!
+//! T030 (AC-US4-002, contracts/README.md "Operator command"): the composition of
+//! `coverage --top N[,N...]` exits 2 with the reason while no current build
+//! exists, and its text shows each metric as numerator / denominator, the
+//! derived Latin cells and the unverified Serbian forms on their own lines, and
+//! ends with the closing sentence of data-model.md.
 
 use anyhow::{Context, Result};
+use api_runtime::composition::knowledge_import::{
+    COVERAGE_CLOSING, KnowledgeImportConnection, coverage_text, parse_tops, run_coverage_read,
+};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use knowledge::application::build_queue::{QueueReadError, StaleBuild};
 use knowledge::application::coverage::{
@@ -362,6 +371,84 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
                 unverified("c-field", "sr-Latn", "polje"),
             ],
         }
+    );
+    Ok(())
+}
+
+/// Import URL of `db` whose sessions start as the operator import role.
+fn import_connection(db: &IsolatedDatabase) -> Result<KnowledgeImportConnection> {
+    let mut url = url::Url::parse(&db.database_url()).context("database URL")?;
+    url.query_pairs_mut()
+        .append_pair("options", "-c role=lewo_knowledge_import");
+    KnowledgeImportConnection::new(url.to_string()).context("import connection")
+}
+
+#[tokio::test]
+async fn knowledge_coverage_operator_command_prints_the_report_text() -> Result<()> {
+    assert_eq!(
+        parse_tops("1000,3000").map_err(anyhow::Error::msg)?,
+        [1000, 3000]
+    );
+    assert!(parse_tops("1000,").is_err());
+    assert!(parse_tops("ten").is_err());
+
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_coverage_operator")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed_dictionary(&owner).await?;
+    let connection = import_connection(&db)?;
+
+    let error = run_coverage_read(&connection, &[10])
+        .await
+        .expect_err("no current build");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "no build".to_owned())
+    );
+
+    seed_build(&owner).await?;
+    let reports = run_coverage_read(&connection, &[3, 10])
+        .await
+        .context("coverage")?;
+    let texts: Vec<String> = reports.iter().map(coverage_text).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(
+        texts[0].starts_with("coverage of the first 3 units\nwords in the dictionary: 2 / 3\n")
+    );
+    assert!(texts[0].ends_with(&format!(
+        "not verified Serbian forms: 0\n{COVERAGE_CLOSING}"
+    )));
+    assert_eq!(
+        texts[1],
+        "coverage of the first 10 units
+words in the dictionary: 7 / 8
+words with a translated meaning: 5 / 7
+meanings without translation: 1 / 6
+meanings with a translation: 5 / 6
+filled cells: 25 / 66
+fully translated meanings: 1 / 6
+fr: meanings 3 / 6, words 3 / 7
+it: meanings 2 / 6, words 2 / 7
+pt-BR: meanings 2 / 6, words 3 / 7
+pt-PT: meanings 2 / 6, words 3 / 7
+ru: meanings 3 / 6, words 3 / 7
+ar: meanings 1 / 6, words 1 / 7
+he: meanings 2 / 6, words 2 / 7
+sr-Cyrl: meanings 3 / 6, words 3 / 7
+sr-Latn: meanings 5 / 6, words 5 / 7
+zh-Hans: meanings 1 / 6, words 1 / 7
+zh-Hant: meanings 1 / 6, words 1 / 7
+meanings with a rank: 3 / 6
+cells filled only by derived sr-Latn rows: 1
+not verified Serbian forms: 2
+  c-field\tsr-Cyrl\tпоље
+  c-field\tsr-Latn\tpolje
+Completeness of the meanings the dictionary lists. Missing meanings and correctness are not measured."
     );
     Ok(())
 }

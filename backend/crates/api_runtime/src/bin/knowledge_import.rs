@@ -6,20 +6,21 @@
 //! --version-label <label>`
 //! `knowledge_import rank`
 //! `knowledge_import queue --limit <n>`
+//! `knowledge_import coverage --top <n>[,<n>...]`
 //!
 //! Loads only `LEWO_DATABASE_KNOWLEDGE_IMPORT_URL` and starts no HTTP server, workers,
 //! Firebase integration, static assets, migrations, or generic application composition.
-//! Any failure exits non-zero; `queue` without a current build and `rank` without a
-//! loaded source exit 2 with the reason (feature 020 contracts/README.md).
+//! Any failure exits non-zero; `queue` and `coverage` without a current build and `rank`
+//! without a loaded source exit 2 with the reason (feature 020 contracts/README.md).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use api_runtime::composition::knowledge_import::{
-    FrequencyImportRequest, KnowledgeImportConnection, SnapshotImportRequest, queue_line,
-    run_frequency_import, run_queue_build, run_queue_read, run_snapshot_import,
-    run_version_activation,
+    FrequencyImportRequest, KnowledgeImportConnection, SnapshotImportRequest, coverage_text,
+    parse_tops, queue_line, run_coverage_read, run_frequency_import, run_queue_build,
+    run_queue_read, run_snapshot_import, run_version_activation,
 };
 use knowledge::application::activate_version::Activation;
 use knowledge::application::build_queue::QueueBuild;
@@ -29,7 +30,8 @@ use knowledge::application::import_snapshot::{ImportReport, VersionLabel};
 const USAGE: &str = "usage: knowledge_import import --file <path> --sha256 <digest> \
 --version-label <label>\n       knowledge_import activate --version-label <label>\n       \
 knowledge_import frequency --source <wordfreq-en|wordnet-3> --file <path> --sha256 <digest> \
---version-label <label>\n       knowledge_import rank\n       knowledge_import queue --limit <n>";
+--version-label <label>\n       knowledge_import rank\n       knowledge_import queue --limit <n>\n       \
+knowledge_import coverage --top <n>[,<n>...]";
 
 enum Command {
     Import(SnapshotImportRequest),
@@ -37,6 +39,7 @@ enum Command {
     Frequency(FrequencyImportRequest),
     Rank,
     Queue(u32),
+    Coverage(Vec<u32>),
 }
 
 #[tokio::main]
@@ -73,6 +76,10 @@ async fn main() -> ExitCode {
                 .iter()
                 .for_each(|entry| println!("{}", queue_line(entry)))
         }),
+        Command::Coverage(tops) => run_coverage_read(&connection, &tops).await.map(|reports| {
+            let texts: Vec<String> = reports.iter().map(coverage_text).collect();
+            println!("{}", texts.join("\n\n"));
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -91,6 +98,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "frequency" => &["--source", "--file", "--sha256", "--version-label"],
         "rank" => &[],
         "queue" => &["--limit"],
+        "coverage" => &["--top"],
         other => return Err(format!("unknown subcommand `{other}`")),
     };
     let mut values = BTreeMap::new();
@@ -128,6 +136,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
                 .map(Command::Queue)
                 .map_err(|_| format!("--limit must be a whole number, got `{limit}`"));
         }
+        "coverage" => return parse_tops(&take("--top")?).map(Command::Coverage),
         _ => {}
     }
     let file = take("--file")?;

@@ -60,7 +60,7 @@ Checkpoint: AC-US3-001 to AC-US3-003 pass.
 Checkpoint: AC-US4-001 and AC-US4-002 pass.
 
 - [x] T029 [US4] Add application/coverage.rs and infrastructure/coverage_store.rs computing every metric of data-model.md Coverage report as numerator and denominator over the active version and current build. Test target knowledge_coverage.rs compares each with a hand-counted data set that has gaps in each language (FR-019, AC-US4-001) (depends: T013, T026) (validation: cargo-clippy; cargo-test:knowledge_coverage)
-- [ ] T030 [US4] Add the subcommand `coverage --top N[,N...]` to knowledge_import. The text shows each metric as numerator / denominator, derived Latin cells, unverified Serbian forms and the closing sentence of data-model.md, and stops when no current build exists (AC-US4-002) (depends: T028, T029) (validation: cargo-fmt-check; cargo-clippy; cargo-test:knowledge_coverage)
+- [x] T030 [US4] Add the subcommand `coverage --top N[,N...]` to knowledge_import. The text shows each metric as numerator / denominator, derived Latin cells, unverified Serbian forms and the closing sentence of data-model.md, and stops when no current build exists (AC-US4-002) (depends: T028, T029) (validation: cargo-fmt-check; cargo-clippy; cargo-test:knowledge_coverage)
 
 ## Phase 6: User Story 5 – Usual meaning first (P3)
 
