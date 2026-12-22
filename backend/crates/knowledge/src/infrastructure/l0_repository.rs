@@ -79,6 +79,11 @@ FROM knowledge.source_versions
 WHERE source_id = $1 AND version_label = $2
 FOR UPDATE";
 
+/// Refreshes the planner statistics of both L0 tables so revalidation does not plan
+/// on estimates that predate the import (021 FR-005, research R1). The import role
+/// holds `MAINTAIN` on both tables (migration 6010).
+const ANALYZE_L0_SQL: &str = "ANALYZE knowledge.l0_entry_senses, knowledge.l0_translations";
+
 /// Supersedes the active version. `now()` is the transaction start, so the deadline
 /// is measured from the activation time written by [`ACTIVATE_SQL`].
 const SUPERSEDE_SQL: &str = "\
@@ -170,6 +175,10 @@ impl VersionActivationStore for PgL0ImportStore {
         if status != "imported" {
             return Err(ActivationStoreError::NotImported);
         }
+        sqlx::query(ANALYZE_L0_SQL)
+            .execute(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
         Ok(Box::new(PgActivationSession {
             transaction,
             source_id: source_id.clone(),

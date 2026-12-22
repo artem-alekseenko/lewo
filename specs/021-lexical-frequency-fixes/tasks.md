@@ -16,7 +16,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 Checkpoint: AC-US1-001 and AC-US1-002 pass.
 
-- [ ] T002 [US1] Run ANALYZE on knowledge.l0_entry_senses and knowledge.l0_translations in begin_activation of infrastructure/l0_repository.rs, after the version is found and before revalidation (FR-005). New test target knowledge_activation_statistics.rs: after import and activate as the import role, pg_stat_user_tables shows a last_analyze later than the import for both tables; an unknown label analyses nothing (AC-US1-001) (depends: T001) (validation: cargo-clippy; cargo-test:knowledge_activation_statistics; cargo-test:knowledge_revalidation_retention)
+- [x] T002 [US1] Run ANALYZE on knowledge.l0_entry_senses and knowledge.l0_translations in begin_activation of infrastructure/l0_repository.rs, after the version is found and before revalidation (FR-005). New test target knowledge_activation_statistics.rs: after import and activate as the import role, pg_stat_user_tables shows a last_analyze later than the import for both tables; an unknown label analyses nothing (AC-US1-001) (depends: T001) (validation: cargo-clippy; cargo-test:knowledge_activation_statistics; cargo-test:knowledge_revalidation_retention)
 - [ ] T003 [US1] Compare the unit key in the collation of the L0 column in UNITS_SQL of infrastructure/coverage_store.rs (FR-006, research R2). Extend knowledge_coverage.rs: with enable_seqscan off for the test database, a coverage run increases idx_scan of l0_entry_senses_lookup_idx, and the existing fixture prints the same report (AC-US1-002) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_coverage)
 
 ## Phase 3: User Story 2 – Serbian rules apply to the whole meaning (P1)
