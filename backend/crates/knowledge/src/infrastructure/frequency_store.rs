@@ -172,7 +172,8 @@ SELECT pg_catalog.uuid_send(b.source_version_id),
        END
 FROM build b";
 
-const READ_ONLY_SNAPSHOT_SQL: &str = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
+pub(crate) const READ_ONLY_SNAPSHOT_SQL: &str =
+    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
 
 /// Positioned units of a build in queue order; folded units are not listed.
 const QUEUE_ENTRIES_SQL: &str = "\
@@ -702,7 +703,7 @@ fn digest_from_bytes(bytes: &[u8]) -> Result<SnapshotDigest, FrequencyStoreError
     SnapshotDigest::parse_hex(&hex).map_err(|_| FrequencyStoreError::Unavailable)
 }
 
-fn store_error(error: sqlx::Error) -> FrequencyStoreError {
+pub(crate) fn store_error(error: sqlx::Error) -> FrequencyStoreError {
     match &error {
         sqlx::Error::Database(database)
             if database

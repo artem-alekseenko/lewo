@@ -3,6 +3,7 @@
 //! Persistence adapters for schema `knowledge`. Must not define domain rules;
 //! those belong in `domain`.
 
+pub mod coverage_store;
 pub mod frequency_files;
 pub mod frequency_store;
 pub mod import_audit;

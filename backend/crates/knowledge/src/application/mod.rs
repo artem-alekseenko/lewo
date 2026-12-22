@@ -9,6 +9,7 @@
 pub mod activate_version;
 pub mod build_queue;
 pub mod combine;
+pub mod coverage;
 pub mod data_sources;
 pub mod fill_missing;
 pub mod import_frequency;
