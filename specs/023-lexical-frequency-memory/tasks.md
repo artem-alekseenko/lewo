@@ -16,7 +16,7 @@ Checkpoint: AC-US1-001 passes.
 
 ## Phase 2: User Story 2 – Reports never see a half-replaced queue (P2)
 
-- [ ] T003 [US2] Take the transaction lock `knowledge.frequency` before the first read in read_queue of infrastructure/frequency_store.rs and in the report transaction of infrastructure/coverage_store.rs (FR-003). Tests in knowledge_frequency_queue.rs and knowledge_coverage.rs: a reader started while another transaction holds the lock waits, and after that transaction commits a new build the reader reports it (AC-US2-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue; cargo-test:knowledge_coverage)
+- [x] T003 [US2] Take the transaction lock `knowledge.frequency` before the first read in read_queue of infrastructure/frequency_store.rs and in the report transaction of infrastructure/coverage_store.rs (FR-003). Tests in knowledge_frequency_queue.rs and knowledge_coverage.rs: a reader started while another transaction holds the lock waits, and after that transaction commits a new build the reader reports it (AC-US2-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue; cargo-test:knowledge_coverage)
 
 ## Phase 3: Documentation
 

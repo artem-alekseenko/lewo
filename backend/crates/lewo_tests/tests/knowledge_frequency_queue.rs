@@ -28,12 +28,19 @@
 //! 023 T002 (FR-002, AC-US1-001): builds with pages of one key and of many keys
 //! store byte-equal units and meaning ranks.
 //!
+//! 023 T003 (FR-003, AC-US2-001): a queue read started while a build holds the
+//! lock `knowledge.frequency` waits, and after the build commits it reports the
+//! new build.
+//!
 //! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
 //! other failures exit 1.
 
-use anyhow::{Context, Result, anyhow};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
 use api_runtime::composition::knowledge_import::{
     FrequencyImportRequest, KnowledgeImportConnection, queue_line, run_frequency_import,
     run_queue_build, run_queue_read,
@@ -41,8 +48,8 @@ use api_runtime::composition::knowledge_import::{
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
 use knowledge::application::build_queue::{
-    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueSession, QueueStore,
-    QueueUnitRow, build_queue, build_queue_paged,
+    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueEntry, QueueSession,
+    QueueStore, QueueUnitRow, build_queue, build_queue_paged,
 };
 use knowledge::application::import_frequency::{
     FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
@@ -53,6 +60,7 @@ use knowledge::infrastructure::frequency_store::PgQueueStore;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
+use tokio::sync::oneshot;
 
 const OLD_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f001";
 const ACTIVE_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f002";
@@ -450,6 +458,101 @@ async fn knowledge_frequency_queue_interrupted_build_keeps_the_old_build() -> Re
         QueueBuildError::Store(FrequencyStoreError::Unavailable)
     );
     assert_eq!(stored_builds(&owner).await?, built);
+    Ok(())
+}
+
+/// Store whose build, once it holds the lock, reports `locked` and waits for
+/// `release` before it writes.
+struct HeldStore {
+    store: PgQueueStore,
+    locked: Mutex<Option<oneshot::Sender<()>>>,
+    release: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+#[async_trait]
+impl QueueStore for HeldStore {
+    async fn begin(&self) -> Result<Box<dyn QueueSession>, FrequencyStoreError> {
+        let session = self.store.begin().await?;
+        let locked = self.locked.lock().ok().and_then(|mut sender| sender.take());
+        let release = self
+            .release
+            .lock()
+            .ok()
+            .and_then(|mut receiver| receiver.take());
+        if let (Some(locked), Some(release)) = (locked, release) {
+            locked
+                .send(())
+                .map_err(|()| FrequencyStoreError::Unavailable)?;
+            release
+                .await
+                .map_err(|_| FrequencyStoreError::Unavailable)?;
+        }
+        Ok(session)
+    }
+}
+
+/// Waits until some session waits for an advisory lock.
+async fn wait_for_lock_waiter(owner: &PgPool) -> Result<()> {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        )
+        .fetch_one(owner)
+        .await?;
+        if waiting > 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    bail!("no session waits for the lock knowledge.frequency")
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_read_waits_for_a_running_build() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_read_lock").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("first build")?;
+    let keys = |entries: &[QueueEntry]| -> Vec<String> {
+        entries.iter().map(|entry| entry.key.clone()).collect()
+    };
+    assert_eq!(
+        keys(&store.read_queue(10).await?),
+        ["see", "dog", "run", "saw", "gonna", "quokka"]
+    );
+    execute(
+        &owner,
+        "UPDATE knowledge.form_frequencies SET zipf = 7.00 WHERE lookup_key = 'gonna'",
+    )
+    .await?;
+
+    // AC-US2-001: the build holds the lock; a read started now waits for it.
+    let (locked_sender, locked) = oneshot::channel();
+    let (release, release_receiver) = oneshot::channel();
+    let held = HeldStore {
+        store: PgQueueStore::new(import_pool(&db).await?),
+        locked: Mutex::new(Some(locked_sender)),
+        release: Mutex::new(Some(release_receiver)),
+    };
+    let observe = async {
+        locked.await.context("the build holds the lock")?;
+        let reader = tokio::spawn(async move { store.read_queue(10).await });
+        // An early return drops `release`, which ends the build.
+        wait_for_lock_waiter(&owner).await?;
+        assert!(!reader.is_finished(), "the read waits for the build");
+        release
+            .send(())
+            .map_err(|()| anyhow!("release the build"))?;
+        Ok::<_, anyhow::Error>(reader)
+    };
+    let (built, reader) = tokio::join!(build_queue(&held), observe);
+    built.context("second build")?;
+
+    // After the build commits, the read reports the new build.
+    assert_eq!(
+        keys(&reader?.await??),
+        ["gonna", "see", "dog", "run", "saw", "quokka"]
+    );
     Ok(())
 }
 

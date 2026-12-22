@@ -13,7 +13,9 @@
 //! ranks of the build (FR-014, FR-015).
 //!
 //! One query decides whether a build is current (data-model.md "Currency",
-//! FR-017); queue reads return units of a current build only.
+//! FR-017); queue reads return units of a current build only. Queue and
+//! coverage reads take the same lock shared before their first read (023
+//! FR-003), so they wait for a running build and then read the build it wrote.
 
 use async_trait::async_trait;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -200,8 +202,34 @@ SELECT pg_catalog.uuid_send(b.source_version_id),
        END
 FROM build b";
 
-pub(crate) const READ_ONLY_SNAPSHOT_SQL: &str =
-    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
+/// A reader transaction stays at READ COMMITTED: a REPEATABLE READ snapshot would
+/// be taken when the lock statement starts, before it waits, and would then miss
+/// the units of the build it waited for.
+const READ_ONLY_SQL: &str = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY";
+
+/// Readers take the lock shared: they wait for an import or a build, never for
+/// each other.
+const SHARED_LOCK_SQL: &str =
+    "SELECT pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended($1, 0))";
+
+/// Begins a read-only transaction that holds `knowledge.frequency` before its
+/// first read (023 FR-003). While it is held no import or build writes, so every
+/// later read sees one complete build.
+pub(crate) async fn begin_locked_read(
+    pool: &PgPool,
+) -> Result<Transaction<'static, Postgres>, FrequencyStoreError> {
+    let mut transaction = pool.begin().await.map_err(store_error)?;
+    sqlx::query(READ_ONLY_SQL)
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+    sqlx::query(SHARED_LOCK_SQL)
+        .bind(FREQUENCY_LOCK)
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+    Ok(transaction)
+}
 
 /// Positioned units of a build in queue order; folded units are not listed.
 const QUEUE_ENTRIES_SQL: &str = "\
@@ -388,13 +416,9 @@ impl PgQueueStore {
 
     /// Reads the first `limit` positioned units of the current build, or the
     /// reason no current build exists (FR-017). Currency and units are read
-    /// from one snapshot.
+    /// under the lock, so they belong to one complete build (023 FR-003).
     pub async fn read_queue(&self, limit: u32) -> Result<Vec<QueueEntry>, QueueReadError> {
-        let mut transaction = self.pool.begin().await.map_err(store_error)?;
-        sqlx::query(READ_ONLY_SNAPSHOT_SQL)
-            .execute(&mut *transaction)
-            .await
-            .map_err(store_error)?;
+        let mut transaction = begin_locked_read(&self.pool).await?;
         let version = current_build(&mut transaction)
             .await?
             .map_err(QueueReadError::Stale)?;
