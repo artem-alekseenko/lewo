@@ -7,6 +7,10 @@
 //! expected ones; no stored Serbian row has an excluding label or an ekavian
 //! counterpart listed for its meaning. The derived Latin form is found by lookup,
 //! keeps its rule and Cyrillic form after a second activation and adds no support.
+//!
+//! Feature 021 (T007, AC-US2-001, AC-US2-002, DM-001, DM-002): a meaning whose
+//! ijekavian and ekavian forms are in two lines loses the ijekavian form and its
+//! stored sense; labelled rows keep their labels and the concept keys of rule 2.
 
 use anyhow::{Context, Result, anyhow};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
@@ -374,5 +378,116 @@ async fn knowledge_serbian_import_keeps_the_derivation_through_activation() -> R
     let meaning = only_meaning(&life)?;
     assert_eq!(derivations(meaning, "sr-Latn")?, vec![vec![derivation()]]);
     assert_eq!(meaning.support_count, 1, "derivation adds no support");
+    Ok(())
+}
+
+/// Feature 021: the ijekavian form of `milk` in a line of its own.
+const MILK_IJEKAVIAN: &str = r#"{"word":"milk","lang_code":"en","pos":"noun","senses":[{"glosses":["a white liquid"]}],"translations":[{"code":"sh","word":"mlijeko","tags":["Latin"]}]}"#;
+
+/// Feature 021: the ekavian forms of the same meaning in another line, labelled.
+const MILK_EKAVIAN: &str = r#"{"word":"milk","lang_code":"en","pos":"noun","senses":[{"glosses":["a white liquid"]}],"translations":[{"code":"sh","word":"mleko","tags":["Latin","Ekavian"]},{"code":"sh","word":"млеко","tags":["Cyrillic","Serbia"]}]}"#;
+
+/// Feature 021: a form labelled `Serbian` only.
+const BREAD_SERBIAN: &str = r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["baked food"]}],"translations":[{"code":"sh","word":"hleb","tags":["Serbian"]}]}"#;
+
+/// Serbian L0 rows of one version: concept key, language, display form and labels.
+const VERSION_ROWS_SQL: &str = "\
+SELECT t.concept_key, t.lang, t.display_form, t.variant_tags
+FROM knowledge.l0_translations AS t
+JOIN knowledge.source_versions AS v ON v.source_version_id = t.source_version_id
+WHERE v.version_label = $1 AND t.lang IN ('sr-Cyrl', 'sr-Latn')
+ORDER BY t.concept_key, t.position";
+
+/// Every stored Serbian sense with its status.
+const SERBIAN_SENSES_SQL: &str = "\
+SELECT l.display_form, s.status
+FROM knowledge.senses AS s
+JOIN knowledge.lexemes AS l ON l.lexeme_id = s.lexeme_id
+WHERE l.lang IN ('sr-Cyrl', 'sr-Latn')
+ORDER BY l.display_form";
+
+/// The concept key that rule `wiktextract-mapping/2` gave an English noun sense:
+/// form, category and gloss joined by U+001F. Rule 3 changed no part of it.
+fn rule_2_key(word: &str, gloss: &str) -> String {
+    format!("{word}\u{1F}noun\u{1F}{gloss}")
+}
+
+/// Feature 021 AC-US2-001, AC-US2-002, DM-001, DM-002: a meaning whose ijekavian
+/// and ekavian forms are in two lines drops the ijekavian form, activation withdraws
+/// its stored sense, the labelled rows keep their labels and every kept row keeps the
+/// concept key of rule 2.
+#[tokio::test]
+async fn knowledge_serbian_import_drops_ijekavian_forms_across_lines() -> Result<()> {
+    let harness = Harness::start("knowledge_serbian_import_across_lines").await?;
+
+    // Alone in the snapshot, `mlijeko` is kept and its sense is stored by a lookup.
+    let counts = harness
+        .import("serbian-v1", &[MILK_IJEKAVIAN, BREAD_SERBIAN])
+        .await?;
+    assert!(
+        counts.contains(&("sr_ekavian_pair", 0)),
+        "no pair in {counts:?}"
+    );
+    harness.activate("serbian-v1").await?;
+    let milk = harness
+        .lookup("en", "milk", &["sr-Cyrl", "sr-Latn"])
+        .await?;
+    let forms: Vec<_> = only_meaning(&milk)?
+        .translations
+        .get(&lang("sr-Latn"))
+        .context("an sr-Latn sense of milk")?
+        .iter()
+        .map(|view| view.display_form.as_str())
+        .collect();
+    assert_eq!(forms, ["mlijeko"]);
+
+    // `mleko` of another line decides the pair of the meaning.
+    let counts = harness
+        .import("serbian-v2", &[MILK_IJEKAVIAN, BREAD_SERBIAN, MILK_EKAVIAN])
+        .await?;
+    assert!(
+        counts.contains(&("sr_ekavian_pair", 1)),
+        "mlijeko counted in {counts:?}"
+    );
+    let tags = |list: &[&str]| list.iter().map(|&t| t.to_owned()).collect::<Vec<_>>();
+    let rows: Vec<(String, String, String, Vec<String>)> = sqlx::query_as(VERSION_ROWS_SQL)
+        .bind("serbian-v2")
+        .fetch_all(&harness.owner)
+        .await?;
+    assert_eq!(
+        rows,
+        vec![
+            (
+                rule_2_key("bread", "baked food"),
+                "sr-Latn".to_owned(),
+                "hleb".to_owned(),
+                tags(&["Serbian"])
+            ),
+            (
+                rule_2_key("milk", "a white liquid"),
+                "sr-Latn".to_owned(),
+                "mleko".to_owned(),
+                tags(&["Latin", "Ekavian"])
+            ),
+            (
+                rule_2_key("milk", "a white liquid"),
+                "sr-Cyrl".to_owned(),
+                "млеко".to_owned(),
+                tags(&["Cyrillic", "Serbia"])
+            ),
+        ]
+    );
+
+    // Activation withdraws the sense whose only row is dropped, and only that one.
+    harness.activate("serbian-v2").await?;
+    let senses: Vec<(String, String)> = sqlx::query_as(SERBIAN_SENSES_SQL)
+        .fetch_all(&harness.owner)
+        .await?;
+    assert_eq!(senses, vec![("mlijeko".to_owned(), "withdrawn".to_owned())]);
+    let withdrawn: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM knowledge.senses WHERE status = 'withdrawn'")
+            .fetch_one(&harness.owner)
+            .await?;
+    assert_eq!(withdrawn, 1, "the withdrawn sense is counted");
     Ok(())
 }
