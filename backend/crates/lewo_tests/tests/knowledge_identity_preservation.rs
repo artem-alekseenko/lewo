@@ -336,6 +336,8 @@ async fn knowledge_identity_preservation_rule_2_keeps_every_identifier() -> Resu
     assert_eq!(rules, [LEXEME_NORMALIZATION_RULE]);
 
     // `замок` returns both words under their identifiers, with their marks.
+    // Feature 021 ADR 0001: the rule 2 version has no L1 records, so each lookup
+    // below asks the source, and the final identity check covers what it stores.
     let zamok = lookup(&lookups, "ru", "замок").await?;
     assert_eq!(
         typed_words(&zamok),

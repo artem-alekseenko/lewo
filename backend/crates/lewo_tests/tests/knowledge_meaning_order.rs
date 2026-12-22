@@ -348,6 +348,8 @@ async fn knowledge_meaning_order_leaves_words_without_a_prefix_byte_equal() -> R
 
     // Without frequency data. `spring` first stores its meanings in source order,
     // so `ключ` lists `coil` before `source of water`, the reverse of their ranks.
+    // Feature 021 ADR 0001: `ключ` has no L1 record, so its first lookup asks the
+    // source, which reaches no other meaning; the next one is storage-only.
     let spring = h.lookup("en", "spring").await?;
     let ru = h.lookup("ru", "ключ").await?;
     assert_eq!(glosses(&ru), ["coil", "source of water"], "{ru:#?}");
