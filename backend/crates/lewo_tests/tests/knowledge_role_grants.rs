@@ -182,3 +182,97 @@ async fn knowledge_role_grants_runtime_cannot_write_l0() -> Result<()> {
     owner.close().await;
     db.cleanup().await
 }
+
+/// Tables of 6009 (020, data-model.md Grants) and whether the runtime role reads them.
+const FREQUENCY_TABLES: &[(&str, bool)] = &[
+    ("knowledge.frequency_sources", true),
+    ("knowledge.form_frequencies", false),
+    ("knowledge.sense_counts", false),
+    ("knowledge.frequency_builds", true),
+    ("knowledge.queue_units", false),
+    ("knowledge.meaning_ranks", true),
+];
+
+/// T002: the import role writes the six frequency tables; the runtime role only reads
+/// frequency_sources, frequency_builds and meaning_ranks.
+#[tokio::test]
+async fn knowledge_role_grants_runtime_only_reads_frequency_ranks() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_role_grants_frequency")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+
+    for (table, runtime_reads) in FREQUENCY_TABLES {
+        for privilege in ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"] {
+            let (runtime, import): (bool, bool) = sqlx::query_as(
+                "SELECT has_table_privilege($1, $3, $4), has_table_privilege($2, $3, $4)",
+            )
+            .bind(RUNTIME)
+            .bind(IMPORT)
+            .bind(*table)
+            .bind(privilege)
+            .fetch_one(&owner)
+            .await?;
+            assert_eq!(
+                runtime,
+                *runtime_reads && privilege == "SELECT",
+                "{RUNTIME} {privilege} on {table}"
+            );
+            assert_eq!(
+                import,
+                privilege != "TRUNCATE",
+                "{IMPORT} {privilege} on {table}"
+            );
+        }
+    }
+
+    // The import role writes a source; the runtime role reads it but cannot write it.
+    let import = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.frequency_sources (source_id, source_name, version_label,
+             file_digest, licence_spdx, licence_url, change_notice, imported_at)
+         VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', decode(repeat('cd', 32), 'hex'),
+                 'CC-BY-SA-4.0', 'https://github.com/rspeer/wordfreq', 'unchanged', now())",
+    )
+    .execute(&import)
+    .await
+    .context("import role inserts a frequency source")?;
+    sqlx::query(
+        "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+         VALUES ('wordfreq-en', 'bank', 5.00)",
+    )
+    .execute(&import)
+    .await
+    .context("import role inserts a form frequency")?;
+
+    let runtime = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let sources: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM knowledge.frequency_sources)
+              + (SELECT COUNT(*) FROM knowledge.frequency_builds)
+              + (SELECT COUNT(*) FROM knowledge.meaning_ranks)",
+    )
+    .fetch_one(&runtime)
+    .await?;
+    assert_eq!(sources, 1);
+    let err = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM knowledge.form_frequencies")
+        .fetch_one(&runtime)
+        .await
+        .expect_err("runtime must not read form frequencies");
+    let code = err.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("42501"), "{err}");
+    assert_insufficient_privilege(
+        sqlx::query("DELETE FROM knowledge.frequency_sources")
+            .execute(&runtime)
+            .await,
+        "runtime must not delete a frequency source",
+    );
+
+    runtime.close().await;
+    import.close().await;
+    owner.close().await;
+    db.cleanup().await
+}
