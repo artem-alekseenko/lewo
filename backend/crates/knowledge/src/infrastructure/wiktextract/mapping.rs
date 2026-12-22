@@ -36,8 +36,9 @@
 //! is followed by a derived `sr-Latn` row (feature 020 FR-008). It carries the rule
 //! `sr-cyrl-latn/1` and the Cyrillic display form, and is counted as `sr_derived_latin`.
 //! A form with a letter outside the Serbian alphabet gets no derived row. Lines can
-//! share a meaning, so a whole snapshot keeps a derived row only if no line lists a
-//! Latin form for its meaning ([`DerivedLatinRows`]).
+//! share a meaning, so a whole snapshot decides pairs over all its lines first and
+//! derives Latin rows only for the kept forms of meanings that keep no Latin form
+//! ([`SerbianRows`], feature 021 FR-001).
 //!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
@@ -169,20 +170,33 @@ pub fn map_line(
     line: &WiktextractLine,
     counts: &mut MappingCounts,
 ) -> MappedLine {
+    map_line_listing(line_number, line, true, counts).0
+}
+
+/// [`map_line`] together with the meaning and search key of every Serbian row the
+/// line listed before pairs were dropped. Without `derive` the line gets no derived
+/// Latin rows; each Serbian Cyrillic row then keeps the next position free for the
+/// derived row that [`SerbianRows::release`] may add.
+fn map_line_listing(
+    line_number: u64,
+    line: &WiktextractLine,
+    derive: bool,
+    counts: &mut MappingCounts,
+) -> (MappedLine, HashSet<(String, String)>) {
     counts.lines += 1;
     let mut mapped = MappedLine::default();
 
     let (Some(word), Some(pos)) = (line.word.as_deref(), line.pos.as_deref()) else {
         counts.skipped_lines += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     };
     if line.lang_code.as_deref() != Some(ENTRY_LANGUAGE) {
         counts.skipped_lines += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     }
     let Ok(headword) = normalize(ENTRY_LANGUAGE, word) else {
         counts.invalid_form += 1;
-        return mapped;
+        return (mapped, HashSet::new());
     };
     let category = lexical_category(pos);
     let entry_row = |sense_key: String, gloss: Gloss, concept_key: String| L0EntrySense {
@@ -295,10 +309,19 @@ pub fn map_line(
         }
     }
 
-    drop_ekavian_pairs(&mut mapped.translations, counts);
-    add_derived_latin(&mut mapped.translations, counts);
-    for (position, translation) in mapped.translations.iter_mut().enumerate() {
+    let listed = serbian_listed(&mapped.translations);
+    drop_ekavian_pairs(&mut mapped.translations, &listed, counts);
+    if derive {
+        add_derived_latin(&mut mapped.translations, counts);
+    }
+    let mut position = 0;
+    for translation in &mut mapped.translations {
         translation.position = position;
+        position += if !derive && translation.lang == "sr-Cyrl" {
+            2
+        } else {
+            1
+        };
     }
 
     // English senses for translation groups whose label matched no gloss, in
@@ -317,32 +340,47 @@ pub fn map_line(
 
     counts.entry_senses += mapped.entry_senses.len() as u64;
     counts.translations += mapped.translations.len() as u64;
-    mapped
+    (mapped, listed)
 }
 
-/// Drops each Serbian row that has an ekavian counterpart listed for the same
-/// meaning.
-fn drop_ekavian_pairs(translations: &mut Vec<L0Translation>, counts: &mut MappingCounts) {
-    let serbian = |t: &L0Translation| matches!(t.lang, "sr-Cyrl" | "sr-Latn");
-    let search_key =
-        |t: &L0Translation| t.search_key.as_deref().unwrap_or(&t.lookup_key).to_owned();
-    let listed: HashSet<(String, String)> = translations
+fn is_serbian(translation: &L0Translation) -> bool {
+    matches!(translation.lang, "sr-Cyrl" | "sr-Latn")
+}
+
+fn serbian_search_key(translation: &L0Translation) -> String {
+    translation
+        .search_key
+        .as_deref()
+        .unwrap_or(&translation.lookup_key)
+        .to_owned()
+}
+
+/// Meaning and search key of each Serbian row.
+fn serbian_listed(translations: &[L0Translation]) -> HashSet<(String, String)> {
+    translations
         .iter()
-        .filter(|t| serbian(t))
-        .map(|t| (t.concept_key.clone(), search_key(t)))
-        .collect();
-    let paired: Vec<bool> = translations
-        .iter()
-        .map(|t| {
-            serbian(t)
-                && ekavian_counterparts(&search_key(t))
-                    .into_iter()
-                    .any(|counterpart| listed.contains(&(t.concept_key.clone(), counterpart)))
-        })
-        .collect();
-    counts.sr_ekavian_pair += paired.iter().filter(|&&p| p).count() as u64;
-    let mut paired = paired.into_iter();
-    translations.retain(|_| !paired.next().unwrap_or(false));
+        .filter(|t| is_serbian(t))
+        .map(|t| (t.concept_key.clone(), serbian_search_key(t)))
+        .collect()
+}
+
+/// Drops each Serbian row that has an ekavian counterpart in `listed` for the same
+/// meaning. Returns the number of dropped rows.
+fn drop_ekavian_pairs(
+    translations: &mut Vec<L0Translation>,
+    listed: &HashSet<(String, String)>,
+    counts: &mut MappingCounts,
+) -> u64 {
+    let before = translations.len();
+    translations.retain(|t| {
+        !(is_serbian(t)
+            && ekavian_counterparts(&serbian_search_key(t))
+                .into_iter()
+                .any(|counterpart| listed.contains(&(t.concept_key.clone(), counterpart))))
+    });
+    let dropped = (before - translations.len()) as u64;
+    counts.sr_ekavian_pair += dropped;
+    dropped
 }
 
 /// Adds after each Serbian Cyrillic row of a meaning without a Latin row its derived
@@ -383,52 +421,54 @@ fn derived_latin_row(cyrillic: &L0Translation) -> Option<L0Translation> {
     })
 }
 
-/// Derived Latin rows of a whole snapshot (feature 020 FR-008). Several lines can
-/// give rows to one meaning, so a row derived on one line is held until the last line
-/// and released only if no line lists a Latin form for its meaning.
+/// Serbian rows of a whole snapshot (feature 021 FR-001, research R4; feature 020
+/// FR-007, FR-008). Several lines can give rows to one meaning, so the Serbian rows of
+/// every line are held until the last line. Ekavian pairs are then decided per
+/// meaning over all lines with the rule of [`map_line`], and only the kept rows get
+/// derived Latin rows.
 #[derive(Debug, Default)]
-pub struct DerivedLatinRows {
-    listed_latin: HashSet<String>,
+pub struct SerbianRows {
+    /// Meaning and search key of every Serbian row listed, before any drop.
+    listed: HashSet<(String, String)>,
+    /// Serbian rows kept on their own line, without derived rows.
     held: Vec<L0Translation>,
-    held_keys: HashSet<(String, String)>,
-    /// Derived rows already counted by `map_line` that will not be stored.
-    withdrawn: u64,
 }
 
-impl DerivedLatinRows {
-    /// Takes the derived rows out of one mapped line and notes the meanings for which
-    /// the line lists a Latin form.
-    pub fn hold(&mut self, translations: &mut Vec<L0Translation>) {
-        for row in std::mem::take(translations) {
-            if row.derivation.is_none() {
-                if row.lang == "sr-Latn" {
-                    self.listed_latin.insert(row.concept_key.clone());
-                }
-                translations.push(row);
-            } else if self
-                .held_keys
-                .insert((row.concept_key.clone(), row.lookup_key.clone()))
-            {
+impl SerbianRows {
+    /// Maps one line like [`map_line`], but without derived Latin rows, and takes its
+    /// Serbian rows out of the result. Derived rows are made only by [`Self::release`].
+    pub fn map_line(
+        &mut self,
+        line_number: u64,
+        line: &WiktextractLine,
+        counts: &mut MappingCounts,
+    ) -> MappedLine {
+        let (mut mapped, listed) = map_line_listing(line_number, line, false, counts);
+        self.listed.extend(listed);
+        for row in std::mem::take(&mut mapped.translations) {
+            if is_serbian(&row) {
                 self.held.push(row);
             } else {
-                self.withdrawn += 1;
+                mapped.translations.push(row);
             }
         }
+        mapped
     }
 
-    /// Derived rows of meanings without a listed Latin form, once per meaning and
-    /// match key. Withdrawn rows are taken off the counts of `map_line`.
+    /// The held rows without those whose ekavian counterpart some line lists for the
+    /// same meaning, each followed by its derived Latin row where the meaning keeps
+    /// no Latin row. A derived row takes the position its line kept free after its
+    /// Cyrillic row.
     pub fn release(self, counts: &mut MappingCounts) -> Vec<L0Translation> {
-        let held = self.held.len();
-        let released: Vec<L0Translation> = self
-            .held
-            .into_iter()
-            .filter(|row| !self.listed_latin.contains(&row.concept_key))
-            .collect();
-        let withdrawn = self.withdrawn + (held - released.len()) as u64;
-        counts.sr_derived_latin = counts.sr_derived_latin.saturating_sub(withdrawn);
-        counts.translations = counts.translations.saturating_sub(withdrawn);
-        released
+        let mut rows = self.held;
+        counts.translations -= drop_ekavian_pairs(&mut rows, &self.listed, counts);
+        let kept = rows.len();
+        add_derived_latin(&mut rows, counts);
+        counts.translations += (rows.len() - kept) as u64;
+        for row in rows.iter_mut().filter(|row| row.derivation.is_some()) {
+            row.position += 1;
+        }
+        rows
     }
 }
 

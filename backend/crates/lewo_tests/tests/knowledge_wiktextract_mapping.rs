@@ -15,7 +15,7 @@ use std::fs;
 use std::path::Path;
 
 use knowledge::infrastructure::wiktextract::mapping::{
-    L0EntrySense, L0Translation, MappingCounts, WIKTEXTRACT_MAPPING_RULE, map_line,
+    L0EntrySense, L0Translation, MappingCounts, SerbianRows, WIKTEXTRACT_MAPPING_RULE, map_line,
 };
 use knowledge::infrastructure::wiktextract::model::parse_line;
 use sha2::{Digest, Sha256};
@@ -617,4 +617,98 @@ fn knowledge_wiktextract_mapping_serbian_derived_latin() {
     assert_eq!(counts.translations, 9);
     let positions: Vec<_> = mapped.translations.iter().map(|t| t.position).collect();
     assert_eq!(positions, (0..9).collect::<Vec<_>>());
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_pairs_over_the_snapshot() {
+    // Feature 021 FR-001, AC-US2-001: pairs are decided per meaning over all lines,
+    // before Latin rows are derived.
+    let entry = |word: &str, gloss: &str, translations: &str| {
+        format!(
+            r#"{{"word":"{word}","lang_code":"en","pos":"noun","senses":[{{"glosses":["{gloss}"]}}],"translations":[{translations}]}}"#
+        )
+    };
+    let doctor = entry(
+        "doctor",
+        "a physician",
+        r#"{"code":"sh","word":"ljekar"},{"code":"sh","word":"lekar"}"#,
+    );
+    let lines = [
+        entry(
+            "milk",
+            "a white liquid",
+            r#"{"code":"sh","word":"mlijeko"}"#,
+        ),
+        entry(
+            "body",
+            "a physical structure",
+            r#"{"code":"sh","word":"тијело","tags":["Cyrillic"]}"#,
+        ),
+        doctor.clone(),
+        entry(
+            "body",
+            "a physical structure",
+            r#"{"code":"sh","word":"тело","tags":["Cyrillic"]}"#,
+        ),
+        entry("milk", "a white liquid", r#"{"code":"sh","word":"mleko"}"#),
+    ];
+    let mut counts = MappingCounts::default();
+    let mut serbian = SerbianRows::default();
+    for (index, line) in lines.iter().enumerate() {
+        let line = parse_line(line).expect("line decodes");
+        let mapped = serbian.map_line(index as u64 + 1, &line, &mut counts);
+        assert!(mapped.translations.is_empty(), "Serbian rows are held");
+    }
+    // Pairs are decided over all lines before any Latin row is derived.
+    assert_eq!(counts.sr_derived_latin, 0, "no derived row before release");
+    let rows: Vec<_> = serbian
+        .release(&mut counts)
+        .into_iter()
+        .map(|t| {
+            (
+                t.concept_key,
+                t.lang,
+                t.display_form,
+                t.derivation,
+                t.position,
+            )
+        })
+        .collect();
+    let row = |word: &str, gloss: &str, lang, form: &str, derivation, position| {
+        (
+            concept(word, gloss),
+            lang,
+            form.to_owned(),
+            derivation,
+            position,
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            // `ljekar` is dropped on its own line, so `lekar` takes position 0.
+            row("doctor", "a physician", "sr-Latn", "lekar", None, 0),
+            // `тијело` of line 2 is dropped by `тело` of line 4 and gets no derived row.
+            row("body", "a physical structure", "sr-Cyrl", "тело", None, 0),
+            row(
+                "body",
+                "a physical structure",
+                "sr-Latn",
+                "telo",
+                Some("sr-cyrl-latn/1"),
+                1
+            ),
+            // `mlijeko` of line 1 is dropped by `mleko` of line 5.
+            row("milk", "a white liquid", "sr-Latn", "mleko", None, 0),
+        ]
+    );
+    // `mlijeko`, `тијело` and `ljekar`.
+    assert_eq!(counts.sr_ekavian_pair, 3);
+    assert_eq!(counts.sr_derived_latin, 1);
+    assert_eq!(counts.translations, 4);
+
+    // A pair within one line counts as with `map_line` alone.
+    let mut alone = MappingCounts::default();
+    map_line(1, &parse_line(&doctor).expect("line decodes"), &mut alone);
+    assert_eq!(alone.sr_ekavian_pair, 1);
 }

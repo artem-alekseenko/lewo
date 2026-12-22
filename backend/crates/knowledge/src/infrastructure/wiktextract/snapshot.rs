@@ -3,20 +3,21 @@
 
 use std::io::Read;
 
-use super::mapping::{DerivedLatinRows, L0Translation, MappingCounts, map_line};
+use super::mapping::{L0Translation, MappingCounts, SerbianRows};
 use super::reader::SnapshotReader;
 use crate::application::import_snapshot::{
     EntrySenseRow, SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
     TranslationRow,
 };
 
-/// A gzip Wiktextract snapshot mapped to L0 rows. Derived Latin rows come after the
-/// last line, once every line has been seen (feature 020 FR-008).
+/// A gzip Wiktextract snapshot mapped to L0 rows. Serbian rows come after the last
+/// line, once every line has been seen: ekavian pairs are decided over the whole
+/// snapshot before derived Latin rows are made (feature 021 FR-001, research R4).
 pub struct WiktextractSnapshot<R: Read> {
     reader: SnapshotReader<R>,
     counts: MappingCounts,
-    /// `None` once the derived rows were returned.
-    derived: Option<DerivedLatinRows>,
+    /// `None` once the Serbian rows were returned.
+    serbian: Option<SerbianRows>,
 }
 
 impl<R: Read> WiktextractSnapshot<R> {
@@ -25,7 +26,7 @@ impl<R: Read> WiktextractSnapshot<R> {
         Self {
             reader: SnapshotReader::new(compressed),
             counts: MappingCounts::default(),
-            derived: Some(DerivedLatinRows::default()),
+            serbian: Some(SerbianRows::default()),
         }
     }
 }
@@ -51,19 +52,20 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
             .next_line()
             .map_err(|error| SnapshotError(error.to_string()))?
         else {
-            let Some(derived) = self.derived.take() else {
+            let Some(serbian) = self.serbian.take() else {
                 return Ok(None);
             };
-            let translations = derived.release(&mut self.counts);
+            let translations = serbian.release(&mut self.counts);
             return Ok(Some(SnapshotRows {
                 entry_senses: Vec::new(),
                 translations: translations.into_iter().map(translation_row).collect(),
             }));
         };
-        let mut mapped = map_line(self.counts.lines + 1, &line, &mut self.counts);
-        if let Some(derived) = &mut self.derived {
-            derived.hold(&mut mapped.translations);
-        }
+        let line_number = self.counts.lines + 1;
+        let mapped =
+            self.serbian
+                .get_or_insert_default()
+                .map_line(line_number, &line, &mut self.counts);
         Ok(Some(SnapshotRows {
             entry_senses: mapped
                 .entry_senses
@@ -124,7 +126,7 @@ mod tests {
     use sha2::{Digest as _, Sha256};
 
     use super::WiktextractSnapshot;
-    use crate::application::import_snapshot::{SnapshotSource, TranslationRow};
+    use crate::application::import_snapshot::{SnapshotSource, SnapshotSummary, TranslationRow};
 
     #[test]
     fn maps_lines_and_reports_the_compressed_digest() {
@@ -152,8 +154,8 @@ mod tests {
         assert_eq!(summary.digest.to_hex(), expected);
     }
 
-    /// Rows and the derived count of a snapshot read to its end.
-    fn read_all(lines: &[&str]) -> (Vec<TranslationRow>, Vec<(&'static str, u64)>) {
+    /// Rows and the summary of a snapshot read to its end.
+    fn read_all(lines: &[&str]) -> (Vec<TranslationRow>, SnapshotSummary) {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         for line in lines {
             encoder.write_all(line.as_bytes()).expect("write");
@@ -165,7 +167,7 @@ mod tests {
         while let Some(rows) = snapshot.next_rows().expect("line") {
             translations.extend(rows.translations);
         }
-        (translations, snapshot.finish().expect("digest").derived)
+        (translations, snapshot.finish().expect("digest"))
     }
 
     #[test]
@@ -178,7 +180,7 @@ mod tests {
             [water_cyrillic, water_latin, life, life],
             [water_latin, life, water_cyrillic, life],
         ] {
-            let (translations, derived) = read_all(&lines);
+            let (translations, summary) = read_all(&lines);
             let rows: Vec<_> = translations
                 .iter()
                 .filter(|t| t.lang == "sr-Latn")
@@ -189,7 +191,28 @@ mod tests {
                 [("voda", None), ("život", Some("sr-cyrl-latn/1"))],
                 "{lines:?}"
             );
-            assert_eq!(derived, [("sr_derived_latin", 1)], "{lines:?}");
+            assert_eq!(summary.derived, [("sr_derived_latin", 1)], "{lines:?}");
         }
+    }
+
+    #[test]
+    fn drops_ekavian_pairs_listed_on_other_lines() {
+        // Feature 021 FR-001: `mleko` on a later line drops `млијеко` of the same
+        // meaning, compared in Latin letters, and the report counts the pair.
+        let milk = |translation: &str| {
+            format!(
+                r#"{{"word":"milk","lang_code":"en","pos":"noun","senses":[{{"glosses":["liquid"]}}],"translations":[{translation}]}}"#
+            )
+        };
+        let ijekavian = milk(r#"{"code":"sh","word":"млијеко","tags":["Cyrillic"]}"#);
+        let ekavian = milk(r#"{"code":"sh","word":"mleko"}"#);
+        let (translations, summary) = read_all(&[&ijekavian, &ekavian]);
+        let rows: Vec<_> = translations
+            .iter()
+            .map(|t| (t.lang.as_str(), t.display_form.as_str()))
+            .collect();
+        assert_eq!(rows, [("sr-Latn", "mleko")]);
+        assert!(summary.dropped.contains(&("sr_ekavian_pair", 1)));
+        assert_eq!(summary.derived, [("sr_derived_latin", 0)]);
     }
 }
