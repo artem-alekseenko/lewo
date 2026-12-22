@@ -107,11 +107,33 @@ FROM knowledge.sense_counts
 WHERE source_id = 'wordnet-3'
 ORDER BY lookup_key, sense_key";
 
-const ENGLISH_MEANINGS_SQL: &str = r#"
-SELECT lookup_key, concept_key, pos, gloss
-FROM knowledge.l0_entry_senses
-WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
-ORDER BY lookup_key COLLATE "C", sense_key"#;
+/// One page of English meanings (023 FR-001): the first `$3` keys in byte order
+/// after `$2` (from the first key when NULL) that have WordNet senses and a
+/// meaning in the version, with every meaning of each key. WordNet keys are
+/// `COLLATE "C"`, so they are ordered in byte order; matches against dictionary
+/// keys use the collation of their index, whose equality is byte equality.
+const ENGLISH_MEANINGS_PAGE_SQL: &str = r#"
+WITH page AS (
+    SELECT DISTINCT s.lookup_key
+    FROM knowledge.sense_counts s
+    WHERE s.source_id = 'wordnet-3'
+      AND ($2::text IS NULL OR s.lookup_key > $2::text)
+      AND EXISTS (
+          SELECT 1
+          FROM knowledge.l0_entry_senses e
+          WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+            AND e.lang = 'en'
+            AND e.lookup_key = s.lookup_key COLLATE "default")
+    ORDER BY s.lookup_key
+    LIMIT $3
+)
+SELECT e.lookup_key, e.concept_key, e.pos, e.gloss
+FROM page p
+JOIN knowledge.l0_entry_senses e
+  ON e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+ AND e.lang = 'en'
+ AND e.lookup_key = p.lookup_key COLLATE "default"
+ORDER BY e.lookup_key COLLATE "C", e.sense_key"#;
 
 /// Empties the units of every build in the build transaction (022 FR-002). The
 /// table gets a new file, so rows of the previous build leave no free space
@@ -560,13 +582,17 @@ impl QueueSession for PgQueueSession {
             .collect()
     }
 
-    async fn english_meanings(
+    async fn english_meanings_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
         let rows: Vec<(String, Option<String>, String, String)> =
-            sqlx::query_as(ENGLISH_MEANINGS_SQL)
+            sqlx::query_as(ENGLISH_MEANINGS_PAGE_SQL)
                 .bind(version.as_bytes().as_slice())
+                .bind(after)
+                .bind(i64::from(keys))
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(store_error)?;

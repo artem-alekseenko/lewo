@@ -45,6 +45,9 @@ pub const FREQUENCY_QUEUE_RULE: &str = "frequency-queue/1";
 /// Units per storage batch.
 pub const QUEUE_BATCH_ROWS: usize = 10_000;
 
+/// English search keys per page of meanings (023 FR-001).
+pub const MEANING_PAGE_KEYS: u32 = 1_000;
+
 /// Language whose rule gives the unit keys.
 const ENGLISH: &str = "en";
 
@@ -133,11 +136,16 @@ pub trait QueueSession: Send {
     /// Every WordNet sense, ordered by search key and sense key.
     async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError>;
 
-    /// English dictionary meanings of a dictionary version, ordered by search
-    /// key and sense key.
-    async fn english_meanings(
+    /// One page of English dictionary meanings of a dictionary version (023
+    /// FR-001): meanings only of search keys with WordNet senses, of whole keys
+    /// in byte order after `after` (from the first key when `None`), of at most
+    /// `keys` keys, ordered by search key and sense key. An empty page means no
+    /// key is left.
+    async fn english_meanings_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError>;
 
     /// Deletes the builds of other versions and the previous build of this
@@ -293,7 +301,19 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
     let (facts, mut displays) = unit_facts(forms, headwords);
     let units = order_units(&facts);
     let senses = session.sense_counts().await?;
-    let meanings = session.english_meanings(version).await?;
+    let mut meanings = Vec::new();
+    loop {
+        let after = meanings
+            .last()
+            .map(|meaning: &EnglishMeaning| meaning.key.clone());
+        let page = session
+            .english_meanings_page(version, after.as_deref(), MEANING_PAGE_KEYS)
+            .await?;
+        if page.is_empty() {
+            break;
+        }
+        meanings.extend(page);
+    }
     let ranks = meaning_ranks(&senses, &meanings);
 
     let builds_deleted = session.replace_build(&build).await?;

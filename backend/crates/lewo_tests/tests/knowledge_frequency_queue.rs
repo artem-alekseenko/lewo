@@ -21,12 +21,16 @@
 //! second build of equal inputs keeps the size of `queue_units`, and a failed
 //! build after the table was emptied keeps every previous unit.
 //!
+//! 023 T001 (FR-001): pages of English meanings hold only keys with WordNet
+//! senses, whole keys in byte order; pages of one key and of all keys return the
+//! same meanings in the same order.
+//!
 //! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
 //! other failures exit 1.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use api_runtime::composition::knowledge_import::{
     FrequencyImportRequest, KnowledgeImportConnection, queue_line, run_frequency_import,
     run_queue_build, run_queue_read,
@@ -370,11 +374,13 @@ impl QueueSession for InterruptedSession {
         self.0.sense_counts().await
     }
 
-    async fn english_meanings(
+    async fn english_meanings_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
-        self.0.english_meanings(version).await
+        self.0.english_meanings_page(version, after, keys).await
     }
 
     async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
@@ -674,6 +680,124 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
             "a rank belongs to one English word: {concept} {word} {sense}"
         );
     }
+    Ok(())
+}
+
+/// Every page of English meanings read with at most `keys` keys per page.
+async fn meaning_pages(
+    session: &mut dyn QueueSession,
+    version: SourceVersionId,
+    keys: u32,
+) -> Result<Vec<Vec<EnglishMeaning>>> {
+    let mut pages: Vec<Vec<EnglishMeaning>> = Vec::new();
+    loop {
+        let after = pages
+            .last()
+            .and_then(|page| page.last())
+            .map(|meaning| meaning.key.clone());
+        let page = session
+            .english_meanings_page(version, after.as_deref(), keys)
+            .await
+            .map_err(|error| anyhow!("read a page of meanings: {error:?}"))?;
+        if page.is_empty() {
+            return Ok(pages);
+        }
+        pages.push(page);
+    }
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_meaning_pages_hold_whole_keys_with_senses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_pages").await?;
+    // `bank` has three meanings; `bark` has a WordNet sense but no meaning;
+    // `Bass` sorts before `auto` in byte order. The seeded words `dog`, `run`,
+    // `saw`, `see` and `quokka` have meanings but no WordNet sense.
+    execute(
+        &owner,
+        "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'auto%1', 'auto', 'n', 'a motor vehicle', 8),
+                ('wordnet-3', 'bank%1', 'bank', 'n', 'sloping land', 25),
+                ('wordnet-3', 'bank%2', 'bank', 'n', 'a financial institution', 20),
+                ('wordnet-3', 'bark%1', 'bark', 'n', 'tough outer covering', 3),
+                ('wordnet-3', 'bass%1', 'bass', 'n', 'the lowest part', 5),
+                ('wordnet-3', 'Bass%1', 'Bass', 'n', 'a brewery', NULL),
+                ('wordnet-3', 'car%1', 'car', 'n', 'a motor vehicle', 70)",
+    )
+    .await?;
+    execute(
+        &owner,
+        &format!(
+            "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                 lookup_key, display_form, pos, gloss, concept_key, base_form)
+             VALUES ('{ACTIVE_VERSION}', '20:0', 'en', 'auto', 'auto', 'noun', 'a car',
+                     'c-auto', NULL),
+                    ('{ACTIVE_VERSION}', '21:2', 'en', 'bank', 'bank', 'verb',
+                     'to keep money', NULL, NULL),
+                    ('{ACTIVE_VERSION}', '21:0', 'en', 'bank', 'bank', 'noun',
+                     'land beside a river', 'c-shore', NULL),
+                    ('{ACTIVE_VERSION}', '21:1', 'en', 'bank', 'bank', 'noun',
+                     'a financial institution', 'c-money', NULL),
+                    ('{ACTIVE_VERSION}', '22:0', 'en', 'bass', 'bass', 'noun',
+                     'the lowest part in harmony', 'c-low', NULL),
+                    ('{ACTIVE_VERSION}', '23:0', 'en', 'Bass', 'Bass', 'noun',
+                     'a brewery', 'c-brewery', NULL),
+                    ('{ACTIVE_VERSION}', '24:0', 'en', 'car', 'car', 'noun', 'a car',
+                     'c-car', NULL),
+                    ('{OLD_VERSION}', '24:0', 'en', 'car', 'car', 'noun',
+                     'a car of the old version', 'c-car-old', NULL)"
+        ),
+    )
+    .await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    let mut session = store
+        .begin()
+        .await
+        .map_err(|error| anyhow!("begin: {error:?}"))?;
+    let version = session.active_version().context("active version")?;
+
+    let all = meaning_pages(session.as_mut(), version, 1_000).await?;
+    assert_eq!(all.len(), 1, "one page holds every key");
+    let all = all.concat();
+    let rows: Vec<(&str, &str)> = all
+        .iter()
+        .map(|meaning| (meaning.key.as_str(), meaning.gloss.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Bass", "a brewery"),
+            ("auto", "a car"),
+            ("bank", "land beside a river"),
+            ("bank", "a financial institution"),
+            ("bank", "to keep money"),
+            ("bass", "the lowest part in harmony"),
+            ("car", "a car"),
+        ],
+        "keys with senses in byte order, meanings by sense key"
+    );
+
+    for keys in [1, 2] {
+        let pages = meaning_pages(session.as_mut(), version, keys).await?;
+        assert_eq!(
+            pages.concat(),
+            all,
+            "pages of {keys} keys read every meaning"
+        );
+        let mut seen: Vec<&str> = Vec::new();
+        for page in &pages {
+            let mut page_keys: Vec<&str> = page.iter().map(|m| m.key.as_str()).collect();
+            page_keys.dedup();
+            assert!(page_keys.len() <= keys as usize, "at most {keys} keys");
+            for key in page_keys {
+                assert!(!seen.contains(&key), "{key} is never split across pages");
+                seen.push(key);
+            }
+        }
+    }
+    let ones = meaning_pages(session.as_mut(), version, 1).await?;
+    assert_eq!(ones[2].len(), 3, "the three meanings of bank are one page");
     Ok(())
 }
 
