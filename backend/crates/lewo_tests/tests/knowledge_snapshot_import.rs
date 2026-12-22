@@ -113,7 +113,7 @@ async fn seed_l2(owner: &PgPool, source_version_id: &str) -> Result<()> {
              combining_rule_version)
          VALUES ('sense', '0190f5d2-0000-7000-8000-000000000c03', 'wiktionary-en-wiktextract',
                  1, $1::uuid, 'CC-BY-SA-4.0', 'https://en.wiktionary.org/wiki/dog',
-                 '2026-12-01T00:00:00Z', 'lexeme-normalization/1', 'wiktextract-mapping/1',
+                 '2026-12-01T00:00:00Z', 'lexeme-normalization/2', 'wiktextract-mapping/1',
                  'knowledge-combining/1')",
     )
     .bind(source_version_id)

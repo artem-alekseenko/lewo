@@ -108,7 +108,7 @@ fn entry(cases: &mut Cases, source: &str) -> ProvenanceEntry {
             .expect("valid attribution URL"),
         retrieved_at: ServerInstant::from_unix_micros(1_766_000_000_000_000),
         rule_versions: RuleVersions {
-            normalization: rule("lexeme-normalization/1"),
+            normalization: rule("lexeme-normalization/2"),
             mapping: rule("wiktextract-mapping/1"),
             combining: rule("knowledge-combining/1"),
         },

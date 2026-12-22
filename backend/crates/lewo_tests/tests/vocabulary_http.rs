@@ -204,7 +204,7 @@ fn provenance(entry_url: &str) -> ProvenanceEntry {
         attribution_url: AttributionUrl::parse(entry_url).expect("attribution url"),
         retrieved_at: ServerInstant::from_unix_micros(NOW_MICROS),
         rule_versions: RuleVersions {
-            normalization: rule("lexeme-normalization/1"),
+            normalization: rule("lexeme-normalization/2"),
             mapping: rule("wiktextract-mapping/1"),
             combining: rule("knowledge-combining/1"),
         },
