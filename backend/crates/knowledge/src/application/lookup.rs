@@ -596,7 +596,9 @@ async fn store_concepts(
     stamps: &HashMap<SourceId, SourceStamp>,
     now: ServerInstant,
 ) -> Result<(), KnowledgeStoreError> {
-    let provenance = |support: &[SenseSupport]| -> Vec<ProvenanceEntry> {
+    // Only the provenance of a sense names a derivation (feature 020 FR-008); a
+    // concept or lexeme entry is written with none.
+    let provenance = |support: &[SenseSupport], of_sense: bool| -> Vec<ProvenanceEntry> {
         support
             .iter()
             .filter_map(|support| {
@@ -609,6 +611,7 @@ async fn store_concepts(
                     attribution_url: support.attribution_url.clone(),
                     retrieved_at: now,
                     rule_versions: stamp.rules.clone(),
+                    derivation: support.derivation.clone().filter(|_| of_sense),
                 })
             })
             .collect()
@@ -626,7 +629,7 @@ async fn store_concepts(
             }
         }
         let id = session
-            .upsert_concept(&source, &key, &provenance(&support))
+            .upsert_concept(&source, &key, &provenance(&support, false))
             .await?;
         stored.push((id, concept));
     }
@@ -640,7 +643,7 @@ async fn store_concepts(
         }
     }
     for (sense, id) in lexemes.values_mut() {
-        let entries = provenance(&sense.support);
+        let entries = provenance(&sense.support, false);
         if entries.is_empty() {
             continue;
         }
@@ -656,7 +659,7 @@ async fn store_concepts(
 
     for (concept_id, concept) in stored {
         for sense in &concept.senses {
-            let entries = provenance(&sense.support);
+            let entries = provenance(&sense.support, true);
             let lexeme = lexemes.get(&lexeme_key(sense)).and_then(|(_, id)| *id);
             if let (Some(lexeme_id), false) = (lexeme, entries.is_empty()) {
                 session
@@ -919,6 +922,7 @@ mod tests {
                 mapping: rule("m/1"),
                 combining: rule("c/1"),
             },
+            derivation: None,
         }
     }
 

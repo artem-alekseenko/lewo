@@ -6,6 +6,8 @@
 //! conflicting results stay separate, and repeated runs give identical output.
 //! Forms that differ only in stress share one search key but not their match
 //! key, and combining does not join two sources by them (feature 020 FR-003).
+//! A derived form keeps its derivation in the support of the source that derived
+//! it and counts as one support like a listed form (feature 020 FR-008, DM-003).
 
 use async_trait::async_trait;
 use knowledge::application::combine::{CombinedResult, SourceContribution, combine};
@@ -15,14 +17,16 @@ use knowledge::application::ports::{
 };
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::lexeme::LexicalCategory;
-use knowledge::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
+use knowledge::domain::provenance::{
+    AttributionUrl, Derivation, Licence, RuleVersion, SourceId, SourceVersionId,
+};
 use knowledge::domain::sense::Gloss;
 
 struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr" | "de")
+        matches!(tag, "en" | "ru" | "fr" | "de" | "sr-Cyrl" | "sr-Latn")
     }
 }
 
@@ -336,5 +340,88 @@ async fn stress_variants_do_not_join_sources() {
     assert_eq!(
         sense_counts(&result, 0),
         counts(&[("en", "dog", 1), ("ru", castle, 1), ("ru", lock, 1)])
+    );
+}
+
+#[test]
+fn derived_form_keeps_its_derivation_and_counts_one_support() {
+    let noun = LexicalCategory::Noun;
+    let derivation = Derivation {
+        rule: RuleVersion::parse("sr-cyrl-latn/1").expect("rule version"),
+        derived_from: "љубав".to_owned(),
+    };
+    let mut first = sense(
+        "f1",
+        "love",
+        noun,
+        &[("sr-Cyrl", "љубав"), ("sr-Latn", "ljubav")],
+    );
+    first.translations[1].derivation = Some(derivation.clone());
+    let second = sense("s1", "love", noun, &[("sr-Latn", "Ljubav")]);
+    let contribution = |id: &str, version: u8, sense: &SourceSense| SourceContribution {
+        source_id: SourceId::parse(id).expect("source id"),
+        answer: SourceAnswer {
+            source_version_id: SourceVersionId::from_bytes([version; 16]),
+            senses: vec![sense.clone()],
+        },
+    };
+    let targets = [lang("sr-Cyrl"), lang("sr-Latn")];
+    let derivations = |result: &CombinedResult, form: &str| -> Vec<(String, Option<Derivation>)> {
+        result.concepts[0]
+            .senses
+            .iter()
+            .find(|sense| sense.normalized_form == form)
+            .expect("sense of form")
+            .support
+            .iter()
+            .map(|support| {
+                (
+                    support.source_id.as_str().to_owned(),
+                    support.derivation.clone(),
+                )
+            })
+            .collect()
+    };
+
+    // The derived sense has its own provenance with the rule and Cyrillic form,
+    // and a support count of 1.
+    let alone = combine(
+        &lang("en"),
+        &targets,
+        &[],
+        &[contribution("first", 1, &first)],
+    );
+    assert_eq!(
+        sense_counts(&alone, 0),
+        counts(&[
+            ("en", "love", 1),
+            ("sr-Cyrl", "љубав", 1),
+            ("sr-Latn", "ljubav", 1)
+        ])
+    );
+    assert_eq!(
+        derivations(&alone, "ljubav"),
+        [("first".to_owned(), Some(derivation.clone()))]
+    );
+    assert_eq!(derivations(&alone, "љубав"), [("first".to_owned(), None)]);
+    assert_eq!(derivations(&alone, "love"), [("first".to_owned(), None)]);
+
+    // A source that lists the same form adds one support without a derivation.
+    let both = combine(
+        &lang("en"),
+        &targets,
+        &[],
+        &[
+            contribution("first", 1, &first),
+            contribution("second", 2, &second),
+        ],
+    );
+    assert_eq!(both.concepts.len(), 1);
+    assert_eq!(
+        derivations(&both, "ljubav"),
+        [
+            ("first".to_owned(), Some(derivation)),
+            ("second".to_owned(), None),
+        ]
     );
 }

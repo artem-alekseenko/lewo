@@ -112,6 +112,7 @@ fn entry(cases: &mut Cases, source: &str) -> ProvenanceEntry {
             mapping: rule("wiktextract-mapping/1"),
             combining: rule("knowledge-combining/1"),
         },
+        derivation: None,
     }
 }
 

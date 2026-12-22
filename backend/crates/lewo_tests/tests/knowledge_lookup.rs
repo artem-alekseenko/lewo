@@ -431,6 +431,161 @@ async fn wiktionary_source_answers_derived_rows_with_rule_and_cyrillic_form() ->
     Ok(())
 }
 
+/// Feature 020 FR-008 and DM-003: a lookup stores the derivation in the provenance
+/// of the derived sense only, with a support count of 1, and an upsert of that
+/// sense provenance sets the derivation from the new values in both directions.
+#[tokio::test]
+async fn lookup_writes_derivation_to_the_derived_sense_provenance() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_derived_provenance")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "WITH v AS (SELECT source_version_id FROM knowledge.source_versions
+                     WHERE status = 'active'),
+              entry AS (
+                INSERT INTO knowledge.l0_entry_senses
+                    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                     concept_key)
+                SELECT source_version_id, '93:s0', 'en', 'love', 'love', 'noun',
+                       'strong affection', 'love-k'
+                FROM v)
+         INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
+              position, derivation, derived_from)
+         SELECT source_version_id, 'love-k', t.lang, t.key, t.form, '{}', t.position,
+                t.derivation, t.derived_from
+         FROM v, (VALUES ('sr-Cyrl', 'љубав', 'љубав', 0, NULL, NULL),
+                         ('sr-Latn', 'ljubav', 'ljubav', 1, 'sr-cyrl-latn/1', 'љубав'))
+              AS t (lang, key, form, position, derivation, derived_from)",
+    )
+    .execute(&operator)
+    .await
+    .context("insert derived translation")?;
+
+    let serbian = |tag: &str| {
+        LanguageTag::parse(tag, &SerbianCatalogue).map_err(|e| anyhow::anyhow!("{e:?}"))
+    };
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let source: Arc<dyn KnowledgeSource> =
+        Arc::new(WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let request = LookupRequest {
+        language: serbian("en")?,
+        form: "love".to_owned(),
+        native_language: serbian("sr-Cyrl")?,
+        requested_languages: vec![serbian("sr-Cyrl")?, serbian("sr-Latn")?],
+    };
+    let love = lookup(&store, &quota, &registry, &request)
+        .await
+        .map_err(|e| anyhow::anyhow!("lookup love: {e:?}"))?;
+    let [meaning] = love.meanings.as_slice() else {
+        anyhow::bail!("one meaning expected: {love:#?}");
+    };
+    let expected = Some(Derivation {
+        rule: RuleVersion::parse("sr-cyrl-latn/1").map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        derived_from: "љубав".to_owned(),
+    });
+    let derivations = |tag: &str| -> Result<Vec<Option<Derivation>>> {
+        let views = meaning
+            .translations
+            .get(&serbian(tag)?)
+            .with_context(|| format!("no {tag} sense: {meaning:#?}"))?;
+        let [view] = views.as_slice() else {
+            anyhow::bail!("one {tag} sense expected: {views:#?}");
+        };
+        Ok(view
+            .provenance
+            .iter()
+            .map(|entry| entry.derivation.clone())
+            .collect())
+    };
+    assert_eq!(
+        derivations("sr-Latn")?,
+        vec![expected.clone()],
+        "the derived sense has one provenance entry with rule and Cyrillic form"
+    );
+    assert_eq!(derivations("sr-Cyrl")?, vec![None]);
+    assert!(
+        meaning
+            .typed
+            .provenance
+            .iter()
+            .all(|e| e.derivation.is_none())
+    );
+
+    let mut conn = pool.acquire().await?;
+    let marked: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT record_kind, derivation, derived_from FROM knowledge.provenance_entries
+         WHERE derivation IS NOT NULL",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    assert_eq!(
+        marked,
+        vec![(
+            "sense".to_owned(),
+            "sr-cyrl-latn/1".to_owned(),
+            "љубав".to_owned()
+        )],
+        "concepts and lexemes carry no derivation"
+    );
+
+    // The upsert sets the derivation from the new values, both ways.
+    let repository = PgKnowledgeRepository;
+    let derived = repository
+        .senses_by_concept(&mut conn, meaning.concept_id)
+        .await
+        .map_err(store_error)?
+        .into_iter()
+        .find(|sense| sense.language == "sr-Latn")
+        .context("stored sr-Latn sense")?;
+    for derivation in [None, expected] {
+        let provenance: Vec<_> = derived
+            .provenance
+            .iter()
+            .cloned()
+            .map(|entry| knowledge::domain::provenance::ProvenanceEntry {
+                derivation: derivation.clone(),
+                ..entry
+            })
+            .collect();
+        let id = repository
+            .upsert_sense(
+                &mut conn,
+                derived.lexeme_id,
+                derived.concept_id,
+                &derived.gloss,
+                &provenance,
+            )
+            .await
+            .map_err(store_error)?;
+        assert_eq!(id, derived.sense_id, "the sense keeps its identifier");
+        let reread = repository
+            .senses_by_concept(&mut conn, meaning.concept_id)
+            .await
+            .map_err(store_error)?
+            .into_iter()
+            .find(|sense| sense.sense_id == id)
+            .context("reread sense")?;
+        let stored: Vec<Option<Derivation>> = reread
+            .provenance
+            .iter()
+            .map(|entry| entry.derivation.clone())
+            .collect();
+        assert_eq!(stored, vec![derivation]);
+    }
+    Ok(())
+}
+
 struct SerbianCatalogue;
 
 impl LanguageCatalogue for SerbianCatalogue {

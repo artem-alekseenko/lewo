@@ -21,7 +21,8 @@ use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::{LexemeId, LexicalCategory, SubjectType};
 use crate::domain::normalization::{NormalizedForm, key_is_normalized_form, lookup_key};
 use crate::domain::provenance::{
-    AttributionUrl, Licence, ProvenanceEntry, RuleVersion, RuleVersions, SourceId, SourceVersionId,
+    AttributionUrl, Derivation, Licence, ProvenanceEntry, RuleVersion, RuleVersions, SourceId,
+    SourceVersionId,
 };
 use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 
@@ -66,15 +67,18 @@ ON CONFLICT ON CONSTRAINT senses_lexeme_concept_key
 DO UPDATE SET status = 'candidate'
 RETURNING pg_catalog.uuid_send(sense_id)";
 
-/// One entry per (record, source); a newer source version replaces the entry.
+/// One entry per (record, source); a newer source version replaces the entry. The
+/// derivation of a sense (feature 020 FR-008) is set from the new values, so a form
+/// that changes between derived and listed gains or loses the mark.
 const UPSERT_PROVENANCE_SQL: &str = "\
 INSERT INTO knowledge.provenance_entries
     (record_kind, record_id, source_id, declaration_version, source_version_id,
      licence_spdx, attribution_url, retrieved_at, normalization_rule_version,
-     mapping_rule_version, combining_rule_version)
+     mapping_rule_version, combining_rule_version, derivation, derived_from)
 VALUES ($1, pg_catalog.encode($2::bytea, 'hex')::uuid, $3, $4,
         pg_catalog.encode($5::bytea, 'hex')::uuid, $6, $7,
-        'epoch'::timestamptz + $8::bigint * interval '1 microsecond', $9, $10, $11)
+        'epoch'::timestamptz + $8::bigint * interval '1 microsecond', $9, $10, $11,
+        $12, $13)
 ON CONFLICT ON CONSTRAINT provenance_entries_pkey DO UPDATE
 SET declaration_version = EXCLUDED.declaration_version,
     source_version_id = EXCLUDED.source_version_id,
@@ -83,7 +87,9 @@ SET declaration_version = EXCLUDED.declaration_version,
     retrieved_at = EXCLUDED.retrieved_at,
     normalization_rule_version = EXCLUDED.normalization_rule_version,
     mapping_rule_version = EXCLUDED.mapping_rule_version,
-    combining_rule_version = EXCLUDED.combining_rule_version";
+    combining_rule_version = EXCLUDED.combining_rule_version,
+    derivation = EXCLUDED.derivation,
+    derived_from = EXCLUDED.derived_from";
 
 /// Sense rows with their lexeme and concept key; see [`SenseRow`].
 macro_rules! select_senses {
@@ -124,7 +130,7 @@ const SENSE_PROVENANCE_SQL: &str = "\
 SELECT pg_catalog.uuid_send(record_id), source_id, declaration_version,
        pg_catalog.uuid_send(source_version_id), licence_spdx, attribution_url,
        (extract(epoch FROM retrieved_at) * 1000000)::bigint, normalization_rule_version,
-       mapping_rule_version, combining_rule_version
+       mapping_rule_version, combining_rule_version, derivation, derived_from
 FROM knowledge.provenance_entries
 WHERE record_kind = 'sense'
   AND record_id = ANY (ARRAY(
@@ -319,7 +325,8 @@ type SenseRow = (
 );
 
 /// record, source, declaration version, source version, licence, attribution URL,
-/// retrieved at, normalization, mapping and combining rule versions.
+/// retrieved at, normalization, mapping and combining rule versions, derivation rule
+/// and derived-from form.
 type ProvenanceRow = (
     Vec<u8>,
     String,
@@ -331,6 +338,8 @@ type ProvenanceRow = (
     String,
     String,
     String,
+    Option<String>,
+    Option<String>,
 );
 
 async fn write_provenance(
@@ -354,6 +363,8 @@ async fn write_provenance(
             .bind(entry.rule_versions.normalization.as_str())
             .bind(entry.rule_versions.mapping.as_str())
             .bind(entry.rule_versions.combining.as_str())
+            .bind(entry.derivation.as_ref().map(|d| d.rule.as_str()))
+            .bind(entry.derivation.as_ref().map(|d| d.derived_from.as_str()))
             .execute(&mut *conn)
             .await
             .map_err(unavailable)?;
@@ -422,6 +433,14 @@ fn provenance_entry(row: ProvenanceRow) -> Result<ProvenanceEntry, KnowledgeStor
             normalization: RuleVersion::parse(&row.7).map_err(invalid)?,
             mapping: RuleVersion::parse(&row.8).map_err(invalid)?,
             combining: RuleVersion::parse(&row.9).map_err(invalid)?,
+        },
+        derivation: match (row.10, row.11) {
+            (None, None) => None,
+            (Some(rule), Some(derived_from)) => Some(Derivation {
+                rule: RuleVersion::parse(&rule).map_err(invalid)?,
+                derived_from,
+            }),
+            _ => return Err(KnowledgeStoreError::InvalidStoredRow),
         },
     })
 }

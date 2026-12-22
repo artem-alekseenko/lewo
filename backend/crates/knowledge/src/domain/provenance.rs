@@ -131,4 +131,7 @@ pub struct ProvenanceEntry {
     pub attribution_url: AttributionUrl,
     pub retrieved_at: ServerInstant,
     pub rule_versions: RuleVersions,
+    /// Set on the provenance of a sense whose form this source derived (020
+    /// FR-008). It never adds support (DM-003).
+    pub derivation: Option<Derivation>,
 }
