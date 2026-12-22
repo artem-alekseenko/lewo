@@ -10,12 +10,16 @@
 //! (FM-012). So a read uses one snapshot for all of its statements, and a write
 //! session waits for a running activation and stores only answers of active versions.
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use super::frequency_store::current_build;
 use super::knowledge_repository::{PgKnowledgeRepository, unavailable};
 use super::l0_repository::ACTIVATION_LOCK;
+use super::wiktionary_source::WIKTIONARY_SOURCE_ID;
 use crate::application::data_sources::{ActiveSourceStore, SourceSummary};
 use crate::application::ports::store::{
     ConceptSenseStore, KnowledgeStoreError, LexemeRecord, LookupRecord, LookupSession, LookupStore,
@@ -70,6 +74,14 @@ FROM knowledge.source_versions AS v
 JOIN knowledge.source_declarations AS d
   ON d.source_id = v.source_id AND d.declaration_version = v.declaration_version
 WHERE v.status = 'active'";
+
+/// Prefix ranks of the concepts `$3` that belong to the English word `$2` in the
+/// build `$1` (data-model.md "Order of meanings in lookup"). Read by concept key.
+const MEANING_RANKS_SQL: &str = "\
+SELECT concept_key, prefix_rank
+FROM knowledge.meaning_ranks
+WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+  AND concept_key = ANY($3::text[]) AND english_key = $2 AND prefix_rank IS NOT NULL";
 
 /// (source id, name, version label, activated at, licence, licence URL, change notice).
 type ActiveSourceRow = (String, String, String, i64, String, String, String);
@@ -227,6 +239,47 @@ impl LookupStore for PgLookupStore {
             tx,
             now: ServerInstant::from_unix_micros(now),
         }))
+    }
+
+    async fn meaning_ranks(
+        &self,
+        english_key: &str,
+        senses: &[StoredSense],
+    ) -> Result<BTreeMap<ConceptId, u32>, KnowledgeStoreError> {
+        // Builds rank concepts of the dictionary source only.
+        let concepts: BTreeMap<&str, ConceptId> = senses
+            .iter()
+            .filter(|sense| sense.concept_source_id.as_str() == WIKTIONARY_SOURCE_ID)
+            .map(|sense| (sense.concept_key.as_str(), sense.concept_id))
+            .collect();
+        if concepts.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut conn = snapshot(&self.pool).await?;
+        let current = current_build(&mut conn)
+            .await
+            .map_err(|_| KnowledgeStoreError::Unavailable)?;
+        let Ok(version) = current else {
+            return Ok(BTreeMap::new());
+        };
+        let keys: Vec<&str> = concepts.keys().copied().collect();
+        let rows: Vec<(String, i32)> = sqlx::query_as(MEANING_RANKS_SQL)
+            .bind(version.as_bytes().as_slice())
+            .bind(english_key)
+            .bind(keys)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(unavailable)?;
+        rows.into_iter()
+            .filter_map(|(key, rank)| {
+                let concept_id = *concepts.get(key.as_str())?;
+                Some(
+                    u32::try_from(rank)
+                        .map(|rank| (concept_id, rank))
+                        .map_err(|_| KnowledgeStoreError::InvalidStoredRow),
+                )
+            })
+            .collect()
     }
 }
 
