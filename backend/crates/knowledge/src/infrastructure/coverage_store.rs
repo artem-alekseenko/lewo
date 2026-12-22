@@ -17,16 +17,21 @@ use crate::domain::language::LanguageTag;
 
 /// Positioned units in queue order, with whether the unit has an English sense
 /// and the distinct concepts of its English senses. English match and search
-/// keys are equal, so the unit key matches the sense key.
+/// keys are equal, so the unit key matches the sense key. The unit key is
+/// compared in the collation of the L0 column (`queue_units.lookup_key` is
+/// `"C"`), so `l0_entry_senses_lookup_idx` serves the match; both collations are
+/// deterministic, so equality is unchanged (feature 021 FR-006).
 const UNITS_SQL: &str = "\
 SELECT u.lookup_key,
        EXISTS (SELECT 1 FROM knowledge.l0_entry_senses s
                WHERE s.source_version_id = u.source_version_id
-                 AND s.lang = 'en' AND s.lookup_key = u.lookup_key),
+                 AND s.lang = 'en'
+                 AND s.lookup_key = u.lookup_key COLLATE pg_catalog.\"default\"),
        COALESCE((SELECT array_agg(DISTINCT s.concept_key)
                  FROM knowledge.l0_entry_senses s
                  WHERE s.source_version_id = u.source_version_id
-                   AND s.lang = 'en' AND s.lookup_key = u.lookup_key
+                   AND s.lang = 'en'
+                   AND s.lookup_key = u.lookup_key COLLATE pg_catalog.\"default\"
                    AND s.concept_key IS NOT NULL), '{}')
 FROM knowledge.queue_units u
 WHERE u.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid

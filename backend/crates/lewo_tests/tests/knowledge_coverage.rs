@@ -31,6 +31,10 @@
 //! exists, and its text shows each metric as numerator / denominator, the
 //! derived Latin cells and the unverified Serbian forms on their own lines, and
 //! ends with the closing sentence of data-model.md.
+//!
+//! Feature 021 T003 (FR-006, AC-US1-002): with sequential scans off for the test
+//! database, the operator run increases the index scans of
+//! `l0_entry_senses_lookup_idx` and prints the same report.
 
 use anyhow::{Context, Result};
 use api_runtime::composition::knowledge_import::{
@@ -383,6 +387,31 @@ fn import_connection(db: &IsolatedDatabase) -> Result<KnowledgeImportConnection>
     KnowledgeImportConnection::new(url.to_string()).context("import connection")
 }
 
+/// Index scans of `l0_entry_senses_lookup_idx` the statistics report now.
+async fn lookup_index_scans(owner: &PgPool) -> Result<i64> {
+    sqlx::query("SELECT pg_catalog.pg_stat_clear_snapshot()")
+        .execute(owner)
+        .await?;
+    sqlx::query_scalar(
+        "SELECT idx_scan FROM pg_catalog.pg_stat_user_indexes
+         WHERE schemaname = 'knowledge' AND indexrelname = 'l0_entry_senses_lookup_idx'",
+    )
+    .fetch_one(owner)
+    .await
+    .context("lookup index scans")
+}
+
+/// Waits until the closed sessions of a run have reported more index scans than `before`.
+async fn wait_for_lookup_index_scans(owner: &PgPool, before: i64) -> Result<()> {
+    for _ in 0..150 {
+        if lookup_index_scans(owner).await? > before {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    anyhow::bail!("coverage did not scan l0_entry_senses_lookup_idx")
+}
+
 #[tokio::test]
 async fn knowledge_coverage_operator_command_prints_the_report_text() -> Result<()> {
     assert_eq!(
@@ -412,9 +441,17 @@ async fn knowledge_coverage_operator_command_prints_the_report_text() -> Result<
     );
 
     seed_build(&owner).await?;
+    // FR-006: with sequential scans off, the run reads L0 through its lookup index.
+    execute(
+        &owner,
+        &format!("ALTER DATABASE \"{}\" SET enable_seqscan = off", db.name()),
+    )
+    .await?;
+    let before = lookup_index_scans(&owner).await?;
     let reports = run_coverage_read(&connection, &[3, 10])
         .await
         .context("coverage")?;
+    wait_for_lookup_index_scans(&owner, before).await?;
     let texts: Vec<String> = reports.iter().map(coverage_text).collect();
     assert_eq!(texts.len(), 2);
     assert!(
