@@ -223,6 +223,13 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
         .await
         .with_context(|| format!("insert inflected {form}"))?;
     }
+    // Feature 021 ADR 0001: `собака` has no L1 record, so its lookup above asked the
+    // source and refreshed the retrieval time of the senses it shares with `dog`.
+    // `dogs` is compared with `dog` as stored now; `dog` has L1 records, so this
+    // lookup is served from the knowledge base.
+    let dog = lookup(&store, &quota, &registry, &request("en", "dog"))
+        .await
+        .map_err(|e| anyhow::anyhow!("lookup dog again: {e:?}"))?;
     // Asked twice, so the second answer comes from the knowledge base.
     for _ in 0..2 {
         let dogs = lookup(&store, &quota, &registry, &request("en", "dogs"))

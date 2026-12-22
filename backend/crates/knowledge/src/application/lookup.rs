@@ -2,12 +2,13 @@
 //! FM-008, FM-009, FM-010, FM-013).
 //!
 //! 1. Normalize the form and read L2 for its lookup key.
-//! 2. L2 answers when its served concepts cover every requested language, or when L1
-//!    shows that every enabled source, at its active version, was already asked for
-//!    the missing languages it supports.
-//! 3. Otherwise ask the other registry sources, in order, for the missing languages
-//!    they support. Each call is under the quota guard and a [`SOURCE_TIMEOUT`]. A
-//!    refused, failed or timed-out source is skipped and stores nothing. Every
+//! 2. L2 answers only when L1 shows that every enabled source supporting the typed
+//!    language, at its active version, was already asked for this key for every
+//!    requested language it supports (feature 021 ADR 0001). Stored meanings alone
+//!    do not decide: another form's lookup may have stored them.
+//! 3. Otherwise ask each such source, in registry order, for the requested languages
+//!    it supports and has no such record for. Each call is under the quota guard
+//!    and a [`SOURCE_TIMEOUT`]. A refused, failed or timed-out source is skipped and stores nothing. Every
 //!    call or quota skip, and the quota used ratio of a metered source, is reported
 //!    to [`LookupTelemetry`].
 //! 4. In one transaction holding an advisory lock on the key: drop answers of
@@ -262,10 +263,16 @@ async fn lookup_form<Q: QuotaGuard>(
 
     let stored = store.read(language, &form).await?;
     let ranks = meaning_ranks(store, request, &form, &stored).await?;
-    let missing = uncovered(
-        &assemble(request, &form, &targets, &stored, &ranks, &rank),
-        &targets,
-    );
+    let unrecorded = unasked(store, registry, language, &form, &targets).await?;
+    let missing: Vec<LanguageTag> = targets
+        .iter()
+        .filter(|target| {
+            unrecorded
+                .iter()
+                .any(|query| query.languages.contains(target))
+        })
+        .cloned()
+        .collect();
     if missing.is_empty() {
         return Ok(finish(
             request, &form, &targets, &stored, &ranks, &rank, false,
@@ -277,6 +284,7 @@ async fn lookup_form<Q: QuotaGuard>(
         form: &form,
         targets: &targets,
         missing: &missing,
+        per_source: Some(&unrecorded),
     };
     let pass = ask_sources(store, quota, registry, telemetry, &question).await?;
     let (stored, ranks) = if pass.answered {
@@ -295,6 +303,48 @@ async fn lookup_form<Q: QuotaGuard>(
         &rank,
         pass.failed,
     ))
+}
+
+/// For each enabled source that supports `language`, the `targets` it supports
+/// and has no L1 record for at its active version for this key, in `targets`
+/// order (feature 021 ADR 0001). Sources without such a target are left out.
+/// Stored meanings do not count: a lookup of another form may have stored them
+/// without asking for this key.
+async fn unasked(
+    store: &dyn LookupStore,
+    registry: &SourceRegistry,
+    language: &LanguageTag,
+    form: &NormalizedForm,
+    targets: &[LanguageTag],
+) -> Result<Vec<SourceQuery>, LookupError> {
+    let mut unrecorded = Vec::new();
+    for source in registry.sources() {
+        let declaration = source.declaration();
+        let supports = |tag: &LanguageTag| declaration.languages.iter().any(|l| l == tag.as_str());
+        if !supports(language) {
+            continue;
+        }
+        let mut languages = Vec::new();
+        for target in targets.iter().filter(|target| supports(target)) {
+            let query = SourceQuery {
+                source_id: declaration.source_id.clone(),
+                languages: vec![target.clone()],
+            };
+            let answered = store
+                .answered_sources(language, form.key(), &[query])
+                .await?;
+            if answered.is_empty() {
+                languages.push(target.clone());
+            }
+        }
+        if !languages.is_empty() {
+            unrecorded.push(SourceQuery {
+                source_id: declaration.source_id.clone(),
+                languages,
+            });
+        }
+    }
+    Ok(unrecorded)
 }
 
 /// Prefix ranks of the meanings of an English word whose `meaning_ranks` row
@@ -318,8 +368,13 @@ pub(super) struct SourceQuestion<'a> {
     pub(super) form: &'a NormalizedForm,
     /// Languages whose stored senses take part in combining, with `language`.
     pub(super) targets: &'a [LanguageTag],
-    /// The `targets` that the knowledge base does not cover.
+    /// The `targets` that the sources are asked for: those without an L1 record of
+    /// a source for a lookup, those the concept has no sense in for `fill_missing`.
     pub(super) missing: &'a [LanguageTag],
+    /// For a lookup, the languages each source is asked for: those it supports and
+    /// has no L1 record for (feature 021 ADR 0001). A source not listed is not
+    /// asked. `None` asks each source for the `missing` languages it supports.
+    pub(super) per_source: Option<&'a [SourceQuery]>,
 }
 
 /// What one run of [`ask_sources`] did.
@@ -365,15 +420,24 @@ async fn ask_sources_once<Q: QuotaGuard>(
         form,
         targets,
         missing,
+        per_source,
     } = question;
-    // Each source is asked only for the missing languages it supports. A source
-    // whose active-version L1 records already cover them has no more data, so the
-    // knowledge base answers when this holds for every such source.
+    // Each source is asked only for the missing languages it supports and, for a
+    // lookup, has no L1 record for. A source whose active-version L1 records
+    // already cover them has no more data, so the knowledge base answers when this
+    // holds for every such source.
     let mut plan: Vec<(&dyn KnowledgeSource, SourceQuery)> = Vec::new();
     for source in registry.sources() {
         let declaration = source.declaration();
         let supports = |tag: &LanguageTag| declaration.languages.iter().any(|l| l == tag.as_str());
-        let asked: Vec<LanguageTag> = missing.iter().filter(|t| supports(t)).cloned().collect();
+        let asked: Vec<LanguageTag> = match per_source {
+            Some(queries) => queries
+                .iter()
+                .find(|query| query.source_id == declaration.source_id)
+                .map(|query| query.languages.clone())
+                .unwrap_or_default(),
+            None => missing.iter().filter(|t| supports(t)).cloned().collect(),
+        };
         if supports(language) && !asked.is_empty() {
             let query = SourceQuery {
                 source_id: declaration.source_id.clone(),
@@ -1171,6 +1235,8 @@ mod tests {
     #[derive(Default)]
     struct FakeStore {
         answered_before: Vec<SourceId>,
+        /// Single-language L1 records before the lock, by source.
+        recorded_before: Vec<(SourceId, LanguageTag)>,
         answered_under_lock: Vec<SourceId>,
         queries: Mutex<Vec<SourceQuery>>,
         written: Arc<Mutex<Vec<LookupRecord>>>,
@@ -1213,7 +1279,18 @@ mod tests {
                 .lock()
                 .expect("lock")
                 .extend_from_slice(queries);
-            Ok(covered(&self.answered_before, queries))
+            let mut answered = covered(&self.answered_before, queries);
+            for query in queries {
+                let recorded = |tag: &LanguageTag| {
+                    self.recorded_before
+                        .iter()
+                        .any(|(id, language)| *id == query.source_id && language == tag)
+                };
+                if !answered.contains(&query.source_id) && query.languages.iter().all(recorded) {
+                    answered.push(query.source_id.clone());
+                }
+            }
+            Ok(answered)
         }
 
         async fn begin(
@@ -1440,6 +1517,33 @@ mod tests {
             .expect("lookup");
         assert!(asked(&a).is_empty());
         assert_eq!(asked(&b), [vec![lang("ru")]]);
+    }
+
+    /// Feature 021 ADR 0001: each source is asked only for its own unrecorded
+    /// languages, even when another source lacks a record for a language it has.
+    #[tokio::test]
+    async fn each_source_is_asked_only_for_languages_it_has_no_record_for() {
+        let (a, b) = (
+            source("a", &["en", "fr", "ru"], false),
+            source("b", &["en", "fr", "ru"], false),
+        );
+        let store = FakeStore {
+            recorded_before: vec![(SourceId::parse("a").expect("a"), lang("ru"))],
+            ..FakeStore::default()
+        };
+        lookup(&store, &Unmetered, &registry(&a, &b), &request("ru"))
+            .await
+            .expect("lookup");
+        assert_eq!(asked(&a), [vec![lang("fr")]]);
+        assert_eq!(asked(&b), [vec![lang("ru"), lang("fr")]]);
+        let written: Vec<Vec<LanguageTag>> = store
+            .written
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|record| record.requested_languages.clone())
+            .collect();
+        assert_eq!(written, [vec![lang("fr")], vec![lang("ru"), lang("fr")]]);
     }
 
     #[tokio::test]

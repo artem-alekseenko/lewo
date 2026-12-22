@@ -5,6 +5,10 @@
 //! source is called once per distinct missing (form, language) pair. A repeated
 //! not-found within the 60-day L1 retention makes no call. 100 parallel identical
 //! lookups store one result and return identical identifiers.
+//!
+//! Feature 021 (FR-007, ADR 0001, AC-US3-001, AC-US3-002): a key whose stored
+//! meaning came from another form's lookup is still asked once, so its second
+//! meaning is returned and stored; the repeated lookup calls no source.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -113,7 +117,9 @@ impl KnowledgeSource for CountingSource {
             targets.iter().map(|tag| tag.as_str().to_owned()).collect(),
         ));
         tokio::time::sleep(self.delay).await;
-        let senses = if key.starts_with("word") {
+        let senses = if let Some(senses) = homograph_senses(request) {
+            senses
+        } else if key.starts_with("word") {
             vec![SourceSense {
                 source_sense_key: format!("{key}-1"),
                 display_form: key.clone(),
@@ -140,6 +146,47 @@ impl KnowledgeSource for CountingSource {
             senses,
         })
     }
+}
+
+/// One source sense: key, display form, gloss and translations by language.
+type HomographSense = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+/// English `light` has one meaning; Russian `свет` has that meaning under the same
+/// source sense, and a second one, `world`, that no English lookup stores.
+fn homograph_senses(request: &SourceRequest) -> Option<Vec<SourceSense>> {
+    let senses: &[HomographSense] = match (request.language.as_str(), request.lookup_key.as_str()) {
+        ("en", "light") => &[("light-1", "light", "visible radiation", &[("ru", "свет")])],
+        ("ru", "свет") => &[
+            ("light-1", "свет", "visible radiation", &[("en", "light")]),
+            ("svet-2", "свет", "the world", &[("en", "world")]),
+        ],
+        _ => return None,
+    };
+    let requested = |tag: &str| request.target_languages.iter().any(|t| t.as_str() == tag);
+    let sense = |&(key, display, gloss, translations): &HomographSense| SourceSense {
+        source_sense_key: key.to_owned(),
+        display_form: display.to_owned(),
+        derivation: None,
+        lexical_category: LexicalCategory::Noun,
+        gloss: Gloss::parse(gloss).expect("gloss"),
+        attribution_url: AttributionUrl::parse(&format!("https://example.org/{key}"))
+            .expect("attribution url"),
+        translations: translations
+            .iter()
+            .filter(|(tag, _)| requested(tag))
+            .map(|(tag, form)| SourceTranslation {
+                language: lang(tag),
+                display_form: (*form).to_owned(),
+                derivation: None,
+            })
+            .collect(),
+    };
+    Some(senses.iter().map(sense).collect())
 }
 
 /// Migrated database with an active source version and a runtime-role lookup stack.
@@ -204,10 +251,20 @@ impl Harness {
     }
 
     async fn lookup(&self, form: &str, set: &[&str]) -> Result<LookupResult> {
+        self.lookup_typed("en", "ru", form, set).await
+    }
+
+    async fn lookup_typed(
+        &self,
+        typed: &str,
+        native: &str,
+        form: &str,
+        set: &[&str],
+    ) -> Result<LookupResult> {
         let request = LookupRequest {
-            language: lang("en"),
+            language: lang(typed),
             form: form.to_owned(),
-            native_language: lang("ru"),
+            native_language: lang(native),
             requested_languages: set.iter().map(|tag| lang(tag)).collect(),
         };
         lookup(&self.store, &self.quota, &self.registry, &request)
@@ -340,5 +397,53 @@ async fn knowledge_storage_first_reuse_parallel_lookups_store_one_result() -> Re
     );
     // One L1 record and one concept with an English, a Russian and a French sense.
     assert_eq!(harness.row_counts().await?, (1, 1, 3, 3));
+    Ok(())
+}
+
+/// Feature 021 AC-US3-001 and AC-US3-002 (FR-007, ADR 0001).
+#[tokio::test]
+async fn knowledge_storage_first_reuse_asks_once_for_a_key_with_a_stored_meaning() -> Result<()> {
+    let harness = Harness::start("storage_first_homograph", 2, Duration::ZERO).await?;
+    let set = ["en", "ru"];
+    // The English lookup stores the Russian form `свет` of its meaning.
+    let light = harness.lookup("light", &set).await?;
+    let [stored, _, _] = shared_ids(&light)?;
+    assert_eq!(harness.source.calls().len(), 1);
+
+    // That meaning covers English, but `свет` itself was never asked for.
+    let first = harness.lookup_typed("ru", "en", "свет", &set).await?;
+    assert_eq!(first.outcome, LookupOutcome::Found);
+    let concepts: BTreeSet<String> = first
+        .meanings
+        .iter()
+        .map(|meaning| format!("{:?}", meaning.concept_id))
+        .collect();
+    assert_eq!(concepts.len(), 2, "both meanings in {first:#?}");
+    assert!(
+        concepts.contains(&stored),
+        "the stored meaning keeps its concept"
+    );
+    let english: BTreeSet<&str> = first
+        .meanings
+        .iter()
+        .filter_map(|meaning| meaning.translations.get(&lang("en")))
+        .flatten()
+        .map(|sense| sense.display_form.as_str())
+        .collect();
+    assert_eq!(english, BTreeSet::from(["light", "world"]));
+    assert_eq!(
+        harness.source.calls()[1],
+        ("свет".to_owned(), vec!["en".to_owned()])
+    );
+    // Two L1 records; two concepts over the lexemes `light`, `свет` and `world`.
+    assert_eq!(harness.row_counts().await?, (2, 2, 3, 4));
+
+    let second = harness.lookup_typed("ru", "en", "свет", &set).await?;
+    assert_eq!(second, first);
+    assert_eq!(
+        harness.source.calls().len(),
+        2,
+        "no source call on the repeat"
+    );
     Ok(())
 }
