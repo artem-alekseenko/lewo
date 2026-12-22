@@ -17,6 +17,10 @@
 //! top leaves none, and two English words with one WordNet gloss never share a
 //! rank.
 //!
+//! 022 T002 (FR-002, AC-US1-001, AC-US1-002): with many pages of units, a
+//! second build of equal inputs keeps the size of `queue_units`, and a failed
+//! build after the table was emptied keeps every previous unit.
+//!
 //! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
@@ -437,6 +441,72 @@ async fn knowledge_frequency_queue_interrupted_build_keeps_the_old_build() -> Re
         QueueBuildError::Store(FrequencyStoreError::Unavailable)
     );
     assert_eq!(stored_builds(&owner).await?, built);
+    Ok(())
+}
+
+/// Wordfreq forms absent from the dictionary; each is one queue unit.
+const MANY_FORMS: i64 = 25_000;
+
+/// Bytes of `queue_units` with its indexes, and the byte allowance of one page
+/// per index and the table.
+async fn queue_size(owner: &PgPool) -> Result<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT pg_catalog.pg_total_relation_size('knowledge.queue_units'),
+                current_setting('block_size')::int8
+                    * (1 + (SELECT count(*) FROM pg_catalog.pg_index
+                            WHERE indrelid = 'knowledge.queue_units'::regclass))",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_second_build_keeps_the_table_size() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_size").await?;
+    execute(
+        &owner,
+        &format!(
+            "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+             SELECT 'wordfreq-en', 'form' || lpad(i::text, 6, '0'), 1.00 + (i % 300) / 100.0
+             FROM generate_series(1, {MANY_FORMS}) AS i"
+        ),
+    )
+    .await?;
+    let pool = import_pool(&db).await?;
+    let store = PgQueueStore::new(pool.clone());
+
+    // AC-US1-001: a second build of equal inputs leaves the table at the size of
+    // the first, give or take one page per relation.
+    build_queue(&store).await.context("first build")?;
+    let first = units_text(&owner).await?;
+    assert!(
+        first.lines().count() > usize::try_from(MANY_FORMS)?,
+        "every form is a unit"
+    );
+    let (first_size, allowance) = queue_size(&owner).await?;
+    assert!(
+        first_size > allowance * 20,
+        "the units fill many pages: {first_size} bytes"
+    );
+    build_queue(&store).await.context("second build")?;
+    let (second_size, _) = queue_size(&owner).await?;
+    assert!(
+        second_size <= first_size + allowance,
+        "second build {second_size} bytes, first {first_size}, allowance {allowance}"
+    );
+    assert_eq!(units_text(&owner).await?, first);
+
+    // AC-US1-002: a build that fails after emptying the table and writing units
+    // rolls back, and every previous unit is present.
+    let error = build_queue(&InterruptedStore(PgQueueStore::new(pool)))
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(units_text(&owner).await?, first);
     Ok(())
 }
 

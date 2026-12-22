@@ -15,7 +15,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 Checkpoint: AC-US1-001 and AC-US1-002 pass.
 
-- [ ] T002 [US1] Empty knowledge.queue_units with TRUNCATE in replace_build of infrastructure/frequency_store.rs, after the lock and the active version are taken and before units are written (FR-002). knowledge_frequency_queue.rs: with enough units to fill many pages, two builds of equal inputs leave pg_total_relation_size of queue_units within one page per relation of the first, and a failed build keeps every previous unit (AC-US1-001, AC-US1-002) (depends: T001) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue; cargo-test:knowledge_frequency_currency)
+- [x] T002 [US1] Empty knowledge.queue_units with TRUNCATE in replace_build of infrastructure/frequency_store.rs, after the lock and the active version are taken and before units are written (FR-002). knowledge_frequency_queue.rs: with enough units to fill many pages, two builds of equal inputs leave pg_total_relation_size of queue_units within one page per relation of the first, and a failed build keeps every previous unit (AC-US1-001, AC-US1-002) (depends: T001) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue; cargo-test:knowledge_frequency_currency)
 
 ## Phase 3: User Story 2 – Activation refuses missing privileges (P2)
 

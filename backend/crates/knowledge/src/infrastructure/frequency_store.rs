@@ -7,9 +7,10 @@
 //! rows cascade, and every queue build in the same transaction.
 //!
 //! A queue build is one transaction under the same lock. It reads the active
-//! dictionary version only after taking the lock, deletes builds of other
-//! versions, replaces the build of its own version and writes the units
-//! (FR-018). It also writes the meaning ranks of the build (FR-014, FR-015).
+//! dictionary version only after taking the lock, empties the queue units with
+//! `TRUNCATE` (022 FR-002), deletes builds of other versions, replaces the build
+//! of its own version and writes the units (FR-018). It also writes the meaning
+//! ranks of the build (FR-014, FR-015).
 //!
 //! One query decides whether a build is current (data-model.md "Currency",
 //! FR-017); queue reads return units of a current build only.
@@ -111,6 +112,11 @@ SELECT lookup_key, concept_key, pos, gloss
 FROM knowledge.l0_entry_senses
 WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
 ORDER BY lookup_key COLLATE "C", sense_key"#;
+
+/// Empties the units of every build in the build transaction (022 FR-002). The
+/// table gets a new file, so rows of the previous build leave no free space
+/// behind; a rollback restores the old file with every unit.
+const TRUNCATE_UNITS_SQL: &str = "TRUNCATE knowledge.queue_units";
 
 /// Queue units and meaning ranks of a deleted build cascade.
 const DELETE_OTHER_BUILDS_SQL: &str = "\
@@ -577,6 +583,11 @@ impl QueueSession for PgQueueSession {
 
     async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
         let version = build.source_version_id.as_bytes().as_slice();
+        // The session already holds the lock and has read the active version.
+        sqlx::query(TRUNCATE_UNITS_SQL)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(store_error)?;
         let deleted = sqlx::query(DELETE_OTHER_BUILDS_SQL)
             .bind(version)
             .execute(&mut *self.transaction)
