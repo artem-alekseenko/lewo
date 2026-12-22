@@ -142,6 +142,7 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             // `pt` with the `Angola` tag.
             unmapped_variant: 1,
             sr_out_of_scope_label: 0,
+            sr_ekavian_pair: 0,
             duplicates: 0,
         }
     );
@@ -320,6 +321,7 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             unmapped_code: 1,
             unmapped_variant: 1,
             sr_out_of_scope_label: 0,
+            sr_ekavian_pair: 0,
             duplicates: 0,
         }
     );
@@ -462,4 +464,72 @@ fn knowledge_wiktextract_mapping_serbian_label_table() {
     // An unknown label and two scripts at once stay unmapped variants.
     assert_eq!(counts.unmapped_variant, 2);
     assert_eq!(counts.translations, 6);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_ekavian_pairs() {
+    // Feature 020 FR-007 and FR-009: the pair rows of the data-model.md case
+    // table. Each `sense` label is one meaning of `body`.
+    let line = parse_line(
+        r#"{"word":"body","lang_code":"en","pos":"noun","senses":[{"glosses":["a physical structure"]}],
+            "translations":[
+              {"code":"sh","word":"mlijeko","sense":"milk"},
+              {"code":"sh","word":"mleko","sense":"milk"},
+              {"code":"sh","word":"mlijéko","sense":"stressed milk"},
+              {"code":"sh","word":"mléko","sense":"stressed milk"},
+              {"code":"sh","word":"млеко","sense":"cyrillic milk","tags":["Cyrillic"]},
+              {"code":"sh","word":"млијеко","sense":"cyrillic milk","tags":["Cyrillic"]},
+              {"code":"sh","word":"lekar","sense":"doctor"},
+              {"code":"sh","word":"ljekar","sense":"doctor"},
+              {"code":"sh","word":"polje","sense":"field"},
+              {"code":"sh","word":"jezik","sense":"tongue"},
+              {"code":"sh","word":"putovanje","sense":"journey"},
+              {"code":"sh","word":"prijem","sense":"reception"},
+              {"code":"sh","word":"vaselena","sense":"universe"},
+              {"code":"sh","word":"vaseljena","sense":"universe"},
+              {"code":"sh","word":"vaseljena","sense":"cosmos"},
+              {"code":"sh","word":"tijelo","sense":"a physical structure"},
+              {"code":"sh","word":"telo","sense":"corpse"},
+              {"code":"sh","word":"tijelo","sense":"corpse"},
+              {"code":"sh","word":"mlijeko","sense":"dairy","tags":["Ijekavian","Serbia"]}]}"#,
+    )
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let mapped = map_line(1, &line, &mut counts);
+    let meaning = |gloss: &str| format!("body{SEP}noun{SEP}{gloss}");
+    let forms = |gloss: &str| -> Vec<&str> {
+        mapped
+            .translations
+            .iter()
+            .filter(|t| t.concept_key == meaning(gloss))
+            .map(|t| t.display_form.as_str())
+            .collect()
+    };
+    assert_eq!(forms("milk"), vec!["mleko"]);
+    assert_eq!(forms("stressed milk"), vec!["ml\u{e9}ko"]);
+    // Cyrillic forms are compared on their Latin search key.
+    assert_eq!(forms("cyrillic milk"), vec!["млеко"]);
+    assert_eq!(forms("doctor"), vec!["lekar"]);
+    for (gloss, form) in [
+        ("field", "polje"),
+        ("tongue", "jezik"),
+        ("journey", "putovanje"),
+        ("reception", "prijem"),
+    ] {
+        assert_eq!(forms(gloss), vec![form], "{form} alone is kept");
+    }
+    // A counterpart in another meaning does not decide.
+    assert_eq!(forms("universe"), vec!["vaselena"]);
+    assert_eq!(forms("cosmos"), vec!["vaseljena"]);
+    assert_eq!(forms("a physical structure"), vec!["tijelo"]);
+    assert_eq!(forms("corpse"), vec!["telo"]);
+    // The label drop comes first, so `mlijeko` in `dairy` is not a pair drop.
+    assert!(forms("dairy").is_empty());
+    assert_eq!(counts.sr_out_of_scope_label, 1);
+
+    // `mlijeko`, `mlijéko`, `млијеко`, `ljekar`, `vaseljena` and `tijelo`.
+    assert_eq!(counts.sr_ekavian_pair, 6);
+    assert_eq!(counts.translations, 12);
+    let positions: Vec<_> = mapped.translations.iter().map(|t| t.position).collect();
+    assert_eq!(positions, (0..12).collect::<Vec<_>>());
 }

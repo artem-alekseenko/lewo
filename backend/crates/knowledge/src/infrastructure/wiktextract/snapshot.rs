@@ -87,6 +87,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                 ("unmapped_code", c.unmapped_code),
                 ("unmapped_variant", c.unmapped_variant),
                 ("sr_out_of_scope_label", c.sr_out_of_scope_label),
+                ("sr_ekavian_pair", c.sr_ekavian_pair),
                 ("duplicates", c.duplicates),
             ],
         })

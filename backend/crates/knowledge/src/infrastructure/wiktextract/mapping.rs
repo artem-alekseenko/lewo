@@ -1,5 +1,5 @@
 //! Mapping rule `wiktextract-mapping/2` (research R2, R3, FR-017; feature 020
-//! FR-005, FR-006).
+//! FR-005, FR-006, FR-007).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -27,7 +27,10 @@
 //! `sr-Latn` like `Roman`, and `Ekavian`, `Serbia` and `Serbian` keep a form. A form
 //! labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`, or labelled with a
 //! Croatian, Bosnian or Montenegrin region without `Ekavian`, `Serbia` or `Serbian`,
-//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`.
+//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`. A kept
+//! Serbian form is dropped and counted as `sr_ekavian_pair` when one of its ekavian
+//! counterparts, compared on the search key in Latin letters, is listed for the same
+//! meaning in either script. Forms of other meanings never decide.
 //!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
@@ -45,6 +48,7 @@ use super::model::{WiktextractLine, WiktextractSense, WiktextractTranslation};
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
+use crate::domain::serbian::ekavian_counterparts;
 
 /// Versioned identifier of this rule, recorded with every stored record.
 pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/2";
@@ -121,6 +125,9 @@ pub struct MappingCounts {
     /// Serbo-Croatian translations whose labels put them outside standard
     /// ekavian Serbian (feature 020 FR-006).
     pub sr_out_of_scope_label: u64,
+    /// Serbian translations with an ekavian counterpart listed for the same
+    /// meaning (feature 020 FR-007).
+    pub sr_ekavian_pair: u64,
     /// Rows equal in key to a row already produced from the same line.
     pub duplicates: u64,
 }
@@ -273,6 +280,8 @@ pub fn map_line(
         }
     }
 
+    drop_ekavian_pairs(&mut mapped.translations, counts);
+
     // English senses for translation groups whose label matched no gloss, in
     // order of first appearance.
     let mut group_index = 0;
@@ -290,6 +299,34 @@ pub fn map_line(
     counts.entry_senses += mapped.entry_senses.len() as u64;
     counts.translations += mapped.translations.len() as u64;
     mapped
+}
+
+/// Drops each Serbian row that has an ekavian counterpart listed for the same
+/// meaning and numbers the remaining rows again from 0.
+fn drop_ekavian_pairs(translations: &mut Vec<L0Translation>, counts: &mut MappingCounts) {
+    let serbian = |t: &L0Translation| matches!(t.lang, "sr-Cyrl" | "sr-Latn");
+    let search_key =
+        |t: &L0Translation| t.search_key.as_deref().unwrap_or(&t.lookup_key).to_owned();
+    let listed: HashSet<(String, String)> = translations
+        .iter()
+        .filter(|t| serbian(t))
+        .map(|t| (t.concept_key.clone(), search_key(t)))
+        .collect();
+    let paired: Vec<bool> = translations
+        .iter()
+        .map(|t| {
+            serbian(t)
+                && ekavian_counterparts(&search_key(t))
+                    .into_iter()
+                    .any(|counterpart| listed.contains(&(t.concept_key.clone(), counterpart)))
+        })
+        .collect();
+    counts.sr_ekavian_pair += paired.iter().filter(|&&p| p).count() as u64;
+    let mut paired = paired.into_iter();
+    translations.retain(|_| !paired.next().unwrap_or(false));
+    for (position, translation) in translations.iter_mut().enumerate() {
+        translation.position = position;
+    }
 }
 
 /// Why a translation's language has no catalogue tag.
