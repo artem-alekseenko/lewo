@@ -9,8 +9,14 @@
 //! Feature 021 (FR-007, ADR 0001, AC-US3-001, AC-US3-002): a key whose stored
 //! meaning came from another form's lookup is still asked once, so its second
 //! meaning is returned and stored; the repeated lookup calls no source.
+//!
+//! Feature 021 spec Edge Cases and FM-002: a failed or quota-refused source call
+//! returns the stored meanings and writes no L1 record, so the next lookup asks
+//! again. An L1 record deleted by retention and a newly activated source version
+//! each cause exactly one more source call for the key.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,18 +24,21 @@ use anyhow::{Context, Result, anyhow, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
 use knowledge::application::lookup::{LookupRequest, LookupResult, lookup};
+use knowledge::application::ports::quota::{QuotaGrant, QuotaGuard, QuotaGuardError};
 use knowledge::application::ports::store::LookupOutcome;
 use knowledge::application::ports::{
     KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
     SourceRequest, SourceSense, SourceTranslation, StoragePermission,
 };
 use knowledge::application::registry::SourceRegistry;
+use knowledge::application::retention::run_retention;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::lexeme::LexicalCategory;
 use knowledge::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
 use knowledge::domain::sense::Gloss;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
+use knowledge::infrastructure::retention_store::PgRetentionStore;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -72,11 +81,14 @@ fn has_translation(key: &str, language: &str) -> bool {
 }
 
 /// In-test source that knows the forms starting with `word` and records the lookup
-/// key and target languages of every call.
+/// key and target languages of every call. It can be made to fail, and it answers
+/// at the version it is told to.
 struct CountingSource {
     declaration: SourceDeclaration,
     delay: Duration,
     calls: Mutex<Vec<(String, Vec<String>)>>,
+    fails: AtomicBool,
+    version: Mutex<[u8; 16]>,
 }
 
 impl CountingSource {
@@ -95,11 +107,21 @@ impl CountingSource {
             },
             delay,
             calls: Mutex::new(Vec::new()),
+            fails: AtomicBool::new(false),
+            version: Mutex::new(SOURCE_VERSION),
         })
     }
 
     fn calls(&self) -> Vec<(String, Vec<String>)> {
         self.calls.lock().expect("calls").clone()
+    }
+
+    fn set_failing(&self, fails: bool) {
+        self.fails.store(fails, Ordering::SeqCst);
+    }
+
+    fn answer_at(&self, version: [u8; 16]) {
+        *self.version.lock().expect("version") = version;
     }
 }
 
@@ -117,6 +139,9 @@ impl KnowledgeSource for CountingSource {
             targets.iter().map(|tag| tag.as_str().to_owned()).collect(),
         ));
         tokio::time::sleep(self.delay).await;
+        if self.fails.load(Ordering::SeqCst) {
+            return Err(SourceError::Unavailable);
+        }
         let senses = if let Some(senses) = homograph_senses(request) {
             senses
         } else if key.starts_with("word") {
@@ -142,7 +167,7 @@ impl KnowledgeSource for CountingSource {
             Vec::new()
         };
         Ok(SourceAnswer {
-            source_version_id: SourceVersionId::from_bytes(SOURCE_VERSION),
+            source_version_id: SourceVersionId::from_bytes(*self.version.lock().expect("version")),
             senses,
         })
     }
@@ -194,6 +219,7 @@ struct Harness {
     owner: PgPool,
     store: PgLookupStore,
     quota: PgQuotaLedger,
+    retention: PgRetentionStore,
     registry: SourceRegistry,
     source: Arc<CountingSource>,
     /// Declared last: the database and container outlive the pools.
@@ -242,6 +268,7 @@ impl Harness {
         Ok(Self {
             owner,
             store: PgLookupStore::new(pool.clone()),
+            retention: PgRetentionStore::new(pool.clone()),
             quota: PgQuotaLedger::new(pool),
             registry,
             source,
@@ -261,13 +288,26 @@ impl Harness {
         form: &str,
         set: &[&str],
     ) -> Result<LookupResult> {
+        self.lookup_under(&self.quota, typed, native, form, set)
+            .await
+    }
+
+    /// Looks up `form` with `quota` as the quota guard.
+    async fn lookup_under<Q: QuotaGuard>(
+        &self,
+        quota: &Q,
+        typed: &str,
+        native: &str,
+        form: &str,
+        set: &[&str],
+    ) -> Result<LookupResult> {
         let request = LookupRequest {
             language: lang(typed),
             form: form.to_owned(),
             native_language: lang(native),
             requested_languages: set.iter().map(|tag| lang(tag)).collect(),
         };
-        lookup(&self.store, &self.quota, &self.registry, &request)
+        lookup(&self.store, quota, &self.registry, &request)
             .await
             .map_err(|e| anyhow!("lookup {form} into {set:?}: {e:?}"))
     }
@@ -445,5 +485,171 @@ async fn knowledge_storage_first_reuse_asks_once_for_a_key_with_a_stored_meaning
         2,
         "no source call on the repeat"
     );
+    Ok(())
+}
+
+/// Version the source answers at after a new activation.
+const NEXT_VERSION: [u8; 16] = [8; 16];
+
+/// Quota guard that refuses every call.
+struct Refusing;
+
+#[async_trait]
+impl QuotaGuard for Refusing {
+    type Reservation = ();
+
+    async fn reserve(
+        &self,
+        _: &SourceDeclaration,
+        _: u64,
+    ) -> Result<QuotaGrant<()>, QuotaGuardError> {
+        Ok(QuotaGrant::Refused)
+    }
+
+    async fn settle(&self, (): ()) -> Result<(), QuotaGuardError> {
+        Ok(())
+    }
+
+    async fn mark_exhausted(&self, (): ()) -> Result<(), QuotaGuardError> {
+        Ok(())
+    }
+}
+
+/// Concepts of the meanings in `result`.
+fn concepts(result: &LookupResult) -> BTreeSet<String> {
+    result
+        .meanings
+        .iter()
+        .map(|meaning| format!("{:?}", meaning.concept_id))
+        .collect()
+}
+
+/// Feature 021 spec Edge Cases and FM-002: a failed or refused call serves the
+/// stored meanings and writes no L1 record, so the next lookup asks again.
+#[tokio::test]
+async fn knowledge_storage_first_reuse_failed_or_refused_call_returns_stored_meanings() -> Result<()>
+{
+    let harness = Harness::start("storage_first_source_failure", 2, Duration::ZERO).await?;
+    let set = ["en", "ru"];
+    // The English lookup stores the meaning of `свет` that covers English.
+    let light = harness.lookup("light", &set).await?;
+    let [stored, _, _] = shared_ids(&light)?;
+    let before = harness.row_counts().await?;
+    assert_eq!(before.0, 1, "one L1 record, for `light`");
+
+    harness.source.set_failing(true);
+    let failed = harness.lookup_typed("ru", "en", "свет", &set).await?;
+    assert_eq!(
+        harness.source.calls().len(),
+        2,
+        "the failing source was asked"
+    );
+    let refused = harness
+        .lookup_under(&Refusing, "ru", "en", "свет", &set)
+        .await?;
+    assert_eq!(
+        harness.source.calls().len(),
+        2,
+        "a refused call reaches no source"
+    );
+    for result in [&failed, &refused] {
+        assert_eq!(result.outcome, LookupOutcome::Found);
+        assert_eq!(concepts(result), BTreeSet::from([stored.clone()]));
+    }
+    assert_eq!(
+        harness.row_counts().await?,
+        before,
+        "no L1 record and nothing else written"
+    );
+
+    // Without a record the next lookup asks once and stores the second meaning.
+    harness.source.set_failing(false);
+    let recovered = harness.lookup_typed("ru", "en", "свет", &set).await?;
+    assert_eq!(harness.source.calls().len(), 3);
+    assert_eq!(
+        concepts(&recovered).len(),
+        2,
+        "both meanings in {recovered:#?}"
+    );
+    assert_eq!(harness.row_counts().await?.0, 2);
+    Ok(())
+}
+
+/// Feature 021 spec Edge Cases: an L1 record deleted by retention and a newly
+/// activated source version each cause exactly one more source call per key.
+#[tokio::test]
+async fn knowledge_storage_first_reuse_expiry_and_new_version_ask_once_more() -> Result<()> {
+    let harness = Harness::start("storage_first_once_more", 2, Duration::ZERO).await?;
+    let set = ["en", "ru"];
+    harness.lookup("light", &set).await?;
+    let first = harness.lookup_typed("ru", "en", "свет", &set).await?;
+    assert_eq!(concepts(&first).len(), 2, "both meanings in {first:#?}");
+    assert_eq!(harness.source.calls().len(), 2);
+
+    // The record of `свет` passes the 60-day retention and is deleted.
+    let aged = sqlx::query(
+        "UPDATE knowledge.lookup_records
+            SET created_at = now() - interval '61 days'
+          WHERE lang = 'ru'",
+    )
+    .execute(&harness.owner)
+    .await?;
+    assert_eq!(aged.rows_affected(), 1);
+    let retention = run_retention(&harness.retention, 100)
+        .await
+        .map_err(|e| anyhow!("retention: {e:?}"))?;
+    assert_eq!(retention.lookup_records_deleted, 1);
+
+    for _ in 0..2 {
+        let again = harness.lookup_typed("ru", "en", "свет", &set).await?;
+        assert_eq!(concepts(&again), concepts(&first));
+    }
+    let calls = harness.source.calls();
+    assert_eq!(calls.len(), 3, "exactly one more call after expiry");
+    assert_eq!(calls[2], ("свет".to_owned(), vec!["en".to_owned()]));
+
+    // A new version of the source is activated; the old one is superseded.
+    sqlx::query(
+        "UPDATE knowledge.source_versions
+            SET status = 'superseded', delete_after = now() + interval '30 days'
+          WHERE source_id = $1 AND status = 'active'",
+    )
+    .bind(SOURCE_ID)
+    .execute(&harness.owner)
+    .await?;
+    sqlx::query(
+        "INSERT INTO knowledge.source_versions
+             (source_version_id, source_id, declaration_version, version_label,
+              file_digest, status, imported_at, activated_at)
+         VALUES (encode($1::bytea, 'hex')::uuid, $2, 1, 'counting-source-next',
+                 decode(repeat('11', 32), 'hex'), 'active', now(), now())",
+    )
+    .bind(NEXT_VERSION.as_slice())
+    .bind(SOURCE_ID)
+    .execute(&harness.owner)
+    .await
+    .context("activate the next source version")?;
+    harness.source.answer_at(NEXT_VERSION);
+
+    for _ in 0..2 {
+        harness.lookup("light", &set).await?;
+        let again = harness.lookup_typed("ru", "en", "свет", &set).await?;
+        assert_eq!(concepts(&again), concepts(&first));
+    }
+    let calls = harness.source.calls();
+    assert_eq!(
+        calls.len(),
+        5,
+        "exactly one more call per key in the new version"
+    );
+    assert_eq!(
+        calls[3..],
+        [
+            ("light".to_owned(), vec!["ru".to_owned()]),
+            ("свет".to_owned(), vec!["en".to_owned()]),
+        ]
+    );
+    // Two records at the superseded version and two at the new one.
+    assert_eq!(harness.row_counts().await?.0, 4);
     Ok(())
 }
