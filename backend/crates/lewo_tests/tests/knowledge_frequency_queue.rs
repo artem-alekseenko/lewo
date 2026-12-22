@@ -6,10 +6,22 @@
 //! not fold into `see` because it has a meaning of its own. The build row records
 //! the active version, both digests and the rule versions, and builds of other
 //! versions are deleted.
+//!
+//! T024 (AC-US3-001, DM-005, FM-002, FM-009): ten builds of equal inputs store
+//! byte-equal units, an interrupted build leaves the previous build unchanged,
+//! and a build without a loaded source stops with that source as its reason.
 
 use anyhow::{Context, Result};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
-use knowledge::application::build_queue::build_queue;
+use async_trait::async_trait;
+use knowledge::application::build_queue::{
+    BuildRow, Headword, QueueBuildError, QueueSession, QueueStore, QueueUnitRow, build_queue,
+};
+use knowledge::application::import_frequency::{
+    FormFrequencyRow, FrequencySource, FrequencyStoreError,
+};
+use knowledge::application::import_snapshot::SnapshotDigest;
+use knowledge::domain::provenance::SourceVersionId;
 use knowledge::infrastructure::frequency_store::PgQueueStore;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -43,18 +55,22 @@ async fn execute(owner: &PgPool, sql: &str) -> Result<()> {
     Ok(())
 }
 
+const WORDFREQ_SOURCE_SQL: &str = "INSERT INTO knowledge.frequency_sources (source_id,
+         source_name, version_label, file_digest, licence_spdx, licence_url, change_notice,
+         imported_at)
+     VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', pg_catalog.decode(repeat('aa', 32), 'hex'),
+             'CC-BY-SA-4.0', 'https://example.org/wordfreq', 'fixture', now())";
+
+const WORDNET_SOURCE_SQL: &str = "INSERT INTO knowledge.frequency_sources (source_id,
+         source_name, version_label, file_digest, licence_spdx, licence_url, change_notice,
+         imported_at)
+     VALUES ('wordnet-3', 'WordNet', '3.0', pg_catalog.decode(repeat('bb', 32), 'hex'),
+             'LicenseRef-WordNet-3.0', 'https://example.org/wordnet', 'fixture', now())";
+
 /// Both sources, a superseded version with a build, and the active version.
 async fn seed(owner: &PgPool) -> Result<()> {
-    execute(
-        owner,
-        "INSERT INTO knowledge.frequency_sources (source_id, source_name, version_label,
-             file_digest, licence_spdx, licence_url, change_notice, imported_at)
-         VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', pg_catalog.decode(repeat('aa', 32), 'hex'),
-                 'CC-BY-SA-4.0', 'https://example.org/wordfreq', 'fixture', now()),
-                ('wordnet-3', 'WordNet', '3.0', pg_catalog.decode(repeat('bb', 32), 'hex'),
-                 'LicenseRef-WordNet-3.0', 'https://example.org/wordnet', 'fixture', now())",
-    )
-    .await?;
+    execute(owner, WORDFREQ_SOURCE_SQL).await?;
+    execute(owner, WORDNET_SOURCE_SQL).await?;
     execute(
         owner,
         "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
@@ -239,5 +255,186 @@ async fn knowledge_frequency_queue_builds_units_of_the_active_version() -> Resul
     let again = build_queue(&store).await.context("build queue again")?;
     assert_eq!(again.builds_deleted, 0);
     assert_eq!(units(&owner).await?, expected);
+    Ok(())
+}
+
+/// Migrated database seeded with both sources, the old build and the active version.
+async fn seeded(env: &PostgresTestEnv, name: &str) -> Result<(IsolatedDatabase, PgPool)> {
+    let db = env.create_isolated_database(name).await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed(&owner).await?;
+    Ok((db, owner))
+}
+
+/// Text of every unit row, in key order: the bytes a build stored.
+async fn units_text(owner: &PgPool) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(string_agg(q::text, E'\\n' ORDER BY q.source_version_id, q.lookup_key),
+                         '')
+         FROM knowledge.queue_units q",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+/// Text of every build row and every unit row.
+async fn stored_builds(owner: &PgPool) -> Result<(String, String)> {
+    let builds: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(b::text, E'\\n' ORDER BY b.source_version_id), '')
+         FROM knowledge.frequency_builds b",
+    )
+    .fetch_one(owner)
+    .await?;
+    Ok((builds, units_text(owner).await?))
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_ten_builds_store_byte_equal_units() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_repeat").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+
+    build_queue(&store).await.context("first build")?;
+    let first = units_text(&owner).await?;
+    assert_eq!(first.lines().count(), 7, "every unit is stored: {first}");
+    for build in 2..=10 {
+        build_queue(&store)
+            .await
+            .with_context(|| format!("build {build}"))?;
+        assert_eq!(
+            units_text(&owner).await?,
+            first,
+            "build {build} of equal inputs"
+        );
+    }
+    Ok(())
+}
+
+/// Store whose build is interrupted after its units are written.
+struct InterruptedStore(PgQueueStore);
+
+struct InterruptedSession(Box<dyn QueueSession>);
+
+#[async_trait]
+impl QueueStore for InterruptedStore {
+    async fn begin(&self) -> Result<Box<dyn QueueSession>, FrequencyStoreError> {
+        Ok(Box::new(InterruptedSession(self.0.begin().await?)))
+    }
+}
+
+#[async_trait]
+impl QueueSession for InterruptedSession {
+    fn active_version(&self) -> Option<SourceVersionId> {
+        self.0.active_version()
+    }
+
+    fn source_digest(&self, source: FrequencySource) -> Option<SnapshotDigest> {
+        self.0.source_digest(source)
+    }
+
+    async fn form_frequencies(&mut self) -> Result<Vec<FormFrequencyRow>, FrequencyStoreError> {
+        self.0.form_frequencies().await
+    }
+
+    async fn headwords(
+        &mut self,
+        version: SourceVersionId,
+    ) -> Result<Vec<Headword>, FrequencyStoreError> {
+        self.0.headwords(version).await
+    }
+
+    async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
+        self.0.replace_build(build).await
+    }
+
+    async fn insert_units(
+        &mut self,
+        version: SourceVersionId,
+        rows: &[QueueUnitRow],
+    ) -> Result<(), FrequencyStoreError> {
+        self.0.insert_units(version, rows).await?;
+        Err(FrequencyStoreError::Unavailable)
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), FrequencyStoreError> {
+        self.0.commit().await
+    }
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_interrupted_build_keeps_the_old_build() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_interrupted").await?;
+    let pool = import_pool(&db).await?;
+
+    // Interrupted before any build of the active version: the build of the old
+    // version and its unit are not deleted.
+    let before = stored_builds(&owner).await?;
+    assert!(before.1.contains("old"), "the old build has a unit");
+    let interrupted = InterruptedStore(PgQueueStore::new(pool.clone()));
+    let error = build_queue(&interrupted)
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(stored_builds(&owner).await?, before);
+
+    // Interrupted after a build, with changed inputs: the previous build stays.
+    build_queue(&PgQueueStore::new(pool))
+        .await
+        .context("build")?;
+    execute(
+        &owner,
+        "UPDATE knowledge.form_frequencies SET zipf = 7.00 WHERE lookup_key = 'gonna'",
+    )
+    .await?;
+    let built = stored_builds(&owner).await?;
+    let error = build_queue(&interrupted)
+        .await
+        .expect_err("the build is interrupted");
+    assert_eq!(
+        error,
+        QueueBuildError::Store(FrequencyStoreError::Unavailable)
+    );
+    assert_eq!(stored_builds(&owner).await?, built);
+    Ok(())
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_missing_source_stops_with_its_reason() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_missing_source").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    let before = stored_builds(&owner).await?;
+
+    let cases = [
+        (FrequencySource::Wordnet3, WORDNET_SOURCE_SQL),
+        (FrequencySource::WordfreqEn, WORDFREQ_SOURCE_SQL),
+    ];
+    for (source, restore_sql) in cases {
+        execute(
+            &owner,
+            &format!(
+                "DELETE FROM knowledge.frequency_sources WHERE source_id = '{}'",
+                source.as_str()
+            ),
+        )
+        .await?;
+        let error = build_queue(&store)
+            .await
+            .expect_err("a build needs both sources");
+        assert_eq!(error, QueueBuildError::SourceNotLoaded(source));
+        assert_eq!(
+            error.to_string(),
+            format!("source not loaded: {}", source.as_str())
+        );
+        assert_eq!(stored_builds(&owner).await?, before, "nothing changes");
+        execute(&owner, restore_sql).await?;
+    }
     Ok(())
 }
