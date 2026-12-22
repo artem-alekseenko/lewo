@@ -15,7 +15,7 @@ use std::fs;
 use std::path::Path;
 
 use knowledge::infrastructure::wiktextract::mapping::{
-    L0EntrySense, L0Translation, MappingCounts, map_line,
+    L0EntrySense, L0Translation, MappingCounts, WIKTEXTRACT_MAPPING_RULE, map_line,
 };
 use knowledge::infrastructure::wiktextract::model::parse_line;
 use sha2::{Digest, Sha256};
@@ -141,6 +141,7 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             unmapped_code: 1,
             // `pt` with the `Angola` tag.
             unmapped_variant: 1,
+            sr_out_of_scope_label: 0,
             duplicates: 0,
         }
     );
@@ -318,6 +319,7 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             ambiguous_untagged: 1,
             unmapped_code: 1,
             unmapped_variant: 1,
+            sr_out_of_scope_label: 0,
             duplicates: 0,
         }
     );
@@ -412,4 +414,52 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
     );
     assert_eq!(counts.duplicates, 0);
     assert!(mapped.entry_senses.iter().all(|s| s.lookup_key == "lock"));
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_label_table() {
+    // Feature 020 FR-005, FR-006 and the label table of data-model.md.
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/2");
+    let line = parse_line(
+        r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
+            "translations":[
+              {"code":"sh","word":"hleb","tags":["Latin"]},
+              {"code":"sh","word":"леб","tags":["Cyrillic","Ekavian"]},
+              {"code":"sh","word":"hlebac","tags":["Serbia"]},
+              {"code":"sh","word":"lebac","tags":["Roman","Serbian","masculine"]},
+              {"code":"sh","word":"hlebić","tags":["Latin","Roman"]},
+              {"code":"sh","word":"pogača","tags":["Croatia","Serbia"]},
+              {"code":"sh","word":"kruh","tags":["Croatia"]},
+              {"code":"sh","word":"hljeb","tags":["Bosnian","Latin"]},
+              {"code":"sh","word":"hljebac","tags":["Ijekavian","Serbia"]},
+              {"code":"sh","word":"hlib","tags":["Ikavian","Ekavian"]},
+              {"code":"sh","word":"kruhek","tags":["Kajkavian"]},
+              {"code":"sh","word":"kruj","tags":["Chakavian","Latin"]},
+              {"code":"sh","word":"hleba","tags":["Glagolitic"]},
+              {"code":"sh","word":"hlebec","tags":["Cyrillic","Latin"]}]}"#,
+    )
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let mapped = map_line(1, &line, &mut counts);
+    let rows: Vec<_> = mapped
+        .translations
+        .iter()
+        .map(|t| (t.lang, t.display_form.as_str(), t.variant_tags.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("sr-Latn", "hleb", vec!["Latin"]),
+            ("sr-Cyrl", "леб", vec!["Cyrillic"]),
+            ("sr-Latn", "hlebac", vec![]),
+            ("sr-Latn", "lebac", vec!["Roman"]),
+            ("sr-Latn", "hlebić", vec!["Latin", "Roman"]),
+            ("sr-Latn", "pogača", vec![]),
+        ]
+    );
+    // `kruh`, `hljeb`, `hljebac`, `hlib`, `kruhek` and `kruj` are out of scope.
+    assert_eq!(counts.sr_out_of_scope_label, 6);
+    // An unknown label and two scripts at once stay unmapped variants.
+    assert_eq!(counts.unmapped_variant, 2);
+    assert_eq!(counts.translations, 6);
 }

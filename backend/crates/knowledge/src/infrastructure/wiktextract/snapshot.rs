@@ -1,5 +1,5 @@
 //! Wiktextract adapter of the `SnapshotSource` port: reads and maps one line at a
-//! time with `wiktextract-mapping/1` (FR-015, FR-017).
+//! time with `wiktextract-mapping/2` (FR-015, FR-017).
 
 use std::io::Read;
 
@@ -86,6 +86,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                 ("ambiguous_untagged", c.ambiguous_untagged),
                 ("unmapped_code", c.unmapped_code),
                 ("unmapped_variant", c.unmapped_variant),
+                ("sr_out_of_scope_label", c.sr_out_of_scope_label),
                 ("duplicates", c.duplicates),
             ],
         })

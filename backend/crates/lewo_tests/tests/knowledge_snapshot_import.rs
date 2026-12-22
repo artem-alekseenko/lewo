@@ -295,3 +295,57 @@ async fn knowledge_snapshot_import_writes_search_key_where_it_differs() -> Resul
     );
     Ok(())
 }
+
+/// Feature 020 FR-005, FR-006, FR-009: `Latin`, `Ekavian` and `Serbia` rows are stored,
+/// out-of-scope Serbo-Croatian labels are dropped and counted in the import report.
+#[tokio::test]
+async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<()> {
+    use std::io::Write as _;
+
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_serbian_labels")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"milk","lang_code":"en","pos":"noun","senses":[{"glosses":["A white liquid."]}],"translations":[{"code":"sh","word":"mleko","tags":["Latin"]},{"code":"sh","word":"млеко","tags":["Cyrillic","Ekavian"]},{"code":"sh","word":"hleb","tags":["Serbia"]},{"code":"sh","word":"kruh","tags":["Croatia"]},{"code":"sh","word":"mlijeko","tags":["Ijekavian","Serbia"]}]}"#;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(line.as_bytes())?;
+    encoder.write_all(b"\n")?;
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("serbian-labels"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import Serbian label snapshot")?;
+    assert!(
+        report.dropped.contains(&("sr_out_of_scope_label", 2)),
+        "report counts the out-of-scope labels: {:?}",
+        report.dropped
+    );
+
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT lang, display_form FROM knowledge.l0_translations ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            ("sr-Latn".to_owned(), "mleko".to_owned()),
+            ("sr-Cyrl".to_owned(), "млеко".to_owned()),
+            ("sr-Latn".to_owned(), "hleb".to_owned()),
+        ]
+    );
+    Ok(())
+}

@@ -1,4 +1,5 @@
-//! Mapping rule `wiktextract-mapping/1` (research R2, R3, FR-017).
+//! Mapping rule `wiktextract-mapping/2` (research R2, R3, FR-017; feature 020
+//! FR-005, FR-006).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -22,6 +23,12 @@
 //! forms separated by `/`: the last one is simplified and the others are traditional.
 //! A single form serves both scripts.
 //!
+//! Serbo-Croatian (`sh`) forms follow the label table of feature 020: `Latin` selects
+//! `sr-Latn` like `Roman`, and `Ekavian`, `Serbia` and `Serbian` keep a form. A form
+//! labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`, or labelled with a
+//! Croatian, Bosnian or Montenegrin region without `Ekavian`, `Serbia` or `Serbian`,
+//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`.
+//!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
 //!
@@ -40,7 +47,7 @@ use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/1";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/2";
 
 /// The only entry language whose senses become `Concept`s (R2).
 const ENTRY_LANGUAGE: &str = "en";
@@ -111,6 +118,9 @@ pub struct MappingCounts {
     /// Translations whose catalogue code has tags that select no variant or
     /// include an unknown variant label.
     pub unmapped_variant: u64,
+    /// Serbo-Croatian translations whose labels put them outside standard
+    /// ekavian Serbian (feature 020 FR-006).
+    pub sr_out_of_scope_label: u64,
     /// Rows equal in key to a row already produced from the same line.
     pub duplicates: u64,
 }
@@ -212,6 +222,10 @@ pub fn map_line(
                 counts.unmapped_variant += 1;
                 continue;
             }
+            Err(Unmapped::SerbianOutOfScope) => {
+                counts.sr_out_of_scope_label += 1;
+                continue;
+            }
         };
         let label = translation
             .sense
@@ -282,6 +296,8 @@ pub fn map_line(
 enum Unmapped {
     Code,
     Variant,
+    /// A Serbo-Croatian label outside standard ekavian Serbian.
+    SerbianOutOfScope,
 }
 
 /// Source tags that describe grammar or usage, never a region or script.
@@ -312,6 +328,22 @@ const NEUTRAL_TAGS: &[&str] = &[
     "rare",
     "literary",
     "diminutive",
+];
+
+/// Serbo-Croatian script labels, in table order.
+const SR_SCRIPT_TAGS: &[&str] = &["Cyrillic", "Latin", "Roman"];
+/// Serbo-Croatian labels that keep a form, including one with a region label.
+const SR_SERBIAN_TAGS: &[&str] = &["Ekavian", "Serbia", "Serbian"];
+/// Serbo-Croatian dialect labels that drop a form whatever else it has.
+const SR_DIALECT_TAGS: &[&str] = &["Ijekavian", "Ikavian", "Kajkavian", "Chakavian"];
+/// Serbo-Croatian region labels that drop a form without one of `SR_SERBIAN_TAGS`.
+const SR_REGION_TAGS: &[&str] = &[
+    "Croatia",
+    "Croatian",
+    "Bosnia",
+    "Bosnian",
+    "Montenegro",
+    "Montenegrin",
 ];
 
 /// Catalogue tags with the form each one receives, and the source tags that selected
@@ -353,10 +385,16 @@ fn resolve_language(
             .iter()
             .all(|t| variant_tags.contains(&t.as_str()) || NEUTRAL_TAGS.contains(&t.as_str()))
     };
+    let has_any = |tags: &[&str]| tags.iter().any(|&tag| has(tag));
     let code = translation.language_code().unwrap_or_default();
+    if code == "sh"
+        && (has_any(SR_DIALECT_TAGS) || (has_any(SR_REGION_TAGS) && !has_any(SR_SERBIAN_TAGS)))
+    {
+        return Err(Unmapped::SerbianOutOfScope);
+    }
     let known = match code {
         "pt" => only_known(&["Brazil", "Portugal"]),
-        "sh" => only_known(&["Cyrillic", "Roman"]),
+        "sh" => only_known(&[SR_SCRIPT_TAGS, SR_SERBIAN_TAGS, SR_REGION_TAGS].concat()),
         "cmn" | "zh" => only_known(&["Simplified-Chinese", "Traditional-Chinese"]),
         _ => true,
     };
@@ -376,16 +414,24 @@ fn resolve_language(
             (true, true) => (&["pt-BR", "pt-PT"], &["Brazil", "Portugal"]),
             (false, false) => (&["pt-BR", "pt-PT"], &[]),
         }),
-        "sh" => match (has("Cyrillic"), has("Roman")) {
-            (true, false) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
-            (false, true) => Ok((&["sr-Latn"], &["Roman"])),
-            (true, true) => Err(Unmapped::Variant),
-            (false, false) => match detect_script(word) {
-                Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
-                Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
-                None => Err(Unmapped::Variant),
-            },
-        },
+        "sh" => {
+            let latin: &'static [&'static str] = match (has("Latin"), has("Roman")) {
+                (true, true) => &["Latin", "Roman"],
+                (true, false) => &["Latin"],
+                (false, true) => &["Roman"],
+                (false, false) => &[],
+            };
+            match (has("Cyrillic"), latin.is_empty()) {
+                (true, true) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
+                (false, false) => Ok((&["sr-Latn"], latin)),
+                (true, false) => Err(Unmapped::Variant),
+                (false, true) => match detect_script(word) {
+                    Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
+                    Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
+                    None => Err(Unmapped::Variant),
+                },
+            }
+        }
         "cmn" | "zh" => match (has("Simplified-Chinese"), has("Traditional-Chinese")) {
             (true, false) => Ok((&["zh", "zh-Hans"], &["Simplified-Chinese"])),
             (false, true) => Ok((&["zh-Hant"], &["Traditional-Chinese"])),
