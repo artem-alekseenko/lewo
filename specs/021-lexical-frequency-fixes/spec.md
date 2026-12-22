@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft, awaiting owner acceptance of the spec and [ADR 0001](adrs/0001-lookup-completeness.md)
+**Status**: Accepted (2026-12-22)
 
 **Input**: Owner decision of 2026-12-22 on the findings of [020 evidence](../020-lexical-frequency/evidence/pinned-file.md):
 findings 1, 2, 4, 5 and 6 and the two known Serbian follow-ups become one follow-up feature; the SC-007 limit of 020 is raised to
@@ -15,7 +15,7 @@ findings 1, 2, 4, 5 and 6 and the two known Serbian follow-ups become one follow
 - Constitution 2.0.0, Principles I, V, IX, X, XI, XIII, XIV, XV.
 - ADRs [0001](../../docs/adr/0001-vocabulary-domain-model.md), [0003](../../docs/adr/0003-storage-first-acquisition-and-provenance.md),
   [0004](../../docs/adr/0004-first-dictionary-source.md). Feature [ADR 0001](adrs/0001-lookup-completeness.md) amends ADR 0003 section 3
-  step 2 and needs owner acceptance.
+  step 2 and was accepted by the owner on 2026-12-22.
 - [020 specification](../020-lexical-frequency/spec.md) and its [ADR](../020-lexical-frequency/adrs/0001-frequency-data.md), which stay
   valid except where named here. 020 artifacts are not edited.
 

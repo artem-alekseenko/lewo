@@ -1,6 +1,6 @@
 # ADR 0001 (feature 021): A Stored Answer Is Complete Only After the Source Was Asked
 
-- **Status**: Proposed (2026-12-22), awaiting owner acceptance
+- **Status**: Accepted by the owner (2026-12-22)
 - **Related**: [ADR 0003](../../../docs/adr/0003-storage-first-acquisition-and-provenance.md) section 3;
   [020 evidence](../../020-lexical-frequency/evidence/pinned-file.md) finding 4; [research](../research.md) R3
 

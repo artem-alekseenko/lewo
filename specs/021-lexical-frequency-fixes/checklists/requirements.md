@@ -10,4 +10,4 @@
 - [x] Every finding of the 020 evidence accepted by the owner maps to a requirement (1 → FR-004/005, 2 → FR-006, 4 → FR-007,
       5 → FR-002, 6 → FR-008, Serbian pairs → FR-001)
 - [x] ADR change is explicit and awaits owner acceptance
-- [ ] Owner accepted the spec and ADR 0001
+- [x] Owner accepted the spec and ADR 0001 (2026-12-22)
