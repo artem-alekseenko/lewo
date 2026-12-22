@@ -77,3 +77,8 @@ The queue has 995,308 positioned and 493,232 folded units. Its head is `the, to,
 ## Not done here
 
 The rollback rehearsal on the test stand needs owner approval.
+
+## Owner decisions
+
+- 2026-12-22: the owner raised the SC-007 limit to 350 MB. Feature 021 records the new limit; this plan stays unchanged.
+- 2026-12-22: the owner accepted findings 1, 2, 4, 5 and 6 as follow-up feature 021.
