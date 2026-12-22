@@ -32,6 +32,10 @@
 //! derived Latin cells and the unverified Serbian forms on their own lines, and
 //! ends with the closing sentence of data-model.md.
 //!
+//! Feature 021 T005 (FR-002): the labelled `je` form carries the tags that
+//! `wiktextract-mapping/3` stores for it, script tag first, and is not counted as
+//! an unverified Serbian form.
+//!
 //! Feature 021 T003 (FR-006, AC-US1-002): with sequential scans off for the test
 //! database, the operator run increases the index scans of
 //! `l0_entry_senses_lookup_idx` and prints the same report.
@@ -47,6 +51,8 @@ use knowledge::application::coverage::{
 };
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::infrastructure::coverage_store::PgCoverageStore;
+use knowledge::infrastructure::wiktextract::mapping::{MappingCounts, map_line};
+use knowledge::infrastructure::wiktextract::model::parse_line;
 use knowledge::infrastructure::wiktionary_source::wiktionary_declaration;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -158,13 +164,13 @@ async fn seed_dictionary(owner: &PgPool) -> Result<()> {
         ("c-water-1", "zh-Hant", "水", "水", "{}", None),
         ("c-water-1", "zh", "水", "水", "{}", None),
         ("c-water-2", "fr", "arroser", "arroser", "{}", None),
-        // `je` with a confirming label.
+        // `je` with a confirming label, as the mapping stores it (`LABELLED_SOURCE`).
         (
             "c-water-2",
             "sr-Latn",
             "zalijevati",
             "zalijevati",
-            "{Serbian}",
+            "{Latin,Serbian}",
             None,
         ),
         ("c-run", "zh", "跑", "跑", "{}", None),
@@ -210,6 +216,24 @@ async fn seed_dictionary(owner: &PgPool) -> Result<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Source translation of the labelled `je` row of the fixture.
+const LABELLED_SOURCE: &str = r#"{"code":"sh","word":"zalijevati","tags":["Latin","Serbian"]}"#;
+
+/// `variant_tags` that the mapping stores for one translation of a single-sense line,
+/// as a text array literal.
+fn stored_tags(translation: &str) -> String {
+    let line = parse_line(&format!(
+        r#"{{"word":"water","lang_code":"en","pos":"verb",
+            "senses":[{{"glosses":["to pour water on"]}}],"translations":[{translation}]}}"#
+    ))
+    .expect("line decodes");
+    let mapped = map_line(1, &line, &mut MappingCounts::default());
+    let [row] = mapped.translations.as_slice() else {
+        panic!("one row: {:?}", mapped.translations);
+    };
+    format!("{{{}}}", row.variant_tags.join(","))
 }
 
 /// A current build of the active version: its units and meaning ranks.
@@ -277,6 +301,8 @@ fn unverified(concept_key: &str, language: &str, display_form: &str) -> Unverifi
 
 #[tokio::test]
 async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
+    // FR-002: the fixture's labelled form has the tags the mapping stores.
+    assert_eq!(stored_tags(LABELLED_SOURCE), "{Latin,Serbian}");
     let env = PostgresTestEnv::start().await?;
     let db = env.create_isolated_database("knowledge_coverage").await?;
     run_reviewed_migrations(&MigrationConnection::new(db.database_url()))

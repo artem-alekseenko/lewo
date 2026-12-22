@@ -1,5 +1,5 @@
-//! Mapping rule `wiktextract-mapping/2` (research R2, R3, FR-017; feature 020
-//! FR-005, FR-006, FR-007).
+//! Mapping rule `wiktextract-mapping/3` (research R2, R3, FR-017; feature 020
+//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -27,7 +27,9 @@
 //! `sr-Latn` like `Roman`, and `Ekavian`, `Serbia` and `Serbian` keep a form. A form
 //! labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`, or labelled with a
 //! Croatian, Bosnian or Montenegrin region without `Ekavian`, `Serbia` or `Serbian`,
-//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`. A kept
+//! is out of scope: it is dropped and counted as `sr_out_of_scope_label`. A kept form
+//! stores its script tags and then these confirming labels in `variant_tags`; the
+//! `Concept` key does not depend on them. A kept
 //! Serbian form is dropped and counted as `sr_ekavian_pair` when one of its ekavian
 //! counterparts, compared on the search key in Latin letters, is listed for the same
 //! meaning in either script. Forms of other meanings never decide.
@@ -59,7 +61,7 @@ use crate::domain::sense::Gloss;
 use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/2";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/3";
 
 /// The only entry language whose senses become `Concept`s (R2).
 const ENTRY_LANGUAGE: &str = "en";
@@ -302,7 +304,7 @@ fn map_line_listing(
                 lookup_key: form.match_key().to_owned(),
                 search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
                 display_form: form.display().to_owned(),
-                variant_tags: variant_tags.to_vec(),
+                variant_tags: variant_tags.clone(),
                 derivation: None,
                 derived_from: None,
             });
@@ -528,7 +530,7 @@ const SR_REGION_TAGS: &[&str] = &[
 
 /// Catalogue tags with the form each one receives, and the source tags that selected
 /// them.
-type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, &'static [&'static str]);
+type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, Vec<&'static str>);
 
 fn resolve_forms<'a>(
     translation: &WiktextractTranslation,
@@ -553,11 +555,12 @@ fn resolve_forms<'a>(
     Ok((forms, variant_tags))
 }
 
-/// The R3 table: catalogue tags and the source tags that selected them.
+/// The R3 table: catalogue tags and the source tags that selected them. A Serbian
+/// row also keeps its confirming labels after the script tags (feature 021 FR-002).
 fn resolve_language(
     translation: &WiktextractTranslation,
     word: &str,
-) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+) -> Result<(&'static [&'static str], Vec<&'static str>), Unmapped> {
     let has = |tag: &str| translation.tags.iter().any(|t| t == tag);
     let only_known = |variant_tags: &[&str]| {
         translation
@@ -581,7 +584,13 @@ fn resolve_language(
     if !known {
         return Err(Unmapped::Variant);
     }
-    match code {
+    if code == "sh" {
+        let (tags, scripts) = resolve_serbian_script(has, word)?;
+        let labels = SR_SERBIAN_TAGS.iter().copied().filter(|&label| has(label));
+        return Ok((tags, scripts.iter().copied().chain(labels).collect()));
+    }
+    type Selected = (&'static [&'static str], &'static [&'static str]);
+    let selected: Result<Selected, Unmapped> = match code {
         "en" => Ok((&["en"], &[])),
         "fr" => Ok((&["fr"], &[])),
         "it" => Ok((&["it"], &[])),
@@ -594,24 +603,6 @@ fn resolve_language(
             (true, true) => (&["pt-BR", "pt-PT"], &["Brazil", "Portugal"]),
             (false, false) => (&["pt-BR", "pt-PT"], &[]),
         }),
-        "sh" => {
-            let latin: &'static [&'static str] = match (has("Latin"), has("Roman")) {
-                (true, true) => &["Latin", "Roman"],
-                (true, false) => &["Latin"],
-                (false, true) => &["Roman"],
-                (false, false) => &[],
-            };
-            match (has("Cyrillic"), latin.is_empty()) {
-                (true, true) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
-                (false, false) => Ok((&["sr-Latn"], latin)),
-                (true, false) => Err(Unmapped::Variant),
-                (false, true) => match detect_script(word) {
-                    Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
-                    Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
-                    None => Err(Unmapped::Variant),
-                },
-            }
-        }
         "cmn" | "zh" => match (has("Simplified-Chinese"), has("Traditional-Chinese")) {
             (true, false) => Ok((&["zh", "zh-Hans"], &["Simplified-Chinese"])),
             (false, true) => Ok((&["zh-Hant"], &["Traditional-Chinese"])),
@@ -623,6 +614,31 @@ fn resolve_language(
             (false, false) => Ok((&["zh", "zh-Hans", "zh-Hant"], &[])),
         },
         _ => Err(Unmapped::Code),
+    };
+    let (tags, variant_tags) = selected?;
+    Ok((tags, variant_tags.to_vec()))
+}
+
+/// The Serbian catalogue tag and the script tags that selected it.
+fn resolve_serbian_script(
+    has: impl Fn(&str) -> bool,
+    word: &str,
+) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+    let latin: &'static [&'static str] = match (has("Latin"), has("Roman")) {
+        (true, true) => &["Latin", "Roman"],
+        (true, false) => &["Latin"],
+        (false, true) => &["Roman"],
+        (false, false) => &[],
+    };
+    match (has("Cyrillic"), latin.is_empty()) {
+        (true, true) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
+        (false, false) => Ok((&["sr-Latn"], latin)),
+        (true, false) => Err(Unmapped::Variant),
+        (false, true) => match detect_script(word) {
+            Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
+            Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
+            None => Err(Unmapped::Variant),
+        },
     }
 }
 

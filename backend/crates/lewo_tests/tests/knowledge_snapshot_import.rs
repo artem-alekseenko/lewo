@@ -113,7 +113,7 @@ async fn seed_l2(owner: &PgPool, source_version_id: &str) -> Result<()> {
              combining_rule_version)
          VALUES ('sense', '0190f5d2-0000-7000-8000-000000000c03', 'wiktionary-en-wiktextract',
                  1, $1::uuid, 'CC-BY-SA-4.0', 'https://en.wiktionary.org/wiki/dog',
-                 '2026-12-01T00:00:00Z', 'lexeme-normalization/2', 'wiktextract-mapping/2',
+                 '2026-12-01T00:00:00Z', 'lexeme-normalization/2', 'wiktextract-mapping/3',
                  'knowledge-combining/1')",
     )
     .bind(source_version_id)
@@ -298,6 +298,7 @@ async fn knowledge_snapshot_import_writes_search_key_where_it_differs() -> Resul
 
 /// Feature 020 FR-005, FR-006, FR-009: `Latin`, `Ekavian` and `Serbia` rows are stored,
 /// out-of-scope Serbo-Croatian labels are dropped and counted in the import report.
+/// Feature 021 FR-002: the confirming labels are stored after the script tags.
 #[tokio::test]
 async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<()> {
     use std::io::Write as _;
@@ -334,17 +335,25 @@ async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<(
         report.dropped
     );
 
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT lang, display_form FROM knowledge.l0_translations ORDER BY position",
+    let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+        "SELECT lang, display_form, variant_tags FROM knowledge.l0_translations
+         ORDER BY position",
     )
     .fetch_all(&owner)
     .await?;
+    let row = |lang: &str, form: &str, tags: &[&str]| {
+        (
+            lang.to_owned(),
+            form.to_owned(),
+            tags.iter().map(|&t| t.to_owned()).collect::<Vec<_>>(),
+        )
+    };
     assert_eq!(
         rows,
         vec![
-            ("sr-Latn".to_owned(), "mleko".to_owned()),
-            ("sr-Cyrl".to_owned(), "млеко".to_owned()),
-            ("sr-Latn".to_owned(), "hleb".to_owned()),
+            row("sr-Latn", "mleko", &["Latin"]),
+            row("sr-Cyrl", "млеко", &["Cyrillic", "Ekavian"]),
+            row("sr-Latn", "hleb", &["Serbia"]),
         ]
     );
     Ok(())

@@ -424,8 +424,9 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
 
 #[test]
 fn knowledge_wiktextract_mapping_serbian_label_table() {
-    // Feature 020 FR-005, FR-006 and the label table of data-model.md.
-    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/2");
+    // Feature 020 FR-005, FR-006 and the label table of data-model.md; feature 021
+    // FR-002, FR-003: the confirming labels stay after the script tags.
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/3");
     let line = parse_line(
         r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
             "translations":[
@@ -456,11 +457,11 @@ fn knowledge_wiktextract_mapping_serbian_label_table() {
         rows,
         vec![
             ("sr-Latn", "hleb", vec!["Latin"]),
-            ("sr-Cyrl", "леб", vec!["Cyrillic"]),
-            ("sr-Latn", "hlebac", vec![]),
-            ("sr-Latn", "lebac", vec!["Roman"]),
+            ("sr-Cyrl", "леб", vec!["Cyrillic", "Ekavian"]),
+            ("sr-Latn", "hlebac", vec!["Serbia"]),
+            ("sr-Latn", "lebac", vec!["Roman", "Serbian"]),
             ("sr-Latn", "hlebić", vec!["Latin", "Roman"]),
-            ("sr-Latn", "pogača", vec![]),
+            ("sr-Latn", "pogača", vec!["Serbia"]),
         ]
     );
     // `kruh`, `hljeb`, `hljebac`, `hlib`, `kruhek` and `kruj` are out of scope.
@@ -468,6 +469,56 @@ fn knowledge_wiktextract_mapping_serbian_label_table() {
     // An unknown label and two scripts at once stay unmapped variants.
     assert_eq!(counts.unmapped_variant, 2);
     assert_eq!(counts.translations, 6);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_labels_keep_concept_keys() {
+    // Feature 021 FR-002: each confirming label is stored after the script tags, in
+    // table order, and the rows keep the concept keys they have without labels.
+    let bread = |translations: &str| {
+        let line = parse_line(&format!(
+            r#"{{"word":"bread","lang_code":"en","pos":"noun",
+                "senses":[{{"glosses":["a baked food"]}},{{"glosses":["money"]}}],
+                "translations":[{translations}]}}"#
+        ))
+        .expect("line decodes");
+        let mut counts = MappingCounts::default();
+        map_line(1, &line, &mut counts).translations
+    };
+    let labelled = bread(
+        r#"{"code":"sh","word":"hleb","sense":"a baked food","tags":["Ekavian","Latin"]},
+           {"code":"sh","word":"хлеб","sense":"a baked food","tags":["Serbia","Cyrillic"]},
+           {"code":"sh","word":"pare","sense":"money","tags":["Serbian","Serbia","Ekavian"]}"#,
+    );
+    let unlabelled = bread(
+        r#"{"code":"sh","word":"hleb","sense":"a baked food","tags":["Latin"]},
+           {"code":"sh","word":"хлеб","sense":"a baked food","tags":["Cyrillic"]},
+           {"code":"sh","word":"pare","sense":"money"}"#,
+    );
+    let tags: Vec<_> = labelled
+        .iter()
+        .map(|t| (t.display_form.as_str(), t.variant_tags.clone()))
+        .collect();
+    assert_eq!(
+        tags,
+        vec![
+            ("hleb", vec!["Latin", "Ekavian"]),
+            ("хлеб", vec!["Cyrillic", "Serbia"]),
+            ("pare", vec!["Ekavian", "Serbia", "Serbian"]),
+        ]
+    );
+    let keys = |rows: &[L0Translation]| -> Vec<String> {
+        rows.iter().map(|t| t.concept_key.clone()).collect()
+    };
+    assert_eq!(keys(&labelled), keys(&unlabelled));
+    assert_eq!(
+        keys(&labelled),
+        [
+            concept("bread", "a baked food"),
+            concept("bread", "a baked food"),
+            concept("bread", "money"),
+        ]
+    );
 }
 
 #[test]

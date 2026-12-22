@@ -1,6 +1,6 @@
 //! One line of the Wiktextract raw English-edition dump (research R1, R2).
 //!
-//! Only the fields that `wiktextract-mapping/2` reads are decoded. Every other
+//! Only the fields that `wiktextract-mapping/3` reads are decoded. Every other
 //! field of the source line is ignored.
 
 use std::fmt;
