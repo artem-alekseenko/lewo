@@ -75,6 +75,15 @@ JOIN knowledge.source_declarations AS d
   ON d.source_id = v.source_id AND d.declaration_version = v.declaration_version
 WHERE v.status = 'active'";
 
+/// Loaded frequency sources in the shape of [`ACTIVE_SOURCES_SQL`], the import time
+/// standing for the activation time (feature 020 FR-020).
+const FREQUENCY_SOURCES_SQL: &str = "\
+SELECT source_id, source_name, version_label,
+       (extract(epoch FROM imported_at) * 1000000)::bigint,
+       licence_spdx, licence_url, change_notice
+FROM knowledge.frequency_sources
+ORDER BY source_id";
+
 /// Prefix ranks of the concepts `$3` that belong to the English word `$2` in the
 /// build `$1` (data-model.md "Order of meanings in lookup"). Read by concept key.
 const MEANING_RANKS_SQL: &str = "\
@@ -167,29 +176,41 @@ impl ConceptSenseStore for PgLookupStore {
     }
 }
 
+/// Source summaries of the rows of `sql`, each shaped as [`ActiveSourceRow`].
+async fn source_summaries(
+    pool: &PgPool,
+    sql: &'static str,
+) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+    let rows: Vec<ActiveSourceRow> = sqlx::query_as(sql)
+        .fetch_all(pool)
+        .await
+        .map_err(unavailable)?;
+    rows.into_iter()
+        .map(
+            |(id, source_name, label, activated_at, licence, licence_url, change_notice)| {
+                let invalid = |_| KnowledgeStoreError::InvalidStoredRow;
+                Ok(SourceSummary {
+                    source_id: SourceId::parse(&id).map_err(invalid)?,
+                    source_name,
+                    active_version_label: label,
+                    activated_at: ServerInstant::from_unix_micros(activated_at),
+                    licence: Licence::parse(&licence).map_err(invalid)?,
+                    licence_url,
+                    change_notice,
+                })
+            },
+        )
+        .collect()
+}
+
 #[async_trait]
 impl ActiveSourceStore for PgLookupStore {
     async fn active_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
-        let rows: Vec<ActiveSourceRow> = sqlx::query_as(ACTIVE_SOURCES_SQL)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        rows.into_iter()
-            .map(
-                |(id, source_name, label, activated_at, licence, licence_url, change_notice)| {
-                    let invalid = |_| KnowledgeStoreError::InvalidStoredRow;
-                    Ok(SourceSummary {
-                        source_id: SourceId::parse(&id).map_err(invalid)?,
-                        source_name,
-                        active_version_label: label,
-                        activated_at: ServerInstant::from_unix_micros(activated_at),
-                        licence: Licence::parse(&licence).map_err(invalid)?,
-                        licence_url,
-                        change_notice,
-                    })
-                },
-            )
-            .collect()
+        source_summaries(&self.pool, ACTIVE_SOURCES_SQL).await
+    }
+
+    async fn frequency_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        source_summaries(&self.pool, FREQUENCY_SOURCES_SQL).await
     }
 }
 
