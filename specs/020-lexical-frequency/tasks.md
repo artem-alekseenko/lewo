@@ -67,7 +67,7 @@ Checkpoint: AC-US4-001 and AC-US4-002 pass.
 Checkpoint: AC-US5-001 passes.
 
 - [x] T031 [US5] Read meaning_ranks of a current build in lookup_store.rs and add prefix_rank to the order of meanings in application/lookup.rs for meanings of the shown English headword (FR-016). Test target knowledge_meaning_order.rs: prefix meanings first in rank order, a meaning of another headword unranked, completeness order unchanged (depends: T007, T026) (validation: cargo-clippy; cargo-test:knowledge_meaning_order; cargo-test:knowledge_lookup)
-- [ ] T032 [US5] Extend knowledge_meaning_order.rs: words without a prefix, a tie at the top, words typed in Russian, a stale build and no build give results byte-equal to those without frequency data (AC-US5-001, FM-003, FM-008) (depends: T031) (validation: cargo-test:knowledge_meaning_order)
+- [x] T032 [US5] Extend knowledge_meaning_order.rs: words without a prefix, a tie at the top, words typed in Russian, a stale build and no build give results byte-equal to those without frequency data (AC-US5-001, FM-003, FM-008) (depends: T031) (validation: cargo-test:knowledge_meaning_order)
 
 ## Phase 7: Cross-story completion
 
