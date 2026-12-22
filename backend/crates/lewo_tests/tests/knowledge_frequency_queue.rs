@@ -16,8 +16,17 @@
 //! A linked top sense starts the prefix, an unlinked top sense or a tie at the
 //! top leaves none, and two English words with one WordNet gloss never share a
 //! rank.
+//!
+//! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
+//! `queue` command exits 2 with the reason while no current build exists, prints
+//! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
+//! other failures exit 1.
 
 use anyhow::{Context, Result};
+use api_runtime::composition::knowledge_import::{
+    FrequencyImportRequest, KnowledgeImportConnection, queue_line, run_frequency_import,
+    run_queue_build, run_queue_read,
+};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
 use knowledge::application::build_queue::{
@@ -595,5 +604,82 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
             "a rank belongs to one English word: {concept} {word} {sense}"
         );
     }
+    Ok(())
+}
+
+/// Import URL of `db` whose sessions start as the operator import role.
+fn import_connection(db: &IsolatedDatabase) -> Result<KnowledgeImportConnection> {
+    let mut url = url::Url::parse(&db.database_url()).context("database URL")?;
+    url.query_pairs_mut()
+        .append_pair("options", "-c role=lewo_knowledge_import");
+    KnowledgeImportConnection::new(url.to_string()).context("import connection")
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_operator_commands_report_unknown_and_missing_builds()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_operator").await?;
+    let connection = import_connection(&db)?;
+
+    // Only the build of the superseded version exists.
+    let error = run_queue_read(&connection, 10)
+        .await
+        .expect_err("no current build");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "dictionary version changed".to_owned())
+    );
+
+    let build = run_queue_build(&connection).await.context("rank")?;
+    assert_eq!((build.positioned, build.folded), (6, 1));
+    let lines: Vec<String> = run_queue_read(&connection, 10)
+        .await
+        .context("queue")?
+        .iter()
+        .map(queue_line)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "1\tsee\tsee\t6.00\t6.00",
+            "2\tdog\tdog\t5.50\t5.50",
+            "3\trun\trun\t5.30\t5.00",
+            "4\tsaw\tsaw\t5.00\t5.00",
+            "5\tgonna\tgonna\t4.00\t4.00",
+            "6\tquokka\tquokka\tunknown\tunknown",
+        ]
+    );
+
+    execute(
+        &owner,
+        "DELETE FROM knowledge.frequency_sources WHERE source_id = 'wordnet-3'",
+    )
+    .await?;
+    let error = run_queue_read(&connection, 10)
+        .await
+        .expect_err("the build lost a source");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "source changed".to_owned())
+    );
+    let error = run_queue_build(&connection)
+        .await
+        .expect_err("rank needs both sources");
+    assert_eq!(
+        (error.exit_code(), error.to_string()),
+        (2, "source not loaded: wordnet-3".to_owned())
+    );
+
+    let request = FrequencyImportRequest::parse(
+        "wordnet-3",
+        std::path::PathBuf::from("/nonexistent/WNdb-3.0.tar.gz"),
+        &"0f".repeat(32),
+        "3.0",
+    )?;
+    let error = run_frequency_import(&connection, request)
+        .await
+        .expect_err("missing file");
+    assert_eq!(error.exit_code(), 1);
     Ok(())
 }
