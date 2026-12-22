@@ -531,7 +531,7 @@ const SEED_SQL: &[&str] = &[
      SELECT r.kind, r.id::uuid, 'wiktionary-en-wiktextract', 1,
             '0190f5d2-0000-7000-8000-0000000000a1'::uuid, 'CC-BY-SA-4.0',
             'https://en.wiktionary.org/wiki/dog', now() - interval '1 day',
-            'lexeme-normalization/2', 'wiktextract-mapping/1', 'knowledge-combining/1',
+            'lexeme-normalization/2', 'wiktextract-mapping/2', 'knowledge-combining/1',
             r.derivation, r.derived_from
      FROM (VALUES
          ('concept', '0190f5d2-0000-7000-8000-0000000000c1', NULL, NULL),
