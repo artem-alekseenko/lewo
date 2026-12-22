@@ -17,16 +17,20 @@ use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{Cue, LookupRequest, LookupResult, Meaning, lookup};
 use knowledge::application::ports::KnowledgeSource;
 use knowledge::application::ports::source::SourceRequest;
-use knowledge::application::ports::store::LookupOutcome;
+use knowledge::application::ports::store::{KnowledgeStoreError, LexemeRecord, LookupOutcome};
 use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::lexeme::SubjectType;
+use knowledge::domain::normalization::normalize;
 use knowledge::domain::provenance::SourceId;
+use knowledge::domain::sense::{Gloss, SenseId};
+use knowledge::infrastructure::knowledge_repository::PgKnowledgeRepository;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
-use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgConnection, PgPool};
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 
 /// Fixture v1 labels the `dog` translation group "animal"; no gloss matches that
@@ -310,6 +314,106 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
         vec![("hound-k".to_owned(), "соба\u{301}ка".to_owned())]
     );
     Ok(())
+}
+
+/// Feature 020 FR-004 and research R7: a new lexeme stores its search key, and
+/// senses are found by it. A stored `соба́ка` is reached by `собака` with its key
+/// and, after the key is cleared as in a row of the previous image, by the scan of
+/// its language. Another Russian word is not returned in either case.
+#[tokio::test]
+async fn knowledge_repository_finds_senses_by_lexeme_search_key() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_lexeme_search_key")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let mut conn = pool.acquire().await?;
+    let dog = store_russian_sense(&mut conn, "Соба\u{301}ка", "dog-k").await?;
+    store_russian_sense(&mut conn, "ко\u{301}шка", "cat-k").await?;
+
+    let keys: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT normalized_form, search_key FROM knowledge.lexemes ORDER BY normalized_form",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    assert_eq!(
+        keys,
+        vec![
+            ("ко\u{301}шка".to_owned(), Some("кошка".to_owned())),
+            ("соба\u{301}ка".to_owned(), Some("собака".to_owned())),
+        ],
+        "every new lexeme stores its search key"
+    );
+
+    let found = senses_of(&mut conn, "собака").await?;
+    assert_eq!(
+        found,
+        vec![(dog, "Соба\u{301}ка".to_owned())],
+        "found by the stored key"
+    );
+
+    sqlx::query("UPDATE knowledge.lexemes SET search_key = NULL")
+        .execute(&mut *conn)
+        .await
+        .context("clear search keys")?;
+    let found = senses_of(&mut conn, "собака").await?;
+    assert_eq!(
+        found,
+        vec![(dog, "Соба\u{301}ка".to_owned())],
+        "found without a stored key"
+    );
+    Ok(())
+}
+
+fn store_error(error: KnowledgeStoreError) -> anyhow::Error {
+    anyhow::anyhow!("{error}")
+}
+
+/// Stores the Russian `form` as a word with one sense of `concept_key`.
+async fn store_russian_sense(
+    conn: &mut PgConnection,
+    form: &str,
+    concept_key: &str,
+) -> Result<SenseId> {
+    let repository = PgKnowledgeRepository;
+    let normalized = normalize("ru", form).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let record = LexemeRecord {
+        language: &lang("ru"),
+        normalized_form: normalized.normalized(),
+        display_form: normalized.display(),
+        subject_type: SubjectType::Word,
+        category: None,
+    };
+    let lexeme = repository
+        .upsert_lexeme(conn, record, &[])
+        .await
+        .map_err(store_error)?;
+    let source = SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let concept = repository
+        .upsert_concept(conn, &source, concept_key, &[])
+        .await
+        .map_err(store_error)?;
+    let gloss = Gloss::parse("a domestic animal").map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    repository
+        .upsert_sense(conn, lexeme, concept, &gloss, &[])
+        .await
+        .map_err(store_error)
+}
+
+/// Sense identifiers and display forms that a Russian lookup of `typed` reads.
+async fn senses_of(conn: &mut PgConnection, typed: &str) -> Result<Vec<(SenseId, String)>> {
+    let typed = normalize("ru", typed).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let senses = PgKnowledgeRepository
+        .senses_by_lookup_key(conn, &lang("ru"), &typed)
+        .await
+        .map_err(store_error)?;
+    Ok(senses
+        .into_iter()
+        .map(|sense| (sense.sense_id, sense.display_form))
+        .collect())
 }
 
 /// Forms that share their Russian translations but list them in different orders.

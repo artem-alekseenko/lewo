@@ -29,10 +29,13 @@ use crate::domain::sense::{Gloss, SenseId, SenseStatus};
 const DEADLOCK_DETECTED: &str = "40P01";
 
 /// A conflicting row means the lexeme exists; it is reread by [`SELECT_LEXEME_SQL`].
+/// A new row stores its search key (feature 020 FR-004); an existing row keeps
+/// its key, which activation fills where it is missing.
 const INSERT_LEXEME_SQL: &str = "\
 INSERT INTO knowledge.lexemes
-    (lexeme_id, lang, normalized_form, subject_type, lexical_category, display_form)
-VALUES (pg_catalog.uuidv7(), $1, $2, $3, $4, $5)
+    (lexeme_id, lang, normalized_form, subject_type, lexical_category, display_form,
+     search_key)
+VALUES (pg_catalog.uuidv7(), $1, $2, $3, $4, $5, $6)
 ON CONFLICT ON CONSTRAINT lexemes_identity_key DO NOTHING
 RETURNING pg_catalog.uuid_send(lexeme_id)";
 
@@ -88,7 +91,8 @@ macro_rules! select_senses {
         "\
 SELECT pg_catalog.uuid_send(s.sense_id), pg_catalog.uuid_send(s.concept_id),
        pg_catalog.uuid_send(s.lexeme_id), s.gloss, s.status, c.source_id, c.concept_key,
-       l.lang, l.normalized_form, l.display_form, l.subject_type, l.lexical_category
+       l.lang, l.normalized_form, l.display_form, l.subject_type, l.lexical_category,
+       l.search_key
 FROM knowledge.senses AS s
 JOIN knowledge.lexemes AS l ON l.lexeme_id = s.lexeme_id
 JOIN knowledge.concepts AS c ON c.concept_id = s.concept_id
@@ -102,9 +106,11 @@ const SENSES_BY_FORM_SQL: &str = concat!(
 ORDER BY s.sense_id"
 );
 
-const SENSES_BY_LANGUAGE_SQL: &str = concat!(
+/// Senses whose lexeme has the search key `$2`, and the senses of lexemes without
+/// a stored key, which the caller filters (feature 020 FR-004, research R7).
+const SENSES_BY_SEARCH_KEY_SQL: &str = concat!(
     select_senses!(),
-    "WHERE l.lang = $1
+    "WHERE l.lang = $1 AND (l.search_key = $2 OR l.search_key IS NULL)
 ORDER BY s.sense_id"
 );
 
@@ -159,12 +165,14 @@ impl PgKnowledgeRepository {
         let lang = lexeme.language.as_str();
         let subject = lexeme.subject_type.as_str();
         let category = lexeme.category.map(LexicalCategory::as_str);
+        let search_key = lookup_key(lang, lexeme.normalized_form).map_err(invalid)?;
         let inserted: Option<Vec<u8>> = sqlx::query_scalar(INSERT_LEXEME_SQL)
             .bind(lang)
             .bind(lexeme.normalized_form)
             .bind(subject)
             .bind(category)
             .bind(lexeme.display_form)
+            .bind(search_key)
             .fetch_optional(&mut *conn)
             .await
             .map_err(unavailable)?;
@@ -234,14 +242,15 @@ impl PgKnowledgeRepository {
         Ok(SenseId::from_bytes(id))
     }
 
-    /// Reads the senses whose lexeme has the lookup key of `form` in `language`.
+    /// Reads the senses whose lexeme has the search key of `form` in `language`.
     ///
-    /// Stored lexemes hold the normalized form, not the key. Where the key equals
-    /// the normalized form (`key_is_normalized_form`), the SQL matches on the key
-    /// and its rows are returned as they are. Otherwise (`ar`, `he`, `sr`) every
-    /// sense of the language is a candidate and is kept when `lookup_key` of its
-    /// stored normalized form equals the key of `form`. `lookup_key` does not
-    /// reapply the input length limit, which case folding can exceed.
+    /// Where the key equals the normalized form (`key_is_normalized_form`), the SQL
+    /// matches the normalized form, which also reaches rows without a stored key.
+    /// Otherwise (`ar`, `he`, `ru`, `sr`) the SQL matches `lexemes.search_key`
+    /// (feature 020 FR-004). Rows written before that column existed have no key;
+    /// they are read with the language and kept when `lookup_key` of their stored
+    /// normalized form equals the key of `form` (research R7). `lookup_key` does
+    /// not reapply the input length limit, which case folding can exceed.
     pub async fn senses_by_lookup_key(
         &self,
         conn: &mut PgConnection,
@@ -259,14 +268,18 @@ impl PgKnowledgeRepository {
                 .await
                 .map_err(unavailable)?
         } else {
-            let candidates: Vec<SenseRow> = sqlx::query_as(SENSES_BY_LANGUAGE_SQL)
+            let candidates: Vec<SenseRow> = sqlx::query_as(SENSES_BY_SEARCH_KEY_SQL)
                 .bind(language.as_str())
+                .bind(form.key())
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(unavailable)?;
             candidates
                 .into_iter()
-                .filter(|row| lookup_key(&row.7, &row.8).is_ok_and(|key| key == form.key()))
+                .filter(|row| {
+                    row.12.is_some()
+                        || lookup_key(&row.7, &row.8).is_ok_and(|key| key == form.key())
+                })
                 .collect()
         };
         with_provenance(conn, rows).await
@@ -288,7 +301,7 @@ impl PgKnowledgeRepository {
 }
 
 /// sense, concept, lexeme, gloss, status, concept source, concept key, lang,
-/// normalized form, display form, subject type, category.
+/// normalized form, display form, subject type, category, search key.
 type SenseRow = (
     Vec<u8>,
     Vec<u8>,
@@ -301,6 +314,7 @@ type SenseRow = (
     String,
     String,
     String,
+    Option<String>,
     Option<String>,
 );
 
