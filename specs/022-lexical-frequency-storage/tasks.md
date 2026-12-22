@@ -19,7 +19,7 @@ Checkpoint: AC-US1-001 and AC-US1-002 pass.
 
 ## Phase 3: User Story 2 – Activation refuses missing privileges (P2)
 
-- [ ] T003 [US2] Check with has_table_privilege that the current role has MAINTAIN on knowledge.l0_entry_senses and knowledge.l0_translations in begin_activation of infrastructure/l0_repository.rs before ANALYZE, and stop with a named error otherwise (FR-003). knowledge_activation_statistics.rs: with MAINTAIN revoked from the import role, activation fails with that error and the version stays imported (AC-US2-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_activation_statistics)
+- [x] T003 [US2] Check with has_table_privilege that the current role has MAINTAIN on knowledge.l0_entry_senses and knowledge.l0_translations in begin_activation of infrastructure/l0_repository.rs before ANALYZE, and stop with a named error otherwise (FR-003). knowledge_activation_statistics.rs: with MAINTAIN revoked from the import role, activation fails with that error and the version stays imported (AC-US2-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_activation_statistics)
 
 ## Phase 4: User Story 3 – Labels survive duplicates (P2)
 

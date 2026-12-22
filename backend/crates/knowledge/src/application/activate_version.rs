@@ -45,6 +45,9 @@ pub enum ActivationStoreError {
     NotImported,
     /// Another activation of the same source committed first.
     ConcurrentActivation,
+    /// The current role lacks `MAINTAIN` on an L0 table, so it cannot analyse it
+    /// (022 FR-003, migration 6010).
+    MissingMaintain,
     Unavailable,
 }
 
@@ -108,6 +111,10 @@ impl fmt::Display for ActivationError {
                     "another version of the source was activated concurrently"
                 )
             }
+            Self::Store(ActivationStoreError::MissingMaintain) => write!(
+                f,
+                "role lacks MAINTAIN on the L0 sense or translation table; apply migration 6010"
+            ),
             Self::Store(ActivationStoreError::Unavailable) => write!(f, "database unavailable"),
             Self::Audit { error, .. } => {
                 write!(f, "version activated but audit record failed: {}", error.0)

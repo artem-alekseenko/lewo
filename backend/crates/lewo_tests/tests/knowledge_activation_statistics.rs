@@ -128,3 +128,60 @@ async fn knowledge_activation_statistics_activation_analyses_both_l0_tables() ->
     owner.close().await;
     db.cleanup().await
 }
+
+/// 022 AC-US2-001, FR-003: without `MAINTAIN` on an L0 table the activation stops
+/// with a named error before it analyses anything, and the version stays imported.
+#[tokio::test]
+async fn knowledge_activation_statistics_activation_refuses_missing_maintain() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_activation_statistics_maintain")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+
+    let digest = String::from_utf8(fixture("v1.sha256")?)?;
+    let digest = SnapshotDigest::parse_hex(digest.trim()).map_err(|e| anyhow!("{e}"))?;
+    let snapshot = fixture("v1.jsonl.gz")?;
+    import_runtime(&db)
+        .await?
+        .import_wiktextract(snapshot.as_slice(), label(VERSION), digest, std::io::sink())
+        .await
+        .context("import v1")?;
+    sqlx::query("REVOKE MAINTAIN ON knowledge.l0_translations FROM lewo_knowledge_import")
+        .execute(&owner)
+        .await
+        .context("revoke MAINTAIN")?;
+
+    let refused = import_runtime(&db)
+        .await?
+        .activate_wiktextract(&label(VERSION), std::io::sink())
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(ActivationError::Store(
+                ActivationStoreError::MissingMaintain
+            ))
+        ),
+        "activation without MAINTAIN: {refused:?}"
+    );
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM knowledge.source_versions WHERE version_label = $1")
+            .bind(VERSION)
+            .fetch_one(&owner)
+            .await?;
+    assert_eq!(status, "imported", "the version must stay imported");
+    for table in L0_TABLES {
+        assert_eq!(
+            last_analyze(&owner, table).await?,
+            None,
+            "a refused activation must not analyse {table}"
+        );
+    }
+
+    owner.close().await;
+    db.cleanup().await
+}

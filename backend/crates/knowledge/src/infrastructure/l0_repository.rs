@@ -79,6 +79,12 @@ FROM knowledge.source_versions
 WHERE source_id = $1 AND version_label = $2
 FOR UPDATE";
 
+/// Whether the current role may analyse both L0 tables. Without `MAINTAIN`,
+/// PostgreSQL only warns and skips the table in `ANALYZE` (022 FR-003).
+const MAINTAIN_L0_SQL: &str = "\
+SELECT pg_catalog.has_table_privilege('knowledge.l0_entry_senses', 'MAINTAIN')
+   AND pg_catalog.has_table_privilege('knowledge.l0_translations', 'MAINTAIN')";
+
 /// Refreshes the planner statistics of both L0 tables so revalidation does not plan
 /// on estimates that predate the import (021 FR-005, research R1). The import role
 /// holds `MAINTAIN` on both tables (migration 6010).
@@ -174,6 +180,13 @@ impl VersionActivationStore for PgL0ImportStore {
             .ok_or(ActivationStoreError::UnknownVersion)?;
         if status != "imported" {
             return Err(ActivationStoreError::NotImported);
+        }
+        let may_maintain: bool = sqlx::query_scalar(MAINTAIN_L0_SQL)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(activation_unavailable)?;
+        if !may_maintain {
+            return Err(ActivationStoreError::MissingMaintain);
         }
         sqlx::query(ANALYZE_L0_SQL)
             .execute(&mut *transaction)
