@@ -22,7 +22,7 @@ use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::lexeme::SubjectType;
 use knowledge::domain::normalization::normalize;
-use knowledge::domain::provenance::SourceId;
+use knowledge::domain::provenance::{Derivation, RuleVersion, SourceId};
 use knowledge::domain::sense::{Gloss, SenseId};
 use knowledge::infrastructure::knowledge_repository::PgKnowledgeRepository;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
@@ -314,6 +314,129 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
         vec![("hound-k".to_owned(), "соба\u{301}ка".to_owned())]
     );
     Ok(())
+}
+
+/// Feature 020 FR-008: the source answers a derived L0 row with its rule and the
+/// Cyrillic form it comes from, whether the row is the looked-up form or a
+/// translation. Listed rows and English entry forms answer with none.
+#[tokio::test]
+async fn wiktionary_source_answers_derived_rows_with_rule_and_cyrillic_form() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_derivation")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "WITH v AS (SELECT source_version_id FROM knowledge.source_versions
+                     WHERE status = 'active'),
+              entry AS (
+                INSERT INTO knowledge.l0_entry_senses
+                    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                     concept_key)
+                SELECT source_version_id, '93:s0', 'en', 'love', 'love', 'noun',
+                       'strong affection', 'love-k'
+                FROM v)
+         INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
+              position, derivation, derived_from)
+         SELECT source_version_id, 'love-k', t.lang, t.key, t.form, '{}', t.position,
+                t.derivation, t.derived_from
+         FROM v, (VALUES ('sr-Cyrl', 'љубав', 'љубав', 0, NULL, NULL),
+                         ('sr-Latn', 'ljubav', 'ljubav', 1, 'sr-cyrl-latn/1', 'љубав'))
+              AS t (lang, key, form, position, derivation, derived_from)",
+    )
+    .execute(&operator)
+    .await
+    .context("insert derived translation")?;
+
+    let catalogue = |tag: &str| {
+        LanguageTag::parse(tag, &SerbianCatalogue).map_err(|e| anyhow::anyhow!("{e:?}"))
+    };
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let ask = |language: &str, key: &str, targets: &[&str]| -> Result<SourceRequest> {
+        Ok(SourceRequest {
+            language: catalogue(language)?,
+            lookup_key: key.to_owned(),
+            target_languages: targets
+                .iter()
+                .map(|t| catalogue(t))
+                .collect::<Result<_>>()?,
+        })
+    };
+    let expected = Some(Derivation {
+        rule: RuleVersion::parse("sr-cyrl-latn/1").map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        derived_from: "љубав".to_owned(),
+    });
+
+    // The derived Latin row as the looked-up form.
+    let ljubav = source
+        .lookup(&ask("sr-Latn", "ljubav", &["en", "sr-Cyrl"])?)
+        .await
+        .map_err(|e| anyhow::anyhow!("source lookup: {e:?}"))?;
+    let [sense] = ljubav.senses.as_slice() else {
+        anyhow::bail!("one sense expected: {ljubav:#?}");
+    };
+    assert_eq!(sense.display_form, "ljubav");
+    assert_eq!(sense.derivation, expected);
+    let derivations: Vec<(&str, &str, Option<&Derivation>)> = sense
+        .translations
+        .iter()
+        .map(|t| {
+            (
+                t.language.as_str(),
+                t.display_form.as_str(),
+                t.derivation.as_ref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        derivations,
+        vec![("en", "love", None), ("sr-Cyrl", "љубав", None)],
+        "the English title and the listed Cyrillic row have no derivation"
+    );
+
+    // The derived row as a translation of the English word.
+    let love = source
+        .lookup(&ask("en", "love", &["sr-Cyrl", "sr-Latn"])?)
+        .await
+        .map_err(|e| anyhow::anyhow!("source lookup: {e:?}"))?;
+    let [sense] = love.senses.as_slice() else {
+        anyhow::bail!("one sense expected: {love:#?}");
+    };
+    assert_eq!(sense.derivation, None, "the English entry form is listed");
+    let derived: Vec<(&str, Option<&Derivation>)> = sense
+        .translations
+        .iter()
+        .map(|t| (t.display_form.as_str(), t.derivation.as_ref()))
+        .collect();
+    assert_eq!(
+        derived,
+        vec![("љубав", None), ("ljubav", expected.as_ref())]
+    );
+
+    // A listed Cyrillic form is answered without a derivation.
+    let cyrillic = source
+        .lookup(&ask("sr-Cyrl", "љубав", &["en"])?)
+        .await
+        .map_err(|e| anyhow::anyhow!("source lookup: {e:?}"))?;
+    ensure!(
+        cyrillic.senses.len() == 1 && cyrillic.senses[0].derivation.is_none(),
+        "{cyrillic:#?}"
+    );
+    Ok(())
+}
+
+struct SerbianCatalogue;
+
+impl LanguageCatalogue for SerbianCatalogue {
+    fn contains(&self, tag: &str) -> bool {
+        matches!(tag, "en" | "sr-Cyrl" | "sr-Latn")
+    }
 }
 
 /// Feature 020 FR-004 and research R7: a new lexeme stores its search key, and

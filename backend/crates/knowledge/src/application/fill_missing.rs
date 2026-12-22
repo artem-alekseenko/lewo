@@ -445,12 +445,14 @@ mod tests {
                 vec![SourceSense {
                     source_sense_key: "k1".to_owned(),
                     display_form: self.form.to_owned(),
+                    derivation: None,
                     lexical_category: LexicalCategory::Noun,
                     gloss: Gloss::parse("gloss").expect("gloss"),
                     attribution_url: AttributionUrl::parse("https://example.org/dog").expect("url"),
                     translations: vec![SourceTranslation {
                         language: lang("he"),
                         display_form: "כלב".to_owned(),
+                        derivation: None,
                     }],
                 }]
             } else {

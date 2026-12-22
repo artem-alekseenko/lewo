@@ -7,7 +7,7 @@ use async_trait::async_trait;
 
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
-use crate::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
+use crate::domain::provenance::{AttributionUrl, Derivation, Licence, SourceId, SourceVersionId};
 use crate::domain::sense::Gloss;
 
 /// Whether results of a source may enter the knowledge base.
@@ -125,6 +125,8 @@ pub struct SourceRequest {
 pub struct SourceTranslation {
     pub language: LanguageTag,
     pub display_form: String,
+    /// Set when the source derived this form instead of listing it.
+    pub derivation: Option<Derivation>,
 }
 
 /// One sense as a source returned it, before combining (ADR 0003 section 4).
@@ -133,6 +135,8 @@ pub struct SourceSense {
     /// Identifier of the sense inside the source.
     pub source_sense_key: String,
     pub display_form: String,
+    /// Set when the source derived `display_form` instead of listing it.
+    pub derivation: Option<Derivation>,
     pub lexical_category: LexicalCategory,
     pub gloss: Gloss,
     pub attribution_url: AttributionUrl,

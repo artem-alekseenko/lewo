@@ -111,6 +111,16 @@ pub struct RuleVersions {
     pub combining: RuleVersion,
 }
 
+/// How a form that the source does not list was derived from one it lists, for
+/// example `sr-cyrl-latn/1` from a Serbian Cyrillic display form (020 FR-008).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Derivation {
+    /// Rule that derived the form.
+    pub rule: RuleVersion,
+    /// Display form the derived form comes from.
+    pub derived_from: String,
+}
+
 /// One confirming source of a knowledge record. Each field is validated by its type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ProvenanceEntry {

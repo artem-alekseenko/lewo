@@ -410,6 +410,7 @@ mod tests {
         SourceSense {
             source_sense_key: key.to_owned(),
             display_form: form.to_owned(),
+            derivation: None,
             lexical_category: category,
             gloss: Gloss::parse(&format!("gloss {key}")).expect("gloss"),
             attribution_url: AttributionUrl::parse(&format!("https://example.org/{key}"))
@@ -419,6 +420,7 @@ mod tests {
                 .map(|(tag, form)| SourceTranslation {
                     language: lang(tag),
                     display_form: (*form).to_owned(),
+                    derivation: None,
                 })
                 .collect(),
         }

@@ -7,7 +7,8 @@
 //! key) → `Concept` key. Glosses always come from the English sense. The source sense
 //! key is the `wiktextract-mapping/1` `Concept` key, so a form in any language reaches
 //! the same source sense. Translations are returned for the requested languages only.
-//! Without an active version the source is unavailable.
+//! A derived row (020 FR-008) answers with its rule and the form it comes from; other
+//! rows answer with none. Without an active version the source is unavailable.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -22,7 +23,9 @@ use crate::application::ports::source::{
 };
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
-use crate::domain::provenance::{AttributionUrl, Licence, SourceId, SourceVersionId};
+use crate::domain::provenance::{
+    AttributionUrl, Derivation, Licence, RuleVersion, SourceId, SourceVersionId,
+};
 use crate::domain::sense::Gloss;
 
 /// Source id of the seeded declaration (migration 6001).
@@ -52,23 +55,25 @@ WHERE source_id = $1 AND status = 'active'";
 /// number, then index in the line. Stored identifiers follow it, and so does the
 /// order of equally ranked meanings. A translation is reached by its match key or by
 /// its search key; rows without a search key are reached by the match key alone, as
-/// before (020 FR-004).
+/// before (020 FR-004). A derived translation brings its rule and Cyrillic form
+/// (020 FR-008); entry senses have none.
 const SENSES_SQL: &str = "\
 WITH hits AS (
-    SELECT concept_key, display_form
+    SELECT concept_key, display_form, NULL::text AS derivation, NULL::text AS derived_from
     FROM knowledge.l0_entry_senses
     WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
       AND lang = $2 AND lookup_key = $3 AND concept_key IS NOT NULL
     UNION ALL
-    SELECT concept_key, display_form
+    SELECT concept_key, display_form, derivation, derived_from
     FROM knowledge.l0_translations
     WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
       AND lang = $2 AND (lookup_key = $3 OR search_key = $3)
 )
-SELECT concept_key, form, title, pos, gloss
+SELECT concept_key, form, title, pos, gloss, derivation, derived_from
 FROM (
 SELECT DISTINCT ON (h.concept_key)
        h.concept_key, h.display_form AS form, s.display_form AS title, s.pos, s.gloss,
+       h.derivation, h.derived_from,
        pg_catalog.split_part(s.sense_key, ':', 1)::bigint AS line,
        pg_catalog.substr(pg_catalog.split_part(s.sense_key, ':', 2), 2)::bigint AS idx
 FROM hits AS h
@@ -81,7 +86,7 @@ ORDER BY h.concept_key, h.display_form, s.sense_key
 ORDER BY line, idx, concept_key";
 
 const TRANSLATIONS_SQL: &str = "\
-SELECT concept_key, lang, display_form
+SELECT concept_key, lang, display_form, derivation, derived_from
 FROM knowledge.l0_translations
 WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND concept_key = ANY($2::text[])
@@ -98,8 +103,19 @@ WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
 GROUP BY base_form
 ORDER BY count(*) DESC, min(pg_catalog.split_part(sense_key, ':', 1)::bigint), base_form";
 
-/// (concept key, display form, English title, category, gloss).
-type SenseRow = (String, String, String, String, String);
+/// (concept key, display form, English title, category, gloss, derivation rule,
+/// derived from).
+type SenseRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+);
+/// (concept key, language, display form, derivation rule, derived from).
+type TranslationRow = (String, String, String, Option<String>, Option<String>);
 
 /// The declaration of this source, equal to the row seeded by migration 6001.
 pub fn wiktionary_declaration() -> Result<SourceDeclaration, crate::domain::DomainError> {
@@ -175,14 +191,14 @@ impl KnowledgeSource for WiktionarySource {
         let mut translations: HashMap<String, Vec<SourceTranslation>> = HashMap::new();
         if !rows.is_empty() && !targets.is_empty() {
             let concept_keys: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
-            let found: Vec<(String, String, String)> = sqlx::query_as(TRANSLATIONS_SQL)
+            let found: Vec<TranslationRow> = sqlx::query_as(TRANSLATIONS_SQL)
                 .bind(version.as_slice())
                 .bind(concept_keys)
                 .bind(&targets)
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-            for (concept_key, lang, display_form) in found {
+            for (concept_key, lang, display_form, rule, derived_from) in found {
                 if let Some(language) = request.target_languages.iter().find(|t| t.as_str() == lang)
                 {
                     translations
@@ -191,6 +207,7 @@ impl KnowledgeSource for WiktionarySource {
                         .push(SourceTranslation {
                             language: language.clone(),
                             display_form,
+                            derivation: derivation(rule, derived_from)?,
                         });
                 }
             }
@@ -207,25 +224,30 @@ impl KnowledgeSource for WiktionarySource {
 
         let senses = rows
             .into_iter()
-            .map(|(concept_key, display_form, title, pos, gloss)| {
-                let mut sense_translations = Vec::new();
-                if let Some(language) = english {
-                    sense_translations.push(SourceTranslation {
-                        language: language.clone(),
-                        display_form: title.clone(),
-                    });
-                }
-                sense_translations.extend(translations.remove(&concept_key).unwrap_or_default());
-                Ok(SourceSense {
-                    lexical_category: LexicalCategory::parse(&pos)
-                        .map_err(|_| SourceError::Unavailable)?,
-                    gloss: Gloss::parse(&gloss).map_err(|_| SourceError::Unavailable)?,
-                    attribution_url: attribution_url(&title)?,
-                    source_sense_key: concept_key,
-                    display_form,
-                    translations: sense_translations,
-                })
-            })
+            .map(
+                |(concept_key, display_form, title, pos, gloss, rule, derived_from)| {
+                    let mut sense_translations = Vec::new();
+                    if let Some(language) = english {
+                        sense_translations.push(SourceTranslation {
+                            language: language.clone(),
+                            display_form: title.clone(),
+                            derivation: None,
+                        });
+                    }
+                    sense_translations
+                        .extend(translations.remove(&concept_key).unwrap_or_default());
+                    Ok(SourceSense {
+                        lexical_category: LexicalCategory::parse(&pos)
+                            .map_err(|_| SourceError::Unavailable)?,
+                        gloss: Gloss::parse(&gloss).map_err(|_| SourceError::Unavailable)?,
+                        attribution_url: attribution_url(&title)?,
+                        source_sense_key: concept_key,
+                        display_form,
+                        derivation: derivation(rule, derived_from)?,
+                        translations: sense_translations,
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, SourceError>>()?;
         Ok(SourceAnswer {
             source_version_id,
@@ -262,6 +284,21 @@ pub(super) fn attribution_url(title: &str) -> Result<AttributionUrl, SourceError
     }
     AttributionUrl::parse(&ATTRIBUTION_TEMPLATE.replace(TITLE_PLACEHOLDER, &encoded))
         .map_err(|_| SourceError::Unavailable)
+}
+
+/// The derivation of an L0 row. The columns are set both or neither (migration 6008).
+fn derivation(
+    rule: Option<String>,
+    derived_from: Option<String>,
+) -> Result<Option<Derivation>, SourceError> {
+    match (rule, derived_from) {
+        (None, None) => Ok(None),
+        (Some(rule), Some(derived_from)) => Ok(Some(Derivation {
+            rule: RuleVersion::parse(&rule).map_err(|_| SourceError::Unavailable)?,
+            derived_from,
+        })),
+        _ => Err(SourceError::Unavailable),
+    }
 }
 
 fn unavailable(_: sqlx::Error) -> SourceError {

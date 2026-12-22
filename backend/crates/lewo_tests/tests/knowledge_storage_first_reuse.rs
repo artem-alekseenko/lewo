@@ -117,6 +117,7 @@ impl KnowledgeSource for CountingSource {
             vec![SourceSense {
                 source_sense_key: format!("{key}-1"),
                 display_form: key.clone(),
+                derivation: None,
                 lexical_category: LexicalCategory::Noun,
                 gloss: Gloss::parse(&format!("gloss of {key}")).expect("gloss"),
                 attribution_url: AttributionUrl::parse(&format!("https://example.org/{key}"))
@@ -127,6 +128,7 @@ impl KnowledgeSource for CountingSource {
                     .map(|tag| SourceTranslation {
                         language: tag.clone(),
                         display_form: format!("{key} {}", tag.as_str()),
+                        derivation: None,
                     })
                     .collect(),
             }]
