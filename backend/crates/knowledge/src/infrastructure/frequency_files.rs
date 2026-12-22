@@ -20,6 +20,8 @@ use std::io::{self, BufRead, BufReader, Read};
 use flate2::read::MultiGzDecoder;
 use sha2::{Digest as _, Sha256};
 
+use crate::application::import_frequency::{FrequencyFile, FrequencyFileError, FrequencyRecord};
+use crate::application::import_snapshot::SnapshotDigest;
 use crate::domain::frequency::Zipf;
 
 /// Longest accepted string: 64 KiB (contracts/README.md limits).
@@ -877,4 +879,55 @@ fn decimal(field: &str) -> Option<u32> {
         return None;
     }
     field.parse().ok()
+}
+
+/// A finished file digest as the digest type of the frequency import.
+fn file_digest(hex: &str) -> Result<SnapshotDigest, FrequencyFileError> {
+    SnapshotDigest::parse_hex(hex).map_err(|_| FrequencyFileError("bad file digest".to_owned()))
+}
+
+/// Wordfreq forms as records of the frequency import (FR-010).
+impl<R: Read> FrequencyFile for WordfreqReader<R> {
+    fn next_record(&mut self) -> Result<Option<FrequencyRecord>, FrequencyFileError> {
+        let form = self
+            .next_form()
+            .map_err(|error| FrequencyFileError(error.to_string()))?;
+        Ok(form.map(|WordfreqForm { form, zipf }| FrequencyRecord::Form { form, zipf }))
+    }
+
+    fn finish(self) -> Result<SnapshotDigest, FrequencyFileError> {
+        let hex = Self::finish(self).map_err(|error| FrequencyFileError(error.to_string()))?;
+        file_digest(&hex)
+    }
+}
+
+/// The senses of a read WordNet archive as records of the frequency import (FR-010).
+pub struct WordnetRecords {
+    senses: std::vec::IntoIter<WordnetSense>,
+    digest: String,
+}
+
+impl From<WordnetFile> for WordnetRecords {
+    fn from(file: WordnetFile) -> Self {
+        Self {
+            senses: file.senses.into_iter(),
+            digest: file.digest,
+        }
+    }
+}
+
+impl FrequencyFile for WordnetRecords {
+    fn next_record(&mut self) -> Result<Option<FrequencyRecord>, FrequencyFileError> {
+        Ok(self.senses.next().map(|sense| FrequencyRecord::Sense {
+            sense_key: sense.sense_key,
+            word: sense.word,
+            pos: sense.pos.code().to_string(),
+            gloss: sense.gloss,
+            tag_count: sense.tag_count,
+        }))
+    }
+
+    fn finish(self) -> Result<SnapshotDigest, FrequencyFileError> {
+        file_digest(&self.digest)
+    }
 }

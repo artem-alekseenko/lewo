@@ -4,6 +4,7 @@
 //! those belong in `domain`.
 
 pub mod frequency_files;
+pub mod frequency_store;
 pub mod import_audit;
 pub mod knowledge_repository;
 pub mod l0_repository;
