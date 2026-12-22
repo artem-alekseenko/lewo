@@ -33,7 +33,7 @@ use crate::application::wordnet_link::{
     DictionaryMeaning, LINK_RULE, WordnetSense, link_senses, linked_prefix,
 };
 use crate::domain::frequency::{
-    Placement, QueueUnit, SenseRole, UnitFacts, build_queue as order_units,
+    Placement, QueueUnit, SenseRole, UnitFacts, Zipf, build_queue as order_units,
 };
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::{LEXEME_NORMALIZATION_RULE, normalize};
@@ -202,6 +202,66 @@ impl fmt::Display for QueueBuildError {
 impl std::error::Error for QueueBuildError {}
 
 impl From<FrequencyStoreError> for QueueBuildError {
+    fn from(error: FrequencyStoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Why no current build exists (FR-017, data-model.md "Currency").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaleBuild {
+    /// No build is stored.
+    NoBuild,
+    /// The build belongs to a version that is not the active one.
+    VersionChanged,
+    /// A source digest of the build differs from the stored file, or the
+    /// source is not loaded.
+    SourceChanged,
+    /// A rule version of the build differs from the running code.
+    RuleChanged,
+}
+
+impl fmt::Display for StaleBuild {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoBuild => "no build",
+            Self::VersionChanged => "dictionary version changed",
+            Self::SourceChanged => "source changed",
+            Self::RuleChanged => "rule changed",
+        })
+    }
+}
+
+/// One positioned unit of the current build, in queue order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueEntry {
+    pub position: u32,
+    pub key: String,
+    pub display_form: String,
+    pub lemma_zipf: Option<Zipf>,
+    pub form_zipf: Option<Zipf>,
+}
+
+/// Why a queue read returned no units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueReadError {
+    /// No current build exists.
+    Stale(StaleBuild),
+    Store(FrequencyStoreError),
+}
+
+impl fmt::Display for QueueReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stale(reason) => reason.fmt(f),
+            Self::Store(error) => QueueBuildError::Store(*error).fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for QueueReadError {}
+
+impl From<FrequencyStoreError> for QueueReadError {
     fn from(error: FrequencyStoreError) -> Self {
         Self::Store(error)
     }
