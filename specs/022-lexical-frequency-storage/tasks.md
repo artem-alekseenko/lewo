@@ -23,7 +23,7 @@ Checkpoint: AC-US1-001 and AC-US1-002 pass.
 
 ## Phase 4: User Story 3 – Labels survive duplicates (P2)
 
-- [ ] T004 [US3] Merge the confirming labels of duplicate Serbian rows (same meaning, language and match key) into the kept row, after its script tags, in mapping.rs within a line and in the Serbian rows snapshot.rs holds across lines (FR-004). Tests: an unlabelled row followed by an `Ekavian` duplicate in one line and in two lines stores one row with the label and counts one duplicate (AC-US3-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_wiktextract_mapping; cargo-test:knowledge_snapshot_import)
+- [x] T004 [US3] Merge the confirming labels of duplicate Serbian rows (same meaning, language and match key) into the kept row, after its script tags, in mapping.rs within a line and in the Serbian rows snapshot.rs holds across lines (FR-004). Tests: an unlabelled row followed by an `Ekavian` duplicate in one line and in two lines stores one row with the label and counts one duplicate (AC-US3-001) (depends: none) (validation: cargo-clippy; cargo-test:knowledge_wiktextract_mapping; cargo-test:knowledge_snapshot_import)
 
 ## Phase 5: Documentation
 

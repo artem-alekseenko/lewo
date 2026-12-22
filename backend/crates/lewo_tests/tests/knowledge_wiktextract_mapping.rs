@@ -763,3 +763,40 @@ fn knowledge_wiktextract_mapping_serbian_pairs_over_the_snapshot() {
     map_line(1, &parse_line(&doctor).expect("line decodes"), &mut alone);
     assert_eq!(alone.sr_ekavian_pair, 1);
 }
+
+#[test]
+fn knowledge_wiktextract_mapping_serbian_duplicates_merge_labels() {
+    // Feature 022 FR-004, AC-US3-001: an unlabelled row and its `Ekavian` duplicate of
+    // one meaning give one row with the label, in one line and in two lines.
+    let milk = |translations: &str| {
+        parse_line(&format!(
+            r#"{{"word":"milk","lang_code":"en","pos":"noun","senses":[{{"glosses":["a white liquid"]}}],"translations":[{translations}]}}"#
+        ))
+        .expect("line decodes")
+    };
+    let unlabelled = r#"{"code":"sh","word":"млеко","tags":["Cyrillic"]}"#;
+    let labelled = r#"{"code":"sh","word":"млеко","tags":["Cyrillic","Ekavian"]}"#;
+    let tags = |rows: &[L0Translation]| -> Vec<(&str, String, Vec<&str>)> {
+        rows.iter()
+            .filter(|t| t.derivation.is_none())
+            .map(|t| (t.lang, t.display_form.clone(), t.variant_tags.clone()))
+            .collect()
+    };
+    let expected = vec![("sr-Cyrl", "млеко".to_owned(), vec!["Cyrillic", "Ekavian"])];
+
+    let mut counts = MappingCounts::default();
+    let mapped = map_line(1, &milk(&format!("{unlabelled},{labelled}")), &mut counts);
+    assert_eq!(tags(&mapped.translations), expected);
+    assert_eq!(counts.duplicates, 1);
+    // The Cyrillic row and its derived Latin row.
+    assert_eq!(counts.translations, 2);
+
+    let mut counts = MappingCounts::default();
+    let mut serbian = SerbianRows::default();
+    serbian.map_line(1, &milk(unlabelled), &mut counts);
+    serbian.map_line(2, &milk(labelled), &mut counts);
+    let rows = serbian.release(&mut counts);
+    assert_eq!(tags(&rows), expected);
+    assert_eq!(counts.duplicates, 1);
+    assert_eq!(counts.translations, 2);
+}

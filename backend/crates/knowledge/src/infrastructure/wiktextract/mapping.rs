@@ -29,7 +29,10 @@
 //! Croatian, Bosnian or Montenegrin region without `Ekavian`, `Serbia` or `Serbian`,
 //! is out of scope: it is dropped and counted as `sr_out_of_scope_label`. A kept form
 //! stores its script tags and then these confirming labels in `variant_tags`; the
-//! `Concept` key does not depend on them. A kept
+//! `Concept` key does not depend on them. Rows equal in meaning, language and match
+//! key are stored once; the kept row takes the union of their confirming labels, in
+//! table order after its script tags, within a line and across lines (feature 022
+//! FR-004). A kept
 //! Serbian form is dropped and counted as `sr_ekavian_pair` when one of its ekavian
 //! counterparts, compared on the search key in Latin letters, is listed for the same
 //! meaning in either script. Forms of other meanings never decide.
@@ -50,6 +53,7 @@
 //! are deduplicated by match key, so forms that differ only in stress marks, such
 //! as `за́мок` and `замо́к`, stay separate rows (feature 020 FR-003).
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use unicode_normalization::UnicodeNormalization;
@@ -144,7 +148,8 @@ pub struct MappingCounts {
     pub sr_ekavian_pair: u64,
     /// Latin rows derived from Cyrillic ones (feature 020 FR-008). Not a drop.
     pub sr_derived_latin: u64,
-    /// Rows equal in key to a row already produced from the same line.
+    /// Rows equal in key to a row already produced from the same line, or to a
+    /// Serbian row of an earlier line held by [`SerbianRows`].
     pub duplicates: u64,
 }
 
@@ -242,7 +247,7 @@ fn map_line_listing(
     }
 
     let mut group_rows = HashMap::new();
-    let mut translation_keys = HashSet::new();
+    let mut translation_keys: HashMap<(String, &str, String), usize> = HashMap::new();
     for translation in &line.translations {
         let Some(word) = translation.word.as_deref() else {
             counts.invalid_form += 1;
@@ -293,9 +298,16 @@ fn map_line_listing(
                 counts.invalid_form += 1;
                 continue;
             };
-            if !translation_keys.insert((key.clone(), tag, form.match_key().to_owned())) {
-                counts.duplicates += 1;
-                continue;
+            match translation_keys.entry((key.clone(), tag, form.match_key().to_owned())) {
+                Entry::Occupied(kept) => {
+                    counts.duplicates += 1;
+                    let kept = &mut mapped.translations[*kept.get()];
+                    merge_labels(&mut kept.variant_tags, &variant_tags);
+                    continue;
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(mapped.translations.len());
+                }
             }
             mapped.translations.push(L0Translation {
                 position: mapped.translations.len(),
@@ -355,6 +367,19 @@ fn serbian_search_key(translation: &L0Translation) -> String {
         .as_deref()
         .unwrap_or(&translation.lookup_key)
         .to_owned()
+}
+
+/// Adds the confirming labels of a duplicate row to the kept row's tags, after its
+/// script tags and in table order (feature 022 FR-004). Rows of other languages carry
+/// no such label and stay unchanged.
+fn merge_labels(kept: &mut Vec<&'static str>, duplicate: &[&'static str]) {
+    let labels: Vec<_> = SR_SERBIAN_TAGS
+        .iter()
+        .copied()
+        .filter(|label| kept.contains(label) || duplicate.contains(label))
+        .collect();
+    kept.retain(|tag| !SR_SERBIAN_TAGS.contains(tag));
+    kept.extend(labels);
 }
 
 /// Meaning and search key of each Serbian row.
@@ -427,13 +452,16 @@ fn derived_latin_row(cyrillic: &L0Translation) -> Option<L0Translation> {
 /// FR-007, FR-008). Several lines can give rows to one meaning, so the Serbian rows of
 /// every line are held until the last line. Ekavian pairs are then decided per
 /// meaning over all lines with the rule of [`map_line`], and only the kept rows get
-/// derived Latin rows.
+/// derived Latin rows. A row equal in meaning, language and match key to a held row is
+/// counted as a duplicate and only adds its confirming labels (feature 022 FR-004).
 #[derive(Debug, Default)]
 pub struct SerbianRows {
     /// Meaning and search key of every Serbian row listed, before any drop.
     listed: HashSet<(String, String)>,
     /// Serbian rows kept on their own line, without derived rows.
     held: Vec<L0Translation>,
+    /// Index in `held` of each meaning, language and match key.
+    held_keys: HashMap<(String, &'static str, String), usize>,
 }
 
 impl SerbianRows {
@@ -448,10 +476,21 @@ impl SerbianRows {
         let (mut mapped, listed) = map_line_listing(line_number, line, false, counts);
         self.listed.extend(listed);
         for row in std::mem::take(&mut mapped.translations) {
-            if is_serbian(&row) {
-                self.held.push(row);
-            } else {
+            if !is_serbian(&row) {
                 mapped.translations.push(row);
+                continue;
+            }
+            let key = (row.concept_key.clone(), row.lang, row.lookup_key.clone());
+            match self.held_keys.entry(key) {
+                Entry::Occupied(kept) => {
+                    merge_labels(&mut self.held[*kept.get()].variant_tags, &row.variant_tags);
+                    counts.duplicates += 1;
+                    counts.translations -= 1;
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(self.held.len());
+                    self.held.push(row);
+                }
             }
         }
         mapped

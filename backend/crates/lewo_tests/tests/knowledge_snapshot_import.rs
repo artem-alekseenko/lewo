@@ -359,6 +359,66 @@ async fn knowledge_snapshot_import_applies_the_serbian_label_table() -> Result<(
     Ok(())
 }
 
+/// Feature 022 FR-004, AC-US3-001: an unlabelled Serbian row and its `Ekavian` duplicate,
+/// in one line or in two lines, are stored as one row with the label after the script
+/// tag, and the report counts one duplicate.
+#[tokio::test]
+async fn knowledge_snapshot_import_merges_labels_of_serbian_duplicates() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_serbian_duplicates")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let milk = |translations: &str| {
+        format!(
+            r#"{{"word":"milk","lang_code":"en","pos":"noun","senses":[{{"glosses":["A white liquid."]}}],"translations":[{translations}]}}"#
+        )
+    };
+    let unlabelled = r#"{"code":"sh","word":"mleko","tags":["Latin"]}"#;
+    let labelled = r#"{"code":"sh","word":"mleko","tags":["Latin","Ekavian"]}"#;
+    let one_line = milk(&format!("{unlabelled},{labelled}"));
+    let (first, second) = (milk(unlabelled), milk(labelled));
+    for (version, lines) in [
+        ("one-line", vec![one_line.as_str()]),
+        ("two-lines", vec![first.as_str(), second.as_str()]),
+    ] {
+        let (snapshot, digest) = gzip_lines(&lines)?;
+        let report = runtime
+            .import_wiktextract(snapshot.as_slice(), label(version), digest, std::io::sink())
+            .await
+            .with_context(|| format!("import {version}"))?;
+        assert!(
+            report.dropped.contains(&("duplicates", 1)),
+            "{version}: {:?}",
+            report.dropped
+        );
+        let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+            "SELECT t.lang, t.display_form, t.variant_tags
+               FROM knowledge.l0_translations t
+               JOIN knowledge.source_versions v USING (source_version_id)
+              WHERE v.version_label = $1",
+        )
+        .bind(version)
+        .fetch_all(&owner)
+        .await?;
+        assert_eq!(
+            rows,
+            vec![(
+                "sr-Latn".to_owned(),
+                "mleko".to_owned(),
+                vec!["Latin".to_owned(), "Ekavian".to_owned()]
+            )],
+            "{version}"
+        );
+    }
+    Ok(())
+}
+
 /// Feature 020 FR-008, FR-009: a meaning with a Cyrillic form only gets a derived Latin
 /// row with its rule and Cyrillic form, and the import report counts it.
 #[tokio::test]
