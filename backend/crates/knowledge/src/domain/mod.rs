@@ -39,6 +39,7 @@ pub mod lexeme;
 pub mod normalization;
 pub mod provenance;
 pub mod sense;
+pub mod serbian;
 
 /// Why a knowledge domain value cannot be constructed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
