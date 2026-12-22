@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21 | **Revised**: 2026-12-22 (owner's correction pass)
 
-**Status**: Draft
+**Status**: Accepted (2026-12-22)
 
 **Input**: Owner decisions of 2026-12-21 and the correction pass of 2026-12-22: "Feature A" of the lexical expansion
 research. Frequency of English words and, where reliable data exist, of meanings; processing queue; Serbian in both

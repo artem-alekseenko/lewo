@@ -12,4 +12,4 @@
 - [x] No human linguistic check and no AI in any requirement
 - [x] Accepted ADRs 0001, 0003 and 0004 checked; no accepted ADR or constitution text changes
 - [x] Rollback with the previous image is defined and tested
-- [ ] Owner accepted the revised specification and feature ADR 0001
+- [x] Owner accepted the revised specification and feature ADR 0001 (2026-12-22)

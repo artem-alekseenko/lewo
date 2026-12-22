@@ -1,6 +1,6 @@
 # ADR 0001 (feature 020): Frequency Data and Derived Serbian Latin
 
-- **Status**: Proposed (2026-12-21, revised 2026-12-22), waits for the owner
+- **Status**: Accepted by the owner (2026-12-22); proposed 2026-12-21, revised 2026-12-22
 - **Related**: Constitution Principles XIV and XV; [ADR 0003](../../../docs/adr/0003-storage-first-acquisition-and-provenance.md);
   [ADR 0004](../../../docs/adr/0004-first-dictionary-source.md); [research](../research.md) R3 to R10
 
