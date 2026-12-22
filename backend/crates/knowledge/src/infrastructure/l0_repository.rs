@@ -47,15 +47,17 @@ FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text
 RETURNING lang";
 
 /// The same translation can appear on two entry lines of one word and part of
-/// speech; it is stored once. Variant tags contain no comma.
+/// speech; it is stored once. Variant tags contain no comma. The search key is NULL
+/// where it equals the match key (020 FR-004).
 const INSERT_TRANSLATIONS_SQL: &str = "\
 INSERT INTO knowledge.l0_translations
     (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags,
-     position)
+     position, search_key)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.concept_key, r.lang, r.lookup_key,
-       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position
-FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[])
-     AS r (concept_key, lang, lookup_key, display_form, tags, position)
+       r.display_form, pg_catalog.string_to_array(r.tags, ','), r.position, r.search_key
+FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[],
+            $8::text[])
+     AS r (concept_key, lang, lookup_key, display_form, tags, position, search_key)
 ON CONFLICT DO NOTHING
 RETURNING lang";
 
@@ -289,6 +291,11 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(column(rows, |r| &r.display_form))
                 .bind(tags)
                 .bind(rows.iter().map(|r| r.position).collect::<Vec<i32>>())
+                .bind(
+                    rows.iter()
+                        .map(|r| r.search_key.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(rejected_or_unavailable)?;

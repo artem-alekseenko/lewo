@@ -16,6 +16,7 @@ use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrat
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{Cue, LookupRequest, LookupResult, Meaning, lookup};
 use knowledge::application::ports::KnowledgeSource;
+use knowledge::application::ports::source::SourceRequest;
 use knowledge::application::ports::store::LookupOutcome;
 use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
@@ -231,6 +232,83 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
         .map_err(|e| anyhow::anyhow!("lookup houndes: {e:?}"))?;
     assert_eq!(houndes.outcome, LookupOutcome::Partial, "{houndes:#?}");
     assert_eq!(houndes.meanings[0].typed.display_form, "houndes");
+    Ok(())
+}
+
+/// Feature 020 FR-004: the source finds an L0 translation by its match key or its
+/// search key. A stored `соба́ка` row is reached by `собака`, and the fixture's
+/// `собака` row, which has no search key, is still reached as before.
+#[tokio::test]
+async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_search_key")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "WITH v AS (SELECT source_version_id FROM knowledge.source_versions
+                     WHERE status = 'active'),
+              entry AS (
+                INSERT INTO knowledge.l0_entry_senses
+                    (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+                     concept_key)
+                SELECT source_version_id, '92:s0', 'en', 'hound', 'hound', 'noun',
+                       'a hunting dog', 'hound-k'
+                FROM v)
+         INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, search_key, display_form,
+              variant_tags)
+         SELECT source_version_id, 'hound-k', 'ru', 'соба\u{301}ка', 'собака', 'соба\u{301}ка', '{}'
+         FROM v",
+    )
+    .execute(&operator)
+    .await
+    .context("insert stressed translation")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let forms = |key: &str| {
+        let request = SourceRequest {
+            language: lang("ru"),
+            lookup_key: key.to_owned(),
+            target_languages: vec![lang("en")],
+        };
+        let source = &source;
+        async move {
+            let answer = source
+                .lookup(&request)
+                .await
+                .map_err(|e| anyhow::anyhow!("source lookup: {e:?}"))?;
+            Ok::<_, anyhow::Error>(
+                answer
+                    .senses
+                    .into_iter()
+                    .map(|sense| (sense.source_sense_key, sense.display_form))
+                    .collect::<Vec<_>>(),
+            )
+        }
+    };
+
+    let sobaka = forms("собака").await?;
+    assert!(
+        sobaka.contains(&("hound-k".to_owned(), "соба\u{301}ка".to_owned())),
+        "the stressed row is found by its search key: {sobaka:?}"
+    );
+    assert!(
+        sobaka
+            .iter()
+            .any(|(key, form)| key != "hound-k" && form == "собака"),
+        "the row without a search key is found as before: {sobaka:?}"
+    );
+    // The match key still reaches the stressed row only.
+    assert_eq!(
+        forms("соба\u{301}ка").await?,
+        vec![("hound-k".to_owned(), "соба\u{301}ка".to_owned())]
+    );
     Ok(())
 }
 

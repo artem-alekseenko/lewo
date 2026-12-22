@@ -242,3 +242,56 @@ async fn knowledge_snapshot_import_v1_and_failed_imports_leave_state_unchanged()
         .context("import fixture v2 after the aborted attempts")?;
     Ok(())
 }
+
+/// Feature 020 FR-004: a translation stores its search key where it differs from the
+/// match key, and NULL elsewhere.
+#[tokio::test]
+async fn knowledge_snapshot_import_writes_search_key_where_it_differs() -> Result<()> {
+    use std::io::Write as _;
+
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_search_key")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["A domesticated mammal."]}],"translations":[{"code":"ru","word":"Соба\u0301ка"},{"code":"ru","word":"пёс"}]}"#;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(line.as_bytes())?;
+    encoder.write_all(b"\n")?;
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("stress"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import stressed snapshot")?;
+
+    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT lookup_key, search_key, display_form FROM knowledge.l0_translations
+          WHERE lang = 'ru' ORDER BY position",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "соба\u{301}ка".to_owned(),
+                Some("собака".to_owned()),
+                "Соба\u{301}ка".to_owned()
+            ),
+            ("пёс".to_owned(), None, "пёс".to_owned()),
+        ]
+    );
+    Ok(())
+}

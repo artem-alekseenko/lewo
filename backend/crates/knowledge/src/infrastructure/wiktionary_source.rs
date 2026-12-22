@@ -50,7 +50,9 @@ WHERE source_id = $1 AND status = 'active'";
 /// English entry sense or through the reverse translation index. The English sense
 /// gives the category, the gloss and the page title. Rows keep the source order: line
 /// number, then index in the line. Stored identifiers follow it, and so does the
-/// order of equally ranked meanings.
+/// order of equally ranked meanings. A translation is reached by its match key or by
+/// its search key; rows without a search key are reached by the match key alone, as
+/// before (020 FR-004).
 const SENSES_SQL: &str = "\
 WITH hits AS (
     SELECT concept_key, display_form
@@ -61,7 +63,7 @@ WITH hits AS (
     SELECT concept_key, display_form
     FROM knowledge.l0_translations
     WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
-      AND lang = $2 AND lookup_key = $3
+      AND lang = $2 AND (lookup_key = $3 OR search_key = $3)
 )
 SELECT concept_key, form, title, pos, gloss
 FROM (

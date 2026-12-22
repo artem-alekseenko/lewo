@@ -89,7 +89,10 @@ pub struct EntrySenseRow {
 pub struct TranslationRow {
     pub concept_key: String,
     pub lang: String,
+    /// Match key.
     pub lookup_key: String,
+    /// Search key, only where it differs from the match key (020 FR-004).
+    pub search_key: Option<String>,
     pub display_form: String,
     pub variant_tags: Vec<String>,
     /// Order of the row in its source line, from 0.
@@ -496,6 +499,7 @@ mod tests {
                     concept_key: format!("k{i}"),
                     lang: "ru".to_owned(),
                     lookup_key: "собака".to_owned(),
+                    search_key: None,
                     display_form: "собака".to_owned(),
                     variant_tags: Vec::new(),
                     position: 0,
