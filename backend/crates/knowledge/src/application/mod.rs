@@ -19,3 +19,4 @@ pub mod registry;
 pub mod retention;
 pub mod revalidate;
 pub mod selection;
+pub mod wordnet_link;
