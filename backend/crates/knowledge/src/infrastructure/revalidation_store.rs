@@ -90,7 +90,7 @@ FROM changed
 WHERE e.record_kind = 'concept' AND e.record_id = changed.concept_id AND e.source_id = $1";
 
 const LEXEMES_SQL: &str = "\
-SELECT pg_catalog.uuid_send(lexeme_id), lang, normalized_form, display_form
+SELECT pg_catalog.uuid_send(lexeme_id), lang, normalized_form, display_form, search_key
 FROM knowledge.lexemes
 WHERE lexeme_id > pg_catalog.encode($1::bytea, 'hex')::uuid
 ORDER BY lexeme_id
@@ -134,6 +134,14 @@ UPDATE knowledge.provenance_entries AS e
 SET retrieved_at = pg_catalog.now()
 FROM changed
 WHERE e.record_kind = 'lexeme' AND e.record_id = changed.lexeme_id AND e.source_id = $1";
+
+/// The search key is derived from the stored normalized form, so it is no new content
+/// and keeps the provenance (feature 020 FR-004).
+const UPDATE_SEARCH_KEYS_SQL: &str = "\
+UPDATE knowledge.lexemes AS l
+SET search_key = r.search_key
+FROM UNNEST($1::bytea[], $2::text[]) AS r (id, search_key)
+WHERE l.lexeme_id = pg_catalog.encode(r.id, 'hex')::uuid";
 
 const UPDATE_GLOSSES_SQL: &str = "\
 UPDATE knowledge.senses AS s
@@ -226,6 +234,9 @@ WHERE NOT EXISTS (SELECT 1 FROM knowledge.senses AS s WHERE s.concept_id = c.con
     SELECT 1 FROM knowledge.provenance_entries AS p
     WHERE p.record_kind = 'concept' AND p.record_id = c.concept_id)";
 
+/// lexeme, lang, normalized form, display form, search key.
+type LexemeRow = (Vec<u8>, String, String, String, Option<String>);
+
 /// The activation transaction of one `imported` version.
 pub(super) struct PgActivationSession {
     pub(super) transaction: Transaction<'static, Postgres>,
@@ -259,7 +270,7 @@ impl RevalidationSession for PgActivationSession {
         after: LexemeId,
         limit: u32,
     ) -> Result<Vec<StoredLexeme>, ActivationStoreError> {
-        let rows: Vec<(Vec<u8>, String, String, String)> = sqlx::query_as(LEXEMES_SQL)
+        let rows: Vec<LexemeRow> = sqlx::query_as(LEXEMES_SQL)
             .bind(after.as_bytes().as_slice())
             .bind(i64::from(limit))
             .fetch_all(&mut *self.transaction)
@@ -283,15 +294,18 @@ impl RevalidationSession for PgActivationSession {
             });
         }
         rows.into_iter()
-            .map(|(id, language, normalized_form, display_form)| {
-                Ok(StoredLexeme {
-                    senses: senses.remove(&id).unwrap_or_default(),
-                    lexeme_id: LexemeId::from_bytes(uuid_bytes(id)?),
-                    language,
-                    normalized_form,
-                    display_form,
-                })
-            })
+            .map(
+                |(id, language, normalized_form, display_form, search_key)| {
+                    Ok(StoredLexeme {
+                        senses: senses.remove(&id).unwrap_or_default(),
+                        lexeme_id: LexemeId::from_bytes(uuid_bytes(id)?),
+                        language,
+                        normalized_form,
+                        display_form,
+                        search_key,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -366,6 +380,23 @@ impl RevalidationSession for PgActivationSession {
             .bind(LEXEME_NORMALIZATION_RULE)
             .bind(WIKTEXTRACT_MAPPING_RULE)
             .bind(KNOWLEDGE_COMBINING_RULE)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn store_search_keys(
+        &mut self,
+        keys: &[(LexemeId, String)],
+    ) -> Result<(), ActivationStoreError> {
+        let (ids, keys): (Vec<&[u8]>, Vec<&str>) = keys
+            .iter()
+            .map(|(id, key)| (id.as_bytes().as_slice(), key.as_str()))
+            .unzip();
+        sqlx::query(UPDATE_SEARCH_KEYS_SQL)
+            .bind(ids)
+            .bind(keys)
             .execute(&mut *self.transaction)
             .await
             .map_err(unavailable)?;

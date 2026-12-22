@@ -13,6 +13,8 @@
 //! 3. Each stored lexeme is compared with the new version in batches. A sense whose
 //!    text and attribution are still listed gets the new source version. A sense that
 //!    is listed with other text or attribution is updated with new provenance.
+//!    Each lexeme whose stored search key is missing or differs from the key of the
+//!    current normalization rule gets that key (feature 020 FR-004).
 //! 4. Every other provenance entry of the source is removed. A sense without any
 //!    remaining entry becomes `withdrawn`.
 //!
@@ -26,7 +28,7 @@ use async_trait::async_trait;
 
 use super::activate_version::ActivationStoreError;
 use crate::domain::lexeme::LexemeId;
-use crate::domain::normalization::normalize;
+use crate::domain::normalization::{lookup_key, normalize};
 use crate::domain::sense::SenseId;
 
 /// Stored lexemes compared with the new version at a time.
@@ -39,6 +41,8 @@ pub struct StoredLexeme {
     pub language: String,
     pub normalized_form: String,
     pub display_form: String,
+    /// The stored search key; `None` for a row written before the column existed.
+    pub search_key: Option<String>,
     /// Senses of the source's own concepts; empty when it confirms none.
     pub senses: Vec<StoredEntry>,
 }
@@ -108,6 +112,12 @@ pub trait RevalidationSession: Send {
     /// Stores confirmed content and moves its provenance to the new version.
     async fn confirm(&mut self, lexemes: &[ConfirmedLexeme]) -> Result<(), ActivationStoreError>;
 
+    /// Stores the search key of each lexeme.
+    async fn store_search_keys(
+        &mut self,
+        keys: &[(LexemeId, String)],
+    ) -> Result<(), ActivationStoreError>;
+
     /// Moves the provenance of concepts and lexemes with a confirmed sense, removes the
     /// entries left at an older version, withdraws senses without provenance and
     /// deletes lexemes and concepts that have neither provenance nor a sense.
@@ -139,8 +149,28 @@ pub async fn revalidate<S: RevalidationSession + ?Sized>(
             .filter_map(|lexeme| compare(lexeme, &snapshot))
             .collect();
         session.confirm(&confirmed).await?;
+        let keys = outdated_search_keys(&lexemes)?;
+        if !keys.is_empty() {
+            session.store_search_keys(&keys).await?;
+        }
     }
     session.remove_unconfirmed().await
+}
+
+/// The current search key of every lexeme whose stored key is missing or outdated.
+/// A stored form without a key cannot have been stored, so it stops the activation.
+fn outdated_search_keys(
+    lexemes: &[StoredLexeme],
+) -> Result<Vec<(LexemeId, String)>, ActivationStoreError> {
+    let mut keys = Vec::new();
+    for lexeme in lexemes {
+        let key = lookup_key(&lexeme.language, &lexeme.normalized_form)
+            .map_err(|_| ActivationStoreError::Unavailable)?;
+        if lexeme.search_key.as_deref() != Some(key.as_str()) {
+            keys.push((lexeme.lexeme_id, key));
+        }
+    }
+    Ok(keys)
 }
 
 /// Compares a stored lexeme with the new version. `None` means that the version
@@ -238,6 +268,7 @@ mod tests {
             language: language.to_owned(),
             normalized_form: form.to_lowercase(),
             display_form: form.to_owned(),
+            search_key: None,
             senses: keys.iter().enumerate().map(entry).collect(),
         }
     }
@@ -311,6 +342,7 @@ mod tests {
         fails: bool,
         steps: Vec<&'static str>,
         confirmed: Vec<ConfirmedLexeme>,
+        search_keys: Vec<(LexemeId, String)>,
     }
 
     #[async_trait]
@@ -358,18 +390,32 @@ mod tests {
             Ok(())
         }
 
+        async fn store_search_keys(
+            &mut self,
+            keys: &[(LexemeId, String)],
+        ) -> Result<(), ActivationStoreError> {
+            self.steps.push("keys");
+            self.search_keys.extend_from_slice(keys);
+            Ok(())
+        }
+
         async fn remove_unconfirmed(&mut self) -> Result<(), ActivationStoreError> {
             self.steps.push("remove");
             Ok(())
         }
     }
 
+    /// Lexeme 1 has no search key, 2 an outdated one and 3 the current one.
     fn session(fails: bool) -> FakeSession {
+        let with_key = |mut lexeme: StoredLexeme, key: &str| {
+            lexeme.search_key = Some(key.to_owned());
+            lexeme
+        };
         FakeSession {
             lexemes: vec![
                 lexeme(1, "en", "dog", &["a"]),
-                lexeme(2, "en", "fish", &["gone"]),
-                lexeme(3, "ru", "пёс", &["a"]),
+                with_key(lexeme(2, "en", "fish", &["gone"]), "físh"),
+                with_key(lexeme(3, "ru", "пёс", &["a"]), "пёс"),
             ],
             snapshot: snapshot(&[(
                 "a",
@@ -386,10 +432,17 @@ mod tests {
         revalidate(&mut session).await.expect("revalidated");
         assert_eq!(
             session.steps,
-            ["delete", "follow", "confirm", "confirm", "remove"]
+            ["delete", "follow", "confirm", "keys", "confirm", "remove"]
         );
         let ids: Vec<LexemeId> = session.confirmed.iter().map(|l| l.lexeme_id).collect();
         assert_eq!(ids, [[1; 16], [3; 16]].map(LexemeId::from_bytes));
+        assert_eq!(
+            session.search_keys,
+            [
+                (LexemeId::from_bytes([1; 16]), "dog".to_owned()),
+                (LexemeId::from_bytes([2; 16]), "fish".to_owned()),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -400,5 +453,6 @@ mod tests {
             Err(ActivationStoreError::Unavailable)
         );
         assert_eq!(session.steps, ["delete", "follow"]);
+        assert!(session.search_keys.is_empty());
     }
 }

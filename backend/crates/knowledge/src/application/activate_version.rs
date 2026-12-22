@@ -239,6 +239,13 @@ mod tests {
             Ok(())
         }
 
+        async fn store_search_keys(
+            &mut self,
+            _: &[(LexemeId, String)],
+        ) -> Result<(), ActivationStoreError> {
+            Ok(())
+        }
+
         async fn remove_unconfirmed(&mut self) -> Result<(), ActivationStoreError> {
             self.revalidation_error.map_or(Ok(()), Err)
         }

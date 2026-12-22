@@ -1,6 +1,8 @@
 //! Feature 018 revalidation and knowledge retention (T060, AC-US5-001, FM-012, FR-014,
 //! FR-016).
 //!
+//! Activation also fills the search key of every lexeme (feature 020 FR-004, FM-005).
+//!
 //! Fixture v2 edits the gloss of `cat`, drops `fish` and adds a Hebrew translation to
 //! `fixture-no-he`; `dog` is the same in both versions. Import and activation run as
 //! `lewo_knowledge_import`, lookups and retention as `lewo_knowledge`.
@@ -24,6 +26,7 @@ use knowledge::application::references::{
 };
 use knowledge::application::retention::{RetentionOutcome, run_retention};
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::normalization::lookup_key;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use knowledge::interface::{KnowledgeLookupRuntime, retention_store, sense_references};
 use sqlx::PgPool;
@@ -236,6 +239,45 @@ impl Harness {
         )
     }
 
+    /// (normalized form, stored search key) of every lexeme, in identifier order.
+    async fn search_keys(&self) -> Result<Vec<(String, Option<String>)>> {
+        Ok(sqlx::query_as(
+            "SELECT normalized_form, search_key FROM knowledge.lexemes ORDER BY lexeme_id",
+        )
+        .fetch_all(&self.owner)
+        .await?)
+    }
+
+    /// Makes the stored keys those of an earlier image: none, and one outdated.
+    /// PostgreSQL has no `min(uuid)`, so the first lexeme is chosen by its order.
+    async fn forget_search_keys(&self) -> Result<()> {
+        sqlx::query("UPDATE knowledge.lexemes SET search_key = NULL")
+            .execute(&self.owner)
+            .await?;
+        sqlx::query(
+            "UPDATE knowledge.lexemes SET search_key = 'outdated'
+              WHERE lexeme_id = (
+                  SELECT lexeme_id FROM knowledge.lexemes ORDER BY lexeme_id LIMIT 1)",
+        )
+        .execute(&self.owner)
+        .await?;
+        Ok(())
+    }
+
+    /// Asserts that every lexeme has the search key of the current rule.
+    async fn assert_current_search_keys(&self) -> Result<()> {
+        let rows: Vec<(String, String, Option<String>)> =
+            sqlx::query_as("SELECT lang, normalized_form, search_key FROM knowledge.lexemes")
+                .fetch_all(&self.owner)
+                .await?;
+        assert!(!rows.is_empty());
+        for (language, form, key) in rows {
+            let current = lookup_key(&language, &form).map_err(|e| anyhow!("{e}"))?;
+            assert_eq!(key, Some(current), "search key of {language} {form}");
+        }
+        Ok(())
+    }
+
     /// Lets `days` pass: every stored L1 and version time moves that far into the past.
     async fn advance_days(&self, days: i32) -> Result<()> {
         for sql in [
@@ -420,6 +462,7 @@ async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() 
         })
         .collect();
     assert_eq!(harness.records().await?, expected);
+    harness.assert_current_search_keys().await?;
 
     // Lookups serve the outcomes under the stored identifiers.
     let v2_only = BTreeSet::from([*v2.source_version_id.as_bytes()]);
@@ -454,8 +497,15 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
     let v1_only = BTreeSet::from([*harness.v1.source_version_id.as_bytes()]);
     assert_eq!(served_versions(&cat), v1_only);
     import(&harness.db, "v2", V2).await?;
+    harness.forget_search_keys().await?;
     let before = harness.records().await?;
     let versions = harness.versions().await?;
+    let keys = harness.search_keys().await?;
+    assert!(keys.iter().any(|(_, key)| key.is_none()));
+    assert!(
+        keys.iter()
+            .any(|(_, key)| key.as_deref() == Some("outdated"))
+    );
 
     // The connection is lost after the revalidation writes and before the switch.
     let held = harness.activation_held_at_switch().await?;
@@ -473,6 +523,7 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
     held.gate.rollback().await?;
     assert_eq!(harness.versions().await?, versions);
     assert_eq!(harness.records().await?, before);
+    assert_eq!(harness.search_keys().await?, keys);
     assert_eq!(harness.lookup("cat").await?, cat);
     assert_eq!(harness.lookup("fish").await?, fish);
 
@@ -508,6 +559,7 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
             .all(|record| record.version.as_deref().is_none_or(|v| v == V2)),
         "a record is still at v1: {stored:#?}"
     );
+    harness.assert_current_search_keys().await?;
     Ok(())
 }
 
