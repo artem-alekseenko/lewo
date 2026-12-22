@@ -7,6 +7,7 @@
 //! OpenTelemetry SDK types, or this module's infrastructure adapters.
 
 pub mod activate_version;
+pub mod build_queue;
 pub mod combine;
 pub mod data_sources;
 pub mod fill_missing;
