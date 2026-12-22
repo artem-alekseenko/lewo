@@ -38,4 +38,4 @@ Checkpoint: AC-US3-001 and AC-US3-002 pass.
 
 ## Phase 5: Documentation
 
-- [ ] T011 Update deploy/ansible/knowledge-import-runbook.md in Russian: activation analyses the L0 tables itself, the rule is `wiktextract-mapping/3`, and the rollback section starts the previous image's app without its migrate one-shot, because that migrate refuses migrations 6008 to 6010 (FR-008, research R6). Production steps keep their separate owner approval (depends: T002, T005) (validation: docker-compose-build-app)
+- [x] T011 Update deploy/ansible/knowledge-import-runbook.md in Russian: activation analyses the L0 tables itself, the rule is `wiktextract-mapping/3`, and the rollback section starts the previous image's app without its migrate one-shot, because that migrate refuses migrations 6008 to 6010 (FR-008, research R6). Production steps keep their separate owner approval (depends: T002, T005) (validation: docker-compose-build-app)
