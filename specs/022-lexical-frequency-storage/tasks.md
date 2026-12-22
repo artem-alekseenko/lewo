@@ -27,4 +27,4 @@ Checkpoint: AC-US1-001 and AC-US1-002 pass.
 
 ## Phase 5: Documentation
 
-- [ ] T005 Update deploy/ansible/knowledge-import-runbook.md in Russian: activation stops with a named error without MAINTAIN, rank needs migration 6011, and queue and coverage wait while rank runs (FR-005). Production steps keep their separate owner approval (depends: T002, T003) (validation: docker-compose-build-app)
+- [x] T005 Update deploy/ansible/knowledge-import-runbook.md in Russian: activation stops with a named error without MAINTAIN, rank needs migration 6011, and queue and coverage wait while rank runs (FR-005). Production steps keep their separate owner approval (depends: T002, T003) (validation: docker-compose-build-app)
