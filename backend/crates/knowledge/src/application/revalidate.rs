@@ -14,7 +14,9 @@
 //!    text and attribution are still listed gets the new source version. A sense that
 //!    is listed with other text or attribution is updated with new provenance.
 //!    Each lexeme whose stored search key is missing or differs from the key of the
-//!    current normalization rule gets that key (feature 020 FR-004).
+//!    current normalization rule gets that key (feature 020 FR-004). The derivation
+//!    mark of a sense is compared like the other provenance values: a sense whose form
+//!    the version derives gets it, and one whose form it lists loses it (020 FR-008).
 //! 4. Every other provenance entry of the source is removed. A sense without any
 //!    remaining entry becomes `withdrawn`.
 //!
@@ -29,6 +31,7 @@ use async_trait::async_trait;
 use super::activate_version::ActivationStoreError;
 use crate::domain::lexeme::LexemeId;
 use crate::domain::normalization::{lookup_key, normalize};
+use crate::domain::provenance::Derivation;
 use crate::domain::sense::SenseId;
 
 /// Stored lexemes compared with the new version at a time.
@@ -61,8 +64,9 @@ pub struct StoredEntry {
 pub struct SnapshotConcept {
     /// Glosses with their attribution URL, in source order.
     pub glosses: Vec<(String, String)>,
-    /// (language tag, display form) of the headwords and the translations.
-    pub forms: Vec<(String, String)>,
+    /// (language tag, display form, derivation) of the headwords and the
+    /// translations; the derivation is set on a form the source derived.
+    pub forms: Vec<(String, String, Option<Derivation>)>,
 }
 
 /// A lexeme that the new version still lists, with its confirmed senses.
@@ -82,6 +86,8 @@ pub struct ConfirmedSense {
     pub attribution_url: String,
     /// The served content differs from the stored one, so the provenance is new.
     pub changed: bool,
+    /// Set when the version only derives the form of the sense (020 FR-008).
+    pub derivation: Option<Derivation>,
 }
 
 /// Writes of one revalidation, all inside the activation transaction.
@@ -188,21 +194,25 @@ fn compare(
         let Some((first_gloss, first_url)) = concept.glosses.first() else {
             continue;
         };
-        let known_forms = listed_forms.len();
-        listed_forms.extend(
-            concept
-                .forms
-                .iter()
-                .filter(|(language, form)| {
-                    *language == lexeme.language
-                        && normalize(language, form)
-                            .is_ok_and(|form| form.normalized() == lexeme.normalized_form)
-                })
-                .map(|(_, form)| form.as_str()),
-        );
-        if listed_forms.len() == known_forms {
+        let forms: Vec<&(String, String, Option<Derivation>)> = concept
+            .forms
+            .iter()
+            .filter(|(language, form, _)| {
+                *language == lexeme.language
+                    && normalize(language, form)
+                        .is_ok_and(|form| form.normalized() == lexeme.normalized_form)
+            })
+            .collect();
+        if forms.is_empty() {
             continue;
         }
+        listed_forms.extend(forms.iter().map(|(_, form, _)| form.as_str()));
+        // A form the version lists for this sense is not derived, as in combining.
+        let derivation = if forms.iter().any(|(_, _, derivation)| derivation.is_none()) {
+            None
+        } else {
+            forms[0].2.clone()
+        };
         let same_gloss = concept.glosses.iter().any(|(g, _)| *g == sense.gloss);
         let same_url = concept
             .glosses
@@ -223,6 +233,7 @@ fn compare(
             }
             .clone(),
             changed: !(same_gloss && same_url),
+            derivation,
         });
     }
     let first_form = *listed_forms.first()?;
@@ -252,6 +263,7 @@ mod tests {
     };
     use crate::application::activate_version::ActivationStoreError;
     use crate::domain::lexeme::LexemeId;
+    use crate::domain::provenance::{Derivation, RuleVersion};
     use crate::domain::sense::SenseId;
 
     const URL: &str = "https://en.wiktionary.org/wiki/dog";
@@ -278,7 +290,7 @@ mod tests {
             glosses: vec![(gloss.to_owned(), url.to_owned())],
             forms: forms
                 .iter()
-                .map(|(language, form)| ((*language).to_owned(), (*form).to_owned()))
+                .map(|(language, form)| ((*language).to_owned(), (*form).to_owned(), None))
                 .collect(),
         }
     }
@@ -332,6 +344,32 @@ mod tests {
         let confirmed = compare(&stored, &recased).expect("listed");
         assert_eq!(confirmed.new_display_form.as_deref(), Some("Dog"));
         assert!(confirmed.senses[0].changed);
+    }
+
+    #[test]
+    fn a_sense_is_derived_only_while_every_listed_form_of_it_is_derived() {
+        let derivation = Derivation {
+            rule: RuleVersion::parse("sr-cyrl-latn/1").expect("rule"),
+            derived_from: "пас".to_owned(),
+        };
+        let stored = lexeme(1, "sr-Latn", "pas", &["a"]);
+        let derived = |forms: &[&str]| {
+            let mut concept = concept("gloss a", URL, &[("en", "dog")]);
+            for form in forms {
+                let mark = form.starts_with('p').then(|| derivation.clone());
+                concept
+                    .forms
+                    .push(("sr-Latn".to_owned(), (*form).to_owned(), mark));
+            }
+            let confirmed = compare(&stored, &snapshot(&[("a", concept)])).expect("listed");
+            let sense = &confirmed.senses[0];
+            assert_eq!(sense.sense_id, SenseId::from_bytes([10; 16]));
+            sense.derivation.clone()
+        };
+        // Lowercase `p` marks a derived form, uppercase `P` a listed one.
+        assert_eq!(derived(&["pas"]), Some(derivation.clone()));
+        assert_eq!(derived(&["Pas"]), None);
+        assert_eq!(derived(&["pas", "Pas"]), None);
     }
 
     /// Records the order of the steps; `fails` makes `confirm` fail.
