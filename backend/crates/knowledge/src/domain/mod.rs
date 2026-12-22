@@ -34,6 +34,7 @@ macro_rules! uuid_id {
 }
 
 pub mod concept;
+pub mod frequency;
 pub mod language;
 pub mod lexeme;
 pub mod normalization;
