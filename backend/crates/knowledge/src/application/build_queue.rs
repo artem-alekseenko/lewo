@@ -18,6 +18,9 @@
 //! One row is stored per linked, counted sense, keyed by the meaning's
 //! `concept_key`; the linked prefix over all parts of speech of the word gives
 //! `prefix_rank`. Senses and meanings of different words are never compared.
+//!
+//! Memory (023 FR-002): units are written before meanings are read, and meaning
+//! ranks are computed and stored one page of whole English keys at a time.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -275,8 +278,20 @@ impl From<FrequencyStoreError> for QueueReadError {
     }
 }
 
-/// Builds the queue of the active dictionary version (FR-011..013, FR-017, FR-018).
+/// Builds the queue of the active dictionary version (FR-011..013, FR-017, FR-018)
+/// with pages of [`MEANING_PAGE_KEYS`] keys.
 pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuildError> {
+    build_queue_paged(store, MEANING_PAGE_KEYS).await
+}
+
+/// Builds the queue with pages of at most `page_keys` English keys (023
+/// FR-002): the build row and the units are written first, and Wordfreq rows
+/// and headwords are released before meaning ranks are computed and stored
+/// page by page. The stored rows do not depend on `page_keys`.
+pub async fn build_queue_paged(
+    store: &dyn QueueStore,
+    page_keys: u32,
+) -> Result<QueueBuild, QueueBuildError> {
     let started = Instant::now();
     let mut session = store.begin().await?;
     let version = session
@@ -298,25 +313,31 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
 
     let forms = session.form_frequencies().await?;
     let headwords = session.headwords(version).await?;
+    let builds_deleted = session.replace_build(&build).await?;
+    // Wordfreq rows, headwords and units are dropped on return.
+    let (positioned, folded) = write_units(session.as_mut(), version, forms, headwords).await?;
+    write_meaning_ranks(session.as_mut(), version, page_keys).await?;
+    session.commit().await?;
+    Ok(QueueBuild {
+        source_version_id: version,
+        positioned,
+        folded,
+        builds_deleted,
+        duration: started.elapsed(),
+    })
+}
+
+/// Orders and stores the units of the build; returns the positioned and the
+/// folded unit counts.
+async fn write_units(
+    session: &mut dyn QueueSession,
+    version: SourceVersionId,
+    forms: Vec<FormFrequencyRow>,
+    headwords: Vec<Headword>,
+) -> Result<(u64, u64), QueueBuildError> {
     let (facts, mut displays) = unit_facts(forms, headwords);
     let units = order_units(&facts);
-    let senses = session.sense_counts().await?;
-    let mut meanings = Vec::new();
-    loop {
-        let after = meanings
-            .last()
-            .map(|meaning: &EnglishMeaning| meaning.key.clone());
-        let page = session
-            .english_meanings_page(version, after.as_deref(), MEANING_PAGE_KEYS)
-            .await?;
-        if page.is_empty() {
-            break;
-        }
-        meanings.extend(page);
-    }
-    let ranks = meaning_ranks(&senses, &meanings);
-
-    let builds_deleted = session.replace_build(&build).await?;
+    drop(facts);
     let mut positioned = 0;
     let mut folded = 0;
     for chunk in units.chunks(QUEUE_BATCH_ROWS) {
@@ -337,17 +358,44 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
             }
         }
     }
-    for chunk in ranks.chunks(QUEUE_BATCH_ROWS) {
-        session.insert_meaning_ranks(version, chunk).await?;
+    Ok((positioned, folded))
+}
+
+/// Computes and stores meaning ranks one page of whole English keys at a time
+/// (023 FR-002). Each page gets the WordNet senses of its own keys only, so the
+/// rows of every key equal those of [`meaning_ranks`] over all meanings.
+async fn write_meaning_ranks(
+    session: &mut dyn QueueSession,
+    version: SourceVersionId,
+    page_keys: u32,
+) -> Result<(), QueueBuildError> {
+    let mut senses_by_key: BTreeMap<String, Vec<SenseCountRow>> = BTreeMap::new();
+    for sense in session.sense_counts().await? {
+        senses_by_key
+            .entry(sense.lookup_key.clone())
+            .or_default()
+            .push(sense);
     }
-    session.commit().await?;
-    Ok(QueueBuild {
-        source_version_id: version,
-        positioned,
-        folded,
-        builds_deleted,
-        duration: started.elapsed(),
-    })
+    let mut after: Option<String> = None;
+    loop {
+        let page = session
+            .english_meanings_page(version, after.as_deref(), page_keys)
+            .await?;
+        let Some(last) = page.last() else {
+            return Ok(());
+        };
+        after = Some(last.key.clone());
+        let mut keys: Vec<&str> = page.iter().map(|meaning| meaning.key.as_str()).collect();
+        keys.dedup();
+        let senses: Vec<SenseCountRow> = keys
+            .into_iter()
+            .flat_map(|key| senses_by_key.remove(key).unwrap_or_default())
+            .collect();
+        let ranks = meaning_ranks(&senses, &page);
+        for chunk in ranks.chunks(QUEUE_BATCH_ROWS) {
+            session.insert_meaning_ranks(version, chunk).await?;
+        }
+    }
 }
 
 /// Meaning ranks of every English word (FR-014, FR-015, DM-006).

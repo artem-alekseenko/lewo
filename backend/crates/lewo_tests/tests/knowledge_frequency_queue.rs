@@ -25,6 +25,9 @@
 //! senses, whole keys in byte order; pages of one key and of all keys return the
 //! same meanings in the same order.
 //!
+//! 023 T002 (FR-002, AC-US1-001): builds with pages of one key and of many keys
+//! store byte-equal units and meaning ranks.
+//!
 //! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
@@ -39,7 +42,7 @@ use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrat
 use async_trait::async_trait;
 use knowledge::application::build_queue::{
     BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueSession, QueueStore,
-    QueueUnitRow, build_queue,
+    QueueUnitRow, build_queue, build_queue_paged,
 };
 use knowledge::application::import_frequency::{
     FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
@@ -562,15 +565,14 @@ fn rank(concept: &str, word: &str, sense: &str, count: i32, prefix: Option<i32>)
     )
 }
 
-#[tokio::test]
-async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
-    let env = PostgresTestEnv::start().await?;
-    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+/// WordNet senses and dictionary meanings of `bank`, `bat`, `bass`, `car` and
+/// `auto`.
+async fn seed_meaning_ranks(owner: &PgPool) -> Result<()> {
     // `bank`: three linked senses over two parts of speech. `bat`: the top sense
     // has no dictionary meaning. `bass`: the two top counts are equal. `car` and
     // `auto` share one WordNet gloss and each lists the same meaning text.
     execute(
-        &owner,
+        owner,
         "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
              tag_count)
          VALUES ('wordnet-3', 'bank%1:17:01::', 'bank', 'n',
@@ -635,7 +637,7 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
     ];
     for (sense_key, word, pos, gloss) in meanings {
         execute(
-            &owner,
+            owner,
             &format!(
                 "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
                      lookup_key, display_form, pos, gloss, concept_key, base_form)
@@ -645,6 +647,25 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
         )
         .await?;
     }
+    Ok(())
+}
+
+/// Text of every meaning rank row, in key order: the bytes a build stored.
+async fn ranks_text(owner: &PgPool) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(string_agg(m::text, E'\\n'
+                             ORDER BY m.source_version_id, m.concept_key), '')
+         FROM knowledge.meaning_ranks m",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+    seed_meaning_ranks(&owner).await?;
     let store = PgQueueStore::new(import_pool(&db).await?);
     build_queue(&store).await.context("build queue")?;
 
@@ -678,6 +699,31 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
         assert!(
             concept.starts_with(&format!("c-{word}-")) && sense.starts_with(&format!("{word}%")),
             "a rank belongs to one English word: {concept} {word} {sense}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_page_size_keeps_units_and_ranks() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_page_size").await?;
+    seed_meaning_ranks(&owner).await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+
+    build_queue(&store).await.context("default build")?;
+    let default = (units_text(&owner).await?, ranks_text(&owner).await?);
+    assert_eq!(default.1.lines().count(), 8, "every rank is stored");
+    // One key per page puts a boundary between every two keys, including after
+    // the three meanings of `bank`.
+    for page_keys in [1, 1_000_000] {
+        build_queue_paged(&store, page_keys)
+            .await
+            .with_context(|| format!("build with pages of {page_keys} keys"))?;
+        assert_eq!(
+            (units_text(&owner).await?, ranks_text(&owner).await?),
+            default,
+            "pages of {page_keys} keys store byte-equal units and ranks"
         );
     }
     Ok(())
