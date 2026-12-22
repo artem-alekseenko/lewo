@@ -276,3 +276,102 @@ async fn knowledge_role_grants_runtime_only_reads_frequency_ranks() -> Result<()
     owner.close().await;
     db.cleanup().await
 }
+
+/// Estimated rows of a table; -1 until the first ANALYZE or VACUUM.
+async fn reltuples(pool: &PgPool, table: &str) -> Result<f32> {
+    Ok(
+        sqlx::query_scalar("SELECT reltuples FROM pg_catalog.pg_class WHERE oid = $1::regclass")
+            .bind(table)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// 021 T001 (FR-004): 6010 grants MAINTAIN on both L0 tables to the import role only, so
+/// activation can ANALYZE them; the runtime role's ANALYZE gathers no statistics.
+#[tokio::test]
+async fn knowledge_role_grants_import_analyzes_l0() -> Result<()> {
+    const MAINTAINED: &[(&str, &str)] = &[
+        (
+            "knowledge.l0_entry_senses",
+            "ANALYZE knowledge.l0_entry_senses",
+        ),
+        (
+            "knowledge.l0_translations",
+            "ANALYZE knowledge.l0_translations",
+        ),
+    ];
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_role_grants_maintain")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+
+    for (table, _) in MAINTAINED {
+        let (runtime, import): (bool, bool) = sqlx::query_as(
+            "SELECT has_table_privilege($1, $3, 'MAINTAIN'),
+                    has_table_privilege($2, $3, 'MAINTAIN')",
+        )
+        .bind(RUNTIME)
+        .bind(IMPORT)
+        .bind(*table)
+        .fetch_one(&owner)
+        .await?;
+        assert!(!runtime, "{RUNTIME} must not hold MAINTAIN on {table}");
+        assert!(import, "{IMPORT} must hold MAINTAIN on {table}");
+    }
+
+    let import = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    insert_version(&import, VERSION_ID, "2026-12-22")
+        .await
+        .context("import role inserts a source version")?;
+    insert_entry_sense(&import, "bank/en/noun/1")
+        .await
+        .context("import role inserts an L0 entry sense")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations (source_version_id, concept_key, lang,
+             lookup_key, display_form, variant_tags)
+         VALUES ($1::uuid, 'bank|noun', 'fr', 'rive', 'rive', ARRAY[]::text[])",
+    )
+    .bind(VERSION_ID)
+    .execute(&import)
+    .await
+    .context("import role inserts an L0 translation")?;
+
+    // The runtime role is refused: PostgreSQL skips the table with a warning or errors.
+    let runtime = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    for (table, analyze) in MAINTAINED {
+        if let Err(err) = sqlx::query(*analyze).execute(&runtime).await {
+            let code = err.as_database_error().and_then(|e| e.code());
+            assert_eq!(
+                code.as_deref(),
+                Some("42501"),
+                "{RUNTIME} ANALYZE {table}: {err}"
+            );
+        }
+        assert!(
+            reltuples(&owner, table).await? < 0.0,
+            "{RUNTIME} must not analyze {table}"
+        );
+    }
+
+    for (table, analyze) in MAINTAINED {
+        sqlx::query(*analyze)
+            .execute(&import)
+            .await
+            .with_context(|| format!("{IMPORT} analyzes {table}"))?;
+        assert_eq!(
+            reltuples(&owner, table).await?,
+            1.0,
+            "{IMPORT} ANALYZE must count the row of {table}"
+        );
+    }
+
+    runtime.close().await;
+    import.close().await;
+    owner.close().await;
+    db.cleanup().await
+}

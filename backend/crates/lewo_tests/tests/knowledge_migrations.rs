@@ -284,9 +284,16 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
         );
     }
     let combined = knowledge_ledger_migrator()?;
-    assert!(combined.migrations.iter().any(|m| m.version == 6001));
-    assert!(combined.migrations.iter().any(|m| m.version == 6002));
-    assert!(combined.migrations.iter().any(|m| m.version == 6003));
+    let band: Vec<i64> = combined
+        .migrations
+        .iter()
+        .map(|m| m.version)
+        .filter(|v| v / 1000 == 6)
+        .collect();
+    assert_eq!(
+        band,
+        [6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010]
+    );
     Ok(())
 }
 

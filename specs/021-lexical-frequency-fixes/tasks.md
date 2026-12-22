@@ -10,7 +10,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 ## Phase 1: Foundation
 
-- [ ] T001 Add backend/migrations/knowledge/6010_l0_maintain.sql granting MAINTAIN on knowledge.l0_entry_senses and knowledge.l0_translations to lewo_knowledge_import, and add 6010 to the version lists of the migration tests. knowledge_role_grants proves the import role can ANALYZE both tables and lewo_knowledge cannot (FR-004) (depends: none) (validation: cargo-test:knowledge_migrations; cargo-test:profile_migration_smoke; cargo-test:knowledge_role_grants)
+- [x] T001 Add backend/migrations/knowledge/6010_l0_maintain.sql granting MAINTAIN on knowledge.l0_entry_senses and knowledge.l0_translations to lewo_knowledge_import, and add 6010 to the version lists of the migration tests. knowledge_role_grants proves the import role can ANALYZE both tables and lewo_knowledge cannot (FR-004) (depends: none) (validation: cargo-test:knowledge_migrations; cargo-test:profile_migration_smoke; cargo-test:knowledge_role_grants)
 
 ## Phase 2: User Story 1 – Operator runs activation and coverage without stalls (P1)
 
