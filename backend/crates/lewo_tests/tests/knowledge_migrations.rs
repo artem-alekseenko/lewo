@@ -292,7 +292,9 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
         .collect();
     assert_eq!(
         band,
-        [6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010]
+        [
+            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011
+        ]
     );
     Ok(())
 }

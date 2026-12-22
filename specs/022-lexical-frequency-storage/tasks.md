@@ -9,7 +9,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 ## Phase 1: Foundation
 
-- [ ] T001 Add backend/migrations/knowledge/6011_queue_truncate.sql granting TRUNCATE on knowledge.queue_units to lewo_knowledge_import, and add 6011 to the version lists of the migration tests. knowledge_role_grants proves the import role can truncate queue_units and lewo_knowledge cannot (FR-001) (depends: none) (validation: cargo-test:knowledge_migrations; cargo-test:profile_migration_smoke; cargo-test:knowledge_role_grants)
+- [x] T001 Add backend/migrations/knowledge/6011_queue_truncate.sql granting TRUNCATE on knowledge.queue_units to lewo_knowledge_import, and add 6011 to the version lists of the migration tests. knowledge_role_grants proves the import role can truncate queue_units and lewo_knowledge cannot (FR-001) (depends: none) (validation: cargo-test:knowledge_migrations; cargo-test:profile_migration_smoke; cargo-test:knowledge_role_grants)
 
 ## Phase 2: User Story 1 – Queue storage stays flat across builds (P1)
 

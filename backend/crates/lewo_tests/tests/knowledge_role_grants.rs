@@ -222,9 +222,10 @@ async fn knowledge_role_grants_runtime_only_reads_frequency_ranks() -> Result<()
                 *runtime_reads && privilege == "SELECT",
                 "{RUNTIME} {privilege} on {table}"
             );
+            // 6011 (022, FR-001) adds TRUNCATE on queue_units for the import role only.
             assert_eq!(
                 import,
-                privilege != "TRUNCATE",
+                privilege != "TRUNCATE" || *table == "knowledge.queue_units",
                 "{IMPORT} {privilege} on {table}"
             );
         }
@@ -369,6 +370,52 @@ async fn knowledge_role_grants_import_analyzes_l0() -> Result<()> {
             "{IMPORT} ANALYZE must count the row of {table}"
         );
     }
+
+    runtime.close().await;
+    import.close().await;
+    owner.close().await;
+    db.cleanup().await
+}
+
+/// 022 T001 (FR-001): 6011 grants TRUNCATE on queue_units to the import role only, so
+/// `rank` can empty it inside its transaction; the runtime role is refused.
+#[tokio::test]
+async fn knowledge_role_grants_import_truncates_queue_units() -> Result<()> {
+    const TRUNCATE: &str = "TRUNCATE knowledge.queue_units";
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_role_grants_truncate")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+
+    let (runtime_may, import_may): (bool, bool) = sqlx::query_as(
+        "SELECT has_table_privilege($1, 'knowledge.queue_units', 'TRUNCATE'),
+                has_table_privilege($2, 'knowledge.queue_units', 'TRUNCATE')",
+    )
+    .bind(RUNTIME)
+    .bind(IMPORT)
+    .fetch_one(&owner)
+    .await?;
+    assert!(
+        !runtime_may,
+        "{RUNTIME} must not hold TRUNCATE on queue_units"
+    );
+    assert!(import_may, "{IMPORT} must hold TRUNCATE on queue_units");
+
+    let runtime = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    assert_insufficient_privilege(
+        sqlx::query(TRUNCATE).execute(&runtime).await,
+        "runtime must not truncate queue_units",
+    );
+
+    let import = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(TRUNCATE)
+        .execute(&import)
+        .await
+        .context("import role truncates queue_units")?;
 
     runtime.close().await;
     import.close().await;
