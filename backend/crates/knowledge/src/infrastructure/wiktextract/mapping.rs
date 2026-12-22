@@ -24,6 +24,11 @@
 //!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it.
+//!
+//! `lookup_key` holds the match key of `lexeme-normalization/2`, which equals the
+//! rule 1 key. A translation also holds its search key where it differs, and rows
+//! are deduplicated by match key, so forms that differ only in stress marks, such
+//! as `за́мок` and `замо́к`, stay separate rows (feature 020 FR-003).
 
 use std::collections::{HashMap, HashSet};
 
@@ -64,7 +69,10 @@ pub struct L0Translation {
     pub concept_key: String,
     /// Catalogue tag.
     pub lang: &'static str,
+    /// Match key.
     pub lookup_key: String,
+    /// Search key, only where it differs from the match key.
+    pub search_key: Option<String>,
     pub display_form: String,
     /// Source tags that selected the variant, in table order.
     pub variant_tags: Vec<&'static str>,
@@ -94,7 +102,7 @@ pub struct MappingCounts {
     /// English senses or translation labels that are not a valid gloss.
     pub invalid_gloss: u64,
     /// English headwords (whole line) or translations failing
-    /// `lexeme-normalization/1`.
+    /// `lexeme-normalization/2`.
     pub invalid_form: u64,
     /// Translations without a `sense` label in an entry with other than one sense.
     pub ambiguous_untagged: u64,
@@ -150,7 +158,7 @@ pub fn map_line(
     let entry_row = |sense_key: String, gloss: Gloss, concept_key: String| L0EntrySense {
         sense_key,
         lang: ENTRY_LANGUAGE,
-        lookup_key: headword.key().to_owned(),
+        lookup_key: headword.match_key().to_owned(),
         display_form: headword.display().to_owned(),
         category,
         gloss,
@@ -159,7 +167,7 @@ pub fn map_line(
     };
     let base_form = |sense: &WiktextractSense| {
         let base = normalize(ENTRY_LANGUAGE, sense.form_of.first()?.word.as_deref()?).ok()?;
-        (base.key() != headword.key()).then(|| base.display().to_owned())
+        (base.match_key() != headword.match_key()).then(|| base.display().to_owned())
     };
 
     let mut concept_keys = HashSet::new();
@@ -235,7 +243,7 @@ pub fn map_line(
                 counts.invalid_form += 1;
                 continue;
             };
-            if !translation_keys.insert((key.clone(), tag, form.key().to_owned())) {
+            if !translation_keys.insert((key.clone(), tag, form.match_key().to_owned())) {
                 counts.duplicates += 1;
                 continue;
             }
@@ -243,7 +251,8 @@ pub fn map_line(
                 position: mapped.translations.len(),
                 concept_key: key.clone(),
                 lang: tag,
-                lookup_key: form.key().to_owned(),
+                lookup_key: form.match_key().to_owned(),
+                search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
                 display_form: form.display().to_owned(),
                 variant_tags: variant_tags.to_vec(),
             });

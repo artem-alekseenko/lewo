@@ -14,8 +14,10 @@
 //! because that source keeps the two meanings apart. A candidate that no signal
 //! matches creates a new concept, so conflicting results stay separate.
 //!
-//! Matching compares lookup keys of `lexeme-normalization/1`, which include the
-//! Serbian Cyrillic–Latin mapping. Storage identity uses the normalized form: an
+//! Matching compares match keys of `lexeme-normalization/2`, equal to the lookup
+//! keys of rule 1, which include the Serbian Cyrillic–Latin mapping. Search keys,
+//! which drop stress marks, are not compared, so `за́мок` and `замо́к` never join
+//! two concepts (feature 020 FR-003). Storage identity uses the normalized form: an
 //! equal translation from several sources is one combined sense whose support
 //! lists every confirming source once. The first source in registry order gives
 //! a concept its gloss. Identifiers are not issued here; new concepts are
@@ -32,7 +34,7 @@ use crate::domain::sense::Gloss;
 /// Versioned identifier of this rule, recorded with every stored record.
 pub const KNOWLEDGE_COMBINING_RULE: &str = "knowledge-combining/1";
 
-/// A form in one language reduced to its `lexeme-normalization/1` lookup key.
+/// A form in one language reduced to its `lexeme-normalization/2` match key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MatchKey {
     language: LanguageTag,
@@ -40,9 +42,9 @@ pub struct MatchKey {
 }
 
 impl MatchKey {
-    /// Normalizes `form` in `language` and keeps its lookup key.
+    /// Normalizes `form` in `language` and keeps its match key.
     pub fn new(language: LanguageTag, form: &str) -> Result<Self, NormalizationError> {
-        let key = normalize(language.as_str(), form)?.key().to_owned();
+        let key = normalize(language.as_str(), form)?.match_key().to_owned();
         Ok(Self { language, key })
     }
 
@@ -73,7 +75,7 @@ pub struct ExistingConcept {
     /// The lexeme the concept was first looked up by.
     pub pivot: MatchKey,
     pub source_senses: Vec<SourceSenseRef>,
-    /// Lookup keys of every sense of the concept.
+    /// Match keys of every sense of the concept.
     pub forms: Vec<MatchKey>,
 }
 
@@ -147,7 +149,7 @@ pub struct CombinedResult {
     pub concepts: Vec<CombinedConcept>,
     /// Requested languages that no combined concept covers.
     pub missing_languages: Vec<LanguageTag>,
-    /// Source forms dropped because they fail `lexeme-normalization/1`.
+    /// Source forms dropped because they fail `lexeme-normalization/2`.
     pub dropped_forms: usize,
 }
 
@@ -173,7 +175,7 @@ impl Slot {
     ) {
         let key = MatchKey {
             language: language.clone(),
-            key: form.key().to_owned(),
+            key: form.match_key().to_owned(),
         };
         if !self.forms.contains(&key) {
             self.forms.push(key);
@@ -247,7 +249,7 @@ pub fn combine(
                 .iter()
                 .map(|(language, form)| MatchKey {
                     language: language.clone(),
-                    key: form.key().to_owned(),
+                    key: form.match_key().to_owned(),
                 })
                 .collect();
             let sense_ref = SourceSenseRef {
@@ -267,7 +269,7 @@ pub fn combine(
                     category: sense.lexical_category,
                     pivot: MatchKey {
                         language: language.clone(),
-                        key: head.key().to_owned(),
+                        key: head.match_key().to_owned(),
                     },
                     source_senses: Vec::new(),
                     forms: Vec::new(),

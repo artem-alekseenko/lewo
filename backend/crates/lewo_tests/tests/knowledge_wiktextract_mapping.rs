@@ -372,3 +372,44 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
     };
     assert_eq!(dog(&v1), dog(&v2));
 }
+
+#[test]
+fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
+    // Feature 020 FR-003: `за́мок` and `замо́к` under one meaning differ only in
+    // stress. Both stay rows with their own match key and share one search key.
+    let line = parse_line(
+        r#"{"word":"lock","lang_code":"en","pos":"noun","senses":[{"glosses":["a fastening"]}],
+            "translations":[
+              {"code":"ru","word":"за\u0301мок"},
+              {"code":"ru","word":"замо\u0301к"},
+              {"code":"ru","word":"запор"},
+              {"code":"sh","word":"бра\u030Fва","tags":["Cyrillic"]}]}"#,
+    )
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let mapped = map_line(1, &line, &mut counts);
+    let rows: Vec<_> = mapped
+        .translations
+        .iter()
+        .map(|t| {
+            (
+                t.lang,
+                t.display_form.as_str(),
+                t.lookup_key.as_str(),
+                t.search_key.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("ru", "за\u{301}мок", "за\u{301}мок", Some("замок")),
+            ("ru", "замо\u{301}к", "замо\u{301}к", Some("замок")),
+            // Equal keys leave the search key empty.
+            ("ru", "запор", "запор", None),
+            ("sr-Cyrl", "бра\u{30F}ва", "br\u{201}va", Some("brava")),
+        ]
+    );
+    assert_eq!(counts.duplicates, 0);
+    assert!(mapped.entry_senses.iter().all(|s| s.lookup_key == "lock"));
+}

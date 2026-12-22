@@ -4,6 +4,8 @@
 //! their answers are combined in registry order. Agreeing results give a support
 //! count of 2, partial results merge their languages into one concept,
 //! conflicting results stay separate, and repeated runs give identical output.
+//! Forms that differ only in stress share one search key but not their match
+//! key, and combining does not join two sources by them (feature 020 FR-003).
 
 use async_trait::async_trait;
 use knowledge::application::combine::{CombinedResult, SourceContribution, combine};
@@ -295,4 +297,42 @@ async fn repeated_runs_give_identical_output() {
         assert_eq!(lookup_and_combine(&[&first, &second]).await, baseline);
     }
     assert_eq!(baseline.concepts.len(), 2);
+}
+
+#[tokio::test]
+async fn stress_variants_do_not_join_sources() {
+    let noun = LexicalCategory::Noun;
+    // `за́мок` (castle) and `замо́к` (lock) share the search key `замок`.
+    let castle = "за\u{301}мок";
+    let lock = "замо\u{301}к";
+    let first = fixed_source(
+        "first",
+        1,
+        vec![sense("f1", "dog", noun, &[("ru", castle)])],
+    );
+    let second = fixed_source("second", 2, vec![sense("s1", "dog", noun, &[("ru", lock)])]);
+
+    let result = lookup_and_combine(&[&first, &second]).await;
+
+    assert_eq!(result.concepts.len(), 2);
+    assert_eq!(
+        sense_counts(&result, 0),
+        counts(&[("en", "dog", 1), ("ru", castle, 1)])
+    );
+    assert_eq!(
+        sense_counts(&result, 1),
+        counts(&[("en", "dog", 1), ("ru", lock, 1)])
+    );
+
+    // One source listing both forms under one meaning keeps two senses.
+    let both = fixed_source(
+        "both",
+        3,
+        vec![sense("b1", "dog", noun, &[("ru", castle), ("ru", lock)])],
+    );
+    let result = lookup_and_combine(&[&both]).await;
+    assert_eq!(
+        sense_counts(&result, 0),
+        counts(&[("en", "dog", 1), ("ru", castle, 1), ("ru", lock, 1)])
+    );
 }
