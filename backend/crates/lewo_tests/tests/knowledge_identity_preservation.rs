@@ -266,7 +266,7 @@ async fn identities(owner: &PgPool) -> Result<Vec<String>> {
 }
 
 #[tokio::test]
-async fn knowledge_identity_preservation_rule_2_keeps_every_identifier() -> Result<()> {
+async fn knowledge_preserves_every_identifier_under_rule_2() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env
         .create_isolated_database("knowledge_identity_preservation")
