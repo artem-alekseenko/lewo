@@ -20,4 +20,4 @@ Checkpoint: AC-US1-001 passes.
 
 ## Phase 3: Documentation
 
-- [ ] T004 Update deploy/ansible/knowledge-import-runbook.md in Russian: the previous image answers `/ready` with 503 `migration_version_mismatch` while it serves requests; before the previous image activates a version, the migration owner runs ANALYZE on knowledge.l0_entry_senses and knowledge.l0_translations; rank needs about 400 MB, queue and coverage wait for rank (FR-004, AC-US3-001). Production steps keep their separate owner approval (depends: T002, T003) (validation: docker-compose-build-app)
+- [x] T004 Update deploy/ansible/knowledge-import-runbook.md in Russian: the previous image answers `/ready` with 503 `migration_version_mismatch` while it serves requests; before the previous image activates a version, the migration owner runs ANALYZE on knowledge.l0_entry_senses and knowledge.l0_translations; rank needs about 400 MB, queue and coverage wait for rank (FR-004, AC-US3-001). Production steps keep their separate owner approval (depends: T002, T003) (validation: docker-compose-build-app)
