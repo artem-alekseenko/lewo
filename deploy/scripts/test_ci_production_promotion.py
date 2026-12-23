@@ -199,7 +199,7 @@ class ProductionPromotionFixture:
             "FIXTURE_CI_RUN": json.dumps({"event": "push", "run_attempt": 1, "created_at": utc("12:00:03"),
                                           "run_started_at": utc("12:00:10")}),
             "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
-            "FIXTURE_POLLED": str(self.root / "polled"),
+            "FIXTURE_POLLED": str(self.root / "polled"), "FIXTURE_POLLS": str(self.root / "polls"),
             "FIXTURE_CANDIDATE_RUN": json.dumps({"status": "completed", "conclusion": "success", "run_attempt": 1}),
         }
         inputs = json.loads((MANIFEST_FIXTURE / "public-inputs.json").read_text())
@@ -209,6 +209,14 @@ class ProductionPromotionFixture:
             "LEWO_PROD_BUILDKIT_VERSION": inputs["buildkit_version"],
         })
         self.stub("gh", """
+            fail_poll() {
+              printf . >> "$FIXTURE_POLLS"
+              if (( $(wc -c < "$FIXTURE_POLLS") <= ${FIXTURE_FAILED_POLLS:-0} )); then
+                printf '%s\\n' '{"message":"Not Found","status":"404"}'
+                echo 'gh: Not Found (HTTP 404)' >&2
+                exit 1
+              fi
+            }
             case "$*" in
               'api repos/artem-alekseenko/lewo/git/ref/heads/main --jq .object.sha')
                 printf '%s\\n' "$FIXTURE_MAIN_TIP" ;;
@@ -220,6 +228,7 @@ class ProductionPromotionFixture:
                 printf '%s\\n' "$FIXTURE_SERVER_RUN" ;;
               "api repos/artem-alekseenko/config-cherryserver/actions/runs/$FIXTURE_RECEIVER_RUN_ID/attempts/1")
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
+                fail_poll
                 if [[ "${FIXTURE_POLL_DELAY:-}" == 1 && ! -e "$FIXTURE_POLLED" ]]; then
                   touch "$FIXTURE_POLLED"
                   printf '%s\\n' '{"status":"in_progress"}'
@@ -231,6 +240,7 @@ class ProductionPromotionFixture:
                 cat > "$FIXTURE_PAYLOAD"
                 printf '{"workflow_run_id":77}\\n' ;;
               'api repos/artem-alekseenko/lewo/actions/runs/77')
+                fail_poll
                 if [[ ! -e "$FIXTURE_POLLED" ]]; then
                   touch "$FIXTURE_POLLED"
                   printf '%s\\n' '{"status":"in_progress"}'
@@ -461,6 +471,17 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertTrue(Path(self.env["FIXTURE_POLLED"]).exists())
         self.assertEqual(delayed, report)
 
+    def test_receiver_poll_errors_do_not_fail_a_deployment(self):
+        name = "Dispatch the production release and wait for verification"
+        self.assert_passed(self.run_step(self.deployment, name, FIXTURE_FAILED_POLLS="19"))
+        self.assertIn("deployed", self.summary.read_text())
+        Path(self.env["FIXTURE_POLLS"]).unlink()
+        self.summary.unlink()
+        result = self.run_step(self.deployment, name, FIXTURE_FAILED_POLLS="20")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("It may still be running", result.stderr)
+        self.assertIn("Outcome `unknown`", self.summary.read_text())
+
     def test_over_budget_deployment_stays_successful_and_labels_the_proxy(self):
         result = self.release_result | {"ready_ok_at": utc("12:05:04")}
         process, report = self.measure(result, FIXTURE_ACTIVITY="[]")
@@ -519,6 +540,18 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         result = self.rebuild(FIXTURE_CANDIDATE_RUN=failed)
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Exact-main candidate run 77 did not succeed", result.stdout)
+        self.assertFalse(self.verifier_args.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_exact_main_build_tolerates_failed_polls(self):
+        self.assert_passed(self.rebuild(FIXTURE_FAILED_POLLS="9"))
+        self.assertTrue(self.output.exists())
+        self.output.unlink()
+        self.verifier_args.unlink()
+        Path(self.env["FIXTURE_POLLS"]).unlink()
+        result = self.rebuild(FIXTURE_FAILED_POLLS="10")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::Could not read the status of exact-main candidate run 77", result.stdout)
         self.assertFalse(self.verifier_args.exists())
         self.assertFalse(self.output.exists())
 
