@@ -403,6 +403,162 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
     Ok(())
 }
 
+/// Feature 025 FR-004, FR-005 (AC-US1-001, AC-US1-002, AC-US1-004): a form without
+/// a native-language translation serves its full word's meanings first, then its own
+/// meanings without the link senses, with the outcome of the joined list. A full word
+/// without a translation gives way to the next one or to the typed result; two words
+/// naming each other end; a word with its own translation is served as before.
+#[tokio::test]
+async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_full_words")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let source: Arc<dyn KnowledgeSource> =
+        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let look = |form: &'static str| {
+        let (store, quota, registry) = (&store, &quota, &registry);
+        async move {
+            lookup(store, quota, registry, &request("en", form))
+                .await
+                .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))
+        }
+    };
+    // `dog` with its own translation is served before any link exists.
+    let dog_before = look("dog").await?;
+
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, alternative_of)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, t.pos, t.gloss, t.concept,
+                t.full_word
+         FROM knowledge.source_versions,
+              (VALUES ('100:s0', 'tarp', 'noun', 'Clipping of tarpaulin.', 'c-tarp-clip',
+                       'tarpaulin'),
+                      ('100:s1', 'tarp', 'verb', 'To cover with a tarpaulin.', 'c-tarp-verb',
+                       NULL),
+                      ('101:s0', 'tarpaulin', 'noun', 'A heavy waterproof cloth.',
+                       'c-tarpaulin', NULL),
+                      ('102:s0', 'chav', 'noun', 'Alternative form of chavvy.', 'c-chav',
+                       'chavvy'),
+                      ('103:s0', 'chavvy', 'noun', 'A young lout.', 'c-chavvy', NULL),
+                      ('104:s0', 'nite', 'noun', 'Alternative spelling of nyte.', 'c-nite-1',
+                       'nyte'),
+                      ('104:s1', 'nite', 'noun', 'Alternative spelling of nyte; dark.',
+                       'c-nite-2', 'nyte'),
+                      ('104:s2', 'nite', 'noun', 'Alternative spelling of night.', 'c-nite-3',
+                       'night'),
+                      ('105:s0', 'nyte', 'noun', 'An old night.', 'c-nyte', NULL),
+                      ('106:s0', 'night', 'noun', 'The time of darkness.', 'c-night', NULL),
+                      ('107:s0', 'tix', 'noun', 'Alternative form of tics.', 'c-tix', 'tics'),
+                      ('108:s0', 'tics', 'noun', 'Alternative form of tix.', 'c-tics', 'tix'),
+                      ('109:s0', 'dog', 'noun', 'Alternative form of dogge.', 'c-dog-alt',
+                       'dogge'),
+                      ('110:s0', 'dogge', 'noun', 'An old dog.', 'c-dogge', NULL))
+              AS t (key, form, pos, gloss, concept, full_word)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert forms and full words")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-tarpaulin', 'ru', 'брезент'), ('c-tarpaulin', 'fr', 'bâche'),
+                      ('c-night', 'ru', 'ночь'), ('c-dogge', 'ru', 'псина'))
+              AS t (concept, lang, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert translations of full words")?;
+
+    // `tarp`: the meaning of `tarpaulin` first with its cue, then the verb; the clipping
+    // sense is not listed. Both translations make the joined list `found`.
+    let tarp = look("tarp").await?;
+    let forms: Vec<(&str, &str)> = tarp
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
+        .collect();
+    assert_eq!(
+        forms,
+        [
+            ("tarpaulin", "A heavy waterproof cloth."),
+            ("tarp", "To cover with a tarpaulin."),
+        ],
+        "{tarp:#?}"
+    );
+    assert_eq!(
+        tarp.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "брезент".to_owned()
+        }
+    );
+    assert_eq!(tarp.outcome, LookupOutcome::Found, "{tarp:#?}");
+    assert_attributed(&tarp)?;
+
+    // A full word without a translation leaves the typed result, link sense included.
+    let chav = look("chav").await?;
+    assert_eq!(chav.outcome, LookupOutcome::Partial, "{chav:#?}");
+    let chav_forms: Vec<&str> = chav
+        .meanings
+        .iter()
+        .map(|m| m.typed.display_form.as_str())
+        .collect();
+    assert_eq!(chav_forms, ["chav"], "{chav:#?}");
+
+    // `nyte`, named by most senses, has no translation, so `night` is tried next.
+    let nite = look("nite").await?;
+    assert_eq!(nite.meanings[0].typed.display_form, "night", "{nite:#?}");
+    assert_eq!(
+        nite.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "ночь".to_owned()
+        }
+    );
+    let nite_forms: Vec<&str> = nite
+        .meanings
+        .iter()
+        .map(|m| m.typed.display_form.as_str())
+        .collect();
+    assert_eq!(
+        nite_forms,
+        ["night"],
+        "every sense of nite is a link: {nite:#?}"
+    );
+
+    // Two words naming each other: each lookup ends with its own result.
+    for form in ["tix", "tics"] {
+        let found = look(form).await?;
+        assert_eq!(found.outcome, LookupOutcome::Partial, "{found:#?}");
+        assert!(
+            found.meanings.iter().all(|m| m.typed.display_form == form),
+            "{found:#?}"
+        );
+    }
+
+    // `dog` has its own translation, so its link to `dogge` is not followed.
+    assert_eq!(look("dog").await?, dog_before);
+    Ok(())
+}
+
 /// Feature 020 FR-008: the source answers a derived L0 row with its rule and the
 /// Cyrillic form it comes from, whether the row is the looked-up form or a
 /// translation. Listed rows and English entry forms answer with none.
