@@ -15,6 +15,10 @@
 
 [CI](../../.github/workflows/ci.yml) · [Проверка образа](../../.github/workflows/check-image.yml) · [Выкладка тестовой ветки](../isolated-test/release-runbook.md)
 
+## Анонс выпуска
+
+Перед слиянием PR, который меняет то, что видят пользователи, добавьте запись в начало [анонсов](../../docs/announcements.md). Пишите простым языком и только о том, что уже будет работать на `lewo.app` после выпуска.
+
 ## Статус production-кандидата для PR
 
 Откройте PR из ветки самого репозитория и обновите его относительно `main`. Успешный `production-candidate/readiness` на текущем head указывает дерево сборки и завершённую попытку **Prepare production candidate**. Для fork сначала перенесите проверенное изменение в ветку `artem-alekseenko/lewo`. [Production candidate readiness](../../.github/workflows/production-candidate-readiness.yml)
