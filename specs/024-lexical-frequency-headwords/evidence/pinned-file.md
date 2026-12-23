@@ -16,3 +16,8 @@ Resident memory sampled each second grows while Wordfreq rows and headword pages
 while the domain ordering turns the map of 1.49 million keys into the unit list, and stays at 438 MB while units are written.
 `MALLOC_ARENA_MAX=1` changes nothing (556 MB). The fact map and the unit list together are the holder; a further cut needs a compact
 representation of keys (for example numbered keys) or ordering inside PostgreSQL.
+
+## Owner decision (2026-12-23)
+
+The memory target of `rank` is lowered to 600 MB. The measured 557 MB meets it, so SC-001 passes under the new target. A compact
+representation of keys or ordering inside PostgreSQL is deferred until the data grows. Features 020–024 go to production together.
