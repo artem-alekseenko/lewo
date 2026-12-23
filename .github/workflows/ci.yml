@@ -388,9 +388,20 @@ jobs:
           run_id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
           printf 'Exact-main candidate: [%s](https://github.com/%s/actions/runs/%s)\n' \
             "$run_id" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
+          failures=0
           for poll in {1..200}; do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
-            [[ "$(jq -er .status <<< "$run")" == completed ]] && break
+            # GitHub can answer 404 right after the dispatch. A failed poll says nothing about the build.
+            if run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id") && status=$(jq -er .status <<< "$run"); then
+              failures=0
+              [[ "$status" == completed ]] && break
+            else
+              failures=$((failures + 1))
+              if ((failures == 10)); then
+                printf '::error::Could not read the status of exact-main candidate run %s.\n' "$run_id"
+                printf 'Outcome `missing-candidate` for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+            fi
             sleep 30
           done
           if [[ "$(jq -r .status <<< "$run")" != completed || "$(jq -r .conclusion <<< "$run")" != success ]]; then
@@ -492,9 +503,20 @@ jobs:
             "$run_id" "$release_repo" "$run_id" >> "$GITHUB_STEP_SUMMARY"
           # Dispatch creates attempt 1. A receiver rerun must not replace its outcome.
           run_endpoint="repos/$release_repo/actions/runs/$run_id/attempts/1"
+          failures=0
           for attempt in {1..200}; do
-            run=$(gh api "$run_endpoint")
-            status=$(jq -er .status <<< "$run")
+            # GitHub can answer 404 right after the dispatch. A failed poll says nothing about the release.
+            if ! run=$(gh api "$run_endpoint") || ! status=$(jq -er .status <<< "$run"); then
+              failures=$((failures + 1))
+              if ((failures == 20)); then
+                printf '\nOutcome `unknown` (receiver status unavailable).\n' >> "$GITHUB_STEP_SUMMARY"
+                printf 'Could not read the status of production release %s. It may still be running.\n' "$run_id" >&2
+                exit 1
+              fi
+              sleep 15
+              continue
+            fi
+            failures=0
             case "$status" in
               completed)
                 python3 deploy/scripts/report_production_release.py "$release_repo" "$run_id" <<< "$run"
