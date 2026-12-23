@@ -28,6 +28,10 @@
 //! 023 T002 (FR-002, AC-US1-001): builds with pages of one key and of many keys
 //! store byte-equal units and meaning ranks.
 //!
+//! 024 T002 (FR-002, FR-004, AC-US1-001): builds with pages of one headword key
+//! and of many keys store byte-equal units and meaning ranks; a display form is
+//! stored as written when it differs from its key.
+//!
 //! 023 T003 (FR-003, AC-US2-001): a queue read started while a build holds the
 //! lock `knowledge.frequency` waits, and after the build commits it reports the
 //! new build.
@@ -375,11 +379,13 @@ impl QueueSession for InterruptedSession {
         self.0.form_frequencies().await
     }
 
-    async fn headwords(
+    async fn headwords_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<Headword>, FrequencyStoreError> {
-        self.0.headwords(version).await
+        self.0.headwords_page(version, after, keys).await
     }
 
     async fn sense_counts(&mut self) -> Result<Vec<SenseCountRow>, FrequencyStoreError> {
@@ -813,24 +819,58 @@ async fn knowledge_frequency_queue_page_size_keeps_units_and_ranks() -> Result<(
     let env = PostgresTestEnv::start().await?;
     let (db, owner) = seeded(&env, "knowledge_frequency_queue_page_size").await?;
     seed_meaning_ranks(&owner).await?;
+    // 024 T002: `ok` has two senses whose display forms differ from its key;
+    // the first in byte order is its display form.
+    execute(
+        &owner,
+        &format!(
+            "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                 lookup_key, display_form, pos, gloss, concept_key, base_form)
+             VALUES ('{ACTIVE_VERSION}', '30:0', 'en', 'ok', 'OK', 'adj', 'all right',
+                     'c-ok', NULL),
+                    ('{ACTIVE_VERSION}', '30:1', 'en', 'ok', 'O.K.', 'adj', 'acceptable',
+                     'c-ok-2', NULL)"
+        ),
+    )
+    .await?;
     let store = PgQueueStore::new(import_pool(&db).await?);
 
     build_queue(&store).await.context("default build")?;
     let default = (units_text(&owner).await?, ranks_text(&owner).await?);
     assert_eq!(default.1.lines().count(), 8, "every rank is stored");
+    let displays: Vec<(String, String)> = sqlx::query_as(
+        "SELECT lookup_key, display_form FROM knowledge.queue_units
+         WHERE lookup_key IN ('ok', 'runs') ORDER BY lookup_key",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        displays,
+        [
+            ("ok".to_owned(), "O.K.".to_owned()),
+            ("runs".to_owned(), "runs".to_owned())
+        ],
+        "a differing display form is kept; an equal one displays as the key"
+    );
     // One key per page puts a boundary between every two keys, including after
-    // the three meanings of `bank`.
-    for page_keys in [
-        NonZeroU32::MIN,
-        NonZeroU32::new(1_000_000).context("non-zero")?,
+    // the three meanings of `bank` and the two senses of `ok`, `runs` and `saw`.
+    let large = NonZeroU32::new(1_000_000).context("non-zero")?;
+    for (page_keys, headword_page_keys) in [
+        (NonZeroU32::MIN, NonZeroU32::MIN),
+        (large, large),
+        (large, NonZeroU32::MIN),
+        (NonZeroU32::MIN, large),
     ] {
-        build_queue_paged(&store, page_keys)
+        build_queue_paged(&store, page_keys, headword_page_keys)
             .await
-            .with_context(|| format!("build with pages of {page_keys} keys"))?;
+            .with_context(|| {
+                format!("build with pages of {page_keys} and {headword_page_keys} keys")
+            })?;
         assert_eq!(
             (units_text(&owner).await?, ranks_text(&owner).await?),
             default,
-            "pages of {page_keys} keys store byte-equal units and ranks"
+            "pages of {page_keys} meaning keys and {headword_page_keys} headword keys \
+             store byte-equal units and ranks"
         );
     }
     Ok(())

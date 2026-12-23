@@ -21,6 +21,9 @@
 //!
 //! Memory (023 FR-002): units are written before meanings are read, and meaning
 //! ranks are computed and stored one page of whole English keys at a time.
+//! English headwords are read one page of whole keys at a time and folded into
+//! the unit facts; a display form is kept only when it differs from its key
+//! (024 FR-002).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -51,6 +54,9 @@ pub const QUEUE_BATCH_ROWS: usize = 10_000;
 
 /// English search keys per page of meanings (023 FR-001).
 pub const MEANING_PAGE_KEYS: NonZeroU32 = NonZeroU32::new(1_000).unwrap();
+
+/// English search keys per page of headwords (024 FR-002).
+pub const HEADWORD_PAGE_KEYS: NonZeroU32 = NonZeroU32::new(50_000).unwrap();
 
 /// Language whose rule gives the unit keys.
 const ENGLISH: &str = "en";
@@ -131,10 +137,15 @@ pub trait QueueSession: Send {
     /// Every Wordfreq row.
     async fn form_frequencies(&mut self) -> Result<Vec<FormFrequencyRow>, FrequencyStoreError>;
 
-    /// English headwords of a dictionary version, one per search key.
-    async fn headwords(
+    /// One page of English headwords of a dictionary version (024 FR-002): one
+    /// per search key, of whole keys in byte order after `after` (from the first
+    /// key when `None`), of at most `keys` keys, ordered by key in byte order.
+    /// An empty page means no key is left.
+    async fn headwords_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<Headword>, FrequencyStoreError>;
 
     /// Every WordNet sense, ordered by search key and sense key.
@@ -280,18 +291,22 @@ impl From<FrequencyStoreError> for QueueReadError {
 }
 
 /// Builds the queue of the active dictionary version (FR-011..013, FR-017, FR-018)
-/// with pages of [`MEANING_PAGE_KEYS`] keys.
+/// with pages of [`MEANING_PAGE_KEYS`] keys of meanings and
+/// [`HEADWORD_PAGE_KEYS`] keys of headwords.
 pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuildError> {
-    build_queue_paged(store, MEANING_PAGE_KEYS).await
+    build_queue_paged(store, MEANING_PAGE_KEYS, HEADWORD_PAGE_KEYS).await
 }
 
-/// Builds the queue with pages of at most `page_keys` English keys (023
+/// Builds the queue with pages of at most `page_keys` English keys of meanings
+/// (023 FR-002) and `headword_page_keys` English keys of headwords (024
 /// FR-002): the build row and the units are written first, and Wordfreq rows
 /// and headwords are released before meaning ranks are computed and stored
-/// page by page. The stored rows do not depend on `page_keys`.
+/// page by page. The stored rows do not depend on either page size (024
+/// FR-004).
 pub async fn build_queue_paged(
     store: &dyn QueueStore,
     page_keys: NonZeroU32,
+    headword_page_keys: NonZeroU32,
 ) -> Result<QueueBuild, QueueBuildError> {
     let started = Instant::now();
     let mut session = store.begin().await?;
@@ -313,10 +328,10 @@ pub async fn build_queue_paged(
     };
 
     let forms = session.form_frequencies().await?;
-    let headwords = session.headwords(version).await?;
     let builds_deleted = session.replace_build(&build).await?;
     // Wordfreq rows, headwords and units are dropped on return.
-    let (positioned, folded) = write_units(session.as_mut(), version, forms, headwords).await?;
+    let (positioned, folded) =
+        write_units(session.as_mut(), version, forms, headword_page_keys).await?;
     write_meaning_ranks(session.as_mut(), version, page_keys).await?;
     session.commit().await?;
     Ok(QueueBuild {
@@ -328,15 +343,29 @@ pub async fn build_queue_paged(
     })
 }
 
-/// Orders and stores the units of the build; returns the positioned and the
-/// folded unit counts.
+/// Folds the headwords into the unit facts one page of at most
+/// `headword_page_keys` whole keys at a time (024 FR-002), then orders and
+/// stores the units of the build; returns the positioned and the folded unit
+/// counts.
 async fn write_units(
     session: &mut dyn QueueSession,
     version: SourceVersionId,
     forms: Vec<FormFrequencyRow>,
-    headwords: Vec<Headword>,
+    headword_page_keys: NonZeroU32,
 ) -> Result<(u64, u64), QueueBuildError> {
-    let (facts, mut displays) = unit_facts(forms, headwords);
+    let mut facts = form_facts(forms);
+    let mut displays: BTreeMap<String, String> = BTreeMap::new();
+    let mut after: Option<String> = None;
+    loop {
+        let page = session
+            .headwords_page(version, after.as_deref(), headword_page_keys.get())
+            .await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(last.key.clone());
+        fold_headwords(&mut facts, &mut displays, page);
+    }
     let units = order_units(&facts);
     drop(facts);
     let mut positioned = 0;
@@ -469,19 +498,26 @@ pub fn meaning_ranks(senses: &[SenseCountRow], meanings: &[EnglishMeaning]) -> V
     rows
 }
 
-/// Facts and display forms of every unit, keyed by English search key.
-///
-/// A Wordfreq key without a headword displays as its key. A base word without a
-/// search key cannot be a unit, so its sense counts as a meaning of its own.
-fn unit_facts(
-    forms: Vec<FormFrequencyRow>,
-    headwords: Vec<Headword>,
-) -> (BTreeMap<String, UnitFacts>, BTreeMap<String, String>) {
+/// Facts of every Wordfreq key, keyed by English search key.
+fn form_facts(forms: Vec<FormFrequencyRow>) -> BTreeMap<String, UnitFacts> {
     let mut facts: BTreeMap<String, UnitFacts> = BTreeMap::new();
-    let mut displays: BTreeMap<String, String> = BTreeMap::new();
     for form in forms {
         facts.entry(form.lookup_key).or_default().form_zipf = Some(form.zipf);
     }
+    facts
+}
+
+/// Folds one page of headwords into the unit facts and display forms, keyed by
+/// English search key.
+///
+/// A display form is kept only when it differs from its key; a unit without one
+/// displays as its key. A base word without a search key cannot be a unit, so
+/// its sense counts as a meaning of its own.
+fn fold_headwords(
+    facts: &mut BTreeMap<String, UnitFacts>,
+    displays: &mut BTreeMap<String, String>,
+    headwords: Vec<Headword>,
+) {
     for headword in headwords {
         let mut senses = Vec::with_capacity(headword.base_forms.len() + 1);
         if headword.own_meaning {
@@ -493,20 +529,22 @@ fn unit_facts(
                 Err(_) => SenseRole::OwnMeaning,
             });
         }
-        facts.entry(headword.key.clone()).or_default().senses = senses;
-        displays.insert(headword.key, headword.display_form);
+        if headword.display_form != headword.key {
+            displays.insert(headword.key.clone(), headword.display_form);
+        }
+        facts.entry(headword.key).or_default().senses = senses;
     }
-    (facts, displays)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         EnglishMeaning, FormFrequencyRow, Headword, MeaningRankRow, SenseCountRow, SenseRole,
-        meaning_ranks, unit_facts,
+        fold_headwords, form_facts, meaning_ranks,
     };
     use crate::domain::frequency::Zipf;
     use crate::domain::lexeme::LexicalCategory;
+    use std::collections::BTreeMap;
 
     fn sense(key: &str, word: &str, pos: &str, gloss: &str, count: Option<u32>) -> SenseCountRow {
         SenseCountRow {
@@ -691,14 +729,27 @@ mod tests {
             lookup_key: "gonna".to_owned(),
             zipf: Zipf::from_hundredths(400).expect("zipf"),
         }];
-        let headwords = vec![Headword {
-            key: "runs".to_owned(),
-            display_form: "runs".to_owned(),
-            own_meaning: false,
-            base_forms: vec!["Run".to_owned(), "run".to_owned()],
-        }];
-        let (facts, displays) = unit_facts(forms, headwords);
-        assert_eq!(facts.len(), 2);
+        let headwords = [
+            Headword {
+                key: "ok".to_owned(),
+                display_form: "OK".to_owned(),
+                own_meaning: true,
+                base_forms: Vec::new(),
+            },
+            Headword {
+                key: "runs".to_owned(),
+                display_form: "runs".to_owned(),
+                own_meaning: false,
+                base_forms: vec!["Run".to_owned(), "run".to_owned()],
+            },
+        ];
+        let mut facts = form_facts(forms);
+        let mut displays = BTreeMap::new();
+        for page in headwords.chunks(1) {
+            fold_headwords(&mut facts, &mut displays, page.to_vec());
+        }
+        assert_eq!(facts.len(), 3);
+        assert_eq!(facts["ok"].senses, [SenseRole::OwnMeaning]);
         assert!(facts["gonna"].senses.is_empty());
         assert_eq!(
             facts["runs"].senses,
@@ -708,5 +759,10 @@ mod tests {
             ]
         );
         assert!(!displays.contains_key("gonna"));
+        // A display form equal to its key is not kept.
+        assert_eq!(
+            displays,
+            BTreeMap::from([("ok".to_owned(), "OK".to_owned())])
+        );
     }
 }
