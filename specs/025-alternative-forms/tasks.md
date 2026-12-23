@@ -22,4 +22,4 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 ## Phase 3: Documentation
 
-- [ ] T008 Add a section for mapping rule 4 to deploy/ansible/knowledge-import-runbook.md in Russian, after the section for rule 3: what the rule adds, that the pinned file is imported again under the label enwiktionary-2026-10-01-r4, activated and ranked, that concept keys and the queue do not change, and that lookup works as before until then (depends: T006) (validation: docker-compose-build-app)
+- [x] T008 Add a section for mapping rule 4 to deploy/ansible/knowledge-import-runbook.md in Russian, after the section for rule 3: what the rule adds, that the pinned file is imported again under the label enwiktionary-2026-10-01-r4, activated and ranked, that concept keys and the queue do not change, and that lookup works as before until then (depends: T006) (validation: docker-compose-build-app)
