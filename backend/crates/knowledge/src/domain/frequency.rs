@@ -118,49 +118,62 @@ pub struct QueueUnit {
 /// The result lists positioned units in order of lemma value descending, then
 /// key in byte order, units without a value last (FR-013), followed by the
 /// folded units in key byte order.
+///
+/// Takes the units by value and moves each key into its unit (024 FR-003).
 #[must_use]
-pub fn build_queue(units: &BTreeMap<String, UnitFacts>) -> Vec<QueueUnit> {
-    let candidates: BTreeMap<&str, &str> = units
-        .iter()
-        .filter_map(|(key, facts)| {
-            single_base(&facts.senses)
-                .filter(|base| *base != key.as_str() && units.contains_key(*base))
-                .map(|base| (key.as_str(), base))
-        })
-        .collect();
-    let folded = resolve_folding(&candidates);
+pub fn build_queue(units: BTreeMap<String, UnitFacts>) -> Vec<QueueUnit> {
+    // Per unit in key order: the lemma it folds into, or its lemma value.
+    let outcomes: Vec<Outcome> = {
+        let candidates: BTreeMap<&str, &str> = units
+            .iter()
+            .filter_map(|(key, facts)| {
+                single_base(&facts.senses)
+                    .filter(|base| *base != key.as_str() && units.contains_key(*base))
+                    .map(|base| (key.as_str(), base))
+            })
+            .collect();
+        let folded = resolve_folding(&candidates);
 
-    let mut linear_sums: BTreeMap<&str, Option<f64>> = BTreeMap::new();
-    for (key, facts) in units {
-        let lemma = folded.get(key.as_str()).copied().unwrap_or(key.as_str());
-        let sum = linear_sums.entry(lemma).or_default();
-        if let Some(zipf) = facts.form_zipf {
-            *sum = Some(sum.unwrap_or(0.0) + zipf.linear());
+        let mut linear_sums: BTreeMap<&str, Option<f64>> = BTreeMap::new();
+        for (key, facts) in &units {
+            let lemma = folded.get(key.as_str()).copied().unwrap_or(key.as_str());
+            let sum = linear_sums.entry(lemma).or_default();
+            if let Some(zipf) = facts.form_zipf {
+                *sum = Some(sum.unwrap_or(0.0) + zipf.linear());
+            }
         }
-    }
+
+        units
+            .keys()
+            .map(|key| match folded.get(key.as_str()) {
+                Some(lemma) => Outcome::Folded((*lemma).to_owned()),
+                None => Outcome::Positioned(
+                    linear_sums
+                        .get(key.as_str())
+                        .copied()
+                        .flatten()
+                        .and_then(Zipf::from_linear),
+                ),
+            })
+            .collect()
+    };
 
     let mut positioned: Vec<QueueUnit> = Vec::new();
     let mut folded_units: Vec<QueueUnit> = Vec::new();
-    for (key, facts) in units {
-        if let Some(lemma) = folded.get(key.as_str()) {
-            folded_units.push(QueueUnit {
-                key: key.clone(),
+    for ((key, facts), outcome) in units.into_iter().zip(outcomes) {
+        match outcome {
+            Outcome::Folded(lemma) => folded_units.push(QueueUnit {
+                key,
                 form_zipf: facts.form_zipf,
                 lemma_zipf: None,
-                placement: Placement::FoldedInto((*lemma).to_owned()),
-            });
-        } else {
-            let lemma_zipf = linear_sums
-                .get(key.as_str())
-                .copied()
-                .flatten()
-                .and_then(Zipf::from_linear);
-            positioned.push(QueueUnit {
-                key: key.clone(),
+                placement: Placement::FoldedInto(lemma),
+            }),
+            Outcome::Positioned(lemma_zipf) => positioned.push(QueueUnit {
+                key,
                 form_zipf: facts.form_zipf,
                 lemma_zipf,
                 placement: Placement::Position(0),
-            });
+            }),
         }
     }
 
@@ -175,6 +188,14 @@ pub fn build_queue(units: &BTreeMap<String, UnitFacts>) -> Vec<QueueUnit> {
     }
     positioned.extend(folded_units);
     positioned
+}
+
+/// What [`build_queue`] decided for one unit before moving its key.
+enum Outcome {
+    /// Folded into the lemma with this search key.
+    Folded(String),
+    /// Positioned, with its calculated lemma value.
+    Positioned(Option<Zipf>),
 }
 
 /// The one base key named by every sense, or `None`.

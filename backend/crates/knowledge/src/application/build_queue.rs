@@ -366,8 +366,7 @@ async fn write_units(
         after = Some(last.key.clone());
         fold_headwords(&mut facts, &mut displays, page);
     }
-    let units = order_units(&facts);
-    drop(facts);
+    let units = order_units(facts);
     let mut positioned = 0;
     let mut folded = 0;
     for chunk in units.chunks(QUEUE_BATCH_ROWS) {

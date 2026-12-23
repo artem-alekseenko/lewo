@@ -27,7 +27,7 @@ fn queue(units: Vec<(&str, UnitFacts)>) -> BTreeMap<String, QueueUnit> {
         .into_iter()
         .map(|(key, facts)| (key.to_owned(), facts))
         .collect();
-    build_queue(&input)
+    build_queue(input)
         .into_iter()
         .map(|unit| (unit.key.clone(), unit))
         .collect()
@@ -163,7 +163,7 @@ fn order_is_lemma_value_descending_then_key_bytes_with_unknown_last() {
     .map(|(key, facts)| (key.to_owned(), facts))
     .collect();
 
-    let built = build_queue(&input);
+    let built = build_queue(input);
     let order: Vec<(&str, &Placement)> = built
         .iter()
         .map(|unit| (unit.key.as_str(), &unit.placement))
