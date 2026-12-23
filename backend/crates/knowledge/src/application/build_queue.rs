@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -49,7 +50,7 @@ pub const FREQUENCY_QUEUE_RULE: &str = "frequency-queue/1";
 pub const QUEUE_BATCH_ROWS: usize = 10_000;
 
 /// English search keys per page of meanings (023 FR-001).
-pub const MEANING_PAGE_KEYS: u32 = 1_000;
+pub const MEANING_PAGE_KEYS: NonZeroU32 = NonZeroU32::new(1_000).unwrap();
 
 /// Language whose rule gives the unit keys.
 const ENGLISH: &str = "en";
@@ -290,7 +291,7 @@ pub async fn build_queue(store: &dyn QueueStore) -> Result<QueueBuild, QueueBuil
 /// page by page. The stored rows do not depend on `page_keys`.
 pub async fn build_queue_paged(
     store: &dyn QueueStore,
-    page_keys: u32,
+    page_keys: NonZeroU32,
 ) -> Result<QueueBuild, QueueBuildError> {
     let started = Instant::now();
     let mut session = store.begin().await?;
@@ -367,7 +368,7 @@ async fn write_units(
 async fn write_meaning_ranks(
     session: &mut dyn QueueSession,
     version: SourceVersionId,
-    page_keys: u32,
+    page_keys: NonZeroU32,
 ) -> Result<(), QueueBuildError> {
     let mut senses_by_key: BTreeMap<String, Vec<SenseCountRow>> = BTreeMap::new();
     for sense in session.sense_counts().await? {
@@ -379,7 +380,7 @@ async fn write_meaning_ranks(
     let mut after: Option<String> = None;
     loop {
         let page = session
-            .english_meanings_page(version, after.as_deref(), page_keys)
+            .english_meanings_page(version, after.as_deref(), page_keys.get())
             .await?;
         let Some(last) = page.last() else {
             return Ok(());

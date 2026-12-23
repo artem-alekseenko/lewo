@@ -37,6 +37,7 @@
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
 //! other failures exit 1.
 
+use std::num::NonZeroU32;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -819,7 +820,10 @@ async fn knowledge_frequency_queue_page_size_keeps_units_and_ranks() -> Result<(
     assert_eq!(default.1.lines().count(), 8, "every rank is stored");
     // One key per page puts a boundary between every two keys, including after
     // the three meanings of `bank`.
-    for page_keys in [1, 1_000_000] {
+    for page_keys in [
+        NonZeroU32::MIN,
+        NonZeroU32::new(1_000_000).context("non-zero")?,
+    ] {
         build_queue_paged(&store, page_keys)
             .await
             .with_context(|| format!("build with pages of {page_keys} keys"))?;

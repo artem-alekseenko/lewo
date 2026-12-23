@@ -9,7 +9,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 ## Phase 1: User Story 2 – A zero page size is rejected (P2)
 
-- [ ] T001 [US2] Make the page size of build_queue_paged in application/build_queue.rs a NonZeroU32 and MEANING_PAGE_KEYS a NonZeroU32 constant; update the caller in knowledge_frequency_queue.rs (FR-001, AC-US2-001). Existing queue tests pass (depends: none) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue)
+- [x] T001 [US2] Make the page size of build_queue_paged in application/build_queue.rs a NonZeroU32 and MEANING_PAGE_KEYS a NonZeroU32 constant; update the caller in knowledge_frequency_queue.rs (FR-001, AC-US2-001). Existing queue tests pass (depends: none) (validation: cargo-clippy; cargo-test:knowledge_frequency_queue)
 
 ## Phase 2: User Story 1 – Operator builds the queue within 400 MB (P1)
 
