@@ -426,7 +426,7 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
 fn knowledge_wiktextract_mapping_serbian_label_table() {
     // Feature 020 FR-005, FR-006 and the label table of data-model.md; feature 021
     // FR-002, FR-003: the confirming labels stay after the script tags.
-    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/3");
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/4");
     let line = parse_line(
         r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
             "translations":[
@@ -799,4 +799,103 @@ fn knowledge_wiktextract_mapping_serbian_duplicates_merge_labels() {
     assert_eq!(tags(&rows), expected);
     assert_eq!(counts.duplicates, 1);
     assert_eq!(counts.translations, 2);
+}
+
+/// Full word stored for each sense of one mapped line, in sense order.
+fn alternative_of_senses(json: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    let line = parse_line(json).expect("line decodes");
+    let mut counts = MappingCounts::default();
+    map_line(1, &line, &mut counts)
+        .entry_senses
+        .into_iter()
+        .map(|s| (s.gloss.as_str().to_owned(), s.base_form, s.alternative_of))
+        .collect()
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alternative_of_clipping_and_spelling() {
+    // Feature 025 FR-001, FR-002: a clipping and an alternative spelling keep the
+    // first word of alt_of apart from base_form; the verb names no full word.
+    let tarp = alternative_of_senses(
+        r#"{"word":"tarp","lang_code":"en","pos":"noun","senses":[
+            {"glosses":["Clipping of tarpaulin."],"tags":["abbreviation","alt-of","clipping"],
+             "alt_of":[{"word":"tarpaulin"},{"word":"tarpauling"}]},
+            {"glosses":["A sheet of plastic."]}]}"#,
+    );
+    assert_eq!(
+        tarp,
+        vec![
+            (
+                "Clipping of tarpaulin.".to_owned(),
+                None,
+                Some("tarpaulin".to_owned())
+            ),
+            ("A sheet of plastic.".to_owned(), None, None),
+        ]
+    );
+
+    let color = alternative_of_senses(
+        r#"{"word":"color","lang_code":"en","pos":"noun","senses":[
+            {"glosses":["American spelling of colour"],"tags":["US","alt-of","alternative"],
+             "alt_of":[{"word":"colour"}]}]}"#,
+    );
+    assert_eq!(
+        color,
+        vec![(
+            "American spelling of colour".to_owned(),
+            None,
+            Some("colour".to_owned())
+        )]
+    );
+
+    // Without an accepted tag, alt_of names no full word.
+    let untagged = alternative_of_senses(
+        r#"{"word":"tarp","lang_code":"en","pos":"noun","senses":[
+            {"glosses":["Clipping of tarpaulin."],"alt_of":[{"word":"tarpaulin"}]}]}"#,
+    );
+    assert_eq!(untagged[0].2, None);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alternative_of_refused_tags() {
+    // Feature 025 FR-001: each refused tag keeps alt_of from naming a full word.
+    for refused in [
+        "misspelling",
+        "pronunciation-spelling",
+        "nonstandard",
+        "obsolete",
+        "archaic",
+        "contraction",
+    ] {
+        for accepted in ["alternative", "abbreviation"] {
+            let json = format!(
+                r#"{{"word":"colour","lang_code":"en","pos":"noun","senses":[
+                    {{"glosses":["Form of color"],"tags":["alt-of","{accepted}","{refused}"],
+                      "alt_of":[{{"word":"color"}}]}}]}}"#
+            );
+            let senses = alternative_of_senses(&json);
+            assert_eq!(senses.len(), 1, "{refused} with {accepted} keeps the sense");
+            assert_eq!(
+                senses[0].2, None,
+                "{refused} with {accepted} stores no full word"
+            );
+        }
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alternative_of_names_itself() {
+    // Feature 025 FR-001 and its edge case: a sense naming its own word, or one
+    // that differs only in letter case, stores no link.
+    let senses = alternative_of_senses(
+        r#"{"word":"tarp","lang_code":"en","pos":"noun","senses":[
+            {"glosses":["Alternative form of tarp"],"tags":["alternative"],"alt_of":[{"word":"tarp"}]},
+            {"glosses":["Abbreviation of TARP"],"tags":["abbreviation"],"alt_of":[{"word":"TARP"}]}]}"#,
+    );
+    assert_eq!(senses.len(), 2);
+    assert!(
+        senses
+            .iter()
+            .all(|(_, base, full)| base.is_none() && full.is_none())
+    );
 }

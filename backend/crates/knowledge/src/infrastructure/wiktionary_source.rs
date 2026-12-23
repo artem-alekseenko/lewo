@@ -18,8 +18,8 @@ use sqlx::PgPool;
 
 use super::wiktextract::mapping::WIKTEXTRACT_MAPPING_RULE;
 use crate::application::ports::source::{
-    KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
-    SourceRequest, SourceSense, SourceTranslation, StoragePermission,
+    AlternativeForm, KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError,
+    SourceKind, SourceRequest, SourceSense, SourceTranslation, StoragePermission,
 };
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
@@ -102,6 +102,22 @@ WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND lang = $2 AND lookup_key = $3 AND base_form IS NOT NULL
 GROUP BY base_form
 ORDER BY count(*) DESC, min(pg_catalog.split_part(sense_key, ':', 1)::bigint), base_form";
+
+/// Links of a form to its full words with the gloss of each linking sense (025
+/// FR-004). The word that most senses name comes first, then the one named earliest
+/// in the file; the links of one word keep the source order.
+const ALTERNATIVE_FORMS_SQL: &str = "\
+SELECT alternative_of, gloss
+FROM (
+    SELECT alternative_of, gloss,
+           pg_catalog.split_part(sense_key, ':', 1)::bigint AS line,
+           pg_catalog.substr(pg_catalog.split_part(sense_key, ':', 2), 2)::bigint AS idx
+    FROM knowledge.l0_entry_senses
+    WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+      AND lang = $2 AND lookup_key = $3 AND alternative_of IS NOT NULL
+) AS links
+ORDER BY count(*) OVER (PARTITION BY alternative_of) DESC,
+         min(line) OVER (PARTITION BY alternative_of), alternative_of, line, idx";
 
 /// (concept key, display form, English title, category, gloss, derivation rule,
 /// derived from).
@@ -268,6 +284,29 @@ impl KnowledgeSource for WiktionarySource {
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)
+    }
+
+    async fn alternative_forms(
+        &self,
+        language: &LanguageTag,
+        lookup_key: &str,
+    ) -> Result<Vec<AlternativeForm>, SourceError> {
+        let version = self.active_version().await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(ALTERNATIVE_FORMS_SQL)
+            .bind(version.as_slice())
+            .bind(language.as_str())
+            .bind(lookup_key)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|(full_word, gloss)| {
+                Ok(AlternativeForm {
+                    full_word,
+                    gloss: Gloss::parse(&gloss).map_err(|_| SourceError::Unavailable)?,
+                })
+            })
+            .collect()
     }
 }
 

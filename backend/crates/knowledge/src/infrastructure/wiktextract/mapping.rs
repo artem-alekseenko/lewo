@@ -1,5 +1,5 @@
-//! Mapping rule `wiktextract-mapping/3` (research R2, R3, FR-017; feature 020
-//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003).
+//! Mapping rule `wiktextract-mapping/4` (research R2, R3, FR-017; feature 020
+//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003; feature 025 FR-001, FR-003).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -46,7 +46,10 @@
 //! ([`SerbianRows`], feature 021 FR-001).
 //!
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
-//! fall back to it.
+//! fall back to it. Apart from it, a sense tagged `alternative` or `abbreviation` and
+//! none of `REFUSED_ALTERNATIVE_TAGS` keeps the first word of its `alt_of` as its
+//! full word (feature 025 FR-001, FR-002). A base or full word whose match key equals
+//! that of the headword is not kept.
 //!
 //! `lookup_key` holds the match key of `lexeme-normalization/2`, which equals the
 //! rule 1 key. A translation also holds its search key where it differs, and rows
@@ -65,7 +68,20 @@ use crate::domain::sense::Gloss;
 use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/3";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/4";
+
+/// Sense tags that make `alt_of` name a full word (feature 025 FR-001).
+const ALTERNATIVE_TAGS: [&str; 2] = ["alternative", "abbreviation"];
+
+/// Sense tags that keep `alt_of` from naming a full word (feature 025 FR-001).
+const REFUSED_ALTERNATIVE_TAGS: [&str; 6] = [
+    "misspelling",
+    "pronunciation-spelling",
+    "nonstandard",
+    "obsolete",
+    "archaic",
+    "contraction",
+];
 
 /// The only entry language whose senses become `Concept`s (R2).
 const ENTRY_LANGUAGE: &str = "en";
@@ -86,6 +102,9 @@ pub struct L0EntrySense {
     pub concept_key: String,
     /// Display form of the word this sense inflects, if the source names one.
     pub base_form: Option<String>,
+    /// Display form of the full word of a short form or spelling variant
+    /// (feature 025 FR-001).
+    pub alternative_of: Option<String>,
 }
 
 /// A translation row for `knowledge.l0_translations`.
@@ -215,10 +234,19 @@ fn map_line_listing(
         gloss,
         concept_key,
         base_form: None,
+        alternative_of: None,
     };
-    let base_form = |sense: &WiktextractSense| {
-        let base = normalize(ENTRY_LANGUAGE, sense.form_of.first()?.word.as_deref()?).ok()?;
-        (base.match_key() != headword.match_key()).then(|| base.display().to_owned())
+    let other_word = |word: Option<&str>| {
+        let other = normalize(ENTRY_LANGUAGE, word?).ok()?;
+        (other.match_key() != headword.match_key()).then(|| other.display().to_owned())
+    };
+    let base_form = |sense: &WiktextractSense| other_word(sense.form_of.first()?.word.as_deref());
+    let alternative_of = |sense: &WiktextractSense| {
+        let tagged = |tags: &[&str]| sense.tags.iter().any(|tag| tags.contains(&tag.as_str()));
+        if !tagged(&ALTERNATIVE_TAGS) || tagged(&REFUSED_ALTERNATIVE_TAGS) {
+            return None;
+        }
+        other_word(sense.alt_of.first()?.word.as_deref())
     };
 
     let mut concept_keys = HashSet::new();
@@ -242,6 +270,7 @@ fn map_line_listing(
         }
         mapped.entry_senses.push(L0EntrySense {
             base_form: base_form(sense),
+            alternative_of: alternative_of(sense),
             ..entry_row(format!("{line_number}:s{index}"), gloss, key)
         });
     }

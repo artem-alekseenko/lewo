@@ -293,7 +293,7 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
     assert_eq!(
         band,
         [
-            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011
+            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012
         ]
     );
     Ok(())
@@ -786,6 +786,75 @@ async fn knowledge_migration_6009_checks_and_cascades() -> Result<()> {
             "{table} follows its version"
         );
     }
+
+    pool.close().await;
+    db.cleanup().await
+}
+
+/// 025 T001: 6012 applies over existing L0 senses, keeps them without a backfilled
+/// `alternative_of`, and limits the new column to 1 to 512 characters like `base_form`.
+#[tokio::test]
+async fn knowledge_migration_6012_adds_alternative_of_over_filled_senses() -> Result<()> {
+    const VERSION: &str = "0190f5d2-0000-7000-8000-000000000001";
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("knowledge_mig_6012").await?;
+    let pool = db.connect_pool().await?;
+    ledger_through(6011)?
+        .run(&pool)
+        .await
+        .context("apply the ledger up to 6011")?;
+    assert!(!applied_versions(&pool).await?.contains(&6012));
+
+    sqlx::query(
+        "INSERT INTO knowledge.source_versions (source_version_id, source_id,
+             declaration_version, version_label, file_digest, status, imported_at, activated_at)
+         VALUES ($1::uuid, 'wiktionary-en-wiktextract', 1, 'a',
+                 decode(repeat('ab', 32), 'hex'), 'active', now(), now())",
+    )
+    .bind(VERSION)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang, lookup_key,
+             display_form, pos, gloss, concept_key, base_form)
+         VALUES ($1::uuid, 'dogs-1', 'en', 'dogs', 'dogs', 'noun', 'plural of dog',
+                 'dogs|noun|plural of dog', 'dog')",
+    )
+    .bind(VERSION)
+    .execute(&pool)
+    .await?;
+    let rows_before = knowledge_rows(&pool).await?;
+
+    knowledge_ledger_migrator()?
+        .run(&pool)
+        .await
+        .context("apply 6012 over filled senses")?;
+    assert!(applied_versions(&pool).await?.contains(&6012));
+    // Re-running is a no-op.
+    knowledge_ledger_migrator()?.run(&pool).await?;
+
+    let rows_after: Vec<String> = knowledge_rows(&pool)
+        .await?
+        .into_iter()
+        .map(|row| row.replace(", \"alternative_of\": null", ""))
+        .collect();
+    assert_eq!(rows_after, rows_before, "existing rows must be kept");
+    let filled: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM knowledge.l0_entry_senses WHERE alternative_of IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(filled, 0, "no row is backfilled");
+
+    let set = |value: String| {
+        sqlx::query("UPDATE knowledge.l0_entry_senses SET alternative_of = $1")
+            .bind(value)
+            .execute(&pool)
+    };
+    assert_check_violation(set(String::new()).await, "an empty alternative_of");
+    assert_check_violation(set("a".repeat(513)).await, "a 513-character alternative_of");
+    set("a".repeat(512)).await.context("512 characters fit")?;
+    set("doggo".to_owned()).await.context("a full word fits")?;
 
     pool.close().await;
     db.cleanup().await
