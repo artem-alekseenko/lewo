@@ -89,19 +89,35 @@ SELECT lookup_key, (zipf * 100)::int4
 FROM knowledge.form_frequencies
 WHERE source_id = 'wordfreq-en'";
 
-/// One row per English search key: the display form equal to the key if any,
-/// else the first in byte order; whether a sense has no base word; the distinct
-/// base words of the other senses.
-const HEADWORDS_SQL: &str = r#"
-SELECT lookup_key,
-       CASE WHEN bool_or(display_form = lookup_key) THEN lookup_key
-            ELSE min(display_form COLLATE "C") END,
-       bool_or(base_form IS NULL),
-       COALESCE(array_agg(DISTINCT base_form COLLATE "C")
-                FILTER (WHERE base_form IS NOT NULL), '{}')
-FROM knowledge.l0_entry_senses
-WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
-GROUP BY lookup_key"#;
+/// One page of English headwords (024 FR-002): the first `$3` keys in byte
+/// order after `$2` (from the first key when NULL), one row per key: the display
+/// form equal to the key if any, else the first in byte order; whether a sense
+/// has no base word; the distinct base words of the other senses. Matches
+/// against dictionary keys use the collation of their index, whose equality is
+/// byte equality, so a page never splits a key.
+const HEADWORDS_PAGE_SQL: &str = r#"
+WITH page AS (
+    SELECT DISTINCT s.lookup_key COLLATE "C" AS lookup_key
+    FROM knowledge.l0_entry_senses s
+    WHERE s.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+      AND s.lang = 'en'
+      AND ($2::text IS NULL OR s.lookup_key COLLATE "C" > $2::text)
+    ORDER BY 1
+    LIMIT $3
+)
+SELECT p.lookup_key,
+       CASE WHEN bool_or(e.display_form = e.lookup_key) THEN p.lookup_key
+            ELSE min(e.display_form COLLATE "C") END,
+       bool_or(e.base_form IS NULL),
+       COALESCE(array_agg(DISTINCT e.base_form COLLATE "C")
+                FILTER (WHERE e.base_form IS NOT NULL), '{}')
+FROM page p
+JOIN knowledge.l0_entry_senses e
+  ON e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+ AND e.lang = 'en'
+ AND e.lookup_key = p.lookup_key COLLATE "default"
+GROUP BY p.lookup_key
+ORDER BY p.lookup_key"#;
 
 const WORDNET_SENSES_SQL: &str = "\
 SELECT sense_key, lookup_key, pos, gloss, tag_count
@@ -564,12 +580,16 @@ impl QueueSession for PgQueueSession {
             .collect()
     }
 
-    async fn headwords(
+    async fn headwords_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<Headword>, FrequencyStoreError> {
-        let rows: Vec<(String, String, bool, Vec<String>)> = sqlx::query_as(HEADWORDS_SQL)
+        let rows: Vec<(String, String, bool, Vec<String>)> = sqlx::query_as(HEADWORDS_PAGE_SQL)
             .bind(version.as_bytes().as_slice())
+            .bind(after)
+            .bind(i64::from(keys))
             .fetch_all(&mut *self.transaction)
             .await
             .map_err(store_error)?;
