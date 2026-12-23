@@ -1,6 +1,6 @@
 //! One line of the Wiktextract raw English-edition dump (research R1, R2).
 //!
-//! Only the fields that `wiktextract-mapping/3` reads are decoded. Every other
+//! Only the fields that `wiktextract-mapping/4` reads are decoded. Every other
 //! field of the source line is ignored.
 
 use std::fmt;
@@ -31,9 +31,17 @@ pub struct WiktextractSense {
     /// Words that this sense inflects, for example `thing` for "plural of thing".
     #[serde(default)]
     pub form_of: Vec<WiktextractFormOf>,
+    /// Full words of a short form or spelling variant, for example `tarpaulin`
+    /// for "Clipping of tarpaulin".
+    #[serde(default)]
+    pub alt_of: Vec<WiktextractFormOf>,
+    /// Sense tags such as `alternative`, `abbreviation` or `obsolete`.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
-/// Reference from an inflected sense to its base word.
+/// Reference from a sense to another word: the base word of an inflection or
+/// the full word of an alternative form.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct WiktextractFormOf {
     #[serde(default)]
