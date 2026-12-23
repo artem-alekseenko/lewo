@@ -1,5 +1,5 @@
 //! Wiktextract adapter of the `SnapshotSource` port: reads and maps one line at a
-//! time with `wiktextract-mapping/3` (FR-015, FR-017).
+//! time with `wiktextract-mapping/4` (FR-015, FR-017).
 
 use std::io::Read;
 
@@ -79,6 +79,7 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     gloss: row.gloss.as_str().to_owned(),
                     concept_key: row.concept_key,
                     base_form: row.base_form,
+                    alternative_of: row.alternative_of,
                 })
                 .collect(),
             translations: mapped

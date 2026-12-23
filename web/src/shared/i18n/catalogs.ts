@@ -190,7 +190,7 @@ export const en = {
   vocabulary: {
     heading: "Vocabulary",
     lookup: {
-      base_form: "Showing results for “{word}”, the base form of “{typed}”.",
+      base_form: "Showing results for “{word}”; “{typed}” is a form of this word.",
       heading: "Look up a word",
       language_label: "Language of the word",
       input_label: "Word or expression",
@@ -204,6 +204,7 @@ export const en = {
       heading: "Meanings",
       count: "{n} meaning | {n} meanings",
       choose: "Choose the meaning you want to learn.",
+      word_of: "Meaning of the word",
       gloss_label: "English gloss",
       translation_label: "Translation in {language}",
       save: "Save entry",
@@ -384,7 +385,7 @@ export const ar = {
   vocabulary: {
     heading: "المفردات",
     lookup: {
-      base_form: "تظهر نتائج «{word}»، وهي الصيغة الأساسية لـ «{typed}».",
+      base_form: "تظهر نتائج «{word}»؛ «{typed}» صيغة من صيغ هذه الكلمة.",
       heading: "ابحث عن كلمة",
       language_label: "لغة الكلمة",
       input_label: "كلمة أو تعبير",
@@ -399,6 +400,7 @@ export const ar = {
       count:
         "لا توجد معانٍ | معنى واحد | معنيان | {n} معانٍ | {n} معنى | {n} معنى",
       choose: "اختر المعنى الذي تريد تعلمه.",
+      word_of: "معنى الكلمة",
       gloss_label: "الشرح بالإنجليزية",
       translation_label: "الترجمة إلى {language}",
       save: "حفظ الإدخال",
@@ -578,7 +580,7 @@ export const he = {
   vocabulary: {
     heading: "אוצר מילים",
     lookup: {
-      base_form: "מוצגות תוצאות עבור „{word}”, צורת הבסיס של „{typed}”.",
+      base_form: "מוצגות תוצאות עבור „{word}”; „{typed}” היא צורה של מילה זו.",
       heading: "חיפוש מילה",
       language_label: "שפת המילה",
       input_label: "מילה או ביטוי",
@@ -592,6 +594,7 @@ export const he = {
       heading: "משמעויות",
       count: "משמעות אחת | שתי משמעויות | {n} משמעויות",
       choose: "בחרו את המשמעות שתרצו ללמוד.",
+      word_of: "משמעות של המילה",
       gloss_label: "הסבר באנגלית",
       translation_label: "תרגום ל{language}",
       save: "שמירת הרשומה",

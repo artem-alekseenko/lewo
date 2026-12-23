@@ -23,6 +23,8 @@
 
 Откройте PR из ветки самого репозитория и обновите его относительно `main`. Успешный `production-candidate/readiness` на текущем head указывает дерево сборки и завершённую попытку **Prepare production candidate**. Для fork сначала перенесите проверенное изменение в ветку `artem-alekseenko/lewo`. [Production candidate readiness](../../.github/workflows/production-candidate-readiness.yml)
 
+GitHub по умолчанию блокирует `pull_request_target` в публичных репозиториях, и **Production candidate readiness** падает со `startup_failure`. Событие разрешает политика **Allow pull_request_target for candidate readiness** в **Settings → Actions → Policies**. Она действует только на `production-candidate-readiness.yml` и разрешает `pull_request_target`, `workflow_dispatch` и `workflow_run`. Новое событие в этом workflow добавьте и в политику. [Политика GitHub по умолчанию](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+
 Если статус остаётся `pending` после завершения автоматической сборки или кандидат просрочен, запустите **Prepare production candidate** напрямую. При ошибке сборки или сканирования устраните её перед новым запуском. [Кандидат первого выпуска v2](https://github.com/artem-alekseenko/lewo/actions/runs/47537643078)
 
 ```bash

@@ -502,6 +502,54 @@ async fn knowledge_snapshot_import_stores_derived_latin_rows() -> Result<()> {
     Ok(())
 }
 
+/// Feature 025 FR-001, FR-002: an imported clipping stores its full word in
+/// `alternative_of` and no base form; a sense without a link stores neither.
+#[tokio::test]
+async fn knowledge_snapshot_import_stores_the_full_word_of_a_clipping() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_alternative_of")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let line = r#"{"word":"tarp","lang_code":"en","pos":"noun","senses":[{"glosses":["Clipping of tarpaulin."],"tags":["abbreviation","alt-of","clipping"],"alt_of":[{"word":"tarpaulin"}]},{"glosses":["A sheet of plastic."]}]}"#;
+    let (snapshot, digest) = gzip_lines(&[line])?;
+    runtime
+        .import_wiktextract(snapshot.as_slice(), label("tarp"), digest, std::io::sink())
+        .await
+        .context("import clipping snapshot")?;
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT sense_key, gloss, base_form, alternative_of
+           FROM knowledge.l0_entry_senses ORDER BY sense_key",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "1:s0".to_owned(),
+                "Clipping of tarpaulin.".to_owned(),
+                None,
+                Some("tarpaulin".to_owned())
+            ),
+            (
+                "1:s1".to_owned(),
+                "A sheet of plastic.".to_owned(),
+                None,
+                None
+            ),
+        ]
+    );
+    Ok(())
+}
+
 /// A gzip snapshot of JSON lines and the SHA-256 of its compressed bytes.
 fn gzip_lines(lines: &[&str]) -> Result<(Vec<u8>, SnapshotDigest)> {
     use std::io::Write as _;

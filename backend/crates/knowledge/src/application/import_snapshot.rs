@@ -82,6 +82,9 @@ pub struct EntrySenseRow {
     pub concept_key: String,
     /// Display form of the word this sense inflects.
     pub base_form: Option<String>,
+    /// Display form of the full word of a short form or spelling variant
+    /// (feature 025 FR-001, FR-002).
+    pub alternative_of: Option<String>,
 }
 
 /// One filtered `l0_translations` row.
@@ -501,6 +504,7 @@ mod tests {
                     gloss: "animal".to_owned(),
                     concept_key: format!("k{i}"),
                     base_form: None,
+                    alternative_of: None,
                 })
                 .collect(),
             translations: (0..translations)

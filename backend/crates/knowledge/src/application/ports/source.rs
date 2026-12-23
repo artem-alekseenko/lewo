@@ -150,6 +150,16 @@ pub struct SourceAnswer {
     pub senses: Vec<SourceSense>,
 }
 
+/// One sense of a form that names its full word, such as a clipping or an
+/// alternative spelling (025 FR-004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlternativeForm {
+    /// The full word named by the sense.
+    pub full_word: String,
+    /// English gloss of the sense that names the full word.
+    pub gloss: Gloss,
+}
+
 /// Why a source gave no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceError {
@@ -196,6 +206,17 @@ pub trait KnowledgeSource: Send + Sync {
         _language: &LanguageTag,
         _lookup_key: &str,
     ) -> Result<Vec<String>, SourceError> {
+        Ok(Vec::new())
+    }
+
+    /// Links of a form to its full words, one per linking sense. The word that most
+    /// senses name comes first, then the one named earliest in the file. Only a local
+    /// source may implement this, because the call is not under the quota guard.
+    async fn alternative_forms(
+        &self,
+        _language: &LanguageTag,
+        _lookup_key: &str,
+    ) -> Result<Vec<AlternativeForm>, SourceError> {
         Ok(Vec::new())
     }
 }
