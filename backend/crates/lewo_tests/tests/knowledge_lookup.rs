@@ -407,7 +407,9 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
 /// a native-language translation serves its full word's meanings first, then its own
 /// meanings without the link senses, with the outcome of the joined list. A full word
 /// without a translation gives way to the next one or to the typed result; two words
-/// naming each other end; a word with its own translation is served as before.
+/// naming each other end; a word with its own translation is served as before. An
+/// inflection reaches the full word of its base word (AC-US1-003), also when the base
+/// word is translated only into a language other than the native one.
 #[tokio::test]
 async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
@@ -556,6 +558,99 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
 
     // `dog` has its own translation, so its link to `dogge` is not followed.
     assert_eq!(look("dog").await?, dog_before);
+
+    // AC-US1-003: `tarps` → its base word `tarp` → its full word `tarpaulin`. The
+    // joined list holds the meaning of `tarpaulin`, then the base word's own verb.
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, base_form)
+         SELECT source_version_id, '111:s0', 'en', 'tarps', 'tarps', 'noun', 'plural of tarp',
+                'c-tarps', 'tarp'
+         FROM knowledge.source_versions WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert tarps")?;
+    let tarps = look("tarps").await?;
+    let tarps_forms: Vec<(&str, &str)> = tarps
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
+        .collect();
+    assert_eq!(
+        tarps_forms,
+        [
+            ("tarpaulin", "A heavy waterproof cloth."),
+            ("tarp", "To cover with a tarpaulin."),
+        ],
+        "{tarps:#?}"
+    );
+    assert_eq!(
+        tarps.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "брезент".to_owned()
+        }
+    );
+    assert_eq!(tarps.outcome, LookupOutcome::Found, "{tarps:#?}");
+
+    // A base word translated only into French does not stop the search: `vets` →
+    // `vet` → `veterinarian` reaches the Russian translation of the full word.
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, alternative_of, base_form)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, t.pos, t.gloss, t.concept,
+                t.full_word, t.base
+         FROM knowledge.source_versions,
+              (VALUES ('112:s0', 'vet', 'noun', 'Clipping of veterinarian.', 'c-vet-clip',
+                       'veterinarian', NULL),
+                      ('112:s1', 'vet', 'verb', 'To check carefully.', 'c-vet-verb', NULL,
+                       NULL),
+                      ('113:s0', 'veterinarian', 'noun', 'An animal doctor.',
+                       'c-veterinarian', NULL, NULL),
+                      ('114:s0', 'vets', 'noun', 'plural of vet', 'c-vets', NULL, 'vet'))
+              AS t (key, form, pos, gloss, concept, full_word, base)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert vets")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-vet-verb', 'fr', 'vérifier'), ('c-veterinarian', 'ru', 'ветеринар'))
+              AS t (concept, lang, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert translations of vet")?;
+    let vets = look("vets").await?;
+    let vets_forms: Vec<(&str, &str)> = vets
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
+        .collect();
+    assert_eq!(
+        vets_forms,
+        [
+            ("veterinarian", "An animal doctor."),
+            ("vet", "To check carefully."),
+        ],
+        "{vets:#?}"
+    );
+    assert_eq!(
+        vets.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "ветеринар".to_owned()
+        }
+    );
+    assert_eq!(vets.outcome, LookupOutcome::Found, "{vets:#?}");
     Ok(())
 }
 

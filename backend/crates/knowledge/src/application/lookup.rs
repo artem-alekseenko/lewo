@@ -20,11 +20,18 @@
 //! 6. When no meaning of the typed form has a translation, repeat the steps for the
 //!    base words that a local source names for it (`things` → `thing`) and return the
 //!    first result with a translation. Its meanings belong to the base word.
-//! 7. When no base word serves the user better, repeat the steps for the full words
-//!    that a local source names for the typed form (`tarp` → `tarpaulin`, feature 025
-//!    FR-004). The first one whose joined list serves the user better is returned:
+//! 7. When no base word has a native-language translation, repeat the steps for the
+//!    full words that a local source names for the typed form (`tarp` → `tarpaulin`,
+//!    feature 025 FR-004). The first one whose joined list has one is returned:
 //!    the full word's meanings, then the typed form's own meanings without the link
 //!    senses (FR-005). A failed or slow read of the links names none (FM-001).
+//! 8. When neither gave a native-language translation, step 7 is repeated for the full
+//!    words of each base word (`tarps` → `tarp` → `tarpaulin`); the joined list then
+//!    holds the base word's own meanings after those of the full word.
+//!
+//! Steps 6 to 8 stop at the first result with a native-language translation. A result
+//! that serves the user better only through other languages does not stop them; the
+//! first such result is served when no step finds a native-language translation.
 //!
 //! The result holds at most [`MAX_MEANINGS`] meanings. Meanings that miss fewer
 //! requested languages come first, then those with a native-language translation, then,
@@ -185,17 +192,76 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     if typed.outcome == LookupOutcome::SourceUnavailable || reached == Translated::ForUser {
         return Ok(typed);
     }
+    // The first result that serves the user better without a native-language
+    // translation is served only when no later step finds one (feature 025 FR-004).
+    let mut better = None;
+    let mut bases = Vec::new();
     for base in base_forms(registry, request).await? {
         let request = LookupRequest {
             form: base,
             ..request.clone()
         };
         let result = lookup_form(store, quota, registry, telemetry, &request).await?;
-        if translated(&result, &request) > reached {
+        if serves_natively(&result, &request, reached, &mut better) {
             return Ok(result);
         }
+        bases.push((request, result));
     }
-    let links = alternative_forms(registry, request).await?;
+    // The typed form first, then each base word (feature 025 FR-004).
+    let led = std::iter::once((request, &typed)).chain(bases.iter().map(|(r, result)| (r, result)));
+    for (form, result) in led {
+        let found = through_full_words(
+            store,
+            quota,
+            registry,
+            telemetry,
+            form,
+            result,
+            reached,
+            &mut better,
+        );
+        if let Some(joined) = found.await? {
+            return Ok(joined);
+        }
+    }
+    Ok(better.unwrap_or(typed))
+}
+
+/// Whether `result` has a native-language translation. Otherwise it is kept in
+/// `better` when it is the first result that serves the user better than `reached`,
+/// the typed form's own result.
+fn serves_natively(
+    result: &LookupResult,
+    request: &LookupRequest,
+    reached: Translated,
+    better: &mut Option<LookupResult>,
+) -> bool {
+    let level = translated(result, request);
+    if level == Translated::ForUser {
+        return true;
+    }
+    if level > reached && better.is_none() {
+        *better = Some(result.clone());
+    }
+    false
+}
+
+/// The first joined list through a full word of `form` with a native-language
+/// translation (feature 025 FR-004, FR-005); a joined list that only serves the user
+/// better than `reached` goes to `better` as [`serves_natively`] states. `result` is
+/// the result of `form`: the typed form or one of its base words.
+#[allow(clippy::too_many_arguments)]
+async fn through_full_words<Q: QuotaGuard>(
+    store: &dyn LookupStore,
+    quota: &Q,
+    registry: &SourceRegistry,
+    telemetry: &dyn LookupTelemetry,
+    form: &LookupRequest,
+    result: &LookupResult,
+    reached: Translated,
+    better: &mut Option<LookupResult>,
+) -> Result<Option<LookupResult>, LookupError> {
+    let links = alternative_forms(registry, form).await?;
     let mut full_words: Vec<&str> = Vec::new();
     for link in &links {
         if !full_words.contains(&link.full_word.as_str()) {
@@ -206,15 +272,15 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     for full_word in full_words {
         let full_request = LookupRequest {
             form: full_word.to_owned(),
-            ..request.clone()
+            ..form.clone()
         };
         let found = lookup_form(store, quota, registry, telemetry, &full_request).await?;
-        let joined = join(request, found, &typed, &links);
-        if translated(&joined, request) > reached {
-            return Ok(joined);
+        let joined = join(form, found, result, &links);
+        if serves_natively(&joined, form, reached, better) {
+            return Ok(Some(joined));
         }
     }
-    Ok(typed)
+    Ok(None)
 }
 
 /// Links of the typed form to its full words from the first local source that names
