@@ -39,15 +39,22 @@
 //! Feature 021 T003 (FR-006, AC-US1-002): with sequential scans off for the test
 //! database, the operator run increases the index scans of
 //! `l0_entry_senses_lookup_idx` and prints the same report.
+//!
+//! Feature 023 T003 (FR-003, AC-US2-001): a coverage read started while a build
+//! holds the lock `knowledge.frequency` waits, and after the build commits it
+//! reports the units of the new build.
 
-use anyhow::{Context, Result};
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
 use api_runtime::composition::knowledge_import::{
     COVERAGE_CLOSING, KnowledgeImportConnection, coverage_text, parse_tops, run_coverage_read,
 };
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use knowledge::application::build_queue::{QueueReadError, StaleBuild};
 use knowledge::application::coverage::{
-    CoverageReport, LanguageCoverage, Ratio, UnverifiedForm, coverage_report, report_languages,
+    CoverageData, CoverageReport, LanguageCoverage, Ratio, UnverifiedForm, coverage_report,
+    report_languages,
 };
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::infrastructure::coverage_store::PgCoverageStore;
@@ -402,6 +409,75 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
             ],
         }
     );
+    Ok(())
+}
+
+/// Waits until some session waits for an advisory lock.
+async fn wait_for_lock_waiter(owner: &PgPool) -> Result<()> {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        )
+        .fetch_one(owner)
+        .await?;
+        if waiting > 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    bail!("no session waits for the lock knowledge.frequency")
+}
+
+fn unit_keys(data: &CoverageData) -> Vec<String> {
+    data.units.iter().map(|unit| unit.key.clone()).collect()
+}
+
+#[tokio::test]
+async fn knowledge_coverage_read_waits_for_a_running_build() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_coverage_lock")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed_dictionary(&owner).await?;
+    seed_build(&owner).await?;
+    let store = PgCoverageStore::new(import_pool(&db).await?);
+    let languages = report_languages(&wiktionary_declaration()?.languages, &All)?;
+    assert_eq!(
+        unit_keys(&store.read_coverage(3, &languages).await?),
+        ["water", "run", "gonna"]
+    );
+
+    // AC-US2-001: a build holds the lock and has replaced the units; a read
+    // started now waits for it.
+    let mut build = owner.begin().await?;
+    sqlx::query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))")
+        .bind("knowledge.frequency")
+        .execute(&mut *build)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "TRUNCATE knowledge.queue_units;
+         INSERT INTO knowledge.queue_units (source_version_id, lookup_key, display_form,
+             form_zipf, lemma_zipf, position, folded_into)
+         VALUES ('{ACTIVE_VERSION}', 'dog', 'dog', 6.50, 6.50, 1, NULL),
+                ('{ACTIVE_VERSION}', 'water', 'water', 6.00, 6.00, 2, NULL),
+                ('{ACTIVE_VERSION}', 'run', 'run', 5.90, 5.95, 3, NULL)"
+    )))
+    .execute(&mut *build)
+    .await?;
+    let reader = tokio::spawn(async move { store.read_coverage(3, &languages).await });
+    wait_for_lock_waiter(&owner).await?;
+    assert!(!reader.is_finished(), "the read waits for the build");
+
+    // After the build commits, the read reports its units.
+    build.commit().await?;
+    let data = reader
+        .await?
+        .map_err(|error| anyhow!("coverage read: {error}"))?;
+    assert_eq!(unit_keys(&data), ["dog", "water", "run"]);
     Ok(())
 }
 

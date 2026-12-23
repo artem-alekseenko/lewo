@@ -13,7 +13,9 @@
 //! ranks of the build (FR-014, FR-015).
 //!
 //! One query decides whether a build is current (data-model.md "Currency",
-//! FR-017); queue reads return units of a current build only.
+//! FR-017); queue reads return units of a current build only. Queue and
+//! coverage reads take the same lock shared before their first read (023
+//! FR-003), so they wait for a running build and then read the build it wrote.
 
 use async_trait::async_trait;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -107,11 +109,33 @@ FROM knowledge.sense_counts
 WHERE source_id = 'wordnet-3'
 ORDER BY lookup_key, sense_key";
 
-const ENGLISH_MEANINGS_SQL: &str = r#"
-SELECT lookup_key, concept_key, pos, gloss
-FROM knowledge.l0_entry_senses
-WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid AND lang = 'en'
-ORDER BY lookup_key COLLATE "C", sense_key"#;
+/// One page of English meanings (023 FR-001): the first `$3` keys in byte order
+/// after `$2` (from the first key when NULL) that have WordNet senses and a
+/// meaning in the version, with every meaning of each key. WordNet keys are
+/// `COLLATE "C"`, so they are ordered in byte order; matches against dictionary
+/// keys use the collation of their index, whose equality is byte equality.
+const ENGLISH_MEANINGS_PAGE_SQL: &str = r#"
+WITH page AS (
+    SELECT DISTINCT s.lookup_key
+    FROM knowledge.sense_counts s
+    WHERE s.source_id = 'wordnet-3'
+      AND ($2::text IS NULL OR s.lookup_key > $2::text)
+      AND EXISTS (
+          SELECT 1
+          FROM knowledge.l0_entry_senses e
+          WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+            AND e.lang = 'en'
+            AND e.lookup_key = s.lookup_key COLLATE "default")
+    ORDER BY s.lookup_key
+    LIMIT $3
+)
+SELECT e.lookup_key, e.concept_key, e.pos, e.gloss
+FROM page p
+JOIN knowledge.l0_entry_senses e
+  ON e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+ AND e.lang = 'en'
+ AND e.lookup_key = p.lookup_key COLLATE "default"
+ORDER BY e.lookup_key COLLATE "C", e.sense_key"#;
 
 /// Empties the units of every build in the build transaction (022 FR-002). The
 /// table gets a new file, so rows of the previous build leave no free space
@@ -178,8 +202,34 @@ SELECT pg_catalog.uuid_send(b.source_version_id),
        END
 FROM build b";
 
-pub(crate) const READ_ONLY_SNAPSHOT_SQL: &str =
-    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
+/// A reader transaction stays at READ COMMITTED: a REPEATABLE READ snapshot would
+/// be taken when the lock statement starts, before it waits, and would then miss
+/// the units of the build it waited for.
+const READ_ONLY_SQL: &str = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY";
+
+/// Readers take the lock shared: they wait for an import or a build, never for
+/// each other.
+const SHARED_LOCK_SQL: &str =
+    "SELECT pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended($1, 0))";
+
+/// Begins a read-only transaction that holds `knowledge.frequency` before its
+/// first read (023 FR-003). While it is held no import or build writes, so every
+/// later read sees one complete build.
+pub(crate) async fn begin_locked_read(
+    pool: &PgPool,
+) -> Result<Transaction<'static, Postgres>, FrequencyStoreError> {
+    let mut transaction = pool.begin().await.map_err(store_error)?;
+    sqlx::query(READ_ONLY_SQL)
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+    sqlx::query(SHARED_LOCK_SQL)
+        .bind(FREQUENCY_LOCK)
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+    Ok(transaction)
+}
 
 /// Positioned units of a build in queue order; folded units are not listed.
 const QUEUE_ENTRIES_SQL: &str = "\
@@ -366,13 +416,9 @@ impl PgQueueStore {
 
     /// Reads the first `limit` positioned units of the current build, or the
     /// reason no current build exists (FR-017). Currency and units are read
-    /// from one snapshot.
+    /// under the lock, so they belong to one complete build (023 FR-003).
     pub async fn read_queue(&self, limit: u32) -> Result<Vec<QueueEntry>, QueueReadError> {
-        let mut transaction = self.pool.begin().await.map_err(store_error)?;
-        sqlx::query(READ_ONLY_SNAPSHOT_SQL)
-            .execute(&mut *transaction)
-            .await
-            .map_err(store_error)?;
+        let mut transaction = begin_locked_read(&self.pool).await?;
         let version = current_build(&mut transaction)
             .await?
             .map_err(QueueReadError::Stale)?;
@@ -560,13 +606,17 @@ impl QueueSession for PgQueueSession {
             .collect()
     }
 
-    async fn english_meanings(
+    async fn english_meanings_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
         let rows: Vec<(String, Option<String>, String, String)> =
-            sqlx::query_as(ENGLISH_MEANINGS_SQL)
+            sqlx::query_as(ENGLISH_MEANINGS_PAGE_SQL)
                 .bind(version.as_bytes().as_slice())
+                .bind(after)
+                .bind(i64::from(keys))
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(store_error)?;

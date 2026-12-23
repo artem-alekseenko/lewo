@@ -1,7 +1,8 @@
 //! PostgreSQL reads of the coverage report (feature 020 FR-019, data-model.md
 //! "Coverage report").
 //!
-//! One read-only snapshot on the `lewo_knowledge_import` pool: the currency query
+//! One read-only transaction on the `lewo_knowledge_import` pool that holds the
+//! lock `knowledge.frequency` before its first read (023 FR-003): the currency query
 //! of [`super::frequency_store`] (FR-017) names the current build, whose version is
 //! the active one; then the first positioned units of that build with the concepts
 //! of their English senses, the rows of those concepts in the report languages,
@@ -10,7 +11,7 @@
 
 use sqlx::PgPool;
 
-use super::frequency_store::{READ_ONLY_SNAPSHOT_SQL, current_build, store_error};
+use super::frequency_store::{begin_locked_read, current_build, store_error};
 use crate::application::build_queue::QueueReadError;
 use crate::application::coverage::{CoverageData, CoverageUnit, SerbianForm, serbian_languages};
 use crate::domain::language::LanguageTag;
@@ -85,11 +86,7 @@ impl PgCoverageStore {
         top: u32,
         languages: &[LanguageTag],
     ) -> Result<CoverageData, QueueReadError> {
-        let mut transaction = self.pool.begin().await.map_err(store_error)?;
-        sqlx::query(READ_ONLY_SNAPSHOT_SQL)
-            .execute(&mut *transaction)
-            .await
-            .map_err(store_error)?;
+        let mut transaction = begin_locked_read(&self.pool).await?;
         let version = current_build(&mut transaction)
             .await?
             .map_err(QueueReadError::Stale)?;

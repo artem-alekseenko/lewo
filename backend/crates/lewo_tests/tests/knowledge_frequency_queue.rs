@@ -21,12 +21,26 @@
 //! second build of equal inputs keeps the size of `queue_units`, and a failed
 //! build after the table was emptied keeps every previous unit.
 //!
+//! 023 T001 (FR-001): pages of English meanings hold only keys with WordNet
+//! senses, whole keys in byte order; pages of one key and of all keys return the
+//! same meanings in the same order.
+//!
+//! 023 T002 (FR-002, AC-US1-001): builds with pages of one key and of many keys
+//! store byte-equal units and meaning ranks.
+//!
+//! 023 T003 (FR-003, AC-US2-001): a queue read started while a build holds the
+//! lock `knowledge.frequency` waits, and after the build commits it reports the
+//! new build.
+//!
 //! T028 (FM-003, contracts/README.md "Operator command"): the composition of the
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
 //! other failures exit 1.
 
-use anyhow::{Context, Result};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
 use api_runtime::composition::knowledge_import::{
     FrequencyImportRequest, KnowledgeImportConnection, queue_line, run_frequency_import,
     run_queue_build, run_queue_read,
@@ -34,8 +48,8 @@ use api_runtime::composition::knowledge_import::{
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
 use knowledge::application::build_queue::{
-    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueSession, QueueStore,
-    QueueUnitRow, build_queue,
+    BuildRow, EnglishMeaning, Headword, MeaningRankRow, QueueBuildError, QueueEntry, QueueSession,
+    QueueStore, QueueUnitRow, build_queue, build_queue_paged,
 };
 use knowledge::application::import_frequency::{
     FormFrequencyRow, FrequencySource, FrequencyStoreError, SenseCountRow,
@@ -46,6 +60,7 @@ use knowledge::infrastructure::frequency_store::PgQueueStore;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
+use tokio::sync::oneshot;
 
 const OLD_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f001";
 const ACTIVE_VERSION: &str = "0190f5d2-0000-7000-8000-00000000f002";
@@ -370,11 +385,13 @@ impl QueueSession for InterruptedSession {
         self.0.sense_counts().await
     }
 
-    async fn english_meanings(
+    async fn english_meanings_page(
         &mut self,
         version: SourceVersionId,
+        after: Option<&str>,
+        keys: u32,
     ) -> Result<Vec<EnglishMeaning>, FrequencyStoreError> {
-        self.0.english_meanings(version).await
+        self.0.english_meanings_page(version, after, keys).await
     }
 
     async fn replace_build(&mut self, build: &BuildRow) -> Result<u64, FrequencyStoreError> {
@@ -441,6 +458,101 @@ async fn knowledge_frequency_queue_interrupted_build_keeps_the_old_build() -> Re
         QueueBuildError::Store(FrequencyStoreError::Unavailable)
     );
     assert_eq!(stored_builds(&owner).await?, built);
+    Ok(())
+}
+
+/// Store whose build, once it holds the lock, reports `locked` and waits for
+/// `release` before it writes.
+struct HeldStore {
+    store: PgQueueStore,
+    locked: Mutex<Option<oneshot::Sender<()>>>,
+    release: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+#[async_trait]
+impl QueueStore for HeldStore {
+    async fn begin(&self) -> Result<Box<dyn QueueSession>, FrequencyStoreError> {
+        let session = self.store.begin().await?;
+        let locked = self.locked.lock().ok().and_then(|mut sender| sender.take());
+        let release = self
+            .release
+            .lock()
+            .ok()
+            .and_then(|mut receiver| receiver.take());
+        if let (Some(locked), Some(release)) = (locked, release) {
+            locked
+                .send(())
+                .map_err(|()| FrequencyStoreError::Unavailable)?;
+            release
+                .await
+                .map_err(|_| FrequencyStoreError::Unavailable)?;
+        }
+        Ok(session)
+    }
+}
+
+/// Waits until some session waits for an advisory lock.
+async fn wait_for_lock_waiter(owner: &PgPool) -> Result<()> {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        )
+        .fetch_one(owner)
+        .await?;
+        if waiting > 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    bail!("no session waits for the lock knowledge.frequency")
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_read_waits_for_a_running_build() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_read_lock").await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("first build")?;
+    let keys = |entries: &[QueueEntry]| -> Vec<String> {
+        entries.iter().map(|entry| entry.key.clone()).collect()
+    };
+    assert_eq!(
+        keys(&store.read_queue(10).await?),
+        ["see", "dog", "run", "saw", "gonna", "quokka"]
+    );
+    execute(
+        &owner,
+        "UPDATE knowledge.form_frequencies SET zipf = 7.00 WHERE lookup_key = 'gonna'",
+    )
+    .await?;
+
+    // AC-US2-001: the build holds the lock; a read started now waits for it.
+    let (locked_sender, locked) = oneshot::channel();
+    let (release, release_receiver) = oneshot::channel();
+    let held = HeldStore {
+        store: PgQueueStore::new(import_pool(&db).await?),
+        locked: Mutex::new(Some(locked_sender)),
+        release: Mutex::new(Some(release_receiver)),
+    };
+    let observe = async {
+        locked.await.context("the build holds the lock")?;
+        let reader = tokio::spawn(async move { store.read_queue(10).await });
+        // An early return drops `release`, which ends the build.
+        wait_for_lock_waiter(&owner).await?;
+        assert!(!reader.is_finished(), "the read waits for the build");
+        release
+            .send(())
+            .map_err(|()| anyhow!("release the build"))?;
+        Ok::<_, anyhow::Error>(reader)
+    };
+    let (built, reader) = tokio::join!(build_queue(&held), observe);
+    built.context("second build")?;
+
+    // After the build commits, the read reports the new build.
+    assert_eq!(
+        keys(&reader?.await??),
+        ["gonna", "see", "dog", "run", "saw", "quokka"]
+    );
     Ok(())
 }
 
@@ -556,15 +668,14 @@ fn rank(concept: &str, word: &str, sense: &str, count: i32, prefix: Option<i32>)
     )
 }
 
-#[tokio::test]
-async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
-    let env = PostgresTestEnv::start().await?;
-    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+/// WordNet senses and dictionary meanings of `bank`, `bat`, `bass`, `car` and
+/// `auto`.
+async fn seed_meaning_ranks(owner: &PgPool) -> Result<()> {
     // `bank`: three linked senses over two parts of speech. `bat`: the top sense
     // has no dictionary meaning. `bass`: the two top counts are equal. `car` and
     // `auto` share one WordNet gloss and each lists the same meaning text.
     execute(
-        &owner,
+        owner,
         "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
              tag_count)
          VALUES ('wordnet-3', 'bank%1:17:01::', 'bank', 'n',
@@ -629,7 +740,7 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
     ];
     for (sense_key, word, pos, gloss) in meanings {
         execute(
-            &owner,
+            owner,
             &format!(
                 "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
                      lookup_key, display_form, pos, gloss, concept_key, base_form)
@@ -639,6 +750,25 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
         )
         .await?;
     }
+    Ok(())
+}
+
+/// Text of every meaning rank row, in key order: the bytes a build stored.
+async fn ranks_text(owner: &PgPool) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(string_agg(m::text, E'\\n'
+                             ORDER BY m.source_version_id, m.concept_key), '')
+         FROM knowledge.meaning_ranks m",
+    )
+    .fetch_one(owner)
+    .await?)
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_ranks").await?;
+    seed_meaning_ranks(&owner).await?;
     let store = PgQueueStore::new(import_pool(&db).await?);
     build_queue(&store).await.context("build queue")?;
 
@@ -674,6 +804,149 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
             "a rank belongs to one English word: {concept} {word} {sense}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_page_size_keeps_units_and_ranks() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_page_size").await?;
+    seed_meaning_ranks(&owner).await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+
+    build_queue(&store).await.context("default build")?;
+    let default = (units_text(&owner).await?, ranks_text(&owner).await?);
+    assert_eq!(default.1.lines().count(), 8, "every rank is stored");
+    // One key per page puts a boundary between every two keys, including after
+    // the three meanings of `bank`.
+    for page_keys in [1, 1_000_000] {
+        build_queue_paged(&store, page_keys)
+            .await
+            .with_context(|| format!("build with pages of {page_keys} keys"))?;
+        assert_eq!(
+            (units_text(&owner).await?, ranks_text(&owner).await?),
+            default,
+            "pages of {page_keys} keys store byte-equal units and ranks"
+        );
+    }
+    Ok(())
+}
+
+/// Every page of English meanings read with at most `keys` keys per page.
+async fn meaning_pages(
+    session: &mut dyn QueueSession,
+    version: SourceVersionId,
+    keys: u32,
+) -> Result<Vec<Vec<EnglishMeaning>>> {
+    let mut pages: Vec<Vec<EnglishMeaning>> = Vec::new();
+    loop {
+        let after = pages
+            .last()
+            .and_then(|page| page.last())
+            .map(|meaning| meaning.key.clone());
+        let page = session
+            .english_meanings_page(version, after.as_deref(), keys)
+            .await
+            .map_err(|error| anyhow!("read a page of meanings: {error:?}"))?;
+        if page.is_empty() {
+            return Ok(pages);
+        }
+        pages.push(page);
+    }
+}
+
+#[tokio::test]
+async fn knowledge_frequency_queue_meaning_pages_hold_whole_keys_with_senses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_meaning_pages").await?;
+    // `bank` has three meanings; `bark` has a WordNet sense but no meaning;
+    // `Bass` sorts before `auto` in byte order. The seeded words `dog`, `run`,
+    // `saw`, `see` and `quokka` have meanings but no WordNet sense.
+    execute(
+        &owner,
+        "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'auto%1', 'auto', 'n', 'a motor vehicle', 8),
+                ('wordnet-3', 'bank%1', 'bank', 'n', 'sloping land', 25),
+                ('wordnet-3', 'bank%2', 'bank', 'n', 'a financial institution', 20),
+                ('wordnet-3', 'bark%1', 'bark', 'n', 'tough outer covering', 3),
+                ('wordnet-3', 'bass%1', 'bass', 'n', 'the lowest part', 5),
+                ('wordnet-3', 'Bass%1', 'Bass', 'n', 'a brewery', NULL),
+                ('wordnet-3', 'car%1', 'car', 'n', 'a motor vehicle', 70)",
+    )
+    .await?;
+    execute(
+        &owner,
+        &format!(
+            "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang,
+                 lookup_key, display_form, pos, gloss, concept_key, base_form)
+             VALUES ('{ACTIVE_VERSION}', '20:0', 'en', 'auto', 'auto', 'noun', 'a car',
+                     'c-auto', NULL),
+                    ('{ACTIVE_VERSION}', '21:2', 'en', 'bank', 'bank', 'verb',
+                     'to keep money', NULL, NULL),
+                    ('{ACTIVE_VERSION}', '21:0', 'en', 'bank', 'bank', 'noun',
+                     'land beside a river', 'c-shore', NULL),
+                    ('{ACTIVE_VERSION}', '21:1', 'en', 'bank', 'bank', 'noun',
+                     'a financial institution', 'c-money', NULL),
+                    ('{ACTIVE_VERSION}', '22:0', 'en', 'bass', 'bass', 'noun',
+                     'the lowest part in harmony', 'c-low', NULL),
+                    ('{ACTIVE_VERSION}', '23:0', 'en', 'Bass', 'Bass', 'noun',
+                     'a brewery', 'c-brewery', NULL),
+                    ('{ACTIVE_VERSION}', '24:0', 'en', 'car', 'car', 'noun', 'a car',
+                     'c-car', NULL),
+                    ('{OLD_VERSION}', '24:0', 'en', 'car', 'car', 'noun',
+                     'a car of the old version', 'c-car-old', NULL)"
+        ),
+    )
+    .await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    let mut session = store
+        .begin()
+        .await
+        .map_err(|error| anyhow!("begin: {error:?}"))?;
+    let version = session.active_version().context("active version")?;
+
+    let all = meaning_pages(session.as_mut(), version, 1_000).await?;
+    assert_eq!(all.len(), 1, "one page holds every key");
+    let all = all.concat();
+    let rows: Vec<(&str, &str)> = all
+        .iter()
+        .map(|meaning| (meaning.key.as_str(), meaning.gloss.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Bass", "a brewery"),
+            ("auto", "a car"),
+            ("bank", "land beside a river"),
+            ("bank", "a financial institution"),
+            ("bank", "to keep money"),
+            ("bass", "the lowest part in harmony"),
+            ("car", "a car"),
+        ],
+        "keys with senses in byte order, meanings by sense key"
+    );
+
+    for keys in [1, 2] {
+        let pages = meaning_pages(session.as_mut(), version, keys).await?;
+        assert_eq!(
+            pages.concat(),
+            all,
+            "pages of {keys} keys read every meaning"
+        );
+        let mut seen: Vec<&str> = Vec::new();
+        for page in &pages {
+            let mut page_keys: Vec<&str> = page.iter().map(|m| m.key.as_str()).collect();
+            page_keys.dedup();
+            assert!(page_keys.len() <= keys as usize, "at most {keys} keys");
+            for key in page_keys {
+                assert!(!seen.contains(&key), "{key} is never split across pages");
+                seen.push(key);
+            }
+        }
+    }
+    let ones = meaning_pages(session.as_mut(), version, 1).await?;
+    assert_eq!(ones[2].len(), 3, "the three meanings of bank are one page");
     Ok(())
 }
 
