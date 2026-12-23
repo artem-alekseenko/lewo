@@ -18,7 +18,7 @@ package, so its behavior is tested in `lewo_tests`. No task uses AI, touches pro
 
 ## Phase 2: User Story 2 – The page says which word a meaning belongs to (P1)
 
-- [ ] T007 [US2] In LookupView.vue show the word of a meaning inside its radio label, with lang and dir of the lookup language, when the meanings belong to more than one word and this word is not the typed one; show the line above the list only when all meanings belong to one other word. Reword vocabulary.lookup.base_form in every locale of catalogs.ts so that it is true for inflections and short forms, and add the new text. Component tests cover a mixed result, a result of one other word and a result of the typed word (FR-006, AC-US2-001) (depends: none) (validation: web-typecheck; web-test-unit; web-build)
+- [x] T007 [US2] In LookupView.vue show the word of a meaning inside its radio label, with lang and dir of the lookup language, when the meanings belong to more than one word and this word is not the typed one; show the line above the list only when all meanings belong to one other word. Reword vocabulary.lookup.base_form in every locale of catalogs.ts so that it is true for inflections and short forms, and add the new text. Component tests cover a mixed result, a result of one other word and a result of the typed word (FR-006, AC-US2-001) (depends: none) (validation: web-typecheck; web-test-unit; web-build)
 
 ## Phase 3: Documentation
 

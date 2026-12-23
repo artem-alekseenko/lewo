@@ -102,21 +102,38 @@ const inputLanguage = computed(() => languageOf(language.value));
 
 const meanings = computed((): readonly Meaning[] => result.value?.meanings ?? []);
 
+/** Case, stress marks and vowel points alone do not make another word. */
+function sameWord(left: string, right: string): boolean {
+  const collator = new Intl.Collator(lookedUpLanguage.value, { sensitivity: "base" });
+  return collator.compare(left, right) === 0;
+}
+
+/** The meanings belong to more than one word, e.g. a full word and its short form. */
+const mixedWords = computed(() => {
+  const first = meanings.value[0]?.typed.displayForm;
+  return (
+    first !== undefined &&
+    meanings.value.some((meaning) => !sameWord(meaning.typed.displayForm, first))
+  );
+});
+
 /**
- * Names the word whose meanings are shown when it is not the typed one: lookup serves
- * the base word of an inflection (FR-002). Case, stress marks and vowel points alone
- * do not make another word.
+ * Names the one word whose meanings are shown when it is not the typed one: lookup
+ * serves the base word of an inflection or the full word of a short form (025 FR-006).
  */
 const baseFormText = computed(() => {
   const word = meanings.value[0]?.typed.displayForm;
-  if (word === undefined) {
+  if (word === undefined || mixedWords.value || sameWord(word, lookedUpForm.value)) {
     return "";
   }
-  const collator = new Intl.Collator(lookedUpLanguage.value, { sensitivity: "base" });
-  return collator.compare(word, lookedUpForm.value) === 0
-    ? ""
-    : t("vocabulary.lookup.base_form", [text("word", word), text("typed", lookedUpForm.value)]);
+  return t("vocabulary.lookup.base_form", [text("word", word), text("typed", lookedUpForm.value)]);
 });
+
+/** The word a meaning row names: only in a mixed result and only when not the typed one. */
+function meaningWord(meaning: Meaning): string | undefined {
+  const word = meaning.typed.displayForm;
+  return mixedWords.value && !sameWord(word, lookedUpForm.value) ? word : undefined;
+}
 
 const chosenMeaning = computed(() =>
   meanings.value.find((meaning) => meaning.conceptId === chosenConceptId.value),
@@ -365,6 +382,14 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
             :value="meaning.conceptId"
           />
           <label :for="`${idPrefix}-meaning-${meaning.conceptId}`">
+            <span v-if="meaningWord(meaning) !== undefined" class="vocabulary-lookup__word">
+              {{ t("vocabulary.meanings.word_of") }}
+              <span
+                class="vocabulary-lookup__word-form"
+                :lang="lookedUpLanguage"
+                :dir="directionOf(lookedUpLanguage)"
+              >{{ meaningWord(meaning) }}</span>
+            </span>
             <span
               class="vocabulary-lookup__cue"
               :lang="meaning.cue.language"
@@ -474,6 +499,14 @@ function meaningLinks(meaning: Meaning): AttributionLink[] {
 
 .vocabulary-lookup__base-form {
   display: block;
+  font-weight: 600;
+}
+
+.vocabulary-lookup__word {
+  display: block;
+}
+
+.vocabulary-lookup__word-form {
   font-weight: 600;
 }
 

@@ -137,10 +137,82 @@ describe("vocabulary LookupView", () => {
     };
     await search(" things ");
     expect(wrapper.get('[role="status"] .vocabulary-lookup__base-form').text()).toBe(
-      "Showing results for “thing”, the base form of “things”.",
+      "Showing results for “thing”; “things” is a form of this word.",
     );
+    expect(wrapper.find(".vocabulary-lookup__word").exists()).toBe(false);
     await search("Thing");
     expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+  });
+
+  describe("the word of each meaning (025 FR-006)", () => {
+    const found = fixture("result-found-he-en-ru.json");
+    const [first, second] = found.meanings;
+    if (first === undefined || second === undefined) throw new Error("fixture has two meanings");
+    const ofWords = (firstWord: string, secondWord: string): LookupVocabularyResult => ({
+      ok: true,
+      result: {
+        ...found,
+        meanings: [
+          { ...first, typed: { ...first.typed, language: "en", displayForm: firstWord } },
+          { ...second, typed: { ...second.typed, language: "en", displayForm: secondWord } },
+        ],
+      },
+    });
+    const searchEnglish = async (response: LookupVocabularyResult, form: string) => {
+      const wrapper = mount(LookupView, {
+        props: {
+          languages: LANGUAGES,
+          initialLanguage: "en",
+          locale: "en",
+          lookup: vi.fn().mockResolvedValue(response),
+        },
+      });
+      await wrapper.get("#vocabulary-lookup-form").setValue(form);
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+      return wrapper;
+    };
+
+    it("names the other word inside the label of its meanings in a mixed result", async () => {
+      const wrapper = await searchEnglish(ofWords("tarpaulin", "tarp"), "tarp");
+      const rows = wrapper.findAll(".vocabulary-lookup__meaning");
+      const word = rows[0]?.get("label .vocabulary-lookup__word");
+      expect(word?.text()).toBe("Meaning of the word tarpaulin");
+      const form = word?.get(".vocabulary-lookup__word-form");
+      expect(form?.text()).toBe("tarpaulin");
+      expect(form?.attributes("lang")).toBe("en");
+      expect(form?.attributes("dir")).toBe("ltr");
+      expect(rows[1]?.find(".vocabulary-lookup__word").exists()).toBe(false);
+      expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+    });
+
+    it("names one other word only in the line above the list", async () => {
+      const wrapper = await searchEnglish(ofWords("tarpaulin", "Tarpaulin"), "tarp");
+      expect(wrapper.get('[role="status"] .vocabulary-lookup__base-form').text()).toBe(
+        "Showing results for “tarpaulin”; “tarp” is a form of this word.",
+      );
+      expect(wrapper.find(".vocabulary-lookup__word").exists()).toBe(false);
+    });
+
+    it("names no word when all meanings belong to the typed word", async () => {
+      const wrapper = await searchEnglish(ofWords("tarp", "tarp"), "Tarp");
+      expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+      expect(wrapper.find(".vocabulary-lookup__word").exists()).toBe(false);
+    });
+
+    it("gives the word the lang and dir of the lookup language", async () => {
+      const { wrapper } = await lookedUp({
+        ok: true,
+        result: {
+          ...found,
+          meanings: [first, { ...second, typed: { ...second.typed, displayForm: "סְפָרִים" } }],
+        },
+      });
+      const form = wrapper.get(".vocabulary-lookup__word-form");
+      expect(form.text()).toBe("סְפָרִים");
+      expect(form.attributes("lang")).toBe("he");
+      expect(form.attributes("dir")).toBe("rtl");
+    });
   });
 
   it("does not take vowel points for another word", async () => {
