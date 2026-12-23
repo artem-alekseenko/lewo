@@ -107,6 +107,14 @@ verifies and promotes a prebuilt candidate by digest. Use the documented
 exact-main recovery procedure after a missing or stale candidate.
 [Production release runbook](deploy/ansible/production-image-release.md)
 
+## Release announcements
+
+Every release to `lewo.app` that changes what users see or get adds an entry
+at the top of [docs/announcements.md](docs/announcements.md) in plain Russian,
+following the rules at the top of that file. Write it in the same PR as the
+released features, before merging. Describe only what already works on
+`lewo.app`. Ask the owner when it is unclear whether a change is visible.
+
 ## Commit messages
 
 Use `type(scope): describe the change (Task-ID)` for every authored commit.
