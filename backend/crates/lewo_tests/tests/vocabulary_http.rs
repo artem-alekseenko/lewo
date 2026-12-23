@@ -14,7 +14,8 @@
 //!   confirming it answers a Ready entry;
 //! - the list pages by cursor, and a delete answers an empty `204`;
 //! - the data source list is exactly the enabled sources of the registry with their
-//!   active versions, over in-test ports and over PostgreSQL as `lewo_knowledge`;
+//!   active versions, over in-test ports and over PostgreSQL as `lewo_knowledge`,
+//!   followed by the loaded frequency sources of feature 020 (FR-020);
 //! - the 61st lookup of one owner within a minute is `429 rate_limited` with
 //!   `Retry-After`.
 
@@ -204,10 +205,11 @@ fn provenance(entry_url: &str) -> ProvenanceEntry {
         attribution_url: AttributionUrl::parse(entry_url).expect("attribution url"),
         retrieved_at: ServerInstant::from_unix_micros(NOW_MICROS),
         rule_versions: RuleVersions {
-            normalization: rule("lexeme-normalization/1"),
-            mapping: rule("wiktextract-mapping/1"),
+            normalization: rule("lexeme-normalization/2"),
+            mapping: rule("wiktextract-mapping/3"),
             combining: rule("knowledge-combining/1"),
         },
+        derivation: None,
     }
 }
 
@@ -379,6 +381,10 @@ impl ActiveSourceStore for ActiveVersions {
         };
         let active = [DISABLED_SOURCE, SOURCE_ID, SECOND_SOURCE];
         Ok(active.map(summary).to_vec())
+    }
+    /// No frequency source is loaded, which changes nothing in the list.
+    async fn frequency_sources(&self) -> Result<Vec<SourceSummary>, KnowledgeStoreError> {
+        Ok(Vec::new())
     }
 }
 
@@ -941,6 +947,37 @@ FROM (VALUES
     ('disabled-dictionary', '20261201', 'active', '2026-12-05T08:00:00Z', NULL)
 ) AS v (source_id, label, status, activated_at, delete_after)";
 
+/// Both frequency sources of feature 020, loaded after the dictionary was activated.
+const STORED_FREQUENCY_SOURCES_SQL: &str = "\
+INSERT INTO knowledge.frequency_sources (source_id, source_name, version_label, file_digest,
+    licence_spdx, licence_url, change_notice, imported_at)
+VALUES
+    ('wordnet-3', 'WordNet', '3.0', decode(repeat('cd', 32), 'hex'), 'LicenseRef-WordNet-3.0',
+     'https://wordnet.princeton.edu/license-and-commercial-use',
+     'Sense counts and definitions of WordNet 3.0.', '2026-12-10T09:00:00Z'),
+    ('wordfreq-en', 'Wordfreq', '3.1.1', decode(repeat('ef', 32), 'hex'), 'CC-BY-SA-4.0',
+     'https://creativecommons.org/licenses/by-sa/4.0/',
+     'Zipf values of the English list large.', '2026-12-10T08:00:00Z')";
+
+/// Contract `SourceSummary` of a loaded frequency source (feature 020 FR-020).
+fn frequency_source_json(
+    id: &str,
+    name: &str,
+    label: &str,
+    imported_at: &str,
+    (licence_id, licence_url, change_notice): (&str, &str, &str),
+) -> Value {
+    json!({
+        "sourceId": id,
+        "sourceName": name,
+        "activeVersionLabel": label,
+        "activatedAt": imported_at,
+        "licenceId": licence_id,
+        "licenceUrl": licence_url,
+        "changeNotice": change_notice,
+    })
+}
+
 #[tokio::test]
 async fn vocabulary_http_data_sources_match_the_stored_registry() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
@@ -972,7 +1009,36 @@ async fn vocabulary_http_data_sources_match_the_stored_registry() -> Result<()> 
     let owner = db.connect_pool().await?;
     sqlx::raw_sql(STORED_SOURCES_SQL).execute(&owner).await?;
     let active = source_json(SOURCE_ID, "Wiktionary", "20261201", "2026-12-05T08:00:00Z");
-    assert_data_sources(&app, &[active]).await
+    // No frequency source is loaded yet, so the list is the dictionary sources only.
+    assert_data_sources(&app, std::slice::from_ref(&active)).await?;
+
+    // Loaded frequency sources follow the dictionary sources in source id order.
+    sqlx::raw_sql(STORED_FREQUENCY_SOURCES_SQL)
+        .execute(&owner)
+        .await?;
+    let wordfreq = frequency_source_json(
+        "wordfreq-en",
+        "Wordfreq",
+        "3.1.1",
+        "2026-12-10T08:00:00Z",
+        (
+            "CC-BY-SA-4.0",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+            "Zipf values of the English list large.",
+        ),
+    );
+    let wordnet = frequency_source_json(
+        "wordnet-3",
+        "WordNet",
+        "3.0",
+        "2026-12-10T09:00:00Z",
+        (
+            "LicenseRef-WordNet-3.0",
+            "https://wordnet.princeton.edu/license-and-commercial-use",
+            "Sense counts and definitions of WordNet 3.0.",
+        ),
+    );
+    assert_data_sources(&app, &[active, wordfreq, wordnet]).await
 }
 
 #[tokio::test]

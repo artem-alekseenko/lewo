@@ -20,7 +20,7 @@ use crate::application::revalidate::{
 };
 use crate::domain::lexeme::LexemeId;
 use crate::domain::normalization::LEXEME_NORMALIZATION_RULE;
-use crate::domain::provenance::{SourceId, SourceVersionId};
+use crate::domain::provenance::{Derivation, RuleVersion, SourceId, SourceVersionId};
 use crate::domain::sense::SenseId;
 
 const DELETE_WITHDRAWN_SQL: &str = "\
@@ -90,7 +90,7 @@ FROM changed
 WHERE e.record_kind = 'concept' AND e.record_id = changed.concept_id AND e.source_id = $1";
 
 const LEXEMES_SQL: &str = "\
-SELECT pg_catalog.uuid_send(lexeme_id), lang, normalized_form, display_form
+SELECT pg_catalog.uuid_send(lexeme_id), lang, normalized_form, display_form, search_key
 FROM knowledge.lexemes
 WHERE lexeme_id > pg_catalog.encode($1::bytea, 'hex')::uuid
 ORDER BY lexeme_id
@@ -114,8 +114,9 @@ WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND concept_key = ANY ($2::text[]) AND lang = 'en'
 ORDER BY concept_key, sense_key";
 
+/// A derived translation carries its rule and Cyrillic form (020 FR-008).
 const SNAPSHOT_TRANSLATIONS_SQL: &str = "\
-SELECT concept_key, lang, display_form
+SELECT concept_key, lang, display_form, derivation, derived_from
 FROM knowledge.l0_translations
 WHERE source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
   AND concept_key = ANY ($2::text[])
@@ -135,6 +136,14 @@ SET retrieved_at = pg_catalog.now()
 FROM changed
 WHERE e.record_kind = 'lexeme' AND e.record_id = changed.lexeme_id AND e.source_id = $1";
 
+/// The search key is derived from the stored normalized form, so it is no new content
+/// and keeps the provenance (feature 020 FR-004).
+const UPDATE_SEARCH_KEYS_SQL: &str = "\
+UPDATE knowledge.lexemes AS l
+SET search_key = r.search_key
+FROM UNNEST($1::bytea[], $2::text[]) AS r (id, search_key)
+WHERE l.lexeme_id = pg_catalog.encode(r.id, 'hex')::uuid";
+
 const UPDATE_GLOSSES_SQL: &str = "\
 UPDATE knowledge.senses AS s
 SET gloss = r.gloss
@@ -142,7 +151,8 @@ FROM UNNEST($1::bytea[], $2::text[]) AS r (id, gloss)
 WHERE s.sense_id = pg_catalog.encode(r.id, 'hex')::uuid AND s.gloss <> r.gloss";
 
 /// Moves sense entries to the new version `$1`. An entry with unchanged content,
-/// licence, declaration and rules keeps its retrieval time.
+/// licence, declaration, rules and derivation keeps its retrieval time. The derivation
+/// is set from the new version, so a sense gains or loses the mark (020 FR-008).
 const CONFIRM_SENSES_SQL: &str = "\
 UPDATE knowledge.provenance_entries AS e
 SET source_version_id = v.source_version_id,
@@ -152,13 +162,19 @@ SET source_version_id = v.source_version_id,
     normalization_rule_version = $5,
     mapping_rule_version = $6,
     combining_rule_version = $7,
+    derivation = r.derivation,
+    derived_from = r.derived_from,
     retrieved_at = CASE
         WHEN r.changed
           OR (e.declaration_version, e.licence_spdx, e.normalization_rule_version,
-              e.mapping_rule_version, e.combining_rule_version)
-             IS DISTINCT FROM (v.declaration_version, d.licence_spdx, $5, $6, $7)
+              e.mapping_rule_version, e.combining_rule_version, e.derivation,
+              e.derived_from)
+             IS DISTINCT FROM
+             (v.declaration_version, d.licence_spdx, $5, $6, $7, r.derivation,
+              r.derived_from)
         THEN pg_catalog.now() ELSE e.retrieved_at END
-FROM UNNEST($2::bytea[], $3::text[], $4::boolean[]) AS r (id, url, changed),
+FROM UNNEST($2::bytea[], $3::text[], $4::boolean[], $8::text[], $9::text[])
+         AS r (id, url, changed, derivation, derived_from),
      knowledge.source_versions AS v
 JOIN knowledge.source_declarations AS d
   ON d.source_id = v.source_id AND d.declaration_version = v.declaration_version
@@ -226,6 +242,12 @@ WHERE NOT EXISTS (SELECT 1 FROM knowledge.senses AS s WHERE s.concept_id = c.con
     SELECT 1 FROM knowledge.provenance_entries AS p
     WHERE p.record_kind = 'concept' AND p.record_id = c.concept_id)";
 
+/// lexeme, lang, normalized form, display form, search key.
+type LexemeRow = (Vec<u8>, String, String, String, Option<String>);
+
+/// concept key, lang, display form, derivation rule, derived-from form.
+type TranslationRow = (String, String, String, Option<String>, Option<String>);
+
 /// The activation transaction of one `imported` version.
 pub(super) struct PgActivationSession {
     pub(super) transaction: Transaction<'static, Postgres>,
@@ -259,7 +281,7 @@ impl RevalidationSession for PgActivationSession {
         after: LexemeId,
         limit: u32,
     ) -> Result<Vec<StoredLexeme>, ActivationStoreError> {
-        let rows: Vec<(Vec<u8>, String, String, String)> = sqlx::query_as(LEXEMES_SQL)
+        let rows: Vec<LexemeRow> = sqlx::query_as(LEXEMES_SQL)
             .bind(after.as_bytes().as_slice())
             .bind(i64::from(limit))
             .fetch_all(&mut *self.transaction)
@@ -283,15 +305,18 @@ impl RevalidationSession for PgActivationSession {
             });
         }
         rows.into_iter()
-            .map(|(id, language, normalized_form, display_form)| {
-                Ok(StoredLexeme {
-                    senses: senses.remove(&id).unwrap_or_default(),
-                    lexeme_id: LexemeId::from_bytes(uuid_bytes(id)?),
-                    language,
-                    normalized_form,
-                    display_form,
-                })
-            })
+            .map(
+                |(id, language, normalized_form, display_form, search_key)| {
+                    Ok(StoredLexeme {
+                        senses: senses.remove(&id).unwrap_or_default(),
+                        lexeme_id: LexemeId::from_bytes(uuid_bytes(id)?),
+                        language,
+                        normalized_form,
+                        display_form,
+                        search_key,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -305,7 +330,7 @@ impl RevalidationSession for PgActivationSession {
             .fetch_all(&mut *self.transaction)
             .await
             .map_err(unavailable)?;
-        let translations: Vec<(String, String, String)> = sqlx::query_as(SNAPSHOT_TRANSLATIONS_SQL)
+        let translations: Vec<TranslationRow> = sqlx::query_as(SNAPSHOT_TRANSLATIONS_SQL)
             .bind(self.version_id.as_bytes().as_slice())
             .bind(keys)
             .fetch_all(&mut *self.transaction)
@@ -316,14 +341,23 @@ impl RevalidationSession for PgActivationSession {
             let url = attribution_url(&title).map_err(|_| ActivationStoreError::Unavailable)?;
             let concept = concepts.entry(key).or_default();
             concept.glosses.push((gloss, url.as_str().to_owned()));
-            concept.forms.push((language, title));
+            concept.forms.push((language, title, None));
         }
-        for (key, language, form) in translations {
+        for (key, language, form, rule, derived_from) in translations {
+            let derivation = match (rule, derived_from) {
+                (None, None) => None,
+                (Some(rule), Some(derived_from)) => Some(Derivation {
+                    rule: RuleVersion::parse(&rule)
+                        .map_err(|_| ActivationStoreError::Unavailable)?,
+                    derived_from,
+                }),
+                _ => return Err(ActivationStoreError::Unavailable),
+            };
             concepts
                 .entry(key)
                 .or_default()
                 .forms
-                .push((language, form));
+                .push((language, form, derivation));
         }
         Ok(concepts)
     }
@@ -358,6 +392,13 @@ impl RevalidationSession for PgActivationSession {
             .map_err(unavailable)?;
         let urls: Vec<&str> = senses.iter().map(|s| s.attribution_url.as_str()).collect();
         let changed: Vec<bool> = senses.iter().map(|sense| sense.changed).collect();
+        let (rules, derived_from): (Vec<Option<&str>>, Vec<Option<&str>>) = senses
+            .iter()
+            .map(|sense| match &sense.derivation {
+                Some(d) => (Some(d.rule.as_str()), Some(d.derived_from.as_str())),
+                None => (None, None),
+            })
+            .unzip();
         sqlx::query(CONFIRM_SENSES_SQL)
             .bind(self.version_id.as_bytes().as_slice())
             .bind(&ids)
@@ -366,6 +407,25 @@ impl RevalidationSession for PgActivationSession {
             .bind(LEXEME_NORMALIZATION_RULE)
             .bind(WIKTEXTRACT_MAPPING_RULE)
             .bind(KNOWLEDGE_COMBINING_RULE)
+            .bind(rules)
+            .bind(derived_from)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn store_search_keys(
+        &mut self,
+        keys: &[(LexemeId, String)],
+    ) -> Result<(), ActivationStoreError> {
+        let (ids, keys): (Vec<&[u8]>, Vec<&str>) = keys
+            .iter()
+            .map(|(id, key)| (id.as_bytes().as_slice(), key.as_str()))
+            .unzip();
+        sqlx::query(UPDATE_SEARCH_KEYS_SQL)
+            .bind(ids)
+            .bind(keys)
             .execute(&mut *self.transaction)
             .await
             .map_err(unavailable)?;

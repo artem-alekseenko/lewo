@@ -94,8 +94,8 @@ const SEED_SQL: [&str; 4] = [
          combining_rule_version)
      SELECT 'sense', format('0190f5d2-0000-7000-800%s-%s', kind, lpad(n::text, 12, '0'))::uuid,
             v.source_id, v.declaration_version, v.source_version_id, 'CC-BY-SA-4.0',
-            'https://en.wiktionary.org/wiki/rights', now(), 'lexeme-normalization/1',
-            'wiktextract-mapping/1', 'knowledge-combining/1'
+            'https://en.wiktionary.org/wiki/rights', now(), 'lexeme-normalization/2',
+            'wiktextract-mapping/3', 'knowledge-combining/1'
        FROM generate_series(1, $1::int) AS n, generate_series(2, 3) AS kind,
             knowledge.source_versions AS v
       WHERE v.status = 'active'",

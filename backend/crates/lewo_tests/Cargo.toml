@@ -40,6 +40,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 anyhow = "1.0.105"
 async-trait = { workspace = true }
 base64 = "0.23.1"
+flate2 = { workspace = true }
 hex = { workspace = true }
 hmac = { workspace = true }
 jsonwebtoken = { workspace = true }

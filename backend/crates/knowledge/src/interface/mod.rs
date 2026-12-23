@@ -6,6 +6,7 @@
 //! composition use to check and read senses of a concept (data-model.md public
 //! interface, FR-004, FR-019).
 
+pub mod frequency_import;
 pub mod snapshot_import;
 
 use std::sync::Arc;

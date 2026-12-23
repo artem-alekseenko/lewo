@@ -193,6 +193,13 @@ is upgraded or the finding is gone. Do not add blanket CVE wildcards.
   "schema_version": 1,
   "scan": "image-vulnerability",
   "fail_severities": ["CRITICAL", "HIGH"],
-  "exceptions": []
+  "exceptions": [
+    {
+      "vulnerability_id": "CVE-2026-146838",
+      "pkg_name": "libc6",
+      "installed_version": "2.41-12+deb13u6",
+      "reason": "Owner-approved 2026-12-23. Overflow in wcrtomb/wcsrtombs only for the CP1255 charset of the yi_US locale; the distroless runtime ships no locales and the Rust application never selects one. Needs local access. Debian marks it minor for trixie with no fixed package; the newest cc-debian13 digest is the pinned one. Remove when distroless ships a fixed libc6."
+    }
+  ]
 }
 ```

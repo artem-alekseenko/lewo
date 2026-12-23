@@ -13,6 +13,10 @@
 //! 3. Each stored lexeme is compared with the new version in batches. A sense whose
 //!    text and attribution are still listed gets the new source version. A sense that
 //!    is listed with other text or attribution is updated with new provenance.
+//!    Each lexeme whose stored search key is missing or differs from the key of the
+//!    current normalization rule gets that key (feature 020 FR-004). The derivation
+//!    mark of a sense is compared like the other provenance values: a sense whose form
+//!    the version derives gets it, and one whose form it lists loses it (020 FR-008).
 //! 4. Every other provenance entry of the source is removed. A sense without any
 //!    remaining entry becomes `withdrawn`.
 //!
@@ -26,7 +30,8 @@ use async_trait::async_trait;
 
 use super::activate_version::ActivationStoreError;
 use crate::domain::lexeme::LexemeId;
-use crate::domain::normalization::normalize;
+use crate::domain::normalization::{lookup_key, normalize};
+use crate::domain::provenance::Derivation;
 use crate::domain::sense::SenseId;
 
 /// Stored lexemes compared with the new version at a time.
@@ -39,6 +44,8 @@ pub struct StoredLexeme {
     pub language: String,
     pub normalized_form: String,
     pub display_form: String,
+    /// The stored search key; `None` for a row written before the column existed.
+    pub search_key: Option<String>,
     /// Senses of the source's own concepts; empty when it confirms none.
     pub senses: Vec<StoredEntry>,
 }
@@ -57,8 +64,9 @@ pub struct StoredEntry {
 pub struct SnapshotConcept {
     /// Glosses with their attribution URL, in source order.
     pub glosses: Vec<(String, String)>,
-    /// (language tag, display form) of the headwords and the translations.
-    pub forms: Vec<(String, String)>,
+    /// (language tag, display form, derivation) of the headwords and the
+    /// translations; the derivation is set on a form the source derived.
+    pub forms: Vec<(String, String, Option<Derivation>)>,
 }
 
 /// A lexeme that the new version still lists, with its confirmed senses.
@@ -78,6 +86,8 @@ pub struct ConfirmedSense {
     pub attribution_url: String,
     /// The served content differs from the stored one, so the provenance is new.
     pub changed: bool,
+    /// Set when the version only derives the form of the sense (020 FR-008).
+    pub derivation: Option<Derivation>,
 }
 
 /// Writes of one revalidation, all inside the activation transaction.
@@ -107,6 +117,12 @@ pub trait RevalidationSession: Send {
 
     /// Stores confirmed content and moves its provenance to the new version.
     async fn confirm(&mut self, lexemes: &[ConfirmedLexeme]) -> Result<(), ActivationStoreError>;
+
+    /// Stores the search key of each lexeme.
+    async fn store_search_keys(
+        &mut self,
+        keys: &[(LexemeId, String)],
+    ) -> Result<(), ActivationStoreError>;
 
     /// Moves the provenance of concepts and lexemes with a confirmed sense, removes the
     /// entries left at an older version, withdraws senses without provenance and
@@ -139,8 +155,28 @@ pub async fn revalidate<S: RevalidationSession + ?Sized>(
             .filter_map(|lexeme| compare(lexeme, &snapshot))
             .collect();
         session.confirm(&confirmed).await?;
+        let keys = outdated_search_keys(&lexemes)?;
+        if !keys.is_empty() {
+            session.store_search_keys(&keys).await?;
+        }
     }
     session.remove_unconfirmed().await
+}
+
+/// The current search key of every lexeme whose stored key is missing or outdated.
+/// A stored form without a key cannot have been stored, so it stops the activation.
+fn outdated_search_keys(
+    lexemes: &[StoredLexeme],
+) -> Result<Vec<(LexemeId, String)>, ActivationStoreError> {
+    let mut keys = Vec::new();
+    for lexeme in lexemes {
+        let key = lookup_key(&lexeme.language, &lexeme.normalized_form)
+            .map_err(|_| ActivationStoreError::Unavailable)?;
+        if lexeme.search_key.as_deref() != Some(key.as_str()) {
+            keys.push((lexeme.lexeme_id, key));
+        }
+    }
+    Ok(keys)
 }
 
 /// Compares a stored lexeme with the new version. `None` means that the version
@@ -158,21 +194,25 @@ fn compare(
         let Some((first_gloss, first_url)) = concept.glosses.first() else {
             continue;
         };
-        let known_forms = listed_forms.len();
-        listed_forms.extend(
-            concept
-                .forms
-                .iter()
-                .filter(|(language, form)| {
-                    *language == lexeme.language
-                        && normalize(language, form)
-                            .is_ok_and(|form| form.normalized() == lexeme.normalized_form)
-                })
-                .map(|(_, form)| form.as_str()),
-        );
-        if listed_forms.len() == known_forms {
+        let forms: Vec<&(String, String, Option<Derivation>)> = concept
+            .forms
+            .iter()
+            .filter(|(language, form, _)| {
+                *language == lexeme.language
+                    && normalize(language, form)
+                        .is_ok_and(|form| form.normalized() == lexeme.normalized_form)
+            })
+            .collect();
+        if forms.is_empty() {
             continue;
         }
+        listed_forms.extend(forms.iter().map(|(_, form, _)| form.as_str()));
+        // A form the version lists for this sense is not derived, as in combining.
+        let derivation = if forms.iter().any(|(_, _, derivation)| derivation.is_none()) {
+            None
+        } else {
+            forms[0].2.clone()
+        };
         let same_gloss = concept.glosses.iter().any(|(g, _)| *g == sense.gloss);
         let same_url = concept
             .glosses
@@ -193,6 +233,7 @@ fn compare(
             }
             .clone(),
             changed: !(same_gloss && same_url),
+            derivation,
         });
     }
     let first_form = *listed_forms.first()?;
@@ -222,6 +263,7 @@ mod tests {
     };
     use crate::application::activate_version::ActivationStoreError;
     use crate::domain::lexeme::LexemeId;
+    use crate::domain::provenance::{Derivation, RuleVersion};
     use crate::domain::sense::SenseId;
 
     const URL: &str = "https://en.wiktionary.org/wiki/dog";
@@ -238,6 +280,7 @@ mod tests {
             language: language.to_owned(),
             normalized_form: form.to_lowercase(),
             display_form: form.to_owned(),
+            search_key: None,
             senses: keys.iter().enumerate().map(entry).collect(),
         }
     }
@@ -247,7 +290,7 @@ mod tests {
             glosses: vec![(gloss.to_owned(), url.to_owned())],
             forms: forms
                 .iter()
-                .map(|(language, form)| ((*language).to_owned(), (*form).to_owned()))
+                .map(|(language, form)| ((*language).to_owned(), (*form).to_owned(), None))
                 .collect(),
         }
     }
@@ -303,6 +346,32 @@ mod tests {
         assert!(confirmed.senses[0].changed);
     }
 
+    #[test]
+    fn a_sense_is_derived_only_while_every_listed_form_of_it_is_derived() {
+        let derivation = Derivation {
+            rule: RuleVersion::parse("sr-cyrl-latn/1").expect("rule"),
+            derived_from: "пас".to_owned(),
+        };
+        let stored = lexeme(1, "sr-Latn", "pas", &["a"]);
+        let derived = |forms: &[&str]| {
+            let mut concept = concept("gloss a", URL, &[("en", "dog")]);
+            for form in forms {
+                let mark = form.starts_with('p').then(|| derivation.clone());
+                concept
+                    .forms
+                    .push(("sr-Latn".to_owned(), (*form).to_owned(), mark));
+            }
+            let confirmed = compare(&stored, &snapshot(&[("a", concept)])).expect("listed");
+            let sense = &confirmed.senses[0];
+            assert_eq!(sense.sense_id, SenseId::from_bytes([10; 16]));
+            sense.derivation.clone()
+        };
+        // Lowercase `p` marks a derived form, uppercase `P` a listed one.
+        assert_eq!(derived(&["pas"]), Some(derivation.clone()));
+        assert_eq!(derived(&["Pas"]), None);
+        assert_eq!(derived(&["pas", "Pas"]), None);
+    }
+
     /// Records the order of the steps; `fails` makes `confirm` fail.
     #[derive(Default)]
     struct FakeSession {
@@ -311,6 +380,7 @@ mod tests {
         fails: bool,
         steps: Vec<&'static str>,
         confirmed: Vec<ConfirmedLexeme>,
+        search_keys: Vec<(LexemeId, String)>,
     }
 
     #[async_trait]
@@ -358,18 +428,32 @@ mod tests {
             Ok(())
         }
 
+        async fn store_search_keys(
+            &mut self,
+            keys: &[(LexemeId, String)],
+        ) -> Result<(), ActivationStoreError> {
+            self.steps.push("keys");
+            self.search_keys.extend_from_slice(keys);
+            Ok(())
+        }
+
         async fn remove_unconfirmed(&mut self) -> Result<(), ActivationStoreError> {
             self.steps.push("remove");
             Ok(())
         }
     }
 
+    /// Lexeme 1 has no search key, 2 an outdated one and 3 the current one.
     fn session(fails: bool) -> FakeSession {
+        let with_key = |mut lexeme: StoredLexeme, key: &str| {
+            lexeme.search_key = Some(key.to_owned());
+            lexeme
+        };
         FakeSession {
             lexemes: vec![
                 lexeme(1, "en", "dog", &["a"]),
-                lexeme(2, "en", "fish", &["gone"]),
-                lexeme(3, "ru", "пёс", &["a"]),
+                with_key(lexeme(2, "en", "fish", &["gone"]), "físh"),
+                with_key(lexeme(3, "ru", "пёс", &["a"]), "пёс"),
             ],
             snapshot: snapshot(&[(
                 "a",
@@ -386,10 +470,17 @@ mod tests {
         revalidate(&mut session).await.expect("revalidated");
         assert_eq!(
             session.steps,
-            ["delete", "follow", "confirm", "confirm", "remove"]
+            ["delete", "follow", "confirm", "keys", "confirm", "remove"]
         );
         let ids: Vec<LexemeId> = session.confirmed.iter().map(|l| l.lexeme_id).collect();
         assert_eq!(ids, [[1; 16], [3; 16]].map(LexemeId::from_bytes));
+        assert_eq!(
+            session.search_keys,
+            [
+                (LexemeId::from_bytes([1; 16]), "dog".to_owned()),
+                (LexemeId::from_bytes([2; 16]), "fish".to_owned()),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -400,5 +491,6 @@ mod tests {
             Err(ActivationStoreError::Unavailable)
         );
         assert_eq!(session.steps, ["delete", "follow"]);
+        assert!(session.search_keys.is_empty());
     }
 }

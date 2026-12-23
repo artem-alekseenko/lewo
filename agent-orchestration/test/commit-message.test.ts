@@ -61,6 +61,21 @@ test("repeated task numbers get distinct commit IDs and long titles fit the head
   assert.match(campaignCommitHeader({ ...task, sourcePlanLocator: "tasks.md" }), /\(LEWO-PLAN-ABABABABABAB-T028\)$/);
 });
 
+test("campaign header drops story labels and parenthesized references", () => {
+  const header = campaignCommitHeader({
+    taskKey: "t004",
+    planDigest: `sha256:${"ab".repeat(32)}`,
+    sourcePlanLocator: "specs/020-lexical-frequency/tasks.md",
+    instruction:
+      "[US1] Change backend/crates/knowledge/src/domain/normalization.rs to `lexeme-normalization/2` (FR-001). Tests cover marks. (depends: none) (validation: cargo-clippy)",
+  });
+  assert.equal(
+    header,
+    "chore(knowledge): change normalization.rs to lexeme-normalization/2 (LEWO-020-T004)",
+  );
+  assert.doesNotThrow(() => lintCommitMessage(header));
+});
+
 test("commit worker uses the frozen task, preserves trailers and reuses the same commit on retry", () => {
   const locator = "specs/006-isolated-test-stand/tasks.md";
   const taskKey = "t012";

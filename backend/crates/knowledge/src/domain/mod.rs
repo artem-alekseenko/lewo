@@ -34,11 +34,13 @@ macro_rules! uuid_id {
 }
 
 pub mod concept;
+pub mod frequency;
 pub mod language;
 pub mod lexeme;
 pub mod normalization;
 pub mod provenance;
 pub mod sense;
+pub mod serbian;
 
 /// Why a knowledge domain value cannot be constructed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

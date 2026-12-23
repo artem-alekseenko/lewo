@@ -13,6 +13,7 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::PgQueryResult;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 
+/// Tables of feature 018 (6001–6007).
 const KNOWLEDGE_TABLES: &[&str] = &[
     "concepts",
     "inbox_processed_events",
@@ -26,6 +27,16 @@ const KNOWLEDGE_TABLES: &[&str] = &[
     "source_declarations",
     "source_quota_ledger",
     "source_versions",
+];
+
+/// Tables added by 6009 (020, data-model.md "New tables (6009)").
+const FREQUENCY_TABLES: &[&str] = &[
+    "form_frequencies",
+    "frequency_builds",
+    "frequency_sources",
+    "meaning_ranks",
+    "queue_units",
+    "sense_counts",
 ];
 
 /// Reviewed ledger up to and including the `knowledge` 6xxx band (later bands excluded).
@@ -70,7 +81,13 @@ async fn assert_knowledge_schema(pool: &PgPool) -> Result<()> {
     )
     .fetch_all(pool)
     .await?;
-    assert_eq!(tables, KNOWLEDGE_TABLES, "unexpected knowledge table set");
+    let mut expected: Vec<&str> = KNOWLEDGE_TABLES
+        .iter()
+        .chain(FREQUENCY_TABLES)
+        .copied()
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(tables, expected, "unexpected knowledge table set");
 
     let foreign_fks: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
@@ -267,9 +284,18 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
         );
     }
     let combined = knowledge_ledger_migrator()?;
-    assert!(combined.migrations.iter().any(|m| m.version == 6001));
-    assert!(combined.migrations.iter().any(|m| m.version == 6002));
-    assert!(combined.migrations.iter().any(|m| m.version == 6003));
+    let band: Vec<i64> = combined
+        .migrations
+        .iter()
+        .map(|m| m.version)
+        .filter(|v| v / 1000 == 6)
+        .collect();
+    assert_eq!(
+        band,
+        [
+            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011
+        ]
+    );
     Ok(())
 }
 
@@ -399,6 +425,367 @@ async fn knowledge_migrations_replay_on_database_with_001_004_data() -> Result<(
     );
     assert!(added.iter().all(|v| *v / 1000 == 6), "{added:?}");
     assert_knowledge_schema(&pool).await?;
+
+    pool.close().await;
+    db.cleanup().await
+}
+
+/// Columns added by 6008 (020, data-model.md "Changed tables (6008)").
+const SEARCH_KEY_COLUMNS: &[&str] = &[
+    "l0_translations.derivation",
+    "l0_translations.derived_from",
+    "l0_translations.search_key",
+    "lexemes.search_key",
+    "provenance_entries.derivation",
+    "provenance_entries.derived_from",
+];
+
+/// Every knowledge row as JSON without the 6008 columns, so rows before and after compare.
+async fn knowledge_rows(pool: &PgPool) -> Result<Vec<String>> {
+    let mut rows = Vec::new();
+    // Table names come from the constant list above, not from input.
+    for table in KNOWLEDGE_TABLES {
+        let sql = format!(
+            "SELECT '{table}:' || (to_jsonb(t) - 'search_key' - 'derivation' - 'derived_from')::text
+               FROM knowledge.{table} t ORDER BY 1"
+        );
+        rows.extend(
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
+                .fetch_all(pool)
+                .await?,
+        );
+    }
+    Ok(rows)
+}
+
+/// The reviewed ledger up to and including `last`.
+fn ledger_through(last: i64) -> Result<Migrator> {
+    let migrations: Vec<_> = knowledge_ledger_migrator()?
+        .migrations
+        .iter()
+        .filter(|migration| migration.version <= last)
+        .cloned()
+        .collect();
+    let mut migrator = Migrator::with_migrations(migrations);
+    migrator.set_locking(true);
+    Ok(migrator)
+}
+
+/// Columns with type, nullability, default and collation, and constraints with definitions.
+async fn knowledge_shape(pool: &PgPool) -> Result<(Vec<String>, Vec<String>)> {
+    let columns = sqlx::query_scalar(
+        "SELECT table_name::text || '.' || column_name::text || ' ' || data_type::text || ' '
+                || is_nullable::text || ' ' || coalesce(column_default::text, '-') || ' '
+                || coalesce(collation_name::text, '-')
+           FROM information_schema.columns
+          WHERE table_schema = 'knowledge' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await?;
+    let constraints = sqlx::query_scalar(
+        "SELECT c.conname::text || ' ' || pg_get_constraintdef(c.oid)
+           FROM pg_catalog.pg_constraint c
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+          WHERE n.nspname = 'knowledge' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok((columns, constraints))
+}
+
+/// T001: 6008 applies to a database holding 018 rows, keeps them, and changes no key or
+/// existing column; it only adds nullable columns, their checks and indexes.
+#[tokio::test]
+async fn knowledge_migration_6008_keeps_018_rows_and_existing_columns() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("knowledge_mig_6008").await?;
+    let pool = db.connect_pool().await?;
+    ledger_through(6007)?
+        .run(&pool)
+        .await
+        .context("apply the ledger up to 6007")?;
+    assert!(!applied_versions(&pool).await?.contains(&6008));
+
+    // Representative 018 rows: an L0 image, a lexeme, concept, sense and provenance.
+    for sql in [
+        "INSERT INTO knowledge.source_versions (source_version_id, source_id,
+             declaration_version, version_label, file_digest, status, imported_at, activated_at)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'wiktionary-en-wiktextract', 1, 'a',
+                 decode(repeat('ab', 32), 'hex'), 'active', now(), now())",
+        "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang, lookup_key,
+             display_form, pos, gloss, concept_key, base_form)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'dog-1', 'en', 'dog', 'dog', 'noun',
+                 'a domestic animal', 'dog|noun|a domestic animal', NULL)",
+        "INSERT INTO knowledge.l0_translations (source_version_id, concept_key, lang, lookup_key,
+             display_form, variant_tags, position)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'dog|noun|a domestic animal', 'ru',
+                 'собака', 'соба́ка', '{}', 0)",
+        "INSERT INTO knowledge.lexemes (lexeme_id, lang, normalized_form, subject_type,
+             lexical_category, display_form)
+         VALUES ('0190f5d2-0000-7000-8000-000000000101', 'ru', 'собака', 'word', 'noun',
+                 'соба́ка')",
+        "INSERT INTO knowledge.concepts (concept_id, source_id, concept_key, status)
+         VALUES ('0190f5d2-0000-7000-8000-000000000201', 'wiktionary-en-wiktextract',
+                 'dog|noun|a domestic animal', 'candidate')",
+        "INSERT INTO knowledge.senses (sense_id, lexeme_id, concept_id, gloss, status)
+         VALUES ('0190f5d2-0000-7000-8000-000000000301', '0190f5d2-0000-7000-8000-000000000101',
+                 '0190f5d2-0000-7000-8000-000000000201', 'a domestic animal', 'candidate')",
+        "INSERT INTO knowledge.provenance_entries (record_kind, record_id, source_id,
+             declaration_version, source_version_id, licence_spdx, attribution_url, retrieved_at,
+             normalization_rule_version, mapping_rule_version, combining_rule_version)
+         VALUES ('sense', '0190f5d2-0000-7000-8000-000000000301', 'wiktionary-en-wiktextract', 1,
+                 '0190f5d2-0000-7000-8000-000000000001', 'CC-BY-SA-4.0',
+                 'https://en.wiktionary.org/wiki/dog', now(), 'n/1', 'm/1', 'c/1')",
+    ] {
+        sqlx::query(sql)
+            .execute(&pool)
+            .await
+            .context("018 fixture row")?;
+    }
+    let rows_before = knowledge_rows(&pool).await?;
+    let (columns_before, constraints_before) = knowledge_shape(&pool).await?;
+
+    // Only 6008: later migrations add tables and keys of their own (tested below).
+    ledger_through(6008)?
+        .run(&pool)
+        .await
+        .context("apply 6008 over 018 rows")?;
+    assert!(applied_versions(&pool).await?.contains(&6008));
+
+    assert_eq!(
+        knowledge_rows(&pool).await?,
+        rows_before,
+        "018 rows must be kept"
+    );
+    let new_values: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM knowledge.l0_translations
+                  WHERE search_key IS NOT NULL OR derivation IS NOT NULL
+                     OR derived_from IS NOT NULL)
+              + (SELECT COUNT(*) FROM knowledge.lexemes WHERE search_key IS NOT NULL)
+              + (SELECT COUNT(*) FROM knowledge.provenance_entries
+                  WHERE derivation IS NOT NULL OR derived_from IS NOT NULL)",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(new_values, 0, "no row is backfilled");
+
+    let (columns_after, constraints_after) = knowledge_shape(&pool).await?;
+    let added_columns: Vec<&String> = columns_after
+        .iter()
+        .filter(|column| !columns_before.contains(column))
+        .collect();
+    let added_names: Vec<&str> = added_columns
+        .iter()
+        .map(|column| column.split(' ').next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        added_names, SEARCH_KEY_COLUMNS,
+        "only the 6008 columns are added"
+    );
+    assert!(
+        added_columns.iter().all(|c| c.contains(" text YES - ")),
+        "6008 columns are nullable text without default: {added_columns:?}"
+    );
+    assert!(
+        columns_before.iter().all(|c| columns_after.contains(c)),
+        "existing columns must be unchanged"
+    );
+    assert!(
+        constraints_before
+            .iter()
+            .all(|c| constraints_after.contains(c)),
+        "existing keys and constraints must be unchanged"
+    );
+    let added_constraints: Vec<&String> = constraints_after
+        .iter()
+        .filter(|c| !constraints_before.contains(c))
+        .collect();
+    assert!(
+        !added_constraints.is_empty() && added_constraints.iter().all(|c| c.contains(" CHECK ")),
+        "6008 adds only checks: {added_constraints:?}"
+    );
+
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_catalog.pg_indexes
+          WHERE schemaname = 'knowledge' AND indexname::text IN (
+              'l0_translations_search_key_idx', 'lexemes_search_key_idx',
+              'lexemes_search_key_missing_idx')
+          ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+        indexes,
+        [
+            "l0_translations_search_key_idx",
+            "lexemes_search_key_idx",
+            "lexemes_search_key_missing_idx"
+        ]
+    );
+
+    // A derivation needs its source form: both or neither.
+    let err = sqlx::query(
+        "UPDATE knowledge.l0_translations SET derivation = 'sr-cyrl-latn/1'
+          WHERE lookup_key = 'собака'",
+    )
+    .execute(&pool)
+    .await
+    .expect_err("a derivation without derived_from must be rejected");
+    let code = err.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"), "{err}");
+
+    pool.close().await;
+    db.cleanup().await
+}
+
+fn assert_check_violation(result: sqlx::Result<PgQueryResult>, what: &str) {
+    let err = result.expect_err(what);
+    let code = err.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"), "{what}: {err}");
+}
+
+async fn row_count(pool: &PgPool, table: &str) -> Result<i64> {
+    // Table names come from FREQUENCY_TABLES, not from input.
+    let sql = format!("SELECT COUNT(*)::bigint FROM knowledge.{table}");
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await?)
+}
+
+/// T002: 6009 tables refuse zero counts and values (DM-004), require exactly one of a
+/// position and a lemma for a queue unit, and cascade from their source or build.
+#[tokio::test]
+async fn knowledge_migration_6009_checks_and_cascades() -> Result<()> {
+    const VERSION: &str = "0190f5d2-0000-7000-8000-000000000001";
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("knowledge_mig_6009").await?;
+    let pool = migrate_with_knowledge(&db).await?;
+    assert!(applied_versions(&pool).await?.contains(&6009));
+
+    for sql in [
+        "INSERT INTO knowledge.source_versions (source_version_id, source_id,
+             declaration_version, version_label, file_digest, status, imported_at, activated_at)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'wiktionary-en-wiktextract', 1, 'a',
+                 decode(repeat('ab', 32), 'hex'), 'active', now(), now())",
+        "INSERT INTO knowledge.frequency_sources (source_id, source_name, version_label,
+             file_digest, licence_spdx, licence_url, change_notice, imported_at)
+         VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', decode(repeat('cd', 32), 'hex'),
+                 'CC-BY-SA-4.0', 'https://github.com/rspeer/wordfreq', 'unchanged', now()),
+                ('wordnet-3', 'WordNet', '3.0', decode(repeat('ef', 32), 'hex'),
+                 'LicenseRef-WordNet', 'https://wordnet.princeton.edu/license-and-commercial-use',
+                 'unchanged', now())",
+        "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+         VALUES ('wordfreq-en', 'run', 5.30)",
+        "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'run%2:38:00::', 'run', 'v', 'move fast', 12),
+                ('wordnet-3', 'run%1:04:00::', 'run', 'n', 'a race', NULL)",
+        "INSERT INTO knowledge.frequency_builds (source_version_id, wordfreq_digest,
+             wordnet_digest, normalization_rule, queue_rule, link_rule, built_at)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', decode(repeat('cd', 32), 'hex'),
+                 decode(repeat('ef', 32), 'hex'), 'lexeme-normalization/2',
+                 'frequency-queue/1', 'wordnet-link/1', now())",
+        "INSERT INTO knowledge.queue_units (source_version_id, lookup_key, display_form,
+             form_zipf, lemma_zipf, position, folded_into)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'run', 'run', 5.30, 5.40, 1, NULL),
+                ('0190f5d2-0000-7000-8000-000000000001', 'runs', 'runs', 4.20, NULL, NULL,
+                 'run'),
+                ('0190f5d2-0000-7000-8000-000000000001', 'zyx', 'zyx', NULL, NULL, 2, NULL)",
+        "INSERT INTO knowledge.meaning_ranks (source_version_id, concept_key, english_key,
+             wordnet_sense_key, tag_count, prefix_rank)
+         VALUES ('0190f5d2-0000-7000-8000-000000000001', 'run|verb|move fast', 'run',
+                 'run%2:38:00::', 12, 1)",
+    ] {
+        sqlx::query(sql)
+            .execute(&pool)
+            .await
+            .context("6009 fixture row")?;
+    }
+
+    // DM-004: unknown is absent, never zero.
+    assert_check_violation(
+        sqlx::query(
+            "INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+             VALUES ('wordfreq-en', 'the', 0)",
+        )
+        .execute(&pool)
+        .await,
+        "a zero Zipf value must be rejected",
+    );
+    assert_check_violation(
+        sqlx::query(
+            "INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+                 tag_count)
+             VALUES ('wordnet-3', 'run%2:38:01::', 'run', 'v', 'flow', 0)",
+        )
+        .execute(&pool)
+        .await,
+        "a zero WordNet count must be rejected",
+    );
+    assert_check_violation(
+        sqlx::query(
+            "INSERT INTO knowledge.meaning_ranks (source_version_id, concept_key, english_key,
+                 wordnet_sense_key, tag_count, prefix_rank)
+             VALUES ($1::uuid, 'run|noun|a race', 'run', 'run%1:04:00::', 0, NULL)",
+        )
+        .bind(VERSION)
+        .execute(&pool)
+        .await,
+        "a zero rank count must be rejected",
+    );
+    assert_check_violation(
+        sqlx::query("UPDATE knowledge.queue_units SET form_zipf = 0 WHERE lookup_key = 'run'")
+            .execute(&pool)
+            .await,
+        "a zero form Zipf must be rejected",
+    );
+
+    // A unit has exactly one of a position and a lemma it is folded into.
+    for (key, position, folded_into) in [("both", Some(3), Some("run")), ("neither", None, None)] {
+        assert_check_violation(
+            sqlx::query(
+                "INSERT INTO knowledge.queue_units (source_version_id, lookup_key,
+                     display_form, position, folded_into)
+                 VALUES ($1::uuid, $2, $2, $3, $4)",
+            )
+            .bind(VERSION)
+            .bind(key)
+            .bind(position)
+            .bind(folded_into)
+            .execute(&pool)
+            .await,
+            "a unit needs exactly one of position and folded_into",
+        );
+    }
+    assert_unique_violation(
+        sqlx::query(
+            "INSERT INTO knowledge.queue_units (source_version_id, lookup_key, display_form,
+                 position)
+             VALUES ($1::uuid, 'walk', 'walk', 1)",
+        )
+        .bind(VERSION)
+        .execute(&pool)
+        .await,
+        "a position is unique within a build",
+    );
+
+    // Deleting a source deletes its rows; deleting a dictionary version deletes its build.
+    sqlx::query("DELETE FROM knowledge.frequency_sources WHERE source_id = 'wordnet-3'")
+        .execute(&pool)
+        .await?;
+    assert_eq!(row_count(&pool, "sense_counts").await?, 0);
+    assert_eq!(row_count(&pool, "form_frequencies").await?, 1);
+    sqlx::query("DELETE FROM knowledge.source_versions WHERE source_version_id = $1::uuid")
+        .bind(VERSION)
+        .execute(&pool)
+        .await?;
+    for table in ["frequency_builds", "queue_units", "meaning_ranks"] {
+        assert_eq!(
+            row_count(&pool, table).await?,
+            0,
+            "{table} follows its version"
+        );
+    }
 
     pool.close().await;
     db.cleanup().await
