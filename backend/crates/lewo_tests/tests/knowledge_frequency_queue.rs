@@ -814,6 +814,39 @@ async fn knowledge_frequency_queue_stores_meaning_ranks_of_each_word() -> Result
     Ok(())
 }
 
+/// Feature 025 FR-002: a full word stored on senses changes no unit and no
+/// meaning rank of the next build.
+#[tokio::test]
+async fn knowledge_frequency_queue_alternative_of_changes_no_unit_or_rank() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_alternative_of").await?;
+    seed_meaning_ranks(&owner).await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("build without links")?;
+    let before = (units_text(&owner).await?, ranks_text(&owner).await?);
+    assert!(!before.0.is_empty() && !before.1.is_empty());
+
+    // Ranked meanings, an untranslated word, an inflection and a word with an
+    // inflection sense all name `car` as their full word.
+    let linked = sqlx::query(
+        "UPDATE knowledge.l0_entry_senses SET alternative_of = 'car'
+          WHERE source_version_id::text = $1 AND lookup_key <> 'car'",
+    )
+    .bind(ACTIVE_VERSION)
+    .execute(&owner)
+    .await?
+    .rows_affected();
+    assert_eq!(linked, 15, "every sense but that of car names it");
+
+    build_queue(&store).await.context("build with links")?;
+    assert_eq!(
+        (units_text(&owner).await?, ranks_text(&owner).await?),
+        before,
+        "units and meaning ranks are byte-equal"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn knowledge_frequency_queue_page_size_keeps_units_and_ranks() -> Result<()> {
     let env = PostgresTestEnv::start().await?;

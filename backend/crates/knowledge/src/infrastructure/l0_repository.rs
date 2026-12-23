@@ -38,12 +38,13 @@ RETURNING pg_catalog.uuid_send(source_version_id),
 const INSERT_ENTRY_SENSES_SQL: &str = "\
 INSERT INTO knowledge.l0_entry_senses
     (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss, concept_key,
-     base_form)
+     base_form, alternative_of)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.sense_key, r.lang, r.lookup_key,
-       r.display_form, r.pos, r.gloss, r.concept_key, r.base_form
+       r.display_form, r.pos, r.gloss, r.concept_key, r.base_form, r.alternative_of
 FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-            $8::text[], $9::text[])
-     AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key, base_form)
+            $8::text[], $9::text[], $10::text[])
+     AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key, base_form,
+           alternative_of)
 RETURNING lang";
 
 /// The same translation can appear on two entry lines of one word and part of
@@ -296,6 +297,11 @@ impl L0ImportSession for PgL0ImportSession {
                 .bind(
                     rows.iter()
                         .map(|r| r.base_form.as_deref())
+                        .collect::<Vec<Option<&str>>>(),
+                )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.alternative_of.as_deref())
                         .collect::<Vec<Option<&str>>>(),
                 )
                 .fetch_all(&mut *self.transaction)
