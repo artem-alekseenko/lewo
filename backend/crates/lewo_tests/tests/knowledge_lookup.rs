@@ -323,6 +323,86 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
     Ok(())
 }
 
+/// Feature 025 FR-004: the source returns the links of a form as full word and gloss
+/// of the linking sense. The word named by most senses comes first, then the one
+/// named earliest in the file; a sense without a link and a word without links give
+/// nothing.
+#[tokio::test]
+async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_alternative_forms")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              alternative_of)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, t.pos, t.gloss, t.full_word
+         FROM knowledge.source_versions,
+              (VALUES ('94:s0', 'fone', 'noun', 'Abbreviation of foehn.', 'foehn'),
+                      ('95:s0', 'fone', 'noun', 'Alternative spelling of phone.', 'phone'),
+                      ('95:s1', 'fone', 'verb', 'Alternative spelling of phone; to call.',
+                       'phone'),
+                      ('95:s2', 'fone', 'noun', 'A sense of its own.', NULL),
+                      ('96:s0', 'tho', 'adv', 'Alternative form of though.', 'though'),
+                      ('97:s0', 'tho', 'pron', 'Alternative form of thou.', 'thou'))
+              AS t (key, form, pos, gloss, full_word)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert alternative forms")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let links = |key: &'static str| {
+        let source = &source;
+        async move {
+            let found = source
+                .alternative_forms(&lang("en"), key)
+                .await
+                .map_err(|e| anyhow::anyhow!("alternative forms of {key}: {e:?}"))?;
+            Ok::<_, anyhow::Error>(
+                found
+                    .into_iter()
+                    .map(|link| (link.full_word, link.gloss.as_str().to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+        }
+    };
+    let pairs = |expected: &[(&str, &str)]| -> Vec<(String, String)> {
+        expected
+            .iter()
+            .map(|&(word, gloss)| (word.to_owned(), gloss.to_owned()))
+            .collect()
+    };
+
+    assert_eq!(
+        links("fone").await?,
+        pairs(&[
+            ("phone", "Alternative spelling of phone."),
+            ("phone", "Alternative spelling of phone; to call."),
+            ("foehn", "Abbreviation of foehn."),
+        ]),
+        "the word named by most senses comes first, each link with its gloss"
+    );
+    assert_eq!(
+        links("tho").await?,
+        pairs(&[
+            ("though", "Alternative form of though."),
+            ("thou", "Alternative form of thou."),
+        ]),
+        "equally named words keep the order of the file"
+    );
+    assert_eq!(links("dog").await?, pairs(&[]), "a word without links");
+    Ok(())
+}
+
 /// Feature 020 FR-008: the source answers a derived L0 row with its rule and the
 /// Cyrillic form it comes from, whether the row is the looked-up form or a
 /// translation. Listed rows and English entry forms answer with none.
