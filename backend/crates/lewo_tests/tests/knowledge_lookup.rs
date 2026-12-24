@@ -13,10 +13,13 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use async_trait::async_trait;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{Cue, LookupRequest, LookupResult, Meaning, lookup};
 use knowledge::application::ports::KnowledgeSource;
-use knowledge::application::ports::source::SourceRequest;
+use knowledge::application::ports::source::{
+    FormLink, FormLinkKind, SourceAnswer, SourceDeclaration, SourceError, SourceRequest,
+};
 use knowledge::application::ports::store::{KnowledgeStoreError, LexemeRecord, LookupOutcome};
 use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
@@ -206,14 +209,15 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
         assert!(unknown.meanings.is_empty());
     }
 
-    // `dogs` and `houndes` have only untranslated senses that name a base word.
+    // `dogs` and `houndes` have only untranslated senses that name a base word. Each
+    // sense is a structural note (feature 028 FR-002), so `dogs` has no own meaning.
     let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
     for (key, form, base) in [("90:s0", "dogs", "dog"), ("91:s0", "houndes", "zzyzx")] {
         sqlx::query(
             "INSERT INTO knowledge.l0_entry_senses
                  (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
                   concept_key, base_form)
-             SELECT source_version_id, $1, 'en', $2, $2, 'noun', 'plural', $2, $3
+             SELECT source_version_id, $1, 'en', $2, $2, 'noun', 'plural of ' || $3, $2, $3
              FROM knowledge.source_versions WHERE status = 'active'",
         )
         .bind(key)
@@ -323,12 +327,12 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
     Ok(())
 }
 
-/// Feature 025 FR-004: the source returns the links of a form as full word and gloss
-/// of the linking sense. The word named by most senses comes first, then the one
-/// named earliest in the file; a sense without a link and a word without links give
-/// nothing.
+/// Feature 025 FR-004: `form_links` returns the links of a form to its full words as
+/// alternative links with the gloss of the linking sense. The word named by most senses
+/// comes first, then the one named earliest in the file; a sense without a link and a
+/// word without links give nothing.
 #[tokio::test]
-async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> Result<()> {
+async fn wiktionary_source_returns_alternative_links_in_order_with_glosses() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env
         .create_isolated_database("knowledge_lookup_alternative_forms")
@@ -364,13 +368,19 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
         let source = &source;
         async move {
             let found = source
-                .alternative_forms(&lang("en"), key)
+                .form_links(&lang("en"), key)
                 .await
-                .map_err(|e| anyhow::anyhow!("alternative forms of {key}: {e:?}"))?;
+                .map_err(|e| anyhow::anyhow!("form links of {key}: {e:?}"))?;
+            ensure!(
+                found
+                    .iter()
+                    .all(|link| link.kind == FormLinkKind::Alternative),
+                "only alternative links: {found:?}"
+            );
             Ok::<_, anyhow::Error>(
                 found
                     .into_iter()
-                    .map(|link| (link.full_word, link.gloss.as_str().to_owned()))
+                    .map(|link| (link.word, link.gloss.as_str().to_owned()))
                     .collect::<Vec<_>>(),
             )
         }
@@ -403,9 +413,102 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
     Ok(())
 }
 
+/// Feature 028 data-model.md, Form link: one read returns the links of a form with
+/// kind, word and gloss of the linking sense. Inflections come before alternatives;
+/// inside each kind the word that most senses name comes first, then the one named
+/// earliest in the file, then source order. A row with both columns gives two links.
+#[tokio::test]
+async fn wiktionary_source_returns_form_links_by_kind_in_order_with_glosses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_form_links")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              base_form, alternative_of)
+         SELECT source_version_id, t.key, 'en', 'colours', 'colours', t.pos, t.gloss,
+                t.base, t.full_word
+         FROM knowledge.source_versions,
+              (VALUES ('93:s0', 'noun', 'plural of color; alternative spelling of colors',
+                       'color', 'colors'),
+                      ('93:s1', 'verb',
+                       'third-person singular simple present indicative of colour',
+                       'colour', NULL),
+                      ('94:s0', 'noun', 'Alternative form of kolours.', NULL, 'kolours'),
+                      ('94:s1', 'noun', 'A sense of its own.', NULL, NULL),
+                      ('95:s0', 'noun', 'plural of colour', 'colour', NULL))
+              AS t (key, pos, gloss, base, full_word)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert form links")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let links = |key: &'static str| {
+        let source = &source;
+        async move {
+            let found = source
+                .form_links(&lang("en"), key)
+                .await
+                .map_err(|e| anyhow::anyhow!("form links of {key}: {e:?}"))?;
+            Ok::<_, anyhow::Error>(
+                found
+                    .into_iter()
+                    .map(|link| (link.kind, link.word, link.gloss.as_str().to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+        }
+    };
+
+    let both = "plural of color; alternative spelling of colors";
+    assert_eq!(
+        links("colours").await?,
+        vec![
+            (
+                FormLinkKind::Inflection,
+                "colour".to_owned(),
+                "third-person singular simple present indicative of colour".to_owned()
+            ),
+            (
+                FormLinkKind::Inflection,
+                "colour".to_owned(),
+                "plural of colour".to_owned()
+            ),
+            (
+                FormLinkKind::Inflection,
+                "color".to_owned(),
+                both.to_owned()
+            ),
+            (
+                FormLinkKind::Alternative,
+                "colors".to_owned(),
+                both.to_owned()
+            ),
+            (
+                FormLinkKind::Alternative,
+                "kolours".to_owned(),
+                "Alternative form of kolours.".to_owned()
+            ),
+        ],
+        "inflections first; the base word named by most senses leads; equally named full \
+         words keep the order of the file; the row with both columns gives two links"
+    );
+    assert_eq!(links("dog").await?, Vec::new(), "a word without links");
+    Ok(())
+}
+
 /// Feature 025 FR-004, FR-005 (AC-US1-001, AC-US1-002, AC-US1-004): a form without
 /// a native-language translation serves its full word's meanings first, then its own
-/// meanings without the link senses, with the outcome of the joined list. A full word
+/// meanings without its structural notes (feature 028 FR-001 to FR-003), with the
+/// outcome of the joined list. A full word
 /// without a translation gives way to the next one or to the typed result; two words
 /// naming each other end; a word with its own translation is served as before. An
 /// inflection reaches the full word of its base word (AC-US1-003), also when the base
@@ -535,15 +638,15 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
             text: "ночь".to_owned()
         }
     );
-    let nite_forms: Vec<&str> = nite
-        .meanings
-        .iter()
-        .map(|m| m.typed.display_form.as_str())
-        .collect();
+    // Feature 028 FR-002, FR-003: the two notes of `nite` are left out, but its linked
+    // sense that adds "dark" explains itself, so it stays as an own meaning.
     assert_eq!(
-        nite_forms,
-        ["night"],
-        "every sense of nite is a link: {nite:#?}"
+        listed(&nite),
+        [
+            ("night", "The time of darkness."),
+            ("nite", "Alternative spelling of nyte; dark."),
+        ],
+        "{nite:#?}"
     );
 
     // Two words naming each other: each lookup ends with its own result.
@@ -559,30 +662,32 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
     // `dog` has its own translation, so its link to `dogge` is not followed.
     assert_eq!(look("dog").await?, dog_before);
 
-    // AC-US1-003: `tarps` → its base word `tarp` → its full word `tarpaulin`. The
-    // joined list holds the meaning of `tarpaulin`, then the base word's own verb.
+    // AC-US1-003, feature 028 FR-001, FR-003: `tarps` → its base word `tarp` → its full
+    // word `tarpaulin`. The joined list holds the meaning of `tarpaulin`, then the own
+    // verb of the base word, then the own meaning of `tarps`; the notes of `tarps` and
+    // `tarp` are not listed.
     sqlx::query(
         "INSERT INTO knowledge.l0_entry_senses
              (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
               concept_key, base_form)
-         SELECT source_version_id, '111:s0', 'en', 'tarps', 'tarps', 'noun', 'plural of tarp',
-                'c-tarps', 'tarp'
-         FROM knowledge.source_versions WHERE status = 'active'",
+         SELECT source_version_id, t.key, 'en', 'tarps', 'tarps', 'noun', t.gloss, t.concept,
+                t.base
+         FROM knowledge.source_versions,
+              (VALUES ('111:s0', 'plural of tarp', 'c-tarps', 'tarp'),
+                      ('111:s1', 'Sailors, in slang.', 'c-tarps-sailors', NULL))
+              AS t (key, gloss, concept, base)
+         WHERE status = 'active'",
     )
     .execute(&operator)
     .await
     .context("insert tarps")?;
     let tarps = look("tarps").await?;
-    let tarps_forms: Vec<(&str, &str)> = tarps
-        .meanings
-        .iter()
-        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
-        .collect();
     assert_eq!(
-        tarps_forms,
+        listed(&tarps),
         [
             ("tarpaulin", "A heavy waterproof cloth."),
             ("tarp", "To cover with a tarpaulin."),
+            ("tarps", "Sailors, in slang."),
         ],
         "{tarps:#?}"
     );
@@ -651,6 +756,296 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
         }
     );
     assert_eq!(vets.outcome, LookupOutcome::Found, "{vets:#?}");
+    Ok(())
+}
+
+/// The Wiktionary source whose read of form links fails (feature 028 FM-001).
+struct FailingLinks(WiktionarySource);
+
+#[async_trait]
+impl KnowledgeSource for FailingLinks {
+    fn declaration(&self) -> &SourceDeclaration {
+        self.0.declaration()
+    }
+
+    fn mapping_rule(&self) -> &str {
+        self.0.mapping_rule()
+    }
+
+    async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        self.0.lookup(request).await
+    }
+
+    async fn form_links(&self, _: &LanguageTag, _: &str) -> Result<Vec<FormLink>, SourceError> {
+        Err(SourceError::Unavailable)
+    }
+}
+
+/// Display form and gloss of each meaning, in result order.
+fn listed(result: &LookupResult) -> Vec<(&str, &str)> {
+    result
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
+        .collect()
+}
+
+/// Feature 028 FR-001, FR-003, FM-001: when a base word answers, the result holds its
+/// meanings and then the typed form's own meaning, without the structural note
+/// (AC-US1-001, AC-US1-003). A form with its own native-language translation and a
+/// form whose base word has no useful translation keep their result, notes included
+/// (AC-US1-004, AC-US1-005). A failed read of links names no base word, so the typed
+/// form's result is served with every meaning.
+#[tokio::test]
+async fn lookup_keeps_the_own_meanings_of_a_form_whose_base_word_answers() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_own_meanings")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, base_form)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, 'noun', t.gloss, t.concept,
+                t.base
+         FROM knowledge.source_versions,
+              (VALUES ('120:s0', 'colours', 'plural of colour', 'c-colours-note', 'colour'),
+                      ('120:s1', 'colours', 'Flag denoting the nationality of a vessel',
+                       'c-colours-flag', NULL),
+                      ('121:s0', 'colour', 'The spectral composition of visible light.',
+                       'c-colour', NULL),
+                      ('122:s0', 'hues', 'plural of hue', 'c-hues-note', 'hue'),
+                      ('122:s1', 'hues', 'Shades of one colour.', 'c-hues', NULL),
+                      ('123:s0', 'hue', 'A colour.', 'c-hue', NULL),
+                      ('124:s0', 'gleams', 'plural of gleam', 'c-gleams-note', 'gleam'),
+                      ('124:s1', 'gleams', 'Faint glints.', 'c-gleams', NULL),
+                      ('125:s0', 'gleam', 'A faint light.', 'c-gleam', NULL))
+              AS t (key, form, gloss, concept, base)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert forms and base words")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-colour', 'ru', 'цвет'), ('c-hues', 'ru', 'оттенки'),
+                      ('c-hue', 'ru', 'оттенок'))
+              AS t (concept, lang, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert translations")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let wiktionary = || WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"));
+    let source: Arc<dyn KnowledgeSource> = Arc::new(wiktionary()?);
+    let linked = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let failing: Arc<dyn KnowledgeSource> = Arc::new(FailingLinks(wiktionary()?));
+    let failing = SourceRegistry::build(&order, &[failing]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let look = |which: &'static str, form: &'static str| {
+        let (store, quota) = (&store, &quota);
+        let registry = if which == "failing" {
+            &failing
+        } else {
+            &linked
+        };
+        async move {
+            lookup(store, quota, registry, &request("en", form))
+                .await
+                .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))
+        }
+    };
+    // Untranslated meanings of one word with equal support keep no fixed order.
+    let sorted = |result: &LookupResult| {
+        let mut listed: Vec<(String, String)> = listed(result)
+            .into_iter()
+            .map(|(form, gloss)| (form.to_owned(), gloss.to_owned()))
+            .collect();
+        listed.sort();
+        listed
+    };
+    let pairs = |expected: &[(&str, &str)]| -> Vec<(String, String)> {
+        expected
+            .iter()
+            .map(|(form, gloss)| ((*form).to_owned(), (*gloss).to_owned()))
+            .collect()
+    };
+
+    // FM-001 first, before any lookup of `colours` is stored: the typed form's result
+    // with the note, because no base word is named.
+    let unlinked = look("failing", "colours").await?;
+    assert_eq!(
+        sorted(&unlinked),
+        pairs(&[
+            ("colours", "Flag denoting the nationality of a vessel"),
+            ("colours", "plural of colour"),
+        ]),
+        "{unlinked:#?}"
+    );
+    assert_eq!(unlinked.outcome, LookupOutcome::Partial, "{unlinked:#?}");
+
+    // AC-US1-001, AC-US1-003: the translated meaning of `colour` first, then the own
+    // meaning of `colours`; the note is not listed.
+    let colours = look("wiktionary", "colours").await?;
+    assert_eq!(
+        listed(&colours),
+        [
+            ("colour", "The spectral composition of visible light."),
+            ("colours", "Flag denoting the nationality of a vessel"),
+        ],
+        "{colours:#?}"
+    );
+    assert_eq!(
+        colours.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "цвет".to_owned()
+        }
+    );
+    // ru is covered, fr of the request is not.
+    assert_eq!(colours.outcome, LookupOutcome::Partial, "{colours:#?}");
+    assert_attributed(&colours)?;
+
+    // AC-US1-004: `hues` has its own Russian translation, so its base word is not
+    // asked and its note stays.
+    let hues = look("wiktionary", "hues").await?;
+    assert_eq!(
+        listed(&hues),
+        [("hues", "Shades of one colour."), ("hues", "plural of hue")],
+        "{hues:#?}"
+    );
+
+    // AC-US1-005: `gleam` has no translation either, so `gleams` keeps its result.
+    let gleams = look("wiktionary", "gleams").await?;
+    assert_eq!(
+        sorted(&gleams),
+        pairs(&[("gleams", "Faint glints."), ("gleams", "plural of gleam")]),
+        "{gleams:#?}"
+    );
+    assert_eq!(gleams.outcome, LookupOutcome::Partial, "{gleams:#?}");
+    Ok(())
+}
+
+/// Feature 028 FR-001, FR-003, FR-004: a base word translated only into French is the
+/// earlier result. When a later full word answers in the native language, its own
+/// meanings follow those of the full word; when no later step answers, they are
+/// joined with the typed form's own meanings. Notes of the typed form and of that base
+/// word are not listed.
+#[tokio::test]
+async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_earlier_result")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, alternative_of, base_form)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, 'noun', t.gloss, t.concept,
+                t.full_word, t.base
+         FROM knowledge.source_versions,
+              (VALUES ('130:s0', 'gaols', 'plural of gaol', 'c-gaols-note', NULL, 'gaol'),
+                      ('130:s1', 'gaols', 'Alternative spelling of jails.', 'c-gaols-alt',
+                       'jails', NULL),
+                      ('130:s2', 'gaols', 'Old prisons, in slang.', 'c-gaols-own', NULL,
+                       NULL),
+                      ('131:s0', 'gaol', 'A prison.', 'c-gaol', NULL, NULL),
+                      ('132:s0', 'jails', 'Places of confinement.', 'c-jails', NULL, NULL),
+                      ('133:s0', 'byres', 'plural of byre', 'c-byres-note', NULL, 'byre'),
+                      ('133:s1', 'byres', 'Cattle stalls, in slang.', 'c-byres-own', NULL,
+                       NULL),
+                      ('134:s0', 'byre', 'A cow shed.', 'c-byre', NULL, NULL),
+                      ('134:s1', 'byre', 'Alternative form of bire.', 'c-byre-alt', 'bire',
+                       NULL),
+                      ('135:s0', 'bire', 'An old shed.', 'c-bire', NULL, NULL))
+              AS t (key, form, gloss, concept, full_word, base)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert forms, base words and full words")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-gaol', 'fr', 'prison'), ('c-jails', 'ru', 'тюрьмы'),
+                      ('c-byre', 'fr', 'étable'))
+              AS t (concept, lang, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert translations")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let source: Arc<dyn KnowledgeSource> =
+        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let look = |form: &'static str| {
+        let (store, quota, registry) = (&store, &quota, &registry);
+        async move {
+            lookup(store, quota, registry, &request("en", form))
+                .await
+                .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))
+        }
+    };
+
+    // `gaols` → base word `gaol` (French only), then its full word `jails` (Russian):
+    // the full word, the earlier result, then the own meaning of `gaols`.
+    let gaols = look("gaols").await?;
+    assert_eq!(
+        listed(&gaols),
+        [
+            ("jails", "Places of confinement."),
+            ("gaol", "A prison."),
+            ("gaols", "Old prisons, in slang."),
+        ],
+        "{gaols:#?}"
+    );
+    assert_eq!(
+        gaols.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "тюрьмы".to_owned()
+        }
+    );
+    assert_eq!(gaols.outcome, LookupOutcome::Found, "{gaols:#?}");
+    assert_attributed(&gaols)?;
+
+    // `byres` → `byre` (French only) → its full word `bire` without a translation: no
+    // later step answers, so the earlier result is joined with the own meaning of
+    // `byres`. The note of `byre` is not listed.
+    let byres = look("byres").await?;
+    assert_eq!(
+        listed(&byres),
+        [
+            ("byre", "A cow shed."),
+            ("byres", "Cattle stalls, in slang."),
+        ],
+        "{byres:#?}"
+    );
+    assert_eq!(byres.outcome, LookupOutcome::Partial, "{byres:#?}");
     Ok(())
 }
 

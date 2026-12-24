@@ -150,13 +150,22 @@ pub struct SourceAnswer {
     pub senses: Vec<SourceSense>,
 }
 
-/// One sense of a form that names its full word, such as a clipping or an
-/// alternative spelling (025 FR-004).
+/// What a form link says the other word is (028 data-model.md, Form link).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FormLinkKind {
+    /// The sense names the base word of an inflected form.
+    Inflection,
+    /// The sense names the full word of a clipping or an alternative spelling.
+    Alternative,
+}
+
+/// One link of a sense of a form to another word, with the gloss of that sense.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AlternativeForm {
-    /// The full word named by the sense.
-    pub full_word: String,
-    /// English gloss of the sense that names the full word.
+pub struct FormLink {
+    pub kind: FormLinkKind,
+    /// The base word or full word named by the sense.
+    pub word: String,
+    /// English gloss of the linking sense.
     pub gloss: Gloss,
 }
 
@@ -199,24 +208,16 @@ pub trait KnowledgeSource: Send + Sync {
     /// requested languages only.
     async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError>;
 
-    /// Base words of an inflected form, most frequent first. Only a local source may
-    /// implement this, because the call is not under the quota guard.
-    async fn base_forms(
+    /// Links of the senses of a form to base words and full words, one per linking
+    /// sense and kind: inflections first, then alternatives. Inside each kind the word
+    /// that most senses name comes first, then the one named earliest in the file,
+    /// then source order. Only a local source may implement this, because the call is
+    /// not under the quota guard.
+    async fn form_links(
         &self,
         _language: &LanguageTag,
         _lookup_key: &str,
-    ) -> Result<Vec<String>, SourceError> {
-        Ok(Vec::new())
-    }
-
-    /// Links of a form to its full words, one per linking sense. The word that most
-    /// senses name comes first, then the one named earliest in the file. Only a local
-    /// source may implement this, because the call is not under the quota guard.
-    async fn alternative_forms(
-        &self,
-        _language: &LanguageTag,
-        _lookup_key: &str,
-    ) -> Result<Vec<AlternativeForm>, SourceError> {
+    ) -> Result<Vec<FormLink>, SourceError> {
         Ok(Vec::new())
     }
 }

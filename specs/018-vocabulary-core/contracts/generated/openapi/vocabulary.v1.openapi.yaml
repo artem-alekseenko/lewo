@@ -666,7 +666,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Meaning'
-          maxItems: 20
+          maxItems: 60
         languageSetVersion:
           $ref: '#/components/schemas/LanguageSetVersion'
       unevaluatedProperties:

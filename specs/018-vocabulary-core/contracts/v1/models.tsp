@@ -46,7 +46,7 @@ model LookupRequest {
 
 model LookupResult {
   outcome: LookupOutcome;
-  @maxItems(20)
+  @maxItems(60)
   meanings: Meaning[];
   languageSetVersion: LanguageSetVersion;
 }
