@@ -18,8 +18,9 @@
 //!    store one result and reuse its identifiers.
 //! 5. Reread the committed rows and return them, never raw source answers.
 //! 6. When no meaning of the typed form has a translation, repeat the steps for the
-//!    base words that a local source names for it (`things` → `thing`) and return the
-//!    first result with a translation. Its meanings belong to the base word.
+//!    base words that a local source names for it (`things` → `thing`). The first one
+//!    with a native-language translation is returned joined with the typed form's own
+//!    meanings, which leave out its structural notes (feature 028 FR-001, FR-003).
 //! 7. When no base word has a native-language translation, repeat the steps for the
 //!    full words that a local source names for the typed form (`tarp` → `tarpaulin`,
 //!    feature 025 FR-004). The first one whose joined list has one is returned:
@@ -49,9 +50,11 @@ use super::combine::{
     CombinedConcept, CombinedSense, ExistingConcept, KNOWLEDGE_COMBINING_RULE, MatchKey,
     SenseSupport, SourceContribution, SourceSenseRef, combine,
 };
+use super::form_note::is_structural_note;
+use super::join_result::{JoinGroups, join_result};
 use super::ports::quota::{QuotaGrant, QuotaGuard};
 use super::ports::source::{
-    AlternativeForm, KnowledgeSource, PrivacyClass, QuotaUnit, SourceAnswer, SourceError,
+    FormLink, FormLinkKind, KnowledgeSource, PrivacyClass, QuotaUnit, SourceAnswer, SourceError,
     SourceRequest,
 };
 use super::ports::store::{
@@ -192,31 +195,51 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     if typed.outcome == LookupOutcome::SourceUnavailable || reached == Translated::ForUser {
         return Ok(typed);
     }
+    // One read gives the base words and full words of the typed form (028 FR-007).
+    let links = form_links(registry, request).await?;
+    let own = own_meanings(&typed, &links);
     // The first result that serves the user better without a native-language
     // translation is served only when no later step finds one (feature 025 FR-004).
     let mut better = None;
     let mut bases = Vec::new();
-    for base in base_forms(registry, request).await? {
-        let request = LookupRequest {
+    for base in linked_words(&links, FormLinkKind::Inflection, MAX_BASE_FORMS) {
+        let base_request = LookupRequest {
             form: base,
             ..request.clone()
         };
-        let result = lookup_form(store, quota, registry, telemetry, &request).await?;
-        if serves_natively(&result, &request, reached, &mut better) {
-            return Ok(result);
+        let result = lookup_form(store, quota, registry, telemetry, &base_request).await?;
+        if serves_natively(&result, &base_request, reached, &mut better) {
+            let groups = JoinGroups {
+                answered: &result,
+                led: None,
+                earlier: None,
+                own: &own,
+            };
+            return Ok(join_result(request, &groups));
         }
-        bases.push((request, result));
+        bases.push((base_request, result));
     }
     // The typed form first, then each base word (feature 025 FR-004).
-    let led = std::iter::once((request, &typed)).chain(bases.iter().map(|(r, result)| (r, result)));
-    for (form, result) in led {
+    let found = through_full_words(
+        store,
+        quota,
+        registry,
+        telemetry,
+        (request, &typed, &links),
+        reached,
+        &mut better,
+    );
+    if let Some(joined) = found.await? {
+        return Ok(joined);
+    }
+    for (base_request, result) in &bases {
+        let base_links = form_links(registry, base_request).await?;
         let found = through_full_words(
             store,
             quota,
             registry,
             telemetry,
-            form,
-            result,
+            (base_request, result, &base_links),
             reached,
             &mut better,
         );
@@ -225,6 +248,34 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         }
     }
     Ok(better.unwrap_or(typed))
+}
+
+/// The meanings of `result` that are not structural notes of a form with these
+/// `links` (028 FR-002, FR-003).
+fn own_meanings(result: &LookupResult, links: &[FormLink]) -> LookupResult {
+    LookupResult {
+        outcome: result.outcome,
+        meanings: result
+            .meanings
+            .iter()
+            .filter(|meaning| {
+                !is_structural_note(&meaning.gloss_en, !meaning.translations.is_empty(), links)
+            })
+            .cloned()
+            .collect(),
+    }
+}
+
+/// The words of `links` of this `kind` in link order without repeats, at most `limit`.
+fn linked_words(links: &[FormLink], kind: FormLinkKind, limit: usize) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for link in links.iter().filter(|link| link.kind == kind) {
+        if !words.contains(&link.word) {
+            words.push(link.word.clone());
+        }
+    }
+    words.truncate(limit);
+    words
 }
 
 /// Whether `result` has a native-language translation. Otherwise it is kept in
@@ -248,34 +299,25 @@ fn serves_natively(
 
 /// The first joined list through a full word of `form` with a native-language
 /// translation (feature 025 FR-004, FR-005); a joined list that only serves the user
-/// better than `reached` goes to `better` as [`serves_natively`] states. `result` is
-/// the result of `form`: the typed form or one of its base words.
-#[allow(clippy::too_many_arguments)]
+/// better than `reached` goes to `better` as [`serves_natively`] states. `leading`
+/// holds `form`, its result and its links: the typed form or one of its base words.
 async fn through_full_words<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
     registry: &SourceRegistry,
     telemetry: &dyn LookupTelemetry,
-    form: &LookupRequest,
-    result: &LookupResult,
+    leading: (&LookupRequest, &LookupResult, &[FormLink]),
     reached: Translated,
     better: &mut Option<LookupResult>,
 ) -> Result<Option<LookupResult>, LookupError> {
-    let links = alternative_forms(registry, form).await?;
-    let mut full_words: Vec<&str> = Vec::new();
-    for link in &links {
-        if !full_words.contains(&link.full_word.as_str()) {
-            full_words.push(&link.full_word);
-        }
-    }
-    full_words.truncate(MAX_FULL_WORDS);
-    for full_word in full_words {
+    let (form, result, links) = leading;
+    for full_word in linked_words(links, FormLinkKind::Alternative, MAX_FULL_WORDS) {
         let full_request = LookupRequest {
-            form: full_word.to_owned(),
+            form: full_word,
             ..form.clone()
         };
         let found = lookup_form(store, quota, registry, telemetry, &full_request).await?;
-        let joined = join(form, found, result, &links);
+        let joined = join(form, found, result, links);
         if serves_natively(&joined, form, reached, better) {
             return Ok(Some(joined));
         }
@@ -283,42 +325,58 @@ async fn through_full_words<Q: QuotaGuard>(
     Ok(None)
 }
 
-/// Links of the typed form to its full words from the first local source that names
-/// any (feature 025 FR-004). A failed or slow source names none (FM-001).
-async fn alternative_forms(
+/// Links of a form to its base words and full words. Each kind comes from the first
+/// local source that names any link of that kind (feature 025 FR-004). A failed or
+/// slow source names none (FM-001).
+async fn form_links(
     registry: &SourceRegistry,
     request: &LookupRequest,
-) -> Result<Vec<AlternativeForm>, LookupError> {
+) -> Result<Vec<FormLink>, LookupError> {
     let language = &request.language;
     let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
+    let kinds = [FormLinkKind::Inflection, FormLinkKind::Alternative];
+    let mut links: Vec<FormLink> = Vec::new();
     for source in registry.sources() {
         if source.declaration().privacy_class != PrivacyClass::Local {
             continue;
         }
-        let call = source.alternative_forms(language, form.key());
-        if let Ok(Ok(links)) = tokio::time::timeout(SOURCE_TIMEOUT, call).await
-            && !links.is_empty()
+        let call = source.form_links(language, form.key());
+        let Ok(Ok(named)) = tokio::time::timeout(SOURCE_TIMEOUT, call).await else {
+            continue;
+        };
+        for kind in kinds {
+            if !links.iter().any(|link| link.kind == kind) {
+                links.extend(named.iter().filter(|link| link.kind == kind).cloned());
+            }
+        }
+        if kinds
+            .iter()
+            .all(|kind| links.iter().any(|link| link.kind == *kind))
         {
-            return Ok(links);
+            break;
         }
     }
-    Ok(Vec::new())
+    Ok(links)
 }
 
-/// The full word's meanings, then the typed form's own meanings without its link
-/// senses and without concepts already listed (feature 025 FR-005). At most
-/// [`MAX_MEANINGS`]: the last meanings of the full word are left out first, but one
-/// stays. The outcome is computed from the joined list.
+/// The full word's meanings, then the typed form's own meanings without its senses
+/// that link to a full word and without concepts already listed (feature 025
+/// FR-005). At most [`MAX_MEANINGS`]: the last meanings of the full word are left out
+/// first, but one stays. The outcome is computed from the joined list.
 fn join(
     request: &LookupRequest,
     full: LookupResult,
     typed: &LookupResult,
-    links: &[AlternativeForm],
+    links: &[FormLink],
 ) -> LookupResult {
     let own: Vec<&Meaning> = typed
         .meanings
         .iter()
-        .filter(|meaning| !links.iter().any(|link| link.gloss == meaning.gloss_en))
+        .filter(|meaning| {
+            !links.iter().any(|link| {
+                link.kind == FormLinkKind::Alternative && link.gloss == meaning.gloss_en
+            })
+        })
         .filter(|meaning| {
             !full
                 .meanings
@@ -358,29 +416,6 @@ fn translated(result: &LookupResult, request: &LookupRequest) -> Translated {
     } else {
         Translated::Partly
     }
-}
-
-/// Base words of the typed form from the first local source that names any. A failed
-/// source names none, so the typed form's own result is served.
-async fn base_forms(
-    registry: &SourceRegistry,
-    request: &LookupRequest,
-) -> Result<Vec<String>, LookupError> {
-    let language = &request.language;
-    let form = normalize(language.as_str(), &request.form).map_err(LookupError::InvalidForm)?;
-    for source in registry.sources() {
-        if source.declaration().privacy_class != PrivacyClass::Local {
-            continue;
-        }
-        let call = source.base_forms(language, form.key());
-        if let Ok(Ok(mut bases)) = tokio::time::timeout(SOURCE_TIMEOUT, call).await
-            && !bases.is_empty()
-        {
-            bases.truncate(MAX_BASE_FORMS);
-            return Ok(bases);
-        }
-    }
-    Ok(Vec::new())
 }
 
 /// Steps 1 to 5 of the module description for one form.
@@ -1141,9 +1176,9 @@ mod tests {
     };
     use crate::application::ports::quota::{QuotaGrant, QuotaGuard, QuotaGuardError};
     use crate::application::ports::source::{
-        AlternativeForm, KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod, QuotaPolicy,
-        QuotaScope, QuotaUnit, SourceAnswer, SourceDeclaration, SourceError, SourceKind,
-        SourceRequest, StoragePermission,
+        FormLink, FormLinkKind, KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod,
+        QuotaPolicy, QuotaScope, QuotaUnit, SourceAnswer, SourceDeclaration, SourceError,
+        SourceKind, SourceRequest, StoragePermission,
     };
     use crate::application::ports::store::{
         KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
@@ -1424,8 +1459,9 @@ mod tests {
                 false,
             )
         };
-        let link = |concept: u8| AlternativeForm {
-            full_word: "tarpaulin".to_owned(),
+        let link = |concept: u8| FormLink {
+            kind: FormLinkKind::Alternative,
+            word: "tarpaulin".to_owned(),
             gloss: Gloss::parse(&format!("gloss {concept}")).expect("gloss"),
         };
         let forms = |joined: &LookupResult| -> Vec<String> {
