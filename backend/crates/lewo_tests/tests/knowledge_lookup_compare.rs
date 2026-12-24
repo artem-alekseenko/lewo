@@ -20,15 +20,26 @@
 //! - `LEWO_KNOWLEDGE_SOURCES` (optional): the enabled sources, as in the runtime.
 //!
 //! Run it with
-//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored`.
+//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
+//! lookup_words_from_environment`.
 //!
-//! [`compare`] compares two such files (T015, AC-US3-001) by sets of logical
+//! [`compare_lookups`] compares two such files (T015, AC-US3-001) by sets of logical
 //! identities, line by line: added and removed meanings and translations, changed
 //! identifiers, lost coverage and a changed first meaning. Removed meanings are listed
 //! apart as structural notes, own meanings of the typed form and resolved meanings of
 //! other words.
+//!
+//! [`summarize`] reports a file's result sizes (mean, p95, lines above 20 and above 40
+//! meanings; SC-006) and the p50 and p95 of its lookup times (SC-005). Percentiles use
+//! the nearest rank. The ignored test `compare` reads the old file from
+//! `LEWO_COMPARE_OLD` and the new one from `LEWO_COMPARE_NEW`, prints both summaries,
+//! the p95 time change and every difference, and fails when the new file loses
+//! anything besides structural notes. Run it with
+//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
+//! compare --nocapture`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -404,7 +415,7 @@ fn compare_line(key: &LineKey, old: &[MeaningLine], new: &[MeaningLine], out: &m
 
 /// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
 /// a line missing from one file counts as a line without meanings.
-fn compare(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
+fn compare_lookups(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
     fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, &[MeaningLine]> {
         lines
             .iter()
@@ -421,6 +432,75 @@ fn compare(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
         compare_line(key, before, after, &mut out);
     }
     out
+}
+
+/// Result sizes and lookup times of one file (SC-005, SC-006).
+#[derive(Debug, PartialEq)]
+struct Summary {
+    lines: usize,
+    /// Mean number of meanings per line.
+    size_mean: f64,
+    size_p95: u64,
+    /// Lines with more than 20 meanings.
+    above_20: usize,
+    /// Lines with more than 40 meanings.
+    above_40: usize,
+    micros_p50: u64,
+    micros_p95: u64,
+}
+
+/// Nearest-rank percentile of sorted values; 0 for no values.
+fn percentile(sorted: &[u64], percent: usize) -> u64 {
+    let rank = (percent * sorted.len()).div_ceil(100).max(1);
+    sorted.get(rank - 1).copied().unwrap_or(0)
+}
+
+fn summarize(lines: &[WordLookup]) -> Summary {
+    let mut sizes: Vec<u64> = lines.iter().map(|l| l.meanings.len() as u64).collect();
+    let mut micros: Vec<u64> = lines.iter().map(|l| l.micros).collect();
+    sizes.sort_unstable();
+    micros.sort_unstable();
+    let total: u64 = sizes.iter().sum();
+    Summary {
+        lines: lines.len(),
+        size_mean: if lines.is_empty() {
+            0.0
+        } else {
+            total as f64 / lines.len() as f64
+        },
+        size_p95: percentile(&sizes, 95),
+        above_20: sizes.iter().filter(|&&s| s > 20).count(),
+        above_40: sizes.iter().filter(|&&s| s > 40).count(),
+        micros_p50: percentile(&micros, 50),
+        micros_p95: percentile(&micros, 95),
+    }
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let share = |count: usize| 100.0 * count as f64 / self.lines.max(1) as f64;
+        write!(
+            f,
+            "{} lines; meanings mean {:.1}, p95 {}, above 20 {} ({:.1}%), above 40 {} \
+             ({:.1}%); time p50 {} µs, p95 {} µs",
+            self.lines,
+            self.size_mean,
+            self.size_p95,
+            self.above_20,
+            share(self.above_20),
+            self.above_40,
+            share(self.above_40),
+            self.micros_p50,
+            self.micros_p95,
+        )
+    }
+}
+
+fn print_list<T: fmt::Debug>(name: &str, items: &[T]) {
+    println!("{name}: {}", items.len());
+    for item in items {
+        println!("  {item:?}");
+    }
 }
 
 fn list(value: &str) -> Vec<String> {
@@ -470,6 +550,41 @@ async fn lookup_words_from_environment() -> Result<()> {
         &mut BufWriter::new(file),
     )
     .await
+}
+
+fn read_file(variable: &str) -> Result<Vec<WordLookup>> {
+    let path = required_env(variable)?;
+    let text = fs::read_to_string(&path).with_context(|| format!("read {variable} {path}"))?;
+    read_lookups(&text).with_context(|| format!("parse {variable} {path}"))
+}
+
+#[test]
+#[ignore = "compares two files named by LEWO_COMPARE_OLD and LEWO_COMPARE_NEW"]
+fn compare() -> Result<()> {
+    let old = read_file("LEWO_COMPARE_OLD")?;
+    let new = read_file("LEWO_COMPARE_NEW")?;
+    let (old_summary, new_summary) = (summarize(&old), summarize(&new));
+    println!("old: {old_summary}");
+    println!("new: {new_summary}");
+    if old_summary.micros_p95 > 0 {
+        let change = 100.0 * new_summary.micros_p95 as f64 / old_summary.micros_p95 as f64;
+        println!("time p95 new / old: {:.1}%", change);
+    }
+    let comparison = compare_lookups(&old, &new);
+    print_list("added meanings", &comparison.added_meanings);
+    print_list("removed structural notes", &comparison.removed_notes);
+    print_list("removed own meanings", &comparison.removed_own);
+    print_list("removed resolved meanings", &comparison.removed_resolved);
+    print_list("added translations", &comparison.added_translations);
+    print_list("removed translations", &comparison.removed_translations);
+    print_list("changed identifiers", &comparison.changed_identifiers);
+    print_list("lost coverage", &comparison.lost_coverage);
+    print_list("changed first meaning", &comparison.changed_first);
+    ensure!(
+        !comparison.has_loss(),
+        "the new file loses more than structural notes"
+    );
+    Ok(())
 }
 
 fn fixture(name: &str) -> Result<Vec<u8>> {
@@ -703,7 +818,10 @@ fn small_file(lines: &[WordLookup]) -> Result<Vec<WordLookup>> {
 }
 
 fn compare_small(new: &[WordLookup]) -> Result<Comparison> {
-    Ok(compare(&small_file(&old_lines())?, &small_file(new)?))
+    Ok(compare_lookups(
+        &small_file(&old_lines())?,
+        &small_file(new)?,
+    ))
 }
 
 fn key(word: &str) -> LineKey {
@@ -793,7 +911,7 @@ fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
     assert!(comparison.has_loss());
 
     // The same meaning gained back brings its translations as gains.
-    let gained = compare(&small_file(&new)?, &small_file(&old_lines())?);
+    let gained = compare_lookups(&small_file(&new)?, &small_file(&old_lines())?);
     assert_eq!(
         gained.added_meanings,
         [(key("colours"), identity("colour", LIGHT))]
@@ -856,5 +974,64 @@ fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result
         }
     );
     assert!(comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn the_summary_reports_result_sizes_and_times_of_two_small_files() -> Result<()> {
+    // Old file: sizes 3 and 1, both 10 µs.
+    let old = summarize(&small_file(&old_lines())?);
+    assert_eq!(
+        old,
+        Summary {
+            lines: 2,
+            size_mean: 2.0,
+            size_p95: 3,
+            above_20: 0,
+            above_40: 0,
+            micros_p50: 10,
+            micros_p95: 10,
+        }
+    );
+
+    // New file: 18 lines of 5 meanings, one of 25 and one of 45, in mixed order;
+    // the times are 2000, 1900, …, 100 µs.
+    let sizes = [25, 5, 5, 5, 5, 5, 5, 5, 5, 45, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+    let new: Vec<WordLookup> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, &size)| {
+            let word = format!("word{i}");
+            let meanings = (0..size)
+                .map(|m| small_meaning(&word, &format!("gloss {m}"), &[]))
+                .collect();
+            let mut line = small_line(&word, meanings);
+            line.micros = (20 - i as u64) * 100;
+            line
+        })
+        .collect();
+    let summary = summarize(&small_file(&new)?);
+    assert_eq!(
+        summary,
+        Summary {
+            lines: 20,
+            size_mean: 8.0,
+            size_p95: 25,
+            above_20: 2,
+            above_40: 1,
+            micros_p50: 1000,
+            micros_p95: 1900,
+        }
+    );
+    assert_eq!(
+        summary.to_string(),
+        "20 lines; meanings mean 8.0, p95 25, above 20 2 (10.0%), above 40 1 (5.0%); \
+         time p50 1000 µs, p95 1900 µs"
+    );
+
+    // An empty file gives zeros.
+    let empty = summarize(&[]);
+    assert_eq!((empty.lines, empty.size_p95, empty.micros_p95), (0, 0, 0));
+    assert_eq!(empty.size_mean, 0.0);
     Ok(())
 }
