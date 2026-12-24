@@ -32,20 +32,48 @@ pub struct WiktextractSense {
     #[serde(default)]
     pub form_of: Vec<WiktextractFormOf>,
     /// Full words of a short form or spelling variant, for example `tarpaulin`
-    /// for "Clipping of tarpaulin".
-    #[serde(default)]
-    pub alt_of: Vec<WiktextractFormOf>,
+    /// for "Clipping of tarpaulin". `None` when the field is absent, so that an
+    /// absent field and an empty list differ (feature 027 FR-002). `null` or a
+    /// value that is no list leaves the line malformed.
+    #[serde(default, deserialize_with = "present_list")]
+    pub alt_of: Option<Vec<WiktextractAltOf>>,
     /// Sense tags such as `alternative`, `abbreviation` or `obsolete`.
     #[serde(default)]
     pub tags: Vec<String>,
 }
 
-/// Reference from a sense to another word: the base word of an inflection or
-/// the full word of an alternative form.
+/// Reference from a sense to the base word of an inflection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct WiktextractFormOf {
     #[serde(default)]
     pub word: Option<String>,
+}
+
+/// Full word of an alternative form. Unlike [`WiktextractFormOf`], an explicit
+/// `null` word leaves the line malformed; an omitted word stays `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct WiktextractAltOf {
+    #[serde(default, deserialize_with = "present_text")]
+    pub word: Option<String>,
+}
+
+/// Decodes a present field as text. Absence is handled by `serde(default)`;
+/// `null` is rejected instead of being read as an absent field.
+fn present_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
+}
+
+/// Decodes a present field as a list. Absence is handled by `serde(default)`;
+/// `null` is rejected instead of being read as an absent field.
+fn present_list<'de, D, T>(deserializer: D) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Vec::deserialize(deserializer).map(Some)
 }
 
 impl WiktextractSense {

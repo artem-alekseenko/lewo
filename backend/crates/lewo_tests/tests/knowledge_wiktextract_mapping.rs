@@ -899,3 +899,73 @@ fn knowledge_wiktextract_mapping_alternative_of_names_itself() {
             .all(|(_, base, full)| base.is_none() && full.is_none())
     );
 }
+
+/// One alternative-spelling line of `colour` whose sense has the given
+/// `alt_of` member, or none when `alt_of` is `None`.
+fn colour_line(alt_of: Option<&str>) -> String {
+    let field = alt_of.map_or_else(String::new, |value| format!(r#","alt_of":{value}"#));
+    format!(
+        r#"{{"word":"colour","lang_code":"en","pos":"noun","senses":[
+            {{"glosses":["British spelling of color"],"tags":["UK","alt-of","alternative"]{field}}}]}}"#
+    )
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_absent_and_empty_differ() {
+    // Feature 027 FR-002: an absent alt_of and an empty list are told apart.
+    let absent = parse_line(&colour_line(None)).expect("absent alt_of decodes");
+    assert_eq!(absent.senses[0].alt_of, None);
+    let empty = parse_line(&colour_line(Some("[]"))).expect("empty alt_of decodes");
+    assert_eq!(empty.senses[0].alt_of, Some(Vec::new()));
+
+    // An item without a word decodes as before and names no full word.
+    let wordless = parse_line(&colour_line(Some("[{}]"))).expect("wordless item decodes");
+    let words = wordless.senses[0].alt_of.as_ref().map(|items| {
+        items
+            .iter()
+            .map(|item| item.word.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(words, Some(vec![None]));
+    assert_eq!(alternative_of_senses(&colour_line(Some("[{}]")))[0].2, None);
+
+    // Neither names a full word, as before.
+    assert_eq!(alternative_of_senses(&colour_line(None))[0].2, None);
+    assert_eq!(alternative_of_senses(&colour_line(Some("[]")))[0].2, None);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_malformed_values_reject_the_line() {
+    // Feature 027 FR-002: null, a value that is no list and a word that is no
+    // text are a malformed line, never an absent alt_of.
+    for value in [
+        "null",
+        r#"{"word":"color"}"#,
+        r#""color""#,
+        "1",
+        r#"[{"word":1}]"#,
+        r#"[{"word":["color"]}]"#,
+        r#"[{"word":null}]"#,
+        r#"[{"word":"color"},{"word":null}]"#,
+    ] {
+        assert!(
+            parse_line(&colour_line(Some(value))).is_err(),
+            "alt_of {value} is malformed"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_several_words_keep_the_025_link() {
+    // Feature 027 FR-002 with 025 FR-001: several alt_of words keep the link to
+    // the first one.
+    let senses = alternative_of_senses(&colour_line(Some(r#"[{"word":"color"},{"word":"colr"}]"#)));
+    assert_eq!(
+        senses,
+        vec![(
+            "British spelling of color".to_owned(),
+            None,
+            Some("color".to_owned())
+        )]
+    );
+}

@@ -246,7 +246,7 @@ fn map_line_listing(
         if !tagged(&ALTERNATIVE_TAGS) || tagged(&REFUSED_ALTERNATIVE_TAGS) {
             return None;
         }
-        other_word(sense.alt_of.first()?.word.as_deref())
+        other_word(sense.alt_of.as_deref()?.first()?.word.as_deref())
     };
 
     let mut concept_keys = HashSet::new();
