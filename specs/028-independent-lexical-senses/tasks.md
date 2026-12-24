@@ -18,7 +18,7 @@ The owner decided D1 and D2 and allowed implementation on 2026-12-24.
 ## Phase 2: Contract
 
 - [x] T004 Change maxItems of LookupResult.meanings from 20 to 60 in specs/018-vocabulary-core/contracts/v1/models.tsp, regenerate generated/ with the pinned tools, and update the limit in that contracts README. scripts/contracts/verify-generated.sh passes and its output is recorded. vocabulary_contract_fixtures.rs asserts the limit in the generated schema (D1, FR-006) (depends: none) (validation: cargo-test:vocabulary_contract_fixtures)
-- [ ] T005 Extend web/tests/contract/vocabulary_api_client.test.ts: a lookup answer with 21 and with 60 meanings is accepted and one with 61 is rejected (depends: T004) (validation: web-typecheck; web-test-unit; web-build)
+- [x] T005 Extend web/tests/contract/vocabulary_api_client.test.ts: a lookup answer with 21 and with 60 meanings is accepted and one with 61 is rejected (depends: T004) (validation: web-typecheck; web-test-unit; web-build)
 
 ## Phase 3: User Story 1 – A word form keeps its own meanings (P1)
 

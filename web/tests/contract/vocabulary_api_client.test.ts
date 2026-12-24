@@ -77,6 +77,34 @@ describe("vocabulary API client contract validation", () => {
     }
   });
 
+  it("accepts up to 60 lookup meanings and rejects 61 (LEWO-028 D1)", async () => {
+    const found = readFixture("lookup/result-found-he-en-ru.json");
+    const [meaning] = found.meanings as unknown[];
+    const withMeanings = (count: number) => ({
+      ...found,
+      meanings: Array.from({ length: count }, () => meaning),
+    });
+
+    for (const count of [21, 60]) {
+      const result = withMeanings(count);
+      const outcome = await lookupVocabulary(
+        clientReturning(() => jsonResponse(result, 200)).api,
+        lookupRequest,
+      );
+      expect(outcome).toEqual({ ok: true, result });
+    }
+
+    const tooMany = await lookupVocabulary(
+      clientReturning(() => jsonResponse(withMeanings(61), 200)).api,
+      lookupRequest,
+    );
+    expect(tooMany.ok).toBe(false);
+    if (!tooMany.ok) {
+      expect(tooMany.reason).toBe("invalid_response");
+      expect(tooMany.issues?.some((issue) => issue.keyword === "maxItems")).toBe(true);
+    }
+  });
+
   it("rejects a created entry missing a required field", async () => {
     const { createdAt: _omitted, ...invalid } = readFixture("entries/ready.json");
     const { api, fetchImpl } = clientReturning(() => jsonResponse(invalid, 201));
