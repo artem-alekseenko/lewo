@@ -17,28 +17,32 @@
 //!    one L1 record per remaining source. Concurrent lookups of one key therefore
 //!    store one result and reuse its identifiers.
 //! 5. Reread the committed rows and return them, never raw source answers.
-//! 6. When no meaning of the typed form has a translation, repeat the steps for the
-//!    base words that a local source names for it (`things` → `thing`). The first one
-//!    with a native-language translation is returned joined with the typed form's own
-//!    meanings, which leave out its structural notes (feature 028 FR-001, FR-003).
-//! 7. When no base word has a native-language translation, repeat the steps for the
-//!    full words that a local source names for the typed form (`tarp` → `tarpaulin`,
-//!    feature 025 FR-004). The first one whose joined list has one is returned:
-//!    the full word's result joined with the typed form's own meanings (feature 028
-//!    FR-001, FR-003). A failed or slow read of the links names none (FM-001).
-//! 8. When neither gave a native-language translation, step 7 is repeated for the full
-//!    words of each base word (`tarps` → `tarp` → `tarpaulin`); the joined list then
-//!    also holds the own meanings of that base word, after the full word's result.
+//! 6. When the typed form's result has no native-language translation, read once the
+//!    links that the local sources name for it: base words and full words (feature
+//!    025 FR-004, 028 FR-007). A failed or slow read names none (FM-001). The own
+//!    meanings of the typed form are its meanings without structural notes (028
+//!    FR-002, FR-003).
+//! 7. Repeat steps 1 to 5 for at most three base words (`things` → `thing`). The first
+//!    one with a native-language translation is returned joined with the typed form's
+//!    own meanings (028 FR-001).
+//! 8. Otherwise repeat them for at most three full words of the typed form (`tarp` →
+//!    `tarpaulin`). The first one whose joined list has a native-language translation
+//!    is returned.
+//! 9. Otherwise step 8 runs for the full words of each base word in turn (`tarps` →
+//!    `tarp` → `tarpaulin`); the joined list then also holds the own meanings of that
+//!    base word after the full word's result.
 //!
-//! Steps 6 to 8 stop at the first result with a native-language translation. A result
+//! Steps 7 to 9 stop at the first result with a native-language translation. A result
 //! that serves the user better only through other languages does not stop them; the
 //! first such result is kept as the earlier result. It joins the list of a later step
 //! that answers, or the typed form's own meanings when none does (028 FR-001).
+//! Joining reads and writes nothing (028 FR-008); a joined list holds at most
+//! [`MAX_JOINED_MEANINGS`](super::join_result::MAX_JOINED_MEANINGS) meanings.
 //!
-//! The result holds at most [`MAX_MEANINGS`] meanings. Meanings that miss fewer
-//! requested languages come first, then those with a native-language translation, then,
-//! for an English word with a current frequency build, those in the linked prefix of
-//! that word by rank (feature 020 FR-016), then by support count and source order.
+//! The result of one word holds at most [`MAX_MEANINGS`] meanings. Meanings that miss
+//! fewer requested languages come first, then those with a native-language translation,
+//! then, for an English word with a current frequency build, those in the linked prefix
+//! of that word by rank (feature 020 FR-016), then by support count and source order.
 //! Within each language the preselected sense is the first by support count, then
 //! source order.
 

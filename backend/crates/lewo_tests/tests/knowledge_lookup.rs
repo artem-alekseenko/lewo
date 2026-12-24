@@ -327,12 +327,12 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
     Ok(())
 }
 
-/// Feature 025 FR-004: the source returns the links of a form as full word and gloss
-/// of the linking sense. The word named by most senses comes first, then the one
-/// named earliest in the file; a sense without a link and a word without links give
-/// nothing.
+/// Feature 025 FR-004: `form_links` returns the links of a form to its full words as
+/// alternative links with the gloss of the linking sense. The word named by most senses
+/// comes first, then the one named earliest in the file; a sense without a link and a
+/// word without links give nothing.
 #[tokio::test]
-async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> Result<()> {
+async fn wiktionary_source_returns_alternative_links_in_order_with_glosses() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env
         .create_isolated_database("knowledge_lookup_alternative_forms")
@@ -368,13 +368,19 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
         let source = &source;
         async move {
             let found = source
-                .alternative_forms(&lang("en"), key)
+                .form_links(&lang("en"), key)
                 .await
-                .map_err(|e| anyhow::anyhow!("alternative forms of {key}: {e:?}"))?;
+                .map_err(|e| anyhow::anyhow!("form links of {key}: {e:?}"))?;
+            ensure!(
+                found
+                    .iter()
+                    .all(|link| link.kind == FormLinkKind::Alternative),
+                "only alternative links: {found:?}"
+            );
             Ok::<_, anyhow::Error>(
                 found
                     .into_iter()
-                    .map(|link| (link.full_word, link.gloss.as_str().to_owned()))
+                    .map(|link| (link.word, link.gloss.as_str().to_owned()))
                     .collect::<Vec<_>>(),
             )
         }
