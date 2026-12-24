@@ -14,6 +14,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use knowledge::domain::spelling_template::{
+    SpellingHead, SpellingTemplate, oxford_form_condition, read_definition,
+};
 use knowledge::infrastructure::wiktextract::mapping::{
     L0EntrySense, L0Translation, MappingCounts, SerbianRows, WIKTEXTRACT_MAPPING_RULE, map_line,
 };
@@ -968,4 +971,222 @@ fn knowledge_wiktextract_mapping_alt_of_several_words_keep_the_025_link() {
             Some("color".to_owned())
         )]
     );
+}
+
+/// The target that the spelling template of feature 027 reads, with its head.
+fn spelling_target(definition: &str) -> Option<(SpellingHead, &str)> {
+    match read_definition(definition) {
+        SpellingTemplate::Target { head, target } => Some((head, target)),
+        _ => None,
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_regions_and_separators() {
+    // Feature 027 FR-001: each region of data-model.md opens a head.
+    for region in [
+        "Non-Oxford British English",
+        "Non-Oxford British",
+        "Oxford British English",
+        "Oxford British",
+        "British English",
+        "British",
+        "UK",
+        "American",
+        "US",
+        "Canadian",
+        "Canada",
+        "Commonwealth",
+        "Ireland",
+        "Australian",
+        "Australia",
+        "New Zealand",
+        "South Africa",
+        "India",
+        "Malaysia",
+        "Singapore",
+        "Hong Kong",
+        "Philippines",
+    ] {
+        for head in [" spelling of ", " standard spelling of "] {
+            let definition = format!("{region}{head}color.");
+            assert_eq!(
+                spelling_target(&definition),
+                Some((SpellingHead::Spelling, "color")),
+                "{definition}"
+            );
+        }
+    }
+
+    // Each separator between regions, also in longer lists.
+    for definition in [
+        "Commonwealth and Ireland standard spelling of color.",
+        "UK, Canada spelling of color.",
+        "UK, Canada, and Australia spelling of color.",
+        "UK, Ireland and New Zealand standard spelling of color.",
+        "Standard spelling of color.",
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::Spelling, "color")),
+            "{definition}"
+        );
+    }
+
+    // An unknown region, a missing region or a wrong separator is no head.
+    for definition in [
+        "Scottish spelling of color.",
+        "UK; Canada spelling of color.",
+        "UK or Canada spelling of color.",
+        "UK,Canada spelling of color.",
+        "UK and spelling of color.",
+        "uk spelling of color.",
+        "standard spelling of color.",
+        " spelling of color.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::NoCandidate,
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_accepted_endings() {
+    // Feature 027 FR-002: full stop and quoted explanation are optional.
+    for (definition, target) in [
+        ("British spelling of color.", "color"),
+        ("British spelling of color", "color"),
+        ("  British spelling of color.  ", "color"),
+        ("US spelling of three-way switch.", "three-way switch"),
+        ("US spelling of 100 meters.", "100 meters"),
+        (
+            "UK spelling of tire (“rubber covering on a wheel”).",
+            "tire",
+        ),
+        ("UK spelling of tire (“rubber covering on a wheel”)", "tire"),
+        ("US spelling of storey (“floor of a building”).", "storey"),
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::Spelling, target)),
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_refused_endings() {
+    // Feature 027 FR-002 and research R3: every other ending after a complete
+    // head is unsupported, not absent.
+    for definition in [
+        // Free text after a colon.
+        "UK spelling of tyre: The rubber covering on a wheel.",
+        "US spelling of gray-blue: synonym of blue-gray.",
+        // A parenthesis without quotation marks.
+        "US spelling of luster (shine, etc.).",
+        "US spelling of fibrize (alternative form of fiberize).",
+        // A comma.
+        "British spelling of 100 metres, a sporting race event.",
+        "UK spelling of theorize, particularly",
+        // A label before the target.
+        "US spelling of (NNSE) standarization.",
+        "US spelling of (UK and Commonwealth) seborrheic.",
+        "UK spelling of (US): three-way switch.",
+        // A broken explanation, a second full stop, no target.
+        "UK spelling of tire (“rubber”) again.",
+        "UK spelling of tire (“”).",
+        "UK spelling of tire (“rubber “covering”).",
+        "UK spelling of tire (rubber”).",
+        "UK spelling of color..",
+        "UK spelling of .",
+        "UK spelling of  color.",
+        "UK spelling of color ;",
+        "UK spelling of [color].",
+        "UK spelling of \"color\".",
+        "UK spelling of “color”.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::UnsupportedEnding,
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_look_alike_texts() {
+    // Feature 027 FR-001: texts that resemble the head are no candidate.
+    for definition in [
+        "Dated spelling of colour.",
+        "Alternative spelling of colour.",
+        "Nonstandard spelling of you.",
+        "Standard form of sanitary napkin.",
+        "UK standard form of pajamas.",
+        "US form of color.",
+        "Commonwealth form of color.",
+        "Alternative letter-case form of Democratic.",
+        "A small dog.",
+        "British",
+        "British spelling",
+        "British spelling of",
+        "Misspelling of British spelling of color.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::NoCandidate,
+            "{definition}"
+        );
+    }
+
+    // Oxford labels open a "form of" head.
+    for definition in [
+        "Oxford British English form of baptize.",
+        "Oxford British form of baptize.",
+        "Non-Oxford British English standard form of baptize.",
+        "UK and Oxford British English form of baptize",
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::OxfordForm, "baptize")),
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_oxford_form_condition() {
+    // Feature 027 FR-001: "form of" passes only for -ise/-ize and -yse/-yze.
+    for (headword, target) in [
+        ("baptise", "baptize"),
+        ("baptize", "baptise"),
+        ("fractionalisation", "fractionalization"),
+        ("analyse", "analyze"),
+        ("unhybridised", "unhybridized"),
+        ("Baptise", "baptize"),
+    ] {
+        assert!(
+            oxford_form_condition(headword, target),
+            "{headword} → {target}"
+        );
+    }
+    for (headword, target) in [
+        // Also differs in our/or.
+        ("vapourize", "vaporize"),
+        ("vapourise", "vaporize"),
+        // Equal match keys.
+        ("baptize", "baptize"),
+        ("Baptize", "baptize"),
+        // A z not after i or y, and an unrelated word.
+        ("gase", "gaze"),
+        ("baptise", "baptism"),
+        // A word that normalization rejects.
+        ("baptise", " "),
+    ] {
+        assert!(
+            !oxford_form_condition(headword, target),
+            "{headword} → {target}"
+        );
+    }
 }
