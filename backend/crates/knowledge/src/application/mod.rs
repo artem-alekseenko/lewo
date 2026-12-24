@@ -12,6 +12,7 @@ pub mod combine;
 pub mod coverage;
 pub mod data_sources;
 pub mod fill_missing;
+pub mod form_note;
 pub mod import_frequency;
 pub mod import_snapshot;
 pub mod lookup;
