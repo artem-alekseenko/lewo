@@ -22,11 +22,16 @@
 //! `fone` with four full words, of which three are tried. Every result of the real and
 //! the added words lists no `Concept` twice, lists each meaning exactly as the lookup
 //! of its own word serves it, so no translation moves, and equals a second run.
+//!
+//! T012 (FR-008, DM-001): the first lookups of the fixture words store L1 records and
+//! L2 rows of the words the source was asked for and of no other word. Repeated
+//! lookups leave the row digests of lookup records, lexemes, concepts, senses and
+//! provenance unchanged.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
@@ -595,4 +600,182 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
         "{fone_he:#?}"
     );
     Ok(())
+}
+
+/// The Wiktionary source that records the key of every word it is asked for.
+struct Recording {
+    source: WiktionarySource,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Recording {
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().expect("asked words").clone()
+    }
+}
+
+#[async_trait]
+impl KnowledgeSource for Recording {
+    fn declaration(&self) -> &SourceDeclaration {
+        self.source.declaration()
+    }
+
+    fn mapping_rule(&self) -> &str {
+        self.source.mapping_rule()
+    }
+
+    async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        self.asked
+            .lock()
+            .expect("asked words")
+            .push(request.lookup_key.clone());
+        self.source.lookup(request).await
+    }
+
+    async fn form_links(
+        &self,
+        language: &LanguageTag,
+        key: &str,
+    ) -> Result<Vec<FormLink>, SourceError> {
+        self.source.form_links(language, key).await
+    }
+}
+
+/// Digest of every row of each table that lookups write: L1, L2 and provenance.
+const ROW_DIGESTS_SQL: &str = "\
+SELECT 'lookup_records', pg_catalog.md5(coalesce(pg_catalog.string_agg(r, '|' ORDER BY r), ''))
+  FROM (SELECT to_jsonb(t)::text AS r FROM knowledge.lookup_records AS t) AS rows
+UNION ALL
+SELECT 'lexemes', pg_catalog.md5(coalesce(pg_catalog.string_agg(r, '|' ORDER BY r), ''))
+  FROM (SELECT to_jsonb(t)::text AS r FROM knowledge.lexemes AS t) AS rows
+UNION ALL
+SELECT 'concepts', pg_catalog.md5(coalesce(pg_catalog.string_agg(r, '|' ORDER BY r), ''))
+  FROM (SELECT to_jsonb(t)::text AS r FROM knowledge.concepts AS t) AS rows
+UNION ALL
+SELECT 'senses', pg_catalog.md5(coalesce(pg_catalog.string_agg(r, '|' ORDER BY r), ''))
+  FROM (SELECT to_jsonb(t)::text AS r FROM knowledge.senses AS t) AS rows
+UNION ALL
+SELECT 'provenance', pg_catalog.md5(coalesce(pg_catalog.string_agg(r, '|' ORDER BY r), ''))
+  FROM (SELECT to_jsonb(t)::text AS r FROM knowledge.provenance_entries AS t) AS rows";
+
+async fn row_digests(admin: &PgPool) -> Result<Vec<(String, String)>> {
+    sqlx::query_as(ROW_DIGESTS_SQL)
+        .fetch_all(admin)
+        .await
+        .context("row digests")
+}
+
+/// Feature 028 FR-008 and DM-001 on the fixture words, for native languages `ru` and
+/// `he` with `fr`.
+#[tokio::test]
+async fn repeated_lookups_leave_stored_rows_unchanged() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_own_senses_rows")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture(&db).await?;
+    let admin = db.connect_pool().await?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let recording = Arc::new(Recording {
+        source: WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        asked: Mutex::new(Vec::new()),
+    });
+    let source: Arc<dyn KnowledgeSource> = recording.clone();
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let look_up_all = || async {
+        let mut results = Vec::new();
+        for native in ["ru", "he"] {
+            for word in WORDS {
+                let request = LookupRequest {
+                    language: lang("en"),
+                    form: word.form.to_owned(),
+                    native_language: lang(native),
+                    requested_languages: vec![lang(native), lang("fr")],
+                };
+                let result = lookup(&store, &quota, &registry, &request)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("lookup {} with {native}: {e:?}", word.form))?;
+                results.push(result);
+            }
+        }
+        anyhow::Ok(results)
+    };
+
+    // The first lookups store one L1 record per call of the source, and L2 rows only
+    // of the words it was asked for; joining stores nothing (FR-008).
+    let first = look_up_all().await?;
+    let asked = recording.asked();
+    let words: BTreeSet<&str> = asked.iter().map(String::as_str).collect();
+    let typed: BTreeSet<&str> = WORDS.iter().map(|word| word.form).collect();
+    ensure!(
+        typed.is_subset(&words) && words.len() > typed.len(),
+        "the source is asked for the typed and the linked words: {asked:?}"
+    );
+    let records: Vec<String> =
+        sqlx::query_scalar("SELECT lookup_key FROM knowledge.lookup_records ORDER BY lookup_key")
+            .fetch_all(&admin)
+            .await?;
+    let mut expected_records = asked.clone();
+    expected_records.sort();
+    assert_eq!(records, expected_records, "one L1 record per call");
+    let stored: BTreeSet<String> = sqlx::query_scalar("SELECT concept_key FROM knowledge.concepts")
+        .fetch_all(&admin)
+        .await?
+        .into_iter()
+        .collect();
+    let of_words: BTreeSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT concept_key FROM knowledge.l0_entry_senses
+          WHERE lang = 'en' AND lookup_key = ANY($1::text[]) AND concept_key IS NOT NULL",
+    )
+    .bind(&asked)
+    .fetch_all(&admin)
+    .await?
+    .into_iter()
+    .collect();
+    assert_eq!(stored, of_words, "concepts of exactly the words asked for");
+    let english: BTreeSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT pg_catalog.lower(normalized_form) FROM knowledge.lexemes
+          WHERE lang = 'en'",
+    )
+    .fetch_all(&admin)
+    .await?
+    .into_iter()
+    .collect();
+    ensure!(
+        english.iter().all(|form| words.contains(form.as_str())),
+        "English lexemes only of the words asked for: {english:?} {asked:?}"
+    );
+
+    // Repeated lookups ask no source, leave every stored row unchanged and give equal
+    // results (DM-001). A first-round result is not compared: a later first lookup of
+    // another word or language refreshes `retrieved_at` of shared provenance.
+    ensure!(
+        first.len() == 2 * WORDS.len(),
+        "every first lookup has a result"
+    );
+    let before = row_digests(&admin).await?;
+    let mut previous: Option<Vec<LookupResult>> = None;
+    for _ in 0..2 {
+        let again = look_up_all().await?;
+        if let Some(previous) = &previous {
+            ensure!(again == *previous, "a repeated lookup gives another result");
+        }
+        assert_eq!(
+            recording.asked(),
+            asked,
+            "a repeated lookup asks the source"
+        );
+        assert_eq!(row_digests(&admin).await?, before, "stored rows changed");
+        previous = Some(again);
+    }
+
+    admin.close().await;
+    db.cleanup().await
 }

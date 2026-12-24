@@ -6,13 +6,26 @@
 //! `knowledge_changed`, `no_translations` and the 10,001st unit are rejected and store
 //! nothing; saving the same Concept again returns the existing unit; every created
 //! unit has exactly one `LearningUnitCreatedV1` outbox event.
+//!
+//! Feature 028 (T012, DM-002): over the real lookup and selection check, an own meaning
+//! of `colours` is saved from the result joined with its base word `colour`, with its
+//! French translation; an entry saved earlier from `colour` reads back unchanged.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write as _;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use async_trait::async_trait;
+use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
+use knowledge::application::lookup::{LookupRequest, LookupResult, Meaning};
+use knowledge::domain::concept::ConceptId as KnowledgeConceptId;
+use knowledge::domain::language::{LanguageCatalogue, LanguageTag as KnowledgeTag};
+use knowledge::domain::sense::SenseId as KnowledgeSenseId;
+use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime, SelectionCheck};
+use learning::application::list_entries::get_entry;
 use learning::application::ports::{
     KnowledgeSelectionPort, LanguageSetPort, PortUnavailable, SavedEntry, SelectionVerdict,
     ServedSense,
@@ -24,6 +37,7 @@ use learning::domain::learning_unit::{
 };
 use learning::domain::operation::OperationId;
 use learning::infrastructure::PgUnitStore;
+use sha2::{Digest as _, Sha256};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -347,5 +361,231 @@ async fn learning_save_entry_is_idempotent_rejects_without_storing_and_emits_one
 
     pool.close().await;
     admin.close().await;
+    db.cleanup().await
+}
+
+const FLAG: &str = "A flag of a regiment or ship.";
+
+/// `colour` is translated into Russian and French; `colours` has a structural note
+/// that leads to `colour` and an own meaning translated only into French.
+const SNAPSHOT: &str = r#"{"word":"colour","lang_code":"en","pos":"noun","senses":[{"glosses":["The property of light perceived as hue."]}],"translations":[{"code":"ru","word":"цвет"},{"code":"fr","word":"couleur"}]}
+{"word":"colours","lang_code":"en","pos":"noun","senses":[{"glosses":["plural of colour"],"form_of":[{"word":"colour"}]}]}
+{"word":"colours","lang_code":"en","pos":"noun","senses":[{"glosses":["A flag of a regiment or ship."]}],"translations":[{"code":"fr","word":"drapeau"}]}
+"#;
+
+struct Catalogue;
+
+impl LanguageCatalogue for Catalogue {
+    fn contains(&self, tag: &str) -> bool {
+        matches!(tag, "en" | "ru" | "fr")
+    }
+}
+
+fn knowledge_tag(tag: &str) -> KnowledgeTag {
+    KnowledgeTag::parse(tag, &Catalogue).expect("catalogue tag")
+}
+
+/// Pool whose sessions first run `set_role`.
+async fn role_pool(db: &IsolatedDatabase, set_role: &'static str) -> Result<PgPool> {
+    PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(move |connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query(set_role).execute(&mut *connection).await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await
+        .with_context(|| format!("connect pool after {set_role}"))
+}
+
+/// Imports and activates [`SNAPSHOT`] under the operator import role.
+async fn import_and_activate(db: &IsolatedDatabase) -> Result<()> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(SNAPSHOT.as_bytes())?;
+    let snapshot = encoder.finish()?;
+    let digest = SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot)))
+        .map_err(|e| anyhow!("{e}"))?;
+    let label = VersionLabel::parse("own-meaning-save").map_err(|e| anyhow!("{e:?}"))?;
+    let runtime =
+        SnapshotImportRuntime::new(role_pool(db, "SET ROLE lewo_knowledge_import").await?);
+    runtime
+        .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
+        .await
+        .context("import snapshot")?;
+    runtime
+        .activate_wiktextract(&label, std::io::sink())
+        .await
+        .map_err(|e| anyhow!("activate snapshot: {e:?}"))?;
+    Ok(())
+}
+
+/// The selection port of the product, over the `knowledge` interface.
+struct Selection(KnowledgeRuntime);
+
+#[async_trait]
+impl KnowledgeSelectionPort for Selection {
+    async fn resolve_selection(
+        &self,
+        concept_id: ConceptId,
+        sense_ids: &[SenseId],
+    ) -> Result<SelectionVerdict, PortUnavailable> {
+        let ids: Vec<KnowledgeSenseId> = sense_ids
+            .iter()
+            .map(|id| KnowledgeSenseId::from_bytes(*id.as_bytes()))
+            .collect();
+        let check = self
+            .0
+            .resolve_selection(KnowledgeConceptId::from_bytes(*concept_id.as_bytes()), &ids)
+            .await
+            .map_err(|_| PortUnavailable)?;
+        Ok(match check {
+            SelectionCheck::Confirmed(senses) => SelectionVerdict::Served(
+                senses
+                    .into_iter()
+                    .map(|sense| ServedSense {
+                        sense_id: SenseId::from_bytes(*sense.sense_id.as_bytes()),
+                        language: sense.language,
+                    })
+                    .collect(),
+            ),
+            SelectionCheck::KnowledgeChanged => SelectionVerdict::KnowledgeChanged,
+        })
+    }
+}
+
+/// Lookup of the English `form` for a Russian speaker who also learns French.
+async fn look_up(runtime: &KnowledgeLookupRuntime, form: &str) -> Result<LookupResult> {
+    let request = LookupRequest {
+        language: knowledge_tag("en"),
+        form: form.to_owned(),
+        native_language: knowledge_tag("ru"),
+        requested_languages: vec![knowledge_tag("ru"), knowledge_tag("fr")],
+    };
+    runtime
+        .lookup(&request)
+        .await
+        .map_err(|e| anyhow!("lookup {form}: {e:?}"))
+}
+
+/// Saves `meaning` with its typed sense and the preselected senses of `languages`.
+async fn save_meaning(
+    store: &PgUnitStore,
+    selection: &Selection,
+    owner: ProductUserId,
+    operation: u8,
+    meaning: &Meaning,
+    languages: &[&str],
+) -> Result<SavedEntry> {
+    let mut selections = BTreeMap::from([(
+        tag("en"),
+        SenseId::from_bytes(*meaning.typed.sense_id.as_bytes()),
+    )]);
+    for language in languages {
+        let sense = meaning
+            .preselected
+            .get(&knowledge_tag(language))
+            .with_context(|| format!("preselected {language}: {meaning:#?}"))?;
+        selections.insert(tag(language), SenseId::from_bytes(*sense.as_bytes()));
+    }
+    let command = SaveEntryCommand {
+        owner,
+        operation_id: OperationId::from_bytes([operation; 16]),
+        language_set_version: LanguageSetVersion::new(CURRENT_VERSION).expect("version"),
+        typed_language: tag("en"),
+        concept_id: ConceptId::from_bytes(*meaning.concept_id.as_bytes()),
+        selections,
+    };
+    SaveEntry {
+        store,
+        language_sets: &Sets,
+        knowledge: selection,
+    }
+    .execute(&command)
+    .await
+    .map_err(|e| anyhow!("save {}: {e:?}", meaning.gloss_en.as_str()))
+}
+
+#[tokio::test]
+async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchanged() -> Result<()>
+{
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("learning_save_entry_own_meaning")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    import_and_activate(&db).await?;
+    let knowledge = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let lookups =
+        KnowledgeLookupRuntime::new(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
+    let selection = Selection(KnowledgeRuntime::new(knowledge.clone()));
+    let pool = learning_pool(&db).await?;
+    let store = PgUnitStore::new(pool.clone());
+    let owner = ProductUserId::from_bytes([0xcc; 16]);
+
+    // An entry saved from the base word before the joined lookup.
+    let colour = look_up(&lookups, "colour").await?;
+    ensure!(
+        colour.meanings.len() == 1,
+        "one meaning of colour: {colour:#?}"
+    );
+    let base = save_meaning(&store, &selection, owner, 1, &colour.meanings[0], &["ru"]).await?;
+    assert!(base.created);
+
+    // `colours` has no Russian translation of its own, so its result is joined with
+    // that of `colour`; its own meaning keeps its French translation.
+    let colours = look_up(&lookups, "colours").await?;
+    ensure!(
+        colours
+            .meanings
+            .first()
+            .is_some_and(|m| m.concept_id == colour.meanings[0].concept_id),
+        "the base word's meaning comes first: {colours:#?}"
+    );
+    let own = colours
+        .meanings
+        .iter()
+        .find(|m| m.typed.display_form == "colours" && m.gloss_en.as_str() == FLAG)
+        .with_context(|| format!("own meaning of colours: {colours:#?}"))?;
+    let french: Vec<&str> = own.translations[&knowledge_tag("fr")]
+        .iter()
+        .map(|view| view.display_form.as_str())
+        .collect();
+    assert_eq!(french, ["drapeau"], "{own:#?}");
+
+    // The own meaning is saved with its English and French senses (DM-002).
+    let saved = save_meaning(&store, &selection, owner, 2, own, &["fr"]).await?;
+    assert!(saved.created);
+    assert_eq!(
+        saved.entry.concept_id,
+        ConceptId::from_bytes(*own.concept_id.as_bytes())
+    );
+    let french_sense = SenseId::from_bytes(*own.preselected[&knowledge_tag("fr")].as_bytes());
+    assert_eq!(
+        saved.entry.selections,
+        BTreeMap::from([
+            (
+                tag("en"),
+                SenseId::from_bytes(*own.typed.sense_id.as_bytes())
+            ),
+            (tag("fr"), french_sense),
+        ])
+    );
+    assert_eq!(
+        get_entry(&store, owner, saved.entry.unit_id).await,
+        Ok(saved.entry.clone())
+    );
+
+    // The entry saved from the base word reads back unchanged.
+    assert_eq!(
+        get_entry(&store, owner, base.entry.unit_id).await,
+        Ok(base.entry.clone())
+    );
+
+    pool.close().await;
+    knowledge.close().await;
     db.cleanup().await
 }
