@@ -10,4 +10,5 @@
 - [x] SC-002 compares meanings and translations, not only coverage
 - [x] No ADR change; no new privilege, source, AI or lookup contract change
 - [x] Multi-source findings are registered outside the feature
-- [ ] The owner has decided D1 and D2
+- [x] The owner has decided D1 (approved) and D2 (lookup first, in 028)
+- [ ] 028 is accepted and this feature is resynchronized with it

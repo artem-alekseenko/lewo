@@ -3,6 +3,8 @@
 The acceptance gate of the feature. The coordinating agent runs it after all tasks are accepted and before the owner accepts the feature, on a
 separate local PostgreSQL 19 cluster, never on `lewo.app`. The reasons for each step are in [plan.md](plan.md#design-and-verification).
 
+**Blocked by 028**: the baseline revision below is replaced by the accepted `main` that contains 028.
+
 ## Fixed inputs
 
 | Input | Value |

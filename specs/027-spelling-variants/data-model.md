@@ -97,7 +97,7 @@ spelling of X" or "US form of X" without Oxford, is not a candidate and is not c
 | 7 | `spelling_same_word` | dropped | The target differs from the headword in letter case only | 1 |
 | 8 | `spelling_missing_target` | dropped | The target is no English headword of the file | 0 |
 | 9 | `spelling_other_category` | dropped | The target has no sense in the same lexical category | 4 |
-| 10 | `spelling_existing_link` | dropped | FR-009: a translated 025 target exists | 6 |
+| 10 | `spelling_existing_link` | dropped | FR-009: a translated 025 target with another match key exists | 6 |
 | – | `spelling_alt_of` | derived | Stored by `spelling-alt-of/1` | 837 |
 | – | `spelling_gloss` | derived | Stored by `spelling-gloss/1` | 533 |
 

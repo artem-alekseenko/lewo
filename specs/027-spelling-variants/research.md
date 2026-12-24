@@ -140,7 +140,7 @@ move ahead of a 025 link. 15 words have both:
 With inflections, 10 words and 68 pairs lose translations; none is among the first 10,000 words. No word has more than three distinct targets,
 so the limit of three pushes nothing out on this file; the order does.
 
-**Proposed (FR-009)**: do not store a new link for a word that has a 025 link to another word with a translation. It needs only reads at the end
+**Decision (FR-009, approved by the owner)**: do not store a new link for a word that has a 025 link to another word with a translation. It needs only reads at the end
 of the import. Checked on the copy: the four words and their inflections lose nothing, and the price is 6 of 9,382 new pairs, none in the first
 10,000. `grey` keeps its new link. **Rejected**: putting 025 links first in lookup (changes the lookup order); refusing every word that has a
 025 link (loses `grey`).
@@ -163,9 +163,9 @@ translation into another language than the native one (25 of them translations; 
 form's own untranslated meanings are not added. That is 025 FR-004 and FR-005 as accepted, and it applies to every inflected word today; about
 19,400 words have both an inflection note and an own meaning. New links only make such results appear for more words.
 
-**Options for the owner** (spec, decision D2):
+**Options** (the owner chose option 2 on 2026-12-24; feature 028):
 
-1. Accept this class by name in SC-002. Register "keep the own meanings of an inflected form" as a separate lookup feature. Recommended.
+1. Accept this class by name in SC-002. Register "keep the own meanings of an inflected form" as a separate lookup feature.
 2. Change lookup first in a separate feature, then resume 027.
 3. Refuse new links of words whose forms are affected. It needs no lookup change, but keeps only 173 of the 336 pairs and drops `colour`,
    `neighbor` and `organise`.

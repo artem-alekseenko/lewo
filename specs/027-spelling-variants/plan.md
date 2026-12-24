@@ -8,6 +8,8 @@ A pure function reads a definition, its structured link and its tags and returns
 candidate. The import holds such senses until the last line, checks the targets and stores the link with its rule. Lookup and page stay as they
 are. A measurement test calls the real lookup before and after.
 
+**Status**: Blocked by 028. The baseline and the list of unchanged files below are those before 028 and change when it is accepted.
+
 ## Technical Context
 
 Rust 1.100.1; PostgreSQL 19; module `knowledge`; tests in `lewo_tests`. No new dependency. No web change.

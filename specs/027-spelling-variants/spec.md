@@ -4,13 +4,14 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft, corrected on 2026-12-24 after the owner's review; waits for acceptance and for decisions D1 and D2
+**Status**: Architecture and corrections approved by the owner on 2026-12-24. **Blocked by 028 independent-lexical-senses**; not allowed for
+implementation. No task T001–T020 may start before the resynchronization below
 
 **Input**: Owner brief of 2026-12-24 "Wiktionary Orthographic Variant Resolution", variant A of the Wikidata Lexemes research of
 2026-12-23. Use the links between spellings that the pinned Wiktionary file already holds and that the import skips.
 
 **Normative sources**: Constitution 2.0.0; ADRs 0001, 0003 (with 021 ADR 0001), 0004; specifications 018, 020–025, valid except where
-named here. This feature extends 025 FR-001 and FR-003. The lookup contract of 025 (FR-004 to FR-006) is reused unchanged. No ADR change.
+named here. This feature extends 025 FR-001 and FR-003. The lookup contract of 025 (FR-004 to FR-006) is reused as 028 amends it. No ADR change.
 
 ## Background
 
@@ -20,18 +21,27 @@ structured link at all: `honour` holds only the text "British, Canadian, Commonw
 [research.md](research.md) holds the causes, the tag counts and the forecast: 35 words of the first 10,000 and 336 (word, language) pairs in
 11 language variants.
 
-## Open decisions of the owner
+## Owner decisions of 2026-12-24
 
-The check on the real file found two ways in which results that exist today change. Neither relaxes SC-002 without the owner.
+- **D1. A new link pushes out a 025 link: approved.** FR-009 protects results that lookup already gives. It compares the normalized match key
+  of the existing 025 target with that of the new candidate target. Keeping the 025 link does not confirm that it is linguistically correct:
+  `saber` → `lightsaber` stays because it is served today, not because it is the better link
+  ([research R9](research.md#r9-a-new-link-can-push-out-a-025-link)).
+- **D2. The lookup replaces a word's own meanings: fix lookup first, in a separate feature.** SC-002 stays strict. There is no exception for
+  lost own meanings of an inflected form or for their translations into other languages
+  ([research R10](research.md#r10-meanings-replaced-by-the-unchanged-lookup-order)). That feature is 028.
 
-- **D1. A new link pushes out a 025 link.** `dike`, `saber`, `tranquility` and their inflections lose translations served today
-  ([research R9](research.md#r9-a-new-link-can-push-out-a-025-link)). *Proposed*: FR-009, a check at import only. Accepting this
-  specification accepts FR-009.
-- **D2. The unchanged lookup replaces meanings without a native-language translation.** For 59 to 75 words, for example `colours` "Flag
-  denoting the nationality of a vessel", the form's own meanings give way to a translated result of the base word
-  ([research R10](research.md#r10-meanings-replaced-by-the-unchanged-lookup-order)). Under SC-002 as written this is a regression, and it
-  cannot be avoided inside this feature without losing half of its gain. *Proposed*: accept this class by name and register the lookup
-  change as a separate feature. **Until the owner decides, SC-002 stays strict and implementation does not start.**
+### Before this feature may continue
+
+After 028 is implemented and accepted:
+
+1. set the baseline to the accepted `main` that contains 028, and check again which files must be equal in A and B;
+2. synchronize spec, plan, data model, tasks and quickstart with the lookup of 028, and add the wording of new links to its list of
+   structural notes;
+3. measure the use of FR-009 again with the corrected lookup;
+4. check all 3,360 words of [research R12](research.md#r12-area-of-influence) again and recalculate the area;
+5. update the forecast. 336 pairs is a result for the old lookup, not a guaranteed one;
+6. run the Compatibility Gate again and ask the owner to allow implementation.
 
 ## Scope
 
@@ -110,8 +120,9 @@ derived from similar letters, production steps. Multi-source defects found by th
   record each meaning, translation and fallback target by its logical identity
   ([data-model.md](data-model.md#logical-identity-for-comparisons)). A comparison MUST report the values of AC-US2-001 and every added and
   removed meaning and translation.
-- **FR-009** (*proposed, D1*): A new link MUST NOT be stored for a word that has a 025 link to a word with another match key, when that word has
-  at least one translation in the same file.
+- **FR-009**: A new link MUST NOT be stored for a word that has a 025 link to a word with another match key than the candidate target, when that
+  025 target has at least one translation in the same file. Both keys are match keys of `lexeme-normalization/2`. The rule protects served
+  results; it does not rate either link.
 - **FR-010**: The import MUST hold back at most the number of rows stated in [data-model.md](data-model.md#import-limits) and check targets in
   batches of the stated size. Above the limit it MUST stop without leaving a version.
 
@@ -211,7 +222,8 @@ All on the pinned file (SHA-256 `5ff2c072…b5291`) in a local database.
   4. a result that came from the typed form itself keeps all of the above, and so does a result that came through a 025 link.
 
   Two changes are no regression: another order under the unchanged 025 contract, and the replacement of a sense that is itself a link, as 025
-  FR-005 requires. Both are counted in the report. Any other loss fails the criterion; the class of D2 fails it until the owner decides.
+  FR-005 requires. Both are counted in the report. Any other loss fails the criterion. A sense that is only a note about a form
+  ("plural of colour") counts as defined by 028.
 - **SC-003**: Rule 5 differs from rule 4 only in links. The row count and the SHA-256 of these columns, one row per line in the stated byte
   order (`COLLATE "C"`), are equal:
 
