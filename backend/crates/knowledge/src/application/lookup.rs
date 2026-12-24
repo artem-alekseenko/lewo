@@ -24,11 +24,11 @@
 //! 7. When no base word has a native-language translation, repeat the steps for the
 //!    full words that a local source names for the typed form (`tarp` → `tarpaulin`,
 //!    feature 025 FR-004). The first one whose joined list has one is returned:
-//!    the full word's meanings, then the typed form's own meanings without the link
-//!    senses (FR-005). A failed or slow read of the links names none (FM-001).
+//!    the full word's result joined with the typed form's own meanings (feature 028
+//!    FR-001, FR-003). A failed or slow read of the links names none (FM-001).
 //! 8. When neither gave a native-language translation, step 7 is repeated for the full
 //!    words of each base word (`tarps` → `tarp` → `tarpaulin`); the joined list then
-//!    holds the base word's own meanings after those of the full word.
+//!    also holds the own meanings of that base word, after the full word's result.
 //!
 //! Steps 6 to 8 stop at the first result with a native-language translation. A result
 //! that serves the user better only through other languages does not stop them; the
@@ -220,12 +220,18 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         bases.push((base_request, result));
     }
     // The typed form first, then each base word (feature 025 FR-004).
+    let leading = Leading {
+        request,
+        links: &links,
+        led: None,
+        own: &own,
+    };
     let found = through_full_words(
         store,
         quota,
         registry,
         telemetry,
-        (request, &typed, &links),
+        &leading,
         reached,
         &mut better,
     );
@@ -234,12 +240,19 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     }
     for (base_request, result) in &bases {
         let base_links = form_links(registry, base_request).await?;
+        let led = own_meanings(result, &base_links);
+        let leading = Leading {
+            request: base_request,
+            links: &base_links,
+            led: Some(&led),
+            own: &own,
+        };
         let found = through_full_words(
             store,
             quota,
             registry,
             telemetry,
-            (base_request, result, &base_links),
+            &leading,
             reached,
             &mut better,
         );
@@ -297,27 +310,44 @@ fn serves_natively(
     false
 }
 
-/// The first joined list through a full word of `form` with a native-language
-/// translation (feature 025 FR-004, FR-005); a joined list that only serves the user
-/// better than `reached` goes to `better` as [`serves_natively`] states. `leading`
-/// holds `form`, its result and its links: the typed form or one of its base words.
+/// The form whose full words are tried: the typed form or one of its base words.
+struct Leading<'a> {
+    request: &'a LookupRequest,
+    /// Links of this form.
+    links: &'a [FormLink],
+    /// Own meanings of this form when it is a base word (028 FR-001, FR-003).
+    led: Option<&'a LookupResult>,
+    /// Own meanings of the typed form.
+    own: &'a LookupResult,
+}
+
+/// The first joined list through a full word of the `leading` form with a
+/// native-language translation (feature 025 FR-004, 028 FR-001); a joined list that
+/// only serves the user better than `reached` goes to `better` as
+/// [`serves_natively`] states.
 async fn through_full_words<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
     registry: &SourceRegistry,
     telemetry: &dyn LookupTelemetry,
-    leading: (&LookupRequest, &LookupResult, &[FormLink]),
+    leading: &Leading<'_>,
     reached: Translated,
     better: &mut Option<LookupResult>,
 ) -> Result<Option<LookupResult>, LookupError> {
-    let (form, result, links) = leading;
-    for full_word in linked_words(links, FormLinkKind::Alternative, MAX_FULL_WORDS) {
+    let form = leading.request;
+    for full_word in linked_words(leading.links, FormLinkKind::Alternative, MAX_FULL_WORDS) {
         let full_request = LookupRequest {
             form: full_word,
             ..form.clone()
         };
         let found = lookup_form(store, quota, registry, telemetry, &full_request).await?;
-        let joined = join(form, found, result, links);
+        let groups = JoinGroups {
+            answered: &found,
+            led: leading.led,
+            earlier: None,
+            own: leading.own,
+        };
+        let joined = join_result(form, &groups);
         if serves_natively(&joined, form, reached, better) {
             return Ok(Some(joined));
         }
@@ -357,43 +387,6 @@ async fn form_links(
         }
     }
     Ok(links)
-}
-
-/// The full word's meanings, then the typed form's own meanings without its senses
-/// that link to a full word and without concepts already listed (feature 025
-/// FR-005). At most [`MAX_MEANINGS`]: the last meanings of the full word are left out
-/// first, but one stays. The outcome is computed from the joined list.
-fn join(
-    request: &LookupRequest,
-    full: LookupResult,
-    typed: &LookupResult,
-    links: &[FormLink],
-) -> LookupResult {
-    let own: Vec<&Meaning> = typed
-        .meanings
-        .iter()
-        .filter(|meaning| {
-            !links.iter().any(|link| {
-                link.kind == FormLinkKind::Alternative && link.gloss == meaning.gloss_en
-            })
-        })
-        .filter(|meaning| {
-            !full
-                .meanings
-                .iter()
-                .any(|other| other.concept_id == meaning.concept_id)
-        })
-        .collect();
-    let mut meanings = full.meanings;
-    meanings.truncate(MAX_MEANINGS.saturating_sub(own.len()).max(1));
-    meanings.extend(own.into_iter().cloned());
-    meanings.truncate(MAX_MEANINGS);
-    let failed = full.outcome == LookupOutcome::SourceUnavailable
-        || typed.outcome == LookupOutcome::SourceUnavailable;
-    LookupResult {
-        outcome: outcome(&meanings, &targets(request), failed),
-        meanings,
-    }
 }
 
 /// How well the translations of a result serve the user.
@@ -1170,15 +1163,12 @@ mod tests {
     use async_trait::async_trait;
     use shared_kernel::ServerInstant;
 
-    use super::{
-        Cue, LookupRequest, LookupResult, MAX_MEANINGS, assemble, finish, join, lookup,
-        lookup_observed,
-    };
+    use super::{Cue, LookupRequest, MAX_MEANINGS, assemble, finish, lookup, lookup_observed};
     use crate::application::ports::quota::{QuotaGrant, QuotaGuard, QuotaGuardError};
     use crate::application::ports::source::{
-        FormLink, FormLinkKind, KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod,
-        QuotaPolicy, QuotaScope, QuotaUnit, SourceAnswer, SourceDeclaration, SourceError,
-        SourceKind, SourceRequest, StoragePermission,
+        KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod, QuotaPolicy, QuotaScope,
+        QuotaUnit, SourceAnswer, SourceDeclaration, SourceError, SourceKind, SourceRequest,
+        StoragePermission,
     };
     use crate::application::ports::store::{
         KnowledgeStoreError, LexemeRecord, LookupOutcome, LookupRecord, LookupSession, LookupStore,
@@ -1433,69 +1423,6 @@ mod tests {
             true,
         );
         assert_eq!(failed.outcome, LookupOutcome::SourceUnavailable);
-    }
-
-    /// Feature 025 FR-005: full-word meanings come first and lose their last meanings
-    /// to the limit, but one stays; the form's link senses are left out; the outcome
-    /// is computed from the joined list.
-    #[test]
-    fn join_puts_full_word_first_drops_links_and_caps_the_list() {
-        let result = |form: &str, first: u8, last: u8, ru: bool| -> LookupResult {
-            let mut stored: Vec<StoredSense> = (first..=last)
-                .map(|c| sense(c, c, "en", form, &["a"]))
-                .collect();
-            if ru {
-                stored.extend((first..=last).map(|c| sense(c + 100, c, "ru", "брезент", &["a"])));
-            }
-            let form = normalize("en", form).expect("form");
-            let targets = [lang("ru")];
-            finish(
-                &request("ru"),
-                &form,
-                &targets,
-                &stored,
-                &BTreeMap::new(),
-                &rank,
-                false,
-            )
-        };
-        let link = |concept: u8| FormLink {
-            kind: FormLinkKind::Alternative,
-            word: "tarpaulin".to_owned(),
-            gloss: Gloss::parse(&format!("gloss {concept}")).expect("gloss"),
-        };
-        let forms = |joined: &LookupResult| -> Vec<String> {
-            joined
-                .meanings
-                .iter()
-                .map(|m| m.typed.display_form.clone())
-                .collect()
-        };
-
-        let joined = join(
-            &request("ru"),
-            result("tarpaulin", 1, 25, true),
-            &result("tarp", 201, 202, false),
-            &[link(201)],
-        );
-        let mut expected = vec!["tarpaulin".to_owned(); MAX_MEANINGS - 1];
-        expected.push("tarp".to_owned());
-        assert_eq!(forms(&joined), expected);
-        assert_eq!(
-            joined.meanings[MAX_MEANINGS - 1].gloss_en.as_str(),
-            "gloss 202"
-        );
-        // ru is covered, fr of the request is not.
-        assert_eq!(joined.outcome, LookupOutcome::Partial);
-
-        let joined = join(
-            &request("ru"),
-            result("tarpaulin", 1, 3, true),
-            &result("tarp", 201, 225, false),
-            &[],
-        );
-        assert_eq!(joined.meanings.len(), MAX_MEANINGS);
-        assert_eq!(forms(&joined)[..2], ["tarpaulin", "tarp"]);
     }
 
     /// Store fake: L1 coverage before and under the lock, committed L1 records.

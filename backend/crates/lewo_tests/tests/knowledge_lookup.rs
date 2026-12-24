@@ -501,7 +501,8 @@ async fn wiktionary_source_returns_form_links_by_kind_in_order_with_glosses() ->
 
 /// Feature 025 FR-004, FR-005 (AC-US1-001, AC-US1-002, AC-US1-004): a form without
 /// a native-language translation serves its full word's meanings first, then its own
-/// meanings without the link senses, with the outcome of the joined list. A full word
+/// meanings without its structural notes (feature 028 FR-001 to FR-003), with the
+/// outcome of the joined list. A full word
 /// without a translation gives way to the next one or to the typed result; two words
 /// naming each other end; a word with its own translation is served as before. An
 /// inflection reaches the full word of its base word (AC-US1-003), also when the base
@@ -631,15 +632,15 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
             text: "ночь".to_owned()
         }
     );
-    let nite_forms: Vec<&str> = nite
-        .meanings
-        .iter()
-        .map(|m| m.typed.display_form.as_str())
-        .collect();
+    // Feature 028 FR-002, FR-003: the two notes of `nite` are left out, but its linked
+    // sense that adds "dark" explains itself, so it stays as an own meaning.
     assert_eq!(
-        nite_forms,
-        ["night"],
-        "every sense of nite is a link: {nite:#?}"
+        listed(&nite),
+        [
+            ("night", "The time of darkness."),
+            ("nite", "Alternative spelling of nyte; dark."),
+        ],
+        "{nite:#?}"
     );
 
     // Two words naming each other: each lookup ends with its own result.
@@ -655,30 +656,32 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
     // `dog` has its own translation, so its link to `dogge` is not followed.
     assert_eq!(look("dog").await?, dog_before);
 
-    // AC-US1-003: `tarps` → its base word `tarp` → its full word `tarpaulin`. The
-    // joined list holds the meaning of `tarpaulin`, then the base word's own verb.
+    // AC-US1-003, feature 028 FR-001, FR-003: `tarps` → its base word `tarp` → its full
+    // word `tarpaulin`. The joined list holds the meaning of `tarpaulin`, then the own
+    // verb of the base word, then the own meaning of `tarps`; the notes of `tarps` and
+    // `tarp` are not listed.
     sqlx::query(
         "INSERT INTO knowledge.l0_entry_senses
              (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
               concept_key, base_form)
-         SELECT source_version_id, '111:s0', 'en', 'tarps', 'tarps', 'noun', 'plural of tarp',
-                'c-tarps', 'tarp'
-         FROM knowledge.source_versions WHERE status = 'active'",
+         SELECT source_version_id, t.key, 'en', 'tarps', 'tarps', 'noun', t.gloss, t.concept,
+                t.base
+         FROM knowledge.source_versions,
+              (VALUES ('111:s0', 'plural of tarp', 'c-tarps', 'tarp'),
+                      ('111:s1', 'Sailors, in slang.', 'c-tarps-sailors', NULL))
+              AS t (key, gloss, concept, base)
+         WHERE status = 'active'",
     )
     .execute(&operator)
     .await
     .context("insert tarps")?;
     let tarps = look("tarps").await?;
-    let tarps_forms: Vec<(&str, &str)> = tarps
-        .meanings
-        .iter()
-        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
-        .collect();
     assert_eq!(
-        tarps_forms,
+        listed(&tarps),
         [
             ("tarpaulin", "A heavy waterproof cloth."),
             ("tarp", "To cover with a tarpaulin."),
+            ("tarps", "Sailors, in slang."),
         ],
         "{tarps:#?}"
     );
