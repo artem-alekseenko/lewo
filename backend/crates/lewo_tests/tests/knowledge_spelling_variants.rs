@@ -714,3 +714,166 @@ async fn knowledge_spelling_variants_serve_the_other_spelling_on_lookup() -> Res
     linked_db.cleanup().await?;
     unlinked_db.cleanup().await
 }
+
+/// Word and gloss of each meaning, sorted: meanings of one word without a
+/// translation and with equal support keep no fixed order.
+fn sorted_listing(result: &LookupResult) -> Vec<(String, String)> {
+    let mut listed: Vec<(String, String)> = result
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.clone(), m.gloss_en.as_str().to_owned()))
+        .collect();
+    listed.sort();
+    listed
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = expected
+        .iter()
+        .map(|(word, gloss)| ((*word).to_owned(), (*gloss).to_owned()))
+        .collect();
+    pairs.sort();
+    pairs
+}
+
+/// T011, spec edge cases: spelling links on rows inserted into the active version.
+/// Two spellings that name each other end after one step; a chain is not followed
+/// to its second step; of four targets only three are tried; a word whose verb has
+/// its own Russian translation keeps its result although its noun links.
+#[tokio::test]
+async fn knowledge_spelling_variants_follow_one_step_to_at_most_three_words() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (lookups, db) = Lookups::new(&env, "knowledge_spelling_variants_edges", true).await?;
+    let operator = import_pool(&db).await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, alternative_of, alternative_rule)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, t.pos, t.gloss, t.concept,
+                t.target, t.rule
+         FROM knowledge.source_versions,
+              (VALUES ('900:s0', 'tyre', 'noun', 'British standard spelling of tire.',
+                       'c-tyre', 'tire', 'spelling-gloss/1'),
+                      ('901:s0', 'tire', 'noun', 'US standard spelling of tyre.', 'c-tire',
+                       'tyre', 'spelling-gloss/1'),
+                      ('902:s0', 'storey', 'noun', 'British standard spelling of story.',
+                       'c-storey', 'story', 'spelling-gloss/1'),
+                      ('903:s0', 'story', 'noun', 'Alternative form of storie.', 'c-story',
+                       'storie', 'alt-of/1'),
+                      ('904:s0', 'storie', 'noun', 'A floor of a building.', 'c-storie',
+                       NULL, NULL),
+                      ('905:s0', 'theatre', 'noun', 'British standard spelling of theater.',
+                       'c-theatre-1', 'theater', 'spelling-gloss/1'),
+                      ('905:s1', 'theatre', 'noun', 'British standard spelling of theatero.',
+                       'c-theatre-2', 'theatero', 'spelling-gloss/1'),
+                      ('905:s2', 'theatre', 'noun', 'British standard spelling of theatral.',
+                       'c-theatre-3', 'theatral', 'spelling-gloss/1'),
+                      ('905:s3', 'theatre', 'noun', 'British standard spelling of theatrum.',
+                       'c-theatre-4', 'theatrum', 'spelling-gloss/1'),
+                      ('906:s0', 'theater', 'noun', 'A playhouse.', 'c-theater', NULL, NULL),
+                      ('907:s0', 'theatero', 'noun', 'A stage hall.', 'c-theatero', NULL,
+                       NULL),
+                      ('908:s0', 'theatral', 'noun', 'A show room.', 'c-theatral', NULL,
+                       NULL),
+                      ('909:s0', 'theatrum', 'noun', 'An old playhouse.', 'c-theatrum', NULL,
+                       NULL),
+                      ('910:s0', 'practise', 'noun', 'British standard spelling of practice.',
+                       'c-practise-noun', 'practice', 'spelling-gloss/1'),
+                      ('910:s1', 'practise', 'verb', 'To do repeatedly to gain skill.',
+                       'c-practise-verb', NULL, NULL),
+                      ('911:s0', 'practice', 'noun', 'Repetition of an activity.',
+                       'c-practice', NULL, NULL))
+              AS t (key, form, pos, gloss, concept, target, rule)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert linked words")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, 'ru', t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-storie', 'этаж'), ('c-theatrum', 'театр'),
+                      ('c-practise-verb', 'упражняться'), ('c-practice', 'практика'))
+              AS t (concept, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert Russian translations")?;
+    operator.close().await;
+
+    // Two spellings that name each other: one step is followed, so each lookup ends
+    // with the result of the typed word.
+    for (typed, gloss) in [
+        ("tyre", "British standard spelling of tire."),
+        ("tire", "US standard spelling of tyre."),
+    ] {
+        let found = lookups.look(typed).await?;
+        assert_eq!(
+            sorted_listing(&found),
+            pairs(&[(typed, gloss)]),
+            "{found:#?}"
+        );
+    }
+
+    // A chain `storey` → `story` → `storie`: the second step is not followed, although
+    // `story` itself reaches the Russian translation of `storie`.
+    let story = lookups.look("story").await?;
+    ensure!(
+        story
+            .meanings
+            .first()
+            .is_some_and(|m| m.typed.display_form == "storie" && russian_cue(m)),
+        "story reaches storie: {story:#?}"
+    );
+    let storey = lookups.look("storey").await?;
+    assert_eq!(
+        sorted_listing(&storey),
+        pairs(&[("storey", "British standard spelling of story.")]),
+        "{storey:#?}"
+    );
+
+    // Four targets: the first three have no translation, the fourth is not tried
+    // although it has a Russian one.
+    let theatrum = lookups.look("theatrum").await?;
+    ensure!(
+        theatrum.meanings.iter().any(russian_cue),
+        "theatrum is translated: {theatrum:#?}"
+    );
+    let theatre = lookups.look("theatre").await?;
+    assert_eq!(
+        sorted_listing(&theatre),
+        pairs(&[
+            ("theatre", "British standard spelling of theater."),
+            ("theatre", "British standard spelling of theatero."),
+            ("theatre", "British standard spelling of theatral."),
+            ("theatre", "British standard spelling of theatrum."),
+        ]),
+        "{theatre:#?}"
+    );
+
+    // The verb of `practise` has its own Russian translation, so the link of its noun
+    // is not followed: the translated verb first, then the noun, nothing of `practice`.
+    let practise = lookups.look("practise").await?;
+    let listed: Vec<(&str, &str)> = practise
+        .meanings
+        .iter()
+        .map(|m| (m.typed.display_form.as_str(), m.gloss_en.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("practise", "To do repeatedly to gain skill."),
+            ("practise", "British standard spelling of practice."),
+        ],
+        "{practise:#?}"
+    );
+    ensure!(
+        russian_cue(&practise.meanings[0]),
+        "the verb keeps its own cue: {practise:#?}"
+    );
+
+    db.cleanup().await
+}
