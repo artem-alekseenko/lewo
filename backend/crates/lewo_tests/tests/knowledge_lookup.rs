@@ -932,6 +932,117 @@ async fn lookup_keeps_the_own_meanings_of_a_form_whose_base_word_answers() -> Re
     Ok(())
 }
 
+/// Feature 028 FR-001, FR-003, FR-004: a base word translated only into French is the
+/// earlier result. When a later full word answers in the native language, its own
+/// meanings follow those of the full word; when no later step answers, they are
+/// joined with the typed form's own meanings. Notes of the typed form and of that base
+/// word are not listed.
+#[tokio::test]
+async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_earlier_result")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, alternative_of, base_form)
+         SELECT source_version_id, t.key, 'en', t.form, t.form, 'noun', t.gloss, t.concept,
+                t.full_word, t.base
+         FROM knowledge.source_versions,
+              (VALUES ('130:s0', 'gaols', 'plural of gaol', 'c-gaols-note', NULL, 'gaol'),
+                      ('130:s1', 'gaols', 'Alternative spelling of jails.', 'c-gaols-alt',
+                       'jails', NULL),
+                      ('130:s2', 'gaols', 'Old prisons, in slang.', 'c-gaols-own', NULL,
+                       NULL),
+                      ('131:s0', 'gaol', 'A prison.', 'c-gaol', NULL, NULL),
+                      ('132:s0', 'jails', 'Places of confinement.', 'c-jails', NULL, NULL),
+                      ('133:s0', 'byres', 'plural of byre', 'c-byres-note', NULL, 'byre'),
+                      ('133:s1', 'byres', 'Cattle stalls, in slang.', 'c-byres-own', NULL,
+                       NULL),
+                      ('134:s0', 'byre', 'A cow shed.', 'c-byre', NULL, NULL),
+                      ('134:s1', 'byre', 'Alternative form of bire.', 'c-byre-alt', 'bire',
+                       NULL),
+                      ('135:s0', 'bire', 'An old shed.', 'c-bire', NULL, NULL))
+              AS t (key, form, gloss, concept, full_word, base)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert forms, base words and full words")?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_translations
+             (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
+         SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
+         FROM knowledge.source_versions,
+              (VALUES ('c-gaol', 'fr', 'prison'), ('c-jails', 'ru', 'тюрьмы'),
+                      ('c-byre', 'fr', 'étable'))
+              AS t (concept, lang, form)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert translations")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let source: Arc<dyn KnowledgeSource> =
+        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+    let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+    let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let look = |form: &'static str| {
+        let (store, quota, registry) = (&store, &quota, &registry);
+        async move {
+            lookup(store, quota, registry, &request("en", form))
+                .await
+                .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))
+        }
+    };
+
+    // `gaols` → base word `gaol` (French only), then its full word `jails` (Russian):
+    // the full word, the earlier result, then the own meaning of `gaols`.
+    let gaols = look("gaols").await?;
+    assert_eq!(
+        listed(&gaols),
+        [
+            ("jails", "Places of confinement."),
+            ("gaol", "A prison."),
+            ("gaols", "Old prisons, in slang."),
+        ],
+        "{gaols:#?}"
+    );
+    assert_eq!(
+        gaols.meanings[0].cue,
+        Cue::Native {
+            language: lang("ru"),
+            text: "тюрьмы".to_owned()
+        }
+    );
+    assert_eq!(gaols.outcome, LookupOutcome::Found, "{gaols:#?}");
+    assert_attributed(&gaols)?;
+
+    // `byres` → `byre` (French only) → its full word `bire` without a translation: no
+    // later step answers, so the earlier result is joined with the own meaning of
+    // `byres`. The note of `byre` is not listed.
+    let byres = look("byres").await?;
+    assert_eq!(
+        listed(&byres),
+        [
+            ("byre", "A cow shed."),
+            ("byres", "Cattle stalls, in slang."),
+        ],
+        "{byres:#?}"
+    );
+    assert_eq!(byres.outcome, LookupOutcome::Partial, "{byres:#?}");
+    Ok(())
+}
+
 /// Feature 020 FR-008: the source answers a derived L0 row with its rule and the
 /// Cyrillic form it comes from, whether the row is the looked-up form or a
 /// translation. Listed rows and English entry forms answer with none.

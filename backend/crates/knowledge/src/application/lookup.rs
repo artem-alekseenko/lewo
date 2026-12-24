@@ -32,7 +32,8 @@
 //!
 //! Steps 6 to 8 stop at the first result with a native-language translation. A result
 //! that serves the user better only through other languages does not stop them; the
-//! first such result is served when no step finds a native-language translation.
+//! first such result is kept as the earlier result. It joins the list of a later step
+//! that answers, or the typed form's own meanings when none does (028 FR-001).
 //!
 //! The result holds at most [`MAX_MEANINGS`] meanings. Meanings that miss fewer
 //! requested languages come first, then those with a native-language translation, then,
@@ -199,8 +200,8 @@ pub async fn lookup_observed<Q: QuotaGuard>(
     let links = form_links(registry, request).await?;
     let own = own_meanings(&typed, &links);
     // The first result that serves the user better without a native-language
-    // translation is served only when no later step finds one (feature 025 FR-004).
-    let mut better = None;
+    // translation is the earlier result (feature 025 FR-004, 028 FR-001).
+    let mut earlier = None;
     let mut bases = Vec::new();
     for base in linked_words(&links, FormLinkKind::Inflection, MAX_BASE_FORMS) {
         let base_request = LookupRequest {
@@ -208,16 +209,24 @@ pub async fn lookup_observed<Q: QuotaGuard>(
             ..request.clone()
         };
         let result = lookup_form(store, quota, registry, telemetry, &base_request).await?;
-        if serves_natively(&result, &base_request, reached, &mut better) {
+        let level = translated(&result, &base_request);
+        if level == Translated::ForUser {
             let groups = JoinGroups {
                 answered: &result,
                 led: None,
-                earlier: None,
+                earlier: earlier.as_ref(),
                 own: &own,
             };
             return Ok(join_result(request, &groups));
         }
-        bases.push((base_request, result));
+        let mut base_links = None;
+        if level > reached && earlier.is_none() {
+            // Notes of the base word that gives the earlier result are left out (FR-003).
+            let read = form_links(registry, &base_request).await?;
+            earlier = Some(own_meanings(&result, &read));
+            base_links = Some(read);
+        }
+        bases.push((base_request, result, base_links));
     }
     // The typed form first, then each base word (feature 025 FR-004).
     let leading = Leading {
@@ -233,16 +242,19 @@ pub async fn lookup_observed<Q: QuotaGuard>(
         telemetry,
         &leading,
         reached,
-        &mut better,
+        &mut earlier,
     );
     if let Some(joined) = found.await? {
         return Ok(joined);
     }
-    for (base_request, result) in &bases {
-        let base_links = form_links(registry, base_request).await?;
-        let led = own_meanings(result, &base_links);
+    for (base_request, result, base_links) in bases {
+        let base_links = match base_links {
+            Some(read) => read,
+            None => form_links(registry, &base_request).await?,
+        };
+        let led = own_meanings(&result, &base_links);
         let leading = Leading {
-            request: base_request,
+            request: &base_request,
             links: &base_links,
             led: Some(&led),
             own: &own,
@@ -254,13 +266,24 @@ pub async fn lookup_observed<Q: QuotaGuard>(
             telemetry,
             &leading,
             reached,
-            &mut better,
+            &mut earlier,
         );
         if let Some(joined) = found.await? {
             return Ok(joined);
         }
     }
-    Ok(better.unwrap_or(typed))
+    Ok(match &earlier {
+        Some(earlier) => {
+            let groups = JoinGroups {
+                answered: earlier,
+                led: None,
+                earlier: None,
+                own: &own,
+            };
+            join_result(request, &groups)
+        }
+        None => typed,
+    })
 }
 
 /// The meanings of `result` that are not structural notes of a form with these
@@ -291,23 +314,17 @@ fn linked_words(links: &[FormLink], kind: FormLinkKind, limit: usize) -> Vec<Str
     words
 }
 
-/// Whether `result` has a native-language translation. Otherwise it is kept in
-/// `better` when it is the first result that serves the user better than `reached`,
-/// the typed form's own result.
-fn serves_natively(
-    result: &LookupResult,
-    request: &LookupRequest,
-    reached: Translated,
-    better: &mut Option<LookupResult>,
-) -> bool {
-    let level = translated(result, request);
-    if level == Translated::ForUser {
-        return true;
+/// The resolved groups of a joined list that becomes the earlier result: the full
+/// word's result, then the own meanings of the base word that led to it (028 FR-004).
+fn earlier_of(found: &LookupResult, led: Option<&LookupResult>) -> LookupResult {
+    let mut earlier = found.clone();
+    if let Some(led) = led {
+        earlier.meanings.extend(led.meanings.iter().cloned());
+        if led.outcome == LookupOutcome::SourceUnavailable {
+            earlier.outcome = LookupOutcome::SourceUnavailable;
+        }
     }
-    if level > reached && better.is_none() {
-        *better = Some(result.clone());
-    }
-    false
+    earlier
 }
 
 /// The form whose full words are tried: the typed form or one of its base words.
@@ -322,9 +339,9 @@ struct Leading<'a> {
 }
 
 /// The first joined list through a full word of the `leading` form with a
-/// native-language translation (feature 025 FR-004, 028 FR-001); a joined list that
-/// only serves the user better than `reached` goes to `better` as
-/// [`serves_natively`] states.
+/// native-language translation, which holds the `earlier` group (feature 025 FR-004,
+/// 028 FR-001). The resolved groups of the first joined list that only serves the
+/// user better than `reached`, the typed form's own result, become `earlier`.
 async fn through_full_words<Q: QuotaGuard>(
     store: &dyn LookupStore,
     quota: &Q,
@@ -332,7 +349,7 @@ async fn through_full_words<Q: QuotaGuard>(
     telemetry: &dyn LookupTelemetry,
     leading: &Leading<'_>,
     reached: Translated,
-    better: &mut Option<LookupResult>,
+    earlier: &mut Option<LookupResult>,
 ) -> Result<Option<LookupResult>, LookupError> {
     let form = leading.request;
     for full_word in linked_words(leading.links, FormLinkKind::Alternative, MAX_FULL_WORDS) {
@@ -344,12 +361,16 @@ async fn through_full_words<Q: QuotaGuard>(
         let groups = JoinGroups {
             answered: &found,
             led: leading.led,
-            earlier: None,
+            earlier: earlier.as_ref(),
             own: leading.own,
         };
         let joined = join_result(form, &groups);
-        if serves_natively(&joined, form, reached, better) {
+        let level = translated(&joined, form);
+        if level == Translated::ForUser {
             return Ok(Some(joined));
+        }
+        if level > reached && earlier.is_none() {
+            *earlier = Some(earlier_of(&found, leading.led));
         }
     }
     Ok(None)
