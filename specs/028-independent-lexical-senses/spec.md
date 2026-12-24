@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-24
 
-**Status**: Accepted by the owner on 2026-12-24. Implementation through Temporal on this branch is allowed
+**Status**: Accepted by the owner on 2026-12-24. Implemented on this branch; SC-001 to SC-005 hold on
+the pinned dictionary ([evidence](evidence/pinned-dictionary.md))
 
 **Input**: Owner decision of 2026-12-24 (decision D2 of feature 027): correct lookup first, so that resolving a word form adds results and does
 not remove the word's own meanings. Feature 027 is blocked by this feature.
