@@ -293,7 +293,7 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
     assert_eq!(
         band,
         [
-            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012
+            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013
         ]
     );
     Ok(())
@@ -825,13 +825,13 @@ async fn knowledge_migration_6012_adds_alternative_of_over_filled_senses() -> Re
     .await?;
     let rows_before = knowledge_rows(&pool).await?;
 
-    knowledge_ledger_migrator()?
+    ledger_through(6012)?
         .run(&pool)
         .await
         .context("apply 6012 over filled senses")?;
     assert!(applied_versions(&pool).await?.contains(&6012));
     // Re-running is a no-op.
-    knowledge_ledger_migrator()?.run(&pool).await?;
+    ledger_through(6012)?.run(&pool).await?;
 
     let rows_after: Vec<String> = knowledge_rows(&pool)
         .await?
@@ -855,6 +855,99 @@ async fn knowledge_migration_6012_adds_alternative_of_over_filled_senses() -> Re
     assert_check_violation(set("a".repeat(513)).await, "a 513-character alternative_of");
     set("a".repeat(512)).await.context("512 characters fit")?;
     set("doggo".to_owned()).await.context("a full word fits")?;
+
+    pool.close().await;
+    db.cleanup().await
+}
+
+/// 027 T001: 6013 applies over existing L0 senses with and without a link, backfills no
+/// `alternative_rule`, limits it to 1 to 64 characters and rejects a rule without a link.
+#[tokio::test]
+async fn knowledge_migration_6013_adds_alternative_rule_over_filled_senses() -> Result<()> {
+    const VERSION: &str = "0190f5d2-0000-7000-8000-000000000001";
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("knowledge_mig_6013").await?;
+    let pool = db.connect_pool().await?;
+    ledger_through(6012)?
+        .run(&pool)
+        .await
+        .context("apply the ledger up to 6012")?;
+    assert!(!applied_versions(&pool).await?.contains(&6013));
+
+    sqlx::query(
+        "INSERT INTO knowledge.source_versions (source_version_id, source_id,
+             declaration_version, version_label, file_digest, status, imported_at, activated_at)
+         VALUES ($1::uuid, 'wiktionary-en-wiktextract', 1, 'a',
+                 decode(repeat('ab', 32), 'hex'), 'active', now(), now())",
+    )
+    .bind(VERSION)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses (source_version_id, sense_key, lang, lookup_key,
+             display_form, pos, gloss, concept_key, base_form, alternative_of)
+         VALUES ($1::uuid, 'dogs-1', 'en', 'dogs', 'dogs', 'noun', 'plural of dog',
+                 'dogs|noun|plural of dog', 'dog', NULL),
+                ($1::uuid, 'tarp-1', 'en', 'tarp', 'tarp', 'noun', 'Clipping of tarpaulin.',
+                 NULL, NULL, 'tarpaulin')",
+    )
+    .bind(VERSION)
+    .execute(&pool)
+    .await?;
+    let rows_before = knowledge_rows(&pool).await?;
+
+    knowledge_ledger_migrator()?
+        .run(&pool)
+        .await
+        .context("apply 6013 over filled senses")?;
+    assert!(applied_versions(&pool).await?.contains(&6013));
+    // Re-running is a no-op.
+    knowledge_ledger_migrator()?.run(&pool).await?;
+
+    let rows_after: Vec<String> = knowledge_rows(&pool)
+        .await?
+        .into_iter()
+        .map(|row| row.replace(", \"alternative_rule\": null", ""))
+        .collect();
+    assert_eq!(rows_after, rows_before, "existing rows must be kept");
+    let filled: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM knowledge.l0_entry_senses WHERE alternative_rule IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(filled, 0, "no row is backfilled");
+
+    let set = |key: &'static str, value: String| {
+        sqlx::query(
+            "UPDATE knowledge.l0_entry_senses SET alternative_rule = $2 WHERE sense_key = $1",
+        )
+        .bind(key)
+        .bind(value)
+        .execute(&pool)
+    };
+    assert_check_violation(
+        set("dogs-1", "alt-of/1".to_owned()).await,
+        "a rule without a link",
+    );
+    assert_check_violation(
+        set("tarp-1", String::new()).await,
+        "an empty alternative_rule",
+    );
+    assert_check_violation(set("tarp-1", "a".repeat(65)).await, "a 65-character rule");
+    set("tarp-1", "a".repeat(64))
+        .await
+        .context("64 characters fit")?;
+    set("tarp-1", "alt-of/1".to_owned())
+        .await
+        .context("a rule with a link fits")?;
+    assert_check_violation(
+        sqlx::query(
+            "UPDATE knowledge.l0_entry_senses SET alternative_of = NULL WHERE sense_key = 'tarp-1'",
+        )
+        .execute(&pool)
+        .await,
+        "removing the link under a rule",
+    );
 
     pool.close().await;
     db.cleanup().await
