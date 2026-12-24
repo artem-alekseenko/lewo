@@ -35,6 +35,25 @@
 //! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
 //! lookup_words_from_environment`.
 //!
+//! The ignored test `word_lists_from_environment` writes the two word lists of a run
+//! (027 FR-008) from the active dictionary version of one database, each word as its
+//! English match key:
+//!
+//! - the queue list: the first N positioned queue words, one `position<TAB>word` line
+//!   each in queue order;
+//! - the area list: the area of influence of 027 plan.md (research R12), namely the
+//!   words with a link of rule `spelling-alt-of/1` or `spelling-gloss/1` and the forms
+//!   whose base word has one, as `area<TAB>word` lines, followed by the base and full
+//!   words their lookups reach that are needed for the warm-up only, as
+//!   `warm-up<TAB>word` lines; each part in byte order.
+//!
+//! Its environment: `LEWO_COMPARE_LISTS_DATABASE_URL`, the database address of a role
+//! that reads the queue (the import role `lewo_knowledge_import`);
+//! `LEWO_COMPARE_QUEUE_LENGTH`, the number N; `LEWO_COMPARE_QUEUE_OUTPUT` and
+//! `LEWO_COMPARE_AREA_OUTPUT`, the paths of the two lists. Run it with
+//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
+//! word_lists_from_environment`.
+//!
 //! [`compare_lookups`] compares two such files (T015, AC-US3-001) by sets of logical
 //! identities, line by line: added and removed meanings and translations, changed
 //! identifiers, lost coverage and a changed first meaning. Removed meanings are listed
@@ -75,7 +94,10 @@ use knowledge::domain::normalization::normalize;
 use knowledge::domain::sense::Gloss;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
-use knowledge::infrastructure::wiktionary_source::{WiktionarySource, wiktionary_declaration};
+use knowledge::infrastructure::wiktextract::spelling::{SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE};
+use knowledge::infrastructure::wiktionary_source::{
+    WIKTIONARY_SOURCE_ID, WiktionarySource, wiktionary_declaration,
+};
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use serde::{Deserialize, Serialize};
@@ -792,6 +814,151 @@ async fn lookup_words_from_environment() -> Result<()> {
     .await
 }
 
+/// Positioned queue units of the active dictionary version in queue order.
+const QUEUE_SQL: &str = "\
+SELECT u.position, u.lookup_key
+FROM knowledge.queue_units AS u
+JOIN knowledge.source_versions AS v ON v.source_version_id = u.source_version_id
+WHERE v.source_id = $1 AND v.status = 'active' AND u.position IS NOT NULL
+ORDER BY u.position
+LIMIT $2";
+
+/// English words of the active dictionary version with a link of one of the rules.
+const LINKED_SQL: &str = "\
+SELECT DISTINCT s.lookup_key
+FROM knowledge.l0_entry_senses AS s
+JOIN knowledge.source_versions AS v ON v.source_version_id = s.source_version_id
+WHERE v.source_id = $1 AND v.status = 'active' AND s.lang = 'en'
+  AND s.alternative_rule = ANY($2)";
+
+/// English forms of the active dictionary version with their base words.
+const BASE_WORDS_SQL: &str = "\
+SELECT DISTINCT s.lookup_key, s.base_form
+FROM knowledge.l0_entry_senses AS s
+JOIN knowledge.source_versions AS v ON v.source_version_id = s.source_version_id
+WHERE v.source_id = $1 AND v.status = 'active' AND s.lang = 'en'
+  AND s.base_form IS NOT NULL";
+
+/// The first `length` positioned queue words with their positions, in queue order.
+async fn queue_words(pool: &PgPool, length: i64) -> Result<Vec<(i32, String)>> {
+    sqlx::query_as(QUEUE_SQL)
+        .bind(WIKTIONARY_SOURCE_ID)
+        .bind(length)
+        .fetch_all(pool)
+        .await
+        .context("read the queue")
+}
+
+/// English match key of a word; none for a word that lookup refuses.
+fn match_key(word: &str) -> Option<String> {
+    normalize(TYPED_LANGUAGE, word)
+        .ok()
+        .map(|form| form.key().to_owned())
+}
+
+/// The area of influence of 027 (plan.md, research R12) and the words its warm-up
+/// needs besides, each as match keys in byte order.
+#[derive(Debug, PartialEq, Eq)]
+struct Area {
+    /// Words with a link of rule 5 and forms whose base word has one.
+    words: Vec<String>,
+    /// Base and full words that lookups of `words` reach, not in `words`.
+    warm_up: Vec<String>,
+}
+
+/// Reads the area of influence from the active version; `source` names the links that
+/// lookups of the area reach, as in the measurement.
+async fn area_of_influence(pool: &PgPool, source: &dyn KnowledgeSource) -> Result<Area> {
+    let linked: BTreeSet<String> = sqlx::query_scalar(LINKED_SQL)
+        .bind(WIKTIONARY_SOURCE_ID)
+        .bind([SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE])
+        .fetch_all(pool)
+        .await
+        .context("read words with a new link")?
+        .into_iter()
+        .collect();
+    let forms: Vec<(String, String)> = sqlx::query_as(BASE_WORDS_SQL)
+        .bind(WIKTIONARY_SOURCE_ID)
+        .fetch_all(pool)
+        .await
+        .context("read base words")?;
+    let mut words = linked.clone();
+    for (form, base) in forms {
+        if match_key(&base).is_some_and(|key| linked.contains(&key)) {
+            words.insert(form);
+        }
+    }
+    let mut warm_up = BTreeSet::new();
+    for word in &words {
+        for link in links_of(source, word).await? {
+            for reached in [&link.owner, &link.word] {
+                if let Some(key) = match_key(reached)
+                    && !words.contains(&key)
+                {
+                    warm_up.insert(key);
+                }
+            }
+        }
+    }
+    Ok(Area {
+        words: words.into_iter().collect(),
+        warm_up: warm_up.into_iter().collect(),
+    })
+}
+
+/// Writes the queue list, one `position<TAB>word` line each.
+fn write_queue(queue: &[(i32, String)], out: &mut impl Write) -> Result<()> {
+    for (position, word) in queue {
+        writeln!(out, "{position}\t{word}").context("write queue line")?;
+    }
+    out.flush().context("flush queue list")
+}
+
+/// Writes the area list: `area<TAB>word` lines, then `warm-up<TAB>word` lines.
+fn write_area(area: &Area, out: &mut impl Write) -> Result<()> {
+    for word in &area.words {
+        writeln!(out, "area\t{word}").context("write area line")?;
+    }
+    for word in &area.warm_up {
+        writeln!(out, "warm-up\t{word}").context("write warm-up line")?;
+    }
+    out.flush().context("flush area list")
+}
+
+#[tokio::test]
+#[ignore = "reads the queue and links of a real dictionary database named by \
+            LEWO_COMPARE_LISTS_DATABASE_URL"]
+async fn word_lists_from_environment() -> Result<()> {
+    let url = required_env("LEWO_COMPARE_LISTS_DATABASE_URL")?;
+    let length: i64 = required_env("LEWO_COMPARE_QUEUE_LENGTH")?
+        .parse()
+        .context("LEWO_COMPARE_QUEUE_LENGTH")?;
+    let queue_output = required_env("LEWO_COMPARE_QUEUE_OUTPUT")?;
+    let area_output = required_env("LEWO_COMPARE_AREA_OUTPUT")?;
+    ensure!(length > 0, "LEWO_COMPARE_QUEUE_LENGTH must be positive");
+
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .context("connect to LEWO_COMPARE_LISTS_DATABASE_URL")?;
+    let source = WiktionarySource::new(pool.clone())
+        .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?;
+    let queue = queue_words(&pool, length).await?;
+    let area = area_of_influence(&pool, &source).await?;
+    let file = fs::File::create(&queue_output).with_context(|| format!("create {queue_output}"))?;
+    write_queue(&queue, &mut BufWriter::new(file))?;
+    let file = fs::File::create(&area_output).with_context(|| format!("create {area_output}"))?;
+    write_area(&area, &mut BufWriter::new(file))?;
+    println!(
+        "{} queue words, {} area words, {} warm-up words",
+        queue.len(),
+        area.words.len(),
+        area.warm_up.len()
+    );
+    Ok(())
+}
+
 fn read_file(variable: &str) -> Result<Vec<WordLookup>> {
     let path = required_env(variable)?;
     let text = fs::read_to_string(&path).with_context(|| format!("read {variable} {path}"))?;
@@ -1166,6 +1333,99 @@ async fn a_warmed_run_adds_no_row_and_a_run_without_warm_up_fails() -> Result<()
             .contains("changed the row counts of L1, L2 or provenance"),
         "the failure names the changed row counts: {error:#}"
     );
+    Ok(())
+}
+
+/// The fixture under rule 5 links `coloured` by `spelling-gloss/1` to `colored`. An
+/// inserted form `Coloureds` names the base word `Coloured`, whose match key is
+/// `coloured`. `colours`, `neighboring` and `organised` are forms of words without a
+/// new link, and `organised` has a 025 link.
+#[tokio::test]
+async fn the_word_lists_hold_the_queue_and_the_area_of_influence() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_compare_lists")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture(&db).await?;
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              concept_key, base_form)
+         SELECT source_version_id, '990:s0', 'en', 'coloureds', 'Coloureds', 'noun',
+                'plural of Coloured', 'c-coloureds', 'Coloured'
+         FROM knowledge.source_versions WHERE status = 'active'",
+    )
+    .execute(&pool)
+    .await
+    .context("insert a form of a word with a new link")?;
+    // One statement per query: a prepared statement holds a single command.
+    sqlx::query(
+        "INSERT INTO knowledge.frequency_builds (source_version_id, wordfreq_digest,
+             wordnet_digest, normalization_rule, queue_rule, link_rule, built_at)
+         SELECT source_version_id, pg_catalog.decode(repeat('aa', 32), 'hex'),
+                pg_catalog.decode(repeat('bb', 32), 'hex'), 'lexeme-normalization/2',
+                'frequency-queue/1', 'wordnet-link/1', now()
+         FROM knowledge.source_versions WHERE status = 'active'",
+    )
+    .execute(&pool)
+    .await
+    .context("insert a frequency build")?;
+    sqlx::query(
+        "INSERT INTO knowledge.queue_units (source_version_id, lookup_key, display_form,
+             position, folded_into)
+         SELECT source_version_id, t.key, t.key, t.position, t.folded
+         FROM knowledge.source_versions,
+              (VALUES ('colour', 2, NULL), ('colours', NULL, 'colour'),
+                      ('neighbor', 1, NULL), ('organise', 3, NULL))
+              AS t (key, position, folded)
+         WHERE status = 'active'",
+    )
+    .execute(&pool)
+    .await
+    .context("insert a queue")?;
+
+    // The first two positioned words in queue order; a folded unit has no position.
+    let queue = queue_words(&pool, 2).await?;
+    assert_eq!(
+        queue,
+        [(1, "neighbor".to_owned()), (2, "colour".to_owned())]
+    );
+    let mut written = Vec::new();
+    write_queue(&queue, &mut written)?;
+    assert_eq!(String::from_utf8(written)?, "1\tneighbor\n2\tcolour\n");
+
+    let source = WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let area = area_of_influence(&pool, &source).await?;
+    assert_eq!(
+        area,
+        Area {
+            // The word with a new link and its form.
+            words: vec!["coloured".to_owned(), "coloureds".to_owned()],
+            // The full word of the new link and the base word of `coloured`.
+            warm_up: vec!["colored".to_owned(), "colour".to_owned()],
+        }
+    );
+    for unrelated in ["colours", "neighboring", "organised", "organized"] {
+        ensure!(
+            !area
+                .words
+                .iter()
+                .chain(&area.warm_up)
+                .any(|w| w == unrelated),
+            "{unrelated} is outside the area: {area:?}"
+        );
+    }
+    let mut written = Vec::new();
+    write_area(&area, &mut written)?;
+    assert_eq!(
+        String::from_utf8(written)?,
+        "area\tcoloured\narea\tcoloureds\nwarm-up\tcolored\nwarm-up\tcolour\n"
+    );
+    pool.close().await;
     Ok(())
 }
 
