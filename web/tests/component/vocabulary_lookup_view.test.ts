@@ -213,6 +213,56 @@ describe("vocabulary LookupView", () => {
       expect(form.attributes("lang")).toBe("he");
       expect(form.attributes("dir")).toBe("rtl");
     });
+
+    it("names color and colour but not colours when colours keeps its own meanings (AC-US2-001)", async () => {
+      const ruSense = first.translations.ru?.[0];
+      if (ruSense === undefined) throw new Error("fixture has a Russian translation");
+      const ownMeaning = (index: number, displayForm: string) => {
+        const id = (kind: string) => `01937b2a-0000-7000-8000-00000000${kind}${index}`;
+        return {
+          ...first,
+          conceptId: id("c00"),
+          typed: { ...first.typed, senseId: id("e00"), language: "en", displayForm },
+          translations: {
+            ru: [{ ...ruSense, senseId: id("f00") }],
+          },
+          preselected: { ru: id("f00") },
+        };
+      };
+      const wrapper = await searchEnglish(
+        {
+          ok: true,
+          result: {
+            ...found,
+            meanings: [ownMeaning(1, "color"), ownMeaning(2, "colour"), ownMeaning(3, "colours")],
+          },
+        },
+        "colours",
+      );
+      const rows = wrapper.findAll(".vocabulary-lookup__meaning");
+      expect(rows).toHaveLength(3);
+      expect(rows[0]?.get("label .vocabulary-lookup__word-form").text()).toBe("color");
+      expect(rows[1]?.get("label .vocabulary-lookup__word-form").text()).toBe("colour");
+      expect(rows[2]?.find(".vocabulary-lookup__word").exists()).toBe(false);
+      expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
+
+      const radios = wrapper.findAll<HTMLInputElement>('input[name="vocabulary-lookup-meaning"]');
+      expect(radios.map((radio) => radio.element.checked)).toEqual([true, false, false]);
+
+      await radios[2]?.setValue(true);
+      await wrapper.get(".vocabulary-lookup__save").trigger("click");
+      expect(wrapper.emitted("save")?.[0]).toEqual([
+        {
+          typedLanguage: "en",
+          conceptId: "01937b2a-0000-7000-8000-00000000c003",
+          languageSetVersion: 4,
+          selections: {
+            en: "01937b2a-0000-7000-8000-00000000e003",
+            ru: "01937b2a-0000-7000-8000-00000000f003",
+          },
+        },
+      ]);
+    });
   });
 
   it("does not take vowel points for another word", async () => {

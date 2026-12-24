@@ -35,7 +35,7 @@ The owner decided D1 and D2 and allowed implementation on 2026-12-24.
 
 ## Phase 5: User Story 2 – The user sees which word a meaning belongs to (P1)
 
-- [ ] T013 [P] [US2] Extend web/tests/component/vocabulary_lookup_view.test.ts with a result for colours that holds meanings of color, colour and colours: the first two are named inside the radio labels, the last is not, the line above the list is hidden, the first meaning is chosen, and saving an own meaning sends its concept and sense identifiers (AC-US2-001) (depends: T005) (validation: web-typecheck; web-test-unit; web-build)
+- [x] T013 [P] [US2] Extend web/tests/component/vocabulary_lookup_view.test.ts with a result for colours that holds meanings of color, colour and colours: the first two are named inside the radio labels, the last is not, the line above the list is hidden, the first meaning is chosen, and saving an own meaning sends its concept and sense identifiers (AC-US2-001) (depends: T005) (validation: web-typecheck; web-test-unit; web-build)
 
 ## Phase 6: User Story 3 – The owner sees that nothing is lost (P2)
 
