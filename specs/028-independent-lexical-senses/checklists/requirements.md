@@ -6,5 +6,5 @@
 - [x] Classification keeps a meaning when in doubt
 - [x] The effect on 018, 025, 027 and the ADRs is stated
 - [x] Numbers come from a prototype on the real lookup, and its limits are stated
-- [ ] The owner has decided D1 and D2
-- [ ] The owner has allowed implementation
+- [x] The owner has decided D1 (60) and D2 (not now)
+- [x] The owner has allowed implementation

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft, waits for the owner's acceptance. Implementation is not allowed yet
+**Status**: Accepted by the owner on 2026-12-24. Implementation through Temporal on this branch is allowed
 
 **Input**: Owner decision of 2026-12-24 (decision D2 of feature 027): correct lookup first, so that resolving a word form adds results and does
 not remove the word's own meanings. Feature 027 is blocked by this feature.
@@ -24,13 +24,13 @@ This happens on `main` today, without the links of 027. 19,414 words have both a
 them are among the first 10,000 words. 1,731 of these 2,025 lose own meanings for at least one native language, and 754 lose translations into
 other languages with them. [research.md](research.md) holds the cause, the prototype and the numbers.
 
-## Open decisions of the owner
+## Owner decisions of 2026-12-24
 
 - **D1. Limit of a joined result.** Keeping own meanings and the 20-meaning limit together pushes out translated meanings of the other word:
-  1,041 results of 116 frequent words in the prototype ([research R5](research.md#r5-the-limit-of-20)). Proposed and used below: one word still
+  1,041 results of 116 frequent words in the prototype ([research R5](research.md#r5-the-limit-of-20)). Approved: one word still
   gives at most 20 meanings, a joined result at most 60. The longest result measured has 50. This changes one number in the `v1` contract. An old
   page that is still open rejects a longer result until it is reloaded.
-- **D2. The relation as a separate field.** Proposed: not in this feature ([research R7](research.md#r7-the-relation-as-metadata)).
+- **D2. The relation as a separate field.** Decided: not in this feature ([research R7](research.md#r7-the-relation-as-metadata)).
 
 ## Scope
 

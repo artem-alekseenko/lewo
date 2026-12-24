@@ -81,7 +81,7 @@ Own meanings never exceed 20, so at least 40 places remain for the other words.
 | Option | Assessment |
 |---|---|
 | A. Join own meanings, limit 20 | No contract change, but pushes out translated meanings (R5) |
-| **B. Join own meanings, limit 60** | **Proposed.** No loss measured. One number in the contract changes |
+| **B. Join own meanings, limit 60** | **Chosen by the owner.** No loss measured. One number in the contract changes |
 | C. Two lists in the answer: typed word and related words | Clearest separation, but new fields, new page and texts; not needed for keeping meanings |
 | D. Return the typed form's result and let the user open the base word | Breaks the owner's decision in 018 that translations appear at once |
 | E. Copy the meanings at import | Creates or merges `Concept`s and changes data; contradicts ADR 0001 and 0003 |
@@ -95,7 +95,7 @@ a translated own meaning (`neighboring` for a Hebrew speaker who learns French) 
 After this feature a pure note disappears from a joined list, and with it the words "plural of". The page still names the other word for each
 meaning. A field such as `relation: {kind, word}` would let the page say "plural of colour" in the user's language instead of showing an English
 sentence. It needs a contract field, texts in every locale and a decision for words with several relations, and it protects no meaning. The port
-of this feature already returns kind and word, so a later feature can add it without new data. Proposed: not now (decision D2).
+of this feature already returns kind and word, so a later feature can add it without new data. The owner decided: not now (D2).
 
 ## R8. Prototype results
 

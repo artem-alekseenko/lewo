@@ -7,7 +7,7 @@ description: "Task list for feature 028 preservation of independent lexical sens
 Sources: [spec.md](spec.md), [data-model.md](data-model.md), [plan.md](plan.md). Commit messages use `(LEWO-028-Txxx)`. The crate `knowledge` is
 not a declarable test package, so its behavior is tested in `lewo_tests`. No task uses AI, changes dictionary data or touches production.
 
-**Do not start before the owner has decided D1 and D2 and allowed implementation.**
+The owner decided D1 and D2 and allowed implementation on 2026-12-24.
 
 ## Phase 1: Building blocks
 
