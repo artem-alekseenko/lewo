@@ -12,6 +12,12 @@
 //! FR-008), as `form_links` of the unmodified [`WiktionarySource`] returns them: per
 //! link its owner word, kind, word and gloss.
 //!
+//! Lookup stores L1 and L2 rows, so the measured pass is preceded by a warm-up (027
+//! FR-008): every word of the warm-up list is asked once, in byte order and one at a
+//! time, for all languages of the run, through a wrapper that passes `lookup` through
+//! and names no base or full word. The writer fails when the measured pass changes the
+//! row counts of L1, L2 or provenance.
+//!
 //! Environment of the ignored test:
 //!
 //! - `LEWO_COMPARE_DATABASE_URL`: database address of the runtime `lewo_knowledge` role;
@@ -19,6 +25,9 @@
 //! - `LEWO_COMPARE_NATIVE`: native languages, separated by commas;
 //! - `LEWO_COMPARE_REQUESTED` (optional): other requested languages, separated by
 //!   commas; without it only the native language is requested;
+//! - `LEWO_COMPARE_WARM_UP` (optional): path of the warm-up word list, which also
+//!   holds the base and full words the run reaches; without it the run's words are
+//!   warmed;
 //! - `LEWO_COMPARE_OUTPUT`: path of the file to write;
 //! - `LEWO_KNOWLEDGE_SOURCES` (optional): the enabled sources, as in the runtime.
 //!
@@ -47,6 +56,7 @@ use std::fmt;
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
@@ -54,14 +64,17 @@ use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrat
 use async_trait::async_trait;
 use knowledge::application::form_note::is_structural_note;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
-use knowledge::application::lookup::{LookupRequest, LookupResult, SenseView};
+use knowledge::application::lookup::{self, LookupError, LookupRequest, LookupResult, SenseView};
 use knowledge::application::ports::{
     FormLink, FormLinkKind, KnowledgeSource, SourceAnswer, SourceDeclaration, SourceError,
     SourceRequest,
 };
+use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::normalization::normalize;
 use knowledge::domain::sense::Gloss;
+use knowledge::infrastructure::lookup_store::PgLookupStore;
+use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktionary_source::{WiktionarySource, wiktionary_declaration};
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
@@ -235,16 +248,117 @@ async fn links_of(source: &dyn KnowledgeSource, word: &str) -> Result<Vec<LinkLi
     Ok(lines)
 }
 
+/// Source of the warm-up: passes `lookup` through and names no base or full word, so
+/// that each warmed word is asked only for itself (027 plan.md, research R11).
+struct WithoutLinks(Arc<dyn KnowledgeSource>);
+
+#[async_trait]
+impl KnowledgeSource for WithoutLinks {
+    fn declaration(&self) -> &SourceDeclaration {
+        self.0.declaration()
+    }
+
+    fn mapping_rule(&self) -> &str {
+        self.0.mapping_rule()
+    }
+
+    async fn lookup(&self, request: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        self.0.lookup(request).await
+    }
+
+    async fn form_links(&self, _: &LanguageTag, _: &str) -> Result<Vec<FormLink>, SourceError> {
+        Ok(Vec::new())
+    }
+}
+
+/// Asks every word once, in byte order and one at a time, for the native and other
+/// languages of the run together, through [`WithoutLinks`] in place of `source`.
+/// `sources` is the `LEWO_KNOWLEDGE_SOURCES` value. A refused form stores nothing.
+async fn warm_up(
+    pool: &PgPool,
+    source: Arc<dyn KnowledgeSource>,
+    sources: Option<&str>,
+    words: &[String],
+    natives: &[String],
+    others: &[String],
+) -> Result<()> {
+    let native = natives
+        .first()
+        .context("the run names no native language")?;
+    let wrapper: Arc<dyn KnowledgeSource> = Arc::new(WithoutLinks(source));
+    let registry = SourceRegistry::from_config(sources, &[wrapper])
+        .map_err(|e| anyhow::anyhow!("warm-up registry: {e:?}"))?;
+    let store = PgLookupStore::new(pool.clone());
+    let quota = PgQuotaLedger::new(pool.clone());
+    let mut requested: Vec<LanguageTag> = Vec::new();
+    for tag in natives.iter().chain(others) {
+        let tag = lang(tag)?;
+        if !requested.contains(&tag) {
+            requested.push(tag);
+        }
+    }
+    let mut ordered: Vec<&String> = words.iter().collect();
+    ordered.sort();
+    ordered.dedup();
+    for word in ordered {
+        let request = LookupRequest {
+            language: lang(TYPED_LANGUAGE)?,
+            form: word.clone(),
+            native_language: lang(native)?,
+            requested_languages: requested.clone(),
+        };
+        match lookup::lookup(&store, &quota, &registry, &request).await {
+            Ok(_) | Err(LookupError::InvalidForm(_)) => {}
+            Err(error) => anyhow::bail!("warm-up of {word}: {error:?}"),
+        }
+    }
+    Ok(())
+}
+
+/// Row counts of L1 (lookup records), L2 (lexemes, concepts, senses) and provenance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RowCounts {
+    lookup_records: i64,
+    lexemes: i64,
+    concepts: i64,
+    senses: i64,
+    provenance: i64,
+}
+
+async fn row_counts(pool: &PgPool) -> Result<RowCounts> {
+    let (lookup_records, lexemes, concepts, senses, provenance) =
+        sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM knowledge.lookup_records), \
+             (SELECT count(*) FROM knowledge.lexemes), \
+             (SELECT count(*) FROM knowledge.concepts), \
+             (SELECT count(*) FROM knowledge.senses), \
+             (SELECT count(*) FROM knowledge.provenance_entries)",
+        )
+        .fetch_one(pool)
+        .await
+        .context("count rows of L1, L2 and provenance")?;
+    Ok(RowCounts {
+        lookup_records,
+        lexemes,
+        concepts,
+        senses,
+        provenance,
+    })
+}
+
 /// Looks up every word for every native language and writes one line each, with the
-/// links that `source` names for the word.
+/// links that `source` names for the word. Fails when this measured pass changes the
+/// row counts of L1, L2 or provenance in `pool`, which a [`warm_up`] prevents.
 async fn write_lookups(
     runtime: &KnowledgeLookupRuntime,
     source: &dyn KnowledgeSource,
+    pool: &PgPool,
     words: &[String],
     natives: &[String],
     others: &[String],
     out: &mut impl Write,
 ) -> Result<()> {
+    let before = row_counts(pool).await?;
     for word in words {
         let links = links_of(source, word).await?;
         for native in natives {
@@ -277,6 +391,12 @@ async fn write_lookups(
         }
     }
     out.flush().context("flush output")?;
+    let after = row_counts(pool).await?;
+    ensure!(
+        before == after,
+        "the measured pass changed the row counts of L1, L2 or provenance; warm up first: \
+         before {before:?}, after {after:?}"
+    );
     Ok(())
 }
 
@@ -612,6 +732,17 @@ fn required_env(name: &str) -> Result<String> {
     std::env::var(name).with_context(|| format!("environment variable {name}"))
 }
 
+/// A word list, one word per line; blank lines are left out.
+fn read_words(path: &str) -> Result<Vec<String>> {
+    Ok(fs::read_to_string(path)
+        .with_context(|| format!("read word list {path}"))?
+        .lines()
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 #[tokio::test]
 #[ignore = "runs on a real dictionary database named by LEWO_COMPARE_DATABASE_URL"]
 async fn lookup_words_from_environment() -> Result<()> {
@@ -622,27 +753,37 @@ async fn lookup_words_from_environment() -> Result<()> {
     let output = required_env("LEWO_COMPARE_OUTPUT")?;
     ensure!(!natives.is_empty(), "LEWO_COMPARE_NATIVE names no language");
 
-    let words: Vec<String> = fs::read_to_string(&words_path)
-        .with_context(|| format!("read word list {words_path}"))?
-        .lines()
-        .map(str::trim)
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let words = read_words(&words_path)?;
+    let warm_words = match std::env::var("LEWO_COMPARE_WARM_UP") {
+        Ok(path) => read_words(&path)?,
+        Err(_) => words.clone(),
+    };
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&url)
         .await
         .context("connect to LEWO_COMPARE_DATABASE_URL")?;
     let sources = std::env::var("LEWO_KNOWLEDGE_SOURCES").ok();
-    let source = WiktionarySource::new(pool.clone())
-        .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?;
-    let runtime = KnowledgeLookupRuntime::new(pool, sources.as_deref())
+    let source = Arc::new(
+        WiktionarySource::new(pool.clone())
+            .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?,
+    );
+    let runtime = KnowledgeLookupRuntime::new(pool.clone(), sources.as_deref())
         .map_err(|e| anyhow::anyhow!("lookup runtime: {e:?}"))?;
+    warm_up(
+        &pool,
+        source.clone(),
+        sources.as_deref(),
+        &warm_words,
+        &natives,
+        &others,
+    )
+    .await?;
     let file = fs::File::create(&output).with_context(|| format!("create {output}"))?;
     write_lookups(
         &runtime,
-        &source,
+        source.as_ref(),
+        &pool,
         &words,
         &natives,
         &others,
@@ -733,32 +874,104 @@ fn without_times(mut lines: Vec<WordLookup>) -> Vec<WordLookup> {
     lines
 }
 
+/// A fresh database with the fixture active, read through the runtime role.
+struct FixtureLookup {
+    _env: PostgresTestEnv,
+    _db: IsolatedDatabase,
+    pool: PgPool,
+    source: Arc<WiktionarySource>,
+    runtime: KnowledgeLookupRuntime,
+}
+
+impl FixtureLookup {
+    async fn start() -> Result<Self> {
+        let env = PostgresTestEnv::start().await?;
+        let db = env
+            .create_isolated_database("knowledge_lookup_compare")
+            .await?;
+        run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+            .await
+            .context("apply reviewed migrations")?;
+        activate_fixture(&db).await?;
+        let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+        let source = Arc::new(
+            WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("source: {e:?}"))?,
+        );
+        let runtime = KnowledgeLookupRuntime::new(pool.clone(), None)
+            .map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
+        Ok(Self {
+            _env: env,
+            _db: db,
+            pool,
+            source,
+            runtime,
+        })
+    }
+
+    async fn warm_up(&self, words: &[String], natives: &[String], others: &[String]) -> Result<()> {
+        warm_up(
+            &self.pool,
+            self.source.clone(),
+            None,
+            words,
+            natives,
+            others,
+        )
+        .await
+    }
+
+    async fn write(
+        &self,
+        words: &[String],
+        natives: &[String],
+        others: &[String],
+    ) -> Result<String> {
+        let mut out = Vec::new();
+        let source = self.source.as_ref();
+        write_lookups(
+            &self.runtime,
+            source,
+            &self.pool,
+            words,
+            natives,
+            others,
+            &mut out,
+        )
+        .await?;
+        Ok(String::from_utf8(out)?)
+    }
+
+    async fn row_counts(&self) -> Result<RowCounts> {
+        row_counts(&self.pool).await
+    }
+}
+
+/// Words of the fixture run.
+fn fixture_words() -> Vec<String> {
+    ["colours", "neighboring", "organised", "tab\tform"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+/// Words of the fixture run with the base and full words that its lookups reach.
+fn fixture_warm_up_words() -> Vec<String> {
+    let mut words = fixture_words();
+    words.extend(["colour", "neighbor", "organise", "organized"].map(str::to_owned));
+    words
+}
+
 #[tokio::test]
 async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() -> Result<()> {
-    let env = PostgresTestEnv::start().await?;
-    let db = env
-        .create_isolated_database("knowledge_lookup_compare")
-        .await?;
-    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
-        .await
-        .context("apply reviewed migrations")?;
-    activate_fixture(&db).await?;
-    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
-    let source =
-        WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("source: {e:?}"))?;
-    let runtime =
-        KnowledgeLookupRuntime::new(pool, None).map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
-
-    let words: Vec<String> = ["colours", "neighboring", "organised", "tab\tform"]
-        .map(str::to_owned)
-        .to_vec();
+    let fixture = FixtureLookup::start().await?;
+    let words = fixture_words();
     let natives = list("ru, he");
     let others = list("fr");
+    fixture
+        .warm_up(&fixture_warm_up_words(), &natives, &others)
+        .await?;
     let mut runs = Vec::new();
     for _ in 0..2 {
-        let mut out = Vec::new();
-        write_lookups(&runtime, &source, &words, &natives, &others, &mut out).await?;
-        runs.push(String::from_utf8(out)?);
+        runs.push(fixture.write(&words, &natives, &others).await?);
     }
 
     let first = read_lookups(&runs[0])?;
@@ -899,6 +1112,59 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         "two runs give equal content:\n{}\n{}",
         runs[0],
         runs[1]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_warmed_run_adds_no_row_and_a_run_without_warm_up_fails() -> Result<()> {
+    let natives = list("ru, he");
+    let others = list("fr");
+    let warmed = FixtureLookup::start().await?;
+
+    // The wrapper gives the source's lookup answer and names no link.
+    let source: Arc<dyn KnowledgeSource> = warmed.source.clone();
+    let wrapper = WithoutLinks(source.clone());
+    let request = SourceRequest {
+        language: lang(TYPED_LANGUAGE)?,
+        lookup_key: "colours".to_owned(),
+        target_languages: vec![lang("ru")?, lang("fr")?],
+    };
+    let answer = source.lookup(&request).await?;
+    ensure!(!answer.senses.is_empty(), "the source answers colours");
+    assert_eq!(wrapper.lookup(&request).await?, answer);
+    assert_eq!(wrapper.declaration(), source.declaration());
+    assert_eq!(wrapper.mapping_rule(), source.mapping_rule());
+    let typed = lang(TYPED_LANGUAGE)?;
+    ensure!(!source.form_links(&typed, "colours").await?.is_empty());
+    ensure!(wrapper.form_links(&typed, "colours").await?.is_empty());
+
+    // The warm-up stores rows; the measured pass after it adds none.
+    let empty = warmed.row_counts().await?;
+    warmed
+        .warm_up(&fixture_warm_up_words(), &natives, &others)
+        .await?;
+    let after_warm_up = warmed.row_counts().await?;
+    ensure!(
+        after_warm_up.lookup_records > empty.lookup_records
+            && after_warm_up.senses > empty.senses
+            && after_warm_up.provenance > empty.provenance,
+        "the warm-up stores rows: {empty:?}, {after_warm_up:?}"
+    );
+    warmed.write(&fixture_words(), &natives, &others).await?;
+    assert_eq!(warmed.row_counts().await?, after_warm_up);
+
+    // Without the warm-up the measured pass stores rows and the writer fails.
+    let cold = FixtureLookup::start().await?;
+    let error = cold
+        .write(&fixture_words(), &natives, &others)
+        .await
+        .expect_err("a run without warm-up fails");
+    ensure!(
+        error
+            .to_string()
+            .contains("changed the row counts of L1, L2 or provenance"),
+        "the failure names the changed row counts: {error:#}"
     );
     Ok(())
 }
