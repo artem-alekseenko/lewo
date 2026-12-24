@@ -15,6 +15,7 @@ pub mod fill_missing;
 pub mod form_note;
 pub mod import_frequency;
 pub mod import_snapshot;
+pub mod join_result;
 pub mod lookup;
 pub mod ports;
 pub mod references;

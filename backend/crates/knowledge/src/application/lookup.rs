@@ -963,7 +963,7 @@ fn finish(
 }
 
 /// Requested languages other than the typed one, in request order without repeats.
-fn targets(request: &LookupRequest) -> Vec<LanguageTag> {
+pub(super) fn targets(request: &LookupRequest) -> Vec<LanguageTag> {
     let mut targets: Vec<LanguageTag> = Vec::new();
     for target in &request.requested_languages {
         if *target != request.language && !targets.contains(target) {
@@ -974,7 +974,11 @@ fn targets(request: &LookupRequest) -> Vec<LanguageTag> {
 }
 
 /// Outcome of `meanings`; `failed` marks a source that was needed but gave no answer.
-fn outcome(meanings: &[Meaning], targets: &[LanguageTag], failed: bool) -> LookupOutcome {
+pub(super) fn outcome(
+    meanings: &[Meaning],
+    targets: &[LanguageTag],
+    failed: bool,
+) -> LookupOutcome {
     if !meanings.is_empty() && uncovered(meanings, targets).is_empty() {
         LookupOutcome::Found
     } else if failed {
