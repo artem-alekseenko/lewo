@@ -19,7 +19,8 @@ use knowledge::domain::spelling_template::{
     SpellingHead, SpellingTemplate, oxford_form_condition, read_definition,
 };
 use knowledge::infrastructure::wiktextract::mapping::{
-    L0EntrySense, L0Translation, MappingCounts, SerbianRows, WIKTEXTRACT_MAPPING_RULE, map_line,
+    ALTERNATIVE_OF_RULE, L0EntrySense, L0Translation, MappingCounts, SerbianRows,
+    WIKTEXTRACT_MAPPING_RULE, map_line,
 };
 use knowledge::infrastructure::wiktextract::model::{WiktextractAltOf, parse_line};
 use knowledge::infrastructure::wiktextract::spelling::{
@@ -153,6 +154,8 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
             duplicates: 0,
+            // No fixture definition names a spelling (feature 027 FR-004).
+            ..MappingCounts::default()
         }
     );
     assert_eq!(v1.entry_senses.len(), 7);
@@ -333,6 +336,8 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
             duplicates: 0,
+            // No fixture definition names a spelling (feature 027 FR-004).
+            ..MappingCounts::default()
         }
     );
 
@@ -434,7 +439,7 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
 fn knowledge_wiktextract_mapping_serbian_label_table() {
     // Feature 020 FR-005, FR-006 and the label table of data-model.md; feature 021
     // FR-002, FR-003: the confirming labels stay after the script tags.
-    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/4");
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/5");
     let line = parse_line(
         r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
             "translations":[
@@ -1490,4 +1495,137 @@ fn knowledge_wiktextract_mapping_spelling_link_no_candidate_and_no_fallback() {
             "{alt_of:?} gives {result:?}"
         );
     }
+}
+
+/// One mapped line of `word` (a noun) with the given senses as JSON objects.
+fn map_senses(word: &str, senses: &str) -> (Vec<L0EntrySense>, MappingCounts) {
+    let line = parse_line(&format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"noun","senses":[{senses}]}}"#
+    ))
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let senses = map_line(1, &line, &mut counts).entry_senses;
+    (senses, counts)
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_candidate_on_the_sense() {
+    // Feature 027 FR-001: the 025 rule comes first with its rule id; any other
+    // sense carries the target of the spelling link as a candidate.
+    let (senses, counts) = map_senses(
+        "colour",
+        r#"{"glosses":["British spelling of color."],"tags":["UK","alt-of","alternative"],
+            "alt_of":[{"word":"color"}]},
+           {"glosses":["British standard spelling of color."],"tags":["UK","alt-of"],
+            "alt_of":[{"word":"color"}]},
+           {"glosses":["UK spelling of colorize."],"tags":["UK"]}"#,
+    );
+    let links: Vec<_> = senses
+        .iter()
+        .map(|s| {
+            (
+                s.alternative_of.as_deref(),
+                s.alternative_rule,
+                s.spelling_candidate.clone(),
+            )
+        })
+        .collect();
+    let candidate = |form: &str, rule| {
+        Some(SpellingTarget {
+            display_form: form.to_owned(),
+            match_key: form.to_owned(),
+            rule,
+        })
+    };
+    assert_eq!(
+        links,
+        vec![
+            (Some("color"), Some(ALTERNATIVE_OF_RULE), None),
+            (None, None, candidate("color", SPELLING_ALT_OF_RULE)),
+            (None, None, candidate("colorize", SPELLING_GLOSS_RULE)),
+        ]
+    );
+    assert_eq!(ALTERNATIVE_OF_RULE, "alt-of/1");
+    // A target is no refusal; the derived counters belong to the import.
+    assert_eq!(counts.entry_senses, 3);
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 3,
+            ..MappingCounts::default()
+        }
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_refusals_are_counted_once() {
+    // Feature 027 FR-004: each refused candidate increments its first failed
+    // check; the sense is stored without a link.
+    let (senses, counts) = map_senses(
+        "colour",
+        r#"{"glosses":["UK spelling of color."],"tags":["UK","alt-of"]},
+           {"glosses":["UK spelling of color"],"alt_of":[{"word":"color"},{"word":"hue"}]},
+           {"glosses":["UK spelling of color: a hue."]},
+           {"glosses":["UK standard spelling of color."],"alt_of":[{"word":"hue"}]},
+           {"glosses":["Oxford British form of colorize."]},
+           {"glosses":["Oxford British spelling of color."],"tags":["obsolete"]},
+           {"glosses":["UK spelling of Colour."]},
+           {"glosses":["A small dog."],"tags":["obsolete","alt-of"]}"#,
+    );
+    assert_eq!(senses.len(), 8);
+    assert!(senses.iter().all(|s| s.alternative_of.is_none()
+        && s.alternative_rule.is_none()
+        && s.spelling_candidate.is_none()));
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 8,
+            spelling_malformed_link: 1,
+            spelling_ambiguous_link: 1,
+            spelling_unsupported_ending: 1,
+            spelling_target_mismatch: 1,
+            spelling_oxford_form: 1,
+            spelling_refused_tag: 1,
+            spelling_same_word: 1,
+            ..MappingCounts::default()
+        }
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_keeps_keys_and_base_forms() {
+    // Feature 027 FR-006: an ordinary definition changes no counter, and a
+    // candidate changes neither the concept key nor the base form.
+    let (ordinary, counts) = map_senses(
+        "dog",
+        r#"{"glosses":["A domesticated canine."]},
+           {"glosses":["plural of dog"],"form_of":[{"word":"dogs"}]}"#,
+    );
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 2,
+            ..MappingCounts::default()
+        }
+    );
+    assert!(ordinary.iter().all(|s| s.spelling_candidate.is_none()));
+
+    let (senses, _) = map_senses(
+        "honours",
+        r#"{"glosses":["US spelling of honors."],"tags":["US"],"form_of":[{"word":"honour"}]}"#,
+    );
+    let honours = &senses[0];
+    assert_eq!(
+        honours.concept_key,
+        format!("honours{SEP}noun{SEP}us spelling of honors.")
+    );
+    assert_eq!(honours.base_form.as_deref(), Some("honour"));
+    assert_eq!(honours.gloss.as_str(), "US spelling of honors.");
+    assert_eq!(
+        honours.spelling_candidate.as_ref().map(|t| t.rule),
+        Some(SPELLING_GLOSS_RULE)
+    );
 }
