@@ -11,6 +11,7 @@
 //! and lexical category pairs the version holds; held rows count as existing. Each
 //! held row is stored with its link when its pair exists and without it otherwise
 //! (feature 027 FR-003, FR-005, FM-001). Rows are only inserted, never updated.
+//! More held rows than [`HELD_ROWS_LIMIT`] stop the import (FR-010, FM-004).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -26,6 +27,10 @@ pub const IMPORT_BATCH_ROWS: usize = 10_000;
 /// Target pairs per question to the session (feature 027 data-model.md
 /// "Import limits").
 pub const TARGET_QUERY_PAIRS: usize = 1_000;
+
+/// Rows with a spelling candidate that one import may hold (feature 027
+/// data-model.md "Import limits").
+pub const HELD_ROWS_LIMIT: usize = 10_000;
 
 const MAX_VERSION_LABEL_CHARS: usize = 128;
 
@@ -298,6 +303,10 @@ pub enum ImportError {
         actual: SnapshotDigest,
     },
     Store(ImportStoreError),
+    /// More rows with a spelling candidate than `limit` would be held.
+    TooManyHeldRows {
+        limit: usize,
+    },
     /// The version was committed but its audit record could not be written.
     Audit {
         source_version_id: SourceVersionId,
@@ -325,6 +334,10 @@ impl fmt::Display for ImportError {
                 write!(f, "a snapshot row violates a table constraint")
             }
             Self::Store(ImportStoreError::Unavailable) => write!(f, "database unavailable"),
+            Self::TooManyHeldRows { limit } => write!(
+                f,
+                "the import holds at most {limit} rows with a spelling candidate (held-row limit)"
+            ),
             Self::Audit { error, .. } => {
                 write!(f, "version imported but audit record failed: {}", error.0)
             }
@@ -346,7 +359,8 @@ impl From<ImportStoreError> for ImportError {
     }
 }
 
-/// Imports a snapshot as a new `imported` version of `source_id`.
+/// Imports a snapshot as a new `imported` version of `source_id`, holding at most
+/// `held_limit` rows with a spelling candidate ([`HELD_ROWS_LIMIT`] in production).
 pub async fn import_snapshot<S: SnapshotSource>(
     store: &dyn L0ImportStore,
     audit: &dyn ImportAuditLog,
@@ -354,6 +368,7 @@ pub async fn import_snapshot<S: SnapshotSource>(
     source_id: &SourceId,
     label: VersionLabel,
     expected_digest: SnapshotDigest,
+    held_limit: usize,
 ) -> Result<ImportReport, ImportError> {
     let mut session = store.begin(source_id, &label, &expected_digest).await?;
     let mut languages = LanguageCountMap::new();
@@ -363,6 +378,9 @@ pub async fn import_snapshot<S: SnapshotSource>(
     while let Some(rows) = source.next_rows()? {
         for row in rows.entry_senses {
             if row.spelling_candidate.is_some() {
+                if held.len() >= held_limit {
+                    return Err(ImportError::TooManyHeldRows { limit: held_limit });
+                }
                 held.push(row);
                 continue;
             }
@@ -551,11 +569,11 @@ mod tests {
     use shared_kernel::ServerInstant;
 
     use super::{
-        AuditError, EntrySenseRow, IMPORT_BATCH_ROWS, ImportAuditLog, ImportError, ImportReport,
-        ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
-        SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary, SpellingCandidate,
-        StartedVersion, TARGET_QUERY_PAIRS, TargetPair, TargetPresence, TranslationRow,
-        VersionLabel, import_snapshot,
+        AuditError, EntrySenseRow, HELD_ROWS_LIMIT, IMPORT_BATCH_ROWS, ImportAuditLog, ImportError,
+        ImportReport, ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap,
+        SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
+        SpellingCandidate, StartedVersion, TARGET_QUERY_PAIRS, TargetPair, TargetPresence,
+        TranslationRow, VersionLabel, import_snapshot,
     };
     use crate::domain::provenance::{SourceId, SourceVersionId};
 
@@ -742,6 +760,7 @@ mod tests {
             &SourceId::parse("wiktionary-en-wiktextract").expect("source id"),
             VersionLabel::parse("2026-12-01").expect("label"),
             SnapshotDigest::parse_hex(DIGEST).expect("digest"),
+            HELD_ROWS_LIMIT,
         ));
         (result, log)
     }
@@ -855,6 +874,43 @@ mod tests {
         assert!(report.derived.contains(&("spelling_gloss", 1)));
         assert_eq!(report.languages["en"].entry_senses, 2_506);
         assert!(log.committed);
+    }
+
+    #[test]
+    fn held_rows_above_the_limit_stop_the_import() {
+        let senses = |count: usize| {
+            vec![Ok(SnapshotRows {
+                entry_senses: (0..count)
+                    .map(|i| candidate(&format!("w{i}"), "stored", "noun", true))
+                    .collect(),
+                translations: Vec::new(),
+            })]
+        };
+        let log = Arc::new(Mutex::new(Log::default()));
+        let store = FakeStore(Arc::clone(&log));
+        let import = |count| {
+            block_on(import_snapshot(
+                &store,
+                &store,
+                FakeSource {
+                    lines: senses(count),
+                    digest: SnapshotDigest::parse_hex(DIGEST).expect("digest"),
+                },
+                &SourceId::parse("wiktionary-en-wiktextract").expect("source id"),
+                VersionLabel::parse("2026-12-01").expect("label"),
+                SnapshotDigest::parse_hex(DIGEST).expect("digest"),
+                3,
+            ))
+        };
+        import(3).expect("at the limit");
+        assert!(log.lock().expect("log").committed);
+        *log.lock().expect("log") = Log::default();
+        let error = import(4).expect_err("above the limit");
+        assert_eq!(error, ImportError::TooManyHeldRows { limit: 3 });
+        assert!(error.to_string().contains("at most 3 rows"));
+        let log = log.lock().expect("log");
+        assert!(!log.committed);
+        assert!(log.audited.is_empty());
     }
 
     #[test]

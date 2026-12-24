@@ -746,6 +746,80 @@ async fn knowledge_snapshot_import_failed_target_check_leaves_no_version() -> Re
     Ok(())
 }
 
+/// Feature 027 FR-010, FM-004: with a held-row limit of two, an import that holds two
+/// candidates is committed, and one more held row stops the import with an error that
+/// names the limit and leaves no version and no row.
+#[tokio::test]
+async fn knowledge_snapshot_import_stops_above_the_held_row_limit() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_held_limit")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?).with_held_limit(2);
+
+    let lines = [
+        entry("color", "noun", "A spectral composition.", None),
+        entry(
+            "colour",
+            "noun",
+            "British standard spelling of color.",
+            None,
+        ),
+        entry(
+            "honour",
+            "noun",
+            "British standard spelling of honor.",
+            Some("honor"),
+        ),
+        entry(
+            "neighbour",
+            "noun",
+            "British standard spelling of neighbor.",
+            None,
+        ),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    // Two held rows: at the limit, the import is committed.
+    let (snapshot, digest) = gzip_lines(&lines[..3])?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("at-limit"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import at the held-row limit")?;
+    assert_eq!(report.languages["en"].entry_senses, 3);
+    let before = dump(&owner).await?;
+
+    // Three held rows: the import stops, names the limit and leaves nothing behind.
+    let (snapshot, digest) = gzip_lines(&lines)?;
+    let mut audit = Vec::new();
+    let failed = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("above-limit"),
+            digest,
+            &mut audit,
+        )
+        .await;
+    assert!(
+        matches!(failed, Err(ImportError::TooManyHeldRows { limit: 2 })),
+        "one more held row must abort: {failed:?}"
+    );
+    let message = failed.expect_err("aborted").to_string();
+    assert!(message.contains('2'), "error names the limit: {message}");
+    assert!(audit.is_empty(), "an aborted import writes no audit record");
+    assert_eq!(dump(&owner).await?, before, "aborted import changed state");
+    Ok(())
+}
+
 /// A gzip snapshot of JSON lines and the SHA-256 of its compressed bytes.
 fn gzip_lines(lines: &[&str]) -> Result<(Vec<u8>, SnapshotDigest)> {
     use std::io::Write as _;
