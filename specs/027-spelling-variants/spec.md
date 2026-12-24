@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-24
 
-**Status**: Architecture and corrections approved by the owner on 2026-12-24. **Blocked by 028 independent-lexical-senses**; not allowed for
-implementation. No task T001–T020 may start before the resynchronization below
+**Status**: Architecture approved by the owner on 2026-12-24 and resynchronized with 028 on `main` `351b61c`. Waits for the owner's permission to
+implement; no task may start before it
 
 **Input**: Owner brief of 2026-12-24 "Wiktionary Orthographic Variant Resolution", variant A of the Wikidata Lexemes research of
 2026-12-23. Use the links between spellings that the pinned Wiktionary file already holds and that the import skips.
@@ -31,17 +31,15 @@ structured link at all: `honour` holds only the text "British, Canadian, Commonw
   lost own meanings of an inflected form or for their translations into other languages
   ([research R10](research.md#r10-meanings-replaced-by-the-unchanged-lookup-order)). That feature is 028.
 
-### Before this feature may continue
+### Resynchronization with 028 (done on 2026-12-24)
 
-After 028 is implemented and accepted:
+028 is released. The links of this feature were measured again with its lookup on all 3,360 words of the area and 11 languages
+([research R13](research.md#r13-measured-again-with-the-lookup-of-028)):
 
-1. set the baseline to the accepted `main` that contains 028, and check again which files must be equal in A and B;
-2. synchronize spec, plan, data model, tasks and quickstart with the lookup of 028, and add the wording of new links to its list of
-   structural notes;
-3. measure the use of FR-009 again with the corrected lookup;
-4. check all 3,360 words of [research R12](research.md#r12-area-of-influence) again and recalculate the area;
-5. update the forecast. 336 pairs is a result for the old lookup, not a guaranteed one;
-6. run the Compatibility Gate again and ask the owner to allow implementation.
+- strict SC-002 holds: no meaning, translation or coverage is lost; only structural notes go;
+- the forecast stays 336 pairs of 35 words in the first 10,000, and is still a forecast;
+- FR-009 is still needed: without it 10 words lose meanings;
+- new: FR-011, because 028 does not know the wording of the new links.
 
 ## Scope
 
@@ -66,9 +64,11 @@ derived from similar letters, production steps. Multi-source defects found by th
   meanings of `honor` come first with a Russian cue and name the word `honor`.
 - **AC-US1-002**: **Given** `favorite` has a structured link tagged `US` and `standard`, **When** it is looked up, **Then** the meanings of
   `favourite` are returned.
-- **AC-US1-003**: **Given** `colours` is an inflection of `colour`, **When** it is looked up, **Then** the meanings of `color` are returned.
+- **AC-US1-003**: **Given** `colours` is an inflection of `colour`, **When** it is looked up, **Then** the
+  translated meanings of `color` come first, its own meaning "Flag denoting the nationality of a vessel" stays in the list, and "plural of colour"
+  is not listed.
 - **AC-US1-004**: **Given** `grey` has a meaning of its own that is not a link, **When** it is looked up, **Then** that meaning stays in the
-  list after those of `gray`.
+  list, after the translated meanings of `gray`.
 - **AC-US1-005**: **Given** `defence` has its own meanings and no link in the source, **When** it is looked up, **Then** the result is the same
   as before this feature.
 
@@ -125,6 +125,10 @@ derived from similar letters, production steps. Multi-source defects found by th
   results; it does not rate either link.
 - **FR-010**: The import MUST hold back at most the number of rows stated in [data-model.md](data-model.md#import-limits) and check targets in
   batches of the stated size. Above the limit it MUST stop without leaving a version.
+
+- **FR-011**: A meaning without translation, whose sense has a link to a full word and whose whole definition is the template with that word as
+  its target, MUST be a structural note in the sense of 028 FR-002. Import and note rule MUST use the same template. Which other meanings are notes MUST NOT
+  change.
 
 ## Domain Model Impact *(mandatory)*
 
@@ -187,6 +191,7 @@ The page of 025 FR-006 already names the word of each meaning in every UI locale
 | Missing or incompatible target, line order (FR-003) | Import integration with both line orders |
 | Real records (AC-US1) | Fixture of trimmed real records for the nine pairs of the brief, import and lookup |
 | Loops, depth, several targets, own meanings | Lookup integration |
+| Note rule and import disagree (FR-011) | Unit tests of the shared template; a definition that goes on stays an own meaning |
 | Determinism, no semantic change (FR-006, FR-007, DM-001) | Two imports compared; queue and ranks compared |
 | 025 regression | All existing 025 tests unchanged |
 | Previous image | Existing `knowledge_previous_image` |
@@ -221,9 +226,8 @@ All on the pinned file (SHA-256 `5ff2c072…b5291`) in a local database.
   3. every translation of these meanings is still served;
   4. a result that came from the typed form itself keeps all of the above, and so does a result that came through a 025 link.
 
-  Two changes are no regression: another order under the unchanged 025 contract, and the replacement of a sense that is itself a link, as 025
-  FR-005 requires. Both are counted in the report. Any other loss fails the criterion. A sense that is only a note about a form
-  ("plural of colour") counts as defined by 028.
+  Two changes are no regression: another order where the native language had no translation before, and the removal of a structural note as 028
+  FR-003 and FR-011 define it. Both are counted in the report. Any other loss fails the criterion.
 - **SC-003**: Rule 5 differs from rule 4 only in links. The row count and the SHA-256 of these columns, one row per line in the stated byte
   order (`COLLATE "C"`), are equal:
 

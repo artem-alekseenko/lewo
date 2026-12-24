@@ -3,20 +3,19 @@
 The acceptance gate of the feature. The coordinating agent runs it after all tasks are accepted and before the owner accepts the feature, on a
 separate local PostgreSQL 19 cluster, never on `lewo.app`. The reasons for each step are in [plan.md](plan.md#design-and-verification).
 
-**Blocked by 028**: the baseline revision below is replaced by the accepted `main` that contains 028.
-
 ## Fixed inputs
 
 | Input | Value |
 |---|---|
-| Baseline revision (A) | `bf8553ff86b3f6cca06d9eadfea6fa56e57e36bb`, `wiktextract-mapping/4` |
+| Baseline revision (A) | `351b61ca0fc2803d295630546ecdd090b3d8b6b4`, `wiktextract-mapping/4` |
 | Measured revision (B) | Accepted tip of the branch, `wiktextract-mapping/5`; recorded in the evidence |
 | Source file | `raw-wiktextract-data.jsonl.gz`, SHA-256 `5ff2c072f8099f2d2ce484bd6957bf179f046d2ad37bc36555edf8bb84cb5291` |
 | Languages | `ru`, `fr`, `it`, `pt-BR`, `pt-PT`, `ar`, `he`, `sr-Cyrl`, `sr-Latn`, `zh-Hans`, `zh-Hant`; typed language `en` |
 | Words | Queue positions 1–10,000, and the area of influence computed once on B; both saved as files and used by every run |
 | Start state | Empty L1 and L2, both frequency sources of 020 loaded, one active dictionary version, `rank` done |
 
-Stop when the runner's precondition fails: `git diff --quiet bf8553f` on the five files named in plan.md.
+Stop when the runner's precondition fails: `git diff --quiet 351b61c` on the six files named in plan.md, or a
+025 link in `m_a` whose definition matches the template.
 
 ## Steps
 
@@ -36,9 +35,9 @@ Stop when the runner's precondition fails: `git diff --quiet bf8553f` on the fiv
 5. **Measure.** Each database runs the warm-up, then the measured passes with the requested set `native` and then `all`:
 
    ```bash
-   LEWO_LOOKUP_COVERAGE_DATABASE_URL=… LEWO_LOOKUP_COVERAGE_WORDS=words.txt LEWO_LOOKUP_COVERAGE_OUTPUT=b.jsonl \
+   LEWO_COMPARE_DATABASE_URL=… LEWO_COMPARE_WORDS=words.txt LEWO_COMPARE_NATIVE=ru,fr,… LEWO_COMPARE_OUTPUT=b.jsonl \
      cargo test --locked --release --manifest-path backend/Cargo.toml -p lewo_tests \
-     --test knowledge_lookup_coverage -- --ignored measure
+     --test knowledge_lookup_compare -- --ignored --exact lookup_words_from_environment
    ```
 
    No run starts from a database that another run has used.

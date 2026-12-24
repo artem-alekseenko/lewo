@@ -126,7 +126,7 @@ one `ru` translation for each of three meanings. Text from English Wiktionary, C
 ## R9. A new link can push out a 025 link
 
 025 tries first the word that most senses name and stops at the first one with a native-language translation. A new link adds senses, so it can
-move ahead of a 025 link. 15 words have both:
+move ahead of a 025 link. R13 repeats this check with the lookup of 028. 15 words have both:
 
 | Words | 025 target → new target | Result |
 |---|---|---|
@@ -146,6 +146,8 @@ of the import. Checked on the copy: the four words and their inflections lose no
 025 link (loses `grey`).
 
 ## R10. Meanings replaced by the unchanged lookup order
+
+This section describes the lookup before 028. The loss is gone, see [R13](#r13-measured-again-with-the-lookup-of-028).
 
 With FR-009 applied, no native-language translation is lost anywhere. Meanings can still disappear from a result, only where the native language
 had no translation before:
@@ -180,7 +182,7 @@ Checked on the copies: after every form of the measurement had been asked once w
 words and 11 languages in each database added no row to L1, L2 or provenance (4,731 records, 15,401 senses, 8,032 concepts, 34,954 entries before
 and after). So a warm-up in a fixed order gives A and B the same stored state, and the measured pass is read-only.
 
-`KnowledgeSource::alternative_forms` returns a word and a gloss, no rule, so a filtering wrapper cannot see `alternative_rule`. **Decision**: no
+`KnowledgeSource::form_links` (028) returns a kind, a word and a gloss, no rule, so a filtering wrapper cannot see `alternative_rule`. **Decision**: no
 filtering wrapper. The share of a rule is measured in a clone of database B where the links of the other rule are set to NULL, with the
 unchanged product source. The only wrapper is for the warm-up: it passes `lookup` through and names no base or full word.
 
@@ -189,3 +191,33 @@ unchanged product source. The only wrapper is for the warm-up: it passes `lookup
 A lookup result depends on links only through the links of the typed form and those of its base words (`application/lookup.rs`,
 `lookup_observed`). So a new link can change only the words that have one and the forms whose base word has one: 1,303 and 2,057, together 3,360
 words. The comparison of these words covers every possible regression; no scan of the whole dictionary is needed.
+
+## R13. Measured again with the lookup of 028
+
+Date: 2026-12-24. The lookup of `main` `351b61c`, with the template of this feature added to the note rule in a copy outside the repository.
+Same local databases as before: A with the 025 links, B with the new links and FR-009, D with the new links and without FR-009. All 3,360 words
+of the area, 11 native languages, 36,960 pairs.
+
+| | A → B (FR-009) | A → D (no FR-009) |
+|---|---|---|
+| Covered pairs | 782 → 10,158 | 782 → 10,164 |
+| New pairs in the first 1,000 / 3,000 / 10,000 words | 0 / 33 / 336 | 0 / 33 / 336 |
+| Lost coverage | 0 | 0 |
+| Meanings lost, only the native language requested | 0 | 580, of 10 words |
+| Meanings lost, all 11 requested | 0 | 608, of the same words |
+| First meaning changed where the native language was covered | 0 | 68 |
+| Structural notes removed, native only / all | 10,834 / 21,294 | 11,062 / 21,538 |
+| Longest result | 42 | 51 |
+
+**FR-009 stays.** Without it `dike`, `saber`, `tranquility` and their forms lose the meanings of `deck`, `lightsaber` and `Sea of Tranquility`. 028
+keeps the typed word's own meanings and an earlier useful result, not a full word that is no longer reached. The price is 6 pairs of
+`tranquility` and `tranquilities`, none in the first 10,000 words.
+
+**Area.** Computed again from the links: 1,303 words with a new link and 2,080 forms of them, together 3,360 words, the same list as in R12. 028
+reads links of the same words as before, so the argument of R12 holds.
+
+**Notes.** All 1,376 definitions with a new link match the wording of a note. Without FR-011 they would stay in the list as own meanings; nothing
+would be lost, but `colour` would show "Commonwealth and Ireland standard spelling of color." No sense with a 025 link has such a wording in
+this file, so FR-011 changes nothing under rule 4.
+
+**Limits.** The links were written by SQL, not by the import of this feature. SC-001 to SC-005 still need the full run of the quickstart.

@@ -36,6 +36,9 @@ The full stop is optional: 11 of 1,376 matching definitions end without it.
 `British`, `UK`, `American`, `US`, `Canadian`, `Canada`, `Commonwealth`, `Ireland`, `Australian`, `Australia`, `New Zealand`,
 `South Africa`, `India`, `Malaysia`, `Singapore`, `Hong Kong`, `Philippines`.
 
+The template is used twice: the import reads the target with it, and the note rule of 028 asks whether a definition says nothing but the link
+(FR-011). For the note rule the target must be the word of the link and the condition for "Oxford … form of" has already been checked at import.
+
 ### Condition for "Oxford … form of"
 
 "Form" is no proof of a spelling ("Standard form of sanitary napkin"), and the word Oxford is not either. A `form of` definition passes only
@@ -118,4 +121,4 @@ Row, version, concept and sense identifiers and times differ between imports. Co
 
 - **meaning**: (display form of the word, lexical category, English gloss);
 - **translation**: (meaning, language tag, display form);
-- **fallback target**: (kind `base` or `full`, match key of the word).
+- **fallback target**: (kind `inflection` or `alternative`, word), as `form_links` of 028 returns it.
