@@ -506,7 +506,42 @@ impl Lookups {
             .activate_wiktextract(&label, std::io::sink())
             .await
             .context("activate fixture")?;
+        Ok((Self::connect(&db).await?, db))
+    }
 
+    /// Imports and activates `lines` in a new database.
+    async fn of_lines(
+        env: &PostgresTestEnv,
+        name: &str,
+        lines: &[String],
+    ) -> Result<(Self, IsolatedDatabase, ImportReport)> {
+        let db = env.create_isolated_database(name).await?;
+        run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+            .await
+            .context("apply reviewed migrations")?;
+        let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        for line in lines {
+            encoder.write_all(line.as_bytes())?;
+            encoder.write_all(b"\n")?;
+        }
+        let snapshot = encoder.finish()?;
+        let digest =
+            SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+        let label = VersionLabel::parse("generated-entries").expect("valid label");
+        let report = runtime
+            .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
+            .await
+            .context("import generated entries")?;
+        runtime
+            .activate_wiktextract(&label, std::io::sink())
+            .await
+            .context("activate generated entries")?;
+        Ok((Self::connect(&db).await?, db, report))
+    }
+
+    /// The lookup over the active version of `db`, run as the application role.
+    async fn connect(db: &IsolatedDatabase) -> Result<Self> {
         let pool = PgPoolOptions::new()
             .max_connections(2)
             .after_connect(|connection, _metadata| {
@@ -525,12 +560,11 @@ impl Lookups {
         let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
         let registry =
             SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let lookups = Self {
+        Ok(Self {
             store: PgLookupStore::new(pool.clone()),
             quota: PgQuotaLedger::new(pool),
             registry,
-        };
-        Ok((lookups, db))
+        })
     }
 
     /// Looks `form` up with native language `ru`.
@@ -876,4 +910,105 @@ async fn knowledge_spelling_variants_follow_one_step_to_at_most_three_words() ->
     );
 
     db.cleanup().await
+}
+
+/// One English noun line of `word` with the definition `gloss`, a 025 link to
+/// `alt_of` and a Russian `translation` when given.
+fn noun_entry(word: &str, gloss: &str, alt_of: Option<&str>, translation: Option<&str>) -> String {
+    let alt_of = alt_of.map_or_else(String::new, |target| {
+        format!(r#","tags":["alternative"],"alt_of":[{{"word":"{target}"}}]"#)
+    });
+    let translations = translation.map_or_else(String::new, |form| {
+        format!(r#","translations":[{{"code":"ru","word":"{form}"}}]"#)
+    });
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"noun","senses":[{{"glosses":["{gloss}"]{alt_of}}}]{translations}}}"#
+    )
+}
+
+/// T012, FR-009 and SC-002 on generated entries. `saber` and `waggon` each have a
+/// spelling definition on an earlier line than their 025 links. Before the new
+/// entries `sabre` and `wagon` exist, the definition names no word of the file. Once
+/// they exist, a link to `sabre` would come before the translated `lightsaber`, and
+/// a link to `wagon` would push `wagonload`, the only translated one of three 025
+/// targets, to the fourth place. The import stores neither link, and lookup serves
+/// the same meanings and translations as before the new entries existed.
+#[tokio::test]
+async fn knowledge_spelling_variants_keep_translated_025_targets_served() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let alternative = |target: &str| format!("Alternative form of {target}.");
+    let mut lines = vec![
+        noun_entry(
+            "lightsaber",
+            "A fictional sword of light.",
+            None,
+            Some("световой меч"),
+        ),
+        noun_entry("saber", "US standard spelling of sabre.", None, None),
+        noun_entry(
+            "saber",
+            &alternative("lightsaber"),
+            Some("lightsaber"),
+            None,
+        ),
+        noun_entry("waggon", "British standard spelling of wagon.", None, None),
+        noun_entry("waggon", &alternative("wagoner"), Some("wagoner"), None),
+        noun_entry("waggon", &alternative("wagonette"), Some("wagonette"), None),
+        noun_entry("waggon", &alternative("wagonload"), Some("wagonload"), None),
+        noun_entry("wagoner", "A driver of a wagon.", None, None),
+        noun_entry("wagonette", "A light horse-drawn carriage.", None, None),
+        noun_entry("wagonload", "The load of a wagon.", None, Some("вагон")),
+    ];
+    let (before, before_db, before_report) =
+        Lookups::of_lines(&env, "knowledge_spelling_variants_before", &lines).await?;
+    lines.push(noun_entry(
+        "sabre",
+        "A sword with a curved blade.",
+        None,
+        Some("сабля"),
+    ));
+    lines.push(noun_entry("wagon", "A four-wheeled vehicle.", None, None));
+    let (after, after_db, after_report) =
+        Lookups::of_lines(&env, "knowledge_spelling_variants_after", &lines).await?;
+
+    // Both definitions are candidates: first without a target, then refused by FR-009.
+    for (report, missing, existing) in [(&before_report, 2, 0), (&after_report, 0, 2)] {
+        for expected in [
+            ("spelling_missing_target", missing),
+            ("spelling_other_category", 0),
+            ("spelling_existing_link", existing),
+        ] {
+            assert!(
+                report.dropped.contains(&expected),
+                "{expected:?} in {:?}",
+                report.dropped
+            );
+        }
+    }
+    let owner = after_db.connect_pool().await?;
+    let version = hex::encode(after_report.source_version_id.as_bytes());
+    let stored = links(&owner, &version).await?;
+    owner.close().await;
+    for ((word, _, gloss), link) in &stored {
+        let expected = gloss
+            .strip_prefix("Alternative form of ")
+            .and_then(|rest| rest.strip_suffix('.'))
+            .map(|target| (Some(target.to_owned()), Some("alt-of/1".to_owned())));
+        assert_eq!(link, &expected.unwrap_or((None, None)), "{word}: {gloss}");
+    }
+
+    for (word, target) in [("saber", "lightsaber"), ("waggon", "wagonload")] {
+        let was = before.look(word).await?;
+        let is = after.look(word).await?;
+        ensure!(
+            is.meanings
+                .first()
+                .is_some_and(|m| m.typed.display_form == target && russian_cue(m)),
+            "{word} serves the translated {target} first: {is:#?}"
+        );
+        assert_eq!(logical(&is), logical(&was), "{word} serves what it served");
+    }
+
+    before_db.cleanup().await?;
+    after_db.cleanup().await
 }
