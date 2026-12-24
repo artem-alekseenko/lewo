@@ -33,7 +33,7 @@ operation returns `404 not_found`.
 
 - `LookupResult`:
   - `outcome`: `found`, `partial`, `not_found` or `source_unavailable`; open enum;
-  - `meanings: Meaning[] (≤ 20)`;
+  - `meanings: Meaning[] (≤ 60)`;
   - `languageSetVersion`.
 - `Meaning`:
   - `conceptId`, `subjectType`, `lexicalCategory` (open enum);

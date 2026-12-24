@@ -214,6 +214,22 @@ fn contract_vocabulary_publishes_expected_root_schemas() -> Result<()> {
     Ok(())
 }
 
+/// 028 D1, FR-006: a lookup answer carries at most 60 meanings.
+#[test]
+fn contract_vocabulary_lookup_result_allows_sixty_meanings() -> Result<()> {
+    let schemas = load_generated_schemas()?;
+    let Some(schema) = schemas.get("v1/lookup-result.schema.json") else {
+        bail!("generated JSON Schema root `v1/lookup-result.schema.json` is missing");
+    };
+    let limit = schema
+        .pointer("/properties/meanings/maxItems")
+        .and_then(Value::as_u64);
+    if limit != Some(60) {
+        bail!("LookupResult.meanings maxItems must be 60, got {limit:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn contract_vocabulary_openapi_declares_every_operation() -> Result<()> {
     let path = contracts_dir()?.join("generated/openapi/vocabulary.v1.openapi.yaml");
