@@ -9,7 +9,7 @@ pub mod store;
 pub mod telemetry;
 
 pub use source::{
-    AlternativeForm, KnowledgeSource, PrivacyClass, QuotaMargin, QuotaPeriod, QuotaPolicy,
-    QuotaScope, QuotaUnit, SourceAnswer, SourceDeclaration, SourceError, SourceKind, SourceRequest,
-    SourceSense, SourceTranslation, StoragePermission,
+    AlternativeForm, FormLink, FormLinkKind, KnowledgeSource, PrivacyClass, QuotaMargin,
+    QuotaPeriod, QuotaPolicy, QuotaScope, QuotaUnit, SourceAnswer, SourceDeclaration, SourceError,
+    SourceKind, SourceRequest, SourceSense, SourceTranslation, StoragePermission,
 };

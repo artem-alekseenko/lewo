@@ -16,7 +16,7 @@ use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrat
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{Cue, LookupRequest, LookupResult, Meaning, lookup};
 use knowledge::application::ports::KnowledgeSource;
-use knowledge::application::ports::source::SourceRequest;
+use knowledge::application::ports::source::{FormLinkKind, SourceRequest};
 use knowledge::application::ports::store::{KnowledgeStoreError, LexemeRecord, LookupOutcome};
 use knowledge::application::registry::SourceRegistry;
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
@@ -400,6 +400,98 @@ async fn wiktionary_source_returns_alternative_forms_in_order_with_glosses() -> 
         "equally named words keep the order of the file"
     );
     assert_eq!(links("dog").await?, pairs(&[]), "a word without links");
+    Ok(())
+}
+
+/// Feature 028 data-model.md, Form link: one read returns the links of a form with
+/// kind, word and gloss of the linking sense. Inflections come before alternatives;
+/// inside each kind the word that most senses name comes first, then the one named
+/// earliest in the file, then source order. A row with both columns gives two links.
+#[tokio::test]
+async fn wiktionary_source_returns_form_links_by_kind_in_order_with_glosses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_form_links")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture_v1(&db).await?;
+    let operator = role_pool(&db, "SET ROLE lewo_knowledge_import").await?;
+    sqlx::query(
+        "INSERT INTO knowledge.l0_entry_senses
+             (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss,
+              base_form, alternative_of)
+         SELECT source_version_id, t.key, 'en', 'colours', 'colours', t.pos, t.gloss,
+                t.base, t.full_word
+         FROM knowledge.source_versions,
+              (VALUES ('93:s0', 'noun', 'plural of color; alternative spelling of colors',
+                       'color', 'colors'),
+                      ('93:s1', 'verb',
+                       'third-person singular simple present indicative of colour',
+                       'colour', NULL),
+                      ('94:s0', 'noun', 'Alternative form of kolours.', NULL, 'kolours'),
+                      ('94:s1', 'noun', 'A sense of its own.', NULL, NULL),
+                      ('95:s0', 'noun', 'plural of colour', 'colour', NULL))
+              AS t (key, pos, gloss, base, full_word)
+         WHERE status = 'active'",
+    )
+    .execute(&operator)
+    .await
+    .context("insert form links")?;
+
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let links = |key: &'static str| {
+        let source = &source;
+        async move {
+            let found = source
+                .form_links(&lang("en"), key)
+                .await
+                .map_err(|e| anyhow::anyhow!("form links of {key}: {e:?}"))?;
+            Ok::<_, anyhow::Error>(
+                found
+                    .into_iter()
+                    .map(|link| (link.kind, link.word, link.gloss.as_str().to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+        }
+    };
+
+    let both = "plural of color; alternative spelling of colors";
+    assert_eq!(
+        links("colours").await?,
+        vec![
+            (
+                FormLinkKind::Inflection,
+                "colour".to_owned(),
+                "third-person singular simple present indicative of colour".to_owned()
+            ),
+            (
+                FormLinkKind::Inflection,
+                "colour".to_owned(),
+                "plural of colour".to_owned()
+            ),
+            (
+                FormLinkKind::Inflection,
+                "color".to_owned(),
+                both.to_owned()
+            ),
+            (
+                FormLinkKind::Alternative,
+                "colors".to_owned(),
+                both.to_owned()
+            ),
+            (
+                FormLinkKind::Alternative,
+                "kolours".to_owned(),
+                "Alternative form of kolours.".to_owned()
+            ),
+        ],
+        "inflections first; the base word named by most senses leads; equally named full \
+         words keep the order of the file; the row with both columns gives two links"
+    );
+    assert_eq!(links("dog").await?, Vec::new(), "a word without links");
     Ok(())
 }
 

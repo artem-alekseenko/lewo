@@ -18,8 +18,9 @@ use sqlx::PgPool;
 
 use super::wiktextract::mapping::WIKTEXTRACT_MAPPING_RULE;
 use crate::application::ports::source::{
-    AlternativeForm, KnowledgeSource, PrivacyClass, SourceAnswer, SourceDeclaration, SourceError,
-    SourceKind, SourceRequest, SourceSense, SourceTranslation, StoragePermission,
+    AlternativeForm, FormLink, FormLinkKind, KnowledgeSource, PrivacyClass, SourceAnswer,
+    SourceDeclaration, SourceError, SourceKind, SourceRequest, SourceSense, SourceTranslation,
+    StoragePermission,
 };
 use crate::domain::language::LanguageTag;
 use crate::domain::lexeme::LexicalCategory;
@@ -118,6 +119,27 @@ FROM (
 ) AS links
 ORDER BY count(*) OVER (PARTITION BY alternative_of) DESC,
          min(line) OVER (PARTITION BY alternative_of), alternative_of, line, idx";
+
+/// Links of the senses of a form with the gloss of each linking sense (028 data-model.md,
+/// Form link). A row with both columns gives two links. Inflections come first, then
+/// alternatives; inside each kind the order of `BASE_FORMS_SQL` and
+/// `ALTERNATIVE_FORMS_SQL`: the word that most senses name, then the one named earliest
+/// in the file, then source order.
+const FORM_LINKS_SQL: &str = "\
+SELECT kind, word, gloss
+FROM (
+    SELECT l.kind, l.word, s.gloss,
+           pg_catalog.split_part(s.sense_key, ':', 1)::bigint AS line,
+           pg_catalog.substr(pg_catalog.split_part(s.sense_key, ':', 2), 2)::bigint AS idx
+    FROM knowledge.l0_entry_senses AS s
+    CROSS JOIN LATERAL (VALUES ('inflection', s.base_form),
+                               ('alternative', s.alternative_of)) AS l (kind, word)
+    WHERE s.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+      AND s.lang = $2 AND s.lookup_key = $3 AND l.word IS NOT NULL
+) AS links
+ORDER BY kind <> 'inflection',
+         count(*) OVER (PARTITION BY kind, word) DESC,
+         min(line) OVER (PARTITION BY kind, word), word, line, idx";
 
 /// (concept key, display form, English title, category, gloss, derivation rule,
 /// derived from).
@@ -303,6 +325,35 @@ impl KnowledgeSource for WiktionarySource {
             .map(|(full_word, gloss)| {
                 Ok(AlternativeForm {
                     full_word,
+                    gloss: Gloss::parse(&gloss).map_err(|_| SourceError::Unavailable)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn form_links(
+        &self,
+        language: &LanguageTag,
+        lookup_key: &str,
+    ) -> Result<Vec<FormLink>, SourceError> {
+        let version = self.active_version().await?;
+        let rows: Vec<(String, String, String)> = sqlx::query_as(FORM_LINKS_SQL)
+            .bind(version.as_slice())
+            .bind(language.as_str())
+            .bind(lookup_key)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|(kind, word, gloss)| {
+                let kind = match kind.as_str() {
+                    "inflection" => FormLinkKind::Inflection,
+                    "alternative" => FormLinkKind::Alternative,
+                    _ => return Err(SourceError::Unavailable),
+                };
+                Ok(FormLink {
+                    kind,
+                    word,
                     gloss: Gloss::parse(&gloss).map_err(|_| SourceError::Unavailable)?,
                 })
             })
