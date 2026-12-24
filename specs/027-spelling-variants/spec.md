@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-24
 
-**Status**: Architecture approved by the owner on 2026-12-24 and resynchronized with 028 on `main` `351b61c`. Waits for the owner's permission to
-implement; no task may start before it
+**Status**: Accepted by the owner on 2026-12-24 after the resynchronization with 028 (`main` `351b61c`), with FR-011. Implementation of T001–T021
+through Temporal is allowed; activation of a dictionary version is not
 
 **Input**: Owner brief of 2026-12-24 "Wiktionary Orthographic Variant Resolution", variant A of the Wikidata Lexemes research of
 2026-12-23. Use the links between spellings that the pinned Wiktionary file already holds and that the import skips.

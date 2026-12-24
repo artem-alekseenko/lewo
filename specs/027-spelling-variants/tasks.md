@@ -4,7 +4,7 @@ description: "Task list for feature 027 regional spelling variants"
 
 # Tasks for Regional Spelling Variants
 
-Resynchronized with 028. Do not start any task before the owner allows the implementation.
+Resynchronized with 028. The owner allowed the implementation on 2026-12-24.
 
 Sources: [spec.md](spec.md), [plan.md](plan.md), [data-model.md](data-model.md). Commit messages use `(LEWO-027-Txxx)`. The crate `knowledge` is
 not a declarable test package, so its behavior is tested in `lewo_tests`. No task uses AI, needs the pinned file or touches production. One task

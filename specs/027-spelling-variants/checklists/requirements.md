@@ -12,4 +12,4 @@
 - [x] Multi-source findings are registered outside the feature
 - [x] The owner has decided D1 (approved) and D2 (lookup first, in 028)
 - [x] 028 is released and this feature is resynchronized with it (research R13)
-- [ ] The owner has allowed the implementation
+- [x] The owner has allowed the implementation (2026-12-24)

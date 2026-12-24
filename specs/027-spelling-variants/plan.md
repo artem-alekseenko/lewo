@@ -8,7 +8,7 @@ A pure function reads a definition, its structured link and its tags and returns
 candidate. The import holds such senses until the last line, checks the targets and stores the link with its rule. The note rule of 028
 learns the same template; the rest of lookup and the page stay as they are. The comparison test of 028 measures the real lookup before and after.
 
-**Status**: Resynchronized with 028 on 2026-12-24. Waits for the owner's permission to implement.
+**Status**: Resynchronized with 028 on 2026-12-24. Implementation allowed by the owner on the same day.
 
 ## Technical Context
 
