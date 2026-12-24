@@ -8,16 +8,32 @@
 //! activated and ranked, and the logical rows that SC-003 lists, the links with
 //! their rules and the report counters of both imports are equal. A link adds no
 //! concept key, base form or translation.
+//!
+//! T010 (AC-US1-001 to AC-US1-005) looks the imported fixture up with native
+//! language `ru` through the unchanged lookup. `honour`, `favorite` and `colours`
+//! serve the other spelling first, each meaning as the lookup of its own word serves
+//! it, and list no structural note of the typed word. `colours` and `grey` keep their
+//! own meanings. `defence` and `favourite` give the same result as after an import
+//! whose spelling links are removed.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use knowledge::application::build_queue::build_queue;
 use knowledge::application::import_snapshot::{ImportReport, SnapshotDigest, VersionLabel};
+use knowledge::application::lookup::{Cue, LookupRequest, LookupResult, Meaning, lookup};
+use knowledge::application::ports::KnowledgeSource;
+use knowledge::application::registry::SourceRegistry;
+use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::provenance::SourceId;
 use knowledge::infrastructure::frequency_store::PgQueueStore;
+use knowledge::infrastructure::lookup_store::PgLookupStore;
+use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
+use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
@@ -428,4 +444,273 @@ async fn knowledge_spelling_variants_link_the_pairs_of_the_brief_deterministical
         ]
     );
     Ok(())
+}
+
+struct Catalogue;
+
+impl LanguageCatalogue for Catalogue {
+    fn contains(&self, tag: &str) -> bool {
+        matches!(tag, "en" | "ru")
+    }
+}
+
+fn lang(tag: &str) -> LanguageTag {
+    LanguageTag::parse(tag, &Catalogue).expect("catalogue tag")
+}
+
+/// The unchanged lookup over the Wiktionary source of one database, run as the
+/// application role.
+struct Lookups {
+    store: PgLookupStore,
+    quota: PgQuotaLedger,
+    registry: SourceRegistry,
+}
+
+impl Lookups {
+    /// Imports and activates the fixture in a new database. Without `links` the
+    /// database owner removes every link of rule 5 before activation, which leaves
+    /// the rows an import without spelling links gives (DM-001).
+    async fn new(
+        env: &PostgresTestEnv,
+        name: &str,
+        links: bool,
+    ) -> Result<(Self, IsolatedDatabase)> {
+        let db = env.create_isolated_database(name).await?;
+        run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+            .await
+            .context("apply reviewed migrations")?;
+        let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+        let (snapshot, digest) = spelling_snapshot()?;
+        let label = VersionLabel::parse("spelling-pairs-lookup").expect("valid label");
+        runtime
+            .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
+            .await
+            .context("import fixture")?;
+        if !links {
+            let owner = db.connect_pool().await?;
+            let removed = sqlx::query(
+                "UPDATE knowledge.l0_entry_senses SET alternative_of = NULL, alternative_rule = NULL
+                  WHERE alternative_rule IN ('spelling-alt-of/1', 'spelling-gloss/1')",
+            )
+            .execute(&owner)
+            .await
+            .context("remove spelling links")?;
+            assert_eq!(
+                removed.rows_affected(),
+                18,
+                "every spelling link is removed"
+            );
+            owner.close().await;
+        }
+        runtime
+            .activate_wiktextract(&label, std::io::sink())
+            .await
+            .context("activate fixture")?;
+
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .after_connect(|connection, _metadata| {
+                Box::pin(async move {
+                    sqlx::query("SET ROLE lewo_knowledge")
+                        .execute(&mut *connection)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect(&db.database_url())
+            .await
+            .context("connect application role pool")?;
+        let source: Arc<dyn KnowledgeSource> =
+            Arc::new(WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
+        let registry =
+            SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let lookups = Self {
+            store: PgLookupStore::new(pool.clone()),
+            quota: PgQuotaLedger::new(pool),
+            registry,
+        };
+        Ok((lookups, db))
+    }
+
+    /// Looks `form` up with native language `ru`.
+    async fn look(&self, form: &str) -> Result<LookupResult> {
+        let request = LookupRequest {
+            language: lang("en"),
+            form: form.to_owned(),
+            native_language: lang("ru"),
+            requested_languages: vec![lang("ru")],
+        };
+        lookup(&self.store, &self.quota, &self.registry, &request)
+            .await
+            .map_err(|e| anyhow::anyhow!("lookup {form}: {e:?}"))
+    }
+}
+
+/// Whether the cue of `meaning` is a Russian translation.
+fn russian_cue(meaning: &Meaning) -> bool {
+    matches!(&meaning.cue, Cue::Native { language, .. } if *language == lang("ru"))
+}
+
+/// One meaning by its logical identity (data-model.md): word, category and gloss,
+/// with its cue and its translations.
+type LogicalMeaning = (String, String, String, String, Vec<(String, Vec<String>)>);
+
+fn logical(result: &LookupResult) -> Vec<LogicalMeaning> {
+    result
+        .meanings
+        .iter()
+        .map(|m| {
+            let cue = match &m.cue {
+                Cue::Native { language, text } => format!("{}: {text}", language.as_str()),
+                Cue::Gloss(gloss) => gloss.as_str().to_owned(),
+            };
+            let translations = m
+                .translations
+                .iter()
+                .map(|(tag, views)| {
+                    let forms = views.iter().map(|v| v.display_form.clone()).collect();
+                    (tag.as_str().to_owned(), forms)
+                })
+                .collect();
+            (
+                m.typed.display_form.clone(),
+                format!("{:?}", m.category),
+                m.gloss_en.as_str().to_owned(),
+                cue,
+                translations,
+            )
+        })
+        .collect()
+}
+
+/// Checks that `typed` serves meanings of `other` first, each exactly as the lookup of
+/// `other` serves it, and lists of its own meanings exactly `own`, without any note.
+async fn check_fallback(
+    lookups: &Lookups,
+    typed: &str,
+    other: &str,
+    own: &[&str],
+) -> Result<LookupResult> {
+    let result = lookups.look(typed).await?;
+    let context = || format!("{typed}: {result:#?}");
+    let first = result.meanings.first().with_context(context)?;
+    ensure!(
+        first.typed.display_form == other && russian_cue(first),
+        "a translated meaning of {other} comes first: {}",
+        context()
+    );
+    let served = lookups.look(other).await?;
+    for listed in result
+        .meanings
+        .iter()
+        .filter(|m| m.typed.display_form != typed)
+    {
+        ensure!(
+            listed.typed.display_form == other,
+            "only {other} is served: {}",
+            context()
+        );
+        let own_view = served
+            .meanings
+            .iter()
+            .find(|m| m.concept_id == listed.concept_id)
+            .with_context(|| format!("{other} serves {listed:#?}: {served:#?}"))?;
+        ensure!(
+            own_view == listed,
+            "{other} keeps its own provenance and translations: {}",
+            context()
+        );
+    }
+    let typed_glosses: Vec<&str> = result
+        .meanings
+        .iter()
+        .filter(|m| m.typed.display_form == typed)
+        .map(|m| m.gloss_en.as_str())
+        .collect();
+    ensure!(
+        typed_glosses == own,
+        "own meanings of {typed} and no structural note: {}",
+        context()
+    );
+    Ok(result)
+}
+
+#[tokio::test]
+async fn knowledge_spelling_variants_serve_the_other_spelling_on_lookup() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (linked, linked_db) =
+        Lookups::new(&env, "knowledge_spelling_variants_lookup", true).await?;
+
+    // AC-US1-001: the meanings of `honor` come first with a Russian cue.
+    check_fallback(&linked, "honour", "honor", &[]).await?;
+    // AC-US1-002: the structured link of `favorite` serves `favourite`.
+    check_fallback(&linked, "favorite", "favourite", &[]).await?;
+    // AC-US1-003: `colours` reaches `color` through its base word `colour`, keeps its
+    // own flag meaning and lists neither "plural of colour" nor the verb form.
+    check_fallback(
+        &linked,
+        "colours",
+        "color",
+        &["Flag denoting the nationality of a vessel, flown from the stern."],
+    )
+    .await?;
+
+    // AC-US1-004: the own meaning of `grey` stays, after the translated meanings of
+    // `gray`.
+    let grey = check_fallback(
+        &linked,
+        "grey",
+        "gray",
+        &["Synonym of coloured (pertaining to the mixed race of black and white)."],
+    )
+    .await?;
+    let own_at = grey
+        .meanings
+        .iter()
+        .position(|m| m.typed.display_form == "grey")
+        .context("own meaning of grey")?;
+    ensure!(
+        grey.meanings
+            .iter()
+            .skip(own_at)
+            .all(|m| m.typed.display_form != "gray" || !russian_cue(m)),
+        "every translated meaning of gray precedes the own meaning of grey: {grey:#?}"
+    );
+
+    // AC-US1-005 and the target `favourite`: equal to an import without spelling links.
+    let (unlinked, unlinked_db) =
+        Lookups::new(&env, "knowledge_spelling_variants_unlinked", false).await?;
+    for word in ["defence", "favourite"] {
+        let with_links = linked.look(word).await?;
+        let without_links = unlinked.look(word).await?;
+        ensure!(
+            !with_links.meanings.is_empty(),
+            "{word} has meanings: {with_links:#?}"
+        );
+        assert_eq!(
+            logical(&with_links),
+            logical(&without_links),
+            "{word} is unchanged by spelling links"
+        );
+        ensure!(
+            with_links
+                .meanings
+                .iter()
+                .all(|m| m.typed.display_form == word),
+            "{word} serves only itself: {with_links:#?}"
+        );
+    }
+    // Without links `honour` keeps its own result.
+    let honour = unlinked.look("honour").await?;
+    ensure!(
+        honour
+            .meanings
+            .iter()
+            .all(|m| m.typed.display_form == "honour"),
+        "no fallback without links: {honour:#?}"
+    );
+
+    linked_db.cleanup().await?;
+    unlinked_db.cleanup().await
 }
