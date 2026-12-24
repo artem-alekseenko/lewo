@@ -5,9 +5,15 @@
 //! wording `<relation> of <word><tail>` for the kind of that link and its word.
 //! Every other meaning is an own meaning. The gloss never decides the relation:
 //! the link states it, and the wording only confirms that nothing else is said.
+//!
+//! For a link to a full word the whole gloss may also be the spelling template of
+//! 027 with the word of the link as its target (027 FR-011, data-model.md,
+//! Spelling template). The import has already checked the condition for
+//! "Oxford … form of", so the note rule does not repeat it.
 
 use super::ports::{FormLink, FormLinkKind};
 use crate::domain::sense::Gloss;
+use crate::domain::spelling_template::{SpellingTemplate, read_definition};
 
 /// Relations allowed for a link to a base word.
 const INFLECTION_RELATIONS: &[&str] = &[
@@ -52,7 +58,12 @@ pub fn is_structural_note(gloss: &Gloss, translated: bool, links: &[FormLink]) -
 fn states_only_the_link(text: &str, link: &FormLink) -> bool {
     let relations = match link.kind {
         FormLinkKind::Inflection => INFLECTION_RELATIONS,
-        FormLinkKind::Alternative => ALTERNATIVE_RELATIONS,
+        FormLinkKind::Alternative => {
+            if names_the_spelling_of(text, &link.word) {
+                return true;
+            }
+            ALTERNATIVE_RELATIONS
+        }
     };
     relations.iter().any(|relation| {
         strip_relation(text, relation)
@@ -60,6 +71,11 @@ fn states_only_the_link(text: &str, link: &FormLink) -> bool {
             .and_then(|rest| rest.strip_prefix(link.word.as_str()))
             .is_some_and(|tail| is_allowed_tail(tail, &link.word))
     })
+}
+
+/// Whether the spelling template reads `word` as the target of the whole `text`.
+fn names_the_spelling_of(text: &str, word: &str) -> bool {
+    matches!(read_definition(text), SpellingTemplate::Target { target, .. } if target == word)
 }
 
 /// Strips `relation` from the start of `text`; its first letter may be upper case.

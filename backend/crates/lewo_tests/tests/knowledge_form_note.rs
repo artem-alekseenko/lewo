@@ -4,6 +4,7 @@
 //! link of the form and the whole gloss is the fixed wording for the link's kind and
 //! word. Every relation in both letter cases, every tail, every row of the example
 //! table, a wrong word, text after an allowed tail and a translated note are checked.
+//! Feature 027 (T021, FR-011) adds the spelling template for a link to a full word.
 
 use knowledge::application::form_note::is_structural_note;
 use knowledge::application::ports::{FormLink, FormLinkKind};
@@ -133,7 +134,8 @@ fn rows_of_the_example_table() {
 
     let standard = gloss("Commonwealth and Ireland standard spelling of color.");
     assert!(!is_structural_note(&standard, false, &[]));
-    assert!(!note(
+    // 027 FR-011: the spelling template with the word of the link is a note.
+    assert!(note(
         alternative,
         "color",
         "Commonwealth and Ireland standard spelling of color."
@@ -193,4 +195,51 @@ fn the_gloss_must_equal_the_gloss_of_a_link() {
     ];
     assert!(is_structural_note(&meaning, false, &links));
     assert!(!is_structural_note(&meaning, true, &links));
+}
+
+#[test]
+fn the_spelling_template_with_the_word_of_an_alternative_link_is_a_note() {
+    let alternative = FormLinkKind::Alternative;
+    let texts = [
+        "British spelling of color",
+        "British spelling of color.",
+        "Commonwealth standard spelling of color (“a hue”)",
+        "Commonwealth standard spelling of color (“a hue”).",
+        "Standard spelling of color.",
+    ];
+    for text in texts {
+        assert!(note(alternative, "color", text), "{text}");
+    }
+    assert!(note(
+        alternative,
+        "vaporize",
+        "Oxford British English standard form of vaporize."
+    ));
+}
+
+#[test]
+fn a_spelling_definition_that_goes_on_or_names_another_word_is_an_own_meaning() {
+    let alternative = FormLinkKind::Alternative;
+    let texts = [
+        "British spelling of color; a hue.",
+        "British spelling of color, a hue",
+        "British spelling of color (“a hue”). Also a name.",
+        "British spelling of color (“a hue”) or a tint",
+        "British spelling of colors.",
+        "British spelling of Color.",
+        "Dated spelling of color.",
+    ];
+    for text in texts {
+        assert!(!note(alternative, "color", text), "{text}");
+    }
+}
+
+#[test]
+fn the_spelling_template_needs_an_alternative_link_and_no_translation() {
+    let text = "British spelling of color.";
+    assert!(!note(FormLinkKind::Inflection, "color", text));
+    assert!(!is_structural_note(&gloss(text), false, &[]));
+    let links = [link(FormLinkKind::Alternative, "color", text)];
+    assert!(is_structural_note(&gloss(text), false, &links));
+    assert!(!is_structural_note(&gloss(text), true, &links));
 }
