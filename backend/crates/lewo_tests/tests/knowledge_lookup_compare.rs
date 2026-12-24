@@ -8,6 +8,9 @@
 //! comparisons): typed word, lexical category and English gloss; per translation its
 //! language and display form. Each meaning and translation also holds its identifiers
 //! and its number of provenance records, which are compared inside one database.
+//! Each line also holds the links of the typed form and of its base words (027
+//! FR-008), as `form_links` of the unmodified [`WiktionarySource`] returns them: per
+//! link its owner word, kind, word and gloss.
 //!
 //! Environment of the ignored test:
 //!
@@ -27,7 +30,8 @@
 //! identities, line by line: added and removed meanings and translations, changed
 //! identifiers, lost coverage and a changed first meaning. Removed meanings are listed
 //! apart as structural notes, own meanings of the typed form and resolved meanings of
-//! other words.
+//! other words. A removed meaning is a structural note only when a link of the old or
+//! new line whose owner is the meaning's word makes it one under the note rule.
 //!
 //! [`summarize`] reports a file's result sizes (mean, p95, lines above 20 and above 40
 //! meanings; SC-006) and the p50 and p95 of its lookup times (SC-005). Percentiles use
@@ -47,12 +51,18 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use async_trait::async_trait;
 use knowledge::application::form_note::is_structural_note;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{LookupRequest, LookupResult, SenseView};
-use knowledge::application::ports::{FormLink, FormLinkKind};
+use knowledge::application::ports::{
+    FormLink, FormLinkKind, KnowledgeSource, SourceAnswer, SourceDeclaration, SourceError,
+    SourceRequest,
+};
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::normalization::normalize;
 use knowledge::domain::sense::Gloss;
+use knowledge::infrastructure::wiktionary_source::{WiktionarySource, wiktionary_declaration};
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use serde::{Deserialize, Serialize};
@@ -62,6 +72,9 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 
 /// Language of the typed words.
 const TYPED_LANGUAGE: &str = "en";
+
+/// Base words whose links are written, as many as lookup tries.
+const MAX_BASE_WORDS: usize = 3;
 
 /// One line of the file: the lookup of one word for one native language.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +88,29 @@ struct WordLookup {
     /// Time of the lookup call.
     micros: u64,
     meanings: Vec<MeaningLine>,
+    /// Links of the typed form, then those of each of its base words.
+    links: Vec<LinkLine>,
+}
+
+/// Kind of a form link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LinkKind {
+    Inflection,
+    Alternative,
+}
+
+/// One form link of the typed form or of one of its base words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkLine {
+    /// The typed word or the base word whose sense links.
+    owner: String,
+    kind: LinkKind,
+    /// The base word or full word named by the link.
+    word: String,
+    /// English gloss of the linking sense.
+    gloss: String,
 }
 
 /// One meaning of a result.
@@ -157,15 +193,60 @@ fn meanings(result: &LookupResult) -> Vec<MeaningLine> {
         .collect()
 }
 
-/// Looks up every word for every native language and writes one line each.
+fn link_line(owner: &str, link: &FormLink) -> LinkLine {
+    LinkLine {
+        owner: owner.to_owned(),
+        kind: match link.kind {
+            FormLinkKind::Inflection => LinkKind::Inflection,
+            FormLinkKind::Alternative => LinkKind::Alternative,
+        },
+        word: link.word.clone(),
+        gloss: link.gloss.as_str().to_owned(),
+    }
+}
+
+/// Links of one form as `source` returns them; a form that cannot be normalized has
+/// none, as its lookup is refused.
+async fn links_of_form(source: &dyn KnowledgeSource, form: &str) -> Result<Vec<FormLink>> {
+    let Ok(normalized) = normalize(TYPED_LANGUAGE, form) else {
+        return Ok(Vec::new());
+    };
+    source
+        .form_links(&lang(TYPED_LANGUAGE)?, normalized.key())
+        .await
+        .map_err(|e| anyhow::anyhow!("form links of {form}: {e}"))
+}
+
+/// Links of the typed `word`, then those of its first base words in link order.
+async fn links_of(source: &dyn KnowledgeSource, word: &str) -> Result<Vec<LinkLine>> {
+    let typed = links_of_form(source, word).await?;
+    let mut bases: Vec<&str> = Vec::new();
+    for link in typed.iter().filter(|l| l.kind == FormLinkKind::Inflection) {
+        if !bases.contains(&link.word.as_str()) {
+            bases.push(&link.word);
+        }
+    }
+    bases.truncate(MAX_BASE_WORDS);
+    let mut lines: Vec<LinkLine> = typed.iter().map(|l| link_line(word, l)).collect();
+    for base in bases {
+        let links = links_of_form(source, base).await?;
+        lines.extend(links.iter().map(|l| link_line(base, l)));
+    }
+    Ok(lines)
+}
+
+/// Looks up every word for every native language and writes one line each, with the
+/// links that `source` names for the word.
 async fn write_lookups(
     runtime: &KnowledgeLookupRuntime,
+    source: &dyn KnowledgeSource,
     words: &[String],
     natives: &[String],
     others: &[String],
     out: &mut impl Write,
 ) -> Result<()> {
     for word in words {
+        let links = links_of(source, word).await?;
         for native in natives {
             let mut requested = vec![native.clone()];
             requested.extend(others.iter().filter(|o| *o != native).cloned());
@@ -189,6 +270,7 @@ async fn write_lookups(
                 outcome,
                 micros,
                 meanings,
+                links: links.clone(),
             };
             serde_json::to_writer(&mut *out, &line).context("write line")?;
             out.write_all(b"\n").context("write line end")?;
@@ -244,7 +326,8 @@ enum Changed {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Comparison {
     added_meanings: Vec<(LineKey, MeaningKey)>,
-    /// Removed structural notes of the typed form; the only allowed removal (SC-002).
+    /// Removed structural notes of the typed form or of a base word, as the links of
+    /// the line decide; the only allowed removal (SC-002).
     removed_notes: Vec<(LineKey, MeaningKey)>,
     /// Removed own meanings of the typed form.
     removed_own: Vec<(LineKey, MeaningKey)>,
@@ -322,45 +405,52 @@ fn is_typed_form(typed: &str, meaning: &MeaningLine) -> bool {
     meaning.word.to_lowercase() == typed.to_lowercase()
 }
 
-/// Whether a meaning of the typed form is a structural note of a link to one of the
-/// `resolved` words. The file holds no links, so each resolved word is tried as a link
-/// of either kind with the meaning's gloss; the note rule of `form_note` decides.
-fn is_note(meaning: &MeaningLine, resolved: &BTreeSet<&str>) -> bool {
+/// Whether a meaning is a structural note of the `links` whose owner is its word;
+/// lookup matches forms without case. The note rule of `form_note` decides.
+fn is_note(meaning: &MeaningLine, links: &[&LinkLine]) -> bool {
     let Ok(gloss) = Gloss::parse(&meaning.gloss) else {
         return false;
     };
-    let links: Vec<FormLink> = resolved
+    let owned: Vec<FormLink> = links
         .iter()
-        .flat_map(|word| {
-            [FormLinkKind::Inflection, FormLinkKind::Alternative].map(|kind| FormLink {
-                kind,
-                word: (*word).to_owned(),
-                gloss: gloss.clone(),
+        .filter(|link| link.owner.to_lowercase() == meaning.word.to_lowercase())
+        .filter_map(|link| {
+            Some(FormLink {
+                kind: match link.kind {
+                    LinkKind::Inflection => FormLinkKind::Inflection,
+                    LinkKind::Alternative => FormLinkKind::Alternative,
+                },
+                word: link.word.clone(),
+                gloss: Gloss::parse(&link.gloss).ok()?,
             })
         })
         .collect();
-    is_structural_note(&gloss, !meaning.translations.is_empty(), &links)
+    is_structural_note(&gloss, !meaning.translations.is_empty(), &owned)
 }
 
-/// Compares the meanings of one line.
-fn compare_line(key: &LineKey, old: &[MeaningLine], new: &[MeaningLine], out: &mut Comparison) {
+/// The meanings and links of one line.
+#[derive(Clone, Copy, Default)]
+struct LineContent<'a> {
+    meanings: &'a [MeaningLine],
+    links: &'a [LinkLine],
+}
+
+/// Compares the meanings of one line; the links of the old and new line decide
+/// structural notes.
+fn compare_line(key: &LineKey, old: LineContent<'_>, new: LineContent<'_>, out: &mut Comparison) {
+    let links: Vec<&LinkLine> = old.links.iter().chain(new.links).collect();
+    let (old, new) = (old.meanings, new.meanings);
     let old_by = by_identity(old);
     let new_by = by_identity(new);
-    let resolved: BTreeSet<&str> = old
-        .iter()
-        .chain(new)
-        .filter(|m| !is_typed_form(&key.word, m))
-        .map(|m| m.word.as_str())
-        .collect();
 
     for meaning in new_by.keys().filter(|k| !old_by.contains_key(*k)) {
         out.added_meanings.push((key.clone(), meaning.clone()));
     }
     for (meaning_id, meaning) in old_by.iter().filter(|(k, _)| !new_by.contains_key(*k)) {
-        let list = if !is_typed_form(&key.word, meaning) {
-            &mut out.removed_resolved
-        } else if is_note(meaning, &resolved) {
+        let list = if is_note(meaning, &links) {
             &mut out.removed_notes
+        } else if !is_typed_form(&key.word, meaning) {
+            &mut out.removed_resolved
         } else {
             &mut out.removed_own
         };
@@ -416,10 +506,16 @@ fn compare_line(key: &LineKey, old: &[MeaningLine], new: &[MeaningLine], out: &m
 /// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
 /// a line missing from one file counts as a line without meanings.
 fn compare_lookups(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
-    fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, &[MeaningLine]> {
+    fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, LineContent<'_>> {
         lines
             .iter()
-            .map(|line| (line_key(line), line.meanings.as_slice()))
+            .map(|line| {
+                let content = LineContent {
+                    meanings: &line.meanings,
+                    links: &line.links,
+                };
+                (line_key(line), content)
+            })
             .collect()
     }
     let old = index(old);
@@ -539,11 +635,14 @@ async fn lookup_words_from_environment() -> Result<()> {
         .await
         .context("connect to LEWO_COMPARE_DATABASE_URL")?;
     let sources = std::env::var("LEWO_KNOWLEDGE_SOURCES").ok();
+    let source = WiktionarySource::new(pool.clone())
+        .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?;
     let runtime = KnowledgeLookupRuntime::new(pool, sources.as_deref())
         .map_err(|e| anyhow::anyhow!("lookup runtime: {e:?}"))?;
     let file = fs::File::create(&output).with_context(|| format!("create {output}"))?;
     write_lookups(
         &runtime,
+        &source,
         &words,
         &natives,
         &others,
@@ -645,6 +744,8 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         .context("apply reviewed migrations")?;
     activate_fixture(&db).await?;
     let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let source =
+        WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("source: {e:?}"))?;
     let runtime =
         KnowledgeLookupRuntime::new(pool, None).map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
 
@@ -656,7 +757,7 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
     let mut runs = Vec::new();
     for _ in 0..2 {
         let mut out = Vec::new();
-        write_lookups(&runtime, &words, &natives, &others, &mut out).await?;
+        write_lookups(&runtime, &source, &words, &natives, &others, &mut out).await?;
         runs.push(String::from_utf8(out)?);
     }
 
@@ -734,6 +835,64 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         "logical identity of an own meaning: {own:?}"
     );
 
+    // Each line holds the links of the typed form, then those of its base words.
+    let links = |word: &str| -> Result<Vec<(String, LinkKind, String, String)>> {
+        let line = first
+            .iter()
+            .find(|l| l.word == word && l.native == "he")
+            .with_context(|| format!("{word} with he"))?;
+        Ok(line
+            .links
+            .iter()
+            .map(|l| (l.owner.clone(), l.kind, l.word.clone(), l.gloss.clone()))
+            .collect())
+    };
+    let link = |owner: &str, kind, word: &str, gloss: &str| {
+        (owner.to_owned(), kind, word.to_owned(), gloss.to_owned())
+    };
+    let inflection = LinkKind::Inflection;
+    let alternative = LinkKind::Alternative;
+    assert_eq!(
+        links("colours")?,
+        [
+            link("colours", inflection, "colour", "plural of colour"),
+            link(
+                "colours",
+                inflection,
+                "colour",
+                "third-person singular simple present indicative of colour"
+            ),
+        ]
+    );
+    assert_eq!(
+        links("organised")?,
+        [
+            link(
+                "organised",
+                inflection,
+                "organise",
+                "simple past and past participle of organise"
+            ),
+            link(
+                "organised",
+                alternative,
+                "organized",
+                "Alternative spelling of organized."
+            ),
+        ]
+    );
+    // The base word `neighbor` has no link: its target `neighbour` is not imported.
+    assert_eq!(
+        links("neighboring")?,
+        [link(
+            "neighboring",
+            inflection,
+            "neighbor",
+            "present participle and gerund of neighbor"
+        )]
+    );
+    assert!(links("tab\tform")?.is_empty());
+
     // Two runs give equal content; only the times may differ.
     ensure!(
         without_times(first) == without_times(read_lookups(&runs[1])?),
@@ -776,6 +935,16 @@ fn small_line(word: &str, meanings: Vec<MeaningLine>) -> WordLookup {
         outcome: "found".to_owned(),
         micros: 10,
         meanings,
+        links: Vec::new(),
+    }
+}
+
+fn small_link(owner: &str, kind: LinkKind, word: &str, gloss: &str) -> LinkLine {
+    LinkLine {
+        owner: owner.to_owned(),
+        kind,
+        word: word.to_owned(),
+        gloss: gloss.to_owned(),
     }
 }
 
@@ -785,9 +954,9 @@ const FLAG: &str = "Flag denoting the nationality of a vessel";
 const NEAR: &str = "Situated or living nearby or adjacent to";
 
 /// The old small file: `colours` resolved to `colour` with its own meaning and a
-/// note, and `neighboring` directly.
+/// note of its link to `colour`, and `neighboring` directly.
 fn old_lines() -> Vec<WordLookup> {
-    vec![
+    let mut lines = vec![
         small_line(
             "colours",
             vec![
@@ -804,7 +973,9 @@ fn old_lines() -> Vec<WordLookup> {
                 &[("fr", "voisin"), ("fr", "avoisinant")],
             )],
         ),
-    ]
+    ];
+    lines[0].links = vec![small_link("colours", LinkKind::Inflection, "colour", NOTE)];
+    lines
 }
 
 /// Writes the lines as a file and reads it back, as the comparison does.
@@ -937,6 +1108,139 @@ fn a_lost_structural_note_is_listed_apart_and_is_no_loss() -> Result<()> {
         }
     );
     assert!(!comparison.has_loss());
+    Ok(())
+}
+
+/// A source that names fixed links per lookup key and answers no lookup.
+struct FixedLinks {
+    declaration: SourceDeclaration,
+    links: BTreeMap<&'static str, Vec<(FormLinkKind, &'static str, &'static str)>>,
+}
+
+#[async_trait]
+impl KnowledgeSource for FixedLinks {
+    fn declaration(&self) -> &SourceDeclaration {
+        &self.declaration
+    }
+
+    async fn lookup(&self, _: &SourceRequest) -> Result<SourceAnswer, SourceError> {
+        Err(SourceError::Unavailable)
+    }
+
+    async fn form_links(&self, _: &LanguageTag, key: &str) -> Result<Vec<FormLink>, SourceError> {
+        let named = self.links.get(key).cloned().unwrap_or_default();
+        Ok(named
+            .into_iter()
+            .map(|(kind, word, gloss)| FormLink {
+                kind,
+                word: word.to_owned(),
+                gloss: Gloss::parse(gloss).expect("valid gloss"),
+            })
+            .collect())
+    }
+}
+
+#[tokio::test]
+async fn links_of_the_typed_form_and_its_first_three_base_words_are_written() -> Result<()> {
+    use FormLinkKind::{Alternative, Inflection};
+    let source = FixedLinks {
+        declaration: wiktionary_declaration().map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        links: BTreeMap::from([
+            (
+                "forms",
+                vec![
+                    (Inflection, "form1", "plural of form1"),
+                    (Inflection, "form1", "verb of form1"),
+                    (Inflection, "form2", "plural of form2"),
+                    (Inflection, "form3", "plural of form3"),
+                    (Inflection, "form4", "plural of form4"),
+                    (Alternative, "full", "Alternative form of full."),
+                ],
+            ),
+            (
+                "form1",
+                vec![(Alternative, "form-one", "Alternative form of form-one.")],
+            ),
+            (
+                "form4",
+                vec![(Alternative, "form-four", "Alternative form of form-four.")],
+            ),
+        ]),
+    };
+    let written = links_of(&source, "Forms").await?;
+    let listed: Vec<(&str, LinkKind, &str)> = written
+        .iter()
+        .map(|l| (l.owner.as_str(), l.kind, l.word.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("Forms", LinkKind::Inflection, "form1"),
+            ("Forms", LinkKind::Inflection, "form1"),
+            ("Forms", LinkKind::Inflection, "form2"),
+            ("Forms", LinkKind::Inflection, "form3"),
+            ("Forms", LinkKind::Inflection, "form4"),
+            ("Forms", LinkKind::Alternative, "full"),
+            ("form1", LinkKind::Alternative, "form-one"),
+        ],
+        "the fourth base word is not tried, as in lookup"
+    );
+    assert_eq!(written[6].gloss, "Alternative form of form-one.");
+    assert!(links_of(&source, "tab\tform").await?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_removed_note_whose_target_is_not_in_the_result_is_no_loss() -> Result<()> {
+    const GREY_NOTE: &str = "plural of grey";
+    let horse = small_meaning("greys", "A grey horse", &[("ru", "серая лошадь")]);
+    let note = small_meaning("greys", GREY_NOTE, &[]);
+    let link = small_link("greys", LinkKind::Inflection, "grey", GREY_NOTE);
+    let mut old = small_line("greys", vec![horse.clone(), note]);
+    let mut new = small_line("greys", vec![horse]);
+    let expected = Comparison {
+        removed_notes: vec![(key("greys"), identity("greys", GREY_NOTE))],
+        ..Comparison::default()
+    };
+    // No meaning of `grey` is in either result; the link of the old line decides.
+    old.links = vec![link.clone()];
+    let comparison = compare_lookups(&small_file(&[old.clone()])?, &small_file(&[new.clone()])?);
+    assert_eq!(comparison, expected);
+    assert!(!comparison.has_loss());
+
+    // A link of the new line decides as well.
+    (old.links, new.links) = (Vec::new(), vec![link]);
+    let comparison = compare_lookups(&small_file(&[old])?, &small_file(&[new])?);
+    assert_eq!(comparison, expected);
+    Ok(())
+}
+
+#[test]
+fn a_removed_meaning_worded_like_a_note_without_a_link_is_a_loss() -> Result<()> {
+    // `colour` is in the result, but neither line has a link of `colours`.
+    let mut old = old_lines();
+    old[0].links.clear();
+    let mut new = old.clone();
+    new[0].meanings.retain(|m| m.gloss != NOTE);
+    let comparison = compare_lookups(&small_file(&old)?, &small_file(&new)?);
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_own: vec![(key("colours"), identity("colours", NOTE))],
+            ..Comparison::default()
+        }
+    );
+    assert!(comparison.has_loss());
+
+    // A link of another owner does not make it a note.
+    old[0].links = vec![small_link("colour", LinkKind::Inflection, "colour", NOTE)];
+    new[0].links = old[0].links.clone();
+    let comparison = compare_lookups(&small_file(&old)?, &small_file(&new)?);
+    assert_eq!(
+        comparison.removed_own,
+        [(key("colours"), identity("colours", NOTE))]
+    );
+    assert!(comparison.removed_notes.is_empty() && comparison.has_loss());
     Ok(())
 }
 
