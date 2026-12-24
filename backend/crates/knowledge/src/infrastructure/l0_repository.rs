@@ -16,7 +16,7 @@ use crate::application::activate_version::{
 };
 use crate::application::import_snapshot::{
     ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
-    SnapshotRows, StartedVersion, TargetPair, TargetPresence, VersionLabel,
+    SnapshotRows, StartedVersion, TargetPair, TargetPresence, VersionLabel, WordKey,
 };
 use crate::domain::provenance::{SourceId, SourceVersionId};
 
@@ -61,6 +61,29 @@ SELECT EXISTS (SELECT 1 FROM knowledge.l0_entry_senses AS e
                   AND e.pos = p.category)
 FROM UNNEST($2::text[], $3::text[], $4::text[]) WITH ORDINALITY
      AS p (lang, match_key, category, ordinal)
+ORDER BY p.ordinal";
+
+/// For each (language, match key) word, in input order: the distinct full words that
+/// its entry senses link to (feature 027 FR-009). Uses `l0_entry_senses_lookup_idx`.
+const FIND_ALTERNATIVES_SQL: &str = "\
+SELECT ARRAY(SELECT DISTINCT e.alternative_of FROM knowledge.l0_entry_senses AS e
+              WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                AND e.lang = p.lang AND e.lookup_key = p.match_key
+                AND e.alternative_of IS NOT NULL
+              ORDER BY e.alternative_of)
+FROM UNNEST($2::text[], $3::text[]) WITH ORDINALITY AS p (lang, match_key, ordinal)
+ORDER BY p.ordinal";
+
+/// For each (language, match key) word, in input order: whether one of its entry
+/// senses has a concept with at least one translation (feature 027 FR-009).
+const FIND_TRANSLATED_SQL: &str = "\
+SELECT EXISTS (SELECT 1 FROM knowledge.l0_entry_senses AS e
+               JOIN knowledge.l0_translations AS t
+                 ON t.source_version_id = e.source_version_id
+                AND t.concept_key = e.concept_key
+                WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                  AND e.lang = p.lang AND e.lookup_key = p.match_key)
+FROM UNNEST($2::text[], $3::text[]) WITH ORDINALITY AS p (lang, match_key, ordinal)
 ORDER BY p.ordinal";
 
 /// The same translation can appear on two entry lines of one word and part of
@@ -388,6 +411,29 @@ impl L0ImportSession for PgL0ImportSession {
                 (false, false) => TargetPresence::Missing,
             })
             .collect())
+    }
+
+    async fn find_alternatives(
+        &mut self,
+        words: &[WordKey],
+    ) -> Result<Vec<Vec<String>>, ImportStoreError> {
+        sqlx::query_scalar(FIND_ALTERNATIVES_SQL)
+            .bind(self.version.source_version_id.as_bytes().as_slice())
+            .bind(column(words, |w| &w.lang))
+            .bind(column(words, |w| &w.match_key))
+            .fetch_all(&mut *self.transaction)
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn find_translated(&mut self, words: &[WordKey]) -> Result<Vec<bool>, ImportStoreError> {
+        sqlx::query_scalar(FIND_TRANSLATED_SQL)
+            .bind(self.version.source_version_id.as_bytes().as_slice())
+            .bind(column(words, |w| &w.lang))
+            .bind(column(words, |w| &w.match_key))
+            .fetch_all(&mut *self.transaction)
+            .await
+            .map_err(unavailable)
     }
 
     async fn commit(self: Box<Self>) -> Result<(), ImportStoreError> {

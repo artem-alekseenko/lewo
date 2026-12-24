@@ -692,6 +692,140 @@ async fn knowledge_snapshot_import_links_spelling_targets_of_the_whole_file() ->
     Ok(())
 }
 
+/// One English line of `word` whose first sense is a 025 link to `full_word` and
+/// whose optional second sense has the definition `gloss`.
+fn linked_entry(word: &str, pos: &str, full_word: &str, gloss: Option<&str>) -> String {
+    let second = gloss.map_or_else(String::new, |gloss| {
+        format!(r#",{{"glosses":["{gloss}"]}}"#)
+    });
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"{pos}","senses":[{{"glosses":["Alternative form of {full_word}."],"tags":["alternative"],"alt_of":[{{"word":"{full_word}"}}]}}{second}]}}"#
+    )
+}
+
+/// One English line of `word` with one sense and one Russian translation.
+fn translated_entry(word: &str, pos: &str, gloss: &str, translation: &str) -> String {
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"{pos}","senses":[{{"glosses":["{gloss}"]}}],"translations":[{{"code":"ru","word":"{translation}"}}]}}"#
+    )
+}
+
+/// Feature 027 FR-009: a held row keeps no link when its headword has a 025 link to
+/// a word with another match key that has a translation, also when that 025 link
+/// stands on a later line. An untranslated 025 target and one that differs from the
+/// candidate target in letter case only do not stop the link. Every 025 link stays.
+#[tokio::test]
+async fn knowledge_snapshot_import_keeps_translated_025_targets_first() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_existing_link")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let lines = [
+        // A translated 025 target with another match key.
+        translated_entry("lightsaber", "noun", "A fictional sword.", "световой меч"),
+        linked_entry(
+            "saber",
+            "noun",
+            "lightsaber",
+            Some("US standard spelling of sabre."),
+        ),
+        entry("sabre", "noun", "A sword with a curved blade.", None),
+        // An untranslated 025 target.
+        linked_entry(
+            "grey",
+            "adj",
+            "Grey County",
+            Some("British standard spelling of gray."),
+        ),
+        entry("gray", "adj", "Of the colour of ash.", None),
+        entry("Grey County", "noun", "A county in Ontario.", None),
+        // A translated 025 target, the candidate target in another letter case.
+        linked_entry(
+            "colour",
+            "noun",
+            "Color",
+            Some("British standard spelling of color."),
+        ),
+        translated_entry("color", "noun", "A spectral composition.", "цвет"),
+        // The 025 link of `dike` stands on a later line than the new one.
+        entry("dike", "noun", "US standard spelling of dyke.", None),
+        entry("dyke", "noun", "An embankment.", None),
+        linked_entry("dike", "verb", "deck", None),
+        translated_entry("deck", "verb", "To knock down.", "сбить с ног"),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (snapshot, digest) = gzip_lines(&lines)?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("existing-link"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import snapshot with 025 links")?;
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT sense_key, display_form, alternative_of, alternative_rule
+           FROM knowledge.l0_entry_senses
+          ORDER BY pg_catalog.split_part(sense_key, ':', 1)::int, sense_key",
+    )
+    .fetch_all(&owner)
+    .await?;
+    let row = |key: &str, word: &str, link: Option<(&str, &str)>| -> Row {
+        (
+            key.to_owned(),
+            word.to_owned(),
+            link.map(|(target, _)| target.to_owned()),
+            link.map(|(_, rule)| rule.to_owned()),
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row("1:s0", "lightsaber", None),
+            row("2:s0", "saber", Some(("lightsaber", "alt-of/1"))),
+            row("2:s1", "saber", None),
+            row("3:s0", "sabre", None),
+            row("4:s0", "grey", Some(("Grey County", "alt-of/1"))),
+            row("4:s1", "grey", Some(("gray", "spelling-gloss/1"))),
+            row("5:s0", "gray", None),
+            row("6:s0", "Grey County", None),
+            row("7:s0", "colour", Some(("Color", "alt-of/1"))),
+            row("7:s1", "colour", Some(("color", "spelling-gloss/1"))),
+            row("8:s0", "color", None),
+            row("9:s0", "dike", None),
+            row("10:s0", "dyke", None),
+            row("11:s0", "dike", Some(("deck", "alt-of/1"))),
+            row("12:s0", "deck", None),
+        ]
+    );
+    for expected in [
+        ("spelling_missing_target", 0),
+        ("spelling_other_category", 0),
+        ("spelling_existing_link", 2),
+    ] {
+        assert!(
+            report.dropped.contains(&expected),
+            "{expected:?} in {:?}",
+            report.dropped
+        );
+    }
+    assert!(
+        report.derived.contains(&("spelling_gloss", 2)),
+        "{:?}",
+        report.derived
+    );
+    Ok(())
+}
+
 /// Feature 027 FM-001: when the target check fails in the database, the import stops
 /// and leaves no version and no row.
 #[tokio::test]

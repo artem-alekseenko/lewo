@@ -12,6 +12,8 @@
 //! held row is stored with its link when its pair exists and without it otherwise
 //! (feature 027 FR-003, FR-005, FM-001). Rows are only inserted, never updated.
 //! More held rows than [`HELD_ROWS_LIMIT`] stop the import (FR-010, FM-004).
+//! A held row whose headword has a 025 link to a word with another match key that
+//! has a translation in the version keeps no link (FR-009); the 025 link stays.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -19,6 +21,7 @@ use std::fmt;
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
 
+use crate::domain::normalization::normalize;
 use crate::domain::provenance::{SourceId, SourceVersionId};
 
 /// Rows per storage batch (research R5).
@@ -129,6 +132,13 @@ pub struct TargetPair {
     /// Match key of the target.
     pub match_key: String,
     pub category: String,
+}
+
+/// A word of one language by its match key.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WordKey {
+    pub lang: String,
+    pub match_key: String,
 }
 
 /// What the version holds for one [`TargetPair`].
@@ -264,6 +274,18 @@ pub trait L0ImportSession: Send {
         &mut self,
         pairs: &[TargetPair],
     ) -> Result<Vec<TargetPresence>, ImportStoreError>;
+
+    /// Display forms of the full words that the entry senses stored so far link to,
+    /// for each word in the order of `words`. Called before any held row is stored,
+    /// so every link is a 025 link. Called with at most [`TARGET_QUERY_PAIRS`] words.
+    async fn find_alternatives(
+        &mut self,
+        words: &[WordKey],
+    ) -> Result<Vec<Vec<String>>, ImportStoreError>;
+
+    /// Whether each word, in the order of `words`, has an entry sense whose concept
+    /// has at least one translation. Called with at most [`TARGET_QUERY_PAIRS`] words.
+    async fn find_translated(&mut self, words: &[WordKey]) -> Result<Vec<bool>, ImportStoreError>;
 
     async fn commit(self: Box<Self>) -> Result<(), ImportStoreError>;
 }
@@ -414,6 +436,7 @@ pub async fn import_snapshot<S: SnapshotSource>(
     summary.dropped.extend([
         ("spelling_missing_target", links.missing_target),
         ("spelling_other_category", links.other_category),
+        ("spelling_existing_link", links.existing_link),
     ]);
     summary.derived.extend([
         ("spelling_alt_of", links.alt_of),
@@ -443,11 +466,12 @@ pub async fn import_snapshot<S: SnapshotSource>(
 }
 
 /// Outcome of the checks that need every line (feature 027 data-model.md
-/// "Import counters", checks 8 and 9).
+/// "Import counters", checks 8 to 10).
 #[derive(Debug, Default)]
 struct LinkCounts {
     missing_target: u64,
     other_category: u64,
+    existing_link: u64,
     alt_of: u64,
     gloss: u64,
 }
@@ -467,8 +491,16 @@ fn target_pair(row: &EntrySenseRow, candidate: &SpellingCandidate) -> TargetPair
     }
 }
 
+fn word_key(row: &EntrySenseRow) -> WordKey {
+    WordKey {
+        lang: row.lang.clone(),
+        match_key: row.lookup_key.clone(),
+    }
+}
+
 /// Sets the link of each held row whose target pair exists in the version or
-/// among the held rows, and drops the candidate of every held row.
+/// among the held rows and whose headword keeps no translated 025 target with
+/// another match key, and drops the candidate of every held row.
 async fn link_held_rows(
     session: &mut dyn L0ImportSession,
     held: &mut [EntrySenseRow],
@@ -508,25 +540,103 @@ async fn link_held_rows(
         }
     };
     let mut counts = LinkCounts::default();
-    for row in held.iter_mut() {
+    let mut linkable = Vec::new();
+    for (index, row) in held.iter_mut().enumerate() {
         let Some(candidate) = row.spelling_candidate.take() else {
             continue;
         };
         match presence(&target_pair(row, &candidate)) {
             TargetPresence::Missing => counts.missing_target += 1,
             TargetPresence::OtherCategory => counts.other_category += 1,
-            TargetPresence::Present => {
-                if candidate.structured {
-                    counts.alt_of += 1;
-                } else {
-                    counts.gloss += 1;
-                }
-                row.alternative_of = Some(candidate.display_form);
-                row.alternative_rule = Some(candidate.rule);
+            TargetPresence::Present => linkable.push((index, candidate)),
+        }
+    }
+    let protected = protected_targets(session, held, &linkable).await?;
+    for (index, candidate) in linkable {
+        let row = &mut held[index];
+        if protected
+            .get(&word_key(row))
+            .is_some_and(|keys| keys.iter().any(|key| *key != candidate.match_key))
+        {
+            counts.existing_link += 1;
+            continue;
+        }
+        if candidate.structured {
+            counts.alt_of += 1;
+        } else {
+            counts.gloss += 1;
+        }
+        row.alternative_of = Some(candidate.display_form);
+        row.alternative_rule = Some(candidate.rule);
+    }
+    Ok(counts)
+}
+
+/// For each headword of the `linkable` held rows, the match keys of its 025
+/// targets that have at least one translation in the version (FR-009). Words
+/// without such a target are left out.
+async fn protected_targets(
+    session: &mut dyn L0ImportSession,
+    held: &[EntrySenseRow],
+    linkable: &[(usize, SpellingCandidate)],
+) -> Result<BTreeMap<WordKey, BTreeSet<String>>, ImportStoreError> {
+    let words: Vec<WordKey> = linkable
+        .iter()
+        .map(|(index, _)| word_key(&held[*index]))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut targets: BTreeMap<WordKey, BTreeSet<String>> = BTreeMap::new();
+    for chunk in words.chunks(TARGET_QUERY_PAIRS) {
+        let answers = session.find_alternatives(chunk).await?;
+        if answers.len() != chunk.len() {
+            return Err(ImportStoreError::Unavailable);
+        }
+        for (word, forms) in chunk.iter().zip(answers) {
+            let keys: BTreeSet<String> = forms
+                .iter()
+                .filter_map(|form| Some(normalize(&word.lang, form).ok()?.match_key().to_owned()))
+                .collect();
+            if !keys.is_empty() {
+                targets.insert(word.clone(), keys);
             }
         }
     }
-    Ok(counts)
+    let asked: Vec<WordKey> = targets
+        .iter()
+        .flat_map(|(word, keys)| {
+            keys.iter().map(|key| WordKey {
+                lang: word.lang.clone(),
+                match_key: key.clone(),
+            })
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut translated = BTreeSet::new();
+    for chunk in asked.chunks(TARGET_QUERY_PAIRS) {
+        let answers = session.find_translated(chunk).await?;
+        if answers.len() != chunk.len() {
+            return Err(ImportStoreError::Unavailable);
+        }
+        translated.extend(
+            chunk
+                .iter()
+                .zip(answers)
+                .filter(|(_, found)| *found)
+                .map(|(word, _)| word.clone()),
+        );
+    }
+    for (word, keys) in &mut targets {
+        keys.retain(|key| {
+            translated.contains(&WordKey {
+                lang: word.lang.clone(),
+                match_key: key.clone(),
+            })
+        });
+    }
+    targets.retain(|_, keys| !keys.is_empty());
+    Ok(targets)
 }
 
 async fn flush_if_full(
@@ -573,7 +683,7 @@ mod tests {
         ImportReport, ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap,
         SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
         SpellingCandidate, StartedVersion, TARGET_QUERY_PAIRS, TargetPair, TargetPresence,
-        TranslationRow, VersionLabel, import_snapshot,
+        TranslationRow, VersionLabel, WordKey, import_snapshot,
     };
     use crate::domain::provenance::{SourceId, SourceVersionId};
 
@@ -665,6 +775,21 @@ mod tests {
                     },
                 )
                 .collect())
+        }
+
+        /// No word has a 025 link.
+        async fn find_alternatives(
+            &mut self,
+            words: &[WordKey],
+        ) -> Result<Vec<Vec<String>>, ImportStoreError> {
+            Ok(vec![Vec::new(); words.len()])
+        }
+
+        async fn find_translated(
+            &mut self,
+            words: &[WordKey],
+        ) -> Result<Vec<bool>, ImportStoreError> {
+            Ok(vec![false; words.len()])
         }
 
         async fn commit(self: Box<Self>) -> Result<(), ImportStoreError> {
@@ -781,7 +906,8 @@ mod tests {
             [
                 ("ambiguous_untagged", 1),
                 ("spelling_missing_target", 0),
-                ("spelling_other_category", 0)
+                ("spelling_other_category", 0),
+                ("spelling_existing_link", 0)
             ]
         );
         assert_eq!(
