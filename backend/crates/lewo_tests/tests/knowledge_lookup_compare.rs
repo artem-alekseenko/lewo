@@ -73,7 +73,12 @@
 //! the p95 time change and every difference, and fails when the new file loses
 //! anything besides structural notes. `LEWO_COMPARE_IDENTIFIERS` (optional) is
 //! `compare`, the default, for two files of one database, or `ignore` for files of two
-//! databases. Run it with
+//! databases. `LEWO_COMPARE_QUEUE` (optional) is the path of the queue list of
+//! `word_lists_from_environment`; with it, `compare` also prints [`coverage_summary`]
+//! (027 AC-US2-001): for the first 1,000, 3,000 and 10,000 positions and each native
+//! language, the coverage of the native language before and after, the difference, the
+//! newly resolved words (native language covered now and not before), the added
+//! translations into the native language and the lines with a loss. Run it with
 //! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
 //! compare --nocapture`.
 
@@ -706,9 +711,12 @@ fn compare_line(
     }
 }
 
-/// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
-/// a line missing from one file counts as a line without meanings.
-fn compare_lookups(old: &[WordLookup], new: &[WordLookup], identifiers: Identifiers) -> Comparison {
+/// The lines of both files matched by [`LineKey`] in any order, in key order; a line
+/// missing from one file counts as a line without meanings.
+fn paired_lines<'a>(
+    old: &'a [WordLookup],
+    new: &'a [WordLookup],
+) -> Vec<(LineKey, LineContent<'a>, LineContent<'a>)> {
     fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, LineContent<'_>> {
         lines
             .iter()
@@ -721,16 +729,122 @@ fn compare_lookups(old: &[WordLookup], new: &[WordLookup], identifiers: Identifi
             })
             .collect()
     }
-    let old = index(old);
-    let new = index(new);
-    let keys: BTreeSet<&LineKey> = old.keys().chain(new.keys()).collect();
+    let mut old = index(old);
+    let mut new = index(new);
+    let keys: BTreeSet<LineKey> = old.keys().chain(new.keys()).cloned().collect();
+    keys.into_iter()
+        .map(|key| {
+            let before = old.remove(&key).unwrap_or_default();
+            let after = new.remove(&key).unwrap_or_default();
+            (key, before, after)
+        })
+        .collect()
+}
+
+/// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
+/// a line missing from one file counts as a line without meanings.
+fn compare_lookups(old: &[WordLookup], new: &[WordLookup], identifiers: Identifiers) -> Comparison {
     let mut out = Comparison::default();
-    for key in keys {
-        let before = old.get(key).copied().unwrap_or_default();
-        let after = new.get(key).copied().unwrap_or_default();
-        compare_line(key, before, after, identifiers, &mut out);
+    for (key, before, after) in paired_lines(old, new) {
+        compare_line(&key, before, after, identifiers, &mut out);
     }
     out
+}
+
+/// Queue positions up to which [`coverage_summary`] counts (AC-US2-001).
+const POSITION_LIMITS: [u32; 3] = [1_000, 3_000, 10_000];
+
+/// Reads the queue list of `word_lists_from_environment`, one `position<TAB>word` line
+/// each, as the position of each word; a repeated word keeps its first position.
+fn read_positions(text: &str) -> Result<BTreeMap<String, u32>> {
+    let mut positions = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        let (position, word) = line
+            .split_once('\t')
+            .with_context(|| format!("queue line {}: {line}", index + 1))?;
+        let position: u32 = position
+            .parse()
+            .with_context(|| format!("queue line {}: position {position}", index + 1))?;
+        positions.entry(word.to_owned()).or_insert(position);
+    }
+    Ok(positions)
+}
+
+/// Coverage of one native language among the queue words up to one position.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Coverage {
+    /// Lines of the native language whose word is within the positions.
+    words: usize,
+    /// Lines whose native language had a translation in the old file.
+    covered_before: usize,
+    /// Lines whose native language has a translation in the new file.
+    covered_after: usize,
+    /// Lines whose native language had no translation before and has one now.
+    newly_resolved: usize,
+    /// Added translations into the native language.
+    added_translations: usize,
+    /// Lines that lose anything besides structural notes ([`Comparison::has_loss`]).
+    regressions: usize,
+}
+
+impl Coverage {
+    /// Covered lines after minus covered lines before.
+    fn difference(&self) -> i64 {
+        self.covered_after as i64 - self.covered_before as i64
+    }
+}
+
+impl fmt::Display for Coverage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} words; covered {} -> {} ({:+}); newly resolved {}; added translations {}; \
+             regressions {}",
+            self.words,
+            self.covered_before,
+            self.covered_after,
+            self.difference(),
+            self.newly_resolved,
+            self.added_translations,
+            self.regressions,
+        )
+    }
+}
+
+/// Coverage for each position limit of [`POSITION_LIMITS`] and each native language;
+/// lines whose word has no position in `positions` are left out.
+fn coverage_summary(
+    old: &[WordLookup],
+    new: &[WordLookup],
+    positions: &BTreeMap<String, u32>,
+    identifiers: Identifiers,
+) -> BTreeMap<(u32, String), Coverage> {
+    let mut summary: BTreeMap<(u32, String), Coverage> = BTreeMap::new();
+    for (key, before, after) in paired_lines(old, new) {
+        let Some(&position) = positions.get(&key.word) else {
+            continue;
+        };
+        let mut line = Comparison::default();
+        compare_line(&key, before, after, identifiers, &mut line);
+        let native = key.native.as_str();
+        let was = coverage(before.meanings).contains(native);
+        let is = coverage(after.meanings).contains(native);
+        let added = line
+            .added_translations
+            .iter()
+            .filter(|(_, t)| t.language == native)
+            .count();
+        for limit in POSITION_LIMITS.into_iter().filter(|&l| position <= l) {
+            let entry = summary.entry((limit, key.native.clone())).or_default();
+            entry.words += 1;
+            entry.covered_before += usize::from(was);
+            entry.covered_after += usize::from(is);
+            entry.newly_resolved += usize::from(!was && is);
+            entry.added_translations += added;
+            entry.regressions += usize::from(line.has_loss());
+        }
+    }
+    summary
 }
 
 /// Result sizes and lookup times of one file (SC-005, SC-006).
@@ -1053,6 +1167,13 @@ fn compare() -> Result<()> {
         "changed first meaning without earlier coverage",
         &comparison.changed_first_uncovered,
     );
+    if let Ok(path) = std::env::var("LEWO_COMPARE_QUEUE") {
+        let text = fs::read_to_string(&path).with_context(|| format!("read queue list {path}"))?;
+        let positions = read_positions(&text).with_context(|| format!("parse {path}"))?;
+        for ((limit, native), coverage) in coverage_summary(&old, &new, &positions, identifiers) {
+            println!("first {limit}, {native}: {coverage}");
+        }
+    }
     ensure!(
         !comparison.has_loss(),
         "the new file loses more than structural notes"
@@ -2065,5 +2186,107 @@ fn the_summary_reports_result_sizes_and_times_of_two_small_files() -> Result<()>
     let empty = summarize(&[]);
     assert_eq!((empty.lines, empty.size_p95, empty.micros_p95), (0, 0, 0));
     assert_eq!(empty.size_mean, 0.0);
+    Ok(())
+}
+
+#[test]
+fn the_coverage_summary_counts_each_limit_and_native_language() -> Result<()> {
+    // The queue list as `word_lists_from_environment` writes it.
+    let queue: Vec<(i32, String)> = [
+        (10, "colour"),
+        (2500, "tire"),
+        (9000, "grey"),
+        (20000, "meter"),
+    ]
+    .into_iter()
+    .map(|(position, word)| (position, word.to_owned()))
+    .collect();
+    let mut written = Vec::new();
+    write_queue(&queue, &mut written)?;
+    let positions = read_positions(&String::from_utf8(written)?)?;
+    assert_eq!(positions.get("tire"), Some(&2500));
+
+    // One line per word and native language, Russian and French both requested.
+    let lines = |word: &str, meanings: Vec<MeaningLine>| {
+        let ru = small_line(word, meanings.clone());
+        let mut fr = small_line(word, meanings);
+        fr.native = "fr".to_owned();
+        fr.requested = vec!["fr".to_owned(), "ru".to_owned()];
+        [ru, fr]
+    };
+    let colour = |t: &[(&str, &str)]| vec![small_meaning("colour", LIGHT, t)];
+    let grey = |t: &[(&str, &str)]| vec![small_meaning("grey", "A colour", t)];
+    let tire = vec![small_meaning(
+        "tire",
+        "A wheel covering",
+        &[("ru", "шина"), ("fr", "pneu")],
+    )];
+    let meter = vec![small_meaning(
+        "meter",
+        "A unit",
+        &[("ru", "метр"), ("fr", "mètre")],
+    )];
+    // `colour` gains French, `tire` is new, `grey` loses Russian, `meter` is beyond
+    // 10,000 and `other` is not in the queue; neither of the last two is counted.
+    let old: Vec<WordLookup> = [
+        lines("colour", colour(&[("ru", "цвет")])),
+        lines("grey", grey(&[("ru", "серый"), ("fr", "gris")])),
+        lines("meter", Vec::new()),
+        lines("other", Vec::new()),
+    ]
+    .concat();
+    let new: Vec<WordLookup> = [
+        lines("colour", colour(&[("ru", "цвет"), ("fr", "couleur")])),
+        lines("tire", tire),
+        lines("grey", grey(&[("fr", "gris")])),
+        lines("meter", meter.clone()),
+        lines("other", meter),
+    ]
+    .concat();
+    let summary = coverage_summary(
+        &small_file(&old)?,
+        &small_file(&new)?,
+        &positions,
+        Identifiers::Ignore,
+    );
+    let entry = |limit: u32, native: &str, counts: [usize; 6]| {
+        let [
+            words,
+            covered_before,
+            covered_after,
+            newly_resolved,
+            added,
+            regressions,
+        ] = counts;
+        let coverage = Coverage {
+            words,
+            covered_before,
+            covered_after,
+            newly_resolved,
+            added_translations: added,
+            regressions,
+        };
+        ((limit, native.to_owned()), coverage)
+    };
+    assert_eq!(
+        summary,
+        BTreeMap::from([
+            entry(1_000, "fr", [1, 0, 1, 1, 1, 0]),
+            entry(1_000, "ru", [1, 1, 1, 0, 0, 0]),
+            entry(3_000, "fr", [2, 0, 2, 2, 2, 0]),
+            entry(3_000, "ru", [2, 1, 2, 1, 1, 0]),
+            // Both lines of `grey` lose the Russian translation.
+            entry(10_000, "fr", [3, 1, 3, 2, 2, 1]),
+            entry(10_000, "ru", [3, 2, 2, 1, 1, 1]),
+        ])
+    );
+    let ru = &summary[&(10_000, "ru".to_owned())];
+    assert_eq!(ru.difference(), 0);
+    assert_eq!(
+        ru.to_string(),
+        "3 words; covered 2 -> 2 (+0); newly resolved 1; added translations 1; regressions 1"
+    );
+    assert_eq!(summary[&(3_000, "fr".to_owned())].difference(), 2);
+    assert!(read_positions("tire").is_err() && read_positions("x\ttire").is_err());
     Ok(())
 }
