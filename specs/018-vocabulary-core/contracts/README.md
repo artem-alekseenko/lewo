@@ -3,7 +3,7 @@
 Canonical source: a TypeSpec project in this directory (`main.tsp`, `v1/*.tsp`). It has
 the same layout, pins and emitter options as `specs/004-registration-account-policy/contracts`:
 
-- TypeSpec 1.14.0 and Node from the root `.nvmrc`;
+- TypeSpec 1.19.0 and Node from the root `.nvmrc`;
 - OpenAPI 3.1 written to `generated/openapi/vocabulary.v1.openapi.yaml`;
 - JSON Schema written to `generated/json-schema/`;
 - `operation-id-strategy: explicit-only`;
@@ -33,7 +33,7 @@ operation returns `404 not_found`.
 
 - `LookupResult`:
   - `outcome`: `found`, `partial`, `not_found` or `source_unavailable`; open enum;
-  - `meanings: Meaning[] (≤ 20)`;
+  - `meanings: Meaning[] (≤ 60)`;
   - `languageSetVersion`.
 - `Meaning`:
   - `conceptId`, `subjectType`, `lexicalCategory` (open enum);

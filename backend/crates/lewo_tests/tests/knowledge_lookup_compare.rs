@@ -1,0 +1,1037 @@
+//! Feature 028 repeatable lookup comparison (T014, FR-010).
+//!
+//! The ignored test `lookup_words_from_environment` runs the real lookup
+//! ([`KnowledgeLookupRuntime`], as the vocabulary routes do) over a word list and writes
+//! one JSON line per word and native language, in list order and then in the order of
+//! the native languages. Each line holds the outcome, the lookup time in microseconds
+//! and the meanings with their logical identity (data-model.md, Logical identity for
+//! comparisons): typed word, lexical category and English gloss; per translation its
+//! language and display form. Each meaning and translation also holds its identifiers
+//! and its number of provenance records, which are compared inside one database.
+//!
+//! Environment of the ignored test:
+//!
+//! - `LEWO_COMPARE_DATABASE_URL`: database address of the runtime `lewo_knowledge` role;
+//! - `LEWO_COMPARE_WORDS`: path of the English word list, one word per line;
+//! - `LEWO_COMPARE_NATIVE`: native languages, separated by commas;
+//! - `LEWO_COMPARE_REQUESTED` (optional): other requested languages, separated by
+//!   commas; without it only the native language is requested;
+//! - `LEWO_COMPARE_OUTPUT`: path of the file to write;
+//! - `LEWO_KNOWLEDGE_SOURCES` (optional): the enabled sources, as in the runtime.
+//!
+//! Run it with
+//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
+//! lookup_words_from_environment`.
+//!
+//! [`compare_lookups`] compares two such files (T015, AC-US3-001) by sets of logical
+//! identities, line by line: added and removed meanings and translations, changed
+//! identifiers, lost coverage and a changed first meaning. Removed meanings are listed
+//! apart as structural notes, own meanings of the typed form and resolved meanings of
+//! other words.
+//!
+//! [`summarize`] reports a file's result sizes (mean, p95, lines above 20 and above 40
+//! meanings; SC-006) and the p50 and p95 of its lookup times (SC-005). Percentiles use
+//! the nearest rank. The ignored test `compare` reads the old file from
+//! `LEWO_COMPARE_OLD` and the new one from `LEWO_COMPARE_NEW`, prints both summaries,
+//! the p95 time change and every difference, and fails when the new file loses
+//! anything besides structural notes. Run it with
+//! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored --exact
+//! compare --nocapture`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs;
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use anyhow::{Context, Result, ensure};
+use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use knowledge::application::form_note::is_structural_note;
+use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
+use knowledge::application::lookup::{LookupRequest, LookupResult, SenseView};
+use knowledge::application::ports::{FormLink, FormLinkKind};
+use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::sense::Gloss;
+use knowledge::interface::KnowledgeLookupRuntime;
+use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use test_support::{IsolatedDatabase, PostgresTestEnv};
+
+/// Language of the typed words.
+const TYPED_LANGUAGE: &str = "en";
+
+/// One line of the file: the lookup of one word for one native language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WordLookup {
+    word: String,
+    native: String,
+    requested: Vec<String>,
+    /// `found`, `partial`, `not_found`, `source_unavailable` or `error <reason>`.
+    outcome: String,
+    /// Time of the lookup call.
+    micros: u64,
+    meanings: Vec<MeaningLine>,
+}
+
+/// One meaning of a result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeaningLine {
+    /// Display form of the typed language's sense.
+    word: String,
+    category: Option<String>,
+    gloss: String,
+    concept_id: String,
+    sense_id: String,
+    /// Number of provenance records of the typed language's sense.
+    provenance: usize,
+    translations: Vec<TranslationLine>,
+}
+
+/// One translation of a meaning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TranslationLine {
+    language: String,
+    form: String,
+    sense_id: String,
+    provenance: usize,
+}
+
+struct AnyLanguage;
+
+impl LanguageCatalogue for AnyLanguage {
+    fn contains(&self, _tag: &str) -> bool {
+        true
+    }
+}
+
+fn lang(tag: &str) -> Result<LanguageTag> {
+    LanguageTag::parse(tag, &AnyLanguage).map_err(|e| anyhow::anyhow!("language {tag}: {e:?}"))
+}
+
+/// Canonical text form of a UUID.
+fn uuid(bytes: &[u8; 16]) -> String {
+    let hex = hex::encode(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+fn translation(view: &SenseView) -> TranslationLine {
+    TranslationLine {
+        language: view.language.as_str().to_owned(),
+        form: view.display_form.clone(),
+        sense_id: uuid(view.sense_id.as_bytes()),
+        provenance: view.provenance.len(),
+    }
+}
+
+fn meanings(result: &LookupResult) -> Vec<MeaningLine> {
+    result
+        .meanings
+        .iter()
+        .map(|meaning| MeaningLine {
+            word: meaning.typed.display_form.clone(),
+            category: meaning.category.map(|c| c.as_str().to_owned()),
+            gloss: meaning.gloss_en.as_str().to_owned(),
+            concept_id: uuid(meaning.concept_id.as_bytes()),
+            sense_id: uuid(meaning.typed.sense_id.as_bytes()),
+            provenance: meaning.typed.provenance.len(),
+            translations: meaning
+                .translations
+                .values()
+                .flatten()
+                .map(translation)
+                .collect(),
+        })
+        .collect()
+}
+
+/// Looks up every word for every native language and writes one line each.
+async fn write_lookups(
+    runtime: &KnowledgeLookupRuntime,
+    words: &[String],
+    natives: &[String],
+    others: &[String],
+    out: &mut impl Write,
+) -> Result<()> {
+    for word in words {
+        for native in natives {
+            let mut requested = vec![native.clone()];
+            requested.extend(others.iter().filter(|o| *o != native).cloned());
+            let request = LookupRequest {
+                language: lang(TYPED_LANGUAGE)?,
+                form: word.clone(),
+                native_language: lang(native)?,
+                requested_languages: requested.iter().map(|t| lang(t)).collect::<Result<_>>()?,
+            };
+            let started = Instant::now();
+            let answer = runtime.lookup(&request).await;
+            let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+            let (outcome, meanings) = match &answer {
+                Ok(result) => (result.outcome.as_str().to_owned(), meanings(result)),
+                Err(error) => (format!("error {error:?}"), Vec::new()),
+            };
+            let line = WordLookup {
+                word: word.clone(),
+                native: native.clone(),
+                requested,
+                outcome,
+                micros,
+                meanings,
+            };
+            serde_json::to_writer(&mut *out, &line).context("write line")?;
+            out.write_all(b"\n").context("write line end")?;
+        }
+    }
+    out.flush().context("flush output")?;
+    Ok(())
+}
+
+/// Parses a written file; every line must be one [`WordLookup`].
+fn read_lookups(text: &str) -> Result<Vec<WordLookup>> {
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| {
+            serde_json::from_str(line).with_context(|| format!("line {}: {line}", index + 1))
+        })
+        .collect()
+}
+
+/// Identity of a line: typed word, native language and requested languages.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct LineKey {
+    word: String,
+    native: String,
+    requested: Vec<String>,
+}
+
+/// Logical identity of a meaning: typed word (display form), category and gloss.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct MeaningKey {
+    word: String,
+    category: Option<String>,
+    gloss: String,
+}
+
+/// Logical identity of a translation: its meaning, language and display form.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct TranslationKey {
+    meaning: MeaningKey,
+    language: String,
+    form: String,
+}
+
+/// A meaning or translation present in both files whose identifiers or number of
+/// provenance records differ.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Changed {
+    Meaning(MeaningKey),
+    Translation(TranslationKey),
+}
+
+/// Differences of a new file against an old one, each list in line order.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Comparison {
+    added_meanings: Vec<(LineKey, MeaningKey)>,
+    /// Removed structural notes of the typed form; the only allowed removal (SC-002).
+    removed_notes: Vec<(LineKey, MeaningKey)>,
+    /// Removed own meanings of the typed form.
+    removed_own: Vec<(LineKey, MeaningKey)>,
+    /// Removed meanings of another word that the lookup resolved to.
+    removed_resolved: Vec<(LineKey, MeaningKey)>,
+    /// Added translations, including those of an added meaning.
+    added_translations: Vec<(LineKey, TranslationKey)>,
+    /// Removed translations, including those of a removed meaning.
+    removed_translations: Vec<(LineKey, TranslationKey)>,
+    changed_identifiers: Vec<(LineKey, Changed)>,
+    /// Languages that had a translation in the old line and have none in the new one.
+    lost_coverage: Vec<(LineKey, String)>,
+    /// Lines whose first meaning was another one before.
+    changed_first: Vec<LineKey>,
+}
+
+impl Comparison {
+    /// Whether anything other than gains and removed structural notes differs.
+    fn has_loss(&self) -> bool {
+        !(self.removed_own.is_empty()
+            && self.removed_resolved.is_empty()
+            && self.removed_translations.is_empty()
+            && self.changed_identifiers.is_empty()
+            && self.lost_coverage.is_empty()
+            && self.changed_first.is_empty())
+    }
+}
+
+fn line_key(line: &WordLookup) -> LineKey {
+    LineKey {
+        word: line.word.clone(),
+        native: line.native.clone(),
+        requested: line.requested.clone(),
+    }
+}
+
+fn meaning_key(meaning: &MeaningLine) -> MeaningKey {
+    MeaningKey {
+        word: meaning.word.clone(),
+        category: meaning.category.clone(),
+        gloss: meaning.gloss.clone(),
+    }
+}
+
+/// Meanings by logical identity; the first of equal identities is kept.
+fn by_identity(meanings: &[MeaningLine]) -> BTreeMap<MeaningKey, &MeaningLine> {
+    let mut map = BTreeMap::new();
+    for meaning in meanings {
+        map.entry(meaning_key(meaning)).or_insert(meaning);
+    }
+    map
+}
+
+/// Translations by language and display form; the first of equal ones is kept.
+fn translations_by_identity(meaning: &MeaningLine) -> BTreeMap<(&str, &str), &TranslationLine> {
+    let mut map = BTreeMap::new();
+    for t in &meaning.translations {
+        map.entry((t.language.as_str(), t.form.as_str()))
+            .or_insert(t);
+    }
+    map
+}
+
+/// Languages with at least one translation.
+fn coverage(meanings: &[MeaningLine]) -> BTreeSet<&str> {
+    meanings
+        .iter()
+        .flat_map(|m| &m.translations)
+        .map(|t| t.language.as_str())
+        .collect()
+}
+
+/// Whether a meaning belongs to the typed form; lookup matches forms without case.
+fn is_typed_form(typed: &str, meaning: &MeaningLine) -> bool {
+    meaning.word.to_lowercase() == typed.to_lowercase()
+}
+
+/// Whether a meaning of the typed form is a structural note of a link to one of the
+/// `resolved` words. The file holds no links, so each resolved word is tried as a link
+/// of either kind with the meaning's gloss; the note rule of `form_note` decides.
+fn is_note(meaning: &MeaningLine, resolved: &BTreeSet<&str>) -> bool {
+    let Ok(gloss) = Gloss::parse(&meaning.gloss) else {
+        return false;
+    };
+    let links: Vec<FormLink> = resolved
+        .iter()
+        .flat_map(|word| {
+            [FormLinkKind::Inflection, FormLinkKind::Alternative].map(|kind| FormLink {
+                kind,
+                word: (*word).to_owned(),
+                gloss: gloss.clone(),
+            })
+        })
+        .collect();
+    is_structural_note(&gloss, !meaning.translations.is_empty(), &links)
+}
+
+/// Compares the meanings of one line.
+fn compare_line(key: &LineKey, old: &[MeaningLine], new: &[MeaningLine], out: &mut Comparison) {
+    let old_by = by_identity(old);
+    let new_by = by_identity(new);
+    let resolved: BTreeSet<&str> = old
+        .iter()
+        .chain(new)
+        .filter(|m| !is_typed_form(&key.word, m))
+        .map(|m| m.word.as_str())
+        .collect();
+
+    for meaning in new_by.keys().filter(|k| !old_by.contains_key(*k)) {
+        out.added_meanings.push((key.clone(), meaning.clone()));
+    }
+    for (meaning_id, meaning) in old_by.iter().filter(|(k, _)| !new_by.contains_key(*k)) {
+        let list = if !is_typed_form(&key.word, meaning) {
+            &mut out.removed_resolved
+        } else if is_note(meaning, &resolved) {
+            &mut out.removed_notes
+        } else {
+            &mut out.removed_own
+        };
+        list.push((key.clone(), meaning_id.clone()));
+    }
+    // Every meaning of either file; a meaning missing from one file has no translations.
+    let meaning_ids: BTreeSet<&MeaningKey> = old_by.keys().chain(new_by.keys()).collect();
+    for meaning_id in meaning_ids {
+        let before = old_by.get(meaning_id).copied();
+        let after = new_by.get(meaning_id).copied();
+        if let (Some(before), Some(after)) = (before, after)
+            && (&before.concept_id, &before.sense_id, before.provenance)
+                != (&after.concept_id, &after.sense_id, after.provenance)
+        {
+            out.changed_identifiers
+                .push((key.clone(), Changed::Meaning(meaning_id.clone())));
+        }
+        let old_t = before.map(translations_by_identity).unwrap_or_default();
+        let new_t = after.map(translations_by_identity).unwrap_or_default();
+        let translation = |(language, form): &(&str, &str)| TranslationKey {
+            meaning: meaning_id.clone(),
+            language: (*language).to_owned(),
+            form: (*form).to_owned(),
+        };
+        for id in old_t.keys().filter(|id| !new_t.contains_key(*id)) {
+            out.removed_translations
+                .push((key.clone(), translation(id)));
+        }
+        for id in new_t.keys().filter(|id| !old_t.contains_key(*id)) {
+            out.added_translations.push((key.clone(), translation(id)));
+        }
+        for (id, was) in &old_t {
+            if let Some(now) = new_t.get(id)
+                && (&was.sense_id, was.provenance) != (&now.sense_id, now.provenance)
+            {
+                out.changed_identifiers
+                    .push((key.clone(), Changed::Translation(translation(id))));
+            }
+        }
+    }
+    let covered = coverage(new);
+    for language in coverage(old).difference(&covered) {
+        out.lost_coverage
+            .push((key.clone(), (*language).to_owned()));
+    }
+    if let Some(first) = old.first()
+        && new.first().map(meaning_key) != Some(meaning_key(first))
+    {
+        out.changed_first.push(key.clone());
+    }
+}
+
+/// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
+/// a line missing from one file counts as a line without meanings.
+fn compare_lookups(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
+    fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, &[MeaningLine]> {
+        lines
+            .iter()
+            .map(|line| (line_key(line), line.meanings.as_slice()))
+            .collect()
+    }
+    let old = index(old);
+    let new = index(new);
+    let keys: BTreeSet<&LineKey> = old.keys().chain(new.keys()).collect();
+    let mut out = Comparison::default();
+    for key in keys {
+        let before = old.get(key).copied().unwrap_or_default();
+        let after = new.get(key).copied().unwrap_or_default();
+        compare_line(key, before, after, &mut out);
+    }
+    out
+}
+
+/// Result sizes and lookup times of one file (SC-005, SC-006).
+#[derive(Debug, PartialEq)]
+struct Summary {
+    lines: usize,
+    /// Mean number of meanings per line.
+    size_mean: f64,
+    size_p95: u64,
+    /// Lines with more than 20 meanings.
+    above_20: usize,
+    /// Lines with more than 40 meanings.
+    above_40: usize,
+    micros_p50: u64,
+    micros_p95: u64,
+}
+
+/// Nearest-rank percentile of sorted values; 0 for no values.
+fn percentile(sorted: &[u64], percent: usize) -> u64 {
+    let rank = (percent * sorted.len()).div_ceil(100).max(1);
+    sorted.get(rank - 1).copied().unwrap_or(0)
+}
+
+fn summarize(lines: &[WordLookup]) -> Summary {
+    let mut sizes: Vec<u64> = lines.iter().map(|l| l.meanings.len() as u64).collect();
+    let mut micros: Vec<u64> = lines.iter().map(|l| l.micros).collect();
+    sizes.sort_unstable();
+    micros.sort_unstable();
+    let total: u64 = sizes.iter().sum();
+    Summary {
+        lines: lines.len(),
+        size_mean: if lines.is_empty() {
+            0.0
+        } else {
+            total as f64 / lines.len() as f64
+        },
+        size_p95: percentile(&sizes, 95),
+        above_20: sizes.iter().filter(|&&s| s > 20).count(),
+        above_40: sizes.iter().filter(|&&s| s > 40).count(),
+        micros_p50: percentile(&micros, 50),
+        micros_p95: percentile(&micros, 95),
+    }
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let share = |count: usize| 100.0 * count as f64 / self.lines.max(1) as f64;
+        write!(
+            f,
+            "{} lines; meanings mean {:.1}, p95 {}, above 20 {} ({:.1}%), above 40 {} \
+             ({:.1}%); time p50 {} µs, p95 {} µs",
+            self.lines,
+            self.size_mean,
+            self.size_p95,
+            self.above_20,
+            share(self.above_20),
+            self.above_40,
+            share(self.above_40),
+            self.micros_p50,
+            self.micros_p95,
+        )
+    }
+}
+
+fn print_list<T: fmt::Debug>(name: &str, items: &[T]) {
+    println!("{name}: {}", items.len());
+    for item in items {
+        println!("  {item:?}");
+    }
+}
+
+fn list(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn required_env(name: &str) -> Result<String> {
+    std::env::var(name).with_context(|| format!("environment variable {name}"))
+}
+
+#[tokio::test]
+#[ignore = "runs on a real dictionary database named by LEWO_COMPARE_DATABASE_URL"]
+async fn lookup_words_from_environment() -> Result<()> {
+    let url = required_env("LEWO_COMPARE_DATABASE_URL")?;
+    let words_path = required_env("LEWO_COMPARE_WORDS")?;
+    let natives = list(&required_env("LEWO_COMPARE_NATIVE")?);
+    let others = list(&std::env::var("LEWO_COMPARE_REQUESTED").unwrap_or_default());
+    let output = required_env("LEWO_COMPARE_OUTPUT")?;
+    ensure!(!natives.is_empty(), "LEWO_COMPARE_NATIVE names no language");
+
+    let words: Vec<String> = fs::read_to_string(&words_path)
+        .with_context(|| format!("read word list {words_path}"))?
+        .lines()
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .context("connect to LEWO_COMPARE_DATABASE_URL")?;
+    let sources = std::env::var("LEWO_KNOWLEDGE_SOURCES").ok();
+    let runtime = KnowledgeLookupRuntime::new(pool, sources.as_deref())
+        .map_err(|e| anyhow::anyhow!("lookup runtime: {e:?}"))?;
+    let file = fs::File::create(&output).with_context(|| format!("create {output}"))?;
+    write_lookups(
+        &runtime,
+        &words,
+        &natives,
+        &others,
+        &mut BufWriter::new(file),
+    )
+    .await
+}
+
+fn read_file(variable: &str) -> Result<Vec<WordLookup>> {
+    let path = required_env(variable)?;
+    let text = fs::read_to_string(&path).with_context(|| format!("read {variable} {path}"))?;
+    read_lookups(&text).with_context(|| format!("parse {variable} {path}"))
+}
+
+#[test]
+#[ignore = "compares two files named by LEWO_COMPARE_OLD and LEWO_COMPARE_NEW"]
+fn compare() -> Result<()> {
+    let old = read_file("LEWO_COMPARE_OLD")?;
+    let new = read_file("LEWO_COMPARE_NEW")?;
+    let (old_summary, new_summary) = (summarize(&old), summarize(&new));
+    println!("old: {old_summary}");
+    println!("new: {new_summary}");
+    if old_summary.micros_p95 > 0 {
+        let change = 100.0 * new_summary.micros_p95 as f64 / old_summary.micros_p95 as f64;
+        println!("time p95 new / old: {:.1}%", change);
+    }
+    let comparison = compare_lookups(&old, &new);
+    print_list("added meanings", &comparison.added_meanings);
+    print_list("removed structural notes", &comparison.removed_notes);
+    print_list("removed own meanings", &comparison.removed_own);
+    print_list("removed resolved meanings", &comparison.removed_resolved);
+    print_list("added translations", &comparison.added_translations);
+    print_list("removed translations", &comparison.removed_translations);
+    print_list("changed identifiers", &comparison.changed_identifiers);
+    print_list("lost coverage", &comparison.lost_coverage);
+    print_list("changed first meaning", &comparison.changed_first);
+    ensure!(
+        !comparison.has_loss(),
+        "the new file loses more than structural notes"
+    );
+    Ok(())
+}
+
+fn fixture(name: &str) -> Result<Vec<u8>> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/wiktextract");
+    fs::read(path.join(name)).with_context(|| format!("read fixture {name}"))
+}
+
+/// Pool whose sessions first run `set_role`.
+async fn role_pool(db: &IsolatedDatabase, set_role: &'static str) -> Result<PgPool> {
+    PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(move |connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query(set_role).execute(&mut *connection).await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await
+        .with_context(|| format!("connect pool after {set_role}"))
+}
+
+/// Imports and activates the own-senses fixture under the operator import role.
+async fn activate_fixture(db: &IsolatedDatabase) -> Result<()> {
+    let runtime =
+        SnapshotImportRuntime::new(role_pool(db, "SET ROLE lewo_knowledge_import").await?);
+    let digest = String::from_utf8(fixture("own-senses.sha256")?)?;
+    let digest = SnapshotDigest::parse_hex(digest.trim()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let label = VersionLabel::parse("fixture-own-senses").map_err(|e| anyhow::anyhow!("{e}"))?;
+    let snapshot = fixture("own-senses.jsonl.gz")?;
+    runtime
+        .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
+        .await
+        .context("import fixture")?;
+    runtime
+        .activate_wiktextract(&label, std::io::sink())
+        .await
+        .context("activate fixture")?;
+    Ok(())
+}
+
+/// The file without the times, which differ between runs.
+fn without_times(mut lines: Vec<WordLookup>) -> Vec<WordLookup> {
+    for line in &mut lines {
+        line.micros = 0;
+    }
+    lines
+}
+
+#[tokio::test]
+async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_lookup_compare")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    activate_fixture(&db).await?;
+    let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let runtime =
+        KnowledgeLookupRuntime::new(pool, None).map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
+
+    let words: Vec<String> = ["colours", "neighboring", "organised", "tab\tform"]
+        .map(str::to_owned)
+        .to_vec();
+    let natives = list("ru, he");
+    let others = list("fr");
+    let mut runs = Vec::new();
+    for _ in 0..2 {
+        let mut out = Vec::new();
+        write_lookups(&runtime, &words, &natives, &others, &mut out).await?;
+        runs.push(String::from_utf8(out)?);
+    }
+
+    let first = read_lookups(&runs[0])?;
+    let keys: Vec<(&str, &str)> = first
+        .iter()
+        .map(|l| (l.word.as_str(), l.native.as_str()))
+        .collect();
+    let expected: Vec<(&str, &str)> = words
+        .iter()
+        .flat_map(|w| natives.iter().map(move |n| (w.as_str(), n.as_str())))
+        .collect();
+    ensure!(
+        keys == expected,
+        "one line per word and native language: {keys:?}"
+    );
+    for (line, text) in first.iter().zip(runs[0].lines()) {
+        ensure!(
+            serde_json::to_string(line)? == text,
+            "a line is written in its canonical form: {text}"
+        );
+        ensure!(
+            line.requested == [line.native.as_str(), "fr"],
+            "requested languages: {text}"
+        );
+        if line.word == "tab\tform" {
+            ensure!(
+                line.outcome.starts_with("error ") && line.meanings.is_empty(),
+                "a refused form is written as an error: {text}"
+            );
+            continue;
+        }
+        ensure!(
+            ["found", "partial"].contains(&line.outcome.as_str()) && !line.meanings.is_empty(),
+            "a result with meanings: {text}"
+        );
+        for meaning in &line.meanings {
+            ensure!(
+                meaning.concept_id.len() == 36
+                    && meaning.sense_id.len() == 36
+                    && meaning.provenance > 0,
+                "identifiers and provenance of a meaning: {text}"
+            );
+            for t in &meaning.translations {
+                ensure!(
+                    [line.native.as_str(), "fr"].contains(&t.language.as_str())
+                        && t.sense_id.len() == 36
+                        && t.provenance > 0,
+                    "a translation of a requested language: {text}"
+                );
+            }
+        }
+    }
+
+    // `neighboring` holds its own meaning with its French translations.
+    let neighboring = first
+        .iter()
+        .find(|l| l.word == "neighboring" && l.native == "ru")
+        .context("neighboring with ru")?;
+    let own = neighboring
+        .meanings
+        .iter()
+        .find(|m| m.gloss == "Situated or living nearby or adjacent to")
+        .context("own meaning of neighboring")?;
+    let french: BTreeSet<&str> = own
+        .translations
+        .iter()
+        .filter(|t| t.language == "fr")
+        .map(|t| t.form.as_str())
+        .collect();
+    ensure!(
+        own.word == "neighboring"
+            && own.category.as_deref() == Some("adjective")
+            && french == BTreeSet::from(["adjacent", "voisin", "avoisinant"]),
+        "logical identity of an own meaning: {own:?}"
+    );
+
+    // Two runs give equal content; only the times may differ.
+    ensure!(
+        without_times(first) == without_times(read_lookups(&runs[1])?),
+        "two runs give equal content:\n{}\n{}",
+        runs[0],
+        runs[1]
+    );
+    Ok(())
+}
+
+fn small_translation(language: &str, form: &str) -> TranslationLine {
+    TranslationLine {
+        language: language.to_owned(),
+        form: form.to_owned(),
+        sense_id: format!("sense {language} {form}"),
+        provenance: 1,
+    }
+}
+
+fn small_meaning(word: &str, gloss: &str, translations: &[(&str, &str)]) -> MeaningLine {
+    MeaningLine {
+        word: word.to_owned(),
+        category: Some("noun".to_owned()),
+        gloss: gloss.to_owned(),
+        concept_id: format!("concept {gloss}"),
+        sense_id: format!("sense {word} {gloss}"),
+        provenance: 1,
+        translations: translations
+            .iter()
+            .map(|(language, form)| small_translation(language, form))
+            .collect(),
+    }
+}
+
+fn small_line(word: &str, meanings: Vec<MeaningLine>) -> WordLookup {
+    WordLookup {
+        word: word.to_owned(),
+        native: "ru".to_owned(),
+        requested: vec!["ru".to_owned(), "fr".to_owned()],
+        outcome: "found".to_owned(),
+        micros: 10,
+        meanings,
+    }
+}
+
+const LIGHT: &str = "The spectral composition of visible light";
+const NOTE: &str = "plural of colour";
+const FLAG: &str = "Flag denoting the nationality of a vessel";
+const NEAR: &str = "Situated or living nearby or adjacent to";
+
+/// The old small file: `colours` resolved to `colour` with its own meaning and a
+/// note, and `neighboring` directly.
+fn old_lines() -> Vec<WordLookup> {
+    vec![
+        small_line(
+            "colours",
+            vec![
+                small_meaning("colour", LIGHT, &[("ru", "цвет"), ("fr", "couleur")]),
+                small_meaning("colours", NOTE, &[]),
+                small_meaning("colours", FLAG, &[]),
+            ],
+        ),
+        small_line(
+            "neighboring",
+            vec![small_meaning(
+                "neighboring",
+                NEAR,
+                &[("fr", "voisin"), ("fr", "avoisinant")],
+            )],
+        ),
+    ]
+}
+
+/// Writes the lines as a file and reads it back, as the comparison does.
+fn small_file(lines: &[WordLookup]) -> Result<Vec<WordLookup>> {
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&serde_json::to_string(line)?);
+        text.push('\n');
+    }
+    read_lookups(&text)
+}
+
+fn compare_small(new: &[WordLookup]) -> Result<Comparison> {
+    Ok(compare_lookups(
+        &small_file(&old_lines())?,
+        &small_file(new)?,
+    ))
+}
+
+fn key(word: &str) -> LineKey {
+    line_key(&small_line(word, Vec::new()))
+}
+
+fn identity(word: &str, gloss: &str) -> MeaningKey {
+    meaning_key(&small_meaning(word, gloss, &[]))
+}
+
+#[test]
+fn a_gained_meaning_is_listed_and_is_no_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[1].meanings.push(small_meaning(
+        "neighboring",
+        "Bordering",
+        &[("ru", "соседний"), ("fr", "limitrophe")],
+    ));
+    let comparison = compare_small(&new)?;
+    let translation = |language: &str, form: &str| TranslationKey {
+        meaning: identity("neighboring", "Bordering"),
+        language: language.to_owned(),
+        form: form.to_owned(),
+    };
+    assert_eq!(
+        comparison,
+        Comparison {
+            added_meanings: vec![(key("neighboring"), identity("neighboring", "Bordering"))],
+            added_translations: vec![
+                (key("neighboring"), translation("fr", "limitrophe")),
+                (key("neighboring"), translation("ru", "соседний")),
+            ],
+            ..Comparison::default()
+        }
+    );
+    assert!(!comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[0].meanings.retain(|m| m.gloss != FLAG);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_own: vec![(key("colours"), identity("colours", FLAG))],
+            ..Comparison::default()
+        }
+    );
+    assert!(comparison.has_loss());
+
+    let mut new = old_lines();
+    new[0].meanings.remove(0);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison.removed_resolved,
+        [(key("colours"), identity("colour", LIGHT))],
+        "a lost meaning of the resolved word: {comparison:?}"
+    );
+    assert!(comparison.removed_own.is_empty() && comparison.removed_notes.is_empty());
+    let light = |language: &str, form: &str| {
+        (
+            key("colours"),
+            TranslationKey {
+                meaning: identity("colour", LIGHT),
+                language: language.to_owned(),
+                form: form.to_owned(),
+            },
+        )
+    };
+    assert_eq!(
+        comparison.removed_translations,
+        [light("fr", "couleur"), light("ru", "цвет")],
+        "the translations of a lost meaning are lost: {comparison:?}"
+    );
+    assert!(comparison.added_translations.is_empty());
+    assert_eq!(comparison.changed_first, [key("colours")]);
+    assert_eq!(
+        comparison.lost_coverage,
+        [
+            (key("colours"), "fr".to_owned()),
+            (key("colours"), "ru".to_owned())
+        ]
+    );
+    assert!(comparison.has_loss());
+
+    // The same meaning gained back brings its translations as gains.
+    let gained = compare_lookups(&small_file(&new)?, &small_file(&old_lines())?);
+    assert_eq!(
+        gained.added_meanings,
+        [(key("colours"), identity("colour", LIGHT))]
+    );
+    assert_eq!(
+        gained.added_translations,
+        [light("fr", "couleur"), light("ru", "цвет")]
+    );
+    assert!(gained.removed_translations.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_lost_structural_note_is_listed_apart_and_is_no_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[0].meanings.retain(|m| m.gloss != NOTE);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_notes: vec![(key("colours"), identity("colours", NOTE))],
+            ..Comparison::default()
+        }
+    );
+    assert!(!comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn another_order_of_lines_meanings_and_translations_is_no_difference() -> Result<()> {
+    let mut new = old_lines();
+    new.reverse();
+    new[1].meanings.swap(1, 2);
+    new[1].meanings[0].translations.reverse();
+    new[0].meanings[0].translations.reverse();
+    assert_eq!(compare_small(&new)?, Comparison::default());
+    Ok(())
+}
+
+#[test]
+fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[1].meanings[0].translations[1] = small_translation("fr", "proche");
+    assert_eq!(
+        new[1].meanings[0].translations.len(),
+        old_lines()[1].meanings[0].translations.len()
+    );
+    let comparison = compare_small(&new)?;
+    let translation = |form: &str| TranslationKey {
+        meaning: identity("neighboring", NEAR),
+        language: "fr".to_owned(),
+        form: form.to_owned(),
+    };
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_translations: vec![(key("neighboring"), translation("avoisinant"))],
+            added_translations: vec![(key("neighboring"), translation("proche"))],
+            ..Comparison::default()
+        }
+    );
+    assert!(comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn the_summary_reports_result_sizes_and_times_of_two_small_files() -> Result<()> {
+    // Old file: sizes 3 and 1, both 10 µs.
+    let old = summarize(&small_file(&old_lines())?);
+    assert_eq!(
+        old,
+        Summary {
+            lines: 2,
+            size_mean: 2.0,
+            size_p95: 3,
+            above_20: 0,
+            above_40: 0,
+            micros_p50: 10,
+            micros_p95: 10,
+        }
+    );
+
+    // New file: 18 lines of 5 meanings, one of 25 and one of 45, in mixed order;
+    // the times are 2000, 1900, …, 100 µs.
+    let sizes = [25, 5, 5, 5, 5, 5, 5, 5, 5, 45, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+    let new: Vec<WordLookup> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, &size)| {
+            let word = format!("word{i}");
+            let meanings = (0..size)
+                .map(|m| small_meaning(&word, &format!("gloss {m}"), &[]))
+                .collect();
+            let mut line = small_line(&word, meanings);
+            line.micros = (20 - i as u64) * 100;
+            line
+        })
+        .collect();
+    let summary = summarize(&small_file(&new)?);
+    assert_eq!(
+        summary,
+        Summary {
+            lines: 20,
+            size_mean: 8.0,
+            size_p95: 25,
+            above_20: 2,
+            above_40: 1,
+            micros_p50: 1000,
+            micros_p95: 1900,
+        }
+    );
+    assert_eq!(
+        summary.to_string(),
+        "20 lines; meanings mean 8.0, p95 25, above 20 2 (10.0%), above 40 1 (5.0%); \
+         time p50 1000 µs, p95 1900 µs"
+    );
+
+    // An empty file gives zeros.
+    let empty = summarize(&[]);
+    assert_eq!((empty.lines, empty.size_p95, empty.micros_p95), (0, 0, 0));
+    assert_eq!(empty.size_mean, 0.0);
+    Ok(())
+}
