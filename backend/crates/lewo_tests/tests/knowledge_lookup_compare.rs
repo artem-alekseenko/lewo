@@ -21,8 +21,14 @@
 //!
 //! Run it with
 //! `cargo test -p lewo_tests --test knowledge_lookup_compare -- --ignored`.
+//!
+//! [`compare`] compares two such files (T015, AC-US3-001) by sets of logical
+//! identities, line by line: added and removed meanings and translations, changed
+//! identifiers, lost coverage and a changed first meaning. Removed meanings are listed
+//! apart as structural notes, own meanings of the typed form and resolved meanings of
+//! other words.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -30,9 +36,12 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use knowledge::application::form_note::is_structural_note;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::application::lookup::{LookupRequest, LookupResult, SenseView};
+use knowledge::application::ports::{FormLink, FormLinkKind};
 use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
+use knowledge::domain::sense::Gloss;
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use serde::{Deserialize, Serialize};
@@ -186,6 +195,232 @@ fn read_lookups(text: &str) -> Result<Vec<WordLookup>> {
             serde_json::from_str(line).with_context(|| format!("line {}: {line}", index + 1))
         })
         .collect()
+}
+
+/// Identity of a line: typed word, native language and requested languages.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct LineKey {
+    word: String,
+    native: String,
+    requested: Vec<String>,
+}
+
+/// Logical identity of a meaning: typed word (display form), category and gloss.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct MeaningKey {
+    word: String,
+    category: Option<String>,
+    gloss: String,
+}
+
+/// Logical identity of a translation: its meaning, language and display form.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct TranslationKey {
+    meaning: MeaningKey,
+    language: String,
+    form: String,
+}
+
+/// A meaning or translation present in both files whose identifiers or number of
+/// provenance records differ.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Changed {
+    Meaning(MeaningKey),
+    Translation(TranslationKey),
+}
+
+/// Differences of a new file against an old one, each list in line order.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Comparison {
+    added_meanings: Vec<(LineKey, MeaningKey)>,
+    /// Removed structural notes of the typed form; the only allowed removal (SC-002).
+    removed_notes: Vec<(LineKey, MeaningKey)>,
+    /// Removed own meanings of the typed form.
+    removed_own: Vec<(LineKey, MeaningKey)>,
+    /// Removed meanings of another word that the lookup resolved to.
+    removed_resolved: Vec<(LineKey, MeaningKey)>,
+    /// Added translations, including those of an added meaning.
+    added_translations: Vec<(LineKey, TranslationKey)>,
+    /// Removed translations, including those of a removed meaning.
+    removed_translations: Vec<(LineKey, TranslationKey)>,
+    changed_identifiers: Vec<(LineKey, Changed)>,
+    /// Languages that had a translation in the old line and have none in the new one.
+    lost_coverage: Vec<(LineKey, String)>,
+    /// Lines whose first meaning was another one before.
+    changed_first: Vec<LineKey>,
+}
+
+impl Comparison {
+    /// Whether anything other than gains and removed structural notes differs.
+    fn has_loss(&self) -> bool {
+        !(self.removed_own.is_empty()
+            && self.removed_resolved.is_empty()
+            && self.removed_translations.is_empty()
+            && self.changed_identifiers.is_empty()
+            && self.lost_coverage.is_empty()
+            && self.changed_first.is_empty())
+    }
+}
+
+fn line_key(line: &WordLookup) -> LineKey {
+    LineKey {
+        word: line.word.clone(),
+        native: line.native.clone(),
+        requested: line.requested.clone(),
+    }
+}
+
+fn meaning_key(meaning: &MeaningLine) -> MeaningKey {
+    MeaningKey {
+        word: meaning.word.clone(),
+        category: meaning.category.clone(),
+        gloss: meaning.gloss.clone(),
+    }
+}
+
+/// Meanings by logical identity; the first of equal identities is kept.
+fn by_identity(meanings: &[MeaningLine]) -> BTreeMap<MeaningKey, &MeaningLine> {
+    let mut map = BTreeMap::new();
+    for meaning in meanings {
+        map.entry(meaning_key(meaning)).or_insert(meaning);
+    }
+    map
+}
+
+/// Translations by language and display form; the first of equal ones is kept.
+fn translations_by_identity(meaning: &MeaningLine) -> BTreeMap<(&str, &str), &TranslationLine> {
+    let mut map = BTreeMap::new();
+    for t in &meaning.translations {
+        map.entry((t.language.as_str(), t.form.as_str()))
+            .or_insert(t);
+    }
+    map
+}
+
+/// Languages with at least one translation.
+fn coverage(meanings: &[MeaningLine]) -> BTreeSet<&str> {
+    meanings
+        .iter()
+        .flat_map(|m| &m.translations)
+        .map(|t| t.language.as_str())
+        .collect()
+}
+
+/// Whether a meaning belongs to the typed form; lookup matches forms without case.
+fn is_typed_form(typed: &str, meaning: &MeaningLine) -> bool {
+    meaning.word.to_lowercase() == typed.to_lowercase()
+}
+
+/// Whether a meaning of the typed form is a structural note of a link to one of the
+/// `resolved` words. The file holds no links, so each resolved word is tried as a link
+/// of either kind with the meaning's gloss; the note rule of `form_note` decides.
+fn is_note(meaning: &MeaningLine, resolved: &BTreeSet<&str>) -> bool {
+    let Ok(gloss) = Gloss::parse(&meaning.gloss) else {
+        return false;
+    };
+    let links: Vec<FormLink> = resolved
+        .iter()
+        .flat_map(|word| {
+            [FormLinkKind::Inflection, FormLinkKind::Alternative].map(|kind| FormLink {
+                kind,
+                word: (*word).to_owned(),
+                gloss: gloss.clone(),
+            })
+        })
+        .collect();
+    is_structural_note(&gloss, !meaning.translations.is_empty(), &links)
+}
+
+/// Compares the meanings of one line.
+fn compare_line(key: &LineKey, old: &[MeaningLine], new: &[MeaningLine], out: &mut Comparison) {
+    let old_by = by_identity(old);
+    let new_by = by_identity(new);
+    let resolved: BTreeSet<&str> = old
+        .iter()
+        .chain(new)
+        .filter(|m| !is_typed_form(&key.word, m))
+        .map(|m| m.word.as_str())
+        .collect();
+
+    for meaning in new_by.keys().filter(|k| !old_by.contains_key(*k)) {
+        out.added_meanings.push((key.clone(), meaning.clone()));
+    }
+    for (meaning_id, meaning) in old_by.iter().filter(|(k, _)| !new_by.contains_key(*k)) {
+        let list = if !is_typed_form(&key.word, meaning) {
+            &mut out.removed_resolved
+        } else if is_note(meaning, &resolved) {
+            &mut out.removed_notes
+        } else {
+            &mut out.removed_own
+        };
+        list.push((key.clone(), meaning_id.clone()));
+    }
+    // Every meaning of either file; a meaning missing from one file has no translations.
+    let meaning_ids: BTreeSet<&MeaningKey> = old_by.keys().chain(new_by.keys()).collect();
+    for meaning_id in meaning_ids {
+        let before = old_by.get(meaning_id).copied();
+        let after = new_by.get(meaning_id).copied();
+        if let (Some(before), Some(after)) = (before, after)
+            && (&before.concept_id, &before.sense_id, before.provenance)
+                != (&after.concept_id, &after.sense_id, after.provenance)
+        {
+            out.changed_identifiers
+                .push((key.clone(), Changed::Meaning(meaning_id.clone())));
+        }
+        let old_t = before.map(translations_by_identity).unwrap_or_default();
+        let new_t = after.map(translations_by_identity).unwrap_or_default();
+        let translation = |(language, form): &(&str, &str)| TranslationKey {
+            meaning: meaning_id.clone(),
+            language: (*language).to_owned(),
+            form: (*form).to_owned(),
+        };
+        for id in old_t.keys().filter(|id| !new_t.contains_key(*id)) {
+            out.removed_translations
+                .push((key.clone(), translation(id)));
+        }
+        for id in new_t.keys().filter(|id| !old_t.contains_key(*id)) {
+            out.added_translations.push((key.clone(), translation(id)));
+        }
+        for (id, was) in &old_t {
+            if let Some(now) = new_t.get(id)
+                && (&was.sense_id, was.provenance) != (&now.sense_id, now.provenance)
+            {
+                out.changed_identifiers
+                    .push((key.clone(), Changed::Translation(translation(id))));
+            }
+        }
+    }
+    let covered = coverage(new);
+    for language in coverage(old).difference(&covered) {
+        out.lost_coverage
+            .push((key.clone(), (*language).to_owned()));
+    }
+    if let Some(first) = old.first()
+        && new.first().map(meaning_key) != Some(meaning_key(first))
+    {
+        out.changed_first.push(key.clone());
+    }
+}
+
+/// Compares a new file with an old one. Lines are matched by [`LineKey`] in any order;
+/// a line missing from one file counts as a line without meanings.
+fn compare(old: &[WordLookup], new: &[WordLookup]) -> Comparison {
+    fn index(lines: &[WordLookup]) -> BTreeMap<LineKey, &[MeaningLine]> {
+        lines
+            .iter()
+            .map(|line| (line_key(line), line.meanings.as_slice()))
+            .collect()
+    }
+    let old = index(old);
+    let new = index(new);
+    let keys: BTreeSet<&LineKey> = old.keys().chain(new.keys()).collect();
+    let mut out = Comparison::default();
+    for key in keys {
+        let before = old.get(key).copied().unwrap_or_default();
+        let after = new.get(key).copied().unwrap_or_default();
+        compare_line(key, before, after, &mut out);
+    }
+    out
 }
 
 fn list(value: &str) -> Vec<String> {
@@ -391,5 +626,235 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         runs[0],
         runs[1]
     );
+    Ok(())
+}
+
+fn small_translation(language: &str, form: &str) -> TranslationLine {
+    TranslationLine {
+        language: language.to_owned(),
+        form: form.to_owned(),
+        sense_id: format!("sense {language} {form}"),
+        provenance: 1,
+    }
+}
+
+fn small_meaning(word: &str, gloss: &str, translations: &[(&str, &str)]) -> MeaningLine {
+    MeaningLine {
+        word: word.to_owned(),
+        category: Some("noun".to_owned()),
+        gloss: gloss.to_owned(),
+        concept_id: format!("concept {gloss}"),
+        sense_id: format!("sense {word} {gloss}"),
+        provenance: 1,
+        translations: translations
+            .iter()
+            .map(|(language, form)| small_translation(language, form))
+            .collect(),
+    }
+}
+
+fn small_line(word: &str, meanings: Vec<MeaningLine>) -> WordLookup {
+    WordLookup {
+        word: word.to_owned(),
+        native: "ru".to_owned(),
+        requested: vec!["ru".to_owned(), "fr".to_owned()],
+        outcome: "found".to_owned(),
+        micros: 10,
+        meanings,
+    }
+}
+
+const LIGHT: &str = "The spectral composition of visible light";
+const NOTE: &str = "plural of colour";
+const FLAG: &str = "Flag denoting the nationality of a vessel";
+const NEAR: &str = "Situated or living nearby or adjacent to";
+
+/// The old small file: `colours` resolved to `colour` with its own meaning and a
+/// note, and `neighboring` directly.
+fn old_lines() -> Vec<WordLookup> {
+    vec![
+        small_line(
+            "colours",
+            vec![
+                small_meaning("colour", LIGHT, &[("ru", "цвет"), ("fr", "couleur")]),
+                small_meaning("colours", NOTE, &[]),
+                small_meaning("colours", FLAG, &[]),
+            ],
+        ),
+        small_line(
+            "neighboring",
+            vec![small_meaning(
+                "neighboring",
+                NEAR,
+                &[("fr", "voisin"), ("fr", "avoisinant")],
+            )],
+        ),
+    ]
+}
+
+/// Writes the lines as a file and reads it back, as the comparison does.
+fn small_file(lines: &[WordLookup]) -> Result<Vec<WordLookup>> {
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&serde_json::to_string(line)?);
+        text.push('\n');
+    }
+    read_lookups(&text)
+}
+
+fn compare_small(new: &[WordLookup]) -> Result<Comparison> {
+    Ok(compare(&small_file(&old_lines())?, &small_file(new)?))
+}
+
+fn key(word: &str) -> LineKey {
+    line_key(&small_line(word, Vec::new()))
+}
+
+fn identity(word: &str, gloss: &str) -> MeaningKey {
+    meaning_key(&small_meaning(word, gloss, &[]))
+}
+
+#[test]
+fn a_gained_meaning_is_listed_and_is_no_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[1].meanings.push(small_meaning(
+        "neighboring",
+        "Bordering",
+        &[("ru", "соседний"), ("fr", "limitrophe")],
+    ));
+    let comparison = compare_small(&new)?;
+    let translation = |language: &str, form: &str| TranslationKey {
+        meaning: identity("neighboring", "Bordering"),
+        language: language.to_owned(),
+        form: form.to_owned(),
+    };
+    assert_eq!(
+        comparison,
+        Comparison {
+            added_meanings: vec![(key("neighboring"), identity("neighboring", "Bordering"))],
+            added_translations: vec![
+                (key("neighboring"), translation("fr", "limitrophe")),
+                (key("neighboring"), translation("ru", "соседний")),
+            ],
+            ..Comparison::default()
+        }
+    );
+    assert!(!comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[0].meanings.retain(|m| m.gloss != FLAG);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_own: vec![(key("colours"), identity("colours", FLAG))],
+            ..Comparison::default()
+        }
+    );
+    assert!(comparison.has_loss());
+
+    let mut new = old_lines();
+    new[0].meanings.remove(0);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison.removed_resolved,
+        [(key("colours"), identity("colour", LIGHT))],
+        "a lost meaning of the resolved word: {comparison:?}"
+    );
+    assert!(comparison.removed_own.is_empty() && comparison.removed_notes.is_empty());
+    let light = |language: &str, form: &str| {
+        (
+            key("colours"),
+            TranslationKey {
+                meaning: identity("colour", LIGHT),
+                language: language.to_owned(),
+                form: form.to_owned(),
+            },
+        )
+    };
+    assert_eq!(
+        comparison.removed_translations,
+        [light("fr", "couleur"), light("ru", "цвет")],
+        "the translations of a lost meaning are lost: {comparison:?}"
+    );
+    assert!(comparison.added_translations.is_empty());
+    assert_eq!(comparison.changed_first, [key("colours")]);
+    assert_eq!(
+        comparison.lost_coverage,
+        [
+            (key("colours"), "fr".to_owned()),
+            (key("colours"), "ru".to_owned())
+        ]
+    );
+    assert!(comparison.has_loss());
+
+    // The same meaning gained back brings its translations as gains.
+    let gained = compare(&small_file(&new)?, &small_file(&old_lines())?);
+    assert_eq!(
+        gained.added_meanings,
+        [(key("colours"), identity("colour", LIGHT))]
+    );
+    assert_eq!(
+        gained.added_translations,
+        [light("fr", "couleur"), light("ru", "цвет")]
+    );
+    assert!(gained.removed_translations.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_lost_structural_note_is_listed_apart_and_is_no_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[0].meanings.retain(|m| m.gloss != NOTE);
+    let comparison = compare_small(&new)?;
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_notes: vec![(key("colours"), identity("colours", NOTE))],
+            ..Comparison::default()
+        }
+    );
+    assert!(!comparison.has_loss());
+    Ok(())
+}
+
+#[test]
+fn another_order_of_lines_meanings_and_translations_is_no_difference() -> Result<()> {
+    let mut new = old_lines();
+    new.reverse();
+    new[1].meanings.swap(1, 2);
+    new[1].meanings[0].translations.reverse();
+    new[0].meanings[0].translations.reverse();
+    assert_eq!(compare_small(&new)?, Comparison::default());
+    Ok(())
+}
+
+#[test]
+fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result<()> {
+    let mut new = old_lines();
+    new[1].meanings[0].translations[1] = small_translation("fr", "proche");
+    assert_eq!(
+        new[1].meanings[0].translations.len(),
+        old_lines()[1].meanings[0].translations.len()
+    );
+    let comparison = compare_small(&new)?;
+    let translation = |form: &str| TranslationKey {
+        meaning: identity("neighboring", NEAR),
+        language: "fr".to_owned(),
+        form: form.to_owned(),
+    };
+    assert_eq!(
+        comparison,
+        Comparison {
+            removed_translations: vec![(key("neighboring"), translation("avoisinant"))],
+            added_translations: vec![(key("neighboring"), translation("proche"))],
+            ..Comparison::default()
+        }
+    );
+    assert!(comparison.has_loss());
     Ok(())
 }
