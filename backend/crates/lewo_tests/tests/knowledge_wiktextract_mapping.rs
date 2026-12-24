@@ -14,13 +14,18 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use knowledge::domain::normalization::normalize;
 use knowledge::domain::spelling_template::{
     SpellingHead, SpellingTemplate, oxford_form_condition, read_definition,
 };
 use knowledge::infrastructure::wiktextract::mapping::{
     L0EntrySense, L0Translation, MappingCounts, SerbianRows, WIKTEXTRACT_MAPPING_RULE, map_line,
 };
-use knowledge::infrastructure::wiktextract::model::parse_line;
+use knowledge::infrastructure::wiktextract::model::{WiktextractAltOf, parse_line};
+use knowledge::infrastructure::wiktextract::spelling::{
+    SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE, SpellingLink, SpellingRefusal, SpellingTarget,
+    spelling_link,
+};
 use sha2::{Digest, Sha256};
 
 const SEP: char = '\u{1F}';
@@ -1187,6 +1192,302 @@ fn knowledge_wiktextract_mapping_spelling_template_oxford_form_condition() {
         assert!(
             !oxford_form_condition(headword, target),
             "{headword} → {target}"
+        );
+    }
+}
+
+/// The spelling link of feature 027 for one sense of `headword`, with
+/// `alt_of` items given by their words (`None` for an item without a word).
+fn spelling(
+    definition: &str,
+    headword: &str,
+    alt_of: Option<&[Option<&str>]>,
+    tags: &[&str],
+) -> SpellingLink {
+    let headword = normalize("en", headword).expect("headword normalizes");
+    let alt_of = alt_of.map(|words| {
+        words
+            .iter()
+            .map(|word| WiktextractAltOf {
+                word: word.map(str::to_owned),
+            })
+            .collect::<Vec<_>>()
+    });
+    let tags: Vec<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+    spelling_link(definition, &headword, alt_of.as_deref(), &tags)
+}
+
+/// An accepted target whose match key is its lower-cased display form.
+fn spelling_target_of(display_form: &str, rule: &'static str) -> SpellingLink {
+    SpellingLink::Target(SpellingTarget {
+        display_form: display_form.to_owned(),
+        match_key: display_form.to_lowercase(),
+        rule,
+    })
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_accepts_both_rules() {
+    // Feature 027 FR-001, FR-002: a structured link and a definition alone.
+    assert_eq!(
+        spelling(
+            "US standard spelling of favourite.",
+            "favorite",
+            Some(&[Some("favourite")]),
+            &["US", "standard", "alt-of"],
+        ),
+        spelling_target_of("favourite", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        spelling("US spelling of honor.", "honour", None, &["US"]),
+        spelling_target_of("honor", SPELLING_GLOSS_RULE)
+    );
+    // One name twice, also in another letter case, is one target.
+    for names in [
+        [Some("favourite"), Some("favourite")],
+        [Some("favourite"), Some("Favourite")],
+    ] {
+        assert_eq!(
+            spelling(
+                "US standard spelling of favourite.",
+                "favorite",
+                Some(&names),
+                &["US", "alt-of", "countable"],
+            ),
+            spelling_target_of("favourite", SPELLING_ALT_OF_RULE),
+            "{names:?}"
+        );
+    }
+    // The Oxford form of -ise/-ize passes.
+    assert_eq!(
+        spelling(
+            "Oxford British English form of baptize.",
+            "baptise",
+            None,
+            &["UK", "Oxford"],
+        ),
+        spelling_target_of("baptize", SPELLING_GLOSS_RULE)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_structured_link_table() {
+    // Feature 027 FR-002 and data-model.md "Structured links".
+    let definition = "US standard spelling of favourite.";
+    let tags = ["US", "standard", "alt-of"];
+    let cases: [(&[Option<&str>], SpellingRefusal); 8] = [
+        // An empty list, an item without a word, blank or rejected words,
+        // also next to a valid item.
+        (&[], SpellingRefusal::MalformedLink),
+        (&[None], SpellingRefusal::MalformedLink),
+        (&[Some("  ")], SpellingRefusal::MalformedLink),
+        (
+            &[Some("favourite"), Some("")],
+            SpellingRefusal::MalformedLink,
+        ),
+        (&[Some("favourite"), None], SpellingRefusal::MalformedLink),
+        (
+            &[Some("favourite"), Some("fav\u{7}")],
+            SpellingRefusal::MalformedLink,
+        ),
+        // Two names.
+        (
+            &[Some("favourite"), Some("favour")],
+            SpellingRefusal::AmbiguousLink,
+        ),
+        // alt_of names another word than the definition.
+        (&[Some("flavour")], SpellingRefusal::TargetMismatch),
+    ];
+    for (alt_of, refusal) in cases {
+        let result = spelling(definition, "favorite", Some(alt_of), &tags);
+        assert_eq!(result, SpellingLink::Refused(refusal), "{alt_of:?}");
+    }
+    // The tag alt-of without the field: the source lost its target.
+    assert_eq!(
+        spelling(definition, "favorite", None, &tags),
+        SpellingLink::Refused(SpellingRefusal::MalformedLink)
+    );
+    // A malformed item counts before two names.
+    assert_eq!(
+        spelling(
+            definition,
+            "favorite",
+            Some(&[Some("favourite"), Some("favour"), None]),
+            &tags
+        ),
+        SpellingLink::Refused(SpellingRefusal::MalformedLink)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_target_is_the_whole_word() {
+    // Feature 027 FR-002: alt_of must name the whole target of the definition.
+    assert_eq!(
+        spelling(
+            "Commonwealth spelling of defense attorney.",
+            "defence attorney",
+            Some(&[Some("defense")]),
+            &["alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+    // A target that is a prefix of another word, in either direction.
+    assert_eq!(
+        spelling(
+            "US spelling of colorful.",
+            "colourful",
+            Some(&[Some("color")]),
+            &["US", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+    assert_eq!(
+        spelling(
+            "US spelling of color.",
+            "colour",
+            Some(&[Some("colorful")]),
+            &["US", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_tags() {
+    // Feature 027 FR-004 and data-model.md "Tags".
+    let recognise = |definition: &str, tags: &[&str]| {
+        spelling(definition, "recognise", Some(&[Some("recognize")]), tags)
+    };
+    // nonstandard passes only when a label names Non-Oxford.
+    assert_eq!(
+        recognise(
+            "Non-Oxford British English standard spelling of recognize.",
+            &["UK", "nonstandard", "alt-of", "transitive"],
+        ),
+        spelling_target_of("recognize", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        recognise(
+            "UK and Non-Oxford British standard spelling of recognize.",
+            &["UK", "nonstandard"],
+        ),
+        spelling_target_of("recognize", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        recognise(
+            "British standard spelling of recognize.",
+            &["UK", "nonstandard", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::RefusedTag)
+    );
+    // Any other tag refuses, also next to accepted ones and tags unknown today.
+    for tag in ["obsolete", "misspelling", "alternative", "some-new-tag"] {
+        assert_eq!(
+            recognise("British spelling of recognize.", &["UK", "alt-of", tag]),
+            SpellingLink::Refused(SpellingRefusal::RefusedTag),
+            "{tag}"
+        );
+        assert_eq!(
+            spelling("US spelling of honor.", "honour", None, &["US", tag]),
+            SpellingLink::Refused(SpellingRefusal::RefusedTag),
+            "{tag} without alt_of"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_first_refusal_in_counter_order() {
+    // Feature 027 FR-004: each candidate gets the first failed check only.
+    let refused = |result: SpellingLink| match result {
+        SpellingLink::Refused(refusal) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    // Two names before an unsupported ending (theorise).
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of theorize, particularly",
+            "theorise",
+            Some(&[Some("theorize"), Some("particularly")]),
+            &["obsolete"],
+        )),
+        SpellingRefusal::AmbiguousLink
+    );
+    // An unsupported ending before a mismatch and a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of tyre: The rubber covering on a wheel.",
+            "tire",
+            Some(&[Some("wheel")]),
+            &["obsolete"],
+        )),
+        SpellingRefusal::UnsupportedEnding
+    );
+    // A mismatch before the Oxford form and a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "Oxford British form of vaporize.",
+            "vapourize",
+            Some(&[Some("vapour")]),
+            &["rare"],
+        )),
+        SpellingRefusal::TargetMismatch
+    );
+    // The Oxford form before a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "Oxford British form of vaporize.",
+            "vapourize",
+            None,
+            &["rare"],
+        )),
+        SpellingRefusal::OxfordForm
+    );
+    // A refused tag before the same word.
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of Colour.",
+            "colour",
+            None,
+            &["dated"]
+        )),
+        SpellingRefusal::RefusedTag
+    );
+    // The same word in another letter case.
+    assert_eq!(
+        refused(spelling("UK spelling of Colour.", "colour", None, &["UK"])),
+        SpellingRefusal::SameWord
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_no_candidate_and_no_fallback() {
+    // Feature 027 FR-004: a sense without a complete head is no candidate,
+    // whatever its alt_of and tags.
+    for definition in [
+        "A small dog.",
+        "Dated spelling of colour.",
+        "US form of color.",
+    ] {
+        assert_eq!(
+            spelling(definition, "colour", Some(&[]), &["alt-of", "obsolete"]),
+            SpellingLink::NoCandidate,
+            "{definition}"
+        );
+    }
+    // No refused structured link becomes spelling-gloss/1.
+    let definition = "US standard spelling of favourite.";
+    let refused_links: [&[Option<&str>]; 5] = [
+        &[],
+        &[None],
+        &[Some(" ")],
+        &[Some("favourite"), Some("favour")],
+        &[Some("flavour")],
+    ];
+    for alt_of in refused_links {
+        let result = spelling(definition, "favorite", Some(alt_of), &["US"]);
+        assert!(
+            matches!(result, SpellingLink::Refused(_)),
+            "{alt_of:?} gives {result:?}"
         );
     }
 }

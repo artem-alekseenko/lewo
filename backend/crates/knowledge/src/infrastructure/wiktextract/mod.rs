@@ -4,3 +4,4 @@ pub mod mapping;
 pub mod model;
 pub mod reader;
 pub mod snapshot;
+pub mod spelling;
