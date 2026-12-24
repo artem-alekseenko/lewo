@@ -1,0 +1,431 @@
+//! Feature 027 regional spelling variants on real records (T009, FR-006, FR-007,
+//! DM-001, SC-003, research.md R4 and R8).
+//!
+//! The fixture `spelling_pairs.jsonl` holds trimmed English Wiktionary lines
+//! (CC BY-SA 4.0) for the nine pairs of the brief and for `enquiry`, `pyjamas`,
+//! `colours`, `meter`, `metre` and `standarise`. It is imported under the
+//! `lewo_knowledge_import` role twice, under two labels. Each version is
+//! activated and ranked, and the logical rows that SC-003 lists, the links with
+//! their rules and the report counters of both imports are equal. A link adds no
+//! concept key, base form or translation.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use knowledge::application::build_queue::build_queue;
+use knowledge::application::import_snapshot::{ImportReport, SnapshotDigest, VersionLabel};
+use knowledge::infrastructure::frequency_store::PgQueueStore;
+use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use sha2::{Digest as _, Sha256};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use test_support::{IsolatedDatabase, PostgresTestEnv};
+
+/// Pool whose single session runs as the operator import role.
+async fn import_pool(db: &IsolatedDatabase) -> Result<PgPool> {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|connection, _metadata| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE lewo_knowledge_import")
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&db.database_url())
+        .await
+        .context("connect import role pool")
+}
+
+/// The fixture compressed as the import reads it, with the digest of the bytes.
+fn spelling_snapshot() -> Result<(Vec<u8>, SnapshotDigest)> {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/wiktextract/spelling_pairs.jsonl");
+    let lines = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&lines)?;
+    let snapshot = encoder.finish()?;
+    let digest =
+        SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot))).expect("digest");
+    Ok((snapshot, digest))
+}
+
+/// Both frequency sources, with Wordfreq values for some words of the fixture and
+/// WordNet senses whose glosses equal fixture definitions, so that the build
+/// stores queue units and meaning ranks.
+async fn seed_frequency_sources(owner: &PgPool) -> Result<()> {
+    sqlx::raw_sql(
+        "INSERT INTO knowledge.frequency_sources (source_id, source_name, version_label,
+             file_digest, licence_spdx, licence_url, change_notice, imported_at)
+         VALUES ('wordfreq-en', 'Wordfreq', '3.1.1', pg_catalog.decode(repeat('aa', 32), 'hex'),
+                 'CC-BY-SA-4.0', 'https://example.org/wordfreq', 'fixture', now()),
+                ('wordnet-3', 'WordNet', '3.0', pg_catalog.decode(repeat('bb', 32), 'hex'),
+                 'LicenseRef-WordNet-3.0', 'https://example.org/wordnet', 'fixture', now());
+         INSERT INTO knowledge.form_frequencies (source_id, lookup_key, zipf)
+         VALUES ('wordfreq-en', 'color', 5.20), ('wordfreq-en', 'colour', 4.90),
+                ('wordfreq-en', 'colours', 4.10), ('wordfreq-en', 'honor', 4.80),
+                ('wordfreq-en', 'honour', 4.60), ('wordfreq-en', 'favorite', 5.10),
+                ('wordfreq-en', 'favourite', 4.70), ('wordfreq-en', 'grey', 4.70),
+                ('wordfreq-en', 'gray', 4.50), ('wordfreq-en', 'defence', 4.60);
+         INSERT INTO knowledge.sense_counts (source_id, sense_key, lookup_key, pos, gloss,
+             tag_count)
+         VALUES ('wordnet-3', 'color%1:07:00::', 'color', 'n',
+                 'the spectral composition of visible light', 30),
+                ('wordnet-3', 'honor%1:26:00::', 'honor', 'n',
+                 'a privilege which honors the person experiencing it', 12),
+                ('wordnet-3', 'defense%1:04:00::', 'defense', 'n',
+                 'an argument in support or justification of something', 9);",
+    )
+    .execute(owner)
+    .await
+    .context("seed frequency sources")?;
+    Ok(())
+}
+
+/// SC-003 logical rows of one version, each table as one text in the stated order,
+/// followed by the links with their rules. Identifiers, labels and times are left out.
+async fn logical_rows(owner: &PgPool, version: &str) -> Result<Vec<(String, i64, String)>> {
+    const TABLES: &[(&str, &str)] = &[
+        (
+            "l0_entry_senses",
+            "SELECT count(*), coalesce(string_agg(row(sense_key, lang, lookup_key, display_form,
+                    pos, gloss, concept_key, base_form)::text, E'\\n'
+                    ORDER BY sense_key COLLATE \"C\"), '')
+               FROM knowledge.l0_entry_senses WHERE source_version_id = $1::uuid",
+        ),
+        (
+            "025 links",
+            "SELECT count(*), coalesce(string_agg(row(sense_key, alternative_of)::text, E'\\n'
+                    ORDER BY sense_key COLLATE \"C\"), '')
+               FROM knowledge.l0_entry_senses
+              WHERE source_version_id = $1::uuid AND alternative_rule = 'alt-of/1'",
+        ),
+        (
+            "all links",
+            "SELECT count(*), coalesce(string_agg(row(sense_key, alternative_of,
+                    alternative_rule)::text, E'\\n' ORDER BY sense_key COLLATE \"C\"), '')
+               FROM knowledge.l0_entry_senses
+              WHERE source_version_id = $1::uuid AND alternative_of IS NOT NULL",
+        ),
+        (
+            "l0_translations",
+            "SELECT count(*), coalesce(string_agg(t.r, E'\\n' ORDER BY t.r COLLATE \"C\"), '')
+               FROM (SELECT row(concept_key, lang, lookup_key, display_form, variant_tags,
+                            position, search_key, derivation, derived_from)::text AS r
+                       FROM knowledge.l0_translations
+                      WHERE source_version_id = $1::uuid) t",
+        ),
+        (
+            "queue_units",
+            "SELECT count(*), coalesce(string_agg(row(lookup_key, display_form, form_zipf,
+                    lemma_zipf, position, folded_into)::text, E'\\n'
+                    ORDER BY lookup_key COLLATE \"C\"), '')
+               FROM knowledge.queue_units WHERE source_version_id = $1::uuid",
+        ),
+        (
+            "meaning_ranks",
+            "SELECT count(*), coalesce(string_agg(t.r, E'\\n' ORDER BY t.r COLLATE \"C\"), '')
+               FROM (SELECT row(concept_key, english_key, wordnet_sense_key, tag_count,
+                            prefix_rank)::text AS r
+                       FROM knowledge.meaning_ranks
+                      WHERE source_version_id = $1::uuid) t",
+        ),
+    ];
+    let mut rows = Vec::with_capacity(TABLES.len());
+    for (name, sql) in TABLES {
+        let (count, text): (i64, String) = sqlx::query_as(*sql)
+            .bind(version)
+            .fetch_one(owner)
+            .await
+            .with_context(|| format!("read {name}"))?;
+        rows.push(((*name).to_owned(), count, text));
+    }
+    Ok(rows)
+}
+
+/// Imports the fixture under `version_label`, activates and ranks it.
+async fn import_activate_rank(
+    runtime: &SnapshotImportRuntime,
+    queue: &PgQueueStore,
+    version_label: &str,
+) -> Result<ImportReport> {
+    let (snapshot, digest) = spelling_snapshot()?;
+    let label = VersionLabel::parse(version_label).expect("valid label");
+    let report = runtime
+        .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
+        .await
+        .with_context(|| format!("import {version_label}"))?;
+    runtime
+        .activate_wiktextract(&label, std::io::sink())
+        .await
+        .with_context(|| format!("activate {version_label}"))?;
+    let build = build_queue(queue)
+        .await
+        .with_context(|| format!("rank {version_label}"))?;
+    assert_eq!(build.source_version_id, report.source_version_id);
+    Ok(report)
+}
+
+/// Link of every stored English sense: (word, category, gloss) → (target, rule).
+type Links = BTreeMap<(String, String, String), (Option<String>, Option<String>)>;
+
+async fn links(owner: &PgPool, version: &str) -> Result<Links> {
+    type Row = (String, String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT display_form, pos, gloss, alternative_of, alternative_rule
+           FROM knowledge.l0_entry_senses
+          WHERE source_version_id = $1::uuid AND lang = 'en'",
+    )
+    .bind(version)
+    .fetch_all(owner)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(word, pos, gloss, target, rule)| ((word, pos, gloss), (target, rule)))
+        .collect())
+}
+
+/// (category, concept key, base form, translations of the concept key) of the
+/// senses of a word, in line order.
+type SenseFacts = Vec<(String, Option<String>, Option<String>, i64)>;
+
+async fn sense_facts(owner: &PgPool, version: &str, word: &str) -> Result<SenseFacts> {
+    Ok(sqlx::query_as(
+        "SELECT e.pos, e.concept_key, e.base_form,
+                (SELECT count(*) FROM knowledge.l0_translations t
+                  WHERE t.source_version_id = e.source_version_id
+                    AND t.concept_key = e.concept_key)
+           FROM knowledge.l0_entry_senses e
+          WHERE e.source_version_id = $1::uuid AND e.lang = 'en' AND e.display_form = $2
+          ORDER BY e.sense_key COLLATE \"C\"",
+    )
+    .bind(version)
+    .bind(word)
+    .fetch_all(owner)
+    .await?)
+}
+
+#[tokio::test]
+async fn knowledge_spelling_variants_link_the_pairs_of_the_brief_deterministically() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_spelling_variants")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    seed_frequency_sources(&owner).await?;
+    let pool = import_pool(&db).await?;
+    let runtime = SnapshotImportRuntime::new(pool.clone());
+    let queue = PgQueueStore::new(pool);
+
+    let first = import_activate_rank(&runtime, &queue, "spelling-pairs-1").await?;
+    let first_id = hex::encode(first.source_version_id.as_bytes());
+    let first_rows = logical_rows(&owner, &first_id).await?;
+
+    // research.md R4: every pair of the brief links with its rule.
+    let stored = links(&owner, &first_id).await?;
+    let link_of = |word: &str, pos: &str, gloss: &str| {
+        stored
+            .get(&(word.to_owned(), pos.to_owned(), gloss.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| panic!("{word} {pos} {gloss:?} is stored"))
+    };
+    let honour = "British, Canadian, Commonwealth, and Ireland standard spelling of honor.";
+    let colour = "Commonwealth and Ireland standard spelling of color.";
+    let grey = "Commonwealth standard spelling of gray.";
+    let favorite = "US standard spelling of favourite.";
+    let expected = [
+        ("honour", "noun", honour, "honor", "spelling-gloss/1"),
+        ("honour", "verb", honour, "honor", "spelling-gloss/1"),
+        (
+            "honour",
+            "interjection",
+            honour,
+            "honor",
+            "spelling-gloss/1",
+        ),
+        (
+            "organisation",
+            "noun",
+            "Non-Oxford British English and Australian standard spelling of organization.",
+            "organization",
+            "spelling-gloss/1",
+        ),
+        ("colour", "noun", colour, "color", "spelling-gloss/1"),
+        ("colour", "adjective", colour, "color", "spelling-gloss/1"),
+        ("colour", "verb", colour, "color", "spelling-gloss/1"),
+        ("grey", "adjective", grey, "gray", "spelling-gloss/1"),
+        ("grey", "verb", grey, "gray", "spelling-gloss/1"),
+        ("grey", "noun", grey, "gray", "spelling-gloss/1"),
+        (
+            "behaviour",
+            "noun",
+            "British standard spelling of behavior.",
+            "behavior",
+            "spelling-gloss/1",
+        ),
+        (
+            "realise",
+            "verb",
+            "Non-Oxford British standard spelling of realize.",
+            "realize",
+            "spelling-gloss/1",
+        ),
+        (
+            "favorite",
+            "adjective",
+            favorite,
+            "favourite",
+            "spelling-alt-of/1",
+        ),
+        (
+            "favorite",
+            "noun",
+            favorite,
+            "favourite",
+            "spelling-alt-of/1",
+        ),
+        (
+            "favorite",
+            "verb",
+            favorite,
+            "favourite",
+            "spelling-alt-of/1",
+        ),
+        (
+            "kilometer",
+            "noun",
+            "US spelling of kilometre.",
+            "kilometre",
+            "spelling-alt-of/1",
+        ),
+    ];
+    for (word, pos, gloss, target, rule) in expected {
+        assert_eq!(
+            link_of(word, pos, gloss),
+            (Some(target.to_owned()), Some(rule.to_owned())),
+            "{word} {pos}"
+        );
+    }
+    // A sense of its own beside the link stays without one.
+    assert_eq!(
+        link_of(
+            "grey",
+            "adjective",
+            "Synonym of coloured (pertaining to the mixed race of black and white)."
+        ),
+        (None, None)
+    );
+    // Words with their own translations, `defence` and the refused forms get no link.
+    for word in [
+        "favourite",
+        "kilometre",
+        "honor",
+        "color",
+        "gray",
+        "defence",
+        "enquiry",
+        "pyjamas",
+        "standarise",
+    ] {
+        let linked: Vec<_> = stored
+            .iter()
+            .filter(|((form, _, _), (target, _))| form == word && target.is_some())
+            .collect();
+        assert!(linked.is_empty(), "{word} has no link: {linked:?}");
+    }
+
+    // A link adds no concept key, base form or translation (FR-006, DM-001).
+    let honour_key = |pos: &str| {
+        format!(
+            "honour\u{1f}{pos}\u{1f}british, canadian, commonwealth, and ireland standard \
+             spelling of honor."
+        )
+    };
+    let favorite_key =
+        |pos: &str| format!("favorite\u{1f}{pos}\u{1f}us standard spelling of favourite.");
+    let fact = |pos: &str, key: String, base: Option<&str>| {
+        (pos.to_owned(), Some(key), base.map(str::to_owned), 0)
+    };
+    assert_eq!(
+        sense_facts(&owner, &first_id, "honour").await?,
+        vec![
+            fact("noun", honour_key("noun"), None),
+            fact("verb", honour_key("verb"), None),
+            fact("interjection", honour_key("interjection"), None),
+        ]
+    );
+    assert_eq!(
+        sense_facts(&owner, &first_id, "favorite").await?,
+        vec![
+            fact("adjective", favorite_key("adjective"), None),
+            fact("noun", favorite_key("noun"), None),
+            fact("verb", favorite_key("verb"), None),
+        ]
+    );
+    assert_eq!(
+        sense_facts(&owner, &first_id, "colours").await?,
+        vec![
+            fact(
+                "noun",
+                "colours\u{1f}noun\u{1f}plural of colour".to_owned(),
+                Some("colour")
+            ),
+            fact(
+                "noun",
+                "colours\u{1f}noun\u{1f}flag denoting the nationality of a vessel, flown from \
+                 the stern."
+                    .to_owned(),
+                None
+            ),
+            fact(
+                "verb",
+                "colours\u{1f}verb\u{1f}third-person singular simple present indicative of \
+                 colour"
+                    .to_owned(),
+                Some("colour")
+            ),
+        ]
+    );
+
+    // A second import of the same file under another label (FR-007, SC-003).
+    let second = import_activate_rank(&runtime, &queue, "spelling-pairs-2").await?;
+    let second_id = hex::encode(second.source_version_id.as_bytes());
+    assert_ne!(first_id, second_id);
+    let second_rows = logical_rows(&owner, &second_id).await?;
+    assert_eq!(second_rows, first_rows);
+    for (name, count, _) in &first_rows {
+        assert!(*count > 0, "{name} holds rows");
+    }
+    assert_eq!(
+        (
+            second.lines,
+            &second.languages,
+            &second.dropped,
+            &second.derived
+        ),
+        (
+            first.lines,
+            &first.languages,
+            &first.dropped,
+            &first.derived
+        )
+    );
+    // Twelve senses of the pairs link by their definition; the structured links
+    // are those of `favorite`, `kilometer` and both of `meter`.
+    assert_eq!(
+        first.derived,
+        [
+            ("sr_derived_latin", 0),
+            ("spelling_alt_of", 6),
+            ("spelling_gloss", 12)
+        ]
+    );
+    Ok(())
+}
