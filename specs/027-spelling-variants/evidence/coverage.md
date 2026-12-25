@@ -101,6 +101,10 @@ their forms without a new link. These 12 words were looked up separately and are
 | Time, two runs each in the order A B B A | 137, 127 s | 128, 127 s |
 | Peak resident memory | 70, 70 MB | 73, 71 MB |
 
+These imports started from databases without another dictionary version. With one, the import of B did not finish on the test stand on
+2026-12-25 and was stopped. [Feature 029](../../029-import-link-statistics/evidence/import-with-active-version.md) fixed this and repeated
+the measurement with an active version.
+
 Lookup, 200 words per group, one connection, median of three p95 values as SC-004 prescribes:
 
 | Group | A | B | Ratio |
