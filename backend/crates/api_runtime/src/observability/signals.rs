@@ -1837,7 +1837,7 @@ mod tests {
     }
 
     #[test]
-    fn full_application_instruments_requests_outside_auth_and_policy() {
+    fn full_application_counts_rejected_requests() {
         let source = include_str!("../composition/application.rs");
         let wrapped = ".layer(middleware::from_fn(instrument_http))";
         for routes in [
