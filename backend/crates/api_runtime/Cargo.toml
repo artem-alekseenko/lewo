@@ -112,6 +112,9 @@ required-features = ["k6-fixture"]
 
 [dev-dependencies]
 async-trait = { workspace = true }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = [
+    "testing",
+] }
 tokio = { version = "1.54.1", features = [
     "rt-multi-thread",
     "macros",
