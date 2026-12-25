@@ -943,10 +943,10 @@ async fn vocabulary_http_data_sources_are_the_enabled_sources_of_the_registry() 
 /// a declared source that the default registry does not enable.
 const STORED_SOURCES_SQL: &str = "\
 INSERT INTO knowledge.source_declarations (source_id, declaration_version, source_name,
-    licence_spdx, licence_url, storage_permission, source_kind, privacy_class, languages,
+    licence_spdx, licence_url, storage_permission, source_kind, privacy_class,
     attribution_entry_url_template, attribution_change_notice, declared_at)
 SELECT 'disabled-dictionary', declaration_version, source_name, licence_spdx, licence_url,
-    storage_permission, source_kind, privacy_class, languages,
+    storage_permission, source_kind, privacy_class,
     attribution_entry_url_template, attribution_change_notice, declared_at
 FROM knowledge.source_declarations;
 INSERT INTO knowledge.source_versions (source_version_id, source_id, declaration_version,
