@@ -6,6 +6,8 @@
  *
  * No catalogue language is right-to-left. Plain `sr` requires a script.
  */
+import type { VocabularyEntry } from "@/features/vocabulary/domain/vocabulary_contract";
+
 type CatalogueOptionSeed = {
   readonly tag: string;
   readonly baseLanguage: string;
@@ -101,6 +103,26 @@ export function withCatalogueScreen(document: unknown): Record<string, unknown> 
     return withOptions;
   }
   return { ...withOptions, currentProfile: withCatalogueProfile(withOptions.currentProfile) };
+}
+
+/**
+ * Copy of a 018 vocabulary entry fixture typed in Hebrew, typed in sr-Latn
+ * instead: the Hebrew selection becomes an sr-Latn sense with the same id and
+ * the given form. The other selections are already catalogue languages.
+ */
+export function withSerbianTypedEntry(
+  entry: VocabularyEntry,
+  displayForm: string,
+): VocabularyEntry {
+  const { he: typed, ...translations } = entry.selections;
+  if (typed === undefined || entry.typedLanguage !== "he") {
+    throw new Error("the fixture entry must be typed in Hebrew");
+  }
+  return {
+    ...entry,
+    typedLanguage: "sr-Latn",
+    selections: { "sr-Latn": { ...typed, language: "sr-Latn", displayForm }, ...translations },
+  };
 }
 
 /** Copy of a fixture accepted ProfileMutationResult with the catalogue profile. */

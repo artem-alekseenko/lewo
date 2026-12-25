@@ -22,8 +22,10 @@ import type {
 import VocabularyGate from "@/features/vocabulary/interface/VocabularyGate.vue";
 import VocabularyView from "@/features/vocabulary/interface/VocabularyView.vue";
 import { LANGUAGE_PROFILE_PATH } from "@/features/onboarding/infrastructure/profile_api";
+import type { VocabularyEntry } from "@/features/vocabulary/domain/vocabulary_contract";
 import type { VocabularyApiClient } from "@/features/vocabulary/infrastructure/vocabulary_api";
 import { eligiblePolicyState, isAccountPolicySyncRequest } from "../account/policy_test_support";
+import { withCatalogueProfile, withSerbianTypedEntry } from "./catalogue_options";
 
 const ORIGIN = "https://app.example.test";
 const ACCOUNT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -31,24 +33,30 @@ const TOKEN_A = "account-a-id-token";
 const TOKEN_B = "account-b-id-token";
 
 const SPECS = join(import.meta.dirname, "../../../specs");
-const ENTRY = JSON.parse(
-  readFileSync(join(SPECS, "018-vocabulary-core/contracts/fixtures/v1/entries/ready.json"), "utf8"),
-) as unknown;
-const PROFILE = (
+/** Entry and profile with catalogue languages only: en, ru and sr-Latn (030 FR-010). */
+const ENTRY = withSerbianTypedEntry(
   JSON.parse(
-    readFileSync(
-      join(SPECS, "001-language-profile-onboarding/contracts/fixtures/v1/mutations/accepted.json"),
-      "utf8",
-    ),
-  ) as Record<string, unknown>
-).profile;
+    readFileSync(join(SPECS, "018-vocabulary-core/contracts/fixtures/v1/entries/ready.json"), "utf8"),
+  ) as VocabularyEntry,
+  "knjiga",
+);
+const PROFILE = withCatalogueProfile(
+  (
+    JSON.parse(
+      readFileSync(
+        join(SPECS, "001-language-profile-onboarding/contracts/fixtures/v1/mutations/accepted.json"),
+        "utf8",
+      ),
+    ) as Record<string, unknown>
+  ).profile,
+);
 
 const INPUT: SaveEntryInput = {
   languageSetVersion: 4,
-  typedLanguage: "he",
-  form: "ספר",
+  typedLanguage: "sr-Latn",
+  form: "knjiga",
   conceptId: "01937b2a-0000-7000-8000-00000000c001",
-  selections: { he: "01937b2a-0000-7000-8000-00000000a101" },
+  selections: { "sr-Latn": "01937b2a-0000-7000-8000-00000000a101" },
 };
 
 function memoryPersistence(): VocabularyQueuePersistence {
@@ -106,7 +114,7 @@ describe("vocabulary account session (T043)", () => {
 
     const first = service.save(INPUT);
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    const second = service.save({ ...INPUT, form: "ספרים" });
+    const second = service.save({ ...INPUT, form: "knjige" });
     await vi.waitFor(async () => expect(await service.pending()).toHaveLength(2));
 
     // Account A signs out and account B signs in while A's first save is in flight.
@@ -163,7 +171,7 @@ describe("vocabulary account session (T043)", () => {
     state.current = TOKEN_B;
     const calls = fetchImpl.mock.calls.length;
 
-    await client.lookupVocabulary({ language: "es", form: "libro" }).catch(() => undefined);
+    await client.lookupVocabulary({ language: "sr-Latn", form: "knjiga" }).catch(() => undefined);
     expect(fetchImpl.mock.calls.length).toBe(calls);
     wrapper.unmount();
   });
