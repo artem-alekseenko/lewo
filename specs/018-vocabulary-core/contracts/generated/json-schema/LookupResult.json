@@ -11,7 +11,7 @@
             "items": {
                 "$ref": "Meaning.json"
             },
-            "maxItems": 20
+            "maxItems": 60
         },
         "languageSetVersion": {
             "$ref": "LanguageSetVersion.json"

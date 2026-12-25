@@ -1,5 +1,6 @@
-//! Mapping rule `wiktextract-mapping/4` (research R2, R3, FR-017; feature 020
-//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003; feature 025 FR-001, FR-003).
+//! Mapping rule `wiktextract-mapping/5` (research R2, R3, FR-017; feature 020
+//! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003; feature 025 FR-001, FR-003;
+//! feature 027 FR-001, FR-004, FR-006).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -48,8 +49,15 @@
 //! A sense that the source marks as an inflection keeps its base word, so lookup can
 //! fall back to it. Apart from it, a sense tagged `alternative` or `abbreviation` and
 //! none of `REFUSED_ALTERNATIVE_TAGS` keeps the first word of its `alt_of` as its
-//! full word (feature 025 FR-001, FR-002). A base or full word whose match key equals
-//! that of the headword is not kept.
+//! full word (feature 025 FR-001, FR-002) with the rule `alt-of/1`. A base or full word
+//! whose match key equals that of the headword is not kept.
+//!
+//! A stored sense without such a link whose definition names a regional spelling of
+//! another word carries the target of [`spelling_link`] as a candidate (feature 027
+//! FR-001). The import stores it as the full word only after the checks that need
+//! other lines. A candidate refused in the mapping keeps no target and increments
+//! exactly one `spelling_*` counter; a sense that is no candidate changes no counter
+//! (feature 027 FR-004).
 //!
 //! `lookup_key` holds the match key of `lexeme-normalization/2`, which equals the
 //! rule 1 key. A translation also holds its search key where it differs, and rows
@@ -62,13 +70,17 @@ use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 use super::model::{WiktextractLine, WiktextractSense, WiktextractTranslation};
+use super::spelling::{SpellingLink, SpellingRefusal, SpellingTarget, spelling_link};
 use crate::domain::lexeme::LexicalCategory;
 use crate::domain::normalization::normalize;
 use crate::domain::sense::Gloss;
 use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/4";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/5";
+
+/// Rule of a full word named by feature 025 FR-001 (feature 027 data-model.md).
+pub const ALTERNATIVE_OF_RULE: &str = "alt-of/1";
 
 /// Sense tags that make `alt_of` name a full word (feature 025 FR-001).
 const ALTERNATIVE_TAGS: [&str; 2] = ["alternative", "abbreviation"];
@@ -105,6 +117,11 @@ pub struct L0EntrySense {
     /// Display form of the full word of a short form or spelling variant
     /// (feature 025 FR-001).
     pub alternative_of: Option<String>,
+    /// Rule that set `alternative_of`: [`ALTERNATIVE_OF_RULE`] or `None`.
+    pub alternative_rule: Option<&'static str>,
+    /// Spelling target of a sense without a 025 link, still to be checked
+    /// against the other lines of the file (feature 027 FR-001, FR-003).
+    pub spelling_candidate: Option<SpellingTarget>,
 }
 
 /// A translation row for `knowledge.l0_translations`.
@@ -170,6 +187,31 @@ pub struct MappingCounts {
     /// Rows equal in key to a row already produced from the same line, or to a
     /// Serbian row of an earlier line held by [`SerbianRows`].
     pub duplicates: u64,
+    /// Spelling candidates refused in the mapping, one counter per first failed
+    /// check of feature 027 data-model.md "Import counters". The sense itself
+    /// is stored; only its link is dropped.
+    pub spelling_malformed_link: u64,
+    pub spelling_ambiguous_link: u64,
+    pub spelling_unsupported_ending: u64,
+    pub spelling_target_mismatch: u64,
+    pub spelling_oxford_form: u64,
+    pub spelling_refused_tag: u64,
+    pub spelling_same_word: u64,
+}
+
+impl MappingCounts {
+    fn count_refusal(&mut self, refusal: SpellingRefusal) {
+        let counter = match refusal {
+            SpellingRefusal::MalformedLink => &mut self.spelling_malformed_link,
+            SpellingRefusal::AmbiguousLink => &mut self.spelling_ambiguous_link,
+            SpellingRefusal::UnsupportedEnding => &mut self.spelling_unsupported_ending,
+            SpellingRefusal::TargetMismatch => &mut self.spelling_target_mismatch,
+            SpellingRefusal::OxfordForm => &mut self.spelling_oxford_form,
+            SpellingRefusal::RefusedTag => &mut self.spelling_refused_tag,
+            SpellingRefusal::SameWord => &mut self.spelling_same_word,
+        };
+        *counter += 1;
+    }
 }
 
 /// Maps a Wiktextract part of speech to the lexical category list.
@@ -235,6 +277,8 @@ fn map_line_listing(
         concept_key,
         base_form: None,
         alternative_of: None,
+        alternative_rule: None,
+        spelling_candidate: None,
     };
     let other_word = |word: Option<&str>| {
         let other = normalize(ENTRY_LANGUAGE, word?).ok()?;
@@ -246,7 +290,7 @@ fn map_line_listing(
         if !tagged(&ALTERNATIVE_TAGS) || tagged(&REFUSED_ALTERNATIVE_TAGS) {
             return None;
         }
-        other_word(sense.alt_of.first()?.word.as_deref())
+        other_word(sense.alt_of.as_deref()?.first()?.word.as_deref())
     };
 
     let mut concept_keys = HashSet::new();
@@ -268,9 +312,24 @@ fn map_line_listing(
             counts.duplicates += 1;
             continue;
         }
+        let alternative = alternative_of(sense);
+        let spelling_candidate = if alternative.is_some() {
+            None
+        } else {
+            match spelling_link(text, &headword, sense.alt_of.as_deref(), &sense.tags) {
+                SpellingLink::NoCandidate => None,
+                SpellingLink::Refused(refusal) => {
+                    counts.count_refusal(refusal);
+                    None
+                }
+                SpellingLink::Target(target) => Some(target),
+            }
+        };
         mapped.entry_senses.push(L0EntrySense {
             base_form: base_form(sense),
-            alternative_of: alternative_of(sense),
+            alternative_rule: alternative.is_some().then_some(ALTERNATIVE_OF_RULE),
+            alternative_of: alternative,
+            spelling_candidate,
             ..entry_row(format!("{line_number}:s{index}"), gloss, key)
         });
     }

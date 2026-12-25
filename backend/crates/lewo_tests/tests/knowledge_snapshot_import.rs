@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use knowledge::application::import_snapshot::{
-    ImportError, SnapshotDigest, SnapshotError, VersionLabel,
+    ImportError, ImportStoreError, SnapshotDigest, SnapshotError, VersionLabel,
 };
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use sha2::{Digest, Sha256};
@@ -444,7 +444,14 @@ async fn knowledge_snapshot_import_stores_derived_latin_rows() -> Result<()> {
         )
         .await
         .context("import Cyrillic-only snapshot")?;
-    assert_eq!(report.derived, [("sr_derived_latin", 1)]);
+    assert_eq!(
+        report.derived,
+        [
+            ("sr_derived_latin", 1),
+            ("spelling_alt_of", 0),
+            ("spelling_gloss", 0)
+        ]
+    );
 
     type Row = (String, String, Option<String>, Option<String>);
     let rows: Vec<Row> = sqlx::query_as(
@@ -479,7 +486,15 @@ async fn knowledge_snapshot_import_stores_derived_latin_rows() -> Result<()> {
             .import_wiktextract(snapshot.as_slice(), label(version), digest, std::io::sink())
             .await
             .with_context(|| format!("import {version}"))?;
-        assert_eq!(report.derived, [("sr_derived_latin", 0)], "{version}");
+        assert_eq!(
+            report.derived,
+            [
+                ("sr_derived_latin", 0),
+                ("spelling_alt_of", 0),
+                ("spelling_gloss", 0)
+            ],
+            "{version}"
+        );
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT t.lang, t.display_form, t.derivation, t.derived_from
                FROM knowledge.l0_translations t
@@ -547,6 +562,395 @@ async fn knowledge_snapshot_import_stores_the_full_word_of_a_clipping() -> Resul
             ),
         ]
     );
+    Ok(())
+}
+
+/// One English line of `word` with one sense and an optional `alt_of` word.
+fn entry(word: &str, pos: &str, gloss: &str, alt_of: Option<&str>) -> String {
+    let alt_of = alt_of.map_or_else(String::new, |target| {
+        format!(r#","alt_of":[{{"word":"{target}"}}]"#)
+    });
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"{pos}","senses":[{{"glosses":["{gloss}"]{alt_of}}}]}}"#
+    )
+}
+
+/// Feature 027 FR-003, FR-004, FR-005: a spelling candidate is stored with its link
+/// and rule when its target is an English word of the file in the same category,
+/// whether the target line comes before or after it or is itself held, and without
+/// the link otherwise. The report counts each held candidate once.
+#[tokio::test]
+async fn knowledge_snapshot_import_links_spelling_targets_of_the_whole_file() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_spelling")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let lines = [
+        // The target `color` comes before its word `colour`.
+        entry("color", "noun", "A spectral composition.", None),
+        entry(
+            "colour",
+            "noun",
+            "British standard spelling of color.",
+            None,
+        ),
+        // The target `honor` comes after its word `honour`.
+        entry(
+            "honour",
+            "noun",
+            "British standard spelling of honor.",
+            Some("honor"),
+        ),
+        entry("honor", "noun", "Recognition of importance.", None),
+        // No line of `neighbor`.
+        entry(
+            "neighbour",
+            "noun",
+            "British standard spelling of neighbor.",
+            None,
+        ),
+        // `flavor` is a noun only.
+        entry(
+            "flavour",
+            "verb",
+            "British standard spelling of flavor.",
+            None,
+        ),
+        entry("flavor", "noun", "The quality produced by taste.", None),
+        // Both are held: each target is a held row.
+        entry("grey", "adj", "British standard spelling of gray.", None),
+        entry("gray", "adj", "US standard spelling of grey.", Some("grey")),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (snapshot, digest) = gzip_lines(&lines)?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("spelling"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import spelling snapshot")?;
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT sense_key, display_form, alternative_of, alternative_rule
+           FROM knowledge.l0_entry_senses ORDER BY sense_key",
+    )
+    .fetch_all(&owner)
+    .await?;
+    let row = |key: &str, word: &str, link: Option<(&str, &str)>| -> Row {
+        (
+            key.to_owned(),
+            word.to_owned(),
+            link.map(|(target, _)| target.to_owned()),
+            link.map(|(_, rule)| rule.to_owned()),
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row("1:s0", "color", None),
+            row("2:s0", "colour", Some(("color", "spelling-gloss/1"))),
+            row("3:s0", "honour", Some(("honor", "spelling-alt-of/1"))),
+            row("4:s0", "honor", None),
+            row("5:s0", "neighbour", None),
+            row("6:s0", "flavour", None),
+            row("7:s0", "flavor", None),
+            row("8:s0", "grey", Some(("gray", "spelling-gloss/1"))),
+            row("9:s0", "gray", Some(("grey", "spelling-alt-of/1"))),
+        ]
+    );
+    for expected in [
+        ("spelling_malformed_link", 0),
+        ("spelling_same_word", 0),
+        ("spelling_missing_target", 1),
+        ("spelling_other_category", 1),
+    ] {
+        assert!(
+            report.dropped.contains(&expected),
+            "{expected:?} in {:?}",
+            report.dropped
+        );
+    }
+    assert_eq!(
+        report.derived,
+        [
+            ("sr_derived_latin", 0),
+            ("spelling_alt_of", 2),
+            ("spelling_gloss", 2)
+        ]
+    );
+    assert_eq!(report.languages["en"].entry_senses, 9);
+    Ok(())
+}
+
+/// One English line of `word` whose first sense is a 025 link to `full_word` and
+/// whose optional second sense has the definition `gloss`.
+fn linked_entry(word: &str, pos: &str, full_word: &str, gloss: Option<&str>) -> String {
+    let second = gloss.map_or_else(String::new, |gloss| {
+        format!(r#",{{"glosses":["{gloss}"]}}"#)
+    });
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"{pos}","senses":[{{"glosses":["Alternative form of {full_word}."],"tags":["alternative"],"alt_of":[{{"word":"{full_word}"}}]}}{second}]}}"#
+    )
+}
+
+/// One English line of `word` with one sense and one Russian translation.
+fn translated_entry(word: &str, pos: &str, gloss: &str, translation: &str) -> String {
+    format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"{pos}","senses":[{{"glosses":["{gloss}"]}}],"translations":[{{"code":"ru","word":"{translation}"}}]}}"#
+    )
+}
+
+/// Feature 027 FR-009: a held row keeps no link when its headword has a 025 link to
+/// a word with another match key that has a translation, also when that 025 link
+/// stands on a later line. An untranslated 025 target and one that differs from the
+/// candidate target in letter case only do not stop the link. Every 025 link stays.
+#[tokio::test]
+async fn knowledge_snapshot_import_keeps_translated_025_targets_first() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_existing_link")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+
+    let lines = [
+        // A translated 025 target with another match key.
+        translated_entry("lightsaber", "noun", "A fictional sword.", "световой меч"),
+        linked_entry(
+            "saber",
+            "noun",
+            "lightsaber",
+            Some("US standard spelling of sabre."),
+        ),
+        entry("sabre", "noun", "A sword with a curved blade.", None),
+        // An untranslated 025 target.
+        linked_entry(
+            "grey",
+            "adj",
+            "Grey County",
+            Some("British standard spelling of gray."),
+        ),
+        entry("gray", "adj", "Of the colour of ash.", None),
+        entry("Grey County", "noun", "A county in Ontario.", None),
+        // A translated 025 target, the candidate target in another letter case.
+        linked_entry(
+            "colour",
+            "noun",
+            "Color",
+            Some("British standard spelling of color."),
+        ),
+        translated_entry("color", "noun", "A spectral composition.", "цвет"),
+        // The 025 link of `dike` stands on a later line than the new one.
+        entry("dike", "noun", "US standard spelling of dyke.", None),
+        entry("dyke", "noun", "An embankment.", None),
+        linked_entry("dike", "verb", "deck", None),
+        translated_entry("deck", "verb", "To knock down.", "сбить с ног"),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (snapshot, digest) = gzip_lines(&lines)?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("existing-link"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import snapshot with 025 links")?;
+
+    type Row = (String, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT sense_key, display_form, alternative_of, alternative_rule
+           FROM knowledge.l0_entry_senses
+          ORDER BY pg_catalog.split_part(sense_key, ':', 1)::int, sense_key",
+    )
+    .fetch_all(&owner)
+    .await?;
+    let row = |key: &str, word: &str, link: Option<(&str, &str)>| -> Row {
+        (
+            key.to_owned(),
+            word.to_owned(),
+            link.map(|(target, _)| target.to_owned()),
+            link.map(|(_, rule)| rule.to_owned()),
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row("1:s0", "lightsaber", None),
+            row("2:s0", "saber", Some(("lightsaber", "alt-of/1"))),
+            row("2:s1", "saber", None),
+            row("3:s0", "sabre", None),
+            row("4:s0", "grey", Some(("Grey County", "alt-of/1"))),
+            row("4:s1", "grey", Some(("gray", "spelling-gloss/1"))),
+            row("5:s0", "gray", None),
+            row("6:s0", "Grey County", None),
+            row("7:s0", "colour", Some(("Color", "alt-of/1"))),
+            row("7:s1", "colour", Some(("color", "spelling-gloss/1"))),
+            row("8:s0", "color", None),
+            row("9:s0", "dike", None),
+            row("10:s0", "dyke", None),
+            row("11:s0", "dike", Some(("deck", "alt-of/1"))),
+            row("12:s0", "deck", None),
+        ]
+    );
+    for expected in [
+        ("spelling_missing_target", 0),
+        ("spelling_other_category", 0),
+        ("spelling_existing_link", 2),
+    ] {
+        assert!(
+            report.dropped.contains(&expected),
+            "{expected:?} in {:?}",
+            report.dropped
+        );
+    }
+    assert!(
+        report.derived.contains(&("spelling_gloss", 2)),
+        "{:?}",
+        report.derived
+    );
+    Ok(())
+}
+
+/// Feature 027 FM-001: when the target check fails in the database, the import stops
+/// and leaves no version and no row.
+#[tokio::test]
+async fn knowledge_snapshot_import_failed_target_check_leaves_no_version() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_spelling_fails")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    // The import role may still insert senses and read back their language, but no
+    // longer the match keys that the target check reads.
+    sqlx::query("REVOKE SELECT ON knowledge.l0_entry_senses FROM lewo_knowledge_import")
+        .execute(&owner)
+        .await?;
+    sqlx::query("GRANT SELECT (lang) ON knowledge.l0_entry_senses TO lewo_knowledge_import")
+        .execute(&owner)
+        .await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?);
+    let before = dump(&owner).await?;
+
+    let color = entry("color", "noun", "A spectral composition.", None);
+    let colour = entry(
+        "colour",
+        "noun",
+        "British standard spelling of color.",
+        None,
+    );
+    let (snapshot, digest) = gzip_lines(&[&color, &colour])?;
+    let mut audit = Vec::new();
+    let failed = runtime
+        .import_wiktextract(snapshot.as_slice(), label("spelling"), digest, &mut audit)
+        .await;
+    assert!(
+        matches!(
+            failed,
+            Err(ImportError::Store(ImportStoreError::Unavailable))
+        ),
+        "a failed target check must abort: {failed:?}"
+    );
+    assert!(audit.is_empty(), "an aborted import writes no audit record");
+    assert_eq!(dump(&owner).await?, before, "failed check changed state");
+
+    // Without a candidate the same role still imports: only the check failed.
+    let (snapshot, digest) = gzip_lines(&[&color])?;
+    runtime
+        .import_wiktextract(snapshot.as_slice(), label("plain"), digest, std::io::sink())
+        .await
+        .context("import without candidate")?;
+    Ok(())
+}
+
+/// Feature 027 FR-010, FM-004: with a held-row limit of two, an import that holds two
+/// candidates is committed, and one more held row stops the import with an error that
+/// names the limit and leaves no version and no row.
+#[tokio::test]
+async fn knowledge_snapshot_import_stops_above_the_held_row_limit() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_snapshot_import_held_limit")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let runtime = SnapshotImportRuntime::new(import_pool(&db).await?).with_held_limit(2);
+
+    let lines = [
+        entry("color", "noun", "A spectral composition.", None),
+        entry(
+            "colour",
+            "noun",
+            "British standard spelling of color.",
+            None,
+        ),
+        entry(
+            "honour",
+            "noun",
+            "British standard spelling of honor.",
+            Some("honor"),
+        ),
+        entry(
+            "neighbour",
+            "noun",
+            "British standard spelling of neighbor.",
+            None,
+        ),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    // Two held rows: at the limit, the import is committed.
+    let (snapshot, digest) = gzip_lines(&lines[..3])?;
+    let report = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("at-limit"),
+            digest,
+            std::io::sink(),
+        )
+        .await
+        .context("import at the held-row limit")?;
+    assert_eq!(report.languages["en"].entry_senses, 3);
+    let before = dump(&owner).await?;
+
+    // Three held rows: the import stops, names the limit and leaves nothing behind.
+    let (snapshot, digest) = gzip_lines(&lines)?;
+    let mut audit = Vec::new();
+    let failed = runtime
+        .import_wiktextract(
+            snapshot.as_slice(),
+            label("above-limit"),
+            digest,
+            &mut audit,
+        )
+        .await;
+    assert!(
+        matches!(failed, Err(ImportError::TooManyHeldRows { limit: 2 })),
+        "one more held row must abort: {failed:?}"
+    );
+    let message = failed.expect_err("aborted").to_string();
+    assert!(message.contains('2'), "error names the limit: {message}");
+    assert!(audit.is_empty(), "an aborted import writes no audit record");
+    assert_eq!(dump(&owner).await?, before, "aborted import changed state");
     Ok(())
 }
 
