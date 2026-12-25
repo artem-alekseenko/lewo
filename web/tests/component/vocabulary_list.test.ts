@@ -203,9 +203,10 @@ describe("vocabulary VocabularyList", () => {
     const wrapper = await open();
 
     const forms = row(wrapper, 1).findAll(".vocabulary-list__form");
-    expect(forms.map((form) => form.attributes("lang"))).toEqual(["en", "ru", "he"]);
+    expect(forms.map((form) => form.attributes("lang"))).toEqual(["en", "ru", "sr-Latn"]);
     expect(forms[0]?.text()).toBe("dog");
-    expect(forms[2]?.attributes("dir")).toBe("rtl");
+    expect(forms[2]?.text()).toBe("pas");
+    expect(forms[2]?.attributes("dir")).toBe("ltr");
     expect(row(wrapper, 1).get('[data-language="ru"] a').text()).toBe("Wiktionary entry for собака");
     expect(row(wrapper, 1).text()).toContain("Draft");
     expect(row(wrapper, 1).get("time").text()).toBe("Added on Dec 1, 2026");

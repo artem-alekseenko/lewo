@@ -2,10 +2,11 @@
  * Keyboard-only vocabulary lookup and save in a real browser
  * (018 T044, AC-US1-001, SC-001 proxy, spec Accessibility).
  *
- * A user who completed onboarding with ru, en, he looks up "dog", chooses the
- * animal meaning, keeps the preselected translations and saves a Ready entry
- * using only the keyboard. Hebrew renders with dir=rtl. axe-core reports no
- * WCAG 2.2 AA violations in the rendered page.
+ * A user who completed onboarding with ru, en, sr-Latn looks up "dog", chooses
+ * the animal meaning, keeps the preselected translations and saves a Ready
+ * entry using only the keyboard. A second profile with a Hebrew target shows
+ * that right-to-left content renders with dir=rtl. axe-core reports no WCAG
+ * 2.2 AA violations in the rendered page.
  *
  * Auth uses the explicit test composition. All `/api/v1` HTTP is fulfilled in
  * the browser, so the flow needs neither Firebase nor guided_server. Saving
@@ -26,6 +27,7 @@ import {
   LANGUAGE_SET_VERSION,
   VOCABULARY_ENTRIES_PATH,
   VOCABULARY_LOOKUPS_PATH,
+  option,
   readyDogEntry,
 } from "./vocabulary-fixtures";
 
@@ -42,6 +44,16 @@ const AXE_SOURCE = readFileSync(
   "utf8",
 );
 const WCAG_22_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+/**
+ * The subject of the right-to-left test is right-to-left content, which no
+ * catalogue language can show, so that test builds its own Hebrew target
+ * (030 FR-010).
+ */
+const HEBREW_PROFILE = {
+  ...DOG_PROFILE,
+  targetLanguages: [option("he", "rtl", "Hebrew", "עברית")],
+};
 
 type Backend = {
   readonly lookups: Record<string, unknown>[];
@@ -69,7 +81,7 @@ function jsonBody(request: Request): Record<string, unknown> {
 }
 
 /** Completed-onboarding user with the vocabulary API mounted. */
-async function installBackend(page: Page): Promise<Backend> {
+async function installBackend(page: Page, profile: object): Promise<Backend> {
   const backend: Backend = { lookups: [], saves: [] };
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
@@ -95,7 +107,7 @@ async function installBackend(page: Page): Promise<Backend> {
       backend.saves.push(jsonBody(request));
       await json(201, readyDogEntry());
     } else if (pathname === LANGUAGE_PROFILE_PATH) {
-      await json(200, DOG_PROFILE);
+      await json(200, profile);
     } else {
       await json(503, { code: "temporarily_unavailable" });
     }
@@ -103,9 +115,9 @@ async function installBackend(page: Page): Promise<Backend> {
   return backend;
 }
 
-async function openVocabulary(page: Page): Promise<Backend> {
+async function openVocabulary(page: Page, profile: object = DOG_PROFILE): Promise<Backend> {
   await installFakeAuth(page);
-  const backend = await installBackend(page);
+  const backend = await installBackend(page, profile);
   await page.goto("/");
   await expect(page.locator(".vocabulary-view")).toBeVisible();
   return backend;
@@ -170,14 +182,16 @@ test.describe("vocabulary lookup keyboard e2e (T044, AC-US1-001)", () => {
     await expect(animal).toBeChecked();
 
     const russian = page.locator("#vocabulary-lookup-translation-ru");
-    const hebrew = page.locator("#vocabulary-lookup-translation-he");
+    const serbian = page.locator("#vocabulary-lookup-translation-sr-Latn");
     await expect(russian).toHaveValue(DOG_PRESELECTED.ru);
-    await expect(hebrew).toHaveValue(DOG_PRESELECTED.he);
-    await expect(hebrew).toHaveAttribute("lang", "he");
-    await expect(hebrew).toHaveAttribute("dir", "rtl");
-    await expect(
-      page.locator('label[for="vocabulary-lookup-translation-he"] [lang="he"]'),
-    ).toHaveAttribute("dir", "rtl");
+    await expect(serbian).toHaveValue(DOG_PRESELECTED["sr-Latn"]);
+    await expect(serbian).toHaveAttribute("lang", "sr-Latn");
+    await expect(serbian).toHaveAttribute("dir", "ltr");
+    const serbianAutonym = page.locator(
+      'label[for="vocabulary-lookup-translation-sr-Latn"] [lang="sr-Latn"]',
+    );
+    await expect(serbianAutonym).toHaveText("(Srpski)");
+    await expect(serbianAutonym).toHaveAttribute("dir", "ltr");
     await expectNoAxeViolations(page);
 
     const save = page.locator(".vocabulary-lookup__save");
@@ -202,7 +216,7 @@ test.describe("vocabulary lookup keyboard e2e (T044, AC-US1-001)", () => {
   });
 
   test("renders Hebrew with dir=rtl when chosen by keyboard", async ({ page }) => {
-    await openVocabulary(page);
+    await openVocabulary(page, HEBREW_PROFILE);
     const english = page.locator('input[name="vocabulary-lookup-language"][value="en"]');
     const hebrew = page.locator('input[name="vocabulary-lookup-language"][value="he"]');
     await tabTo(page, english);

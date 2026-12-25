@@ -5,8 +5,9 @@
  * The vocabulary view is composed with the real API client and save service.
  * Only HTTP and the save queue storage are test doubles (jsdom has no
  * IndexedDB). Looking up "dog", choosing the animal meaning and saving with
- * the preselected translations uses keyboard activation only. Hebrew renders
- * with dir=rtl. axe-core reports no violations at each step.
+ * the preselected translations uses keyboard activation only. A profile with
+ * a Hebrew target renders right-to-left content with dir=rtl. axe-core
+ * reports no violations at each step.
  *
  * Layout-dependent axe rules (color-contrast, target-size) are incomplete in
  * jsdom; the browser e2e tests/e2e/vocabulary_lookup.spec.ts runs them.
@@ -38,12 +39,23 @@ import {
   LANGUAGE_SET_VERSION,
   VOCABULARY_ENTRIES_PATH,
   VOCABULARY_LOOKUPS_PATH,
+  option,
   readyDogEntry,
 } from "../e2e/vocabulary-fixtures";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const WCAG_22_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const JSDOM_INCOMPLETE_RULES = ["color-contrast", "target-size"] as const;
+
+/**
+ * The subject of the right-to-left test is right-to-left content, which no
+ * catalogue language can show, so that test builds its own Hebrew target
+ * (030 FR-010).
+ */
+const HEBREW_PROFILE = {
+  ...DOG_PROFILE,
+  targetLanguages: [option("he", "rtl", "Hebrew", "עברית")],
+};
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -96,10 +108,10 @@ function postedBodies(
     .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
 }
 
-function mountVocabulary(fetchImpl: typeof fetch) {
-  const home = vocabularyHomeFromProfile(DOG_PROFILE, "en");
+function mountVocabulary(fetchImpl: typeof fetch, profile: Record<string, unknown> = DOG_PROFILE) {
+  const home = vocabularyHomeFromProfile(profile, "en");
   if (home === undefined) {
-    throw new Error("DOG_PROFILE must map to a vocabulary home");
+    throw new Error("the profile must map to a vocabulary home");
   }
   const api = new AuthenticatedApiClient({
     auth: new FakeAuthTokenProvider({ kind: "valid", token: FAKE_AUTH_TOKEN }),
@@ -188,19 +200,21 @@ describe("vocabulary WCAG 2.2 AA automated checks (T044)", () => {
     expect((animal as HTMLInputElement).checked).toBe(true);
 
     const russian = wrapper.get<HTMLSelectElement>("#vocabulary-lookup-translation-ru");
-    const hebrew = wrapper.get<HTMLSelectElement>("#vocabulary-lookup-translation-he");
+    const serbian = wrapper.get<HTMLSelectElement>("#vocabulary-lookup-translation-sr-Latn");
     expect(russian.element.value).toBe(DOG_PRESELECTED.ru);
-    expect(hebrew.element.value).toBe(DOG_PRESELECTED.he);
-    expect(hebrew.attributes("lang")).toBe("he");
-    expect(hebrew.attributes("dir")).toBe("rtl");
+    expect(serbian.element.value).toBe(DOG_PRESELECTED["sr-Latn"]);
+    expect(serbian.attributes("lang")).toBe("sr-Latn");
+    expect(serbian.attributes("dir")).toBe("ltr");
     expect(
-      wrapper.get('label[for="vocabulary-lookup-translation-he"] [lang="he"]').attributes("dir"),
-    ).toBe("rtl");
+      wrapper
+        .get('label[for="vocabulary-lookup-translation-sr-Latn"] [lang="sr-Latn"]')
+        .attributes("dir"),
+    ).toBe("ltr");
     await expectWcag22Aa(root);
 
     const save = asHtmlElement(wrapper.get(".vocabulary-lookup__save").element);
     const stops = tabbableElements(root);
-    expect(stops).toEqual(expect.arrayContaining([russian.element, hebrew.element, save]));
+    expect(stops).toEqual(expect.arrayContaining([russian.element, serbian.element, save]));
     await activateWithKeyboard(save);
     await vi.waitFor(() => {
       expect(wrapper.get(".vocabulary-view__save-status").text()).toBe("Entry saved.");
@@ -225,7 +239,7 @@ describe("vocabulary WCAG 2.2 AA automated checks (T044)", () => {
   });
 
   it("renders Hebrew with dir=rtl when chosen by keyboard", async () => {
-    const { wrapper } = mountVocabulary(backendFetch());
+    const { wrapper } = mountVocabulary(backendFetch(), HEBREW_PROFILE);
     const root = asHtmlElement(wrapper.element);
     const hebrewAutonym = wrapper.get('.vocabulary-lookup__language span[lang="he"]');
     expect(hebrewAutonym.attributes("dir")).toBe("rtl");
