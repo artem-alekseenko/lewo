@@ -2,7 +2,7 @@
 //!
 //! Fixture v1 is imported and activated, then `lookup` runs over the PostgreSQL
 //! store, quota ledger and `wiktionary-en-wiktextract` source as the runtime
-//! `lewo_knowledge` role. English `dog` with set ru, en, fr yields the animal
+//! `lewo_knowledge` role. English `dog` with set ru, en, sr-Latn yields the animal
 //! meaning with cue `собака`; Russian `собака` reaches the same Concept. Every
 //! served sense carries a Wiktionary entry URL and CC-BY-SA-4.0. Unknown forms
 //! give `not_found`. An inflected form without a translation serves its base word.
@@ -46,7 +46,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr")
+        matches!(tag, "en" | "ru" | "sr-Latn")
     }
 }
 
@@ -98,7 +98,7 @@ fn request(language: &str, form: &str) -> LookupRequest {
         language: lang(language),
         form: form.to_owned(),
         native_language: lang("ru"),
-        requested_languages: vec![lang("ru"), lang("en"), lang("fr")],
+        requested_languages: vec![lang("ru"), lang("en"), lang("sr-Latn")],
     }
 }
 
@@ -155,7 +155,7 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    // English `dog` with set ru, en, fr: the animal meaning with cue `собака`.
+    // English `dog` with set ru, en, sr-Latn: the animal meaning with cue `собака`.
     let dog = lookup(&store, &quota, &registry, &request("en", "dog"))
         .await
         .map_err(|e| anyhow::anyhow!("lookup dog: {e:?}"))?;
@@ -170,8 +170,8 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
     );
     assert_eq!(dog_animal.typed.display_form, "dog");
     assert!(
-        dog_animal.translations.contains_key(&lang("fr")),
-        "animal meaning has a French sense: {dog_animal:#?}"
+        dog_animal.translations.contains_key(&lang("sr-Latn")),
+        "animal meaning has a Serbian sense: {dog_animal:#?}"
     );
     assert!(dog_animal.missing_languages.is_empty());
     assert!(
@@ -583,7 +583,7 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
          FROM knowledge.source_versions,
-              (VALUES ('c-tarpaulin', 'ru', 'брезент'), ('c-tarpaulin', 'fr', 'bâche'),
+              (VALUES ('c-tarpaulin', 'ru', 'брезент'), ('c-tarpaulin', 'sr-Latn', 'cerada'),
                       ('c-night', 'ru', 'ночь'), ('c-dogge', 'ru', 'псина'))
               AS t (concept, lang, form)
          WHERE status = 'active'",
@@ -700,7 +700,7 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
     );
     assert_eq!(tarps.outcome, LookupOutcome::Found, "{tarps:#?}");
 
-    // A base word translated only into French does not stop the search: `vets` →
+    // A base word translated only into Serbian does not stop the search: `vets` →
     // `vet` → `veterinarian` reaches the Russian translation of the full word.
     sqlx::query(
         "INSERT INTO knowledge.l0_entry_senses
@@ -727,7 +727,7 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
          FROM knowledge.source_versions,
-              (VALUES ('c-vet-verb', 'fr', 'vérifier'), ('c-veterinarian', 'ru', 'ветеринар'))
+              (VALUES ('c-vet-verb', 'sr-Latn', 'proveriti'), ('c-veterinarian', 'ru', 'ветеринар'))
               AS t (concept, lang, form)
          WHERE status = 'active'",
     )
@@ -914,7 +914,7 @@ async fn lookup_keeps_the_own_meanings_of_a_form_whose_base_word_answers() -> Re
             text: "цвет".to_owned()
         }
     );
-    // ru is covered, fr of the request is not.
+    // ru is covered, sr-Latn of the request is not.
     assert_eq!(colours.outcome, LookupOutcome::Partial, "{colours:#?}");
     assert_attributed(&colours)?;
 
@@ -938,13 +938,13 @@ async fn lookup_keeps_the_own_meanings_of_a_form_whose_base_word_answers() -> Re
     Ok(())
 }
 
-/// Feature 028 FR-001, FR-003, FR-004: a base word translated only into French is the
+/// Feature 028 FR-001, FR-003, FR-004: a base word translated only into Serbian is the
 /// earlier result. When a later full word answers in the native language, its own
 /// meanings follow those of the full word; when no later step answers, they are
 /// joined with the typed form's own meanings. Notes of the typed form and of that base
 /// word are not listed.
 #[tokio::test]
-async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Result<()> {
+async fn lookup_keeps_the_earlier_result_of_a_base_word_with_serbian_only() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
     let db = env
         .create_isolated_database("knowledge_lookup_earlier_result")
@@ -986,8 +986,8 @@ async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Re
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
          FROM knowledge.source_versions,
-              (VALUES ('c-gaol', 'fr', 'prison'), ('c-jails', 'ru', 'тюрьмы'),
-                      ('c-byre', 'fr', 'étable'))
+              (VALUES ('c-gaol', 'sr-Latn', 'zatvor'), ('c-jails', 'ru', 'тюрьмы'),
+                      ('c-byre', 'sr-Latn', 'štala'))
               AS t (concept, lang, form)
          WHERE status = 'active'",
     )
@@ -1011,7 +1011,7 @@ async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Re
         }
     };
 
-    // `gaols` → base word `gaol` (French only), then its full word `jails` (Russian):
+    // `gaols` → base word `gaol` (Serbian only), then its full word `jails` (Russian):
     // the full word, the earlier result, then the own meaning of `gaols`.
     let gaols = look("gaols").await?;
     assert_eq!(
@@ -1033,7 +1033,7 @@ async fn lookup_keeps_the_earlier_result_of_a_base_word_with_french_only() -> Re
     assert_eq!(gaols.outcome, LookupOutcome::Found, "{gaols:#?}");
     assert_attributed(&gaols)?;
 
-    // `byres` → `byre` (French only) → its full word `bire` without a translation: no
+    // `byres` → `byre` (Serbian only) → its full word `bire` without a translation: no
     // later step answers, so the earlier result is joined with the own meaning of
     // `byres`. The note of `byre` is not listed.
     let byres = look("byres").await?;
@@ -1495,7 +1495,7 @@ async fn parallel_lookups_of_forms_with_shared_translations_all_succeed() -> Res
     assert_eq!(tasks.len(), FORMS);
     for task in tasks {
         let result = task.await?.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        // French is missing everywhere, so the result is partial but translated.
+        // Serbian is missing everywhere, so the result is partial but translated.
         assert_eq!(result.outcome, LookupOutcome::Partial);
         assert_eq!(result.meanings.len(), 20);
         let typed = result.meanings[0].typed.display_form.as_str();
