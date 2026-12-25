@@ -107,11 +107,10 @@ use knowledge::domain::sense::Gloss;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktextract::spelling::{SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE};
-use knowledge::infrastructure::wiktionary_source::{
-    WIKTIONARY_SOURCE_ID, WiktionarySource, wiktionary_declaration,
-};
+use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -962,10 +961,10 @@ async fn lookup_words_from_environment() -> Result<()> {
         .context("connect to LEWO_COMPARE_DATABASE_URL")?;
     let sources = std::env::var("LEWO_KNOWLEDGE_SOURCES").ok();
     let source = Arc::new(
-        WiktionarySource::new(pool.clone())
+        dictionary_source::source(pool.clone())
             .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?,
     );
-    let runtime = KnowledgeLookupRuntime::new(pool.clone(), sources.as_deref())
+    let runtime = dictionary_source::lookup_runtime(pool.clone(), sources.as_deref())
         .map_err(|e| anyhow::anyhow!("lookup runtime: {e:?}"))?;
     warm_up(
         &pool,
@@ -1117,7 +1116,7 @@ async fn word_lists_from_environment() -> Result<()> {
         .connect(&url)
         .await
         .context("connect to LEWO_COMPARE_LISTS_DATABASE_URL")?;
-    let source = WiktionarySource::new(pool.clone())
+    let source = dictionary_source::source(pool.clone())
         .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?;
     let queue = queue_words(&pool, length).await?;
     let area = area_of_influence(&pool, &source).await?;
@@ -1249,9 +1248,10 @@ impl FixtureLookup {
         activate_fixture(&db).await?;
         let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
         let source = Arc::new(
-            WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("source: {e:?}"))?,
+            dictionary_source::source(pool.clone())
+                .map_err(|e| anyhow::anyhow!("source: {e:?}"))?,
         );
-        let runtime = KnowledgeLookupRuntime::new(pool.clone(), None)
+        let runtime = dictionary_source::lookup_runtime(pool.clone(), None)
             .map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
         Ok(Self {
             _env: env,
@@ -1586,7 +1586,7 @@ async fn the_word_lists_hold_the_queue_and_the_area_of_influence() -> Result<()>
     write_queue(&queue, &mut written)?;
     assert_eq!(String::from_utf8(written)?, "1\tneighbor\n2\tcolour\n");
 
-    let source = WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let area = area_of_influence(&pool, &source).await?;
     assert_eq!(
         area,
@@ -1868,7 +1868,7 @@ impl KnowledgeSource for FixedLinks {
 async fn links_of_the_typed_form_and_its_first_three_base_words_are_written() -> Result<()> {
     use FormLinkKind::{Alternative, Inflection};
     let source = FixedLinks {
-        declaration: wiktionary_declaration().map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        declaration: dictionary_source::declaration().map_err(|e| anyhow::anyhow!("{e:?}"))?,
         links: BTreeMap::from([
             (
                 "forms",

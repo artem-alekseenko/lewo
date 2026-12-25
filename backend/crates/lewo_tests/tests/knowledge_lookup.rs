@@ -32,6 +32,7 @@ use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgConnection, PgPool};
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -151,7 +152,7 @@ async fn knowledge_lookup_on_fixture_v1_serves_attributed_shared_concepts() -> R
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
 
@@ -285,7 +286,7 @@ async fn wiktionary_source_finds_l0_rows_by_lookup_key_or_search_key() -> Result
     .context("insert stressed translation")?;
 
     let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
-    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let forms = |key: &str| {
         let request = SourceRequest {
             language: lang("ru"),
@@ -363,7 +364,7 @@ async fn wiktionary_source_returns_alternative_links_in_order_with_glosses() -> 
     .context("insert alternative forms")?;
 
     let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
-    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let links = |key: &'static str| {
         let source = &source;
         async move {
@@ -451,7 +452,7 @@ async fn wiktionary_source_returns_form_links_by_kind_in_order_with_glosses() ->
     .context("insert form links")?;
 
     let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
-    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let links = |key: &'static str| {
         let source = &source;
         async move {
@@ -528,7 +529,7 @@ async fn lookup_serves_full_word_meanings_before_the_form_own_ones() -> Result<(
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let look = |form: &'static str| {
@@ -849,7 +850,8 @@ async fn lookup_keeps_the_own_meanings_of_a_form_whose_base_word_answers() -> Re
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
-    let wiktionary = || WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"));
+    let wiktionary =
+        || dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"));
     let source: Arc<dyn KnowledgeSource> = Arc::new(wiktionary()?);
     let linked = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let failing: Arc<dyn KnowledgeSource> = Arc::new(FailingLinks(wiktionary()?));
@@ -999,7 +1001,7 @@ async fn lookup_keeps_the_earlier_result_of_a_base_word_with_serbian_only() -> R
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let look = |form: &'static str| {
@@ -1090,7 +1092,7 @@ async fn wiktionary_source_answers_derived_rows_with_rule_and_cyrillic_form() ->
         LanguageTag::parse(tag, &SerbianCatalogue).map_err(|e| anyhow::anyhow!("{e:?}"))
     };
     let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
-    let source = WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let ask = |language: &str, key: &str, targets: &[&str]| -> Result<SourceRequest> {
         Ok(SourceRequest {
             language: catalogue(language)?,
@@ -1208,7 +1210,7 @@ async fn lookup_writes_derivation_to_the_derived_sense_provenance() -> Result<()
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let request = LookupRequest {
@@ -1476,7 +1478,7 @@ async fn parallel_lookups_of_forms_with_shared_translations_all_succeed() -> Res
     let store = Arc::new(PgLookupStore::new(pool.clone()));
     let quota = Arc::new(PgQuotaLedger::new(pool.clone()));
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry =
         Arc::new(SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?);

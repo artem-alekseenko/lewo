@@ -35,8 +35,9 @@ use knowledge::domain::normalization::LEXEME_NORMALIZATION_RULE;
 use knowledge::domain::provenance::SourceId;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
-use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
+use knowledge::infrastructure::wiktionary_source::WIKTIONARY_SOURCE_ID;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -221,7 +222,7 @@ impl Harness {
         let store = PgLookupStore::new(pool.clone());
         let quota = PgQuotaLedger::new(pool.clone());
         let source: Arc<dyn KnowledgeSource> =
-            Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow!("{e:?}"))?);
+            Arc::new(dictionary_source::source(pool).map_err(|e| anyhow!("{e:?}"))?);
         let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow!("{e:?}"))?];
         let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow!("{e}"))?;
         Ok(Self {

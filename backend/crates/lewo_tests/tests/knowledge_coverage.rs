@@ -67,7 +67,7 @@ use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::infrastructure::coverage_store::PgCoverageStore;
 use knowledge::infrastructure::wiktextract::mapping::{MappingCounts, map_line};
 use knowledge::infrastructure::wiktextract::model::parse_line;
-use knowledge::infrastructure::wiktionary_source::wiktionary_declaration;
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -313,7 +313,7 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
     seed_dictionary(&owner).await?;
     let store = PgCoverageStore::new(import_pool(&db).await?);
     // The declaration reports the seeded languages, and never `en` or `sr`.
-    let declared = report_languages(&wiktionary_declaration()?.languages, &All)?;
+    let declared = report_languages(&dictionary_source::declaration()?.languages, &All)?;
     let declared: Vec<&str> = declared.iter().map(LanguageTag::as_str).collect();
     for seeded in ["ru", "sr-Cyrl", "sr-Latn"] {
         assert!(declared.contains(&seeded), "{seeded} in {declared:?}");
@@ -413,7 +413,7 @@ async fn knowledge_coverage_read_waits_for_a_running_build() -> Result<()> {
     seed_dictionary(&owner).await?;
     seed_build(&owner).await?;
     let store = PgCoverageStore::new(import_pool(&db).await?);
-    let languages = report_languages(&wiktionary_declaration()?.languages, &All)?;
+    let languages = report_languages(&dictionary_source::declaration()?.languages, &All)?;
     assert_eq!(
         unit_keys(&store.read_coverage(3, &languages).await?),
         ["water", "run", "gonna"]

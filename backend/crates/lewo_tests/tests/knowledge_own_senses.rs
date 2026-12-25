@@ -51,6 +51,7 @@ use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -280,7 +281,7 @@ async fn real_records_keep_own_meanings_and_leave_out_notes_after_a_fallback() -
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let source: Arc<dyn KnowledgeSource> =
-        Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        Arc::new(dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?);
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
 
@@ -459,7 +460,8 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
-    let wiktionary = || WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"));
+    let wiktionary =
+        || dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"));
     let source: Arc<dyn KnowledgeSource> = Arc::new(wiktionary()?);
     let linked = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let own_only: Arc<dyn KnowledgeSource> = Arc::new(OwnResultOnly(wiktionary()?));
@@ -697,7 +699,7 @@ async fn repeated_lookups_leave_stored_rows_unchanged() -> Result<()> {
     let store = PgLookupStore::new(pool.clone());
     let quota = PgQuotaLedger::new(pool.clone());
     let recording = Arc::new(Recording {
-        source: WiktionarySource::new(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        source: dictionary_source::source(pool).map_err(|e| anyhow::anyhow!("{e:?}"))?,
         asked: Mutex::new(Vec::new()),
     });
     let source: Arc<dyn KnowledgeSource> = recording.clone();
