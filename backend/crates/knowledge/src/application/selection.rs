@@ -206,13 +206,13 @@ mod tests {
     #[test]
     fn served_senses_of_the_concept_are_confirmed_in_order() {
         let concept = ConceptId::from_bytes([1; 16]);
-        let senses = [sense(1, 1, "ru", &["a"]), sense(2, 1, "fr", &["a"])];
+        let senses = [sense(1, 1, "ru", &["a"]), sense(2, 1, "sr-Cyrl", &["a"])];
         assert_eq!(
             check_selection(concept, &senses, &[id(2), id(1)]),
             SelectionCheck::Confirmed(vec![
                 SelectedSense {
                     sense_id: id(2),
-                    language: "fr".to_owned(),
+                    language: "sr-Cyrl".to_owned(),
                 },
                 SelectedSense {
                     sense_id: id(1),
@@ -228,7 +228,7 @@ mod tests {
         let senses = [
             sense(1, 1, "ru", &["a"]),
             sense(2, 2, "ru", &["a"]),
-            sense(3, 1, "fr", &[]),
+            sense(3, 1, "sr-Cyrl", &[]),
         ];
         for chosen in [id(2), id(3), id(9)] {
             assert_eq!(
@@ -245,14 +245,14 @@ mod tests {
             sense(1, 1, "ru", &[]),
             sense(2, 1, "ru", &["a"]),
             sense(3, 1, "ru", &["a", "b"]),
-            sense(4, 1, "fr", &["a"]),
-            sense(5, 1, "de", &["a"]),
-            sense(6, 2, "fr", &["a"]),
+            sense(4, 1, "sr-Cyrl", &["a"]),
+            sense(5, 1, "sr-Latn", &["a"]),
+            sense(6, 2, "sr-Cyrl", &["a"]),
         ];
-        let views = concept_views(concept, &senses, &[lang("fr"), lang("ru")]);
+        let views = concept_views(concept, &senses, &[lang("sr-Cyrl"), lang("ru")]);
         let ids: Vec<SenseId> = views.iter().map(|view| view.sense_id).collect();
         assert_eq!(ids, vec![id(4), id(3), id(2), id(1)]);
         assert_eq!(views[3].status, SenseStatus::Withdrawn);
-        assert_eq!(views[0].language, lang("fr"));
+        assert_eq!(views[0].language, lang("sr-Cyrl"));
     }
 }

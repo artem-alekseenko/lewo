@@ -325,7 +325,7 @@ mod tests {
 
         assert_eq!(compare(&lexeme(1, "ru", "пёс", &["b", "c"]), &new), None);
         // An equal form in another language confirms nothing.
-        assert_eq!(compare(&lexeme(1, "fr", "dog", &["a"]), &new), None);
+        assert_eq!(compare(&lexeme(1, "sr-Latn", "dog", &["a"]), &new), None);
     }
 
     #[test]
