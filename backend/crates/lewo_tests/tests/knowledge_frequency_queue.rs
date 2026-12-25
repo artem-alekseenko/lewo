@@ -40,6 +40,9 @@
 //! `queue` command exits 2 with the reason while no current build exists, prints
 //! an absent value as `unknown`, and `rank` exits 2 when a source is not loaded;
 //! other failures exit 1.
+//!
+//! 027 T013 (FR-006): like the 025 case, a link stored with a spelling rule
+//! changes no unit and no meaning rank.
 
 use std::num::NonZeroU32;
 use std::sync::Mutex;
@@ -839,6 +842,51 @@ async fn knowledge_frequency_queue_alternative_of_changes_no_unit_or_rank() -> R
     assert_eq!(linked, 15, "every sense but that of car names it");
 
     build_queue(&store).await.context("build with links")?;
+    assert_eq!(
+        (units_text(&owner).await?, ranks_text(&owner).await?),
+        before,
+        "units and meaning ranks are byte-equal"
+    );
+    Ok(())
+}
+
+/// Feature 027 FR-006: a spelling link with its rule changes no unit and no
+/// meaning rank of the next build.
+#[tokio::test]
+async fn knowledge_frequency_queue_spelling_link_changes_no_unit_or_rank() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (db, owner) = seeded(&env, "knowledge_frequency_queue_spelling_link").await?;
+    seed_meaning_ranks(&owner).await?;
+    let store = PgQueueStore::new(import_pool(&db).await?);
+    build_queue(&store).await.context("build without links")?;
+    let before = (units_text(&owner).await?, ranks_text(&owner).await?);
+    assert!(!before.0.is_empty() && !before.1.is_empty());
+
+    // Ranked meanings link by a whole-sense spelling rule, every other sense by
+    // a gloss spelling rule; all name `car` as their target.
+    let linked = sqlx::query(
+        "UPDATE knowledge.l0_entry_senses SET alternative_of = 'car',
+                alternative_rule = CASE WHEN lookup_key IN ('bank', 'bass', 'bat', 'auto')
+                                        THEN 'spelling-alt-of/1'
+                                        ELSE 'spelling-gloss/1' END
+          WHERE source_version_id::text = $1 AND lookup_key <> 'car'",
+    )
+    .bind(ACTIVE_VERSION)
+    .execute(&owner)
+    .await?
+    .rows_affected();
+    assert_eq!(linked, 15, "every sense but that of car names it");
+    let rules: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT alternative_rule FROM knowledge.l0_entry_senses
+          WHERE alternative_rule IS NOT NULL ORDER BY 1",
+    )
+    .fetch_all(&owner)
+    .await?;
+    assert_eq!(rules, ["spelling-alt-of/1", "spelling-gloss/1"]);
+
+    build_queue(&store)
+        .await
+        .context("build with spelling links")?;
     assert_eq!(
         (units_text(&owner).await?, ranks_text(&owner).await?),
         before,

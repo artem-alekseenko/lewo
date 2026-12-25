@@ -14,10 +14,19 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use knowledge::infrastructure::wiktextract::mapping::{
-    L0EntrySense, L0Translation, MappingCounts, SerbianRows, WIKTEXTRACT_MAPPING_RULE, map_line,
+use knowledge::domain::normalization::normalize;
+use knowledge::domain::spelling_template::{
+    SpellingHead, SpellingTemplate, oxford_form_condition, read_definition,
 };
-use knowledge::infrastructure::wiktextract::model::parse_line;
+use knowledge::infrastructure::wiktextract::mapping::{
+    ALTERNATIVE_OF_RULE, L0EntrySense, L0Translation, MappingCounts, SerbianRows,
+    WIKTEXTRACT_MAPPING_RULE, map_line,
+};
+use knowledge::infrastructure::wiktextract::model::{WiktextractAltOf, parse_line};
+use knowledge::infrastructure::wiktextract::spelling::{
+    SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE, SpellingLink, SpellingRefusal, SpellingTarget,
+    spelling_link,
+};
 use sha2::{Digest, Sha256};
 
 const SEP: char = '\u{1F}';
@@ -145,6 +154,8 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
             duplicates: 0,
+            // No fixture definition names a spelling (feature 027 FR-004).
+            ..MappingCounts::default()
         }
     );
     assert_eq!(v1.entry_senses.len(), 7);
@@ -325,6 +336,8 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
             duplicates: 0,
+            // No fixture definition names a spelling (feature 027 FR-004).
+            ..MappingCounts::default()
         }
     );
 
@@ -426,7 +439,7 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
 fn knowledge_wiktextract_mapping_serbian_label_table() {
     // Feature 020 FR-005, FR-006 and the label table of data-model.md; feature 021
     // FR-002, FR-003: the confirming labels stay after the script tags.
-    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/4");
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/5");
     let line = parse_line(
         r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
             "translations":[
@@ -897,5 +910,722 @@ fn knowledge_wiktextract_mapping_alternative_of_names_itself() {
         senses
             .iter()
             .all(|(_, base, full)| base.is_none() && full.is_none())
+    );
+}
+
+/// One alternative-spelling line of `colour` whose sense has the given
+/// `alt_of` member, or none when `alt_of` is `None`.
+fn colour_line(alt_of: Option<&str>) -> String {
+    let field = alt_of.map_or_else(String::new, |value| format!(r#","alt_of":{value}"#));
+    format!(
+        r#"{{"word":"colour","lang_code":"en","pos":"noun","senses":[
+            {{"glosses":["British spelling of color"],"tags":["UK","alt-of","alternative"]{field}}}]}}"#
+    )
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_absent_and_empty_differ() {
+    // Feature 027 FR-002: an absent alt_of and an empty list are told apart.
+    let absent = parse_line(&colour_line(None)).expect("absent alt_of decodes");
+    assert_eq!(absent.senses[0].alt_of, None);
+    let empty = parse_line(&colour_line(Some("[]"))).expect("empty alt_of decodes");
+    assert_eq!(empty.senses[0].alt_of, Some(Vec::new()));
+
+    // An item without a word decodes as before and names no full word.
+    let wordless = parse_line(&colour_line(Some("[{}]"))).expect("wordless item decodes");
+    let words = wordless.senses[0].alt_of.as_ref().map(|items| {
+        items
+            .iter()
+            .map(|item| item.word.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(words, Some(vec![None]));
+    assert_eq!(alternative_of_senses(&colour_line(Some("[{}]")))[0].2, None);
+
+    // Neither names a full word, as before.
+    assert_eq!(alternative_of_senses(&colour_line(None))[0].2, None);
+    assert_eq!(alternative_of_senses(&colour_line(Some("[]")))[0].2, None);
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_malformed_values_reject_the_line() {
+    // Feature 027 FR-002: null, a value that is no list and a word that is no
+    // text are a malformed line, never an absent alt_of.
+    for value in [
+        "null",
+        r#"{"word":"color"}"#,
+        r#""color""#,
+        "1",
+        r#"[{"word":1}]"#,
+        r#"[{"word":["color"]}]"#,
+        r#"[{"word":null}]"#,
+        r#"[{"word":"color"},{"word":null}]"#,
+    ] {
+        assert!(
+            parse_line(&colour_line(Some(value))).is_err(),
+            "alt_of {value} is malformed"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_alt_of_several_words_keep_the_025_link() {
+    // Feature 027 FR-002 with 025 FR-001: several alt_of words keep the link to
+    // the first one.
+    let senses = alternative_of_senses(&colour_line(Some(r#"[{"word":"color"},{"word":"colr"}]"#)));
+    assert_eq!(
+        senses,
+        vec![(
+            "British spelling of color".to_owned(),
+            None,
+            Some("color".to_owned())
+        )]
+    );
+}
+
+/// The target that the spelling template of feature 027 reads, with its head.
+fn spelling_target(definition: &str) -> Option<(SpellingHead, &str)> {
+    match read_definition(definition) {
+        SpellingTemplate::Target { head, target } => Some((head, target)),
+        _ => None,
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_regions_and_separators() {
+    // Feature 027 FR-001: each region of data-model.md opens a head.
+    for region in [
+        "Non-Oxford British English",
+        "Non-Oxford British",
+        "Oxford British English",
+        "Oxford British",
+        "British English",
+        "British",
+        "UK",
+        "American",
+        "US",
+        "Canadian",
+        "Canada",
+        "Commonwealth",
+        "Ireland",
+        "Australian",
+        "Australia",
+        "New Zealand",
+        "South Africa",
+        "India",
+        "Malaysia",
+        "Singapore",
+        "Hong Kong",
+        "Philippines",
+    ] {
+        for head in [" spelling of ", " standard spelling of "] {
+            let definition = format!("{region}{head}color.");
+            assert_eq!(
+                spelling_target(&definition),
+                Some((SpellingHead::Spelling, "color")),
+                "{definition}"
+            );
+        }
+    }
+
+    // Each separator between regions, also in longer lists.
+    for definition in [
+        "Commonwealth and Ireland standard spelling of color.",
+        "UK, Canada spelling of color.",
+        "UK, Canada, and Australia spelling of color.",
+        "UK, Ireland and New Zealand standard spelling of color.",
+        "Standard spelling of color.",
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::Spelling, "color")),
+            "{definition}"
+        );
+    }
+
+    // An unknown region, a missing region or a wrong separator is no head.
+    for definition in [
+        "Scottish spelling of color.",
+        "UK; Canada spelling of color.",
+        "UK or Canada spelling of color.",
+        "UK,Canada spelling of color.",
+        "UK and spelling of color.",
+        "uk spelling of color.",
+        "standard spelling of color.",
+        " spelling of color.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::NoCandidate,
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_accepted_endings() {
+    // Feature 027 FR-002: full stop and quoted explanation are optional.
+    for (definition, target) in [
+        ("British spelling of color.", "color"),
+        ("British spelling of color", "color"),
+        ("  British spelling of color.  ", "color"),
+        ("US spelling of three-way switch.", "three-way switch"),
+        ("US spelling of 100 meters.", "100 meters"),
+        (
+            "UK spelling of tire (“rubber covering on a wheel”).",
+            "tire",
+        ),
+        ("UK spelling of tire (“rubber covering on a wheel”)", "tire"),
+        ("US spelling of storey (“floor of a building”).", "storey"),
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::Spelling, target)),
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_refused_endings() {
+    // Feature 027 FR-002 and research R3: every other ending after a complete
+    // head is unsupported, not absent.
+    for definition in [
+        // Free text after a colon.
+        "UK spelling of tyre: The rubber covering on a wheel.",
+        "US spelling of gray-blue: synonym of blue-gray.",
+        // A parenthesis without quotation marks.
+        "US spelling of luster (shine, etc.).",
+        "US spelling of fibrize (alternative form of fiberize).",
+        // A comma.
+        "British spelling of 100 metres, a sporting race event.",
+        "UK spelling of theorize, particularly",
+        // A label before the target.
+        "US spelling of (NNSE) standarization.",
+        "US spelling of (UK and Commonwealth) seborrheic.",
+        "UK spelling of (US): three-way switch.",
+        // A broken explanation, a second full stop, no target.
+        "UK spelling of tire (“rubber”) again.",
+        "UK spelling of tire (“”).",
+        "UK spelling of tire (“rubber “covering”).",
+        "UK spelling of tire (rubber”).",
+        "UK spelling of color..",
+        "UK spelling of .",
+        "UK spelling of  color.",
+        "UK spelling of color ;",
+        "UK spelling of [color].",
+        "UK spelling of \"color\".",
+        "UK spelling of “color”.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::UnsupportedEnding,
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_look_alike_texts() {
+    // Feature 027 FR-001: texts that resemble the head are no candidate.
+    for definition in [
+        "Dated spelling of colour.",
+        "Alternative spelling of colour.",
+        "Nonstandard spelling of you.",
+        "Standard form of sanitary napkin.",
+        "UK standard form of pajamas.",
+        "US form of color.",
+        "Commonwealth form of color.",
+        "Alternative letter-case form of Democratic.",
+        "A small dog.",
+        "British",
+        "British spelling",
+        "British spelling of",
+        "Misspelling of British spelling of color.",
+    ] {
+        assert_eq!(
+            read_definition(definition),
+            SpellingTemplate::NoCandidate,
+            "{definition}"
+        );
+    }
+
+    // Oxford labels open a "form of" head.
+    for definition in [
+        "Oxford British English form of baptize.",
+        "Oxford British form of baptize.",
+        "Non-Oxford British English standard form of baptize.",
+        "UK and Oxford British English form of baptize",
+    ] {
+        assert_eq!(
+            spelling_target(definition),
+            Some((SpellingHead::OxfordForm, "baptize")),
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_template_oxford_form_condition() {
+    // Feature 027 FR-001: "form of" passes only for -ise/-ize and -yse/-yze.
+    for (headword, target) in [
+        ("baptise", "baptize"),
+        ("baptize", "baptise"),
+        ("fractionalisation", "fractionalization"),
+        ("analyse", "analyze"),
+        ("unhybridised", "unhybridized"),
+        ("Baptise", "baptize"),
+    ] {
+        assert!(
+            oxford_form_condition(headword, target),
+            "{headword} → {target}"
+        );
+    }
+    for (headword, target) in [
+        // Also differs in our/or.
+        ("vapourize", "vaporize"),
+        ("vapourise", "vaporize"),
+        // Equal match keys.
+        ("baptize", "baptize"),
+        ("Baptize", "baptize"),
+        // A z not after i or y, and an unrelated word.
+        ("gase", "gaze"),
+        ("baptise", "baptism"),
+        // A word that normalization rejects.
+        ("baptise", " "),
+    ] {
+        assert!(
+            !oxford_form_condition(headword, target),
+            "{headword} → {target}"
+        );
+    }
+}
+
+/// The spelling link of feature 027 for one sense of `headword`, with
+/// `alt_of` items given by their words (`None` for an item without a word).
+fn spelling(
+    definition: &str,
+    headword: &str,
+    alt_of: Option<&[Option<&str>]>,
+    tags: &[&str],
+) -> SpellingLink {
+    let headword = normalize("en", headword).expect("headword normalizes");
+    let alt_of = alt_of.map(|words| {
+        words
+            .iter()
+            .map(|word| WiktextractAltOf {
+                word: word.map(str::to_owned),
+            })
+            .collect::<Vec<_>>()
+    });
+    let tags: Vec<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+    spelling_link(definition, &headword, alt_of.as_deref(), &tags)
+}
+
+/// An accepted target whose match key is its lower-cased display form.
+fn spelling_target_of(display_form: &str, rule: &'static str) -> SpellingLink {
+    SpellingLink::Target(SpellingTarget {
+        display_form: display_form.to_owned(),
+        match_key: display_form.to_lowercase(),
+        rule,
+    })
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_accepts_both_rules() {
+    // Feature 027 FR-001, FR-002: a structured link and a definition alone.
+    assert_eq!(
+        spelling(
+            "US standard spelling of favourite.",
+            "favorite",
+            Some(&[Some("favourite")]),
+            &["US", "standard", "alt-of"],
+        ),
+        spelling_target_of("favourite", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        spelling("US spelling of honor.", "honour", None, &["US"]),
+        spelling_target_of("honor", SPELLING_GLOSS_RULE)
+    );
+    // One name twice, also in another letter case, is one target.
+    for names in [
+        [Some("favourite"), Some("favourite")],
+        [Some("favourite"), Some("Favourite")],
+    ] {
+        assert_eq!(
+            spelling(
+                "US standard spelling of favourite.",
+                "favorite",
+                Some(&names),
+                &["US", "alt-of", "countable"],
+            ),
+            spelling_target_of("favourite", SPELLING_ALT_OF_RULE),
+            "{names:?}"
+        );
+    }
+    // The Oxford form of -ise/-ize passes.
+    assert_eq!(
+        spelling(
+            "Oxford British English form of baptize.",
+            "baptise",
+            None,
+            &["UK", "Oxford"],
+        ),
+        spelling_target_of("baptize", SPELLING_GLOSS_RULE)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_structured_link_table() {
+    // Feature 027 FR-002 and data-model.md "Structured links".
+    let definition = "US standard spelling of favourite.";
+    let tags = ["US", "standard", "alt-of"];
+    let cases: [(&[Option<&str>], SpellingRefusal); 8] = [
+        // An empty list, an item without a word, blank or rejected words,
+        // also next to a valid item.
+        (&[], SpellingRefusal::MalformedLink),
+        (&[None], SpellingRefusal::MalformedLink),
+        (&[Some("  ")], SpellingRefusal::MalformedLink),
+        (
+            &[Some("favourite"), Some("")],
+            SpellingRefusal::MalformedLink,
+        ),
+        (&[Some("favourite"), None], SpellingRefusal::MalformedLink),
+        (
+            &[Some("favourite"), Some("fav\u{7}")],
+            SpellingRefusal::MalformedLink,
+        ),
+        // Two names.
+        (
+            &[Some("favourite"), Some("favour")],
+            SpellingRefusal::AmbiguousLink,
+        ),
+        // alt_of names another word than the definition.
+        (&[Some("flavour")], SpellingRefusal::TargetMismatch),
+    ];
+    for (alt_of, refusal) in cases {
+        let result = spelling(definition, "favorite", Some(alt_of), &tags);
+        assert_eq!(result, SpellingLink::Refused(refusal), "{alt_of:?}");
+    }
+    // The tag alt-of without the field: the source lost its target.
+    assert_eq!(
+        spelling(definition, "favorite", None, &tags),
+        SpellingLink::Refused(SpellingRefusal::MalformedLink)
+    );
+    // A malformed item counts before two names.
+    assert_eq!(
+        spelling(
+            definition,
+            "favorite",
+            Some(&[Some("favourite"), Some("favour"), None]),
+            &tags
+        ),
+        SpellingLink::Refused(SpellingRefusal::MalformedLink)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_target_is_the_whole_word() {
+    // Feature 027 FR-002: alt_of must name the whole target of the definition.
+    assert_eq!(
+        spelling(
+            "Commonwealth spelling of defense attorney.",
+            "defence attorney",
+            Some(&[Some("defense")]),
+            &["alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+    // A target that is a prefix of another word, in either direction.
+    assert_eq!(
+        spelling(
+            "US spelling of colorful.",
+            "colourful",
+            Some(&[Some("color")]),
+            &["US", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+    assert_eq!(
+        spelling(
+            "US spelling of color.",
+            "colour",
+            Some(&[Some("colorful")]),
+            &["US", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::TargetMismatch)
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_tags() {
+    // Feature 027 FR-004 and data-model.md "Tags".
+    let recognise = |definition: &str, tags: &[&str]| {
+        spelling(definition, "recognise", Some(&[Some("recognize")]), tags)
+    };
+    // nonstandard passes only when a label names Non-Oxford.
+    assert_eq!(
+        recognise(
+            "Non-Oxford British English standard spelling of recognize.",
+            &["UK", "nonstandard", "alt-of", "transitive"],
+        ),
+        spelling_target_of("recognize", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        recognise(
+            "UK and Non-Oxford British standard spelling of recognize.",
+            &["UK", "nonstandard"],
+        ),
+        spelling_target_of("recognize", SPELLING_ALT_OF_RULE)
+    );
+    assert_eq!(
+        recognise(
+            "British standard spelling of recognize.",
+            &["UK", "nonstandard", "alt-of"],
+        ),
+        SpellingLink::Refused(SpellingRefusal::RefusedTag)
+    );
+    // Any other tag refuses, also next to accepted ones and tags unknown today.
+    for tag in ["obsolete", "misspelling", "alternative", "some-new-tag"] {
+        assert_eq!(
+            recognise("British spelling of recognize.", &["UK", "alt-of", tag]),
+            SpellingLink::Refused(SpellingRefusal::RefusedTag),
+            "{tag}"
+        );
+        assert_eq!(
+            spelling("US spelling of honor.", "honour", None, &["US", tag]),
+            SpellingLink::Refused(SpellingRefusal::RefusedTag),
+            "{tag} without alt_of"
+        );
+    }
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_first_refusal_in_counter_order() {
+    // Feature 027 FR-004: each candidate gets the first failed check only.
+    let refused = |result: SpellingLink| match result {
+        SpellingLink::Refused(refusal) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    // Two names before an unsupported ending (theorise).
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of theorize, particularly",
+            "theorise",
+            Some(&[Some("theorize"), Some("particularly")]),
+            &["obsolete"],
+        )),
+        SpellingRefusal::AmbiguousLink
+    );
+    // An unsupported ending before a mismatch and a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of tyre: The rubber covering on a wheel.",
+            "tire",
+            Some(&[Some("wheel")]),
+            &["obsolete"],
+        )),
+        SpellingRefusal::UnsupportedEnding
+    );
+    // A mismatch before the Oxford form and a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "Oxford British form of vaporize.",
+            "vapourize",
+            Some(&[Some("vapour")]),
+            &["rare"],
+        )),
+        SpellingRefusal::TargetMismatch
+    );
+    // The Oxford form before a refused tag.
+    assert_eq!(
+        refused(spelling(
+            "Oxford British form of vaporize.",
+            "vapourize",
+            None,
+            &["rare"],
+        )),
+        SpellingRefusal::OxfordForm
+    );
+    // A refused tag before the same word.
+    assert_eq!(
+        refused(spelling(
+            "UK spelling of Colour.",
+            "colour",
+            None,
+            &["dated"]
+        )),
+        SpellingRefusal::RefusedTag
+    );
+    // The same word in another letter case.
+    assert_eq!(
+        refused(spelling("UK spelling of Colour.", "colour", None, &["UK"])),
+        SpellingRefusal::SameWord
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_link_no_candidate_and_no_fallback() {
+    // Feature 027 FR-004: a sense without a complete head is no candidate,
+    // whatever its alt_of and tags.
+    for definition in [
+        "A small dog.",
+        "Dated spelling of colour.",
+        "US form of color.",
+    ] {
+        assert_eq!(
+            spelling(definition, "colour", Some(&[]), &["alt-of", "obsolete"]),
+            SpellingLink::NoCandidate,
+            "{definition}"
+        );
+    }
+    // No refused structured link becomes spelling-gloss/1.
+    let definition = "US standard spelling of favourite.";
+    let refused_links: [&[Option<&str>]; 5] = [
+        &[],
+        &[None],
+        &[Some(" ")],
+        &[Some("favourite"), Some("favour")],
+        &[Some("flavour")],
+    ];
+    for alt_of in refused_links {
+        let result = spelling(definition, "favorite", Some(alt_of), &["US"]);
+        assert!(
+            matches!(result, SpellingLink::Refused(_)),
+            "{alt_of:?} gives {result:?}"
+        );
+    }
+}
+
+/// One mapped line of `word` (a noun) with the given senses as JSON objects.
+fn map_senses(word: &str, senses: &str) -> (Vec<L0EntrySense>, MappingCounts) {
+    let line = parse_line(&format!(
+        r#"{{"word":"{word}","lang_code":"en","pos":"noun","senses":[{senses}]}}"#
+    ))
+    .expect("line decodes");
+    let mut counts = MappingCounts::default();
+    let senses = map_line(1, &line, &mut counts).entry_senses;
+    (senses, counts)
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_candidate_on_the_sense() {
+    // Feature 027 FR-001: the 025 rule comes first with its rule id; any other
+    // sense carries the target of the spelling link as a candidate.
+    let (senses, counts) = map_senses(
+        "colour",
+        r#"{"glosses":["British spelling of color."],"tags":["UK","alt-of","alternative"],
+            "alt_of":[{"word":"color"}]},
+           {"glosses":["British standard spelling of color."],"tags":["UK","alt-of"],
+            "alt_of":[{"word":"color"}]},
+           {"glosses":["UK spelling of colorize."],"tags":["UK"]}"#,
+    );
+    let links: Vec<_> = senses
+        .iter()
+        .map(|s| {
+            (
+                s.alternative_of.as_deref(),
+                s.alternative_rule,
+                s.spelling_candidate.clone(),
+            )
+        })
+        .collect();
+    let candidate = |form: &str, rule| {
+        Some(SpellingTarget {
+            display_form: form.to_owned(),
+            match_key: form.to_owned(),
+            rule,
+        })
+    };
+    assert_eq!(
+        links,
+        vec![
+            (Some("color"), Some(ALTERNATIVE_OF_RULE), None),
+            (None, None, candidate("color", SPELLING_ALT_OF_RULE)),
+            (None, None, candidate("colorize", SPELLING_GLOSS_RULE)),
+        ]
+    );
+    assert_eq!(ALTERNATIVE_OF_RULE, "alt-of/1");
+    // A target is no refusal; the derived counters belong to the import.
+    assert_eq!(counts.entry_senses, 3);
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 3,
+            ..MappingCounts::default()
+        }
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_refusals_are_counted_once() {
+    // Feature 027 FR-004: each refused candidate increments its first failed
+    // check; the sense is stored without a link.
+    let (senses, counts) = map_senses(
+        "colour",
+        r#"{"glosses":["UK spelling of color."],"tags":["UK","alt-of"]},
+           {"glosses":["UK spelling of color"],"alt_of":[{"word":"color"},{"word":"hue"}]},
+           {"glosses":["UK spelling of color: a hue."]},
+           {"glosses":["UK standard spelling of color."],"alt_of":[{"word":"hue"}]},
+           {"glosses":["Oxford British form of colorize."]},
+           {"glosses":["Oxford British spelling of color."],"tags":["obsolete"]},
+           {"glosses":["UK spelling of Colour."]},
+           {"glosses":["A small dog."],"tags":["obsolete","alt-of"]}"#,
+    );
+    assert_eq!(senses.len(), 8);
+    assert!(senses.iter().all(|s| s.alternative_of.is_none()
+        && s.alternative_rule.is_none()
+        && s.spelling_candidate.is_none()));
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 8,
+            spelling_malformed_link: 1,
+            spelling_ambiguous_link: 1,
+            spelling_unsupported_ending: 1,
+            spelling_target_mismatch: 1,
+            spelling_oxford_form: 1,
+            spelling_refused_tag: 1,
+            spelling_same_word: 1,
+            ..MappingCounts::default()
+        }
+    );
+}
+
+#[test]
+fn knowledge_wiktextract_mapping_spelling_keeps_keys_and_base_forms() {
+    // Feature 027 FR-006: an ordinary definition changes no counter, and a
+    // candidate changes neither the concept key nor the base form.
+    let (ordinary, counts) = map_senses(
+        "dog",
+        r#"{"glosses":["A domesticated canine."]},
+           {"glosses":["plural of dog"],"form_of":[{"word":"dogs"}]}"#,
+    );
+    assert_eq!(
+        counts,
+        MappingCounts {
+            lines: 1,
+            entry_senses: 2,
+            ..MappingCounts::default()
+        }
+    );
+    assert!(ordinary.iter().all(|s| s.spelling_candidate.is_none()));
+
+    let (senses, _) = map_senses(
+        "honours",
+        r#"{"glosses":["US spelling of honors."],"tags":["US"],"form_of":[{"word":"honour"}]}"#,
+    );
+    let honours = &senses[0];
+    assert_eq!(
+        honours.concept_key,
+        format!("honours{SEP}noun{SEP}us spelling of honors.")
+    );
+    assert_eq!(honours.base_form.as_deref(), Some("honour"));
+    assert_eq!(honours.gloss.as_str(), "US spelling of honors.");
+    assert_eq!(
+        honours.spelling_candidate.as_ref().map(|t| t.rule),
+        Some(SPELLING_GLOSS_RULE)
     );
 }

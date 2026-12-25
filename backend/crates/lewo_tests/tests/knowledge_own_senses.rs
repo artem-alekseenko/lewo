@@ -83,7 +83,6 @@ const WORDS: &[Word] = &[
     Word {
         form: "coloured",
         own: &[
-            ("British standard spelling of colored.", &[]),
             (
                 "Alternative letter-case form of coloured (\u{201c}nonwhite, or mixed-race\u{201d}).",
                 &[],
@@ -93,7 +92,10 @@ const WORDS: &[Word] = &[
                 &[],
             ),
         ],
+        // The import links the spelling gloss to `colored`, so it is a note
+        // (027 FR-011).
         notes: &[
+            "British standard spelling of colored.",
             "Alternative form of colored.",
             "simple past and past participle of colour",
         ],

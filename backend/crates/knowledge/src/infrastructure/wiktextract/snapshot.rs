@@ -1,13 +1,14 @@
 //! Wiktextract adapter of the `SnapshotSource` port: reads and maps one line at a
-//! time with `wiktextract-mapping/4` (FR-015, FR-017).
+//! time with `wiktextract-mapping/5` (FR-015, FR-017).
 
 use std::io::Read;
 
 use super::mapping::{L0Translation, MappingCounts, SerbianRows};
 use super::reader::SnapshotReader;
+use super::spelling::{SPELLING_ALT_OF_RULE, SpellingTarget};
 use crate::application::import_snapshot::{
     EntrySenseRow, SnapshotDigest, SnapshotError, SnapshotRows, SnapshotSource, SnapshotSummary,
-    TranslationRow,
+    SpellingCandidate, TranslationRow,
 };
 
 /// A gzip Wiktextract snapshot mapped to L0 rows. Serbian rows come after the last
@@ -28,6 +29,16 @@ impl<R: Read> WiktextractSnapshot<R> {
             counts: MappingCounts::default(),
             serbian: Some(SerbianRows::default()),
         }
+    }
+}
+
+/// The import checks the target against the whole file (feature 027 FR-003).
+fn spelling_candidate(target: SpellingTarget) -> SpellingCandidate {
+    SpellingCandidate {
+        structured: target.rule == SPELLING_ALT_OF_RULE,
+        display_form: target.display_form,
+        match_key: target.match_key,
+        rule: target.rule,
     }
 }
 
@@ -80,6 +91,8 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                     concept_key: row.concept_key,
                     base_form: row.base_form,
                     alternative_of: row.alternative_of,
+                    alternative_rule: row.alternative_rule,
+                    spelling_candidate: row.spelling_candidate.map(spelling_candidate),
                 })
                 .collect(),
             translations: mapped
@@ -112,6 +125,13 @@ impl<R: Read> SnapshotSource for WiktextractSnapshot<R> {
                 ("sr_out_of_scope_label", c.sr_out_of_scope_label),
                 ("sr_ekavian_pair", c.sr_ekavian_pair),
                 ("duplicates", c.duplicates),
+                ("spelling_malformed_link", c.spelling_malformed_link),
+                ("spelling_ambiguous_link", c.spelling_ambiguous_link),
+                ("spelling_unsupported_ending", c.spelling_unsupported_ending),
+                ("spelling_target_mismatch", c.spelling_target_mismatch),
+                ("spelling_oxford_form", c.spelling_oxford_form),
+                ("spelling_refused_tag", c.spelling_refused_tag),
+                ("spelling_same_word", c.spelling_same_word),
             ],
             derived: vec![("sr_derived_latin", c.sr_derived_latin)],
         })

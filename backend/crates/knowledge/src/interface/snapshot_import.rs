@@ -13,7 +13,8 @@ use crate::application::activate_version::{
     Activation, ActivationError, ActivationStoreError, activate_version,
 };
 use crate::application::import_snapshot::{
-    ImportError, ImportReport, ImportStoreError, SnapshotDigest, VersionLabel, import_snapshot,
+    HELD_ROWS_LIMIT, ImportError, ImportReport, ImportStoreError, SnapshotDigest, VersionLabel,
+    import_snapshot,
 };
 use crate::domain::provenance::SourceId;
 use crate::infrastructure::import_audit::JsonLinesImportAudit;
@@ -27,6 +28,7 @@ pub const WIKTEXTRACT_SOURCE_ID: &str = "wiktionary-en-wiktextract";
 #[derive(Debug, Clone)]
 pub struct SnapshotImportRuntime {
     store: PgL0ImportStore,
+    held_limit: usize,
 }
 
 impl SnapshotImportRuntime {
@@ -35,7 +37,16 @@ impl SnapshotImportRuntime {
     pub const fn new(pool: PgPool) -> Self {
         Self {
             store: PgL0ImportStore::new(pool),
+            held_limit: HELD_ROWS_LIMIT,
         }
+    }
+
+    /// Replaces [`HELD_ROWS_LIMIT`] with a smaller limit, for tests (feature 027
+    /// FR-010).
+    #[must_use]
+    pub const fn with_held_limit(mut self, held_limit: usize) -> Self {
+        self.held_limit = held_limit;
+        self
     }
 
     /// Imports a gzip Wiktextract snapshot as a new `imported` version and writes
@@ -57,6 +68,7 @@ impl SnapshotImportRuntime {
             &source_id,
             label,
             expected_digest,
+            self.held_limit,
         )
         .await
     }

@@ -16,7 +16,7 @@ use crate::application::activate_version::{
 };
 use crate::application::import_snapshot::{
     ImportStoreError, L0ImportSession, L0ImportStore, LanguageCountMap, SnapshotDigest,
-    SnapshotRows, StartedVersion, VersionLabel,
+    SnapshotRows, StartedVersion, TargetPair, TargetPresence, VersionLabel, WordKey,
 };
 use crate::domain::provenance::{SourceId, SourceVersionId};
 
@@ -38,14 +38,53 @@ RETURNING pg_catalog.uuid_send(source_version_id),
 const INSERT_ENTRY_SENSES_SQL: &str = "\
 INSERT INTO knowledge.l0_entry_senses
     (source_version_id, sense_key, lang, lookup_key, display_form, pos, gloss, concept_key,
-     base_form, alternative_of)
+     base_form, alternative_of, alternative_rule)
 SELECT pg_catalog.encode($1::bytea, 'hex')::uuid, r.sense_key, r.lang, r.lookup_key,
-       r.display_form, r.pos, r.gloss, r.concept_key, r.base_form, r.alternative_of
+       r.display_form, r.pos, r.gloss, r.concept_key, r.base_form, r.alternative_of,
+       r.alternative_rule
 FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-            $8::text[], $9::text[], $10::text[])
+            $8::text[], $9::text[], $10::text[], $11::text[])
      AS r (sense_key, lang, lookup_key, display_form, pos, gloss, concept_key, base_form,
-           alternative_of)
+           alternative_of, alternative_rule)
 RETURNING lang";
+
+/// For each (language, match key, category) pair, in input order: whether the
+/// version holds an entry sense with the match key, and one in the category
+/// (feature 027 FR-003). Uses `l0_entry_senses_lookup_idx`.
+const FIND_TARGETS_SQL: &str = "\
+SELECT EXISTS (SELECT 1 FROM knowledge.l0_entry_senses AS e
+                WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                  AND e.lang = p.lang AND e.lookup_key = p.match_key),
+       EXISTS (SELECT 1 FROM knowledge.l0_entry_senses AS e
+                WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                  AND e.lang = p.lang AND e.lookup_key = p.match_key
+                  AND e.pos = p.category)
+FROM UNNEST($2::text[], $3::text[], $4::text[]) WITH ORDINALITY
+     AS p (lang, match_key, category, ordinal)
+ORDER BY p.ordinal";
+
+/// For each (language, match key) word, in input order: the distinct full words that
+/// its entry senses link to (feature 027 FR-009). Uses `l0_entry_senses_lookup_idx`.
+const FIND_ALTERNATIVES_SQL: &str = "\
+SELECT ARRAY(SELECT DISTINCT e.alternative_of FROM knowledge.l0_entry_senses AS e
+              WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                AND e.lang = p.lang AND e.lookup_key = p.match_key
+                AND e.alternative_of IS NOT NULL
+              ORDER BY e.alternative_of)
+FROM UNNEST($2::text[], $3::text[]) WITH ORDINALITY AS p (lang, match_key, ordinal)
+ORDER BY p.ordinal";
+
+/// For each (language, match key) word, in input order: whether one of its entry
+/// senses has a concept with at least one translation (feature 027 FR-009).
+const FIND_TRANSLATED_SQL: &str = "\
+SELECT EXISTS (SELECT 1 FROM knowledge.l0_entry_senses AS e
+               JOIN knowledge.l0_translations AS t
+                 ON t.source_version_id = e.source_version_id
+                AND t.concept_key = e.concept_key
+                WHERE e.source_version_id = pg_catalog.encode($1::bytea, 'hex')::uuid
+                  AND e.lang = p.lang AND e.lookup_key = p.match_key)
+FROM UNNEST($2::text[], $3::text[]) WITH ORDINALITY AS p (lang, match_key, ordinal)
+ORDER BY p.ordinal";
 
 /// The same translation can appear on two entry lines of one word and part of
 /// speech; it is stored once. Variant tags contain no comma. The search key is NULL
@@ -86,8 +125,10 @@ const MAINTAIN_L0_SQL: &str = "\
 SELECT pg_catalog.has_table_privilege('knowledge.l0_entry_senses', 'MAINTAIN')
    AND pg_catalog.has_table_privilege('knowledge.l0_translations', 'MAINTAIN')";
 
-/// Refreshes the planner statistics of both L0 tables so revalidation does not plan
-/// on estimates that predate the import (021 FR-005, research R1). The import role
+/// Refreshes the planner statistics of both L0 tables so neither revalidation nor the
+/// link checks of an import plan on estimates that predate the import (021 FR-005,
+/// research R1; 029 FR-001). `ANALYZE` also samples the uncommitted rows of its own
+/// transaction. The import role
 /// holds `MAINTAIN` on both tables (migration 6010).
 const ANALYZE_L0_SQL: &str = "ANALYZE knowledge.l0_entry_senses, knowledge.l0_translations";
 
@@ -304,6 +345,11 @@ impl L0ImportSession for PgL0ImportSession {
                         .map(|r| r.alternative_of.as_deref())
                         .collect::<Vec<Option<&str>>>(),
                 )
+                .bind(
+                    rows.iter()
+                        .map(|r| r.alternative_rule)
+                        .collect::<Vec<Option<&str>>>(),
+                )
                 .fetch_all(&mut *self.transaction)
                 .await
                 .map_err(rejected_or_unavailable)?;
@@ -345,6 +391,66 @@ impl L0ImportSession for PgL0ImportSession {
             }
         }
         Ok(counts)
+    }
+
+    async fn refresh_statistics(&mut self) -> Result<(), ImportStoreError> {
+        let may_maintain: bool = sqlx::query_scalar(MAINTAIN_L0_SQL)
+            .fetch_one(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        if !may_maintain {
+            return Err(ImportStoreError::MissingMaintain);
+        }
+        sqlx::query(ANALYZE_L0_SQL)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn find_targets(
+        &mut self,
+        pairs: &[TargetPair],
+    ) -> Result<Vec<TargetPresence>, ImportStoreError> {
+        let found: Vec<(bool, bool)> = sqlx::query_as(FIND_TARGETS_SQL)
+            .bind(self.version.source_version_id.as_bytes().as_slice())
+            .bind(column(pairs, |p| &p.lang))
+            .bind(column(pairs, |p| &p.match_key))
+            .bind(column(pairs, |p| &p.category))
+            .fetch_all(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        Ok(found
+            .into_iter()
+            .map(|(word, category)| match (word, category) {
+                (_, true) => TargetPresence::Present,
+                (true, false) => TargetPresence::OtherCategory,
+                (false, false) => TargetPresence::Missing,
+            })
+            .collect())
+    }
+
+    async fn find_alternatives(
+        &mut self,
+        words: &[WordKey],
+    ) -> Result<Vec<Vec<String>>, ImportStoreError> {
+        sqlx::query_scalar(FIND_ALTERNATIVES_SQL)
+            .bind(self.version.source_version_id.as_bytes().as_slice())
+            .bind(column(words, |w| &w.lang))
+            .bind(column(words, |w| &w.match_key))
+            .fetch_all(&mut *self.transaction)
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn find_translated(&mut self, words: &[WordKey]) -> Result<Vec<bool>, ImportStoreError> {
+        sqlx::query_scalar(FIND_TRANSLATED_SQL)
+            .bind(self.version.source_version_id.as_bytes().as_slice())
+            .bind(column(words, |w| &w.lang))
+            .bind(column(words, |w| &w.match_key))
+            .fetch_all(&mut *self.transaction)
+            .await
+            .map_err(unavailable)
     }
 
     async fn commit(self: Box<Self>) -> Result<(), ImportStoreError> {
