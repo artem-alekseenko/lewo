@@ -4,8 +4,9 @@
 //! read under the `lewo_knowledge_import` role. Every metric of data-model.md
 //! "Coverage report" is compared, as numerator and denominator, with a count made
 //! by hand for the first 3 and the first 10 units. Every report language has a
-//! gap. Rows of a superseded version, rows in `zh` (not a report language) and a
-//! folded unit are not counted. Without a current build the read stops.
+//! gap. Rows of a superseded version, rows in `sr` (not a report language beside
+//! its script variants) and a folded unit are not counted. Without a current
+//! build the read stops.
 //!
 //! Units in queue order (English senses and their concepts):
 //!
@@ -20,17 +21,23 @@
 //! | 7 | dog | c-dog |
 //! | 8 | hound | c-dog |
 //!
-//! Report languages `T` (11): fr, it, pt-BR, pt-PT, ru, ar, he, sr-Cyrl, sr-Latn,
-//! zh-Hans, zh-Hant. Cells with a row: c-water-1 all 11; c-water-2 fr, sr-Latn;
-//! c-run none (only `zh`, and `fr` in the superseded version); c-bank-1 it, ru,
-//! sr-Cyrl, sr-Latn (derived only); c-field ru, he, sr-Cyrl, sr-Latn; c-dog fr,
-//! pt-BR, pt-PT, sr-Latn. Ranked: c-water-1, c-water-2, c-dog.
+//! Rows are seeded in ru, sr-Cyrl and sr-Latn only, besides the rows in `sr`.
+//! Report languages `T` of the declared tags en, ru, sr, sr-Cyrl, sr-Latn (3):
+//! ru, sr-Cyrl, sr-Latn. Cells with a row: c-water-1 all 3 (and `sr`); c-water-2
+//! ru, sr-Latn; c-run none (only `sr`, and `ru` in the superseded version);
+//! c-bank-1 sr-Cyrl, sr-Latn (derived only); c-field ru, sr-Cyrl, sr-Latn; c-dog
+//! sr-Latn. Ranked: c-water-1, c-water-2, c-dog.
 //!
 //! T030 (AC-US4-002, contracts/README.md "Operator command"): the composition of
 //! `coverage --top N[,N...]` exits 2 with the reason while no current build
 //! exists, and its text shows each metric as numerator / denominator, the
 //! derived Latin cells and the unverified Serbian forms on their own lines, and
 //! ends with the closing sentence of data-model.md.
+//!
+//! Feature 030 T012 (FR-010): the printed report is checked for any number and
+//! order of declared languages: the lines of ru, sr-Cyrl and sr-Latn are exact,
+//! every other language line counts 0 meanings, and the filled cells are counted
+//! over the printed languages.
 //!
 //! Feature 021 T005 (FR-002): the labelled `je` form carries the tags that
 //! `wiktextract-mapping/3` stores for it, script tag first, and is not counted as
@@ -157,20 +164,13 @@ async fn seed_dictionary(owner: &PgPool) -> Result<()> {
         ),
     )
     .await?;
-    let rows: [TranslationRow; 31] = [
-        ("c-water-1", "fr", "eau", "eau", "{}", None),
-        ("c-water-1", "it", "acqua", "acqua", "{}", None),
-        ("c-water-1", "pt-BR", "água", "água", "{}", None),
-        ("c-water-1", "pt-PT", "água", "água", "{}", None),
+    let rows: [TranslationRow; 17] = [
         ("c-water-1", "ru", "вода", "вода", "{}", None),
-        ("c-water-1", "ar", "ماء", "ماء", "{}", None),
-        ("c-water-1", "he", "מים", "מים", "{}", None),
         ("c-water-1", "sr-Cyrl", "voda", "вода", "{Cyrillic}", None),
         ("c-water-1", "sr-Latn", "voda", "voda", "{}", None),
-        ("c-water-1", "zh-Hans", "水", "水", "{}", None),
-        ("c-water-1", "zh-Hant", "水", "水", "{}", None),
-        ("c-water-1", "zh", "水", "水", "{}", None),
-        ("c-water-2", "fr", "arroser", "arroser", "{}", None),
+        // `sr` has script variants among the declared tags: never a report language.
+        ("c-water-1", "sr", "voda", "voda", "{}", None),
+        ("c-water-2", "ru", "поливать", "поливать", "{}", None),
         // `je` with a confirming label, as the mapping stores it (`LABELLED_SOURCE`).
         (
             "c-water-2",
@@ -180,25 +180,19 @@ async fn seed_dictionary(owner: &PgPool) -> Result<()> {
             "{Latin,Serbian}",
             None,
         ),
-        ("c-run", "zh", "跑", "跑", "{}", None),
-        ("c-bank-1", "it", "riva", "riva", "{}", None),
-        ("c-bank-1", "ru", "берег", "берег", "{}", None),
+        ("c-run", "sr", "trčati", "trčati", "{}", None),
         ("c-bank-1", "sr-Cyrl", "obala", "обала", "{Cyrillic}", None),
         ("c-bank-1", "sr-Latn", "obala", "obala", "{}", Some("обала")),
         ("c-field", "ru", "поле", "поле", "{}", None),
-        ("c-field", "he", "שדה", "שדה", "{}", None),
         // `je` without a label or pair, in both scripts.
         ("c-field", "sr-Cyrl", "polje", "поље", "{Cyrillic}", None),
         ("c-field", "sr-Latn", "polje", "polje", "{}", None),
-        ("c-dog", "fr", "chien", "chien", "{}", None),
-        ("c-dog", "pt-BR", "cachorro", "cachorro", "{}", None),
-        ("c-dog", "pt-PT", "cão", "cão", "{}", None),
         ("c-dog", "sr-Latn", "pas", "pas", "{}", None),
         // Rows of meanings outside `M` or of another version are never counted.
-        ("c-cat", "fr", "chat", "chat", "{}", None),
+        ("c-cat", "ru", "кошка", "кошка", "{}", None),
         ("c-cat", "sr-Latn", "mačka", "mačka", "{}", None),
-        ("c-dog", "ar", "كلب", "كلب", "{}", None),
-        ("c-run", "fr", "courir", "courir", "{}", None),
+        ("c-dog", "ru", "собака", "собака", "{}", None),
+        ("c-run", "ru", "бежать", "бежать", "{}", None),
     ];
     for (index, (concept, lang, key, form, tags, derived_from)) in rows.iter().enumerate() {
         // The last two rows belong to the superseded version.
@@ -318,15 +312,19 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
     let owner = db.connect_pool().await?;
     seed_dictionary(&owner).await?;
     let store = PgCoverageStore::new(import_pool(&db).await?);
-    let languages = report_languages(&wiktionary_declaration()?.languages, &All)?;
+    // The declaration reports the seeded languages, and never `en` or `sr`.
+    let declared = report_languages(&wiktionary_declaration()?.languages, &All)?;
+    let declared: Vec<&str> = declared.iter().map(LanguageTag::as_str).collect();
+    for seeded in ["ru", "sr-Cyrl", "sr-Latn"] {
+        assert!(declared.contains(&seeded), "{seeded} in {declared:?}");
+    }
+    assert!(!declared.contains(&"en") && !declared.contains(&"sr"));
+    let fixture: Vec<String> = ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]
+        .map(str::to_owned)
+        .to_vec();
+    let languages = report_languages(&fixture, &All)?;
     let tags: Vec<&str> = languages.iter().map(LanguageTag::as_str).collect();
-    assert_eq!(
-        tags,
-        [
-            "fr", "it", "pt-BR", "pt-PT", "ru", "ar", "he", "sr-Cyrl", "sr-Latn", "zh-Hans",
-            "zh-Hant"
-        ]
-    );
+    assert_eq!(tags, ["ru", "sr-Cyrl", "sr-Latn"]);
 
     // Without a current build the read stops with the reason.
     assert!(matches!(
@@ -345,25 +343,10 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
             words_translated: ratio(1, 2),
             meanings_untranslated: ratio(1, 3),
             meanings_translated: ratio(2, 3),
-            filled_cells: ratio(13, 33),
+            // 3 + 2 + 0.
+            filled_cells: ratio(5, 9),
             fully_translated: ratio(1, 3),
-            per_language: per_language(
-                &[
-                    ("fr", 2, 1),
-                    ("it", 1, 1),
-                    ("pt-BR", 1, 1),
-                    ("pt-PT", 1, 1),
-                    ("ru", 1, 1),
-                    ("ar", 1, 1),
-                    ("he", 1, 1),
-                    ("sr-Cyrl", 1, 1),
-                    ("sr-Latn", 2, 1),
-                    ("zh-Hans", 1, 1),
-                    ("zh-Hant", 1, 1),
-                ],
-                3,
-                2,
-            ),
+            per_language: per_language(&[("ru", 2, 1), ("sr-Cyrl", 1, 1), ("sr-Latn", 2, 1)], 3, 2),
             ranked_meanings: ratio(2, 3),
             derived_latin_cells: 0,
             unverified_serbian: Vec::new(),
@@ -381,26 +364,11 @@ async fn knowledge_coverage_counts_every_metric_of_the_fixture() -> Result<()> {
             words_translated: ratio(5, 7),
             meanings_untranslated: ratio(1, 6),
             meanings_translated: ratio(5, 6),
-            // 11 + 2 + 0 + 4 + 4 + 4.
-            filled_cells: ratio(25, 66),
-            fully_translated: ratio(1, 6),
-            per_language: per_language(
-                &[
-                    ("fr", 3, 3),
-                    ("it", 2, 2),
-                    ("pt-BR", 2, 3),
-                    ("pt-PT", 2, 3),
-                    ("ru", 3, 3),
-                    ("ar", 1, 1),
-                    ("he", 2, 2),
-                    ("sr-Cyrl", 3, 3),
-                    ("sr-Latn", 5, 5),
-                    ("zh-Hans", 1, 1),
-                    ("zh-Hant", 1, 1),
-                ],
-                6,
-                7,
-            ),
+            // 3 + 2 + 0 + 2 + 3 + 1.
+            filled_cells: ratio(11, 18),
+            // c-water-1, c-field.
+            fully_translated: ratio(2, 6),
+            per_language: per_language(&[("ru", 3, 2), ("sr-Cyrl", 3, 3), ("sr-Latn", 5, 5)], 6, 7),
             ranked_meanings: ratio(3, 6),
             derived_latin_cells: 1,
             unverified_serbian: vec![
@@ -562,32 +530,52 @@ async fn knowledge_coverage_operator_command_prints_the_report_text() -> Result<
     assert!(texts[0].ends_with(&format!(
         "not verified Serbian forms: 0\n{COVERAGE_CLOSING}"
     )));
+    // FR-010: the printed languages come from the declaration, in any number and
+    // order. The seeded ones have exact lines; every other one counts 0 meanings.
+    let printed: Vec<&str> = texts[1]
+        .lines()
+        .skip_while(|line| !line.starts_with("fully translated meanings: "))
+        .skip(1)
+        .take_while(|line| !line.starts_with("meanings with a rank: "))
+        .map(|line| line.split_once(": ").map_or(line, |(tag, _)| tag))
+        .collect();
+    for seeded in ["ru", "sr-Cyrl", "sr-Latn"] {
+        assert_eq!(
+            printed.iter().filter(|&&tag| tag == seeded).count(),
+            1,
+            "{seeded} in {printed:?}"
+        );
+    }
+    let language_line = |tag: &str| match tag {
+        "ru" => "ru: meanings 3 / 6, words 2 / 7".to_owned(),
+        "sr-Cyrl" => "sr-Cyrl: meanings 3 / 6, words 3 / 7".to_owned(),
+        "sr-Latn" => "sr-Latn: meanings 5 / 6, words 5 / 7".to_owned(),
+        other => format!("{other}: meanings 0 / 6, words 0 / 7"),
+    };
+    let language_lines: Vec<String> = printed.iter().map(|tag| language_line(tag)).collect();
+    // 3 + 2 + 0 + 2 + 3 + 1 cells over 6 meanings times the printed languages.
+    let cells = 6 * printed.len();
     assert_eq!(
         texts[1],
-        "coverage of the first 10 units
+        format!(
+            "coverage of the first 10 units
 words in the dictionary: 7 / 8
 words with a translated meaning: 5 / 7
 meanings without translation: 1 / 6
 meanings with a translation: 5 / 6
-filled cells: 25 / 66
-fully translated meanings: 1 / 6
-fr: meanings 3 / 6, words 3 / 7
-it: meanings 2 / 6, words 2 / 7
-pt-BR: meanings 2 / 6, words 3 / 7
-pt-PT: meanings 2 / 6, words 3 / 7
-ru: meanings 3 / 6, words 3 / 7
-ar: meanings 1 / 6, words 1 / 7
-he: meanings 2 / 6, words 2 / 7
-sr-Cyrl: meanings 3 / 6, words 3 / 7
-sr-Latn: meanings 5 / 6, words 5 / 7
-zh-Hans: meanings 1 / 6, words 1 / 7
-zh-Hant: meanings 1 / 6, words 1 / 7
+filled cells: 11 / {cells}
+fully translated meanings: {fully} / 6
+{languages}
 meanings with a rank: 3 / 6
 cells filled only by derived sr-Latn rows: 1
 not verified Serbian forms: 2
   c-field\tsr-Cyrl\tпоље
   c-field\tsr-Latn\tpolje
-Completeness of the meanings the dictionary lists. Missing meanings and correctness are not measured."
+Completeness of the meanings the dictionary lists. Missing meanings and correctness are not measured.",
+            // c-water-1 and c-field have a row in every seeded language only.
+            fully = if printed.len() == 3 { 2 } else { 0 },
+            languages = language_lines.join("\n"),
+        )
     );
     Ok(())
 }
