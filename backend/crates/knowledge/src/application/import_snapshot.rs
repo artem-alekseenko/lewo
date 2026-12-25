@@ -241,6 +241,8 @@ pub enum ImportStoreError {
     VersionLabelExists,
     /// A row violates a table constraint.
     RowRejected,
+    /// The role may not analyse an L0 table (029 FR-002).
+    MissingMaintain,
     Unavailable,
 }
 
@@ -267,6 +269,10 @@ pub trait L0ImportSession: Send {
         &mut self,
         batch: &SnapshotRows,
     ) -> Result<LanguageCountMap, ImportStoreError>;
+
+    /// Refreshes the planner statistics of the L0 tables, so that the checks below are
+    /// not planned on statistics that do not know the rows of this import (029 FR-001).
+    async fn refresh_statistics(&mut self) -> Result<(), ImportStoreError>;
 
     /// What the rows stored so far hold for each pair, in the order of `pairs`.
     /// Called with at most [`TARGET_QUERY_PAIRS`] pairs.
@@ -352,6 +358,10 @@ impl fmt::Display for ImportError {
             Self::Store(ImportStoreError::VersionLabelExists) => {
                 write!(f, "version label already exists for the source")
             }
+            Self::Store(ImportStoreError::MissingMaintain) => write!(
+                f,
+                "role lacks MAINTAIN on the L0 sense or translation table; apply migration 6010"
+            ),
             Self::Store(ImportStoreError::RowRejected) => {
                 write!(f, "a snapshot row violates a table constraint")
             }
@@ -505,6 +515,10 @@ async fn link_held_rows(
     session: &mut dyn L0ImportSession,
     held: &mut [EntrySenseRow],
 ) -> Result<LinkCounts, ImportStoreError> {
+    if held.is_empty() {
+        return Ok(LinkCounts::default());
+    }
+    session.refresh_statistics().await?;
     let held_pairs: BTreeSet<TargetPair> = held.iter().map(own_pair).collect();
     let held_words: BTreeSet<(&str, &str)> = held_pairs
         .iter()
@@ -760,6 +774,10 @@ mod tests {
         }
 
         /// Only `stored` (match key `stored`) exists, as a noun.
+        async fn refresh_statistics(&mut self) -> Result<(), ImportStoreError> {
+            Ok(())
+        }
+
         async fn find_targets(
             &mut self,
             pairs: &[TargetPair],
