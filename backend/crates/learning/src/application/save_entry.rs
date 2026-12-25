@@ -434,7 +434,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Current set {en, fr, ru} at the given version.
+    /// Current set {en, ru, sr-Latn} at the given version.
     struct FakeSets(u64);
 
     #[async_trait]
@@ -446,14 +446,14 @@ pub(crate) mod tests {
             let set = LanguageSetSnapshot::new(
                 LanguageSetId::from_bytes([9; 16]),
                 version(self.0),
-                vec![tag("en"), tag("fr"), tag("ru")],
+                vec![tag("en"), tag("ru"), tag("sr-Latn")],
             )
             .expect("set");
             Ok(Some(set))
         }
     }
 
-    /// Serves senses `[1]` (en), `[2]` (ru) and `[3]` (fr); any other is changed.
+    /// Serves senses `[1]` (en), `[2]` (ru) and `[3]` (sr-Latn); any other is changed.
     pub(crate) struct FakeKnowledge;
 
     #[async_trait]
@@ -468,7 +468,7 @@ pub(crate) mod tests {
                 let language = match sense_id.as_bytes()[0] {
                     1 => "en",
                     2 => "ru",
-                    3 => "fr",
+                    3 => "sr-Latn",
                     _ => return Ok(SelectionVerdict::KnowledgeChanged),
                 };
                 served.push(ServedSense {
@@ -532,7 +532,7 @@ pub(crate) mod tests {
         let saved = run(&store, 2, &first).await.expect("saved");
         assert!(saved.created);
         assert_eq!(run(&store, 2, &first).await, Ok(saved.clone()));
-        let changed = command(1, &[("en", 1), ("fr", 3)]);
+        let changed = command(1, &[("en", 1), ("sr-Latn", 3)]);
         assert_eq!(
             run(&store, 2, &changed).await,
             Err(SaveEntryError::OperationConflict)
@@ -555,7 +555,7 @@ pub(crate) mod tests {
         let first = run(&store, 2, &command(1, &[("en", 1), ("ru", 2)]))
             .await
             .expect("saved");
-        let again = run(&store, 2, &command(2, &[("en", 1), ("fr", 3)]))
+        let again = run(&store, 2, &command(2, &[("en", 1), ("sr-Latn", 3)]))
             .await
             .expect("saved");
         assert!(!again.created);
@@ -582,7 +582,7 @@ pub(crate) mod tests {
             ),
             (
                 2,
-                command(1, &[("en", 1), ("he", 2)]),
+                command(1, &[("en", 1), ("sr-Cyrl", 2)]),
                 SaveEntryError::LanguageNotInSet,
             ),
         ];
