@@ -4,8 +4,8 @@
 
 **Created**: 2026-12-24
 
-**Status**: Accepted by the owner on 2026-12-24 after the resynchronization with 028 (`main` `351b61c`), with FR-011. Implementation of T001–T021
-through Temporal is allowed; activation of a dictionary version is not
+**Status**: Implemented and accepted by the owner on 2026-12-25 after the [acceptance run](evidence/coverage.md). Merging, and each activation of a
+dictionary version on `test` or `lewo.app`, needs a separate approval
 
 **Input**: Owner brief of 2026-12-24 "Wiktionary Orthographic Variant Resolution", variant A of the Wikidata Lexemes research of
 2026-12-23. Use the links between spellings that the pinned Wiktionary file already holds and that the import skips.
