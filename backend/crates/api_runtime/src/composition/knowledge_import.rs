@@ -288,18 +288,19 @@ impl LanguageCatalogue for ReviewedCatalogue {
     }
 }
 
-fn reviewed_catalogue() -> Result<ReviewedCatalogue, KnowledgeImportRuntimeError> {
+/// The tags of the compile-time embedded reviewed language catalogue in the order of its
+/// options: the languages the dictionary source declares (030 data-model.md, Declared
+/// languages).
+pub fn dictionary_languages() -> Result<Vec<String>, KnowledgeImportRuntimeError> {
     let input = parse_source_bytes(approved_source_bytes())
         .map_err(|_| KnowledgeImportRuntimeError::LanguageCatalogueInvalid)?;
     let catalogue = ValidatedCatalogue::try_from_input(input)
         .map_err(|_| KnowledgeImportRuntimeError::LanguageCatalogueInvalid)?;
-    Ok(ReviewedCatalogue(
-        catalogue
-            .options()
-            .iter()
-            .map(|option| option.bcp47_tag().as_str().to_owned())
-            .collect(),
-    ))
+    Ok(catalogue
+        .options()
+        .iter()
+        .map(|option| option.bcp47_tag().as_str().to_owned())
+        .collect())
 }
 
 /// Parses the value of `coverage --top`: one or more whole numbers separated by commas.
@@ -320,10 +321,11 @@ pub async fn run_coverage_read(
     connection: &KnowledgeImportConnection,
     tops: &[u32],
 ) -> Result<Vec<CoverageReport>, KnowledgeImportRuntimeError> {
-    let catalogue = reviewed_catalogue()?;
+    let languages = dictionary_languages()?;
+    let catalogue = ReviewedCatalogue(languages.clone());
     let runtime = FrequencyImportRuntime::new(connect(connection).await?);
     runtime
-        .coverage(tops, &catalogue)
+        .coverage(tops, languages, &catalogue)
         .await
         .map_err(KnowledgeImportRuntimeError::Coverage)
 }
@@ -452,8 +454,8 @@ mod tests {
 
     use super::{
         COVERAGE_CLOSING, FrequencyImportRequest, KnowledgeImportConnection,
-        KnowledgeImportRuntimeError, SnapshotImportRequest, coverage_text, parse_tops, queue_line,
-        reviewed_catalogue,
+        KnowledgeImportRuntimeError, ReviewedCatalogue, SnapshotImportRequest, coverage_text,
+        dictionary_languages, parse_tops, queue_line,
     };
 
     #[test]
@@ -523,8 +525,20 @@ mod tests {
     }
 
     #[test]
+    fn dictionary_languages_are_the_embedded_catalogue_tags_in_option_order() {
+        let languages = dictionary_languages().expect("embedded catalogue");
+        for tag in ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"] {
+            assert!(languages.iter().any(|option| option == tag), "{tag}");
+        }
+        let sr = languages.iter().position(|tag| tag == "sr");
+        let sr_cyrl = languages.iter().position(|tag| tag == "sr-Cyrl");
+        let sr_latn = languages.iter().position(|tag| tag == "sr-Latn");
+        assert!(sr < sr_cyrl && sr_cyrl < sr_latn, "{languages:?}");
+    }
+
+    #[test]
     fn coverage_text_lists_ratios_derived_cells_unverified_forms_and_closing() {
-        let catalogue = reviewed_catalogue().expect("embedded catalogue");
+        let catalogue = ReviewedCatalogue(dictionary_languages().expect("embedded catalogue"));
         let ratio = |numerator, denominator| Ratio {
             numerator,
             denominator,
