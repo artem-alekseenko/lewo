@@ -65,8 +65,8 @@ use knowledge::domain::provenance::{
 };
 use knowledge::domain::sense::{Gloss, SenseId as KnowledgeSenseId, SenseStatus};
 use knowledge::interface::{
-    KnowledgeLookupRuntime, KnowledgeRuntime, KnowledgeStoreError, SelectedSense, SelectionCheck,
-    SenseDetails, SenseView, SourceSummary,
+    KnowledgeRuntime, KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
+    SourceSummary,
 };
 use learning::application::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
 use learning::application::ports::{
@@ -78,6 +78,7 @@ use learning::domain::learning_unit::{
     LearningUnitId, SenseId,
 };
 use learning::domain::operation::{OperationId, OperationKind, PayloadDigest, VocabularyOperation};
+use lewo_tests::dictionary_source;
 use serde_json::{Value, json};
 use shared_kernel::{ProductUserId, ServerInstant};
 use sqlx::postgres::PgPoolOptions;
@@ -1010,7 +1011,7 @@ async fn vocabulary_http_data_sources_match_the_stored_registry() -> Result<()> 
         .connect(&db.database_url())
         .await?;
     let knowledge = KnowledgeVocabulary {
-        lookup: KnowledgeLookupRuntime::new(pool.clone(), None)
+        lookup: dictionary_source::lookup_runtime(pool.clone(), None)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
         runtime: KnowledgeRuntime::new(pool),
     };

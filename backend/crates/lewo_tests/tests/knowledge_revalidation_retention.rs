@@ -33,6 +33,7 @@ use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::normalization::lookup_key;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use knowledge::interface::{KnowledgeLookupRuntime, retention_store, sense_references};
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -205,8 +206,8 @@ impl Harness {
             .context("apply reviewed migrations")?;
         let owner = db.connect_pool().await?;
         let runtime = role_pool(&db, "SET ROLE lewo_knowledge", 4).await?;
-        let lookups =
-            KnowledgeLookupRuntime::new(runtime.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
+        let lookups = dictionary_source::lookup_runtime(runtime.clone(), None)
+            .map_err(|e| anyhow!("{e:?}"))?;
         import(&db, v1_file, V1).await?;
         let v1 = activate(&db, V1).await??;
         Ok(Self {

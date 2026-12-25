@@ -27,13 +27,14 @@ use axum::http::{Request, StatusCode, header};
 use axum::{Extension, Router};
 use http_body_util::BodyExt;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
+use knowledge::interface::KnowledgeRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
-use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime};
 use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
     LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag,
 };
 use learning::interface::unit_store;
+use lewo_tests::dictionary_source;
 use serde_json::{Map, Value, json};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
@@ -154,7 +155,7 @@ async fn app(db: &IsolatedDatabase) -> Result<Router> {
     let state = VocabularyRouteState::new(
         Arc::new(Sets),
         Arc::new(KnowledgeVocabulary {
-            lookup: KnowledgeLookupRuntime::new(knowledge.clone(), None)
+            lookup: dictionary_source::lookup_runtime(knowledge.clone(), None)
                 .map_err(|e| anyhow::anyhow!("{e:?}"))?,
             runtime: KnowledgeRuntime::new(knowledge),
         }),

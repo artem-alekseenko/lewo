@@ -37,6 +37,7 @@ use learning::domain::learning_unit::{
 };
 use learning::domain::operation::OperationId;
 use learning::infrastructure::PgUnitStore;
+use lewo_tests::dictionary_source;
 use sha2::{Digest as _, Sha256};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
@@ -525,7 +526,7 @@ async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchan
     import_and_activate(&db).await?;
     let knowledge = role_pool(&db, "SET ROLE lewo_knowledge").await?;
     let lookups =
-        KnowledgeLookupRuntime::new(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
+        dictionary_source::lookup_runtime(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
     let selection = Selection(KnowledgeRuntime::new(knowledge.clone()));
     let pool = learning_pool(&db).await?;
     let store = PgUnitStore::new(pool.clone());
