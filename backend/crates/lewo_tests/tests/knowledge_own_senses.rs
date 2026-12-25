@@ -10,8 +10,9 @@
 //! `neighbor` and `utilize` have no translation and no full word, so the other four
 //! words keep the typed form's result.
 //!
-//! For native language `ru` with `fr` and `he` with `fr` every result holds every own
-//! meaning of the typed form with its French translations. A result of a successful
+//! For the language sets native `ru` with `sr-Latn` and native `sr-Latn` with `ru`
+//! every result holds every own meaning of the typed form with its Russian
+//! translations; the fixture has no Serbian translation. A result of a successful
 //! fallback holds no structural note of the typed form (FR-003); every other result
 //! keeps the notes. `neighboring` has its own Russian translation and needs no
 //! fallback (AC-US1-004).
@@ -57,7 +58,7 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 /// What the fixture holds for one typed word.
 struct Word {
     form: &'static str,
-    /// Own meanings: English gloss and French translations.
+    /// Own meanings: English gloss and Russian translations.
     own: &'static [(&'static str, &'static [&'static str])],
     /// Structural notes of the typed form.
     notes: &'static [&'static str],
@@ -66,6 +67,9 @@ struct Word {
 }
 
 const NEIGHBORING_TRANSLATED: &str = "Situated or living nearby or adjacent to";
+
+/// The language sets: native language and the other requested language.
+const SETS: [(&str, &str); 2] = [("ru", "sr-Latn"), ("sr-Latn", "ru")];
 
 const WORDS: &[Word] = &[
     Word {
@@ -117,7 +121,8 @@ const WORDS: &[Word] = &[
             ("Situated or living nearby or adjacent to.", &[]),
             (
                 NEIGHBORING_TRANSLATED,
-                &["adjacent", "voisin", "avoisinant"],
+                // The fixture keeps the stress marks.
+                &["сосе\u{301}дний", "близлежа\u{301}щий"],
             ),
         ],
         notes: &["present participle and gerund of neighbor"],
@@ -144,7 +149,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr" | "he")
+        matches!(tag, "en" | "ru" | "sr-Latn")
     }
 }
 
@@ -196,10 +201,10 @@ fn of_word(meaning: &Meaning, form: &str) -> bool {
     meaning.typed.display_form.to_lowercase() == form
 }
 
-fn french(meaning: &Meaning) -> BTreeSet<&str> {
+fn russian(meaning: &Meaning) -> BTreeSet<&str> {
     meaning
         .translations
-        .get(&lang("fr"))
+        .get(&lang("ru"))
         .into_iter()
         .flatten()
         .map(|view| view.display_form.as_str())
@@ -215,7 +220,7 @@ fn check(word: &Word, native: &str, result: &LookupResult) -> Result<()> {
         .filter(|meaning| of_word(meaning, word.form))
         .collect();
 
-    // Every own meaning, once, with its French translations (FR-001).
+    // Every own meaning, once, with its Russian translations (FR-001).
     for (gloss, forms) in word.own {
         let found: Vec<_> = typed
             .iter()
@@ -228,8 +233,8 @@ fn check(word: &Word, native: &str, result: &LookupResult) -> Result<()> {
         );
         let expected: BTreeSet<&str> = forms.iter().copied().collect();
         ensure!(
-            french(found[0]) == expected,
-            "French translations of {gloss:?}: {}",
+            russian(found[0]) == expected,
+            "Russian translations of {gloss:?}: {}",
             context()
         );
     }
@@ -279,13 +284,13 @@ async fn real_records_keep_own_meanings_and_leave_out_notes_after_a_fallback() -
     let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    for native in ["ru", "he"] {
+    for (native, other) in SETS {
         for word in WORDS {
             let request = LookupRequest {
                 language: lang("en"),
                 form: word.form.to_owned(),
                 native_language: lang(native),
-                requested_languages: vec![lang(native), lang("fr")],
+                requested_languages: vec![lang(native), lang(other)],
             };
             let result = lookup(&store, &quota, &registry, &request)
                 .await
@@ -393,10 +398,10 @@ async fn insert_added_words(operator: &PgPool) -> Result<()> {
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, t.concept, t.lang, t.form, t.form, '{}'
          FROM knowledge.source_versions,
-              (VALUES ('c-berth-sleep', 'ru', 'койка'), ('c-berth-sleep', 'fr', 'couchette'),
-                      ('c-berth-sleep', 'fr', 'cabine'), ('c-berth-wharf', 'ru', 'причал'),
-                      ('c-berths-sleep', 'fr', 'couchette'), ('c-leaf', 'fr', 'feuille'),
-                      ('c-leave', 'ru', 'отпуск'), ('c-fon', 'fr', 'fou'),
+              (VALUES ('c-berth-sleep', 'ru', 'койка'), ('c-berth-sleep', 'sr-Latn', 'ležaj'),
+                      ('c-berth-sleep', 'sr-Latn', 'kabina'), ('c-berth-wharf', 'ru', 'причал'),
+                      ('c-berths-sleep', 'sr-Latn', 'ležaj'), ('c-leaf', 'sr-Latn', 'list'),
+                      ('c-leave', 'ru', 'отпуск'), ('c-fon', 'sr-Latn', 'budala'),
                       ('c-foan', 'ru', 'враг'), ('c-fohn', 'ru', 'фён'))
               AS t (concept, lang, form)
          WHERE status = 'active'",
@@ -437,7 +442,7 @@ fn meaning<'r>(result: &'r LookupResult, word: &str, gloss: &str) -> Result<&'r 
 }
 
 /// Feature 028 FR-004, FR-005, FR-007 on the real and the added words, for native
-/// languages `ru` and `he` with `fr`.
+/// `ru` with `sr-Latn` and native `sr-Latn` with `ru`.
 #[tokio::test]
 async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
@@ -468,12 +473,17 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
         } else {
             &linked
         };
+        let other = SETS
+            .iter()
+            .find(|(set_native, _)| *set_native == native)
+            .map(|(_, other)| *other)
+            .expect("a native language of SETS");
         async move {
             let request = LookupRequest {
                 language: lang("en"),
                 form: form.clone(),
                 native_language: lang(native),
-                requested_languages: vec![lang(native), lang("fr")],
+                requested_languages: vec![lang(native), lang(other)],
             };
             lookup(store, quota, registry, &request)
                 .await
@@ -485,7 +495,7 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
         .iter()
         .map(|word| word.form)
         .chain(["berths", "leaves", "fone"]);
-    for native in ["ru", "he"] {
+    for (native, _) in SETS {
         for form in words.clone() {
             let result = look("linked", native, form.to_owned()).await?;
             let context = || format!("{form} with native {native}: {result:#?}");
@@ -522,7 +532,7 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
     }
 
     // `berths` → `berth`: the translated meanings of `berth` first, then the own noun
-    // with the same gloss and only its French translation, then the own verb without
+    // with the same gloss and only its Serbian translation, then the own verb without
     // any translation; the notes are left out (FR-004).
     let berths = look("linked", "ru", "berths".to_owned()).await?;
     assert_eq!(
@@ -544,11 +554,11 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
     );
     assert_eq!(forms_in(base_sleep, "ru"), BTreeSet::from(["койка"]));
     assert_eq!(
-        forms_in(base_sleep, "fr"),
-        BTreeSet::from(["cabine", "couchette"])
+        forms_in(base_sleep, "sr-Latn"),
+        BTreeSet::from(["kabina", "ležaj"])
     );
     assert_eq!(forms_in(own_sleep, "ru"), BTreeSet::new());
-    assert_eq!(forms_in(own_sleep, "fr"), BTreeSet::from(["couchette"]));
+    assert_eq!(forms_in(own_sleep, "sr-Latn"), BTreeSet::from(["ležaj"]));
     ensure!(
         own_verb.translations.is_empty(),
         "the own verb has no translation: {berths:#?}"
@@ -556,9 +566,10 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
     assert_eq!(own_verb.category, Some(LexicalCategory::Verb));
     assert_eq!(base_sleep.category, Some(LexicalCategory::Noun));
 
-    // `leaves`: the first base word `leaf` has only French and gives the earlier
-    // result; the second base word `leave` answers in Russian. With `he` no later base
-    // word answers, so the earlier result is joined with the own meaning (FR-007).
+    // `leaves`: with `ru` the first base word `leaf` has only Serbian and gives the
+    // earlier result; the second base word `leave` answers in Russian, and the earlier
+    // result follows it. With `sr-Latn` the first base word `leaf` answers in Serbian
+    // and is joined with the own meaning; `leave` is not asked (FR-007).
     let leaves_ru = look("linked", "ru", "leaves".to_owned()).await?;
     assert_eq!(
         listed(&leaves_ru),
@@ -569,19 +580,20 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
         ],
         "{leaves_ru:#?}"
     );
-    let leaves_he = look("linked", "he", "leaves".to_owned()).await?;
+    let leaves_sr = look("linked", "sr-Latn", "leaves".to_owned()).await?;
     assert_eq!(
-        listed(&leaves_he),
+        listed(&leaves_sr),
         [
             ("leaf", "The green part of a plant."),
             ("leaves", "Tea leaves, in slang."),
         ],
-        "{leaves_he:#?}"
+        "{leaves_sr:#?}"
     );
 
     // `fone`: three of its four full words are tried. `phone` has no translation,
-    // `fon` only French and gives the earlier result, `foan` answers in Russian; the
-    // fourth, `fohn`, is not asked although it has Russian (FR-007).
+    // `fon` only Serbian and gives the earlier result, `foan` answers in Russian; the
+    // fourth, `fohn`, is not asked although it has Russian (FR-007). With `sr-Latn`
+    // `fon` answers in Serbian and is joined with the own meaning.
     let fone_ru = look("linked", "ru", "fone".to_owned()).await?;
     assert_eq!(
         listed(&fone_ru),
@@ -592,14 +604,14 @@ async fn joined_results_keep_every_meaning_once_unchanged_and_in_order() -> Resu
         ],
         "{fone_ru:#?}"
     );
-    let fone_he = look("linked", "he", "fone".to_owned()).await?;
+    let fone_sr = look("linked", "sr-Latn", "fone".to_owned()).await?;
     assert_eq!(
-        listed(&fone_he),
+        listed(&fone_sr),
         [
             ("fon", "An old fool."),
             ("fone", "A cheap mobile, in slang.")
         ],
-        "{fone_he:#?}"
+        "{fone_sr:#?}"
     );
     Ok(())
 }
@@ -667,8 +679,8 @@ async fn row_digests(admin: &PgPool) -> Result<Vec<(String, String)>> {
         .context("row digests")
 }
 
-/// Feature 028 FR-008 and DM-001 on the fixture words, for native languages `ru` and
-/// `he` with `fr`.
+/// Feature 028 FR-008 and DM-001 on the fixture words, for native `ru` with `sr-Latn`
+/// and native `sr-Latn` with `ru`.
 #[tokio::test]
 async fn repeated_lookups_leave_stored_rows_unchanged() -> Result<()> {
     let env = PostgresTestEnv::start().await?;
@@ -693,13 +705,13 @@ async fn repeated_lookups_leave_stored_rows_unchanged() -> Result<()> {
     let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;
     let look_up_all = || async {
         let mut results = Vec::new();
-        for native in ["ru", "he"] {
+        for (native, other) in SETS {
             for word in WORDS {
                 let request = LookupRequest {
                     language: lang("en"),
                     form: word.form.to_owned(),
                     native_language: lang(native),
-                    requested_languages: vec![lang(native), lang("fr")],
+                    requested_languages: vec![lang(native), lang(other)],
                 };
                 let result = lookup(&store, &quota, &registry, &request)
                     .await
