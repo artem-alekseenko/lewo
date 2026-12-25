@@ -24,6 +24,10 @@ in `config-cherryserver`.
   `deploy/SECURITY_SCAN_POLICY.md` still triggers it, because the image
   checks read it. The repository secret scan runs again when the next
   production candidate is built.
+- Documentation-only pull requests also skip the production candidate build,
+  and merging them skips the deployment. This applies when everything merged
+  since the last confirmed release is documentation too. See the
+  [production release runbook](../deploy/ansible/production-image-release.md#отметка-о-подтверждённой-выкладке).
 - The full Rust and quickstart suites run only on manual dispatch and
   restore Rust dependencies from `Swatinem/rust-cache`.
 
