@@ -108,7 +108,7 @@ const NOW_MICROS: i64 = 1_766_000_000_000_000;
 const DOG: [u8; 16] = [0xd0; 16];
 const DOG_EN: [u8; 16] = [0x11; 16];
 const DOG_RU: [u8; 16] = [0x12; 16];
-const DOG_HE: [u8; 16] = [0x13; 16];
+const DOG_SR: [u8; 16] = [0x13; 16];
 const UNIT: [u8; 16] = [0x7a; 16];
 /// A second Draft entry, listed after `UNIT`.
 const OLDER_UNIT: [u8; 16] = [0x79; 16];
@@ -141,7 +141,7 @@ impl CorrelationIdProvider for FixedCorrelation {
     }
 }
 
-/// `language_profile` port: {en, he, ru} with native `ru`, or no completed onboarding.
+/// `language_profile` port: {en, ru, sr-Cyrl} with native `ru`, or no completed onboarding.
 struct Sets {
     onboarded: bool,
 }
@@ -151,7 +151,11 @@ fn learning_tag(value: &str) -> LanguageTag {
 }
 
 fn language_set(version: LanguageSetVersion) -> LanguageSetSnapshot {
-    let languages = vec![learning_tag("en"), learning_tag("he"), learning_tag("ru")];
+    let languages = vec![
+        learning_tag("en"),
+        learning_tag("ru"),
+        learning_tag("sr-Cyrl"),
+    ];
     LanguageSetSnapshot::new(SET_ID, version, languages).expect("language set")
 }
 
@@ -227,7 +231,7 @@ fn sense(id: [u8; 16], language: &str, form: &str) -> SenseView {
 fn dog_senses() -> Vec<SenseView> {
     vec![
         sense(DOG_EN, "en", "dog"),
-        sense(DOG_HE, "he", "כלב"),
+        sense(DOG_SR, "sr-Cyrl", "пас"),
         sense(DOG_RU, "ru", "собака"),
     ]
 }
@@ -240,11 +244,14 @@ impl VocabularyKnowledge for Knowledge {
     async fn lookup(&self, _request: &LookupRequest) -> Result<LookupResult, LookupError> {
         let senses = dog_senses();
         let translations = BTreeMap::from([
-            (knowledge_tag("he"), vec![senses[1].clone()]),
+            (knowledge_tag("sr-Cyrl"), vec![senses[1].clone()]),
             (knowledge_tag("ru"), vec![senses[2].clone()]),
         ]);
         let preselected = BTreeMap::from([
-            (knowledge_tag("he"), KnowledgeSenseId::from_bytes(DOG_HE)),
+            (
+                knowledge_tag("sr-Cyrl"),
+                KnowledgeSenseId::from_bytes(DOG_SR),
+            ),
             (knowledge_tag("ru"), KnowledgeSenseId::from_bytes(DOG_RU)),
         ]);
         Ok(LookupResult {
@@ -389,7 +396,7 @@ impl ActiveSourceStore for ActiveVersions {
 }
 
 /// `learning` store with the one operation record `USED_OPERATION`. It holds the Draft
-/// entries `UNIT` and `OLDER_UNIT` with `he` missing, reachable by id and in the list.
+/// entries `UNIT` and `OLDER_UNIT` with `sr-Cyrl` missing, reachable by id and in the list.
 struct Units;
 
 fn draft_entry(id: [u8; 16]) -> EntryRecord {
@@ -642,8 +649,8 @@ fn create_body() -> Value {
         "conceptId": "d0d0d0d0-d0d0-d0d0-d0d0-d0d0d0d0d0d0",
         "selections": {
             "en": "11111111-1111-1111-1111-111111111111",
-            "he": "13131313-1313-1313-1313-131313131313",
             "ru": "12121212-1212-1212-1212-121212121212",
+            "sr-Cyrl": "13131313-1313-1313-1313-131313131313",
         },
     })
 }
@@ -704,7 +711,7 @@ async fn vocabulary_http_lookup_and_create_match_generated_schemas() -> Result<(
     schemas.check(LOOKUP_RESULT, &lookup.body)?;
     let meaning = &lookup.body["meanings"][0];
     let mut senses = vec![&meaning["typed"]];
-    for language in ["he", "ru"] {
+    for language in ["ru", "sr-Cyrl"] {
         senses.push(&meaning["translations"][language][0]);
     }
     for sense in senses {
@@ -720,7 +727,7 @@ async fn vocabulary_http_lookup_and_create_match_generated_schemas() -> Result<(
     ensure!(created.cache_control.as_deref() == Some("no-store"));
     schemas.check(VOCABULARY_ENTRY, &created.body)?;
     ensure!(created.body["status"] == "ready", "{}", created.body);
-    for language in ["en", "he", "ru"] {
+    for language in ["en", "ru", "sr-Cyrl"] {
         assert_full_attribution(&created.body["selections"][language])?;
     }
     Ok(())
@@ -745,18 +752,18 @@ async fn vocabulary_http_draft_detail_offers_a_sense_and_confirm_answers_ready()
     schemas.check(VOCABULARY_ENTRY_DETAIL, &detail.body)?;
     ensure!(detail.body["status"] == "draft", "{}", detail.body);
     ensure!(detail.body["languageSetVersion"] == DRAFT_SET_VERSION);
-    ensure!(detail.body["missingLanguages"] == json!(["he"]));
+    ensure!(detail.body["missingLanguages"] == json!(["sr-Cyrl"]));
     ensure!(detail.body["glossEn"] == "a domesticated canine");
     let available = detail.body["availableForMissing"]
         .as_object()
         .context("availableForMissing is not an object")?;
-    ensure!(available.keys().eq(["he"]), "{}", detail.body);
-    let offered = &available["he"][0];
+    ensure!(available.keys().eq(["sr-Cyrl"]), "{}", detail.body);
+    let offered = &available["sr-Cyrl"][0];
     assert_full_attribution(offered)?;
 
     let sense_id = offered["senseId"].as_str().context("senseId")?;
     let path = format!("{DRAFT_ENTRY_PATH}/selections");
-    let confirmed = post(&app, &path, &confirm_body("he", sense_id)).await?;
+    let confirmed = post(&app, &path, &confirm_body("sr-Cyrl", sense_id)).await?;
     ensure!(
         confirmed.status == StatusCode::OK,
         "confirm: {}",
@@ -766,13 +773,13 @@ async fn vocabulary_http_draft_detail_offers_a_sense_and_confirm_answers_ready()
     schemas.check(VOCABULARY_ENTRY, &confirmed.body)?;
     ensure!(confirmed.body["status"] == "ready", "{}", confirmed.body);
     ensure!(confirmed.body["missingLanguages"] == json!([]));
-    ensure!(confirmed.body["selections"]["he"]["senseId"] == sense_id);
+    ensure!(confirmed.body["selections"]["sr-Cyrl"]["senseId"] == sense_id);
     Ok(())
 }
 
 #[tokio::test]
 async fn vocabulary_http_detail_and_confirm_refusals_use_declared_codes() -> Result<()> {
-    const HE: &str = "13131313-1313-1313-1313-131313131313";
+    const SR: &str = "13131313-1313-1313-1313-131313131313";
     const UNKNOWN: &str = "99999999-9999-9999-9999-999999999999";
     let schemas = Schemas::load()?;
     let app = app(Some(route_state(true)));
@@ -780,7 +787,12 @@ async fn vocabulary_http_detail_and_confirm_refusals_use_declared_codes() -> Res
     for id in [UNKNOWN, "not-a-uuid"] {
         let path = format!("{VOCABULARY_ENTRIES_PATH}/{id}");
         let detail = send(&app, "GET", &path, Body::empty()).await?;
-        let confirm = post(&app, &format!("{path}/selections"), &confirm_body("he", HE)).await?;
+        let confirm = post(
+            &app,
+            &format!("{path}/selections"),
+            &confirm_body("sr-Cyrl", SR),
+        )
+        .await?;
         for reply in [detail, confirm] {
             ensure!(reply.status == StatusCode::NOT_FOUND, "{}", reply.body);
             ensure!(reply.body["code"] == "not_found", "{}", reply.body);
@@ -790,10 +802,10 @@ async fn vocabulary_http_detail_and_confirm_refusals_use_declared_codes() -> Res
 
     let path = format!("{DRAFT_ENTRY_PATH}/selections");
     for (body, status, code) in [
-        (confirm_body("ru", HE), 422, "language_not_missing"),
-        (confirm_body("he", UNKNOWN), 409, "knowledge_changed"),
+        (confirm_body("ru", SR), 422, "language_not_missing"),
+        (confirm_body("sr-Cyrl", UNKNOWN), 409, "knowledge_changed"),
         (
-            json!({"language": "he", "senseId": HE}),
+            json!({"language": "sr-Cyrl", "senseId": SR}),
             400,
             "invalid_input",
         ),
@@ -824,7 +836,7 @@ async fn vocabulary_http_list_pages_by_cursor_and_rejects_bad_queries() -> Resul
         ensure!(entries.len() == 1, "{}", page.body);
         ensure!(entries[0]["entryId"] == id, "{}", page.body);
         ensure!(entries[0]["status"] == "draft", "{}", page.body);
-        ensure!(entries[0]["missingLanguages"] == json!(["he"]));
+        ensure!(entries[0]["missingLanguages"] == json!(["sr-Cyrl"]));
         let cursor = page.body.get("nextCursor").and_then(Value::as_str);
         ensure!(cursor.is_some() == has_next, "{}", page.body);
         if let Some(cursor) = cursor {
