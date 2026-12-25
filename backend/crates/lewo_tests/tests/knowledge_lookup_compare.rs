@@ -2005,7 +2005,7 @@ fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result
 }
 
 #[test]
-fn two_meanings_with_equal_identity_are_taken_together() -> Result<()> {
+fn two_meanings_with_one_logical_key_are_taken_together() -> Result<()> {
     // Two senses of `colour` with one gloss, each with its own Russian translation.
     let first = small_meaning("colour", LIGHT, &[("ru", "цвет")]);
     let mut second = small_meaning("colour", LIGHT, &[("ru", "окраска")]);
