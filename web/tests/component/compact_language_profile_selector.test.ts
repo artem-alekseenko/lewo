@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import CompactLanguageProfileSelector from "@/features/onboarding/interface/components/compact_language_profile_selector.vue";
 import { parseScreenDocument } from "@/shared/contracts/validate";
+import { withCatalogueDocument } from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
@@ -26,7 +27,7 @@ function compactDocument(): Record<string, unknown> {
   if (!parsed.ok) {
     throw new Error("expected compact-with-guided-fallback fixture to parse");
   }
-  return parsed.value as Record<string, unknown>;
+  return withCatalogueDocument(parsed.value as Record<string, unknown>);
 }
 
 function compactPrimary(): {
@@ -98,9 +99,10 @@ describe("compact_language_profile_selector component", () => {
       wrapper.get('.compact-language-profile-selector__targets [data-option-id="en"] input')
         .attributes("type"),
     ).toBe("checkbox");
+    // No catalogue language is right-to-left; each option keeps its own `dir`.
     expect(
-      wrapper.get('[data-option-id="ar"]').attributes("dir"),
-    ).toBe("rtl");
+      wrapper.get('[data-option-id="sr-Cyrl"]').attributes("dir"),
+    ).toBe("ltr");
 
     const advance = wrapper.get("button");
     expect(advance.attributes("data-action-type")).toBe("advance");
@@ -113,10 +115,10 @@ describe("compact_language_profile_selector component", () => {
       .get(".compact-language-profile-selector__native [data-option-id=\"en\"] input")
       .setValue(true);
     await wrapper
-      .get(".compact-language-profile-selector__learning [data-option-id=\"de\"] input")
+      .get(".compact-language-profile-selector__learning [data-option-id=\"sr-Latn\"] input")
       .setValue(true);
     await wrapper
-      .get(".compact-language-profile-selector__targets [data-option-id=\"es\"] input")
+      .get(".compact-language-profile-selector__targets [data-option-id=\"ru\"] input")
       .setValue(true);
     await advance.trigger("click");
 
@@ -125,8 +127,8 @@ describe("compact_language_profile_selector component", () => {
         {
           action: component.advanceAction,
           nativeOptionId: "en",
-          learningOptionId: "de",
-          targetOptionIds: ["es"],
+          learningOptionId: "sr-Latn",
+          targetOptionIds: ["ru"],
         },
       ],
     ]);
@@ -176,7 +178,7 @@ describe("compact_language_profile_selector component", () => {
       .get(".compact-language-profile-selector__native [data-option-id=\"en\"] input")
       .setValue(true);
     await wrapper
-      .get(".compact-language-profile-selector__learning [data-option-id=\"de\"] input")
+      .get(".compact-language-profile-selector__learning [data-option-id=\"sr-Latn\"] input")
       .setValue(true);
     await wrapper
       .get(".compact-language-profile-selector__targets [data-option-id=\"en\"] input")
