@@ -48,7 +48,7 @@ const OTHER_CORRELATION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb04";
 type ReviewedCatalogue = {
   readonly options: readonly {
     readonly languageOptionId: string;
-    readonly languageSubtag: string;
+    readonly bcp47Tag: string;
   }[];
 };
 
@@ -85,21 +85,21 @@ type TestWindow = Window & {
   };
 };
 
-function optionIdForSubtag(subtag: string): string {
+function optionIdForTag(tag: string): string {
   const catalogue = JSON.parse(
     readFileSync(REVIEWED_CATALOGUE_PATH, "utf8"),
   ) as ReviewedCatalogue;
-  const option = catalogue.options.find((entry) => entry.languageSubtag === subtag);
+  const option = catalogue.options.find((entry) => entry.bcp47Tag === tag);
   if (option === undefined) {
-    throw new Error(`reviewed catalogue is missing languageSubtag ${subtag}`);
+    throw new Error(`reviewed catalogue is missing bcp47Tag ${tag}`);
   }
   return option.languageOptionId;
 }
 
-const NATIVE_OPTION_ID = optionIdForSubtag("en");
-const LEARNING_OPTION_ID = optionIdForSubtag("ar");
-const CHANGED_LEARNING_OPTION_ID = optionIdForSubtag("ru");
-const TARGET_OPTION_ID = optionIdForSubtag("he");
+const NATIVE_OPTION_ID = optionIdForTag("en");
+const LEARNING_OPTION_ID = optionIdForTag("ru");
+const CHANGED_LEARNING_OPTION_ID = optionIdForTag("sr-Cyrl");
+const TARGET_OPTION_ID = optionIdForTag("sr-Latn");
 
 function jsonBody(request: Request): Record<string, unknown> {
   const raw = request.postData();

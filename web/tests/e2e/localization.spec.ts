@@ -46,34 +46,25 @@ type PresentationLocale = "en" | "ar" | "he";
  */
 const LOCALIZED_DISPLAY_NAMES = {
   en: {
-    ar: "Arabic",
-    fr: "French",
-    he: "Hebrew",
-    it: "Italian",
-    zh_hans: "Simplified Chinese",
-    zh_hant: "Traditional Chinese",
-    pt_br: "Portuguese (Brazil)",
-    pt_pt: "Portuguese (Portugal)",
+    en: "English",
+    ru: "Russian",
+    sr: "Serbian",
+    sr_cyrl: "Serbian (Cyrillic)",
+    sr_latn: "Serbian (Latin)",
   },
   ar: {
-    ar: "العربية",
-    fr: "الفرنسية",
-    he: "العبرية",
-    it: "الإيطالية",
-    zh_hans: "الصينية المبسطة",
-    zh_hant: "الصينية التقليدية",
-    pt_br: "البرتغالية (البرازيل)",
-    pt_pt: "البرتغالية (البرتغال)",
+    en: "الإنجليزية",
+    ru: "الروسية",
+    sr: "الصربية",
+    sr_cyrl: "الصربية (السيريلية)",
+    sr_latn: "الصربية (اللاتينية)",
   },
   he: {
-    ar: "ערבית",
-    fr: "צרפתית",
-    he: "עברית",
-    it: "איטלקית",
-    zh_hans: "סינית פשוטה",
-    zh_hant: "סינית מסורתית",
-    pt_br: "פורטוגזית (ברזיל)",
-    pt_pt: "פורטוגזית (פורטוגל)",
+    en: "אנגלית",
+    ru: "רוסית",
+    sr: "סרבית",
+    sr_cyrl: "סרבית (קירילית)",
+    sr_latn: "סרבית (לטינית)",
   },
 } as const;
 
@@ -150,28 +141,17 @@ function optionForTag(tag: string): ReviewedCatalogueOption {
   return option;
 }
 
-const ARABIC = optionForTag("ar");
-const FRENCH = optionForTag("fr");
-const HEBREW = optionForTag("he");
-const ITALIAN = optionForTag("it");
+/**
+ * The five catalogue options (feature 030). No catalogue language is
+ * right-to-left: right-to-left reading is covered by the `ar` and `he`
+ * interface locales, which are not product languages.
+ */
 const ENGLISH = optionForTag("en");
-const ZH_HANS = optionForTag("zh-Hans");
-const ZH_HANT = optionForTag("zh-Hant");
-const ZH = optionForTag("zh");
-const PT_BR = optionForTag("pt-BR");
-const PT_PT = optionForTag("pt-PT");
+const RUSSIAN = optionForTag("ru");
+const SR = optionForTag("sr");
 const SR_CYRL = optionForTag("sr-Cyrl");
 const SR_LATN = optionForTag("sr-Latn");
-const REPRESENTATIVE_LABEL_OPTIONS = [
-  ARABIC,
-  FRENCH,
-  HEBREW,
-  ITALIAN,
-  ZH_HANS,
-  ZH_HANT,
-  PT_BR,
-  PT_PT,
-] as const;
+const CATALOGUE_LANGUAGE_OPTIONS = [ENGLISH, RUSSIAN, SR, SR_CYRL, SR_LATN] as const;
 
 function displayNameKey(option: ReviewedCatalogueOption): DisplayNameKey {
   const key = option.localizedNameKey.replace(/^language\./, "");
@@ -230,57 +210,42 @@ function catalogLanguage(
   return found as CatalogLanguage;
 }
 
-function assertDistinctScriptRegionRtl(document: ScreenDocumentBody): void {
-  const arabic = catalogLanguage(document, "ar");
-  const hebrew = catalogLanguage(document, "he");
-  const zhHans = catalogLanguage(document, "zh-Hans");
-  const zhHant = catalogLanguage(document, "zh-Hant");
-  const zh = catalogLanguage(document, "zh");
-  const ptBr = catalogLanguage(document, "pt-BR");
-  const ptPt = catalogLanguage(document, "pt-PT");
+function assertCatalogueOptionIdentity(document: ScreenDocumentBody): void {
+  for (const option of CATALOGUE_LANGUAGE_OPTIONS) {
+    const language = catalogLanguage(document, option.bcp47Tag);
+    expect(language.optionId).toBe(option.languageOptionId);
+    expect(language.direction).toBe(option.direction);
+    expect(language.direction).toBe("ltr");
+    expect(language.region).toBeUndefined();
+    expect(language.nativeName).toBe(option.autonymNfc);
+    assertNfc(language.nativeName ?? "");
+  }
+  expect(
+    new Set(CATALOGUE_LANGUAGE_OPTIONS.map((option) => option.languageOptionId)).size,
+  ).toBe(CATALOGUE_LANGUAGE_OPTIONS.length);
+
+  const english = catalogLanguage(document, "en");
+  const russian = catalogLanguage(document, "ru");
+  const sr = catalogLanguage(document, "sr");
   const srCyrl = catalogLanguage(document, "sr-Cyrl");
   const srLatn = catalogLanguage(document, "sr-Latn");
 
-  expect(arabic.optionId).toBe(ARABIC.languageOptionId);
-  expect(arabic.direction).toBe("rtl");
-  expect(arabic.script).toBeUndefined();
-  expect(arabic.region).toBeUndefined();
-  expect(arabic.nativeName).toBe(ARABIC.autonymNfc);
-  assertNfc(arabic.nativeName ?? "");
+  expect(english.script).toBeUndefined();
+  expect(russian.script).toBeUndefined();
+  expect(english.requiresExplicitScript).toBe(false);
+  expect(russian.requiresExplicitScript).toBe(false);
 
-  expect(hebrew.optionId).toBe(HEBREW.languageOptionId);
-  expect(hebrew.optionId).not.toBe(arabic.optionId);
-  expect(hebrew.direction).toBe("rtl");
-  expect(hebrew.nativeName).toBe(HEBREW.autonymNfc);
-  assertNfc(hebrew.nativeName ?? "");
-
-  expect(zhHans.optionId).toBe(ZH_HANS.languageOptionId);
-  expect(zhHant.optionId).toBe(ZH_HANT.languageOptionId);
-  expect(zh.optionId).toBe(ZH.languageOptionId);
-  expect(new Set([zhHans.optionId, zhHant.optionId, zh.optionId]).size).toBe(3);
-  expect(zhHans.script).toBe("Hans");
-  expect(zhHant.script).toBe("Hant");
-  expect(zh.requiresExplicitScript).toBe(true);
-  expect(zhHans.nativeName).toBe(ZH_HANS.autonymNfc);
-  expect(zhHant.nativeName).toBe(ZH_HANT.autonymNfc);
-  assertNfc(zhHans.nativeName ?? "");
-  assertNfc(zhHant.nativeName ?? "");
-
-  expect(ptBr.optionId).toBe(PT_BR.languageOptionId);
-  expect(ptPt.optionId).toBe(PT_PT.languageOptionId);
-  expect(ptBr.optionId).not.toBe(ptPt.optionId);
-  expect(ptBr.region).toBe("BR");
-  expect(ptPt.region).toBe("PT");
-  expect(ptBr.nativeName).toBe(PT_BR.autonymNfc);
-  expect(ptPt.nativeName).toBe(PT_PT.autonymNfc);
-  assertNfc(ptBr.nativeName ?? "");
-  assertNfc(ptPt.nativeName ?? "");
+  expect(sr.optionId).toBe(SR.languageOptionId);
+  expect(sr.script).toBeUndefined();
+  expect(sr.requiresExplicitScript).toBe(true);
 
   expect(srCyrl.optionId).toBe(SR_CYRL.languageOptionId);
   expect(srLatn.optionId).toBe(SR_LATN.languageOptionId);
   expect(srCyrl.script).toBe("Cyrl");
   expect(srLatn.script).toBe("Latn");
-  expect(srCyrl.optionId).not.toBe(srLatn.optionId);
+  expect(srCyrl.requiresExplicitScript).toBe(false);
+  expect(srLatn.requiresExplicitScript).toBe(false);
+  expect(new Set([sr.optionId, srCyrl.optionId, srLatn.optionId]).size).toBe(3);
 }
 
 async function openOnboarding(
@@ -327,7 +292,7 @@ async function openOnboarding(
   expect(requested).toBe(requestedLocale);
   const document = (await resolveHttp.json()) as ScreenDocumentBody;
   expect(document.locale).toBe(requestedLocale);
-  assertDistinctScriptRegionRtl(document);
+  assertCatalogueOptionIdentity(document);
   return document;
 }
 
@@ -361,7 +326,7 @@ async function expectLocalizedOptionLabels(
   page: Page,
   locale: PresentationLocale,
 ): Promise<void> {
-  for (const option of REPRESENTATIVE_LABEL_OPTIONS) {
+  for (const option of CATALOGUE_LANGUAGE_OPTIONS) {
     const label = page.locator(`[data-option-id="${option.languageOptionId}"]`);
     const name = localizedDisplayName(option, locale);
     const nameEl = label.locator(".language-role-selector__option-name");
@@ -393,45 +358,71 @@ async function expectLogicalNativeFocusOrder(
     CATALOGUE.options.map((option) => option.languageOptionId),
   );
 
-  await expect(page.locator(`[data-option-id="${ARABIC.languageOptionId}"]`)).toHaveAttribute(
-    "dir",
-    "rtl",
-  );
-  await expect(page.locator(`[data-option-id="${HEBREW.languageOptionId}"]`)).toHaveAttribute(
-    "dir",
-    "rtl",
-  );
-  await expect(page.locator(`[data-option-id="${ENGLISH.languageOptionId}"]`)).toHaveAttribute(
-    "dir",
-    "ltr",
-  );
-  await expect(page.locator(`[data-option-id="${ZH_HANS.languageOptionId}"]`)).toHaveAttribute(
-    "dir",
-    "ltr",
-  );
-  await expect(page.locator(`[data-option-id="${PT_BR.languageOptionId}"]`)).toHaveAttribute(
-    "dir",
-    "ltr",
-  );
+  // No catalogue language is right-to-left: each option keeps its own `ltr`
+  // direction inside the right-to-left interface of the `ar` and `he` locales.
+  for (const option of CATALOGUE_LANGUAGE_OPTIONS) {
+    await expect(page.locator(`[data-option-id="${option.languageOptionId}"]`)).toHaveAttribute(
+      "dir",
+      "ltr",
+    );
+  }
 
   await expectLocalizedOptionLabels(page, locale);
 
+  // Focus order: prompt, then the selected radio button, then confirmation.
+  // English is selected by its catalogue ID first, so Tab lands on English and
+  // no option outside the catalogue options is ever selected.
   const prompt = page.locator(".language-role-selector__prompt");
   await expect(prompt).toBeFocused();
-  await page.keyboard.press("Tab");
-  const firstInput = page.locator(
-    `[data-option-id="${optionIds[0] ?? ""}"] input`,
+  const englishInput = page.locator(
+    `[data-option-id="${ENGLISH.languageOptionId}"] input`,
   );
-  await expect(firstInput).toBeFocused();
-  await firstInput.check();
+  await englishInput.check();
+  await prompt.focus();
+  await page.keyboard.press("Tab");
+  await expect(englishInput).toBeFocused();
+  await expect(englishInput).toBeChecked();
   await page.keyboard.press("Tab");
   await expect(page.locator('[data-action-type="confirm_role"]')).toBeFocused();
-  const secondId = optionIds[1];
-  if (secondId !== undefined) {
-    await firstInput.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.locator(`[data-option-id="${secondId}"] input`)).toBeFocused();
+
+  // Arrow keys move the selection to the next radio button, so they are
+  // exercised only between two neighbouring catalogue options, preferring a
+  // pair that includes English. English is selected again afterwards.
+  const [fromId, toId] = adjacentCatalogueOptionPair(optionIds);
+  await page.locator(`[data-option-id="${fromId}"] input`).focus();
+  await page.keyboard.press("ArrowDown");
+  const toInput = page.locator(`[data-option-id="${toId}"] input`);
+  await expect(toInput).toBeFocused();
+  await expect(toInput).toBeChecked();
+  await englishInput.check();
+  await expect(englishInput).toBeChecked();
+}
+
+/**
+ * Returns the first pair of neighbouring options in display order that are
+ * both catalogue options, preferring a pair that includes English.
+ */
+function adjacentCatalogueOptionPair(
+  optionIds: readonly string[],
+): readonly [string, string] {
+  const permitted = new Set(
+    CATALOGUE_LANGUAGE_OPTIONS.map((option) => option.languageOptionId),
+  );
+  const pairs: (readonly [string, string])[] = [];
+  for (let index = 0; index + 1 < optionIds.length; index += 1) {
+    const from = optionIds[index] ?? "";
+    const to = optionIds[index + 1] ?? "";
+    if (permitted.has(from) && permitted.has(to)) {
+      pairs.push([from, to]);
+    }
   }
+  const pair =
+    pairs.find((candidate) => candidate.includes(ENGLISH.languageOptionId)) ??
+    pairs[0];
+  if (pair === undefined) {
+    throw new Error("no two neighbouring catalogue options for arrow-key navigation");
+  }
+  return pair;
 }
 
 async function selectRoleOption(page: Page, role: string, optionId: string): Promise<void> {
@@ -479,9 +470,9 @@ async function expectRtlTargetCountBoundaries(
 ): Promise<void> {
   const copy = TARGET_COUNT_COPY[locale];
   const optionIds = [
-    PT_BR.languageOptionId,
-    PT_PT.languageOptionId,
-    ZH_HANS.languageOptionId,
+    SR_LATN.languageOptionId,
+    SR_CYRL.languageOptionId,
+    RUSSIAN.languageOptionId,
   ] as const;
   await confirmTargetSelection(page, [optionIds[0]]);
   await expectTargetCountCopy(page, copy[1]);
@@ -530,9 +521,9 @@ test.describe("localization e2e (T240)", () => {
       );
       await expectLogicalNativeFocusOrder(page, "ar");
 
-      await page.locator(`[data-option-id="${ARABIC.languageOptionId}"] input`).check();
+      await page.locator(`[data-option-id="${ENGLISH.languageOptionId}"] input`).check();
       await page.locator('[data-action-type="confirm_role"]').click();
-      await selectRoleOption(page, "learning", HEBREW.languageOptionId);
+      await selectRoleOption(page, "learning", RUSSIAN.languageOptionId);
       await expectRtlTargetCountBoundaries(page, "ar");
       await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "rtl");
     });
@@ -541,7 +532,7 @@ test.describe("localization e2e (T240)", () => {
   test.describe("Hebrew RTL (AC-US5-003, FR-LS-011)", () => {
     test.use({ locale: "he" });
 
-    test("preserves Hebrew reading and focus order with distinct RTL options", async ({
+    test("preserves Hebrew reading and focus order with catalogue options", async ({
       page,
     }) => {
       const document = await openOnboarding(page, "he");
@@ -551,17 +542,17 @@ test.describe("localization e2e (T240)", () => {
         "השלימו את פרופיל השפה.",
       );
       await expectLogicalNativeFocusOrder(page, "he");
-      await page.locator(`[data-option-id="${HEBREW.languageOptionId}"] input`).check();
+      await page.locator(`[data-option-id="${ENGLISH.languageOptionId}"] input`).check();
       await page.locator('[data-action-type="confirm_role"]').click();
-      await selectRoleOption(page, "learning", ARABIC.languageOptionId);
+      await selectRoleOption(page, "learning", RUSSIAN.languageOptionId);
       await expectRtlTargetCountBoundaries(page, "he");
     });
   });
 
-  test.describe("script and region save/reload (AC-US5-004, FR-LS-011)", () => {
+  test.describe("script save/reload (AC-US5-004, FR-LS-011)", () => {
     test.use({ locale: "en" });
 
-    test("saves and reloads script-qualified and regional option IDs", async ({
+    test("saves and reloads script-qualified option IDs", async ({
       page,
     }) => {
       const document = await openOnboarding(page, "en");
@@ -571,28 +562,28 @@ test.describe("localization e2e (T240)", () => {
       await page.locator('[data-action-type="advance"]').click();
       await expect(page.locator('section[data-role="native"]')).toBeVisible();
       await expectLocalizedOptionLabels(page, "en");
-      await selectRoleOption(page, "native", ZH_HANS.languageOptionId);
-      await selectRoleOption(page, "learning", ZH_HANT.languageOptionId);
+      await selectRoleOption(page, "native", ENGLISH.languageOptionId);
+      await selectRoleOption(page, "learning", RUSSIAN.languageOptionId);
       await expect(page.locator('section[data-role="target"]')).toBeVisible();
       await expect(
-        page.locator(`[data-option-id="${PT_BR.languageOptionId}"]`),
+        page.locator(`[data-option-id="${SR_LATN.languageOptionId}"]`),
       ).toBeVisible();
       await expect(
-        page.locator(`[data-option-id="${PT_PT.languageOptionId}"]`),
+        page.locator(`[data-option-id="${SR_CYRL.languageOptionId}"]`),
       ).toBeVisible();
       await expect(
-        page.locator(`[data-option-id="${ZH.languageOptionId}"]`),
+        page.locator(`[data-option-id="${SR.languageOptionId}"]`),
       ).toBeVisible();
-      await confirmTargetSelection(page, [PT_BR.languageOptionId]);
+      await confirmTargetSelection(page, [SR_LATN.languageOptionId]);
       await expectTargetCountCopy(page, TARGET_COUNT_COPY.en[1]);
       await goBackFromConfirmation(page);
       await confirmTargetSelection(page, [
-        PT_BR.languageOptionId,
-        PT_PT.languageOptionId,
+        SR_LATN.languageOptionId,
+        SR_CYRL.languageOptionId,
       ]);
       await expectTargetCountCopy(page, TARGET_COUNT_COPY.en[2]);
       await goBackFromConfirmation(page);
-      await confirmTargetSelection(page, [PT_BR.languageOptionId]);
+      await confirmTargetSelection(page, [SR_LATN.languageOptionId]);
       await expectTargetCountCopy(page, TARGET_COUNT_COPY.en[1]);
       await page.locator('[data-action-type="advance"]').click();
       await expect(page.locator(".onboarding-view__required")).toHaveAttribute(
@@ -610,11 +601,11 @@ test.describe("localization e2e (T240)", () => {
       const mutationHttp = await mutationResponse;
       expect(mutationHttp.ok()).toBe(true);
       const mutation = jsonBody(mutationHttp.request());
-      expect(mutation.nativeLanguageOptionId).toBe(ZH_HANS.languageOptionId);
-      expect(mutation.learningLanguageOptionId).toBe(ZH_HANT.languageOptionId);
-      expect(mutation.targetLanguageOptionIds).toEqual([PT_BR.languageOptionId]);
-      expect(mutation.targetLanguageOptionIds).not.toContain(PT_PT.languageOptionId);
-      expect(mutation.targetLanguageOptionIds).not.toContain(ZH.languageOptionId);
+      expect(mutation.nativeLanguageOptionId).toBe(ENGLISH.languageOptionId);
+      expect(mutation.learningLanguageOptionId).toBe(RUSSIAN.languageOptionId);
+      expect(mutation.targetLanguageOptionIds).toEqual([SR_LATN.languageOptionId]);
+      expect(mutation.targetLanguageOptionIds).not.toContain(SR_CYRL.languageOptionId);
+      expect(mutation.targetLanguageOptionIds).not.toContain(SR.languageOptionId);
 
       await expect(page.locator(".onboarding-view")).toHaveAttribute(
         "data-phase",
@@ -633,28 +624,28 @@ test.describe("localization e2e (T240)", () => {
       };
       expect(profileBody.version).toBe(1);
       expect(profileBody.nativeLanguage).toMatchObject({
-        optionId: ZH_HANS.languageOptionId,
-        tag: "zh-Hans",
-        script: "Hans",
+        optionId: ENGLISH.languageOptionId,
+        tag: "en",
         direction: "ltr",
       });
+      expect(profileBody.nativeLanguage?.script).toBeUndefined();
       expect(profileBody.learningLanguage).toMatchObject({
-        optionId: ZH_HANT.languageOptionId,
-        tag: "zh-Hant",
-        script: "Hant",
+        optionId: RUSSIAN.languageOptionId,
+        tag: "ru",
         direction: "ltr",
       });
+      expect(profileBody.learningLanguage?.script).toBeUndefined();
       expect(profileBody.targetLanguages).toEqual([
         expect.objectContaining({
-          optionId: PT_BR.languageOptionId,
-          tag: "pt-BR",
-          region: "BR",
+          optionId: SR_LATN.languageOptionId,
+          tag: "sr-Latn",
+          script: "Latn",
           direction: "ltr",
         }),
       ]);
-      expect(profileBody.nativeLanguage?.nativeName).toBe(ZH_HANS.autonymNfc);
-      expect(profileBody.learningLanguage?.nativeName).toBe(ZH_HANT.autonymNfc);
-      expect(profileBody.targetLanguages?.[0]?.nativeName).toBe(PT_BR.autonymNfc);
+      expect(profileBody.nativeLanguage?.nativeName).toBe(ENGLISH.autonymNfc);
+      expect(profileBody.learningLanguage?.nativeName).toBe(RUSSIAN.autonymNfc);
+      expect(profileBody.targetLanguages?.[0]?.nativeName).toBe(SR_LATN.autonymNfc);
       assertNfc(profileBody.nativeLanguage?.nativeName ?? "");
       assertNfc(profileBody.learningLanguage?.nativeName ?? "");
       assertNfc(profileBody.targetLanguages?.[0]?.nativeName ?? "");
@@ -662,9 +653,9 @@ test.describe("localization e2e (T240)", () => {
       const stored = await guided?.loadPersistedLanguageSetVersionOne();
       expect(stored).toEqual({
         version: 1,
-        nativeOptionId: ZH_HANS.languageOptionId,
-        learningOptionId: ZH_HANT.languageOptionId,
-        targetOptionIds: [PT_BR.languageOptionId],
+        nativeOptionId: ENGLISH.languageOptionId,
+        learningOptionId: RUSSIAN.languageOptionId,
+        targetOptionIds: [SR_LATN.languageOptionId],
       });
 
       await installFakeAuth(page);
@@ -677,25 +668,23 @@ test.describe("localization e2e (T240)", () => {
       await page.reload();
       const reloaded = (await (await reloadResolve).json()) as ScreenDocumentBody;
       expect(reloaded.currentProfile?.nativeLanguage?.optionId).toBe(
-        ZH_HANS.languageOptionId,
+        ENGLISH.languageOptionId,
       );
-      expect(reloaded.currentProfile?.nativeLanguage?.script).toBe("Hans");
       expect(reloaded.currentProfile?.learningLanguage?.optionId).toBe(
-        ZH_HANT.languageOptionId,
+        RUSSIAN.languageOptionId,
       );
-      expect(reloaded.currentProfile?.learningLanguage?.script).toBe("Hant");
       expect(reloaded.currentProfile?.targetLanguages).toEqual([
         expect.objectContaining({
-          optionId: PT_BR.languageOptionId,
-          region: "BR",
-          tag: "pt-BR",
+          optionId: SR_LATN.languageOptionId,
+          script: "Latn",
+          tag: "sr-Latn",
         }),
       ]);
-      expect(reloaded.currentProfile?.nativeLanguage?.optionId).not.toBe(
-        ZH_HANT.languageOptionId,
+      expect(reloaded.currentProfile?.targetLanguages?.[0]?.optionId).not.toBe(
+        SR_CYRL.languageOptionId,
       );
       expect(reloaded.currentProfile?.targetLanguages?.[0]?.optionId).not.toBe(
-        PT_PT.languageOptionId,
+        SR.languageOptionId,
       );
     });
   });
