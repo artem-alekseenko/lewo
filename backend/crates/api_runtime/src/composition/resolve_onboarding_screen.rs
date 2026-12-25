@@ -576,7 +576,7 @@ impl ResolveOnboardingScreen {
         let (issued_at, expires_at, cache_until) =
             document_time_window(authorized.operation_expires_at())?;
         let locale = plan.selected_locale().clone();
-        let direction = presentation_direction(catalogue.options(), locale.as_str());
+        let direction = presentation_direction(locale.as_str());
         let manifest = required_component_manifest(plan.required_sections());
         let schema_version = SchemaVersion::new(plan.schema_version().as_str())
             .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
@@ -954,18 +954,35 @@ fn document_time_window(
     ))
 }
 
-fn presentation_direction(
-    options: &[language_profile::domain::catalogue::LanguageOptionRevision],
-    locale: &str,
-) -> TextDirection {
-    options
-        .iter()
-        .find(|option| option.bcp47_tag().as_str() == locale)
-        .map(|option| match option.direction() {
-            language_profile::domain::catalogue::TextDirection::Ltr => TextDirection::Ltr,
-            language_profile::domain::catalogue::TextDirection::Rtl => TextDirection::Rtl,
-        })
-        .unwrap_or(TextDirection::Ltr)
+/// Right-to-left ISO 15924 script subtags (Unicode bidirectional class R/AL).
+const RTL_SCRIPTS: &[&str] = &["adlm", "arab", "hebr", "nkoo", "rohg", "syrc", "thaa"];
+
+/// Primary language subtags whose default script (CLDR likely subtags) is right-to-left.
+const RTL_LANGUAGES: &[&str] = &[
+    "ar", "ckb", "dv", "fa", "he", "iw", "ks", "ps", "sd", "ug", "ur", "yi",
+];
+
+/// Direction of the interface locale itself.
+///
+/// The interface locale is not a catalogue language, so its direction never comes from
+/// catalogue options. An explicit script subtag decides; without one the primary language's
+/// default script decides.
+fn presentation_direction(locale: &str) -> TextDirection {
+    let mut subtags = locale.split('-');
+    let language = subtags.next().unwrap_or_default().to_ascii_lowercase();
+    let script = subtags
+        .next()
+        .filter(|subtag| subtag.len() == 4 && subtag.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(str::to_ascii_lowercase);
+    let rtl = match script {
+        Some(script) => RTL_SCRIPTS.contains(&script.as_str()),
+        None => RTL_LANGUAGES.contains(&language.as_str()),
+    };
+    if rtl {
+        TextDirection::Rtl
+    } else {
+        TextDirection::Ltr
+    }
 }
 
 fn guided_baseline_allowlists() -> Result<ScreenAllowlists, ResolveOnboardingScreenError> {
@@ -1351,6 +1368,19 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn presentation_direction_follows_the_interface_locale_not_the_catalogue() {
+        for rtl in ["ar", "he", "ar-EG", "fa", "ur-PK", "az-Arab", "en-Hebr"] {
+            assert_eq!(presentation_direction(rtl), TextDirection::Rtl, "{rtl}");
+        }
+        for ltr in [
+            "en", "ru", "sr", "sr-Cyrl", "sr-Latn", "pt-BR", "ku", "ks-Deva",
+        ] {
+            assert_eq!(presentation_direction(ltr), TextDirection::Ltr, "{ltr}");
+        }
+        assert_eq!(presentation_direction("az-arab"), TextDirection::Rtl);
+    }
 
     use async_trait::async_trait;
     use language_profile::application::ports::catalogue_repository::{

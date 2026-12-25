@@ -44,7 +44,11 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 use tower::ServiceExt;
 use url::Url;
 
-const APPROVED_V1_DIGEST: &str = "600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08";
+/// Version, option count and digest of the embedded `catalogue.json` (030 data-model.md).
+const EMBEDDED_CATALOGUE_VERSION: u64 = 2;
+const EMBEDDED_OPTION_COUNT: usize = 5;
+const EMBEDDED_CATALOGUE_DIGEST: &str =
+    "247776e6fa7d11466b9657c7a2db66b0b9c57e394233ae6f12400b4dfbb92757";
 const MIGRATE_OK: &str = r#"#!/bin/sh
 set -eu
 printf '%s\n' migrate >> "$LEWO_WRAPPER_TEST_LOG"
@@ -109,8 +113,8 @@ fn profile_postgres_catalogue_source_matches_schema() -> Result<()> {
     // Exercise the production bounded adapter as well as the independent validator above.
     let parsed = parse_source_bytes(approved_source_bytes())?;
     assert_eq!(parsed.schema_version, 1);
-    assert_eq!(parsed.catalogue_version, 1);
-    assert_eq!(parsed.options.len(), 14);
+    assert_eq!(parsed.catalogue_version, EMBEDDED_CATALOGUE_VERSION);
+    assert_eq!(parsed.options.len(), EMBEDDED_OPTION_COUNT);
     Ok(())
 }
 
@@ -121,7 +125,7 @@ fn profile_postgres_catalogue_source_digest_matches() -> Result<()> {
     let recomputed = input.recompute_digest()?;
 
     assert_eq!(declared, recomputed);
-    assert_eq!(recomputed.to_hex(), APPROVED_V1_DIGEST);
+    assert_eq!(recomputed.to_hex(), EMBEDDED_CATALOGUE_DIGEST);
     assert_eq!(
         ValidatedCatalogue::try_from_input(input)?.digest(),
         recomputed
@@ -144,19 +148,19 @@ fn profile_postgres_catalogue_source_is_nfc() -> Result<()> {
         catalogue
             .options()
             .iter()
-            .any(|option| option.autonym_nfc().contains('ê'))
+            .any(|option| option.autonym_nfc() == "Русский")
     );
     assert!(
         catalogue
             .options()
             .iter()
-            .any(|option| option.autonym_nfc() == "繁體中文")
+            .any(|option| option.autonym_nfc() == "Српски / Srpski")
     );
     Ok(())
 }
 
 #[test]
-fn profile_postgres_catalogue_source_has_required_rtl_script_region_coverage() -> Result<()> {
+fn profile_postgres_catalogue_source_has_required_script_coverage() -> Result<()> {
     let source = embedded_input()?;
     let source_ids: Vec<LanguageOptionId> = source
         .options
@@ -170,58 +174,35 @@ fn profile_postgres_catalogue_source_has_required_rtl_script_region_coverage() -
     }));
 
     let catalogue = embedded_catalogue()?;
-    assert_eq!(catalogue.options().len(), 14);
+    assert_eq!(catalogue.options().len(), EMBEDDED_OPTION_COUNT);
     assert!(catalogue.has_required_role_coverage());
 
-    for required_tag in [
-        "ru", "en", "sr", "sr-Cyrl", "sr-Latn", "ar", "he", "pt-BR", "pt-PT", "zh", "zh-Hans",
-        "zh-Hant", "fr", "it",
-    ] {
-        assert!(
-            option_by_tag(&catalogue, required_tag).is_some(),
-            "missing {required_tag}"
-        );
+    let tags: Vec<&str> = catalogue
+        .options()
+        .iter()
+        .map(|option| option.bcp47_tag().as_str())
+        .collect();
+    assert_eq!(tags, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+
+    // Every option of version 2 is left-to-right, has no region and supports every role
+    // (030 data-model.md, Catalogue file).
+    assert!(catalogue.options().iter().all(|option| {
+        option.direction() == TextDirection::Ltr
+            && option.region_subtag().is_none()
+            && option.role_support().native()
+            && option.role_support().learning()
+            && option.role_support().target()
+    }));
+
+    let base = option_by_tag(&catalogue, "sr").context("ambiguous base option")?;
+    assert!(base.requires_script_selection());
+    assert!(base.script_subtag().is_none());
+    for script_tag in ["sr-Cyrl", "sr-Latn"] {
+        let sibling = option_by_tag(&catalogue, script_tag).context("script sibling")?;
+        assert!(sibling.script_subtag().is_some());
+        assert!(!sibling.requires_script_selection());
     }
 
-    for rtl_tag in ["ar", "he"] {
-        assert_eq!(
-            option_by_tag(&catalogue, rtl_tag).map(|option| option.direction()),
-            Some(TextDirection::Rtl)
-        );
-    }
-    assert!(
-        catalogue
-            .options()
-            .iter()
-            .any(|option| option.direction() == TextDirection::Ltr)
-    );
-
-    for (base_tag, script_tags) in [
-        ("sr", ["sr-Cyrl", "sr-Latn"]),
-        ("zh", ["zh-Hans", "zh-Hant"]),
-    ] {
-        let base = option_by_tag(&catalogue, base_tag).context("ambiguous base option")?;
-        assert!(base.requires_script_selection());
-        assert!(base.script_subtag().is_none());
-        for script_tag in script_tags {
-            let sibling = option_by_tag(&catalogue, script_tag).context("script sibling")?;
-            assert!(sibling.script_subtag().is_some());
-            assert!(!sibling.requires_script_selection());
-        }
-    }
-
-    assert_eq!(
-        option_by_tag(&catalogue, "pt-BR")
-            .and_then(|option| option.region_subtag())
-            .map(|region| region.as_str()),
-        Some("BR")
-    );
-    assert_eq!(
-        option_by_tag(&catalogue, "pt-PT")
-            .and_then(|option| option.region_subtag())
-            .map(|region| region.as_str()),
-        Some("PT")
-    );
     assert!(catalogue.options().iter().all(|option| {
         option.localized_name_key().starts_with("language.")
             && option.localized_name_key() != option.autonym_nfc()
@@ -552,11 +533,13 @@ async fn profile_postgres_catalogue_initial_bootstrap_publishes_one_active() -> 
     assert_eq!(
         session.import_approved().await?,
         language_profile::application::import_catalogue::ImportCatalogueResult::Published {
-            catalogue_version: language_profile::domain::catalogue::CatalogueVersion::new(1)?,
+            catalogue_version: language_profile::domain::catalogue::CatalogueVersion::new(
+                EMBEDDED_CATALOGUE_VERSION
+            )?,
         }
     );
 
-    assert_active_approved_v1(&admin, approved_source_bytes()).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -581,7 +564,7 @@ async fn profile_postgres_catalogue_exact_reload_is_noop() -> Result<()> {
     ));
     assert_eq!(catalogue_version_count(&admin).await?, before_versions);
     assert_eq!(catalogue_option_count(&admin).await?, before_options);
-    assert_active_approved_v1(&admin, approved_source_bytes()).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -916,7 +899,7 @@ async fn profile_postgres_catalogue_concurrent_exact_import_serializes() -> Resu
             .count(),
         1
     );
-    assert_active_approved_v1(&admin, BOOTSTRAP_V1).await?;
+    assert_active_source(&admin, BOOTSTRAP_V1).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1117,7 +1100,7 @@ async fn profile_postgres_catalogue_publisher_search_path_is_fixed() -> Result<(
         session.import_approved().await?,
         language_profile::application::import_catalogue::ImportCatalogueResult::Published { .. }
     ));
-    assert_active_approved_v1(&admin, approved_source_bytes()).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1133,7 +1116,7 @@ async fn profile_postgres_catalogue_import_binary_first_and_second_run() -> Resu
     assert_process_success(&first)?;
     assert_eq!(
         String::from_utf8_lossy(&first.stdout).trim(),
-        "catalogue import ok: published version 1"
+        "catalogue import ok: published version 2"
     );
     assert_eq!(String::from_utf8_lossy(&first.stderr), "");
 
@@ -1141,10 +1124,10 @@ async fn profile_postgres_catalogue_import_binary_first_and_second_run() -> Resu
     assert_process_success(&second)?;
     assert_eq!(
         String::from_utf8_lossy(&second.stdout).trim(),
-        "catalogue import ok: version 1 already current"
+        "catalogue import ok: version 2 already current"
     );
     assert_eq!(String::from_utf8_lossy(&second.stderr), "");
-    assert_active_approved_v1(&admin, approved_source_bytes()).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1160,9 +1143,9 @@ async fn profile_postgres_catalogue_import_binary_works_outside_source_tree() ->
     assert_process_success(&output)?;
     assert!(
         String::from_utf8_lossy(&output.stdout)
-            .contains("catalogue import ok: published version 1")
+            .contains("catalogue import ok: published version 2")
     );
-    assert_active_approved_v1(&admin, approved_source_bytes()).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1459,9 +1442,13 @@ async fn active_database_state(pool: &PgPool) -> Result<(i64, Vec<u8>, i64)> {
     Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
 }
 
-async fn assert_active_approved_v1(pool: &PgPool, source: &[u8]) -> Result<()> {
+/// The only published version is `source`, active with its options and digest.
+async fn assert_active_source(pool: &PgPool, source: &[u8]) -> Result<()> {
     let (version, stored_digest, option_count) = active_database_state(pool).await?;
-    assert_eq!(version, 1);
+    assert_eq!(
+        version,
+        i64::try_from(input_from(source)?.catalogue_version)?
+    );
     assert_eq!(option_count, catalogue_from(source)?.options().len() as i64);
     assert_eq!(
         stored_digest.as_slice(),

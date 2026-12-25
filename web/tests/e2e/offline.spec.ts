@@ -30,7 +30,7 @@ const OFFLINE_PARTITIONS_STORE = "partitions";
 
 const REVIEWED_CATALOGUE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/bootstrap/language-catalogue/v1.json",
+  "../../../backend/bootstrap/language-catalogue/catalogue.json",
 );
 
 const SCREEN_RESOLVE_PATH = "/api/v1/onboarding/screen-documents:resolve";

@@ -1,12 +1,13 @@
 # Language catalogue bootstrap
 
 This directory contains the reviewed, versioned language catalogue bootstrap. The
-production importer embeds both `schema.json` and `v1.json` at compile time; it does not
-need this directory at runtime. `v1.json` is product input, not generated test data.
+production importer embeds both `schema.json` and `catalogue.json` at compile time; it
+does not need this directory at runtime. `catalogue.json` is product input, not generated
+test data.
 
 ## Embedded publication source
 
-The reviewed `schema.json` and `v1.json` are embedded at compile time. Production
+The reviewed `schema.json` and `catalogue.json` are embedded at compile time. Production
 `import_catalogue` performs no runtime filesystem lookup. Catalogue publication source
 cannot be overridden through environment variables or runtime settings.
 
@@ -101,5 +102,16 @@ This one-option semantic document is the published digest test vector. The shown
 The projection is 117 bytes and its SHA-256 digest is
 `204587ff55592538e566f0862a6e631b6ff031465b0a942ddf07c4e66b68838b`.
 
-The reviewed `v1.json` projection is 1,157 bytes and its declared digest is
-`600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`.
+## Embedded catalogue
+
+| Path | `catalogueVersion` | Options | `contentDigest` |
+| --- | --- | --- | --- |
+| `backend/bootstrap/language-catalogue/catalogue.json` | 2 | 5 | `247776e6fa7d11466b9657c7a2db66b0b9c57e394233ae6f12400b4dfbb92757` |
+
+The options are `en`, `ru`, `sr`, `sr-Cyrl` and `sr-Latn`; each keeps its identifier and
+fields of version 1. The projection is 446 bytes.
+
+Version 1 with 14 options (digest
+`600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08`) is no longer embedded;
+its exact bytes remain the test fixture
+`backend/crates/lewo_tests/fixtures/catalogue/bootstrap-v1.json`.

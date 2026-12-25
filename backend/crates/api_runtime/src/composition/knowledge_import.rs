@@ -527,13 +527,7 @@ mod tests {
     #[test]
     fn dictionary_languages_are_the_embedded_catalogue_tags_in_option_order() {
         let languages = dictionary_languages().expect("embedded catalogue");
-        for tag in ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"] {
-            assert!(languages.iter().any(|option| option == tag), "{tag}");
-        }
-        let sr = languages.iter().position(|tag| tag == "sr");
-        let sr_cyrl = languages.iter().position(|tag| tag == "sr-Cyrl");
-        let sr_latn = languages.iter().position(|tag| tag == "sr-Latn");
-        assert!(sr < sr_cyrl && sr_cyrl < sr_latn, "{languages:?}");
+        assert_eq!(languages, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
     }
 
     #[test]

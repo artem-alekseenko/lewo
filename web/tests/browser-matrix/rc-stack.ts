@@ -34,7 +34,7 @@ export const RC_SYNTHETIC_TOKEN_ENV = {
 
 const REVIEWED_CATALOGUE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/bootstrap/language-catalogue/v1.json",
+  "../../../backend/bootstrap/language-catalogue/catalogue.json",
 );
 
 type ReviewedCatalogue = {
