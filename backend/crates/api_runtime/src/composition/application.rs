@@ -162,7 +162,10 @@ impl Application {
                 Arc::clone(&parts.correlation_ids),
             ),
         );
-        let protected = layer_protected_api(api, &parts, with_full_route_controls);
+        // Outside every auth and policy layer, so rejected requests are counted too.
+        let protected = layer_protected_api(api, &parts, with_full_route_controls)
+            .layer(middleware::from_fn(instrument_http));
+        let policy = assemble_policy_api_routes(&parts).layer(middleware::from_fn(instrument_http));
         let readiness_checks = Arc::new(ModuleOwnedFullReadiness::new(
             parts.settings.clone(),
             parts.pools.clone(),
@@ -177,7 +180,7 @@ impl Application {
         let router = router_shell_with_static_assets(parts.assets.clone())
             .merge(health)
             .merge(protected)
-            .merge(assemble_policy_api_routes(&parts));
+            .merge(policy);
         let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
             middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
         );

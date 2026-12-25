@@ -53,7 +53,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
-use crate::observability::{ObservabilitySignals, instrument_http};
+use crate::observability::ObservabilitySignals;
 
 const MAXIMUM_EXPERIMENT_KEY_CHARS: usize = 128;
 const MAXIMUM_EXPERIMENT_VERSION_CHARS: usize = 128;
@@ -126,7 +126,6 @@ pub fn onboarding_event_routes(state: OnboardingEventRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
-        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn ingest_onboarding_event(

@@ -295,6 +295,12 @@ pub const fn knowledge_lookup_result(outcome: LookupOutcome) -> &'static str {
     }
 }
 
+/// Histogram bucket bounds in seconds. The SDK defaults assume milliseconds and
+/// would put every request into the first bucket.
+const DURATION_BUCKETS_SECONDS: [f64; 12] = [
+    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0,
+];
+
 /// Process-wide bounded product signals.
 #[derive(Clone)]
 pub struct ObservabilitySignals {
@@ -339,6 +345,7 @@ impl ObservabilitySignals {
             vocabulary_request_duration: meter
                 .f64_histogram("vocabulary_request_duration_seconds")
                 .with_description("Vocabulary request duration in seconds")
+                .with_boundaries(DURATION_BUCKETS_SECONDS.to_vec())
                 .build(),
             knowledge_lookups: meter
                 .u64_counter("knowledge_lookup_total")
@@ -361,10 +368,12 @@ impl ObservabilitySignals {
             request_duration: meter
                 .f64_histogram("lewo.http.request.duration_seconds")
                 .with_description("HTTP request duration in seconds")
+                .with_boundaries(DURATION_BUCKETS_SECONDS.to_vec())
                 .build(),
             policy_sync_duration: meter
                 .f64_histogram("lewo.account_policy.sync.duration_seconds")
                 .with_description("Account-policy sync latency in seconds")
+                .with_boundaries(DURATION_BUCKETS_SECONDS.to_vec())
                 .build(),
             outcomes: meter
                 .u64_counter("lewo.product.outcomes")
@@ -433,7 +442,10 @@ impl ObservabilitySignals {
             correlation_id = correlation_id.unwrap_or(""),
             "http.request.completed"
         );
-        if result_class == HttpResultClass::ServerError {
+        // Account-policy failures have their own monitor and stay out of this rate.
+        if result_class == HttpResultClass::ServerError
+            && operation_class != OperationClass::AccountPolicySync
+        {
             self.dispatch_fault_observation(result_class.as_str(), SystemTime::now(), false);
         }
     }
@@ -874,11 +886,22 @@ impl ObservabilitySignals {
         labels.push(label("result_code", result_code));
         labels.extend_from_slice(extras);
         self.outcomes.add(1, &labels);
-        tracing::info!(
-            operation_class = operation_class.as_str(),
-            result_code,
-            "worker.outcome"
-        );
+        // Idle polls repeat several times per second; the counter already shows them.
+        let idle_poll = result_code == "idle"
+            || extras.contains(&KeyValue::new("event_delivery_reason", "empty"));
+        if idle_poll {
+            tracing::debug!(
+                operation_class = operation_class.as_str(),
+                result_code,
+                "worker.outcome"
+            );
+        } else {
+            tracing::info!(
+                operation_class = operation_class.as_str(),
+                result_code,
+                "worker.outcome"
+            );
+        }
         if result_code == "unavailable" {
             self.dispatch_fault_observation(result_code, SystemTime::now(), false);
         }
@@ -1696,6 +1719,137 @@ mod tests {
         assert_eq!(parsed["fields"]["operation_class"], "authentication");
         assert!(!line.contains("Bearer "));
         assert!(!line.to_ascii_lowercase().contains("subject"));
+    }
+
+    #[test]
+    fn duration_histograms_use_second_based_buckets() {
+        use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
+        use opentelemetry_sdk::metrics::{InMemoryMetricExporter, SdkMeterProvider};
+
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_periodic_exporter(exporter.clone())
+            .build();
+        let signals = ObservabilitySignals::from_meter(provider.meter("buckets_test"));
+        signals.record_http(
+            OperationClass::HealthLive,
+            HttpResultClass::Ok,
+            Duration::from_millis(30),
+            None,
+        );
+        signals.record_vocabulary_request(
+            VocabularyOperation::Lookup,
+            "ok",
+            None,
+            Duration::from_millis(30),
+            CORRELATION,
+        );
+        provider.force_flush().expect("flush");
+
+        let exported = exporter.get_finished_metrics().expect("metrics");
+        let mut checked = Vec::new();
+        for metric in exported
+            .iter()
+            .flat_map(|resource| resource.scope_metrics())
+            .flat_map(|scope| scope.metrics())
+        {
+            let AggregatedMetrics::F64(MetricData::Histogram(histogram)) = metric.data() else {
+                continue;
+            };
+            let point = histogram.data_points().next().expect("data point");
+            assert_eq!(
+                point.bounds().collect::<Vec<_>>(),
+                DURATION_BUCKETS_SECONDS.to_vec()
+            );
+            assert_eq!(
+                point.bucket_counts().nth(3),
+                Some(1),
+                "30 ms belongs to the 0.025-0.05 s bucket"
+            );
+            checked.push(metric.name().to_owned());
+        }
+        checked.sort();
+        assert_eq!(
+            checked,
+            [
+                "lewo.http.request.duration_seconds",
+                "vocabulary_request_duration_seconds"
+            ]
+        );
+    }
+
+    #[test]
+    fn idle_worker_polls_stay_below_the_info_log_level() {
+        use tracing_subscriber::filter::LevelFilter;
+
+        let buf = BufferWriter(Arc::new(Mutex::new(Vec::new())));
+        let subscriber = Registry::default().with(LevelFilter::INFO).with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_ansi(false)
+                .with_writer(buf.clone()),
+        );
+        let (runtime, signals) = test_signals();
+        let backlog = |eligible_count| OutboxWorkerSignal::Backlog {
+            eligible_count,
+            delayed_count: 0,
+            exhausted_count: 0,
+        };
+        tracing::subscriber::with_default(subscriber, || {
+            OutboxWorkerSignals::emit(&signals, OutboxWorkerSignal::ClaimIdle);
+            OutboxWorkerSignals::emit(&signals, backlog(0));
+            RetentionWorkerSignals::emit(&signals, RetentionWorkerSignal::Idle);
+            OutboxWorkerSignals::emit(&signals, backlog(2));
+            OutboxWorkerSignals::emit(&signals, OutboxWorkerSignal::OutboxUnavailable);
+        });
+        runtime.shutdown();
+        let bytes = buf.0.lock().expect("buffer lock").clone();
+        let codes: Vec<String> = String::from_utf8(bytes)
+            .expect("utf8")
+            .lines()
+            .map(|line| {
+                let parsed: Value = serde_json::from_str(line).expect("json");
+                parsed["fields"]["result_code"]
+                    .as_str()
+                    .expect("result_code")
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(codes, ["backlog", "unavailable"]);
+    }
+
+    #[test]
+    fn account_policy_http_errors_stay_out_of_the_product_error_rate() {
+        let (runtime, signals) = test_signals();
+        for _ in 0..50 {
+            signals.record_http(
+                OperationClass::AccountPolicySync,
+                HttpResultClass::ServerError,
+                Duration::from_millis(5),
+                None,
+            );
+        }
+        let fired = signals
+            .fault_alert_monitor()
+            .observe_rate_sample("server_error", SystemTime::now());
+        assert!(fired.is_empty(), "one product error is below 20 attempts");
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn full_application_counts_rejected_requests() {
+        let source = include_str!("../composition/application.rs");
+        let wrapped = ".layer(middleware::from_fn(instrument_http))";
+        for routes in [
+            "layer_protected_api(api, &parts, with_full_route_controls)",
+            "assemble_policy_api_routes(&parts)",
+        ] {
+            let after = source.split(routes).nth(1).expect("routes are assembled");
+            assert!(
+                after.trim_start().starts_with(wrapped),
+                "{routes} must be wrapped by instrument_http"
+            );
+        }
     }
 
     #[tokio::test]

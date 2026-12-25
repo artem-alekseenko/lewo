@@ -63,7 +63,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
-use crate::observability::{ObservabilitySignals, instrument_http};
+use crate::observability::ObservabilitySignals;
 
 /// FR-SEC-002: ScreenDocument values MUST be at most 256 KiB.
 const SCREEN_DOCUMENT_MAX_BYTES: usize = DEFAULT_SCREEN_DOCUMENT_MAX_BYTES as usize;
@@ -111,7 +111,6 @@ pub fn onboarding_screen_routes(state: OnboardingScreenRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
-        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn resolve_onboarding_screen_document(

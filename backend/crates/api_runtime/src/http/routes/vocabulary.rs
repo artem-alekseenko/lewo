@@ -60,9 +60,7 @@ use crate::http::error_envelope::{
     ApiErrorCode, CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
 use crate::http::error_map::{VocabularyError, vocabulary_error_response};
-use crate::observability::{
-    HttpResultClass, ObservabilitySignals, VocabularyOperation, instrument_http,
-};
+use crate::observability::{HttpResultClass, ObservabilitySignals, VocabularyOperation};
 
 pub const VOCABULARY_LOOKUPS_PATH: &str = "/api/v1/vocabulary/lookups";
 pub const VOCABULARY_ENTRIES_PATH: &str = "/api/v1/vocabulary/entries";
@@ -229,7 +227,6 @@ pub fn vocabulary_routes(state: VocabularyRouteState) -> Router {
         .layer(DefaultBodyLimit::max(VOCABULARY_REQUEST_MAX_BYTES))
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
-        .layer(middleware::from_fn(instrument_http))
 }
 
 /// Answers every `/api/v1/vocabulary/*` path that no mounted route serves with

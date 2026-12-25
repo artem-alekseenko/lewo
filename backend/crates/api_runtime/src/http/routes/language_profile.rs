@@ -44,7 +44,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
-use crate::observability::{ObservabilitySignals, instrument_http};
+use crate::observability::ObservabilitySignals;
 
 /// FR-SEC-002: profile mutation bodies MUST be at most 64 KiB.
 const PROFILE_MUTATION_MAX_BYTES: usize = DEFAULT_PROFILE_MUTATION_MAX_BYTES as usize;
@@ -97,7 +97,6 @@ pub fn language_profile_routes(state: LanguageProfileRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
-        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn get_language_profile(
