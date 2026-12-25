@@ -89,8 +89,10 @@ def _confirmed_fingerprint():
         revision, deployed = confirmed["revision"], confirmed["public_input_sha256"]
         if not re.fullmatch(r"[0-9a-f]{40}", revision) or not re.fullmatch(r"[0-9a-f]{64}", deployed):
             return None, None, None
+        # Use the configured versions, as CI does on main. The builder on this machine
+        # is not the one that builds candidates, so its versions prove nothing.
         current = subprocess.check_output(
-            [sys.executable, str(Path(__file__).with_name("candidate_evidence.py")), "fingerprint"],
+            [sys.executable, str(Path(__file__).with_name("candidate_evidence.py")), "fingerprint-configured"],
             text=True, stderr=subprocess.PIPE, timeout=45,
         ).strip()
         return revision, deployed, current

@@ -75,6 +75,8 @@ def server_timing(run, result, binding, expected_digest):
     if outcome == "deployed" and (route is None or result["digest"] != expected_digest
                                   or any(result.get(key) is None for key in CHECKS)):
         raise ValueError("Receiver deployment is missing HTTP or expected digest evidence")
+    if outcome == "unchanged" and result["digest"] != expected_digest:
+        raise ValueError("Receiver kept a release with an unexpected digest")
 
     fields = [key for start, end, _ in STAGES for key in (start, end)] + ["runner_started_at", "switched_at", *CHECKS]
     times = {key: result.get(key) for key in fields}
@@ -159,7 +161,13 @@ def main(server_repo, server_run_id):
             "over-budget" if duration > BUDGET_SECONDS else "on-time"
         )
     write_summary(report)
-    return int(run["conclusion"] != "success" or report["outcome"] not in {"deployed", "unchanged", "superseded"})
+    if run["conclusion"] != "success" or report["outcome"] not in {"deployed", "unchanged", "superseded"}:
+        return 1
+    if report["outcome"] != "superseded":
+        # The revision and digest were checked above, so the caller may record this release.
+        with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write("confirmed=true\n")
+    return 0
 
 
 if __name__ == "__main__":
