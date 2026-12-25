@@ -5,15 +5,22 @@
 //! plan on statistics that predate the import. Import and activation run as
 //! `lewo_knowledge_import`. Only a manual `ANALYZE` sets `last_analyze`; autovacuum
 //! sets `last_autoanalyze`.
+//!
+//! Feature 029: an import that holds rows with a spelling candidate analyses the same
+//! tables before it checks their targets.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use knowledge::application::activate_version::{ActivationError, ActivationStoreError};
-use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
+use knowledge::application::import_snapshot::{
+    ImportError, ImportStoreError, SnapshotDigest, VersionLabel,
+};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -180,6 +187,63 @@ async fn knowledge_activation_statistics_activation_refuses_missing_maintain() -
             None,
             "a refused activation must not analyse {table}"
         );
+    }
+
+    owner.close().await;
+    db.cleanup().await
+}
+
+/// 029 AC-001, AC-002: an import with spelling candidates analyses both L0 tables; without
+/// `MAINTAIN` it stops with a named error and leaves no version.
+#[tokio::test]
+async fn knowledge_activation_statistics_import_with_spelling_links_analyses() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("knowledge_import_statistics")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let owner = db.connect_pool().await?;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&fixture("spelling_pairs.jsonl")?)?;
+    let snapshot = encoder.finish()?;
+    let digest = SnapshotDigest::parse_hex(&hex::encode(Sha256::digest(&snapshot)))
+        .map_err(|e| anyhow!("{e}"))?;
+
+    sqlx::query("REVOKE MAINTAIN ON knowledge.l0_translations FROM lewo_knowledge_import")
+        .execute(&owner)
+        .await
+        .context("revoke MAINTAIN")?;
+    let refused = import_runtime(&db)
+        .await?
+        .import_wiktextract(snapshot.as_slice(), label(VERSION), digest, std::io::sink())
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(ImportError::Store(ImportStoreError::MissingMaintain))
+        ),
+        "import without MAINTAIN: {refused:?}"
+    );
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM knowledge.source_versions")
+        .fetch_one(&owner)
+        .await?;
+    assert_eq!(versions, 0, "a refused import must leave no version");
+
+    sqlx::query("GRANT MAINTAIN ON knowledge.l0_translations TO lewo_knowledge_import")
+        .execute(&owner)
+        .await
+        .context("grant MAINTAIN")?;
+    import_runtime(&db)
+        .await?
+        .import_wiktextract(snapshot.as_slice(), label(VERSION), digest, std::io::sink())
+        .await
+        .context("import the spelling pairs")?;
+    for table in L0_TABLES {
+        last_analyze(&owner, table)
+            .await?
+            .with_context(|| format!("the import must analyse {table}"))?;
     }
 
     owner.close().await;

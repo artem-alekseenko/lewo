@@ -125,8 +125,10 @@ const MAINTAIN_L0_SQL: &str = "\
 SELECT pg_catalog.has_table_privilege('knowledge.l0_entry_senses', 'MAINTAIN')
    AND pg_catalog.has_table_privilege('knowledge.l0_translations', 'MAINTAIN')";
 
-/// Refreshes the planner statistics of both L0 tables so revalidation does not plan
-/// on estimates that predate the import (021 FR-005, research R1). The import role
+/// Refreshes the planner statistics of both L0 tables so neither revalidation nor the
+/// link checks of an import plan on estimates that predate the import (021 FR-005,
+/// research R1; 029 FR-001). `ANALYZE` also samples the uncommitted rows of its own
+/// transaction. The import role
 /// holds `MAINTAIN` on both tables (migration 6010).
 const ANALYZE_L0_SQL: &str = "ANALYZE knowledge.l0_entry_senses, knowledge.l0_translations";
 
@@ -389,6 +391,21 @@ impl L0ImportSession for PgL0ImportSession {
             }
         }
         Ok(counts)
+    }
+
+    async fn refresh_statistics(&mut self) -> Result<(), ImportStoreError> {
+        let may_maintain: bool = sqlx::query_scalar(MAINTAIN_L0_SQL)
+            .fetch_one(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        if !may_maintain {
+            return Err(ImportStoreError::MissingMaintain);
+        }
+        sqlx::query(ANALYZE_L0_SQL)
+            .execute(&mut *self.transaction)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn find_targets(
