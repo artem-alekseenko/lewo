@@ -6,7 +6,7 @@
  * via same-origin `GET /api/v1/language-profile`, never via the T222
  * host-local PostgreSQL helper.
  *
- * Journey coverage (guided, compact, safe-fallback, script/region) is the
+ * Journey coverage (guided, compact, safe-fallback, required script) is the
  * shared RC browser-matrix spec so Firefox cells exercise the same RC stack
  * assertions as Chrome/Edge without selecting `tests/e2e/*`.
  */
