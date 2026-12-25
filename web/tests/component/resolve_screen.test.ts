@@ -30,6 +30,7 @@ import {
   resolveScreenDocument,
 } from "@/features/onboarding/application/resolve_screen";
 import { PRESENTATION_LOCALES, resolvePresentationLocale } from "@/shared/i18n";
+import { withCatalogueScreen } from "./catalogue_options";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const SAMPLE_OPERATION_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -171,8 +172,8 @@ describe("resolveScreenDocument", () => {
   });
 
   it("POSTs operationId and validated capabilities through the authenticated client", async () => {
-    const document = readFixture(
-      "screen-document/guided-without-assignment-no-timing-anchor.json",
+    const document = withCatalogueScreen(
+      readFixture("screen-document/guided-without-assignment-no-timing-anchor.json"),
     );
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(document));
     const api = createClient(fetchImpl);
@@ -337,8 +338,8 @@ describe("resolveScreenDocument", () => {
   });
 
   it("exposes reportCapabilities and resolve on the composed client", async () => {
-    const document = readFixture(
-      "screen-document/guided-without-assignment-no-timing-anchor.json",
+    const document = withCatalogueScreen(
+      readFixture("screen-document/guided-without-assignment-no-timing-anchor.json"),
     );
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(document));
     const client = createScreenResolveClient(createClient(fetchImpl));

@@ -56,3 +56,55 @@ export function withCatalogueDocument(
 ): Record<string, unknown> {
   return { ...document, catalog: withCatalogueLanguages(document.catalog) };
 }
+
+/** Profile languages of component tests: native en, learning ru, target sr-Latn. */
+export const CATALOGUE_PROFILE_REQUEST = {
+  nativeLanguageOptionId: "en",
+  learningLanguageOptionId: "ru",
+  targetLanguageOptionIds: ["sr-Latn"],
+} as const;
+
+function profileLanguageView(tag: string): Record<string, unknown> {
+  const seed = CATALOGUE_OPTION_SEEDS.find((candidate) => candidate.tag === tag);
+  if (seed === undefined) {
+    throw new Error(`not a catalogue option: ${tag}`);
+  }
+  return {
+    optionId: seed.tag,
+    tag: seed.tag,
+    direction: "ltr",
+    supportStatus: "supported",
+    displayName: {
+      messageId: `language.${seed.nameKey}.name`,
+      fallbackText: seed.fallbackText,
+    },
+  };
+}
+
+/** Copy of a fixture LanguageProfileView with the catalogue profile languages. */
+export function withCatalogueProfile(profile: unknown): Record<string, unknown> {
+  return {
+    ...(profile as Record<string, unknown>),
+    nativeLanguage: profileLanguageView(CATALOGUE_PROFILE_REQUEST.nativeLanguageOptionId),
+    learningLanguage: profileLanguageView(CATALOGUE_PROFILE_REQUEST.learningLanguageOptionId),
+    targetLanguages: CATALOGUE_PROFILE_REQUEST.targetLanguageOptionIds.map(profileLanguageView),
+  };
+}
+
+/**
+ * Copy of a fixture ScreenDocument with the catalogue options and, when the
+ * document has a current profile, the catalogue profile languages.
+ */
+export function withCatalogueScreen(document: unknown): Record<string, unknown> {
+  const withOptions = withCatalogueDocument(document as Record<string, unknown>);
+  if (withOptions.currentProfile === undefined) {
+    return withOptions;
+  }
+  return { ...withOptions, currentProfile: withCatalogueProfile(withOptions.currentProfile) };
+}
+
+/** Copy of a fixture accepted ProfileMutationResult with the catalogue profile. */
+export function withCatalogueAccepted(result: unknown): Record<string, unknown> {
+  const record = result as Record<string, unknown>;
+  return { ...record, profile: withCatalogueProfile(record.profile) };
+}
