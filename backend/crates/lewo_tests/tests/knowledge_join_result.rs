@@ -33,7 +33,7 @@ fn request() -> LookupRequest {
         language: lang("en"),
         form: "colours".to_owned(),
         native_language: lang("ru"),
-        requested_languages: vec![lang("ru"), lang("fr")],
+        requested_languages: vec![lang("ru"), lang("sr-Latn")],
     }
 }
 
@@ -71,7 +71,7 @@ fn meaning_in(concept: u16, gloss: &str, languages: &[&str]) -> Meaning {
         typed: view(concept, 1, "en", "w"),
         cue: Cue::Gloss(Gloss::parse(gloss).expect("gloss")),
         gloss_en: Gloss::parse(gloss).expect("gloss"),
-        missing_languages: ["ru", "fr"]
+        missing_languages: ["ru", "sr-Latn"]
             .into_iter()
             .filter(|language| !languages.contains(language))
             .map(lang)
@@ -258,7 +258,7 @@ fn twenty_own_meanings_all_stay_and_translated_resolved_ones_go_last() {
 #[test]
 fn the_outcome_is_computed_from_the_joined_list() {
     let answered = result(vec![meaning_in(1, "a", &["ru"])]);
-    let own = result(vec![meaning_in(2, "b", &["fr"])]);
+    let own = result(vec![meaning_in(2, "b", &["sr-Latn"])]);
 
     let covered = join(&answered, None, None, &own);
     let partial = join(&answered, None, None, &result(Vec::new()));
