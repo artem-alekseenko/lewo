@@ -53,9 +53,9 @@ The script verifies, in order:
 Illustrative local sequence (defer to the script for the authoritative gate):
 
 ```bash
-npm ci --prefix specs/001-language-profile-onboarding/contracts
-npm run check --prefix specs/001-language-profile-onboarding/contracts
-npm run generate --prefix specs/001-language-profile-onboarding/contracts
+npm ci --prefix contracts/onboarding
+npm run check --prefix contracts/onboarding
+npm run generate --prefix contracts/onboarding
 bash scripts/contracts/verify-generated.sh
 ```
 

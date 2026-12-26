@@ -42,7 +42,7 @@ const SAMPLE_OPERATION_ID = "550e8400-e29b-41d4-a716-446655440000";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 const utf8 = new TextEncoder();

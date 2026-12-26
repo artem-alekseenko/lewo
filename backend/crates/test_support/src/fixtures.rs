@@ -50,7 +50,7 @@ impl FixtureLoader {
     /// Read a UTF-8 fixture relative to an approved root.
     ///
     /// Approved roots:
-    /// - `specs/001-language-profile-onboarding/contracts/fixtures`
+    /// - `contracts/onboarding/fixtures`
     /// - `backend/dependency-probes/fixtures`
     /// - `backend/crates/lewo_tests/fixtures`
     pub fn read_text(&self, approved_root: &str, relative: &str) -> Result<String, FixtureError> {
@@ -91,7 +91,7 @@ impl FixtureLoader {
     }
 }
 
-const CONTRACT_FIXTURES: &str = "specs/001-language-profile-onboarding/contracts/fixtures";
+const CONTRACT_FIXTURES: &str = "contracts/onboarding/fixtures";
 const PROBE_FIXTURES: &str = "backend/dependency-probes/fixtures";
 const LEWO_TEST_FIXTURES: &str = "backend/crates/lewo_tests/fixtures";
 

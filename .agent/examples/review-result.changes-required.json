@@ -11,7 +11,7 @@
       "severity": "high",
       "category": "contract",
       "blocking": true,
-      "file": "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
+      "file": "contracts/onboarding/generated/openapi/lewo-onboarding.v1.openapi.yaml",
       "line_start": 12,
       "line_end": 18,
       "problem": "Generated OpenAPI output was edited manually.",

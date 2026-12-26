@@ -32,7 +32,6 @@ const ACCOUNT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TOKEN_A = "account-a-id-token";
 const TOKEN_B = "account-b-id-token";
 
-const SPECS = join(import.meta.dirname, "../../../specs");
 /** Entry and profile with catalogue languages only: en, ru and sr-Latn (030 FR-010). */
 const ENTRY = withSerbianTypedEntry(
   JSON.parse(
@@ -44,7 +43,7 @@ const PROFILE = withCatalogueProfile(
   (
     JSON.parse(
       readFileSync(
-        join(SPECS, "001-language-profile-onboarding/contracts/fixtures/v1/mutations/accepted.json"),
+        join(import.meta.dirname, "../../../contracts/onboarding/fixtures/v1/mutations/accepted.json"),
         "utf8",
       ),
     ) as Record<string, unknown>

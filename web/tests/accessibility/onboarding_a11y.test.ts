@@ -47,7 +47,7 @@ const ONBOARDING_EVENTS_PATH = "/api/v1/onboarding/events";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 const WCAG_22_AA_TAGS = [

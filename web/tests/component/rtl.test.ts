@@ -32,7 +32,7 @@ import { CATALOGUE_OPTION_IDS, withCatalogueLanguages } from "./catalogue_option
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 const APPLICATION_ORIGIN = "https://app.example.test";

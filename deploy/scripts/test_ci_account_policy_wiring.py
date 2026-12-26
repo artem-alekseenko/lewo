@@ -29,7 +29,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
         self.assertIn("node-version-file: .nvmrc", self.workflow)
         self.assertNotIn("node-version:", self.workflow)
         self.assertIn(
-            "specs/001-language-profile-onboarding/contracts",
+            "contracts/onboarding",
             self.verifier,
         )
         self.assertIn(

@@ -18,7 +18,7 @@
 # per-filter discovery in workflow YAML (quickstart §1–§11, Constitution XI).
 #
 # Drift and unexpected untracked generated files are enforced only by
-# `scripts/contracts/verify-generated.sh` (Constitution II, contracts/README.md,
+# `scripts/contracts/verify-generated.sh` (Constitution II, contracts/onboarding/README.md,
 # quickstart §1). The script verifies the language-profile project and then the
 # account-policy project on Node.js 24.22.3 (T023, FR-014, Constitution
 # Delivery). Do not reimplement that procedure in workflow YAML.
@@ -148,7 +148,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
-            specs/001-language-profile-onboarding/contracts/package-lock.json
+            contracts/onboarding/package-lock.json
             contracts/account-policy/package-lock.json
 
       - name: TypeSpec regeneration, drift, and untracked generated output

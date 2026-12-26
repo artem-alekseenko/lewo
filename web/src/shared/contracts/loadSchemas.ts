@@ -12,7 +12,7 @@ type LoadedSchema = AnySchemaObject & { $id?: string };
 
 /** Eager Vite JSON imports of the committed generated schema tree (browser-safe). */
 const generatedSchemaModules = import.meta.glob(
-  "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/*.json",
+  "../../../../contracts/onboarding/generated/json-schema/*.json",
   { eager: true, import: "default" },
 ) as Record<string, LoadedSchema>;
 

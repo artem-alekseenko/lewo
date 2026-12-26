@@ -167,7 +167,7 @@ class AccountPolicyPackagingTests(unittest.TestCase):
             for path in (REPO_ROOT / "web" / "src").rglob("*")
             if path.suffix in {".ts", ".vue"}
             for tree in re.findall(
-                r"(?:\.\./)+(specs/[^/\"']+/contracts)/", path.read_text(encoding="utf-8")
+                r"(?:\.\./)+(contracts/[^/\"']+)/", path.read_text(encoding="utf-8")
             )
         }
         self.assertTrue(imported)

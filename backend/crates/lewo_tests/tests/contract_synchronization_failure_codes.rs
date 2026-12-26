@@ -14,9 +14,10 @@ use serde_json::Value;
 use test_support::{FixtureError, FixtureLoader, contract_fixtures_root};
 
 const ACCOUNT_ACCESS_UNAVAILABLE: &str = "account_access_unavailable";
-const EVENTS_TYPESPEC: &str = "specs/001-language-profile-onboarding/contracts/v1/events.tsp";
-const ERRORS_TYPESPEC: &str = "specs/001-language-profile-onboarding/contracts/v1/errors.tsp";
-const SYNC_FAILED_SCHEMA: &str = "specs/001-language-profile-onboarding/contracts/generated/json-schema/SynchronizationFailedEvent.json";
+const EVENTS_TYPESPEC: &str = "contracts/onboarding/v1/events.tsp";
+const ERRORS_TYPESPEC: &str = "contracts/onboarding/v1/errors.tsp";
+const SYNC_FAILED_SCHEMA: &str =
+    "contracts/onboarding/generated/json-schema/SynchronizationFailedEvent.json";
 const SYNC_FAILED_FIXTURE: &str =
     "v1/events/synchronization-failed-account-access-unavailable.json";
 

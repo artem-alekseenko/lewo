@@ -25,7 +25,7 @@ cargo run --locked \
 Optional override:
 
 ```bash
-export CONTRACTS_JSON_SCHEMA_DIR=specs/001-language-profile-onboarding/contracts/generated/json-schema
+export CONTRACTS_JSON_SCHEMA_DIR=contracts/onboarding/generated/json-schema
 ```
 
 ## Local `$id` / alias publication policy

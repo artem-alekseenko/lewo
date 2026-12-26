@@ -156,12 +156,12 @@
     },
     {
       "id": "feature-contracts-main",
-      "path": "specs/001-language-profile-onboarding/contracts/main.tsp",
+      "path": "contracts/onboarding/main.tsp",
       "role": "canonical_contracts"
     },
     {
       "id": "feature-contracts-v1",
-      "path": "specs/001-language-profile-onboarding/contracts/v1",
+      "path": "contracts/onboarding/v1",
       "role": "canonical_contracts"
     }
   ],
@@ -183,7 +183,7 @@
     },
     {
       "id": "feature-contracts-readme",
-      "path": "specs/001-language-profile-onboarding/contracts/README.md",
+      "path": "contracts/onboarding/README.md",
       "role": "contracts_tooling_and_regeneration"
     }
   ],
@@ -195,7 +195,7 @@
     },
     {
       "id": "generated-contracts",
-      "path": "specs/001-language-profile-onboarding/contracts/generated",
+      "path": "contracts/onboarding/generated",
       "role": "generated_derived"
     }
   ],
