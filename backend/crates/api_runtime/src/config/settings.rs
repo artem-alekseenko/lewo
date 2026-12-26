@@ -762,7 +762,7 @@ fn load_preview_settings(
     }))
 }
 
-fn decode_lowercase_sha256_hex(raw: &str) -> Option<[u8; 32]> {
+pub(crate) fn decode_lowercase_sha256_hex(raw: &str) -> Option<[u8; 32]> {
     let bytes = raw.as_bytes();
     if bytes.len() != 64
         || !bytes
