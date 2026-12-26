@@ -1,6 +1,8 @@
 # ADR 0003: Storage-First Acquisition and Provenance
 
 - **Status**: Accepted (2026-12-20)
+- **Amended by**: [ADR 0009](0009-frequency-data.md) adds a storage layer for frequency data to section 7;
+  [ADR 0010](0010-lookup-completeness.md) replaces section 3 step 2
 - **Date**: 2026-12-20
 - **Decision owners**: Product owner; backend and product architecture
 - **Related**: Constitution 2.0.0 Principles I, VII, IX, X, XIV, XV;
