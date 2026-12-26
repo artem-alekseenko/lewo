@@ -570,6 +570,115 @@ async fn profile_postgres_catalogue_exact_reload_is_noop() -> Result<()> {
 }
 
 #[tokio::test]
+async fn profile_postgres_catalogue_embedded_replaces_bootstrap_v1() -> Result<()> {
+    let (_environment, database, admin) = migrated_database("catalogue-replace-v1").await?;
+    let publisher_url = create_publisher_url(&admin, &database).await?;
+    publish_v1(&publisher_runtime(&publisher_url).await?).await?;
+
+    let session = publisher_session(&publisher_url).await?;
+    assert_eq!(
+        session.import_approved().await?,
+        ImportCatalogueResult::Published {
+            catalogue_version: CatalogueVersion::new(EMBEDDED_CATALOGUE_VERSION)?,
+        }
+    );
+
+    let statuses: Vec<(i64, String)> = catalogue_version_rows(&admin)
+        .await?
+        .into_iter()
+        .map(|(version, status, _)| (version, status))
+        .collect();
+    assert_eq!(
+        statuses,
+        [(1, "retired".to_owned()), (2, "active".to_owned())]
+    );
+
+    let fixture = approved_catalogue()?;
+    let repository = CatalogueRuntime::new(admin.clone()).repository();
+    let active = repository
+        .load_active_published_catalogue()
+        .await?
+        .context("complete active catalogue")?;
+    assert_eq!(active, embedded_catalogue()?);
+    let tags: Vec<&str> = active
+        .options()
+        .iter()
+        .map(|option| option.bcp47_tag().as_str())
+        .collect();
+    assert_eq!(tags, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+    // DM-001: each kept option names the same tag with the identifier of version 1.
+    for option in active.options() {
+        let previous = option_by_tag(&fixture, option.bcp47_tag().as_str())
+            .context("kept option exists in the fixture")?;
+        assert_eq!(option.language_option_id(), previous.language_option_id());
+    }
+    let active_options: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.language_option_revisions
+          WHERE catalogue_version = 2",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(active_options, EMBEDDED_OPTION_COUNT as i64);
+
+    // Identifiers of version 1 absent from version 2 have no current support in any role.
+    let removed: Vec<LanguageOptionId> = fixture
+        .options()
+        .iter()
+        .map(|option| option.language_option_id())
+        .filter(|id| {
+            !active
+                .options()
+                .iter()
+                .any(|option| option.language_option_id() == *id)
+        })
+        .collect();
+    assert_eq!(
+        removed.len(),
+        fixture.options().len() - EMBEDDED_OPTION_COUNT
+    );
+    for id in removed {
+        assert_eq!(repository.load_current_option_support(id).await?, None);
+    }
+
+    // The retired version 1 stays readable unchanged.
+    assert_eq!(
+        repository
+            .load_published_version(CatalogueVersion::new(1)?)
+            .await?
+            .context("retired v1 snapshot")?,
+        fixture
+    );
+    database.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_catalogue_embedded_repeat_over_bootstrap_v1_is_noop() -> Result<()> {
+    let (_environment, database, admin) = migrated_database("catalogue-replace-v1-repeat").await?;
+    let publisher_url = create_publisher_url(&admin, &database).await?;
+    publish_v1(&publisher_runtime(&publisher_url).await?).await?;
+    let session = publisher_session(&publisher_url).await?;
+    assert!(matches!(
+        session.import_approved().await?,
+        ImportCatalogueResult::Published { .. }
+    ));
+    let versions_before = catalogue_version_rows(&admin).await?;
+    let options_before = catalogue_option_rows(&admin).await?;
+
+    assert_eq!(
+        session.import_approved().await?,
+        ImportCatalogueResult::AlreadyCurrent {
+            catalogue_version: CatalogueVersion::new(EMBEDDED_CATALOGUE_VERSION)?,
+        }
+    );
+    assert_eq!(catalogue_version_rows(&admin).await?, versions_before);
+    assert_eq!(catalogue_option_rows(&admin).await?, options_before);
+    database.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn profile_postgres_catalogue_same_version_changed_digest_rejected() -> Result<()> {
     let (_environment, database, admin) = migrated_database("catalogue-same-version").await?;
     let publisher_url = create_publisher_url(&admin, &database).await?;
@@ -1415,6 +1524,28 @@ async fn catalogue_option_count(pool: &PgPool) -> Result<i64> {
         "SELECT COUNT(*)::bigint FROM language_profile.language_option_revisions",
     )
     .fetch_one(pool)
+    .await?)
+}
+
+/// Every catalogue version row as (version, status, published_at text), in version order.
+async fn catalogue_version_rows(pool: &PgPool) -> Result<Vec<(i64, String, Option<String>)>> {
+    Ok(sqlx::query_as(
+        "SELECT catalogue_version, status, published_at::text
+           FROM language_profile.language_catalogue_versions
+          ORDER BY catalogue_version",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Every option revision row as JSON text, in version and identifier order.
+async fn catalogue_option_rows(pool: &PgPool) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT pg_catalog.row_to_json(o)::text
+           FROM language_profile.language_option_revisions o
+          ORDER BY o.catalogue_version, o.language_option_id",
+    )
+    .fetch_all(pool)
     .await?)
 }
 
