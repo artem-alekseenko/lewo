@@ -343,13 +343,13 @@ mod tests {
 
     #[test]
     fn report_languages_drop_english_and_tags_with_script_variants() {
-        let declared: Vec<String> = ["en", "fr", "sr", "sr-Cyrl", "sr-Latn", "zh", "zh-Hans"]
+        let declared: Vec<String> = ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]
             .iter()
             .map(|&tag| tag.to_owned())
             .collect();
         let tags = report_languages(&declared, &All).expect("catalogue options");
         let tags: Vec<&str> = tags.iter().map(LanguageTag::as_str).collect();
-        assert_eq!(tags, ["fr", "sr-Cyrl", "sr-Latn", "zh-Hans"]);
+        assert_eq!(tags, ["ru", "sr-Cyrl", "sr-Latn"]);
     }
 
     #[test]

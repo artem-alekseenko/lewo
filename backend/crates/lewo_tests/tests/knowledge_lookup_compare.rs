@@ -107,11 +107,10 @@ use knowledge::domain::sense::Gloss;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
 use knowledge::infrastructure::wiktextract::spelling::{SPELLING_ALT_OF_RULE, SPELLING_GLOSS_RULE};
-use knowledge::infrastructure::wiktionary_source::{
-    WIKTIONARY_SOURCE_ID, WiktionarySource, wiktionary_declaration,
-};
+use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -962,10 +961,10 @@ async fn lookup_words_from_environment() -> Result<()> {
         .context("connect to LEWO_COMPARE_DATABASE_URL")?;
     let sources = std::env::var("LEWO_KNOWLEDGE_SOURCES").ok();
     let source = Arc::new(
-        WiktionarySource::new(pool.clone())
+        dictionary_source::source(pool.clone())
             .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?,
     );
-    let runtime = KnowledgeLookupRuntime::new(pool.clone(), sources.as_deref())
+    let runtime = dictionary_source::lookup_runtime(pool.clone(), sources.as_deref())
         .map_err(|e| anyhow::anyhow!("lookup runtime: {e:?}"))?;
     warm_up(
         &pool,
@@ -1117,7 +1116,7 @@ async fn word_lists_from_environment() -> Result<()> {
         .connect(&url)
         .await
         .context("connect to LEWO_COMPARE_LISTS_DATABASE_URL")?;
-    let source = WiktionarySource::new(pool.clone())
+    let source = dictionary_source::source(pool.clone())
         .map_err(|e| anyhow::anyhow!("wiktionary source: {e:?}"))?;
     let queue = queue_words(&pool, length).await?;
     let area = area_of_influence(&pool, &source).await?;
@@ -1249,9 +1248,10 @@ impl FixtureLookup {
         activate_fixture(&db).await?;
         let pool = role_pool(&db, "SET ROLE lewo_knowledge").await?;
         let source = Arc::new(
-            WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("source: {e:?}"))?,
+            dictionary_source::source(pool.clone())
+                .map_err(|e| anyhow::anyhow!("source: {e:?}"))?,
         );
-        let runtime = KnowledgeLookupRuntime::new(pool.clone(), None)
+        let runtime = dictionary_source::lookup_runtime(pool.clone(), None)
             .map_err(|e| anyhow::anyhow!("runtime: {e:?}"))?;
         Ok(Self {
             _env: env,
@@ -1318,8 +1318,8 @@ fn fixture_warm_up_words() -> Vec<String> {
 async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() -> Result<()> {
     let fixture = FixtureLookup::start().await?;
     let words = fixture_words();
-    let natives = list("ru, he");
-    let others = list("fr");
+    let natives = list("ru, sr-Latn");
+    let others = list("ru, sr-Latn");
     fixture
         .warm_up(&fixture_warm_up_words(), &natives, &others)
         .await?;
@@ -1346,8 +1346,9 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
             serde_json::to_string(line)? == text,
             "a line is written in its canonical form: {text}"
         );
+        let other = if line.native == "ru" { "sr-Latn" } else { "ru" };
         ensure!(
-            line.requested == [line.native.as_str(), "fr"],
+            line.requested == [line.native.as_str(), other],
             "requested languages: {text}"
         );
         if line.word == "tab\tform" {
@@ -1370,7 +1371,7 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
             );
             for t in &meaning.translations {
                 ensure!(
-                    [line.native.as_str(), "fr"].contains(&t.language.as_str())
+                    ["ru", "sr-Latn"].contains(&t.language.as_str())
                         && t.sense_id.len() == 36
                         && t.provenance > 0,
                     "a translation of a requested language: {text}"
@@ -1379,7 +1380,7 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         }
     }
 
-    // `neighboring` holds its own meaning with its French translations.
+    // `neighboring` holds its own meaning with its Russian translations.
     let neighboring = first
         .iter()
         .find(|l| l.word == "neighboring" && l.native == "ru")
@@ -1389,16 +1390,16 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
         .iter()
         .find(|m| m.gloss == "Situated or living nearby or adjacent to")
         .context("own meaning of neighboring")?;
-    let french: BTreeSet<&str> = own
+    let russian: BTreeSet<&str> = own
         .translations
         .iter()
-        .filter(|t| t.language == "fr")
+        .filter(|t| t.language == "ru")
         .map(|t| t.form.as_str())
         .collect();
     ensure!(
         own.word == "neighboring"
             && own.category.as_deref() == Some("adjective")
-            && french == BTreeSet::from(["adjacent", "voisin", "avoisinant"]),
+            && russian == BTreeSet::from(["сосе\u{301}дний", "близлежа\u{301}щий"]),
         "logical identity of an own meaning: {own:?}"
     );
 
@@ -1406,8 +1407,8 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
     let links = |word: &str| -> Result<Vec<(String, LinkKind, String, String)>> {
         let line = first
             .iter()
-            .find(|l| l.word == word && l.native == "he")
-            .with_context(|| format!("{word} with he"))?;
+            .find(|l| l.word == word && l.native == "sr-Latn")
+            .with_context(|| format!("{word} with sr-Latn"))?;
         Ok(line
             .links
             .iter()
@@ -1472,8 +1473,8 @@ async fn fixture_file_has_one_line_per_word_and_native_language_and_repeats() ->
 
 #[tokio::test]
 async fn a_warmed_run_adds_no_row_and_a_run_without_warm_up_fails() -> Result<()> {
-    let natives = list("ru, he");
-    let others = list("fr");
+    let natives = list("ru, sr-Latn");
+    let others = list("ru, sr-Latn");
     let warmed = FixtureLookup::start().await?;
 
     // The wrapper gives the source's lookup answer and names no link.
@@ -1482,7 +1483,7 @@ async fn a_warmed_run_adds_no_row_and_a_run_without_warm_up_fails() -> Result<()
     let request = SourceRequest {
         language: lang(TYPED_LANGUAGE)?,
         lookup_key: "colours".to_owned(),
-        target_languages: vec![lang("ru")?, lang("fr")?],
+        target_languages: vec![lang("ru")?, lang("sr-Latn")?],
     };
     let answer = source.lookup(&request).await?;
     ensure!(!answer.senses.is_empty(), "the source answers colours");
@@ -1585,7 +1586,7 @@ async fn the_word_lists_hold_the_queue_and_the_area_of_influence() -> Result<()>
     write_queue(&queue, &mut written)?;
     assert_eq!(String::from_utf8(written)?, "1\tneighbor\n2\tcolour\n");
 
-    let source = WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let source = dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let area = area_of_influence(&pool, &source).await?;
     assert_eq!(
         area,
@@ -1644,7 +1645,7 @@ fn small_line(word: &str, meanings: Vec<MeaningLine>) -> WordLookup {
     WordLookup {
         word: word.to_owned(),
         native: "ru".to_owned(),
-        requested: vec!["ru".to_owned(), "fr".to_owned()],
+        requested: vec!["ru".to_owned(), "sr-Latn".to_owned()],
         outcome: "found".to_owned(),
         micros: 10,
         meanings,
@@ -1673,7 +1674,7 @@ fn old_lines() -> Vec<WordLookup> {
         small_line(
             "colours",
             vec![
-                small_meaning("colour", LIGHT, &[("ru", "цвет"), ("fr", "couleur")]),
+                small_meaning("colour", LIGHT, &[("ru", "цвет"), ("sr-Latn", "boja")]),
                 small_meaning("colours", NOTE, &[]),
                 small_meaning("colours", FLAG, &[]),
             ],
@@ -1683,7 +1684,7 @@ fn old_lines() -> Vec<WordLookup> {
             vec![small_meaning(
                 "neighboring",
                 NEAR,
-                &[("fr", "voisin"), ("fr", "avoisinant")],
+                &[("sr-Latn", "susedni"), ("sr-Latn", "obližnji")],
             )],
         ),
     ];
@@ -1732,7 +1733,7 @@ fn a_gained_meaning_is_listed_and_is_no_loss() -> Result<()> {
     new[1].meanings.push(small_meaning(
         "neighboring",
         "Bordering",
-        &[("ru", "соседний"), ("fr", "limitrophe")],
+        &[("ru", "соседний"), ("sr-Latn", "pogranični")],
     ));
     let comparison = compare_small(&new)?;
     let translation = |language: &str, form: &str| TranslationKey {
@@ -1745,8 +1746,8 @@ fn a_gained_meaning_is_listed_and_is_no_loss() -> Result<()> {
         Comparison {
             added_meanings: vec![(key("neighboring"), identity("neighboring", "Bordering"))],
             added_translations: vec![
-                (key("neighboring"), translation("fr", "limitrophe")),
                 (key("neighboring"), translation("ru", "соседний")),
+                (key("neighboring"), translation("sr-Latn", "pogranični")),
             ],
             ..Comparison::default()
         }
@@ -1790,7 +1791,7 @@ fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
     };
     assert_eq!(
         comparison.removed_translations,
-        [light("fr", "couleur"), light("ru", "цвет")],
+        [light("ru", "цвет"), light("sr-Latn", "boja")],
         "the translations of a lost meaning are lost: {comparison:?}"
     );
     assert!(comparison.added_translations.is_empty());
@@ -1798,8 +1799,8 @@ fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
     assert_eq!(
         comparison.lost_coverage,
         [
-            (key("colours"), "fr".to_owned()),
-            (key("colours"), "ru".to_owned())
+            (key("colours"), "ru".to_owned()),
+            (key("colours"), "sr-Latn".to_owned())
         ]
     );
     assert!(comparison.has_loss());
@@ -1812,7 +1813,7 @@ fn a_lost_meaning_is_listed_apart_and_is_a_loss() -> Result<()> {
     );
     assert_eq!(
         gained.added_translations,
-        [light("fr", "couleur"), light("ru", "цвет")]
+        [light("ru", "цвет"), light("sr-Latn", "boja")]
     );
     assert!(gained.removed_translations.is_empty());
     Ok(())
@@ -1867,7 +1868,7 @@ impl KnowledgeSource for FixedLinks {
 async fn links_of_the_typed_form_and_its_first_three_base_words_are_written() -> Result<()> {
     use FormLinkKind::{Alternative, Inflection};
     let source = FixedLinks {
-        declaration: wiktionary_declaration().map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        declaration: dictionary_source::declaration().map_err(|e| anyhow::anyhow!("{e:?}"))?,
         links: BTreeMap::from([
             (
                 "forms",
@@ -1981,7 +1982,7 @@ fn another_order_of_lines_meanings_and_translations_is_no_difference() -> Result
 #[test]
 fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result<()> {
     let mut new = old_lines();
-    new[1].meanings[0].translations[1] = small_translation("fr", "proche");
+    new[1].meanings[0].translations[1] = small_translation("sr-Latn", "blizak");
     assert_eq!(
         new[1].meanings[0].translations.len(),
         old_lines()[1].meanings[0].translations.len()
@@ -1989,14 +1990,14 @@ fn one_translation_replaced_by_another_with_the_same_count_is_a_loss() -> Result
     let comparison = compare_small(&new)?;
     let translation = |form: &str| TranslationKey {
         meaning: identity("neighboring", NEAR),
-        language: "fr".to_owned(),
+        language: "sr-Latn".to_owned(),
         form: form.to_owned(),
     };
     assert_eq!(
         comparison,
         Comparison {
-            removed_translations: vec![(key("neighboring"), translation("avoisinant"))],
-            added_translations: vec![(key("neighboring"), translation("proche"))],
+            removed_translations: vec![(key("neighboring"), translation("obližnji"))],
+            added_translations: vec![(key("neighboring"), translation("blizak"))],
             ..Comparison::default()
         }
     );
@@ -2072,13 +2073,19 @@ fn other_identifiers_are_a_change_only_without_the_setting() -> Result<()> {
         compared.changed_identifiers,
         [
             (key("colours"), Changed::Meaning(light())),
-            (key("colours"), translation(light(), "fr", "couleur")),
             (key("colours"), translation(light(), "ru", "цвет")),
+            (key("colours"), translation(light(), "sr-Latn", "boja")),
             colours(FLAG),
             colours(NOTE),
             (key("neighboring"), Changed::Meaning(near())),
-            (key("neighboring"), translation(near(), "fr", "avoisinant")),
-            (key("neighboring"), translation(near(), "fr", "voisin")),
+            (
+                key("neighboring"),
+                translation(near(), "sr-Latn", "obližnji")
+            ),
+            (
+                key("neighboring"),
+                translation(near(), "sr-Latn", "susedni")
+            ),
         ]
     );
     assert_eq!(
@@ -2094,7 +2101,7 @@ fn other_identifiers_are_a_change_only_without_the_setting() -> Result<()> {
 
 #[test]
 fn a_changed_first_meaning_is_a_loss_only_with_earlier_coverage() -> Result<()> {
-    // `colours` had a Russian translation, `neighboring` French ones only; the native
+    // `colours` had a Russian translation, `neighboring` Serbian ones only; the native
     // language of both lines is Russian.
     let mut old = old_lines();
     old[1]
@@ -2206,39 +2213,39 @@ fn the_coverage_summary_counts_each_limit_and_native_language() -> Result<()> {
     let positions = read_positions(&String::from_utf8(written)?)?;
     assert_eq!(positions.get("tire"), Some(&2500));
 
-    // One line per word and native language, Russian and French both requested.
+    // One line per word and native language, Russian and Serbian both requested.
     let lines = |word: &str, meanings: Vec<MeaningLine>| {
         let ru = small_line(word, meanings.clone());
-        let mut fr = small_line(word, meanings);
-        fr.native = "fr".to_owned();
-        fr.requested = vec!["fr".to_owned(), "ru".to_owned()];
-        [ru, fr]
+        let mut sr = small_line(word, meanings);
+        sr.native = "sr-Latn".to_owned();
+        sr.requested = vec!["sr-Latn".to_owned(), "ru".to_owned()];
+        [ru, sr]
     };
     let colour = |t: &[(&str, &str)]| vec![small_meaning("colour", LIGHT, t)];
     let grey = |t: &[(&str, &str)]| vec![small_meaning("grey", "A colour", t)];
     let tire = vec![small_meaning(
         "tire",
         "A wheel covering",
-        &[("ru", "шина"), ("fr", "pneu")],
+        &[("ru", "шина"), ("sr-Latn", "guma")],
     )];
     let meter = vec![small_meaning(
         "meter",
         "A unit",
-        &[("ru", "метр"), ("fr", "mètre")],
+        &[("ru", "метр"), ("sr-Latn", "metar")],
     )];
-    // `colour` gains French, `tire` is new, `grey` loses Russian, `meter` is beyond
+    // `colour` gains Serbian, `tire` is new, `grey` loses Russian, `meter` is beyond
     // 10,000 and `other` is not in the queue; neither of the last two is counted.
     let old: Vec<WordLookup> = [
         lines("colour", colour(&[("ru", "цвет")])),
-        lines("grey", grey(&[("ru", "серый"), ("fr", "gris")])),
+        lines("grey", grey(&[("ru", "серый"), ("sr-Latn", "siv")])),
         lines("meter", Vec::new()),
         lines("other", Vec::new()),
     ]
     .concat();
     let new: Vec<WordLookup> = [
-        lines("colour", colour(&[("ru", "цвет"), ("fr", "couleur")])),
+        lines("colour", colour(&[("ru", "цвет"), ("sr-Latn", "boja")])),
         lines("tire", tire),
-        lines("grey", grey(&[("fr", "gris")])),
+        lines("grey", grey(&[("sr-Latn", "siv")])),
         lines("meter", meter.clone()),
         lines("other", meter),
     ]
@@ -2271,13 +2278,13 @@ fn the_coverage_summary_counts_each_limit_and_native_language() -> Result<()> {
     assert_eq!(
         summary,
         BTreeMap::from([
-            entry(1_000, "fr", [1, 0, 1, 1, 1, 0]),
             entry(1_000, "ru", [1, 1, 1, 0, 0, 0]),
-            entry(3_000, "fr", [2, 0, 2, 2, 2, 0]),
+            entry(1_000, "sr-Latn", [1, 0, 1, 1, 1, 0]),
             entry(3_000, "ru", [2, 1, 2, 1, 1, 0]),
+            entry(3_000, "sr-Latn", [2, 0, 2, 2, 2, 0]),
             // Both lines of `grey` lose the Russian translation.
-            entry(10_000, "fr", [3, 1, 3, 2, 2, 1]),
             entry(10_000, "ru", [3, 2, 2, 1, 1, 1]),
+            entry(10_000, "sr-Latn", [3, 1, 3, 2, 2, 1]),
         ])
     );
     let ru = &summary[&(10_000, "ru".to_owned())];
@@ -2286,7 +2293,7 @@ fn the_coverage_summary_counts_each_limit_and_native_language() -> Result<()> {
         ru.to_string(),
         "3 words; covered 2 -> 2 (+0); newly resolved 1; added translations 1; regressions 1"
     );
-    assert_eq!(summary[&(3_000, "fr".to_owned())].difference(), 2);
+    assert_eq!(summary[&(3_000, "sr-Latn".to_owned())].difference(), 2);
     assert!(read_positions("tire").is_err() && read_positions("x\ttire").is_err());
     Ok(())
 }

@@ -107,13 +107,15 @@ impl FrequencyImportRuntime {
 
     /// The coverage report of data-model.md for the first N units of the current
     /// build, for each N of `tops`, from one read. The report languages are those
-    /// of the dictionary declaration that `catalogue` lists (FR-019).
+    /// of the dictionary declaration, which declares the catalogue tags `languages`,
+    /// that `catalogue` lists (FR-019).
     pub async fn coverage(
         &self,
         tops: &[u32],
+        languages: Vec<String>,
         catalogue: &dyn LanguageCatalogue,
     ) -> Result<Vec<CoverageReport>, CoverageReadError> {
-        let declared = wiktionary_declaration().map_err(CoverageReadError::Languages)?;
+        let declared = wiktionary_declaration(languages).map_err(CoverageReadError::Languages)?;
         let languages = report_languages(&declared.languages, catalogue)
             .map_err(CoverageReadError::Languages)?;
         let data = self

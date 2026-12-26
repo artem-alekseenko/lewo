@@ -19,8 +19,30 @@ function readFixture(relativePath: string): unknown {
   return JSON.parse(readFileSync(join(FIXTURES_ROOT, relativePath), "utf8"));
 }
 
+function catalogueLanguageView(tag: string, nameKey: string): unknown {
+  return {
+    optionId: tag,
+    tag,
+    direction: "ltr",
+    supportStatus: "supported",
+    displayName: {
+      messageId: `language.${nameKey}.name`,
+      fallbackText: tag.toUpperCase(),
+    },
+  };
+}
+
+/**
+ * The contract fixture keeps its own languages; the test puts catalogue
+ * languages (feature 030) in its learning and target roles.
+ */
 function validProfileView(): unknown {
-  return readFixture("profile/language-profile-view-valid.json");
+  const fixture = readFixture("profile/language-profile-view-valid.json");
+  return {
+    ...(fixture as Record<string, unknown>),
+    learningLanguage: catalogueLanguageView("ru", "ru"),
+    targetLanguages: [catalogueLanguageView("sr-Latn", "sr_latn")],
+  };
 }
 
 describe("language profile form domain state", () => {
@@ -39,19 +61,19 @@ describe("language profile form domain state", () => {
     const form = createLanguageProfileForm();
 
     expect(form.applyRoleSelection("native", ["en"])).toBe(true);
-    expect(form.applyRoleSelection("learning", ["es"])).toBe(true);
-    expect(form.applyRoleSelection("target", ["de", "ar"])).toBe(true);
+    expect(form.applyRoleSelection("learning", ["ru"])).toBe(true);
+    expect(form.applyRoleSelection("target", ["sr-Cyrl", "sr-Latn"])).toBe(true);
 
     expect(form.snapshot()).toEqual({
       nativeLanguageOptionId: "en",
-      learningLanguageOptionId: "es",
-      targetLanguageOptionIds: ["de", "ar"],
+      learningLanguageOptionId: "ru",
+      targetLanguageOptionIds: ["sr-Cyrl", "sr-Latn"],
       observedVersion: undefined,
     });
     expect(form.languageSetSelections()).toEqual({
       nativeLanguageOptionId: "en",
-      learningLanguageOptionId: "es",
-      targetLanguageOptionIds: ["de", "ar"],
+      learningLanguageOptionId: "ru",
+      targetLanguageOptionIds: ["sr-Cyrl", "sr-Latn"],
     });
   });
 
@@ -60,7 +82,7 @@ describe("language profile form domain state", () => {
     expect(form.applyCompactSelection({
       nativeOptionId: "en",
       learningOptionId: "en",
-      targetOptionIds: ["es"],
+      targetOptionIds: ["ru"],
     })).toBe(true);
     expect(form.languageSetSelections()?.nativeLanguageOptionId).toBe("en");
     expect(form.languageSetSelections()?.learningLanguageOptionId).toBe("en");
@@ -71,13 +93,13 @@ describe("language profile form domain state", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
+        learningOptionId: "ru",
         targetOptionIds: ["en"],
       }),
     ).toBe(true);
     expect(form.languageSetSelections()).toEqual({
       nativeLanguageOptionId: "en",
-      learningLanguageOptionId: "es",
+      learningLanguageOptionId: "ru",
       targetLanguageOptionIds: ["en"],
     });
   });
@@ -85,15 +107,15 @@ describe("language profile form domain state", () => {
   it("preserves target input order and does not silently unique or cap (FR-LS-006/007 remain T206)", () => {
     const form = createLanguageProfileForm();
     expect(
-      form.setTargetLanguageOptionIds(["de", "ar", "de", "es", "fr", "it"]),
+      form.setTargetLanguageOptionIds(["sr-Cyrl", "sr-Latn", "sr-Cyrl", "ru", "sr", "en"]),
     ).toBe(true);
     expect(form.snapshot().targetLanguageOptionIds).toEqual([
-      "de",
-      "ar",
-      "de",
-      "es",
-      "fr",
-      "it",
+      "sr-Cyrl",
+      "sr-Latn",
+      "sr-Cyrl",
+      "ru",
+      "sr",
+      "en",
     ]);
     expect(form.languageSetSelections()).toBeUndefined();
     expect(MAX_TARGET_LANGUAGES).toBe(5);
@@ -106,8 +128,8 @@ describe("language profile form domain state", () => {
     expect(
       form.setNativeLanguageOptionId("x".repeat(LANGUAGE_OPTION_ID_MAX_LENGTH + 1)),
     ).toBe(false);
-    expect(form.applyRoleSelection("native", ["en", "es"])).toBe(false);
-    expect(form.setTargetLanguageOptionIds(["de", ""])).toBe(false);
+    expect(form.applyRoleSelection("native", ["en", "ru"])).toBe(false);
+    expect(form.setTargetLanguageOptionIds(["sr-Latn", ""])).toBe(false);
     expect(form.snapshot().nativeLanguageOptionId).toBe("en");
     expect(form.snapshot().targetLanguageOptionIds).toEqual([]);
     expect(isLanguageOptionId("en")).toBe(true);
@@ -123,14 +145,14 @@ describe("language profile form domain state", () => {
     expect(result.ok).toBe(true);
     expect(form.snapshot()).toEqual({
       nativeLanguageOptionId: "en",
-      learningLanguageOptionId: "es",
-      targetLanguageOptionIds: ["de"],
+      learningLanguageOptionId: "ru",
+      targetLanguageOptionIds: ["sr-Latn"],
       observedVersion: 1,
     });
     expect(form.languageSetSelections()).toEqual({
       nativeLanguageOptionId: "en",
-      learningLanguageOptionId: "es",
-      targetLanguageOptionIds: ["de"],
+      learningLanguageOptionId: "ru",
+      targetLanguageOptionIds: ["sr-Latn"],
     });
   });
 
@@ -150,10 +172,10 @@ describe("language profile form domain state", () => {
 
   it("does not mutate internal state through a returned snapshot", () => {
     const form = createLanguageProfileForm();
-    expect(form.setTargetLanguageOptionIds(["de"])).toBe(true);
+    expect(form.setTargetLanguageOptionIds(["sr-Latn"])).toBe(true);
     const snapshot = form.snapshot();
-    (snapshot.targetLanguageOptionIds as string[]).push("ar");
-    expect(form.snapshot().targetLanguageOptionIds).toEqual(["de"]);
+    (snapshot.targetLanguageOptionIds as string[]).push("sr-Cyrl");
+    expect(form.snapshot().targetLanguageOptionIds).toEqual(["sr-Latn"]);
   });
 
   it("rejects a compact update that includes an invalid option ID without changing the draft", () => {
@@ -161,9 +183,9 @@ describe("language profile form domain state", () => {
     expect(form.setNativeLanguageOptionId("en")).toBe(true);
     expect(
       form.applyCompactSelection({
-        nativeOptionId: "es",
+        nativeOptionId: "ru",
         learningOptionId: "",
-        targetOptionIds: ["de"],
+        targetOptionIds: ["sr-Latn"],
       }),
     ).toBe(false);
     expect(form.snapshot().nativeLanguageOptionId).toBe("en");

@@ -12,6 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
 use api_runtime::config::database::SchemaScopedPoolSet;
 use api_runtime::config::settings::RuntimeSettings;
+use language_profile::application::import_catalogue::ImportCatalogueResult;
 use language_profile::application::ports::catalogue_repository::CataloguePublicationResult;
 use language_profile::application::{
     AuthorizeProfileOperationCommand, CurrentSupportStatus, MutateLanguageProfileCommand,
@@ -23,6 +24,7 @@ use language_profile::domain::catalogue::{
 };
 use language_profile::domain::language_set::{LanguageSet, LanguageSetVersion};
 use language_profile::interface::catalogue_runtime::CatalogueRuntime;
+use language_profile::interface::catalogue_source::{approved_source_bytes, parse_source_bytes};
 use language_profile::interface::profile_runtime::ProfileRuntime;
 use serde::Deserialize;
 use shared_kernel::{ProductUserId, ServerClock, ServerInstant};
@@ -34,6 +36,7 @@ use test_support::{
 use url::Url;
 
 const FAMILY_DIR: &str = "catalogue/support-change";
+const BOOTSTRAP_V1: &[u8] = include_bytes!("../fixtures/catalogue/bootstrap-v1.json");
 const OWNER: ProductUserId = ProductUserId::from_bytes(uuid_v4(0x0117, 0x00));
 
 #[derive(Debug, Deserialize)]
@@ -180,7 +183,7 @@ struct SupportChangeHarness {
 }
 
 impl SupportChangeHarness {
-    async fn start(prefix: &str, family: &Family) -> Result<Self> {
+    async fn start(prefix: &str, initial: &ValidatedCatalogue) -> Result<Self> {
         let environment = PostgresTestEnv::start().await?;
         let database = environment.create_isolated_database(prefix).await?;
         run_reviewed_migrations(&MigrationConnection::new(database.database_url())).await?;
@@ -199,9 +202,9 @@ impl SupportChangeHarness {
 
         CatalogueRuntime::new(admin.clone())
             .repository()
-            .publish(&family.v1)
+            .publish(initial)
             .await
-            .context("publish support-change catalogue v1")?;
+            .context("publish the initial catalogue")?;
 
         let mut profile_url = Url::parse(&database.database_url())?;
         let _ = profile_url.set_username("profile_support_change_profile");
@@ -546,7 +549,7 @@ fn profile_postgres_support_change_fixtures_keep_stable_option_identity() -> Res
 async fn profile_postgres_catalogue_support_change_does_not_rewrite_stored_language_set()
 -> Result<()> {
     let family = Family::load()?;
-    let harness = SupportChangeHarness::start("profile_support_change_read", &family).await?;
+    let harness = SupportChangeHarness::start("profile_support_change_read", &family.v1).await?;
     let profile = first_accepted_save(&harness, &family.cases.stored_selection).await?;
     let language_set_id = language_set_id_text(&profile);
     let set_before = language_set_bytes(&harness.profile, &language_set_id).await?;
@@ -607,7 +610,7 @@ async fn profile_postgres_catalogue_support_change_does_not_rewrite_stored_langu
 async fn profile_postgres_new_save_replaces_unsupported_option_without_rewriting_prior_version()
 -> Result<()> {
     let family = Family::load()?;
-    let harness = SupportChangeHarness::start("profile_support_change_mutate", &family).await?;
+    let harness = SupportChangeHarness::start("profile_support_change_mutate", &family.v1).await?;
     let first = first_accepted_save(&harness, &family.cases.stored_selection).await?;
     let language_set_id = language_set_id_text(&first);
     let set_before = language_set_bytes(&harness.profile, &language_set_id).await?;
@@ -705,5 +708,123 @@ async fn profile_postgres_new_save_replaces_unsupported_option_without_rewriting
         versions == vec![1, 2],
         "stored versions must remain 1 then 2"
     );
+    harness.cleanup().await
+}
+
+fn catalogue_from_source(bytes: &[u8]) -> Result<ValidatedCatalogue> {
+    let input = parse_source_bytes(bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
+    ValidatedCatalogue::try_from_input(input).context("validate catalogue source")
+}
+
+fn option_id_by_tag(catalogue: &ValidatedCatalogue, tag: &str) -> Result<String> {
+    catalogue
+        .options()
+        .iter()
+        .find(|option| option.bcp47_tag().as_str() == tag)
+        .map(|option| option.language_option_id().canonical())
+        .with_context(|| format!("option {tag} in the catalogue"))
+}
+
+/// The owner's language-set rows, target rows and profile heads that point at an active set.
+///
+/// Authorizing an operation already creates the owner's profile head with version 0 and no
+/// active set, so a refused save leaves that head in place and must not activate a set.
+async fn stored_profile_rows(pool: &PgPool) -> Result<(i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT
+             (SELECT COUNT(*)::bigint FROM language_profile.language_sets
+               WHERE product_user_id = $1::uuid),
+             (SELECT COUNT(*)::bigint FROM language_profile.language_set_targets t
+                JOIN language_profile.language_sets s USING (language_set_id)
+               WHERE s.product_user_id = $1::uuid),
+             (SELECT COUNT(*)::bigint FROM language_profile.language_profiles
+               WHERE product_user_id = $1::uuid
+                 AND (active_version <> 0 OR active_language_set_id IS NOT NULL))",
+    )
+    .bind(owner_uuid_text())
+    .fetch_one(pool)
+    .await?)
+}
+
+/// FR-003, AC-US1-003, FM-003: after the embedded catalogue replaces version 1 of the
+/// fixture, every identifier that version 2 dropped is refused in every role.
+#[tokio::test]
+async fn profile_postgres_removed_options_are_refused_after_embedded_catalogue() -> Result<()> {
+    let bootstrap = catalogue_from_source(BOOTSTRAP_V1)?;
+    let embedded = catalogue_from_source(approved_source_bytes())?;
+    let harness = SupportChangeHarness::start("profile_removed_options", &bootstrap).await?;
+    let result = CatalogueRuntime::new(harness.admin.clone())
+        .import_approved()
+        .await
+        .context("publish the embedded catalogue")?;
+    ensure!(
+        matches!(
+            result,
+            ImportCatalogueResult::Published { catalogue_version }
+                if catalogue_version.get() == 2
+        ),
+        "the embedded catalogue must become version 2, got {result:?}"
+    );
+
+    let removed: Vec<String> = bootstrap
+        .options()
+        .iter()
+        .filter(|option| {
+            !embedded
+                .options()
+                .iter()
+                .any(|kept| kept.language_option_id() == option.language_option_id())
+        })
+        .map(|option| option.language_option_id().canonical())
+        .collect();
+    ensure!(
+        removed.len() == 9,
+        "version 2 must drop nine identifiers, got {}",
+        removed.len()
+    );
+
+    let en = option_id_by_tag(&embedded, "en")?;
+    let ru = option_id_by_tag(&embedded, "ru")?;
+    let sr_latn = option_id_by_tag(&embedded, "sr-Latn")?;
+    let mut index = 0x0300;
+    for id in &removed {
+        let attempts = [
+            ("native", id.clone(), ru.clone(), vec![sr_latn.clone()]),
+            ("learning", en.clone(), id.clone(), vec![sr_latn.clone()]),
+            ("target", en.clone(), ru.clone(), vec![id.clone()]),
+        ];
+        for (role, native, learning, targets) in attempts {
+            index += 1;
+            let selection = RoleSelection {
+                native_option_id: native,
+                learning_option_id: learning,
+                target_option_ids: targets,
+            };
+            match authorize_and_mutate(&harness, index, &selection, None).await? {
+                Err(MutateLanguageProfileError::ValidationFailed(
+                    ProfileMutationRejection::UnsupportedLanguage,
+                )) => {}
+                other => bail!("removed option {id} as {role} must be refused, got {other:?}"),
+            }
+            ensure!(
+                stored_profile_rows(&harness.admin).await? == (0, 0, 0),
+                "refused option {id} as {role} must store nothing"
+            );
+        }
+    }
+
+    let accepted = RoleSelection {
+        native_option_id: en,
+        learning_option_id: ru,
+        target_option_ids: vec![sr_latn],
+    };
+    match authorize_and_mutate(&harness, index + 1, &accepted, None).await? {
+        Ok(MutateLanguageProfileResult::Accepted { profile, .. }) => {
+            ensure!(profile.version().get() == 1);
+            ensure!(profile.accepted_catalogue_version().get() == 2);
+        }
+        other => bail!("en, ru and sr-Latn must be accepted, got {other:?}"),
+    }
+    ensure!(stored_profile_rows(&harness.admin).await? == (1, 1, 1));
     harness.cleanup().await
 }

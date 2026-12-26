@@ -33,8 +33,9 @@ use knowledge::domain::provenance::SourceId;
 use knowledge::infrastructure::frequency_store::PgQueueStore;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
-use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
+use knowledge::infrastructure::wiktionary_source::WIKTIONARY_SOURCE_ID;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -555,8 +556,9 @@ impl Lookups {
             .connect(&db.database_url())
             .await
             .context("connect application role pool")?;
-        let source: Arc<dyn KnowledgeSource> =
-            Arc::new(WiktionarySource::new(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?);
+        let source: Arc<dyn KnowledgeSource> = Arc::new(
+            dictionary_source::source(pool.clone()).map_err(|e| anyhow::anyhow!("{e:?}"))?,
+        );
         let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow::anyhow!("{e:?}"))?];
         let registry =
             SourceRegistry::build(&order, &[source]).map_err(|e| anyhow::anyhow!("{e}"))?;

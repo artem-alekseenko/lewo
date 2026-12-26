@@ -242,7 +242,7 @@ mod tests {
 
     const UNIT: LearningUnitId = LearningUnitId::from_bytes([5; 16]);
 
-    /// Every version of the owner's set is {en, fr, ru}.
+    /// Every version of the owner's set is {en, ru, sr-Latn}.
     struct FakeVersions;
 
     #[async_trait]
@@ -253,7 +253,7 @@ mod tests {
             id: LanguageSetId,
             version: LanguageSetVersion,
         ) -> Result<Option<LanguageSetSnapshot>, PortUnavailable> {
-            let languages = vec![tag("en"), tag("fr"), tag("ru")];
+            let languages = vec![tag("en"), tag("ru"), tag("sr-Latn")];
             Ok(LanguageSetSnapshot::new(id, version, languages).ok())
         }
     }
@@ -310,10 +310,15 @@ mod tests {
         let store = draft_store();
         let ru = run(&store, &command(1, "ru", 2)).await.expect("ru");
         assert_eq!(ru.status(), UnitStatus::Draft);
-        assert_eq!(ru.missing_languages().collect::<Vec<_>>(), [&tag("fr")]);
-        let fr = run(&store, &command(2, "fr", 3)).await.expect("fr");
-        assert_eq!(fr.status(), UnitStatus::Ready);
-        assert_eq!(fr.created_at(), ServerInstant::from_unix_micros(10));
+        assert_eq!(
+            ru.missing_languages().collect::<Vec<_>>(),
+            [&tag("sr-Latn")]
+        );
+        let sr = run(&store, &command(2, "sr-Latn", 3))
+            .await
+            .expect("sr-Latn");
+        assert_eq!(sr.status(), UnitStatus::Ready);
+        assert_eq!(sr.created_at(), ServerInstant::from_unix_micros(10));
         assert_eq!(stored(&store), (3, 2, 2));
     }
 
@@ -321,10 +326,12 @@ mod tests {
     async fn replay_returns_the_original_and_a_changed_payload_conflicts() {
         let store = draft_store();
         let first = run(&store, &command(1, "ru", 2)).await.expect("ru");
-        run(&store, &command(2, "fr", 3)).await.expect("fr");
+        run(&store, &command(2, "sr-Latn", 3))
+            .await
+            .expect("sr-Latn");
         assert_eq!(run(&store, &command(1, "ru", 2)).await, Ok(first));
         assert_eq!(
-            run(&store, &command(1, "fr", 3)).await,
+            run(&store, &command(1, "sr-Latn", 3)).await,
             Err(ConfirmSenseError::OperationConflict)
         );
         assert_eq!(stored(&store), (3, 2, 2));
@@ -340,7 +347,10 @@ mod tests {
         let cases = [
             (unknown, ConfirmSenseError::NotFound),
             (command(1, "en", 1), ConfirmSenseError::LanguageNotMissing),
-            (command(1, "he", 2), ConfirmSenseError::LanguageNotMissing),
+            (
+                command(1, "sr-Cyrl", 2),
+                ConfirmSenseError::LanguageNotMissing,
+            ),
             // Unknown, withdrawn or of another concept; then of another language.
             (command(1, "ru", 4), ConfirmSenseError::KnowledgeChanged),
             (command(1, "ru", 3), ConfirmSenseError::KnowledgeChanged),

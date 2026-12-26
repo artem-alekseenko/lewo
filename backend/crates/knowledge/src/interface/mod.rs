@@ -120,9 +120,16 @@ pub enum KnowledgeLookupSetupError {
 
 impl KnowledgeLookupRuntime {
     /// `sources` is the raw `LEWO_KNOWLEDGE_SOURCES` value (unset selects the default).
-    pub fn new(pool: PgPool, sources: Option<&str>) -> Result<Self, KnowledgeLookupSetupError> {
+    /// `languages` are the tags of the language catalogue in catalogue order, which the
+    /// dictionary source declares (030 data-model.md, Declared languages).
+    pub fn new(
+        pool: PgPool,
+        sources: Option<&str>,
+        languages: Vec<String>,
+    ) -> Result<Self, KnowledgeLookupSetupError> {
         let wiktionary: Arc<dyn KnowledgeSource> = Arc::new(
-            WiktionarySource::new(pool.clone()).map_err(|_| KnowledgeLookupSetupError::Source)?,
+            WiktionarySource::new(pool.clone(), languages)
+                .map_err(|_| KnowledgeLookupSetupError::Source)?,
         );
         let registry = SourceRegistry::from_config(sources, &[wiktionary])
             .map_err(KnowledgeLookupSetupError::Registry)?;

@@ -37,6 +37,7 @@ use learning::domain::learning_unit::{
 };
 use learning::domain::operation::OperationId;
 use learning::infrastructure::PgUnitStore;
+use lewo_tests::dictionary_source;
 use sha2::{Digest as _, Sha256};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
@@ -277,7 +278,7 @@ async fn knowledge_preserves_every_identifier_under_rule_2() -> Result<()> {
     let owner = db.connect_pool().await?;
     let knowledge = role_pool(&db, "SET ROLE lewo_knowledge").await?;
     let lookups =
-        KnowledgeLookupRuntime::new(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
+        dictionary_source::lookup_runtime(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
     let store = PgUnitStore::new(role_pool(&db, "SET ROLE lewo_learning").await?);
     let selection = Selection(KnowledgeRuntime::new(knowledge.clone()));
 

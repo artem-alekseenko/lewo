@@ -2,10 +2,11 @@
  * Shared "dog" fixture for the vocabulary keyboard e2e and accessibility tests
  * (018 T044, AC-US1-001, spec Independent Test).
  *
- * LanguageSet ru (native), en (learning), he (target, RTL). Looking up "dog"
+ * LanguageSet ru (native), en (learning), sr-Latn (target). Looking up "dog"
  * in English returns two meanings; the animal meaning is the second one, so
- * the keyboard flow has to choose it. Hebrew offers two senses and the server
- * preselects כֶּלֶב. Bodies follow the generated contract schemas.
+ * the keyboard flow has to choose it. Serbian (Latin) offers two senses and
+ * the server preselects "pas". Bodies follow the generated contract schemas.
+ * Every language is a catalogue language (030 FR-010).
  */
 
 export const VOCABULARY_LOOKUPS_PATH = "/api/v1/vocabulary/lookups";
@@ -30,22 +31,24 @@ function sense(
     language,
     displayForm,
     status: "candidate",
-    attribution: [{ sourceId: `wiktionary-${language}`, entryUrl, ...WIKTIONARY }],
+    attribution: [{ sourceId: `wiktionary-${language.split("-")[0]}`, entryUrl, ...WIKTIONARY }],
   };
 }
 
-function option(
+/** A language option; its key follows the catalogue (`sr-Latn` → `sr_latn`). */
+export function option(
   tag: string,
   direction: "ltr" | "rtl",
   name: string,
   nativeName: string,
 ): Record<string, unknown> {
+  const key = tag.toLowerCase().replace("-", "_");
   return {
-    optionId: tag,
+    optionId: key,
     tag,
     direction,
     supportStatus: "supported",
-    displayName: { messageId: `language.${tag}.name`, fallbackText: name },
+    displayName: { messageId: `language.${key}.name`, fallbackText: name },
     nativeName,
   };
 }
@@ -53,7 +56,7 @@ function option(
 export const ACCOUNT_BINDING_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const LANGUAGE_SET_VERSION = 1;
 
-/** LanguageProfileView of a user who completed onboarding with ru, en, he. */
+/** LanguageProfileView of a user who completed onboarding with ru, en, sr-Latn. */
 export const DOG_PROFILE = {
   accountBindingId: ACCOUNT_BINDING_ID,
   languageSetId: "00000000-0000-4000-8000-000000000011",
@@ -61,7 +64,7 @@ export const DOG_PROFILE = {
   acceptedCatalogVersion: 1,
   nativeLanguage: option("ru", "ltr", "Russian", "русский"),
   learningLanguage: option("en", "ltr", "English", "English"),
-  targetLanguages: [option("he", "rtl", "Hebrew", "עברית")],
+  targetLanguages: [option("sr-Latn", "ltr", "Serbian (Latin)", "Srpski")],
   updatedAt: "2026-12-20T09:00:00Z",
 } as const;
 
@@ -76,25 +79,25 @@ export const DOG_SENSES = {
     "собака",
     "https://ru.wiktionary.org/wiki/%D1%81%D0%BE%D0%B1%D0%B0%D0%BA%D0%B0",
   ),
-  he: sense(
+  "sr-Latn": sense(
     "01937b2a-0000-7000-8000-00000000e103",
-    "he",
-    "כֶּלֶב",
-    "https://he.wiktionary.org/wiki/%D7%9B%D7%9C%D7%91",
+    "sr-Latn",
+    "pas",
+    "https://sr.wiktionary.org/wiki/pas",
   ),
 } as const;
 
-const HE_PUPPY = sense(
+const SR_LATN_PUPPY = sense(
   "01937b2a-0000-7000-8000-00000000e104",
-  "he",
-  "כְּלַבְלַב",
-  "https://he.wiktionary.org/wiki/%D7%9B%D7%9C%D7%91%D7%9C%D7%91",
+  "sr-Latn",
+  "štene",
+  "https://sr.wiktionary.org/wiki/%C5%A1tene",
 );
 
 /** Preselected translations of the animal meaning, keyed by language. */
 export const DOG_PRESELECTED = {
   ru: DOG_SENSES.ru.senseId as string,
-  he: DOG_SENSES.he.senseId as string,
+  "sr-Latn": DOG_SENSES["sr-Latn"].senseId as string,
 } as const;
 
 /** LookupResult for "dog" typed in English. */
@@ -118,18 +121,18 @@ export const DOG_LOOKUP = {
             "https://ru.wiktionary.org/wiki/%D0%BF%D1%80%D0%B5%D1%81%D0%BB%D0%B5%D0%B4%D0%BE%D0%B2%D0%B0%D1%82%D1%8C",
           ),
         ],
-        he: [
+        "sr-Latn": [
           sense(
             "01937b2a-0000-7000-8000-00000000e203",
-            "he",
-            "רָדַף",
-            "https://he.wiktionary.org/wiki/%D7%A8%D7%93%D7%A3",
+            "sr-Latn",
+            "progoniti",
+            "https://sr.wiktionary.org/wiki/progoniti",
           ),
         ],
       },
       preselected: {
         ru: "01937b2a-0000-7000-8000-00000000e202",
-        he: "01937b2a-0000-7000-8000-00000000e203",
+        "sr-Latn": "01937b2a-0000-7000-8000-00000000e203",
       },
       missingLanguages: [],
       supportCount: 1,
@@ -141,7 +144,7 @@ export const DOG_LOOKUP = {
       typed: DOG_SENSES.en,
       cue: { language: "ru", text: "собака" },
       glossEn: "A domesticated canine animal.",
-      translations: { ru: [DOG_SENSES.ru], he: [DOG_SENSES.he, HE_PUPPY] },
+      translations: { ru: [DOG_SENSES.ru], "sr-Latn": [DOG_SENSES["sr-Latn"], SR_LATN_PUPPY] },
       preselected: { ...DOG_PRESELECTED },
       missingLanguages: [],
       supportCount: 3,

@@ -25,20 +25,28 @@ function catalogueOption(
   };
 }
 
+// The catalogue languages of feature 030; plain `sr` requires a script.
+// `retired` and `learn-only` are option IDs that are no language tags.
 const CATALOGUE: readonly LanguageProfileCatalogueOption[] = [
   catalogueOption("en"),
-  catalogueOption("es"),
-  catalogueOption("de"),
-  catalogueOption("ar"),
-  catalogueOption("fr"),
-  catalogueOption("it"),
-  catalogueOption("pt"),
-  catalogueOption("zh-Hans", { supportedRoles: ["target"] }),
-  catalogueOption("zh", { requiresExplicitScript: true }),
+  catalogueOption("ru"),
+  catalogueOption("sr", { requiresExplicitScript: true }),
+  catalogueOption("sr-Cyrl"),
+  catalogueOption("sr-Latn"),
   catalogueOption("retired", {
     supportStatus: "unsupported_for_new_selection",
   }),
   catalogueOption("learn-only", { supportedRoles: ["learning"] }),
+];
+
+// Three catalogue languages leave at most three targets besides the native
+// one, but the rule of five targets stays (feature 030). The limit is checked
+// with these extra option IDs, which are no language tags.
+const LIMIT_CATALOGUE: readonly LanguageProfileCatalogueOption[] = [
+  ...CATALOGUE,
+  catalogueOption("limit-1"),
+  catalogueOption("limit-2"),
+  catalogueOption("limit-3"),
 ];
 
 function issueCodes(
@@ -53,8 +61,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de", "ar"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn", "sr-Cyrl"],
       }),
     ).toBe(true);
 
@@ -63,8 +71,8 @@ describe("language profile normalized local validation", () => {
       ok: true,
       selection: {
         nativeLanguageOptionId: "en",
-        learningLanguageOptionId: "es",
-        targetLanguageOptionIds: ["ar", "de"],
+        learningLanguageOptionId: "ru",
+        targetLanguageOptionIds: ["sr-Cyrl", "sr-Latn"],
       },
       issues: [],
     });
@@ -76,15 +84,15 @@ describe("language profile normalized local validation", () => {
     expect(
       formA.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de", "ar", "fr"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn", "sr-Cyrl", "ru"],
       }),
     ).toBe(true);
     expect(
       formB.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["fr", "ar", "de"],
+        learningOptionId: "ru",
+        targetOptionIds: ["ru", "sr-Cyrl", "sr-Latn"],
       }),
     ).toBe(true);
 
@@ -103,7 +111,7 @@ describe("language profile normalized local validation", () => {
       form.applyCompactSelection({
         nativeOptionId: "en",
         learningOptionId: "en",
-        targetOptionIds: ["es"],
+        targetOptionIds: ["ru"],
       }),
     ).toBe(true);
     expect(validateLanguageProfileDraft(form.snapshot(), CATALOGUE).ok).toBe(
@@ -113,8 +121,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["es"],
+        learningOptionId: "ru",
+        targetOptionIds: ["ru"],
       }),
     ).toBe(true);
     expect(validateLanguageProfileDraft(form.snapshot(), CATALOGUE).ok).toBe(
@@ -127,18 +135,25 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de", "ar", "fr", "it", "pt"],
+        learningOptionId: "ru",
+        targetOptionIds: ["ru", "sr-Cyrl", "sr-Latn", "limit-1", "limit-2"],
       }),
     ).toBe(true);
-    expect(validateLanguageProfileDraft(form.snapshot(), CATALOGUE).ok).toBe(
-      true,
-    );
+    expect(
+      validateLanguageProfileDraft(form.snapshot(), LIMIT_CATALOGUE).ok,
+    ).toBe(true);
 
     expect(
-      form.setTargetLanguageOptionIds(["de", "ar", "fr", "it", "pt", "zh-Hans"]),
+      form.setTargetLanguageOptionIds([
+        "ru",
+        "sr-Cyrl",
+        "sr-Latn",
+        "limit-1",
+        "limit-2",
+        "limit-3",
+      ]),
     ).toBe(true);
-    const result = validateLanguageProfileDraft(form.snapshot(), CATALOGUE);
+    const result = validateLanguageProfileDraft(form.snapshot(), LIMIT_CATALOGUE);
     expect(result.ok).toBe(false);
     expect(issueCodes(result.issues)).toEqual(["target_language_limit_exceeded"]);
     expect(MAX_TARGET_LANGUAGES).toBe(5);
@@ -147,7 +162,7 @@ describe("language profile normalized local validation", () => {
   it("returns target_language_required for an empty target set (FR-LS-007, FM-LS-001)", () => {
     const form = createLanguageProfileForm();
     expect(form.setNativeLanguageOptionId("en")).toBe(true);
-    expect(form.setLearningLanguageOptionId("es")).toBe(true);
+    expect(form.setLearningLanguageOptionId("ru")).toBe(true);
 
     const result = validateLanguageProfileDraft(form.snapshot(), CATALOGUE);
     expect(result.ok).toBe(false);
@@ -165,8 +180,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de", "ar", "de"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn", "sr-Cyrl", "sr-Latn"],
       }),
     ).toBe(true);
 
@@ -180,7 +195,7 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
+        learningOptionId: "ru",
         targetOptionIds: ["en"],
       }),
     ).toBe(true);
@@ -201,8 +216,8 @@ describe("language profile normalized local validation", () => {
     const form = createLanguageProfileForm();
     expect(
       form.applyCompactSelection({
-        nativeOptionId: "unknown",
-        learningOptionId: "zh-Hans",
+        nativeOptionId: "learn-only",
+        learningOptionId: "unknown",
         targetOptionIds: ["retired"],
       }),
     ).toBe(true);
@@ -235,9 +250,9 @@ describe("language profile normalized local validation", () => {
     const form = createLanguageProfileForm();
     expect(
       form.applyCompactSelection({
-        nativeOptionId: "zh",
+        nativeOptionId: "sr",
         learningOptionId: "en",
-        targetOptionIds: ["es"],
+        targetOptionIds: ["ru"],
       }),
     ).toBe(true);
 
@@ -255,8 +270,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["zh"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr"],
       }),
     ).toBe(true);
     const targetResult = validateLanguageProfileDraft(form.snapshot(), CATALOGUE);
@@ -281,8 +296,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["en", "xx", "de", "ar", "fr", "en"],
+        learningOptionId: "ru",
+        targetOptionIds: ["en", "unknown", "ru", "sr-Cyrl", "sr-Latn", "en"],
       }),
     ).toBe(true);
 
@@ -304,8 +319,8 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["zh-Hans"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn"],
       }),
     ).toBe(true);
     expect(validateLanguageProfileDraft(form.snapshot(), CATALOGUE).ok).toBe(
@@ -318,14 +333,14 @@ describe("language profile normalized local validation", () => {
     expect(
       form.applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de", "ar"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn", "sr-Cyrl"],
       }),
     ).toBe(true);
     const snapshot = form.snapshot();
     const result = validateLanguageProfileDraft(snapshot, CATALOGUE);
     expect(result.ok).toBe(true);
-    expect(snapshot.targetLanguageOptionIds).toEqual(["de", "ar"]);
+    expect(snapshot.targetLanguageOptionIds).toEqual(["sr-Latn", "sr-Cyrl"]);
   });
 
   it("covers the closed ProfileValidationIssue code union used by local validation", () => {

@@ -28,6 +28,7 @@ import {
 } from "@/features/onboarding/interface/rtl";
 import { parseScreenDocument } from "@/shared/contracts/validate";
 import { computed, defineComponent, nextTick } from "vue";
+import { CATALOGUE_OPTION_IDS, withCatalogueLanguages } from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
@@ -328,18 +329,38 @@ describe("RTL logical reading and focus (T238, FR-A11Y-008/009)", () => {
       (section) => section.sectionType === "native_language_selection",
     );
     expect(native).toBeDefined();
+    // No catalogue option is right-to-left, so the fixture's own Arabic option
+    // follows the catalogue options; the catalogs hold no name for it.
+    const fixtureCatalog = document.catalog as Record<string, unknown>;
+    const rtlOption = (fixtureCatalog.languages as Record<string, unknown>[]).find(
+      (option) => option.optionId === "ar",
+    );
+    expect(rtlOption).toBeDefined();
+    const catalogueCatalog = withCatalogueLanguages(fixtureCatalog);
+    const catalog = {
+      ...catalogueCatalog,
+      languages: [...(catalogueCatalog.languages as unknown[]), rtlOption],
+    };
     const wrapper = mount(LanguageRoleSelector, {
       props: {
         component: (native as Record<string, unknown>).primary,
-        catalog: document.catalog,
+        catalog,
         locale: "ar",
       },
     });
     expect(wrapper.get('[data-option-id="ar"]').attributes("dir")).toBe("rtl");
     expect(wrapper.get('[data-option-id="en"]').attributes("dir")).toBe("ltr");
+    expect(wrapper.get('[data-option-id="sr-Latn"]').attributes("dir")).toBe("ltr");
     const optionIds = wrapper
       .findAll("[data-option-id]")
       .map((node) => node.attributes("data-option-id"));
-    expect(optionIds).toEqual(["en", "es", "ar", "de"]);
+    expect(optionIds).toEqual([...CATALOGUE_OPTION_IDS, "ar"]);
+    const optionName = (optionId: string) =>
+      wrapper
+        .get(`[data-option-id="${optionId}"]`)
+        .get(".language-role-selector__option-name")
+        .text();
+    expect(optionName("en")).toBe("الإنجليزية");
+    expect(optionName("sr-Latn")).toBe("الصربية (اللاتينية)");
   });
 });

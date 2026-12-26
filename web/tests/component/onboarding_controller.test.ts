@@ -40,6 +40,7 @@ import {
   type ScreenComponentType,
 } from "@/features/onboarding/interface/renderer/registry";
 import { createCompactRendererRegistry } from "@/features/onboarding/interface/renderer";
+import { withCatalogueAccepted, withCatalogueScreen } from "./catalogue_options";
 
 const APPLICATION_ORIGIN = "https://app.example.test";
 const DOCUMENT_OPERATION_ID = "00000000-0000-4000-8000-000000000003";
@@ -53,6 +54,15 @@ const FIXTURES_ROOT = join(
 
 function readFixture(relativePath: string): unknown {
   return JSON.parse(readFileSync(join(FIXTURES_ROOT, relativePath), "utf8"));
+}
+
+/** Fixture ScreenDocument with catalogue options and profile languages. */
+function readScreenFixture(relativePath: string): Record<string, unknown> {
+  return withCatalogueScreen(readFixture(relativePath));
+}
+
+function acceptedFixture(): Record<string, unknown> {
+  return withCatalogueAccepted(readFixture("mutations/accepted.json"));
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -153,7 +163,7 @@ function registerAll(
 }
 
 function firstSaveDocument(): Record<string, unknown> {
-  const document = readFixture(
+  const document = readScreenFixture(
     "screen-document/guided-without-assignment-no-timing-anchor.json",
   ) as Record<string, unknown>;
   const clone = JSON.parse(JSON.stringify(document)) as Record<string, unknown>;
@@ -163,7 +173,7 @@ function firstSaveDocument(): Record<string, unknown> {
 
 function existingProfileDocument(): Record<string, unknown> {
   return cloneRecord(
-    readFixture(
+    readScreenFixture(
       "screen-document/guided-without-assignment-no-timing-anchor.json",
     ),
   );
@@ -420,7 +430,7 @@ describe("onboarding controller", () => {
     expect(document.experimentDelivery).toMatchObject({
       kind: "guided_without_assignment",
     });
-    const accepted = readFixture("mutations/accepted.json");
+    const accepted = acceptedFixture();
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
@@ -438,8 +448,8 @@ describe("onboarding controller", () => {
     expect(
       controller.form().applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn"],
       }),
     ).toBe(true);
 
@@ -558,7 +568,7 @@ describe("onboarding controller", () => {
     const conflict = readFixture(
       "mutations/errors/language-set-version-conflict.json",
     );
-    const accepted = readFixture("mutations/accepted.json");
+    const accepted = acceptedFixture();
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
@@ -603,8 +613,8 @@ describe("onboarding controller", () => {
     expect(
       controller.form().applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["ar"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Cyrl"],
       }),
     ).toBe(true);
     expect(controller.getSnapshot().form.observedVersion).toBe(2);
@@ -637,7 +647,7 @@ describe("onboarding controller", () => {
     expect(firstMutation.observedVersion).toBe(1);
     expect(correctedMutation.operationId).toBe(REFRESH_OPERATION_ID);
     expect(correctedMutation.observedVersion).toBe(2);
-    expect(correctedMutation.targetLanguageOptionIds).toEqual(["ar"]);
+    expect(correctedMutation.targetLanguageOptionIds).toEqual(["sr-Cyrl"]);
     expect(parseProfileMutationRequest(correctedMutation).ok).toBe(true);
   });
 
@@ -646,7 +656,7 @@ describe("onboarding controller", () => {
     const reused = readFixture(
       "mutations/errors/operation-identifier-reused.json",
     );
-    const accepted = readFixture("mutations/accepted.json");
+    const accepted = acceptedFixture();
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = input instanceof URL ? input : new URL(String(input));
       if (url.pathname === SCREEN_RESOLVE_PATH) {
@@ -667,8 +677,8 @@ describe("onboarding controller", () => {
     expect(
       controller.form().applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["de"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Latn"],
       }),
     ).toBe(true);
 
@@ -690,8 +700,8 @@ describe("onboarding controller", () => {
     expect(
       controller.form().applyCompactSelection({
         nativeOptionId: "en",
-        learningOptionId: "es",
-        targetOptionIds: ["ar"],
+        learningOptionId: "ru",
+        targetOptionIds: ["sr-Cyrl"],
       }),
     ).toBe(true);
 
@@ -713,7 +723,7 @@ describe("onboarding controller", () => {
     expect(firstMutation.operationId).toBe(DOCUMENT_OPERATION_ID);
     expect(correctedMutation.operationId).toBe(REFRESH_OPERATION_ID);
     expect(correctedMutation.operationId).not.toBe(firstMutation.operationId);
-    expect(correctedMutation.targetLanguageOptionIds).toEqual(["ar"]);
+    expect(correctedMutation.targetLanguageOptionIds).toEqual(["sr-Cyrl"]);
     expect(parseProfileMutationRequest(correctedMutation).ok).toBe(true);
   });
 
@@ -841,8 +851,8 @@ describe("onboarding controller", () => {
     await reachEditing(controller);
     controller.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
 
     const submitting = controller.dispatchAction(
@@ -852,7 +862,7 @@ describe("onboarding controller", () => {
     await vi.waitFor(() => {
       expect(release).toBeDefined();
     });
-    release?.(jsonResponse(readFixture("mutations/accepted.json")));
+    release?.(jsonResponse(acceptedFixture()));
     await submitting;
     expect(controller.getSnapshot().phase).toBe("completed");
     expect(resolveCount).toBe(1);
@@ -896,8 +906,8 @@ describe("onboarding controller", () => {
     await reachEditing(controller);
     controller.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
     auth.setSession({ kind: "expired" });
     await controller.dispatchAction(
@@ -926,8 +936,8 @@ describe("onboarding controller", () => {
     await reachEditing(controller);
     controller.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
     await controller.dispatchAction(
       screenAction("submit_language_profile", "submit_profile"),
@@ -972,8 +982,8 @@ describe("onboarding controller", () => {
     await reachEditing(controller);
     controller.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
     await controller.dispatchAction(
       screenAction("submit_language_profile", "submit_profile"),
@@ -997,7 +1007,7 @@ describe("onboarding controller", () => {
         return jsonResponse(document);
       }
       if (url.pathname === LANGUAGE_PROFILE_MUTATIONS_PATH) {
-        return jsonResponse(readFixture("mutations/accepted.json"));
+        return jsonResponse(acceptedFixture());
       }
       throw new Error(`unexpected path ${url.pathname}`);
     });
@@ -1011,7 +1021,7 @@ describe("onboarding controller", () => {
 });
 
 function assignedFirstSaveDocument(): Record<string, unknown> {
-  const document = readFixture(
+  const document = readScreenFixture(
     "screen-document/guided-assigned-with-timing-anchor.json",
   ) as Record<string, unknown>;
   const clone = JSON.parse(JSON.stringify(document)) as Record<string, unknown>;
@@ -1021,7 +1031,7 @@ function assignedFirstSaveDocument(): Record<string, unknown> {
 
 function compactAssignedDocument(): Record<string, unknown> {
   return cloneRecord(
-    readFixture("screen-document/compact-with-guided-fallback.json"),
+    readScreenFixture("screen-document/compact-with-guided-fallback.json"),
   );
 }
 
@@ -1077,7 +1087,7 @@ function sequenceEventIds(): () => string {
 
 function experimentFetch(
   document: Record<string, unknown>,
-  mutation: unknown = readFixture("mutations/accepted.json"),
+  mutation: unknown = acceptedFixture(),
 ): ReturnType<typeof vi.fn<typeof fetch>> {
   return vi.fn<typeof fetch>(async (input, init) => {
     const url = input instanceof URL ? input : new URL(String(input));
@@ -1202,8 +1212,8 @@ describe("onboarding controller experiment composition (T217)", () => {
     await reachEditing(guidedController);
     guidedController.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
     await guidedController.dispatchAction(
       screenAction("submit_language_profile", "submit_profile"),
@@ -1242,8 +1252,8 @@ describe("onboarding controller experiment composition (T217)", () => {
 
     controller.form().applyCompactSelection({
       nativeOptionId: "en",
-      learningOptionId: "es",
-      targetOptionIds: ["de"],
+      learningOptionId: "ru",
+      targetOptionIds: ["sr-Latn"],
     });
     await controller.dispatchAction(
       screenAction("submit_language_profile", "submit_profile"),
@@ -1570,7 +1580,7 @@ describe("onboarding controller experiment composition (T217)", () => {
           releaseEvent = resolve;
         });
       }
-      return jsonResponse(readFixture("mutations/accepted.json"));
+      return jsonResponse(acceptedFixture());
     });
     const { controller } = createController({
       fetchImpl,

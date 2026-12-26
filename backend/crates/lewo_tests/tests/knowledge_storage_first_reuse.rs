@@ -49,11 +49,15 @@ const SOURCE_ID: &str = "wiktionary-en-wiktextract";
 const SOURCE_VERSION: [u8; 16] = [7; 16];
 
 const FORMS: usize = 50;
-/// Every tenth form has no Italian translation at the source.
-const ITALIAN_GAP: usize = 10;
+/// Every tenth form has no Serbian Latin translation at the source.
+const LATIN_GAP: usize = 10;
 /// Language sets of three users. Each adds one language to the ones before it, so a
 /// call asks for exactly one missing language.
-const SETS: [&[&str]; 3] = [&["en", "ru"], &["en", "ru", "fr"], &["en", "ru", "it"]];
+const SETS: [&[&str]; 3] = [
+    &["en", "ru"],
+    &["en", "ru", "sr-Cyrl"],
+    &["en", "ru", "sr-Latn"],
+];
 
 const PARALLEL: usize = 100;
 /// Keeps the first source calls open while other lookups read an empty L2.
@@ -63,7 +67,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr" | "it")
+        matches!(tag, "en" | "ru" | "sr-Cyrl" | "sr-Latn")
     }
 }
 
@@ -77,7 +81,7 @@ fn form(index: usize) -> String {
 
 /// Whether the source has a translation of `key` into `language`.
 fn has_translation(key: &str, language: &str) -> bool {
-    language != "it" || !(0..FORMS).step_by(ITALIAN_GAP).any(|i| form(i) == key)
+    language != "sr-Latn" || !(0..FORMS).step_by(LATIN_GAP).any(|i| form(i) == key)
 }
 
 /// In-test source that knows the forms starting with `word` and records the lookup
@@ -100,7 +104,9 @@ impl CountingSource {
                 licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
                 storage_permission: StoragePermission::Store,
                 kind: SourceKind::Dictionary,
-                languages: ["en", "ru", "fr", "it"].map(str::to_owned).to_vec(),
+                languages: ["en", "ru", "sr-Cyrl", "sr-Latn"]
+                    .map(str::to_owned)
+                    .to_vec(),
                 privacy_class: PrivacyClass::Local,
                 quota: None,
                 attribution_template: "https://example.org/{form}".to_owned(),
@@ -366,7 +372,11 @@ async fn knowledge_storage_first_reuse_calls_source_once_per_missing_pair() -> R
     }
 
     let calls = harness.source.calls();
-    assert_eq!(expected.len(), FORMS * 3, "ru, fr and it per form");
+    assert_eq!(
+        expected.len(),
+        FORMS * 3,
+        "ru, sr-Cyrl and sr-Latn per form"
+    );
     assert_eq!(
         calls.len(),
         expected.len(),
@@ -374,7 +384,7 @@ async fn knowledge_storage_first_reuse_calls_source_once_per_missing_pair() -> R
     );
     assert_eq!(calls.into_iter().collect::<BTreeSet<_>>(), expected);
 
-    // Repeating every lookup, including those with an Italian gap, calls nothing.
+    // Repeating every lookup, including those with a Serbian Latin gap, calls nothing.
     for index in 0..FORMS {
         for set in SETS {
             harness.lookup(&form(index), set).await?;
@@ -435,7 +445,7 @@ async fn knowledge_storage_first_reuse_parallel_lookups_store_one_result() -> Re
         harness.source.calls().len() > 1,
         "the lookups must race on a missing key"
     );
-    // One L1 record and one concept with an English, a Russian and a French sense.
+    // One L1 record and one concept with an English, a Russian and a Serbian Cyrillic sense.
     assert_eq!(harness.row_counts().await?, (1, 1, 3, 3));
     Ok(())
 }

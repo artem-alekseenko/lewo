@@ -5,7 +5,9 @@
 //! English-edition shape. It covers every catalogue tag, `dog`, `собака` and
 //! `fixture-no-he`, an English word without a Hebrew translation. `v2` adds
 //! the Hebrew translation, changes the gloss of `cat` and removes `fish`.
-//! Each `.sha256` file holds the SHA-256 of the compressed bytes.
+//! Each `.sha256` file holds the SHA-256 of the compressed bytes. Since rule
+//! `wiktextract-mapping/6` (feature 030 FR-006) every translation outside `en`,
+//! `ru` and Serbo-Croatian is counted as `unmapped_code` and stores no row.
 //!
 //! The fixtures are gzip files whose deflate data uses only stored blocks, so
 //! this test reads them without a decompression dependency.
@@ -140,16 +142,17 @@ fn knowledge_wiktextract_mapping_v1_counts() {
             // The `собака` Russian entry and a redirect line.
             skipped_lines: 2,
             entry_senses: 7,
-            translations: 26,
+            translations: 8,
             missing_gloss: 0,
             invalid_gloss: 0,
             invalid_form: 0,
-            // `dog` has two senses and one translation without a label.
-            ambiguous_untagged: 1,
-            // `de`.
-            unmapped_code: 1,
-            // `pt` with the `Angola` tag.
-            unmapped_variant: 1,
+            // The only translation of `dog` without a label is French, so it is
+            // counted as an unmapped code first.
+            ambiguous_untagged: 0,
+            // `dog`: fr ×2, it, ar, he, pt ×3, cmn, de; `horse`: cmn ×2, pt ×2;
+            // `cat`: fr, it; `fixture-no-he`: fr.
+            unmapped_code: 17,
+            unmapped_variant: 0,
             sr_out_of_scope_label: 0,
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
@@ -159,7 +162,7 @@ fn knowledge_wiktextract_mapping_v1_counts() {
         }
     );
     assert_eq!(v1.entry_senses.len(), 7);
-    assert_eq!(v1.translations.len(), 26);
+    assert_eq!(v1.translations.len(), 8);
 }
 
 #[test]
@@ -169,28 +172,18 @@ fn knowledge_wiktextract_mapping_v1_covers_every_catalogue_tag() {
     assert_eq!(entry_langs, BTreeSet::from(["en"]));
     // `sr` has no rows of its own: it is served from `sr-Cyrl` or `sr-Latn`.
     let translation_langs: BTreeSet<_> = v1.translations.iter().map(|t| t.lang).collect();
+    // Chinese, Portuguese, French, Italian, Arabic and Hebrew forms are unmapped codes.
     assert_eq!(
         translation_langs,
-        BTreeSet::from([
-            "ar", "fr", "he", "it", "pt-BR", "pt-PT", "ru", "sr-Cyrl", "sr-Latn", "zh", "zh-Hans",
-            "zh-Hant",
-        ])
+        BTreeSet::from(["ru", "sr-Cyrl", "sr-Latn"])
     );
+    assert_eq!(v1.counts.unmapped_code, 17);
 
-    // Distinct simplified and traditional forms, Serbian script detection and
-    // the Portugal and Brazil tags.
+    // Serbian script detection; the Chinese and Portuguese forms of `horse` store no row.
     let horse = concept("horse", "a large hoofed mammal, equus ferus caballus.");
     assert_eq!(
         v1.translations_of(&horse),
-        vec![
-            ("zh", "马"),
-            ("zh-Hans", "马"),
-            ("zh-Hant", "馬"),
-            ("sr-Cyrl", "konj"),
-            ("sr-Latn", "konj"),
-            ("pt-PT", "cavalo"),
-            ("pt-BR", "cavalo"),
-        ]
+        vec![("sr-Cyrl", "konj"), ("sr-Latn", "konj")]
     );
     let variants: Vec<_> = v1
         .translations
@@ -198,18 +191,7 @@ fn knowledge_wiktextract_mapping_v1_covers_every_catalogue_tag() {
         .filter(|t| t.concept_key == horse)
         .map(|t| t.variant_tags.clone())
         .collect();
-    assert_eq!(
-        variants,
-        vec![
-            vec!["Simplified-Chinese"],
-            vec!["Simplified-Chinese"],
-            vec!["Traditional-Chinese"],
-            vec![],
-            vec![],
-            vec!["Portugal"],
-            vec!["Brazil"],
-        ]
-    );
+    assert_eq!(variants, vec![Vec::<&str>::new(), vec![]]);
 }
 
 #[test]
@@ -247,21 +229,7 @@ fn knowledge_wiktextract_mapping_v1_dog_rows() {
 
     assert_eq!(
         v1.translations_of(&animal),
-        vec![
-            ("fr", "chien"),
-            ("it", "cane"),
-            ("ru", "собака"),
-            ("ar", "كلب"),
-            ("he", "כלב"),
-            ("pt-BR", "cão"),
-            ("pt-PT", "cão"),
-            ("pt-BR", "cachorro"),
-            ("sr-Cyrl", "pas"),
-            ("sr-Latn", "pas"),
-            ("zh", "狗"),
-            ("zh-Hans", "狗"),
-            ("zh-Hant", "狗"),
-        ]
+        vec![("ru", "собака"), ("sr-Cyrl", "pas"), ("sr-Latn", "pas")]
     );
     assert_eq!(v1.translations_of(&person), vec![("ru", "мерзавец")]);
     assert!(v1.translations_of(&mammal).is_empty());
@@ -275,8 +243,12 @@ fn knowledge_wiktextract_mapping_v1_dog_rows() {
             .expect("row")
     };
     assert_eq!(display("sr-Cyrl"), "пас");
-    assert_ne!(display("he"), "כלב");
-    assert_ne!(display("ar"), "كلب");
+    // The Arabic and Hebrew forms of `dog` store no row.
+    assert!(
+        v1.translations
+            .iter()
+            .all(|t| !matches!(t.lang, "ar" | "he"))
+    );
 }
 
 #[test]
@@ -309,10 +281,8 @@ fn knowledge_wiktextract_mapping_v1_word_without_he() {
         "a fixture word for completing a draft entry.",
     );
     assert_eq!(v1.senses_of(&word).len(), 1);
-    assert_eq!(
-        v1.translations_of(&word),
-        vec![("ru", "проверка"), ("fr", "essai")]
-    );
+    // The French form is an unmapped code.
+    assert_eq!(v1.translations_of(&word), vec![("ru", "проверка")]);
 }
 
 #[test]
@@ -325,13 +295,14 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
             lines: 6,
             skipped_lines: 2,
             entry_senses: 6,
-            translations: 26,
+            translations: 7,
             missing_gloss: 0,
             invalid_gloss: 0,
             invalid_form: 0,
-            ambiguous_untagged: 1,
-            unmapped_code: 1,
-            unmapped_variant: 1,
+            ambiguous_untagged: 0,
+            // The 17 of v1 without `fish`, which had none, plus the Hebrew form.
+            unmapped_code: 18,
+            unmapped_variant: 0,
             sr_out_of_scope_label: 0,
             sr_ekavian_pair: 0,
             sr_derived_latin: 0,
@@ -341,33 +312,27 @@ fn knowledge_wiktextract_mapping_v2_adds_he_changes_gloss_removes_entry() {
         }
     );
 
-    // The word without `he` keeps its concept and gains the Hebrew form.
+    // The word without `he` keeps its concept; the Hebrew form is an unmapped code.
     let word = concept(
         "fixture-no-he",
         "a fixture word for completing a draft entry.",
     );
-    assert_eq!(
-        v2.translations_of(&word),
-        vec![("ru", "проверка"), ("fr", "essai"), ("he", "בדיקה")]
-    );
+    assert_eq!(v2.senses_of(&word).len(), 1);
+    assert_eq!(v2.translations_of(&word), vec![("ru", "проверка")]);
 
-    // The changed gloss gives `cat` a new concept.
+    // The changed gloss gives `cat` a new concept. Its French and Italian forms are
+    // unmapped codes in both versions.
     let old_cat = concept("cat", "a small domesticated feline.");
     let new_cat = concept("cat", "a small domesticated carnivorous feline.");
-    assert_eq!(
-        v1.translations_of(&old_cat),
-        vec![("fr", "chat"), ("it", "gatto")]
-    );
+    assert_eq!(v1.senses_of(&old_cat).len(), 1);
+    assert!(v1.translations_of(&old_cat).is_empty());
     assert!(v2.senses_of(&old_cat).is_empty());
     assert!(v2.translations_of(&old_cat).is_empty());
     assert_eq!(
         v2.senses_of(&new_cat)[0].gloss.as_str(),
         "A small domesticated carnivorous feline."
     );
-    assert_eq!(
-        v2.translations_of(&new_cat),
-        vec![("fr", "chat"), ("it", "gatto")]
-    );
+    assert!(v2.translations_of(&new_cat).is_empty());
 
     // `fish` is removed.
     assert!(v1.entry_senses.iter().any(|s| s.lookup_key == "fish"));
@@ -439,7 +404,7 @@ fn knowledge_wiktextract_mapping_stress_variants_stay_two_rows() {
 fn knowledge_wiktextract_mapping_serbian_label_table() {
     // Feature 020 FR-005, FR-006 and the label table of data-model.md; feature 021
     // FR-002, FR-003: the confirming labels stay after the script tags.
-    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/5");
+    assert_eq!(WIKTEXTRACT_MAPPING_RULE, "wiktextract-mapping/6");
     let line = parse_line(
         r#"{"word":"bread","lang_code":"en","pos":"noun","senses":[{"glosses":["a baked food"]}],
             "translations":[

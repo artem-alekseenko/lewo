@@ -1,12 +1,13 @@
 //! Feature 018 Draft completion over PostgreSQL (T049, AC-US4-001, US4 scenarios 1–3).
 //!
 //! The vocabulary routes run over the real `knowledge` and `learning` adapters as the
-//! runtime roles, with an in-test `language_profile` port for the set en, he, ru. On
-//! fixture v1 every meaning of every English entry is saved with the senses the lookup
-//! offers: the entry is `ready` exactly when each language of the set has a sense, and
-//! a meaning with only the typed language is refused with `no_translations`. After
-//! fixture v2 is activated, the detail of the `fixture-no-he` Draft offers its Hebrew
-//! sense, and confirming it makes the entry `ready`; the other Drafts stay `draft`.
+//! runtime roles, with an in-test `language_profile` port for the set en, ru, sr-Cyrl.
+//! On fixture `added-translation-v1` every meaning of every English entry is saved with
+//! the senses the lookup offers: the entry is `ready` exactly when each language of the
+//! set has a sense, and a meaning with only the typed language is refused with
+//! `no_translations`. After fixture `added-translation-v2` is activated, the detail of
+//! the `fixture-no-he` Draft offers its Serbian Cyrillic sense, and confirming it makes
+//! the entry `ready`; the other Drafts stay `draft`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,13 +27,14 @@ use axum::http::{Request, StatusCode, header};
 use axum::{Extension, Router};
 use http_body_util::BodyExt;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
+use knowledge::interface::KnowledgeRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
-use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime};
 use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
     LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag,
 };
 use learning::interface::unit_store;
+use lewo_tests::dictionary_source;
 use serde_json::{Map, Value, json};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
@@ -44,21 +46,28 @@ const OWNER: ProductUserId = ProductUserId::from_bytes([0x49; 16]);
 const SET_ID: LanguageSetId = LanguageSetId::from_bytes([0x5e; 16]);
 const SET_VERSION: u64 = 1;
 /// Languages of the set in tag order.
-const SET: [&str; 3] = ["en", "he", "ru"];
+const SET: [&str; 3] = ["en", "ru", "sr-Cyrl"];
+/// Fixture files of the first and the second version.
+const V1_FILE: &str = "added-translation-v1";
+const V2_FILE: &str = "added-translation-v2";
 
-/// English entries of fixture v1 with the number of meanings that are saved `ready`,
-/// saved `draft`, and refused because only English has a sense.
-const V1_ENTRIES: [(&str, [usize; 3]); 5] = [
-    // "animal" has he and ru, "A contemptible person." only ru, the mammal gloss none.
-    ("dog", [1, 1, 1]),
-    ("horse", [0, 0, 1]),
-    ("cat", [0, 0, 1]),
-    ("fish", [0, 1, 0]),
-    (NO_HE, [0, 1, 0]),
+/// English entries of the first fixture with the number of meanings that are saved
+/// `ready`, saved `draft`, and refused because only English has a sense, and the
+/// languages missing from each Draft.
+const V1_ENTRIES: [(&str, [usize; 3], &[&str]); 5] = [
+    // "animal" has ru and sr-Cyrl, "A contemptible person." only ru, the mammal gloss none.
+    ("dog", [1, 1, 1], &["sr-Cyrl"]),
+    // Only the Serbian translations `коњ` and `konj`.
+    ("horse", [0, 1, 0], &["ru"]),
+    // Only French and Italian translations.
+    ("cat", [0, 0, 1], &[]),
+    ("fish", [0, 1, 0], &["sr-Cyrl"]),
+    (NO_SERBIAN, [0, 1, 0], &["sr-Cyrl"]),
 ];
-/// The entry whose Hebrew translation exists only in fixture v2.
-const NO_HE: &str = "fixture-no-he";
-const NO_HE_HEBREW: &str = "בְּדִיקָה";
+/// The entry whose only Serbian translation exists only in the second fixture.
+const NO_SERBIAN: &str = "fixture-no-he";
+const ADDED: &str = "sr-Cyrl";
+const ADDED_FORM: &str = "провера";
 
 #[derive(Debug)]
 struct FixedCorrelation;
@@ -120,7 +129,7 @@ async fn role_pool(db: &IsolatedDatabase, set_role: &'static str) -> Result<PgPo
         .with_context(|| format!("connect pool after {set_role}"))
 }
 
-/// Imports and activates the fixture `version` (`v1` or `v2`).
+/// Imports and activates the fixture file `version`.
 async fn activate_fixture(runtime: &SnapshotImportRuntime, version: &str) -> Result<()> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/wiktextract");
     let snapshot = fs::read(dir.join(format!("{version}.jsonl.gz")))?;
@@ -146,7 +155,7 @@ async fn app(db: &IsolatedDatabase) -> Result<Router> {
     let state = VocabularyRouteState::new(
         Arc::new(Sets),
         Arc::new(KnowledgeVocabulary {
-            lookup: KnowledgeLookupRuntime::new(knowledge.clone(), None)
+            lookup: dictionary_source::lookup_runtime(knowledge.clone(), None)
                 .map_err(|e| anyhow::anyhow!("{e:?}"))?,
             runtime: KnowledgeRuntime::new(knowledge),
         }),
@@ -214,13 +223,13 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
         .context("apply reviewed migrations")?;
     let import =
         SnapshotImportRuntime::new(role_pool(&db, "SET ROLE lewo_knowledge_import").await?);
-    activate_fixture(&import, "v1").await?;
+    activate_fixture(&import, V1_FILE).await?;
     let app = app(&db).await?;
 
     // Scenarios 1 and 2: save every meaning of every v1 entry as the lookup offers it.
     let mut operations = 0;
     let mut drafts: Vec<(&str, String)> = Vec::new();
-    for (form, expected) in V1_ENTRIES {
+    for (form, expected, missing) in V1_ENTRIES {
         let request = json!({"language": "en", "form": form});
         let (status, found) = send(&app, VOCABULARY_LOOKUPS_PATH, Some(&request)).await?;
         ensure!(status == StatusCode::OK, "lookup {form}: {status} {found}");
@@ -252,7 +261,7 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
                 outcomes[0] += 1;
                 continue;
             }
-            assert_eq!(entry["missingLanguages"], json!(["he"]), "{form}: {entry}");
+            assert_eq!(entry["missingLanguages"], json!(missing), "{form}: {entry}");
             outcomes[1] += 1;
             let entry_id = entry["entryId"].as_str().context("entryId")?.to_owned();
             drafts.push((form, entry_id));
@@ -263,35 +272,36 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
         );
     }
 
-    // While v1 is active no Draft is offered a Hebrew sense.
+    // While the first version is active no Draft is offered a missing sense.
     for (form, entry_id) in &drafts {
         let entry = detail(&app, entry_id).await?;
         assert_status_follows_selections(&entry);
         assert_eq!(entry["availableForMissing"], json!({}), "{form}: {entry}");
     }
 
-    // Scenario 3: v2 supplies the Hebrew sense of `fixture-no-he` only.
-    activate_fixture(&import, "v2").await?;
+    // Scenario 3: the second version supplies the sr-Cyrl sense of `fixture-no-he` only.
+    activate_fixture(&import, V2_FILE).await?;
     let mut completed = 0;
     for (form, entry_id) in &drafts {
         let entry = detail(&app, entry_id).await?;
         // An offered sense is not selected, so the entry stays Draft until confirmed.
         assert_status_follows_selections(&entry);
         assert_eq!(entry["status"], "draft", "{form}: {entry}");
-        if *form != NO_HE {
+        if *form != NO_SERBIAN {
             assert_eq!(entry["availableForMissing"], json!({}), "{form}: {entry}");
             continue;
         }
-        let offered = entry["availableForMissing"]["he"]
+        assert_eq!(entry["missingLanguages"], json!([ADDED]), "{entry}");
+        let offered = entry["availableForMissing"][ADDED]
             .as_array()
-            .with_context(|| format!("no Hebrew sense offered: {entry}"))?;
+            .with_context(|| format!("no {ADDED} sense offered: {entry}"))?;
         assert_eq!(offered.len(), 1, "{entry}");
-        assert_eq!(offered[0]["displayForm"], NO_HE_HEBREW, "{entry}");
+        assert_eq!(offered[0]["displayForm"], ADDED_FORM, "{entry}");
 
         operations += 1;
         let confirm = json!({
             "operationId": operation_id(operations),
-            "language": "he",
+            "language": ADDED,
             "senseId": offered[0]["senseId"],
         });
         let path = format!("{VOCABULARY_ENTRIES_PATH}/{entry_id}/selections");
@@ -299,7 +309,7 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
         assert_eq!(status, StatusCode::OK, "{confirmed}");
         assert_status_follows_selections(&confirmed);
         assert_eq!(confirmed["status"], "ready", "{confirmed}");
-        assert_eq!(confirmed["selections"]["he"], offered[0], "{confirmed}");
+        assert_eq!(confirmed["selections"][ADDED], offered[0], "{confirmed}");
 
         // A retry of the same operation answers the same result (FR-019).
         let retried = send(&app, &path, Some(&confirm)).await?;
@@ -313,6 +323,6 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
         assert_eq!(stored["availableForMissing"], json!({}), "{stored}");
         completed += 1;
     }
-    assert_eq!(completed, 1, "only {NO_HE} is completed by v2");
+    assert_eq!(completed, 1, "only {NO_SERBIAN} is completed by v2");
     Ok(())
 }

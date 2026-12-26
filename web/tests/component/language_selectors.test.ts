@@ -7,6 +7,7 @@ import NativeLanguageSelectorFallback from "@/features/onboarding/interface/comp
 import LearningLanguageSelectorFallback from "@/features/onboarding/interface/components/learning_language_selector_fallback.vue";
 import TargetLanguageSelectorFallback from "@/features/onboarding/interface/components/target_language_selector_fallback.vue";
 import { parseScreenDocument } from "@/shared/contracts/validate";
+import { withCatalogueDocument } from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
@@ -29,7 +30,7 @@ function guidedDocument(): Record<string, unknown> {
   if (!parsed.ok) {
     throw new Error("expected guided fixture to parse");
   }
-  return parsed.value as Record<string, unknown>;
+  return withCatalogueDocument(parsed.value as Record<string, unknown>);
 }
 
 function section(
@@ -70,7 +71,8 @@ describe("language_role_selector component", () => {
     expect(
       wrapper.get(".language-role-selector__options").attributes("data-focus-field"),
     ).toBe("nativeLanguage");
-    expect(wrapper.get('[data-option-id="ar"]').attributes("dir")).toBe("rtl");
+    // No catalogue language is right-to-left; each option keeps its own `dir`.
+    expect(wrapper.get('[data-option-id="sr-Cyrl"]').attributes("dir")).toBe("ltr");
     expect(wrapper.get("button").attributes("data-action-type")).toBe(
       "confirm_role",
     );
@@ -116,11 +118,11 @@ describe("language_role_selector component", () => {
     );
 
     await wrapper.get('[data-option-id="en"] input').setValue(true);
-    await wrapper.get('[data-option-id="es"] input').setValue(true);
+    await wrapper.get('[data-option-id="ru"] input').setValue(true);
     await wrapper.get("button").trigger("click");
     expect(wrapper.emitted("confirmRole")?.[0]?.[0]).toMatchObject({
       role: "target",
-      selectedOptionIds: ["en", "es"],
+      selectedOptionIds: ["en", "ru"],
     });
   });
 
@@ -173,11 +175,11 @@ describe("native_language_selector_fallback component", () => {
       "Choose native language.",
     );
 
-    await wrapper.get('[data-option-id="es"] input').setValue(true);
+    await wrapper.get('[data-option-id="ru"] input').setValue(true);
     await wrapper.get("button").trigger("click");
     expect(wrapper.emitted("confirmRole")?.[0]?.[0]).toMatchObject({
       role: "native",
-      selectedOptionIds: ["es"],
+      selectedOptionIds: ["ru"],
     });
   });
 });
@@ -200,14 +202,14 @@ describe("learning_language_selector_fallback component", () => {
     ).toBe("Choose learning language.");
     expect(wrapper.find(".language-role-selector").exists()).toBe(false);
 
-    await wrapper.get('[data-option-id="de"] input').setValue(true);
+    await wrapper.get('[data-option-id="sr-Latn"] input').setValue(true);
     await wrapper.get("button").trigger("click");
     expect(wrapper.emitted("confirmRole")).toEqual([
       [
         {
           action: (learning.fallback as Record<string, unknown>).confirmAction,
           role: "learning",
-          selectedOptionIds: ["de"],
+          selectedOptionIds: ["sr-Latn"],
         },
       ],
     ]);
@@ -246,11 +248,11 @@ describe("target_language_selector_fallback component", () => {
     expect(wrapper.get("button").attributes("href")).toBeUndefined();
 
     await wrapper.get('[data-option-id="en"] input').setValue(true);
-    await wrapper.get('[data-option-id="ar"] input').setValue(true);
+    await wrapper.get('[data-option-id="sr-Cyrl"] input').setValue(true);
     await wrapper.get("button").trigger("click");
     expect(wrapper.emitted("confirmRole")?.[0]?.[0]).toMatchObject({
       role: "target",
-      selectedOptionIds: ["en", "ar"],
+      selectedOptionIds: ["en", "sr-Cyrl"],
     });
   });
 });

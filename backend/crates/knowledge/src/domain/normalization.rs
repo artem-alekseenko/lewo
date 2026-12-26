@@ -6,15 +6,16 @@
 //!
 //! - the display form: NFC and trimmed, marks and script unchanged;
 //! - the normalized form (`Lexeme` identity): the display form with Unicode
-//!   default case folding for the languages with case (`en`, `fr`, `it`,
-//!   `pt`, `ru`, `sr`); `ar`, `he` and `zh` are not folded;
+//!   default case folding;
 //! - the match key, the lookup key of `lexeme-normalization/1`: the normalized
-//!   form with Arabic tashkeel and Hebrew niqqud removed and Serbian Cyrillic
-//!   transliterated to Latin;
+//!   form with Serbian Cyrillic transliterated to Latin;
 //! - the search key: the match key decomposed (NFD), without U+0300 and U+0301
 //!   in Russian and without U+0300, U+0301, U+0304, U+030F and U+0311 on a
-//!   vowel or `r` in Serbian, composed again (NFC). For every other language it
-//!   equals the match key.
+//!   vowel or `r` in Serbian, composed again (NFC). In English it equals the
+//!   match key.
+//!
+//! The rule covers the primary subtags `en`, `ru` and `sr` (feature 030
+//! FR-007); every other tag is an unsupported language.
 
 use std::fmt;
 
@@ -56,37 +57,24 @@ impl std::error::Error for NormalizationError {}
 /// Per-language behavior selected from the primary language subtag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Profile {
-    /// `en`, `fr`, `it`, `pt`: case folding only.
-    Cased,
+    /// `en`: case folding only.
+    English,
     /// `ru`: case folding, stress marks removed from the search key.
     Russian,
     /// `sr`: case folding, Latin transliteration in the key.
     Serbian,
-    /// `ar`: tashkeel removed from the key.
-    Arabic,
-    /// `he`: niqqud removed from the key.
-    Hebrew,
-    /// `zh`: no further changes.
-    Uncased,
 }
 
 impl Profile {
     fn for_tag(language_tag: &str) -> Result<Self, NormalizationError> {
         let primary = language_tag.split('-').next().unwrap_or_default();
         let profile = match primary.to_ascii_lowercase().as_str() {
-            "en" | "fr" | "it" | "pt" => Self::Cased,
+            "en" => Self::English,
             "ru" => Self::Russian,
             "sr" => Self::Serbian,
-            "ar" => Self::Arabic,
-            "he" => Self::Hebrew,
-            "zh" => Self::Uncased,
             _ => return Err(NormalizationError::UnsupportedLanguage),
         };
         Ok(profile)
-    }
-
-    const fn folds_case(self) -> bool {
-        matches!(self, Self::Cased | Self::Russian | Self::Serbian)
     }
 }
 
@@ -110,9 +98,9 @@ impl NormalizedForm {
         &self.normalized
     }
 
-    /// Match key, equal to the lookup key of `lexeme-normalization/1`: Arabic
-    /// and Hebrew marks removed, Serbian transliterated. Deduplication and
-    /// combining compare it (feature 020 FR-003).
+    /// Match key, equal to the lookup key of `lexeme-normalization/1`: Serbian
+    /// transliterated. Deduplication and combining compare it (feature 020
+    /// FR-003).
     pub fn match_key(&self) -> &str {
         &self.match_key
     }
@@ -125,13 +113,10 @@ impl NormalizedForm {
 }
 
 /// Whether the search key of every form in `language_tag` equals its normalized
-/// form. It is false for `ar`, `he`, `ru` and `sr`, where distinct normalized
-/// forms can share one key.
+/// form. It is false for `ru` and `sr`, where distinct normalized forms can
+/// share one key.
 pub fn key_is_normalized_form(language_tag: &str) -> Result<bool, NormalizationError> {
-    Ok(matches!(
-        Profile::for_tag(language_tag)?,
-        Profile::Cased | Profile::Uncased
-    ))
+    Ok(matches!(Profile::for_tag(language_tag)?, Profile::English))
 }
 
 /// Applies `lexeme-normalization/2` to `form` in the language `language_tag`.
@@ -151,11 +136,7 @@ pub fn normalize(language_tag: &str, form: &str) -> Result<NormalizedForm, Norma
         return Err(NormalizationError::ControlCharacter);
     }
 
-    let normalized = if profile.folds_case() {
-        fold_case(display)
-    } else {
-        display.to_owned()
-    };
+    let normalized = fold_case(display);
 
     let match_key = derive_match_key(profile, &normalized);
     let key = derive_search_key(profile, &match_key);
@@ -189,18 +170,8 @@ pub fn lookup_key(language_tag: &str, normalized_form: &str) -> Result<String, N
 /// The key step of `lexeme-normalization/1`, applied to a normalized form.
 fn derive_match_key(profile: Profile, normalized: &str) -> String {
     match profile {
-        Profile::Arabic => normalized
-            .chars()
-            .filter(|c| !is_tashkeel(*c))
-            .nfc()
-            .collect(),
-        Profile::Hebrew => normalized
-            .chars()
-            .filter(|c| !is_niqqud(*c))
-            .nfc()
-            .collect(),
         Profile::Serbian => transliterate_serbian(normalized).nfc().collect(),
-        Profile::Cased | Profile::Russian | Profile::Uncased => normalized.to_owned(),
+        Profile::English | Profile::Russian => normalized.to_owned(),
     }
 }
 
@@ -232,9 +203,7 @@ fn derive_search_key(profile: Profile, match_key: &str) -> String {
                 .collect();
             transliterate_serbian(&unmarked).nfc().collect()
         }
-        Profile::Cased | Profile::Arabic | Profile::Hebrew | Profile::Uncased => {
-            match_key.to_owned()
-        }
+        Profile::English => match_key.to_owned(),
     }
 }
 
@@ -282,31 +251,6 @@ fn fold_scalar(c: char, out: &mut String) {
         }
         _ => out.extend(c.to_uppercase().flat_map(char::to_lowercase)),
     }
-}
-
-/// Arabic harakat, tanwin, shadda, sukun, superscript alef and Quranic
-/// annotation marks. Hamza and madda stay when NFC has composed them into
-/// a letter such as `أ` or `آ`.
-fn is_tashkeel(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0610}'..='\u{061A}'
-            | '\u{064B}'..='\u{065F}'
-            | '\u{0670}'
-            | '\u{06D6}'..='\u{06DC}'
-            | '\u{06DF}'..='\u{06E4}'
-            | '\u{06E7}'..='\u{06E8}'
-            | '\u{06EA}'..='\u{06ED}'
-    )
-}
-
-/// Hebrew points and cantillation marks. Maqaf, paseq, sof pasuq and nun
-/// hafukha are punctuation and stay.
-fn is_niqqud(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0591}'..='\u{05BD}' | '\u{05BF}' | '\u{05C1}'..='\u{05C2}' | '\u{05C4}'..='\u{05C5}' | '\u{05C7}'
-    )
 }
 
 /// Serbian Cyrillic to Gaj's Latin alphabet for case-folded text. The Latin

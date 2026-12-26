@@ -26,7 +26,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr" | "de" | "sr-Cyrl" | "sr-Latn")
+        matches!(tag, "en" | "ru" | "sr-Cyrl" | "sr-Latn")
     }
 }
 
@@ -75,7 +75,12 @@ fn fixed_source(id: &str, version: u8, senses: Vec<SourceSense>) -> FixedSource 
             licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
             storage_permission: StoragePermission::Store,
             kind: SourceKind::Dictionary,
-            languages: vec!["en".to_owned(), "ru".to_owned(), "fr".to_owned()],
+            languages: vec![
+                "en".to_owned(),
+                "ru".to_owned(),
+                "sr-Cyrl".to_owned(),
+                "sr-Latn".to_owned(),
+            ],
             privacy_class: PrivacyClass::Local,
             quota: None,
             attribution_template: "https://example.org/{form}".to_owned(),
@@ -110,10 +115,10 @@ fn sense(
     }
 }
 
-/// Asks both sources for English "dog" into Russian and French and combines
+/// Asks both sources for English "dog" into Russian and Serbian Latin and combines
 /// their answers in registry order.
 async fn lookup_and_combine(sources: &[&FixedSource]) -> CombinedResult {
-    let targets = [lang("ru"), lang("fr")];
+    let targets = [lang("ru"), lang("sr-Latn")];
     let request = SourceRequest {
         language: lang("en"),
         lookup_key: "dog".to_owned(),
@@ -161,7 +166,7 @@ async fn agreeing_results_give_support_count_two() {
             "f1",
             "dog",
             noun,
-            &[("ru", "собака"), ("fr", "chien")],
+            &[("ru", "собака"), ("sr-Latn", "pas")],
         )],
     );
     let second = fixed_source(
@@ -171,7 +176,7 @@ async fn agreeing_results_give_support_count_two() {
             "s1",
             "Dog",
             noun,
-            &[("ru", "Собака"), ("fr", "Chien")],
+            &[("ru", "Собака"), ("sr-Latn", "Pas")],
         )],
     );
 
@@ -183,7 +188,7 @@ async fn agreeing_results_give_support_count_two() {
     assert_eq!(concept.gloss.as_str(), "gloss f1");
     assert_eq!(
         sense_counts(&result, 0),
-        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("fr", "chien", 2)])
+        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("sr-Latn", "pas", 2)])
     );
     let support: Vec<&str> = concept.senses[0]
         .support
@@ -197,8 +202,9 @@ async fn agreeing_results_give_support_count_two() {
 #[tokio::test]
 async fn partial_results_merge_languages() {
     let noun = LexicalCategory::Noun;
-    // The first source knows only Russian; the second adds French. Both are
-    // asked for Russian and French, and an untargeted German form is dropped.
+    // The first source knows only Russian; the second adds Serbian Latin. Both
+    // are asked for Russian and Serbian Latin, and an untargeted Serbian
+    // Cyrillic form is dropped.
     let first = fixed_source(
         "first",
         1,
@@ -206,7 +212,7 @@ async fn partial_results_merge_languages() {
             "f1",
             "dog",
             noun,
-            &[("ru", "собака"), ("de", "Hund")],
+            &[("ru", "собака"), ("sr-Cyrl", "пас")],
         )],
     );
     let second = fixed_source(
@@ -216,12 +222,12 @@ async fn partial_results_merge_languages() {
             "s1",
             "dog",
             noun,
-            &[("ru", "собака"), ("fr", "chien")],
+            &[("ru", "собака"), ("sr-Latn", "pas")],
         )],
     );
 
     let alone = lookup_and_combine(&[&first]).await;
-    assert_eq!(alone.missing_languages, [lang("fr")]);
+    assert_eq!(alone.missing_languages, [lang("sr-Latn")]);
 
     let result = lookup_and_combine(&[&first, &second]).await;
 
@@ -231,7 +237,7 @@ async fn partial_results_merge_languages() {
     assert!(result.missing_languages.is_empty());
     assert_eq!(
         sense_counts(&result, 0),
-        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("fr", "chien", 1)])
+        counts(&[("en", "dog", 2), ("ru", "собака", 2), ("sr-Latn", "pas", 1)])
     );
 }
 
@@ -273,7 +279,7 @@ async fn conflicting_results_stay_separate() {
         .map(|concept| concept.gloss.as_str())
         .collect();
     assert_eq!(glosses, ["gloss f1", "gloss s1", "gloss s2"]);
-    assert_eq!(result.missing_languages, [lang("fr")]);
+    assert_eq!(result.missing_languages, [lang("sr-Latn")]);
 }
 
 #[tokio::test]
@@ -294,7 +300,7 @@ async fn repeated_runs_give_identical_output() {
             "s1",
             "dog",
             noun,
-            &[("ru", "собака"), ("fr", "chien")],
+            &[("ru", "собака"), ("sr-Latn", "pas")],
         )],
     );
 

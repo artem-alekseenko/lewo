@@ -41,12 +41,12 @@ const OTHER: User = {
   accountBindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 };
 
-type Word = { readonly n: number; readonly en: string; readonly ru: string; readonly he: string };
+type Word = { readonly n: number; readonly en: string; readonly ru: string; readonly sr: string };
 
-const DOG: Word = { n: 1, en: "dog", ru: "собака", he: "כֶּלֶב" };
-const CAT: Word = { n: 2, en: "cat", ru: "кошка", he: "חָתוּל" };
-const HORSE: Word = { n: 3, en: "horse", ru: "лошадь", he: "סוּס" };
-const BIRD: Word = { n: 4, en: "bird", ru: "птица", he: "צִפּוֹר" };
+const DOG: Word = { n: 1, en: "dog", ru: "собака", sr: "pas" };
+const CAT: Word = { n: 2, en: "cat", ru: "кошка", sr: "mačka" };
+const HORSE: Word = { n: 3, en: "horse", ru: "лошадь", sr: "konj" };
+const BIRD: Word = { n: 4, en: "bird", ru: "птица", sr: "ptica" };
 
 type Entry = {
   readonly entryId: string;
@@ -60,13 +60,13 @@ function senses(word: Word) {
   return {
     en: { ...DOG_SENSES.en, senseId: id("a1", word.n), displayForm: word.en },
     ru: { ...DOG_SENSES.ru, senseId: id("a2", word.n), displayForm: word.ru },
-    he: { ...DOG_SENSES.he, senseId: id("a3", word.n), displayForm: word.he },
+    "sr-Latn": { ...DOG_SENSES["sr-Latn"], senseId: id("a3", word.n), displayForm: word.sr },
   };
 }
 
 /** LookupResult with one meaning of `word`. */
 function lookupResult(word: Word): Record<string, unknown> {
-  const { en, ru, he } = senses(word);
+  const { en, ru, "sr-Latn": sr } = senses(word);
   return {
     outcome: "found",
     languageSetVersion: LANGUAGE_SET_VERSION,
@@ -78,8 +78,8 @@ function lookupResult(word: Word): Record<string, unknown> {
         typed: en,
         cue: { language: "ru", text: word.ru },
         glossEn: `The animal "${word.en}".`,
-        translations: { ru: [ru], he: [he] },
-        preselected: { ru: ru.senseId, he: he.senseId },
+        translations: { ru: [ru], "sr-Latn": [sr] },
+        preselected: { ru: ru.senseId, "sr-Latn": sr.senseId },
         missingLanguages: [],
         supportCount: 1,
       },

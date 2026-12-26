@@ -32,7 +32,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "he")
+        matches!(tag, "en" | "sr-Cyrl")
     }
 }
 
@@ -61,7 +61,7 @@ fn declaration(source_id: &str, quota: Option<QuotaPolicy>) -> SourceDeclaration
         licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
         storage_permission: StoragePermission::Store,
         kind: SourceKind::Dictionary,
-        languages: vec!["en".to_owned(), "he".to_owned()],
+        languages: vec!["en".to_owned(), "sr-Cyrl".to_owned()],
         privacy_class: PrivacyClass::ThirdParty,
         quota,
         attribution_template: "https://example.org/{form}".to_owned(),
@@ -82,7 +82,7 @@ fn request() -> SourceRequest {
     SourceRequest {
         language: LanguageTag::parse("en", &Catalogue).expect("en"),
         lookup_key: "bank".to_owned(),
-        target_languages: vec![LanguageTag::parse("he", &Catalogue).expect("he")],
+        target_languages: vec![LanguageTag::parse("sr-Cyrl", &Catalogue).expect("sr-Cyrl")],
     }
 }
 

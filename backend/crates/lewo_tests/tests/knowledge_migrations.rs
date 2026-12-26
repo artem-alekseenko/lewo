@@ -118,32 +118,36 @@ async fn assert_knowledge_schema(pool: &PgPool) -> Result<()> {
         "knowledge tables must hold no user id (DM-006): {user_columns:?}"
     );
 
-    let seed: (
-        String,
-        i32,
-        String,
-        String,
-        String,
-        String,
-        Vec<String>,
-        Option<String>,
-    ) = sqlx::query_as(
+    let seed: (String, i32, String, String, String, String, Option<String>) = sqlx::query_as(
         "SELECT source_id, declaration_version, licence_spdx, storage_permission,
-                    source_kind, privacy_class, languages, quota_unit
+                    source_kind, privacy_class, quota_unit
                FROM knowledge.source_declarations",
     )
     .fetch_one(pool)
     .await
     .context("exactly one seeded source declaration")?;
     assert_eq!(seed.0, "wiktionary-en-wiktextract");
-    assert_eq!(seed.1, 1);
+    assert_eq!(seed.1, 1, "6014 keeps the declaration version");
     assert_eq!(seed.2, "CC-BY-SA-4.0");
     assert_eq!(seed.3, "store");
     assert_eq!(seed.4, "dictionary");
     assert_eq!(seed.5, "local");
-    assert!(seed.6.iter().any(|lang| lang == "en"));
-    assert!(seed.6.iter().any(|lang| lang == "he"));
-    assert_eq!(seed.7, None, "a local snapshot declares no quota");
+    assert_eq!(seed.6, None, "a local snapshot declares no quota");
+
+    // 030 FR-005: 6014 drops the declared language list and its check.
+    let declared_languages: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM information_schema.columns
+                  WHERE table_schema = 'knowledge' AND table_name = 'source_declarations'
+                    AND column_name = 'languages')
+              + (SELECT COUNT(*) FROM pg_catalog.pg_constraint
+                  WHERE conname = 'source_declarations_languages_chk')",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(
+        declared_languages, 0,
+        "source declarations hold no language list"
+    );
 
     let l0_rows: i64 = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM knowledge.source_versions)
@@ -293,7 +297,7 @@ fn knowledge_migrations_versions_are_unique_and_in_6xxx_band() -> Result<()> {
     assert_eq!(
         band,
         [
-            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013
+            6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013, 6014
         ]
     );
     Ok(())
@@ -896,13 +900,14 @@ async fn knowledge_migration_6013_adds_alternative_rule_over_filled_senses() -> 
     .await?;
     let rows_before = knowledge_rows(&pool).await?;
 
-    knowledge_ledger_migrator()?
+    // Only 6013: later migrations change other tables (6014 drops a declaration column).
+    ledger_through(6013)?
         .run(&pool)
         .await
         .context("apply 6013 over filled senses")?;
     assert!(applied_versions(&pool).await?.contains(&6013));
     // Re-running is a no-op.
-    knowledge_ledger_migrator()?.run(&pool).await?;
+    ledger_through(6013)?.run(&pool).await?;
 
     let rows_after: Vec<String> = knowledge_rows(&pool)
         .await?

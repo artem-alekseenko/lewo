@@ -1,7 +1,7 @@
 //! Bounded adapter for the reviewed language-catalogue JSON document.
 //!
-//! The production schema and v1 source are embedded at compile time. No runtime path or
-//! filesystem lookup is accepted.
+//! The production schema and catalogue source are embedded at compile time. No runtime path
+//! or filesystem lookup is accepted.
 
 use jsonschema::Draft;
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,8 @@ const MAX_CATALOGUE_SCHEMA_BYTES: usize = 64 * 1024;
 
 const APPROVED_SCHEMA: &[u8] =
     include_bytes!("../../../../bootstrap/language-catalogue/schema.json");
-const APPROVED_V1: &[u8] = include_bytes!("../../../../bootstrap/language-catalogue/v1.json");
+const APPROVED_CATALOGUE: &[u8] =
+    include_bytes!("../../../../bootstrap/language-catalogue/catalogue.json");
 
 /// Bounded source-adapter failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -60,7 +61,7 @@ struct LanguageOptionSourceDto {
 /// Compile-time embedded reviewed source bytes.
 #[must_use]
 pub const fn approved_source_bytes() -> &'static [u8] {
-    APPROVED_V1
+    APPROVED_CATALOGUE
 }
 
 /// Compile-time embedded reviewed JSON Schema bytes.
@@ -150,10 +151,10 @@ mod tests {
     #[test]
     fn profile_domain_catalogue_json_format_is_digest_independent() {
         let compact: CatalogueSourceDto =
-            serde_json::from_slice(APPROVED_V1).expect("reviewed source DTO");
+            serde_json::from_slice(APPROVED_CATALOGUE).expect("reviewed source DTO");
         let pretty = serde_json::to_vec_pretty(&compact).expect("pretty source");
         let compact_catalogue = ValidatedCatalogue::try_from_input(
-            parse_source_bytes(APPROVED_V1).expect("compact source"),
+            parse_source_bytes(APPROVED_CATALOGUE).expect("compact source"),
         )
         .expect("compact catalogue");
         let pretty_catalogue =
@@ -180,7 +181,7 @@ mod tests {
 
     #[test]
     fn profile_domain_catalogue_source_rejects_trailing_data() {
-        let mut source = APPROVED_V1.to_vec();
+        let mut source = APPROVED_CATALOGUE.to_vec();
         source.extend_from_slice(b" true");
         assert_eq!(
             parse_source_bytes(&source),

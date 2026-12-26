@@ -27,8 +27,9 @@ import type {
 import { VOCABULARY_ENTRIES_PATH } from "@/features/vocabulary/infrastructure/vocabulary_api";
 import EntryDetail from "@/features/vocabulary/interface/EntryDetail.vue";
 import type { LookupLanguage } from "@/features/vocabulary/interface/LookupView.vue";
+import { withSerbianTypedEntry } from "./catalogue_options";
 
-const DRAFT = JSON.parse(
+const DRAFT_FIXTURE = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
@@ -37,6 +38,9 @@ const DRAFT = JSON.parse(
     "utf8",
   ),
 ) as VocabularyEntry;
+
+/** The draft with catalogue languages only: sr-Latn typed, en selected, ru missing (030 FR-010). */
+const DRAFT = withSerbianTypedEntry(DRAFT_FIXTURE, "čestitam");
 
 const ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ENTRY_PATH = `${VOCABULARY_ENTRIES_PATH}/${DRAFT.entryId}`;
@@ -77,7 +81,7 @@ const READY: VocabularyEntry = {
 const LANGUAGES: readonly LookupLanguage[] = [
   { tag: "ru", name: "Russian", autonym: "русский", direction: "ltr" },
   { tag: "en", name: "English", autonym: "English", direction: "ltr" },
-  { tag: "he", name: "Hebrew", autonym: "עברית", direction: "rtl" },
+  { tag: "sr-Latn", name: "Serbian (Latin)", autonym: "srpski", direction: "ltr" },
 ];
 
 function memoryPersistence(): VocabularyQueuePersistence {
@@ -167,7 +171,10 @@ describe("vocabulary EntryDetail", () => {
 
     expect(entryStatus(wrapper)).toBe("Draft");
     expect(wrapper.get(".vocabulary-detail__missing").text()).toBe("Missing languages: Russian");
-    expect(wrapper.get('[data-language="he"] .vocabulary-detail__form').attributes("dir")).toBe("rtl");
+    const typed = wrapper.get('[data-language="sr-Latn"] .vocabulary-detail__form');
+    expect(typed.text()).toBe("čestitam");
+    expect(typed.attributes("lang")).toBe("sr-Latn");
+    expect(typed.attributes("dir")).toBe("ltr");
     expect(wrapper.get('label[for="vocabulary-detail-sense-ru"]').text()).toContain("Russian");
     expect(wrapper.get('[data-language="ru"] a').text()).toBe("Wiktionary entry for поздравляю");
     const button = confirmButton(wrapper);

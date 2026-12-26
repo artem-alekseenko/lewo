@@ -1,6 +1,6 @@
-//! Mapping rule `wiktextract-mapping/5` (research R2, R3, FR-017; feature 020
+//! Mapping rule `wiktextract-mapping/6` (research R2, R3, FR-017; feature 020
 //! FR-005, FR-006, FR-007; feature 021 FR-002, FR-003; feature 025 FR-001, FR-003;
-//! feature 027 FR-001, FR-004, FR-006).
+//! feature 027 FR-001, FR-004, FR-006; feature 030 FR-006).
 //!
 //! One English entry line becomes filtered L0 rows:
 //!
@@ -14,15 +14,13 @@
 //! - a translation without a `sense` label is attached only when the entry has
 //!   exactly one sense. Otherwise it is dropped and counted.
 //!
-//! Language codes and script or region tags map to catalogue tags through the
-//! fixed R3 table. A code outside the table, a code whose tags do not select
-//! a variant, or a code with variants that carries a tag outside its variant
-//! tags and the grammatical `NEUTRAL_TAGS`, is dropped and counted, never
-//! guessed. Only a form with no such tag uses the untagged fallback. `sr` has no rows
-//! of its own: it is served from `sr-Cyrl` or `sr-Latn` by the script the user
-//! chose. `zh` receives the simplified forms. An untagged Chinese form is a list of
-//! forms separated by `/`: the last one is simplified and the others are traditional.
-//! A single form serves both scripts.
+//! Language codes map to catalogue tags through the fixed table of feature 030
+//! data-model.md: `en`, `ru` and Serbo-Croatian `sh`. Any other code is dropped
+//! and counted as `unmapped_code`. A Serbo-Croatian form whose tags do not select
+//! a script, or that carries a tag outside its labels and the grammatical
+//! `NEUTRAL_TAGS`, is dropped and counted as `unmapped_variant`, never guessed.
+//! Only a form with no such tag uses the untagged fallback. `sr` has no rows of its
+//! own: it is served from `sr-Cyrl` or `sr-Latn` by the script the user chose.
 //!
 //! Serbo-Croatian (`sh`) forms follow the label table of feature 020: `Latin` selects
 //! `sr-Latn` like `Roman`, and `Ekavian`, `Serbia` and `Serbian` keep a form. A form
@@ -77,7 +75,7 @@ use crate::domain::sense::Gloss;
 use crate::domain::serbian::{SERBIAN_DERIVATION_RULE, derive_latin, ekavian_counterparts};
 
 /// Versioned identifier of this rule, recorded with every stored record.
-pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/5";
+pub const WIKTEXTRACT_MAPPING_RULE: &str = "wiktextract-mapping/6";
 
 /// Rule of a full word named by feature 025 FR-001 (feature 027 data-model.md).
 pub const ALTERNATIVE_OF_RULE: &str = "alt-of/1";
@@ -341,7 +339,7 @@ fn map_line_listing(
             counts.invalid_form += 1;
             continue;
         };
-        let (forms, variant_tags) = match resolve_forms(translation, word) {
+        let (tag, variant_tags) = match resolve_language(translation, word) {
             Ok(resolved) => resolved,
             Err(Unmapped::Code) => {
                 counts.unmapped_code += 1;
@@ -381,34 +379,32 @@ fn map_line_listing(
                 }
             },
         };
-        for (tag, word) in forms {
-            let Ok(form) = normalize(tag, word) else {
-                counts.invalid_form += 1;
+        let Ok(form) = normalize(tag, word) else {
+            counts.invalid_form += 1;
+            continue;
+        };
+        match translation_keys.entry((key.clone(), tag, form.match_key().to_owned())) {
+            Entry::Occupied(kept) => {
+                counts.duplicates += 1;
+                let kept = &mut mapped.translations[*kept.get()];
+                merge_labels(&mut kept.variant_tags, &variant_tags);
                 continue;
-            };
-            match translation_keys.entry((key.clone(), tag, form.match_key().to_owned())) {
-                Entry::Occupied(kept) => {
-                    counts.duplicates += 1;
-                    let kept = &mut mapped.translations[*kept.get()];
-                    merge_labels(&mut kept.variant_tags, &variant_tags);
-                    continue;
-                }
-                Entry::Vacant(slot) => {
-                    slot.insert(mapped.translations.len());
-                }
             }
-            mapped.translations.push(L0Translation {
-                position: mapped.translations.len(),
-                concept_key: key.clone(),
-                lang: tag,
-                lookup_key: form.match_key().to_owned(),
-                search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
-                display_form: form.display().to_owned(),
-                variant_tags: variant_tags.clone(),
-                derivation: None,
-                derived_from: None,
-            });
+            Entry::Vacant(slot) => {
+                slot.insert(mapped.translations.len());
+            }
         }
+        mapped.translations.push(L0Translation {
+            position: mapped.translations.len(),
+            concept_key: key,
+            lang: tag,
+            lookup_key: form.match_key().to_owned(),
+            search_key: (form.key() != form.match_key()).then(|| form.key().to_owned()),
+            display_form: form.display().to_owned(),
+            variant_tags,
+            derivation: None,
+            derived_from: None,
+        });
     }
 
     let listed = serbian_listed(&mapped.translations);
@@ -610,8 +606,8 @@ enum Unmapped {
 }
 
 /// Source tags that describe grammar or usage, never a region or script.
-/// For a code with variants, every tag must be one of these or one of that
-/// code's variant tags; any other tag is an unknown variant label.
+/// Every tag of a Serbo-Croatian form must be one of these or one of its
+/// labels; any other tag is an unknown variant label.
 const NEUTRAL_TAGS: &[&str] = &[
     "masculine",
     "feminine",
@@ -655,102 +651,51 @@ const SR_REGION_TAGS: &[&str] = &[
     "Montenegrin",
 ];
 
-/// Catalogue tags with the form each one receives, and the source tags that selected
-/// them.
-type ResolvedForms<'a> = (Vec<(&'static str, &'a str)>, Vec<&'static str>);
-
-fn resolve_forms<'a>(
-    translation: &WiktextractTranslation,
-    word: &'a str,
-) -> Result<ResolvedForms<'a>, Unmapped> {
-    let (tags, variant_tags) = resolve_language(translation, word)?;
-    let chinese = matches!(translation.language_code(), Some("cmn" | "zh"));
-    if !chinese || !variant_tags.is_empty() {
-        return Ok((tags.iter().map(|&tag| (tag, word)).collect(), variant_tags));
-    }
-    let parts: Vec<&str> = word.split('/').map(str::trim).collect();
-    if parts.iter().any(|part| part.is_empty()) {
-        return Err(Unmapped::Variant);
-    }
-    let (simplified, traditional) = match parts.as_slice() {
-        [single] => (*single, std::slice::from_ref(single)),
-        [traditional @ .., simplified] => (*simplified, traditional),
-        [] => return Err(Unmapped::Variant),
-    };
-    let mut forms = vec![("zh", simplified), ("zh-Hans", simplified)];
-    forms.extend(traditional.iter().map(|&form| ("zh-Hant", form)));
-    Ok((forms, variant_tags))
-}
-
-/// The R3 table: catalogue tags and the source tags that selected them. A Serbian
-/// row also keeps its confirming labels after the script tags (feature 021 FR-002).
+/// The language table of feature 030 data-model.md: the catalogue tag and the source
+/// tags that selected it. A Serbian row also keeps its confirming labels after the
+/// script tags (feature 021 FR-002).
 fn resolve_language(
     translation: &WiktextractTranslation,
     word: &str,
-) -> Result<(&'static [&'static str], Vec<&'static str>), Unmapped> {
+) -> Result<(&'static str, Vec<&'static str>), Unmapped> {
+    match translation.language_code().unwrap_or_default() {
+        "en" => Ok(("en", Vec::new())),
+        "ru" => Ok(("ru", Vec::new())),
+        "sh" => resolve_serbian(translation, word),
+        _ => Err(Unmapped::Code),
+    }
+}
+
+/// The Serbo-Croatian rows of the label table of feature 020.
+fn resolve_serbian(
+    translation: &WiktextractTranslation,
+    word: &str,
+) -> Result<(&'static str, Vec<&'static str>), Unmapped> {
     let has = |tag: &str| translation.tags.iter().any(|t| t == tag);
-    let only_known = |variant_tags: &[&str]| {
-        translation
-            .tags
-            .iter()
-            .all(|t| variant_tags.contains(&t.as_str()) || NEUTRAL_TAGS.contains(&t.as_str()))
-    };
     let has_any = |tags: &[&str]| tags.iter().any(|&tag| has(tag));
-    let code = translation.language_code().unwrap_or_default();
-    if code == "sh"
-        && (has_any(SR_DIALECT_TAGS) || (has_any(SR_REGION_TAGS) && !has_any(SR_SERBIAN_TAGS)))
-    {
+    if has_any(SR_DIALECT_TAGS) || (has_any(SR_REGION_TAGS) && !has_any(SR_SERBIAN_TAGS)) {
         return Err(Unmapped::SerbianOutOfScope);
     }
-    let known = match code {
-        "pt" => only_known(&["Brazil", "Portugal"]),
-        "sh" => only_known(&[SR_SCRIPT_TAGS, SR_SERBIAN_TAGS, SR_REGION_TAGS].concat()),
-        "cmn" | "zh" => only_known(&["Simplified-Chinese", "Traditional-Chinese"]),
-        _ => true,
-    };
-    if !known {
+    let known = [
+        SR_SCRIPT_TAGS,
+        SR_SERBIAN_TAGS,
+        SR_REGION_TAGS,
+        NEUTRAL_TAGS,
+    ]
+    .concat();
+    if !translation.tags.iter().all(|t| known.contains(&t.as_str())) {
         return Err(Unmapped::Variant);
     }
-    if code == "sh" {
-        let (tags, scripts) = resolve_serbian_script(has, word)?;
-        let labels = SR_SERBIAN_TAGS.iter().copied().filter(|&label| has(label));
-        return Ok((tags, scripts.iter().copied().chain(labels).collect()));
-    }
-    type Selected = (&'static [&'static str], &'static [&'static str]);
-    let selected: Result<Selected, Unmapped> = match code {
-        "en" => Ok((&["en"], &[])),
-        "fr" => Ok((&["fr"], &[])),
-        "it" => Ok((&["it"], &[])),
-        "ru" => Ok((&["ru"], &[])),
-        "ar" => Ok((&["ar"], &[])),
-        "he" => Ok((&["he"], &[])),
-        "pt" => Ok(match (has("Brazil"), has("Portugal")) {
-            (true, false) => (&["pt-BR"], &["Brazil"]),
-            (false, true) => (&["pt-PT"], &["Portugal"]),
-            (true, true) => (&["pt-BR", "pt-PT"], &["Brazil", "Portugal"]),
-            (false, false) => (&["pt-BR", "pt-PT"], &[]),
-        }),
-        "cmn" | "zh" => match (has("Simplified-Chinese"), has("Traditional-Chinese")) {
-            (true, false) => Ok((&["zh", "zh-Hans"], &["Simplified-Chinese"])),
-            (false, true) => Ok((&["zh-Hant"], &["Traditional-Chinese"])),
-            (true, true) => Ok((
-                &["zh", "zh-Hans", "zh-Hant"],
-                &["Simplified-Chinese", "Traditional-Chinese"],
-            )),
-            // The form itself lists both scripts, see `resolve_forms`.
-            (false, false) => Ok((&["zh", "zh-Hans", "zh-Hant"], &[])),
-        },
-        _ => Err(Unmapped::Code),
-    };
-    let (tags, variant_tags) = selected?;
-    Ok((tags, variant_tags.to_vec()))
+    let (tag, scripts) = resolve_serbian_script(has, word)?;
+    let labels = SR_SERBIAN_TAGS.iter().copied().filter(|&label| has(label));
+    Ok((tag, scripts.iter().copied().chain(labels).collect()))
 }
 
 /// The Serbian catalogue tag and the script tags that selected it.
 fn resolve_serbian_script(
     has: impl Fn(&str) -> bool,
     word: &str,
-) -> Result<(&'static [&'static str], &'static [&'static str]), Unmapped> {
+) -> Result<(&'static str, &'static [&'static str]), Unmapped> {
     let latin: &'static [&'static str] = match (has("Latin"), has("Roman")) {
         (true, true) => &["Latin", "Roman"],
         (true, false) => &["Latin"],
@@ -758,12 +703,12 @@ fn resolve_serbian_script(
         (false, false) => &[],
     };
     match (has("Cyrillic"), latin.is_empty()) {
-        (true, true) => Ok((&["sr-Cyrl"], &["Cyrillic"])),
-        (false, false) => Ok((&["sr-Latn"], latin)),
+        (true, true) => Ok(("sr-Cyrl", &["Cyrillic"])),
+        (false, false) => Ok(("sr-Latn", latin)),
         (true, false) => Err(Unmapped::Variant),
         (false, true) => match detect_script(word) {
-            Some(Script::Cyrillic) => Ok((&["sr-Cyrl"], &[])),
-            Some(Script::Latin) => Ok((&["sr-Latn"], &[])),
+            Some(Script::Cyrillic) => Ok(("sr-Cyrl", &[])),
+            Some(Script::Latin) => Ok(("sr-Latn", &[])),
             None => Err(Unmapped::Variant),
         },
     }
@@ -826,12 +771,10 @@ mod tests {
         let (mapped, counts) = map(r#"{"word":"Dog","lang_code":"en","pos":"noun",
                 "senses":[{"glosses":["A domesticated canine."]},{"glosses":["A villain."]}],
                 "translations":[
-                  {"code":"fr","word":"chien","sense":"a  domesticated canine.","tags":["masculine"]},
-                  {"code":"pt","word":"cachorro","sense":"a domesticated canine.","tags":["Brazil"]},
-                  {"code":"pt","word":"cão","sense":"a domesticated canine."},
+                  {"code":"ru","word":"пёс","sense":"a  domesticated canine.","tags":["masculine"]},
+                  {"code":"fr","word":"chien","sense":"a domesticated canine."},
                   {"code":"sh","word":"пас","sense":"a domesticated canine.","tags":["Cyrillic"]},
                   {"code":"sh","word":"pas","sense":"a domesticated canine."},
-                  {"code":"cmn","word":"狗","sense":"a domesticated canine.","tags":["Simplified-Chinese","Traditional-Chinese"]},
                   {"code":"ru","word":"собака","sense":"pet animal"}]}"#);
         let rows: Vec<_> = mapped
             .translations
@@ -841,30 +784,13 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("fr", "chien", vec![]),
-                ("pt-BR", "cachorro", vec!["Brazil"]),
-                ("pt-BR", "cão", vec![]),
-                ("pt-PT", "cão", vec![]),
+                ("ru", "пёс", vec![]),
                 ("sr-Cyrl", "пас", vec!["Cyrillic"]),
                 ("sr-Latn", "pas", vec![]),
-                (
-                    "zh",
-                    "狗",
-                    vec!["Simplified-Chinese", "Traditional-Chinese"]
-                ),
-                (
-                    "zh-Hans",
-                    "狗",
-                    vec!["Simplified-Chinese", "Traditional-Chinese"]
-                ),
-                (
-                    "zh-Hant",
-                    "狗",
-                    vec!["Simplified-Chinese", "Traditional-Chinese"]
-                ),
                 ("ru", "собака", vec![]),
             ]
         );
+        assert_eq!(counts.unmapped_code, 1);
         let first = &mapped.entry_senses[0];
         assert_eq!(first.sense_key, "7:s0");
         assert_eq!(first.lookup_key, "dog");
@@ -873,7 +799,7 @@ mod tests {
             "dog\u{1F}noun\u{1F}a domesticated canine."
         );
         assert!(
-            mapped.translations[..9]
+            mapped.translations[..3]
                 .iter()
                 .all(|t| t.concept_key == first.concept_key)
         );
@@ -881,42 +807,8 @@ mod tests {
         let group = &mapped.entry_senses[2];
         assert_eq!(group.sense_key, "7:t0");
         assert_eq!(group.gloss.as_str(), "pet animal");
-        assert_eq!(group.concept_key, mapped.translations[9].concept_key);
-        assert_eq!((counts.entry_senses, counts.translations), (3, 10));
-    }
-
-    #[test]
-    fn untagged_chinese_forms_are_split_by_script() {
-        let (mapped, counts) = map(
-            r#"{"word":"radio","lang_code":"en","pos":"noun","senses":[{"glosses":["a device"]}],
-                "translations":[
-                  {"lang_code":"cmn","word":"詞典 /词典"},
-                  {"lang_code":"zh","word":"字典"},
-                  {"lang_code":"cmn","word":"無線電 /無綫電 /无线电"},
-                  {"lang_code":"cmn","word":"詞 /"},
-                  {"lang_code":"cmn","word":"辭林 /辞林","tags":["Hokkien"]}]}"#,
-        );
-        let rows: Vec<_> = mapped
-            .translations
-            .iter()
-            .map(|t| (t.lang, t.display_form.as_str()))
-            .collect();
-        assert_eq!(
-            rows,
-            vec![
-                ("zh", "词典"),
-                ("zh-Hans", "词典"),
-                ("zh-Hant", "詞典"),
-                ("zh", "字典"),
-                ("zh-Hans", "字典"),
-                ("zh-Hant", "字典"),
-                ("zh", "无线电"),
-                ("zh-Hans", "无线电"),
-                ("zh-Hant", "無線電"),
-                ("zh-Hant", "無綫電"),
-            ]
-        );
-        assert_eq!(counts.unmapped_variant, 2);
+        assert_eq!(group.concept_key, mapped.translations[3].concept_key);
+        assert_eq!((counts.entry_senses, counts.translations), (3, 4));
     }
 
     #[test]
@@ -937,7 +829,7 @@ mod tests {
     fn untagged_translation_attaches_only_to_a_single_sense() {
         let (mapped, counts) = map(
             r#"{"word":"cat","lang_code":"en","pos":"noun","senses":[{"glosses":["a feline"]}],
-                "translations":[{"code":"it","word":"gatto"}]}"#,
+                "translations":[{"code":"ru","word":"кошка"}]}"#,
         );
         assert_eq!(
             mapped.translations[0].concept_key,
@@ -947,7 +839,7 @@ mod tests {
 
         let (mapped, counts) = map(r#"{"word":"bank","lang_code":"en","pos":"noun",
                 "senses":[{"glosses":["river side"]},{"glosses":["institution"]}],
-                "translations":[{"code":"it","word":"banca"},{"code":"fr","word":"banque","sense":""}]}"#);
+                "translations":[{"code":"ru","word":"банк"},{"code":"sh","word":"banka","sense":""}]}"#);
         assert!(mapped.translations.is_empty());
         assert_eq!(counts.ambiguous_untagged, 2);
     }
@@ -959,12 +851,18 @@ mod tests {
                 "translations":[
                   {"code":"de","word":"Hund"},
                   {"word":"x"},
-                  {"code":"cmn","word":"狗 /"},
+                  {"code":"fr","word":"chien"},
+                  {"code":"it","word":"cane"},
+                  {"code":"ar","word":"كلب"},
+                  {"code":"he","word":"כלב"},
+                  {"code":"pt","word":"cão","tags":["Brazil"]},
+                  {"code":"cmn","word":"狗","tags":["Simplified-Chinese"]},
+                  {"code":"zh","word":"狗"},
                   {"code":"sh","word":"pas","tags":["Cyrillic","Roman"]},
                   {"code":"sh","word":"pasс"}]}"#,
         );
         assert!(mapped.translations.is_empty());
-        assert_eq!((counts.unmapped_code, counts.unmapped_variant), (2, 3));
+        assert_eq!((counts.unmapped_code, counts.unmapped_variant), (9, 2));
     }
 
     #[test]
@@ -972,13 +870,11 @@ mod tests {
         let (mapped, counts) = map(
             r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["canine"]}],
                 "translations":[
-                  {"code":"pt","word":"cão","tags":["Angola"]},
-                  {"code":"pt","word":"cão","tags":["Brazil","Angola"]},
                   {"code":"sh","word":"pas","tags":["Glagolitic"]},
-                  {"code":"cmn","word":"狗","tags":["Simplified-Chinese","Taiwan"]}]}"#,
+                  {"code":"sh","word":"pas","tags":["Latin","Taiwan"]}]}"#,
         );
         assert!(mapped.translations.is_empty());
-        assert_eq!(counts.unmapped_variant, 4);
+        assert_eq!(counts.unmapped_variant, 2);
     }
 
     #[test]
@@ -986,9 +882,9 @@ mod tests {
         let (mapped, counts) = map(
             r#"{"word":"dog","lang_code":"en","pos":"noun","senses":[{"glosses":["canine"]}],
                 "translations":[
-                  {"code":"pt","word":"cão","tags":["masculine"]},
+                  {"code":"ru","word":"пёс","tags":["masculine"]},
                   {"code":"sh","word":"pas","tags":["masculine"]},
-                  {"code":"pt","word":"cachorro","tags":["Brazil","masculine"]}]}"#,
+                  {"code":"sh","word":"пас","tags":["masculine","colloquial"]}]}"#,
         );
         let rows: Vec<_> = mapped
             .translations
@@ -997,12 +893,7 @@ mod tests {
             .collect();
         assert_eq!(
             rows,
-            vec![
-                ("pt-BR", "cão"),
-                ("pt-PT", "cão"),
-                ("sr-Latn", "pas"),
-                ("pt-BR", "cachorro"),
-            ]
+            vec![("ru", "пёс"), ("sr-Latn", "pas"), ("sr-Cyrl", "пас")]
         );
         assert_eq!(counts.unmapped_variant, 0);
     }

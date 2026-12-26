@@ -22,8 +22,9 @@ import {
   type CreateVocabularyEntryResult,
 } from "@/features/vocabulary/infrastructure/vocabulary_api";
 import type { VocabularyEntry } from "@/features/vocabulary/domain/vocabulary_contract";
+import { withSerbianTypedEntry } from "./catalogue_options";
 
-const ENTRY = JSON.parse(
+const READY_FIXTURE = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
@@ -33,16 +34,19 @@ const ENTRY = JSON.parse(
   ),
 ) as VocabularyEntry;
 
+/** The ready entry with catalogue languages only: sr-Latn typed, en and ru translations (030 FR-010). */
+const ENTRY = withSerbianTypedEntry(READY_FIXTURE, "knjiga");
+
 const ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER_ACCOUNT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const START = Date.parse("2026-12-20T12:00:00Z");
 
 const INPUT: SaveEntryInput = {
   languageSetVersion: 4,
-  typedLanguage: "he",
-  form: "ספר",
+  typedLanguage: "sr-Latn",
+  form: "knjiga",
   conceptId: "01937b2a-0000-7000-8000-00000000c001",
-  selections: { he: "01937b2a-0000-7000-8000-00000000a101" },
+  selections: { "sr-Latn": "01937b2a-0000-7000-8000-00000000a101" },
 };
 
 function memoryPersistence(): VocabularyQueuePersistence {
@@ -126,7 +130,7 @@ describe("save_entry", () => {
     expect(createEntry).toHaveBeenCalledWith({
       operationId,
       languageSetVersion: 4,
-      typedLanguage: "he",
+      typedLanguage: "sr-Latn",
       conceptId: INPUT.conceptId,
       selections: INPUT.selections,
     });
@@ -209,7 +213,7 @@ describe("save_entry", () => {
     const expired = {
       kind: "expired",
       operationId: queued.operationId,
-      lookup: { language: "he", form: "ספר" },
+      lookup: { language: "sr-Latn", form: "knjiga" },
     };
     expect(outcomes).toEqual([expired]);
     expect(onOutcome).toHaveBeenLastCalledWith(expired);
@@ -263,7 +267,7 @@ describe("save_entry", () => {
       expect((await service.replay()).map((o) => o.kind)).toEqual(["queued"]);
       clock.advance(1);
       expect(await service.replay()).toEqual([
-        { kind: "expired", operationId: second.operationId, lookup: { language: "he", form: "ספר" } },
+        { kind: "expired", operationId: second.operationId, lookup: { language: "sr-Latn", form: "knjiga" } },
       ]);
     },
   );
@@ -281,7 +285,7 @@ describe("save_entry", () => {
         operationId: "00000000-0000-4000-8000-000000000001",
         notice: code,
         messageId: `error.${code}`,
-        lookup: { language: "he", form: "ספר" },
+        lookup: { language: "sr-Latn", form: "knjiga" },
       });
       expect(await service.pending()).toEqual([]);
     },
@@ -297,7 +301,7 @@ describe("save_entry", () => {
         .mockResolvedValueOnce(apiError(code, 409))
         .mockResolvedValueOnce(saved(true));
       const { service, clock } = setup(createEntry, { onOutcome });
-      const earlier = await service.save({ ...INPUT, form: "בית" });
+      const earlier = await service.save({ ...INPUT, form: "kuća" });
       clock.advance(retryBackoffMs(1));
 
       const later = await service.save(INPUT);
@@ -308,7 +312,7 @@ describe("save_entry", () => {
         operationId: earlier.operationId,
         notice: code,
         messageId: `error.${code}`,
-        lookup: { language: "he", form: "בית" },
+        lookup: { language: "sr-Latn", form: "kuća" },
       });
       expect(onOutcome).toHaveBeenCalledWith(later);
       expect(await service.pending()).toEqual([]);

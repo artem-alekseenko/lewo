@@ -2,11 +2,11 @@
 //! DM-005) and the feature 020 search key without stress and tone marks (T004, FR-001).
 //!
 //! Each pair of forms yields an equal or a distinct lookup key as R4 states: NFC, trim,
-//! case folding for `en`, `fr`, `it`, `pt`, `ru` and `sr`, Arabic tashkeel and Hebrew
-//! niqqud removed from the key only, Serbian keys transliterated to Latin. Forms of
+//! case folding for `en`, `ru` and `sr`, Serbian keys transliterated to Latin. Forms of
 //! 1–100 scalar values without control characters are accepted; others are rejected.
 //! The match key keeps the rule 1 key; the search key also drops Russian and Serbian
-//! stress and tone marks and equals the match key in every other language.
+//! stress and tone marks and equals the match key in English. Since feature 030 (FR-007)
+//! every other language, such as `fr`, `he` and `zh`, is unsupported.
 
 use knowledge::domain::normalization::{
     LEXEME_NORMALIZATION_RULE, MAX_FORM_SCALARS, NormalizationError, key_is_normalized_form,
@@ -44,9 +44,6 @@ fn rule_identifier_is_versioned() {
 #[test]
 fn nfc_and_nfd_forms_share_a_key_and_display_form() {
     let pairs = [
-        ("fr", "caf\u{00E9}", "cafe\u{0301}"),
-        ("pt", "a\u{00E7}\u{00E3}o", "ac\u{0327}a\u{0303}o"),
-        ("it", "citt\u{00E0}", "citta\u{0300}"),
         ("ru", "\u{0451}\u{0436}", "\u{0435}\u{0308}\u{0436}"),
         ("sr", "\u{0107}up", "c\u{0301}up"),
     ];
@@ -70,9 +67,6 @@ fn case_is_folded_for_languages_with_case() {
     let pairs = [
         ("en", "House", "house"),
         ("en", "HOUSE", "house"),
-        ("fr", "\u{00C9}T\u{00C9}", "\u{00E9}t\u{00E9}"),
-        ("it", "Citt\u{00C0}", "citt\u{00E0}"),
-        ("pt", "A\u{00C7}\u{00C3}O", "a\u{00E7}\u{00E3}o"),
         ("ru", "\u{0414}\u{043E}\u{043C}", "\u{0434}\u{043E}\u{043C}"),
         (
             "sr",
@@ -97,54 +91,7 @@ fn case_folding_keeps_display_form_and_sets_normalized_form() {
 #[test]
 fn distinct_letters_keep_distinct_keys() {
     assert_distinct_key("en", "house", "horse");
-    assert_distinct_key("fr", "cote", "c\u{00F4}te");
     assert_distinct_key("ru", "\u{0435}\u{0436}", "\u{0451}\u{0436}");
-    assert_distinct_key("zh", "\u{5B66}", "\u{5B78}");
-}
-
-#[test]
-fn arabic_tashkeel_is_removed_from_the_key_only() {
-    let pointed = "\u{0643}\u{064E}\u{062A}\u{064E}\u{0628}\u{064E}";
-    let bare = "\u{0643}\u{062A}\u{0628}";
-    assert_same_key("ar", pointed, bare);
-
-    let form = normalize("ar", pointed).unwrap();
-    assert_eq!(form.display(), pointed);
-    assert_eq!(form.normalized(), pointed);
-    assert_eq!(form.key(), bare);
-
-    let shadda_tanwin = "\u{0645}\u{064F}\u{062D}\u{064E}\u{0645}\u{0651}\u{064E}\u{062F}\u{064C}";
-    assert_same_key("ar", shadda_tanwin, "\u{0645}\u{062D}\u{0645}\u{062F}");
-}
-
-#[test]
-fn arabic_hamza_letters_stay_distinct_from_bare_alef() {
-    assert_distinct_key("ar", "\u{0623}\u{0628}", "\u{0627}\u{0628}");
-    assert_distinct_key("ar", "\u{0622}\u{0628}", "\u{0627}\u{0628}");
-    assert_same_key("ar", "\u{0627}\u{0654}\u{0628}", "\u{0623}\u{0628}");
-}
-
-#[test]
-fn hebrew_niqqud_is_removed_from_the_key_only() {
-    let shalom = "\u{05E9}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}";
-    assert_same_key("he", shalom, "\u{05E9}\u{05DC}\u{05D5}\u{05DD}");
-
-    let pointed = "\u{05DC}\u{05B6}\u{05D7}\u{05B6}\u{05DD}";
-    let bare = "\u{05DC}\u{05D7}\u{05DD}";
-    assert_same_key("he", pointed, bare);
-
-    let form = normalize("he", pointed).unwrap();
-    assert_eq!(form.display(), pointed);
-    assert_eq!(form.normalized(), pointed);
-    assert_eq!(form.key(), bare);
-
-    let dagesh = "\u{05D1}\u{05BC}\u{05B7}\u{05D9}\u{05B4}\u{05EA}";
-    assert_same_key("he", dagesh, "\u{05D1}\u{05D9}\u{05EA}");
-}
-
-#[test]
-fn hebrew_maqaf_punctuation_stays_in_the_key() {
-    assert_distinct_key("he", "\u{05D1}\u{05BE}\u{05D1}", "\u{05D1}\u{05D1}");
 }
 
 #[test]
@@ -193,15 +140,6 @@ fn transliteration_and_mark_removal_apply_only_to_their_language() {
 }
 
 #[test]
-fn languages_without_case_are_not_folded() {
-    for language in ["ar", "he", "zh"] {
-        let form = normalize(language, "ABC").unwrap();
-        assert_eq!(form.normalized(), "ABC", "{language}");
-        assert_eq!(form.key(), "ABC", "{language}");
-    }
-}
-
-#[test]
 fn control_characters_are_rejected() {
     for form in [
         "ho\u{0000}use",
@@ -210,7 +148,7 @@ fn control_characters_are_rejected() {
         "ho\u{007F}use",
         "ho\u{0085}use",
     ] {
-        for language in ["en", "ar", "he", "sr", "zh"] {
+        for language in ["en", "sr"] {
             assert_eq!(
                 normalize(language, form),
                 Err(NormalizationError::ControlCharacter),
@@ -228,13 +166,7 @@ fn trimmed_control_characters_do_not_reject_the_form() {
 #[test]
 fn hundred_scalars_are_accepted_and_hundred_one_rejected() {
     assert_eq!(MAX_FORM_SCALARS, 100);
-    let scalars = [
-        ("en", 'a'),
-        ("ru", '\u{0434}'),
-        ("ar", '\u{0628}'),
-        ("he", '\u{05D0}'),
-        ("zh", '\u{5B66}'),
-    ];
+    let scalars = [("en", 'a'), ("ru", '\u{0434}')];
     for (language, scalar) in scalars {
         let hundred: String = std::iter::repeat_n(scalar, 100).collect();
         let hundred_one: String = std::iter::repeat_n(scalar, 101).collect();
@@ -253,7 +185,7 @@ fn hundred_scalars_are_accepted_and_hundred_one_rejected() {
 #[test]
 fn scalar_limit_applies_after_nfc_and_trim() {
     let decomposed: String = std::iter::repeat_n("e\u{0301}", 100).collect();
-    assert!(normalize("fr", &decomposed).is_ok());
+    assert!(normalize("en", &decomposed).is_ok());
     let padded = format!("  {}  ", "a".repeat(100));
     assert!(normalize("en", &padded).is_ok());
 }
@@ -262,8 +194,6 @@ fn scalar_limit_applies_after_nfc_and_trim() {
 fn empty_forms_and_unsupported_languages_are_rejected() {
     assert_eq!(normalize("en", ""), Err(NormalizationError::Empty));
     assert_eq!(normalize("en", "   "), Err(NormalizationError::Empty));
-    assert_eq!(normalize("ar", "\u{064E}"), Err(NormalizationError::Empty));
-    assert_eq!(normalize("he", "\u{05B8}"), Err(NormalizationError::Empty));
     assert_eq!(
         normalize("de", "Haus"),
         Err(NormalizationError::UnsupportedLanguage)
@@ -271,11 +201,30 @@ fn empty_forms_and_unsupported_languages_are_rejected() {
 }
 
 #[test]
-fn key_equals_normalized_form_except_in_arabic_hebrew_russian_and_serbian() {
-    for language in ["en", "fr", "it", "pt", "zh", "pt-BR"] {
-        assert_eq!(key_is_normalized_form(language), Ok(true), "{language}");
+fn removed_languages_are_unsupported() {
+    for language in ["fr", "he", "zh"] {
+        assert_eq!(
+            normalize(language, "a"),
+            Err(NormalizationError::UnsupportedLanguage),
+            "{language}"
+        );
+        assert_eq!(
+            lookup_key(language, "a"),
+            Err(NormalizationError::UnsupportedLanguage),
+            "{language}"
+        );
+        assert_eq!(
+            key_is_normalized_form(language),
+            Err(NormalizationError::UnsupportedLanguage),
+            "{language}"
+        );
     }
-    for language in ["ar", "he", "ru", "ru-RU", "sr", "sr-Latn"] {
+}
+
+#[test]
+fn key_equals_normalized_form_except_in_russian_and_serbian() {
+    assert_eq!(key_is_normalized_form("en"), Ok(true));
+    for language in ["ru", "ru-RU", "sr", "sr-Latn"] {
         assert_eq!(key_is_normalized_form(language), Ok(false), "{language}");
     }
     assert_eq!(
@@ -295,12 +244,6 @@ fn lookup_key_of_a_normalized_form_equals_the_key_without_the_length_limit() {
             "ru",
             "\u{0421}\u{043E}\u{0431}\u{0430}\u{0301}\u{043A}\u{0430}",
         ),
-        ("ar", "\u{0643}\u{064E}\u{062A}\u{064E}\u{0628}\u{064E}"),
-        (
-            "he",
-            "\u{05E9}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}",
-        ),
-        ("zh", "\u{6C34}"),
     ] {
         let normalized = normalize(language, form).expect("valid form");
         assert_eq!(
@@ -432,28 +375,10 @@ fn letters_with_marks_stay_distinct_from_their_bases() {
 }
 
 #[test]
-fn search_key_and_match_key_equal_rule_1_in_other_languages() {
+fn search_key_and_match_key_equal_rule_1_in_english() {
     let cases = [
         ("en", "Caf\u{00E9}", "caf\u{00E9}"),
         ("en", "Stra\u{00DF}e", "strasse"),
-        ("fr", "\u{00C9}t\u{00E9}", "\u{00E9}t\u{00E9}"),
-        ("fr", "o\u{0300}", "\u{00F2}"),
-        ("it", "Citt\u{00E0}", "citt\u{00E0}"),
-        ("pt", "A\u{00C7}\u{00C3}O", "a\u{00E7}\u{00E3}o"),
-        ("pt", "p\u{0101}", "p\u{0101}"),
-        (
-            "ar",
-            "\u{0643}\u{064E}\u{062A}\u{064E}\u{0628}\u{064E}",
-            "\u{0643}\u{062A}\u{0628}",
-        ),
-        ("ar", "\u{0623}\u{0628}", "\u{0623}\u{0628}"),
-        (
-            "he",
-            "\u{05DC}\u{05B6}\u{05D7}\u{05B6}\u{05DD}",
-            "\u{05DC}\u{05D7}\u{05DD}",
-        ),
-        ("zh", "\u{5B66}", "\u{5B66}"),
-        ("zh", "a\u{0301}", "\u{00E1}"),
     ];
     for (language, form, rule_1_key) in cases {
         let normalized = normalize(language, form).expect("valid form");

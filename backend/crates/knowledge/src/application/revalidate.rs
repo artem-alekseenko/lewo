@@ -30,7 +30,7 @@ use async_trait::async_trait;
 
 use super::activate_version::ActivationStoreError;
 use crate::domain::lexeme::LexemeId;
-use crate::domain::normalization::{lookup_key, normalize};
+use crate::domain::normalization::{NormalizationError, lookup_key, normalize};
 use crate::domain::provenance::Derivation;
 use crate::domain::sense::SenseId;
 
@@ -164,14 +164,19 @@ pub async fn revalidate<S: RevalidationSession + ?Sized>(
 }
 
 /// The current search key of every lexeme whose stored key is missing or outdated.
-/// A stored form without a key cannot have been stored, so it stops the activation.
+/// A stored form in a language without normalisation gets no key; the version confirms
+/// none of its senses, so it is withdrawn like any unconfirmed form (030 FR-014). Any
+/// other failure means the form cannot have been stored, so it stops the activation.
 fn outdated_search_keys(
     lexemes: &[StoredLexeme],
 ) -> Result<Vec<(LexemeId, String)>, ActivationStoreError> {
     let mut keys = Vec::new();
     for lexeme in lexemes {
-        let key = lookup_key(&lexeme.language, &lexeme.normalized_form)
-            .map_err(|_| ActivationStoreError::Unavailable)?;
+        let key = match lookup_key(&lexeme.language, &lexeme.normalized_form) {
+            Ok(key) => key,
+            Err(NormalizationError::UnsupportedLanguage) => continue,
+            Err(_) => return Err(ActivationStoreError::Unavailable),
+        };
         if lexeme.search_key.as_deref() != Some(key.as_str()) {
             keys.push((lexeme.lexeme_id, key));
         }
@@ -325,7 +330,7 @@ mod tests {
 
         assert_eq!(compare(&lexeme(1, "ru", "пёс", &["b", "c"]), &new), None);
         // An equal form in another language confirms nothing.
-        assert_eq!(compare(&lexeme(1, "fr", "dog", &["a"]), &new), None);
+        assert_eq!(compare(&lexeme(1, "sr-Latn", "dog", &["a"]), &new), None);
     }
 
     #[test]
@@ -481,6 +486,18 @@ mod tests {
                 (LexemeId::from_bytes([2; 16]), "fish".to_owned()),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_form_without_normalisation_gets_no_search_key() {
+        let mut session = session(false);
+        session.lexemes.insert(0, lexeme(0, "de", "hund", &["a"]));
+        revalidate(&mut session).await.expect("revalidated");
+        let ids: Vec<LexemeId> = session.confirmed.iter().map(|l| l.lexeme_id).collect();
+        assert_eq!(ids, [[1; 16], [3; 16]].map(LexemeId::from_bytes));
+        let keyed: Vec<LexemeId> = session.search_keys.iter().map(|k| k.0).collect();
+        assert_eq!(keyed, [[1; 16], [2; 16]].map(LexemeId::from_bytes));
+        assert_eq!(session.steps.last(), Some(&"remove"));
     }
 
     #[tokio::test]

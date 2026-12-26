@@ -204,4 +204,21 @@ mod tests {
         assert!(!debug.contains("super-secret"));
         assert!(!debug.contains("db-host.invalid"));
     }
+
+    #[test]
+    fn embedded_catalogue_is_version_2_with_five_options_and_its_digest() {
+        use language_profile::domain::catalogue::ValidatedCatalogue;
+        use language_profile::interface::catalogue_source::{
+            approved_source_bytes, parse_source_bytes,
+        };
+
+        let input = parse_source_bytes(approved_source_bytes()).expect("embedded source");
+        let catalogue = ValidatedCatalogue::try_from_input(input).expect("embedded catalogue");
+        assert_eq!(catalogue.catalogue_version().get(), 2);
+        assert_eq!(catalogue.options().len(), 5);
+        assert_eq!(
+            catalogue.digest().to_hex(),
+            "247776e6fa7d11466b9657c7a2db66b0b9c57e394233ae6f12400b4dfbb92757"
+        );
+    }
 }

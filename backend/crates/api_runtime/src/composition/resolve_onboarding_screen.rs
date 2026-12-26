@@ -576,7 +576,7 @@ impl ResolveOnboardingScreen {
         let (issued_at, expires_at, cache_until) =
             document_time_window(authorized.operation_expires_at())?;
         let locale = plan.selected_locale().clone();
-        let direction = presentation_direction(catalogue.options(), locale.as_str());
+        let direction = presentation_direction(locale.as_str());
         let manifest = required_component_manifest(plan.required_sections());
         let schema_version = SchemaVersion::new(plan.schema_version().as_str())
             .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
@@ -954,18 +954,24 @@ fn document_time_window(
     ))
 }
 
-fn presentation_direction(
-    options: &[language_profile::domain::catalogue::LanguageOptionRevision],
-    locale: &str,
-) -> TextDirection {
-    options
-        .iter()
-        .find(|option| option.bcp47_tag().as_str() == locale)
-        .map(|option| match option.direction() {
-            language_profile::domain::catalogue::TextDirection::Ltr => TextDirection::Ltr,
-            language_profile::domain::catalogue::TextDirection::Rtl => TextDirection::Rtl,
-        })
-        .unwrap_or(TextDirection::Ltr)
+/// Interface languages written right to left. The web application offers `ar` and `he`.
+const RTL_INTERFACE_LANGUAGES: &[&str] = &["ar", "he"];
+
+/// Direction of the interface locale itself.
+///
+/// The interface locale is not a catalogue language, so its direction never comes from
+/// catalogue options. The primary language subtag decides.
+fn presentation_direction(locale: &str) -> TextDirection {
+    let language = locale
+        .split('-')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if RTL_INTERFACE_LANGUAGES.contains(&language.as_str()) {
+        TextDirection::Rtl
+    } else {
+        TextDirection::Ltr
+    }
 }
 
 fn guided_baseline_allowlists() -> Result<ScreenAllowlists, ResolveOnboardingScreenError> {
@@ -1351,6 +1357,16 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn presentation_direction_follows_the_interface_locale_not_the_catalogue() {
+        for rtl in ["ar", "he", "ar-EG", "AR", "he-IL"] {
+            assert_eq!(presentation_direction(rtl), TextDirection::Rtl, "{rtl}");
+        }
+        for ltr in ["en", "en-US", "ru", "sr", "sr-Cyrl", "sr-Latn", ""] {
+            assert_eq!(presentation_direction(ltr), TextDirection::Ltr, "{ltr}");
+        }
+    }
 
     use async_trait::async_trait;
     use language_profile::application::ports::catalogue_repository::{

@@ -171,14 +171,14 @@ mod tests {
         }
     }
 
-    /// Concept 1 is the animal without Hebrew; concept 2 shares the form `dog` and
-    /// has Hebrew.
+    /// Concept 1 is the animal without Serbian Cyrillic; concept 2 shares the form `dog` and
+    /// has Serbian Cyrillic.
     fn stored() -> Vec<StoredSense> {
         vec![
             sense(1, 1, "ru", "собака"),
             sense(2, 1, "en", "dog"),
             sense(3, 2, "en", "dog"),
-            sense(4, 2, "he", "תפס"),
+            sense(4, 2, "sr-Cyrl", "хватаљка"),
         ]
     }
 
@@ -393,7 +393,7 @@ mod tests {
         }
     }
 
-    /// Source whose active version lists concept 1 under `form` only, with a Hebrew
+    /// Source whose active version lists concept 1 under `form` only, with a Serbian Cyrillic
     /// translation.
     struct FakeSource {
         declaration: SourceDeclaration,
@@ -412,7 +412,7 @@ mod tests {
                     licence: Licence::parse("CC-BY-SA-4.0").expect("licence"),
                     storage_permission: StoragePermission::Store,
                     kind: SourceKind::Dictionary,
-                    languages: ["en", "ru", "he"].map(str::to_owned).to_vec(),
+                    languages: ["en", "ru", "sr-Cyrl"].map(str::to_owned).to_vec(),
                     privacy_class: PrivacyClass::Local,
                     quota: None,
                     attribution_template: "https://example.org/{key}".to_owned(),
@@ -451,8 +451,8 @@ mod tests {
                     gloss: Gloss::parse("gloss").expect("gloss"),
                     attribution_url: AttributionUrl::parse("https://example.org/dog").expect("url"),
                     translations: vec![SourceTranslation {
-                        language: lang("he"),
-                        display_form: "כלב".to_owned(),
+                        language: lang("sr-Cyrl"),
+                        display_form: "пас".to_owned(),
                         derivation: None,
                     }],
                 }]
@@ -487,19 +487,22 @@ mod tests {
     async fn stores_the_new_sense_of_the_concept_with_provenance() {
         let store = MemoryStore::with(stored());
         let source = FakeSource::new("собака", false);
-        let views = fill(&store, &source, &["he"]).await;
+        let views = fill(&store, &source, &["sr-Cyrl"]).await;
 
         assert_eq!(views.len(), 1);
-        assert_eq!(views[0].display_form, "כלב");
+        assert_eq!(views[0].display_form, "пас");
         assert_eq!(views[0].provenance.len(), 1);
         let entry = &views[0].provenance[0];
         assert_eq!(entry.source_id, source_id());
         assert_eq!(entry.source_version_id.as_bytes(), &ACTIVE_VERSION);
         assert_eq!(entry.attribution_url.as_str(), "https://example.org/dog");
-        assert_eq!(source.asked(), [("собака".to_owned(), vec![lang("he")])]);
+        assert_eq!(
+            source.asked(),
+            [("собака".to_owned(), vec![lang("sr-Cyrl")])]
+        );
 
         // The language is served now, so the source is not asked again.
-        assert_eq!(fill(&store, &source, &["he"]).await, views);
+        assert_eq!(fill(&store, &source, &["sr-Cyrl"]).await, views);
         assert_eq!(source.asked().len(), 1);
     }
 
@@ -507,12 +510,12 @@ mod tests {
     async fn another_known_form_is_asked_when_the_first_is_no_longer_listed() {
         let store = MemoryStore::with(stored());
         let source = FakeSource::new("dog", false);
-        let views = fill(&store, &source, &["he", "ru"]).await;
+        let views = fill(&store, &source, &["sr-Cyrl", "ru"]).await;
         let forms: Vec<&str> = views
             .iter()
             .map(|view| view.display_form.as_str())
             .collect();
-        assert_eq!(forms, ["כלב", "собака"]);
+        assert_eq!(forms, ["пас", "собака"]);
         let keys: Vec<String> = source.asked().into_iter().map(|(key, _)| key).collect();
         assert_eq!(keys, ["собака", "dog"]);
     }
@@ -521,8 +524,8 @@ mod tests {
     async fn a_source_without_the_language_is_asked_once_per_form() {
         let store = MemoryStore::with(stored());
         let source = FakeSource::new("unlisted", false);
-        assert!(fill(&store, &source, &["he"]).await.is_empty());
-        assert!(fill(&store, &source, &["he"]).await.is_empty());
+        assert!(fill(&store, &source, &["sr-Cyrl"]).await.is_empty());
+        assert!(fill(&store, &source, &["sr-Cyrl"]).await.is_empty());
         assert_eq!(source.asked().len(), 2);
     }
 
@@ -530,7 +533,7 @@ mod tests {
     async fn a_failed_source_stores_nothing_and_keeps_served_senses() {
         let store = MemoryStore::with(stored());
         let source = FakeSource::new("dog", true);
-        let views = fill(&store, &source, &["en", "he"]).await;
+        let views = fill(&store, &source, &["en", "sr-Cyrl"]).await;
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].language, lang("en"));
         let state = store.0.lock().expect("lock");
