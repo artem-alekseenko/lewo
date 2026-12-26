@@ -35,6 +35,7 @@ use super::full_readiness::ModuleOwnedFullReadiness;
 use super::guided_application::{
     GuidedApplicationError, assemble_guided_api_routes, assemble_policy_api_routes,
     attach_correlation, build_guided_process_parts, layer_protected_api, load_hmac_secret,
+    with_preview_gate,
 };
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
@@ -184,6 +185,7 @@ impl Application {
         let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
             middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
         );
+        let router = with_preview_gate(router, &parts);
 
         let signals = Arc::new(ProcessWorkerSignals);
         let outbox_worker = OutboxWorker::new(
@@ -647,6 +649,32 @@ mod tests {
                 GuidedApplicationError::VocabularyInvalid
             ))
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn preview_setting_closes_full_router_and_its_absence_changes_nothing() {
+        let (source, dir) = full_settings_source();
+        let open = Application::from_source(&source).expect("assemble");
+        let (status, _, body) = post_vocabulary(&open, "/api/v1/vocabulary/lookups").await;
+        assert_eq!(status, 404, "{body}");
+        assert!(body.contains("\"code\":\"not_found\""), "{body}");
+
+        // `LEWO_PREVIEW_PASSWORD_SHA256` is the SHA-256 of the password "test".
+        let source = source
+            .with("LEWO_PREVIEW_LOGIN", "preview-unit-login")
+            .with(
+                "LEWO_PREVIEW_PASSWORD_SHA256",
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            );
+        let closed = Application::from_source(&source).expect("assemble");
+        let (status, cache, body) = post_vocabulary(&closed, "/api/v1/vocabulary/lookups").await;
+        assert_eq!(status, 401, "{body}");
+        assert_eq!(cache, "no-store");
+        assert!(body.contains("\"code\":\"preview_closed\""), "{body}");
+        let (status, _, body) = post_vocabulary(&closed, "/preview/sign-in").await;
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("role=\"alert\""), "{body}");
         let _ = fs::remove_dir_all(&dir);
     }
 

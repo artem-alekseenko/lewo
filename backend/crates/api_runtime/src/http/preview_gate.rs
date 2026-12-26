@@ -1,4 +1,4 @@
-//! Closed preview page, stylesheet, form target and cookie (033 FR-003 to FR-005).
+//! Closed preview layer, page, stylesheet, form target and cookie (033 FR-002 to FR-005).
 //!
 //! The form target compares login and password in constant time, allows 10
 //! attempts a minute per client abuse scope and reads at most 1 KiB of body. A
@@ -7,6 +7,9 @@
 //! the password hash, so a changed login or password ends every earlier access.
 //! The page is Russian, needs no script and sends `Cache-Control: no-store`,
 //! `X-Robots-Tag: noindex` and a Content Security Policy without `unsafe-inline`.
+//!
+//! [`PreviewGate::wrap`] applies FR-002 around a whole router: without a valid
+//! cookie only `/live`, `/ready`, the stylesheet and the form target pass.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -18,7 +21,8 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
-use axum::http::{Response as HttpResponse, StatusCode};
+use axum::http::{Method, Response as HttpResponse, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use governor::Quota;
@@ -27,6 +31,9 @@ use sha2::{Digest, Sha256};
 use shared_kernel::{ServerClock, ServerInstant};
 
 use crate::config::settings::{PreviewSettings, decode_lowercase_sha256_hex};
+use crate::http::error_envelope::{
+    CorrelationIdProvider, RequestCorrelationId, api_error_response,
+};
 use crate::http::rate_limit::{BoundedGcra, PRE_AUTH_MAX_KEYS, RateLimitClock};
 use crate::http::trusted_proxy::{AbuseScope, AbuseScopeError, TrustedProxyState};
 
@@ -303,6 +310,21 @@ impl PreviewGate {
             .with_state(self.clone())
     }
 
+    /// `app` with the preview stylesheet and form target, behind the check of
+    /// FR-002. Put it around the whole router, outside authentication and every
+    /// layer that reaches a database.
+    pub fn wrap(&self, app: Router, correlation_ids: Arc<dyn CorrelationIdProvider>) -> Router {
+        self.router()
+            .merge(app)
+            .layer(middleware::from_fn_with_state(
+                PreviewLayerState {
+                    gate: self.clone(),
+                    correlation_ids,
+                },
+                enforce_preview,
+            ))
+    }
+
     /// Both comparisons always run over fixed-length digests, so neither the
     /// result nor the time tells which value was wrong.
     fn credentials_match(&self, login: &str, password: &str) -> bool {
@@ -317,6 +339,82 @@ impl PreviewGate {
 fn digests_equal(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let diff = a.iter().zip(b).fold(0_u8, |acc, (x, y)| acc | (x ^ y));
     std::hint::black_box(diff) == 0
+}
+
+#[derive(Clone)]
+struct PreviewLayerState {
+    gate: PreviewGate,
+    correlation_ids: Arc<dyn CorrelationIdProvider>,
+}
+
+/// Answer of the closed preview to a request without a valid cookie (FR-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClosedAnswer {
+    Page,
+    ApiClosed,
+    NotFound,
+}
+
+/// `None` for the open paths `/live`, `/ready`, the stylesheet and the form target.
+/// Paths under `/api/` get `preview_closed`. `/assets/`, `/sw.js`, any other file
+/// path (last segment with an extension) and other methods get 404. A `GET` or
+/// `HEAD` of any remaining path is a page path and gets the preview page.
+fn closed_answer(method: &Method, path: &str) -> Option<ClosedAnswer> {
+    if matches!(
+        path,
+        "/live" | "/ready" | PREVIEW_STYLESHEET_PATH | PREVIEW_FORM_PATH
+    ) {
+        return None;
+    }
+    if path == "/api" || path.starts_with("/api/") {
+        return Some(ClosedAnswer::ApiClosed);
+    }
+    let is_file = path == "/assets"
+        || path.starts_with("/assets/")
+        || path == "/sw.js"
+        || path
+            .rsplit('/')
+            .next()
+            .is_some_and(|last| last.contains('.'));
+    if is_file || !(method == Method::GET || method == Method::HEAD) {
+        return Some(ClosedAnswer::NotFound);
+    }
+    Some(ClosedAnswer::Page)
+}
+
+async fn enforce_preview(
+    State(state): State<PreviewLayerState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(answer) = closed_answer(request.method(), request.uri().path()) else {
+        return next.run(request).await;
+    };
+    let now = state.gate.inner.clock.now();
+    if preview_cookie_is_valid(state.gate.cookie_key(), request.headers(), now) {
+        return next.run(request).await;
+    }
+    let mut response = match answer {
+        ClosedAnswer::Page => return preview_page_response(StatusCode::OK, None),
+        ClosedAnswer::ApiClosed => {
+            let correlation_id = request
+                .extensions()
+                .get::<RequestCorrelationId>()
+                .cloned()
+                .unwrap_or_else(|| state.correlation_ids.next_correlation_id());
+            api_error_response(
+                StatusCode::UNAUTHORIZED,
+                "preview_closed",
+                "error.preview_closed",
+                &correlation_id,
+            )
+        }
+        ClosedAnswer::NotFound => (StatusCode::NOT_FOUND, "not found").into_response(),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 async fn stylesheet() -> Response {
@@ -710,6 +808,163 @@ mod tests {
             response.headers()[header::CONTENT_TYPE],
             "text/css; charset=utf-8"
         );
+    }
+
+    const CORRELATION: &str = "00000000-0000-4000-8000-000000000033";
+
+    #[derive(Debug)]
+    struct FixedCorrelation;
+
+    impl CorrelationIdProvider for FixedCorrelation {
+        fn next_correlation_id(&self) -> RequestCorrelationId {
+            RequestCorrelationId::new(CORRELATION.to_owned()).expect("correlation id")
+        }
+    }
+
+    /// Stand-in for the whole application router: every path answers `app`.
+    fn wrapped_app() -> Router {
+        let app = Router::new()
+            .route("/live", get(|| async { "app" }))
+            .route("/ready", get(|| async { "app" }))
+            .route("/api/v1/language-profile", get(|| async { "app" }))
+            .fallback(|| async { "app" });
+        gate().wrap(app, Arc::new(FixedCorrelation))
+    }
+
+    fn layer_request(method: &str, path: &str, cookie: Option<&str>) -> Request {
+        let mut builder = Request::builder().method(method).uri(path);
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
+        let mut request = builder.body(Body::empty()).expect("request");
+        request.extensions_mut().insert(ConnectInfo(CLIENT));
+        request
+    }
+
+    async fn through_layer(method: &str, path: &str, cookie: Option<&str>) -> (StatusCode, String) {
+        let response = wrapped_app()
+            .oneshot(layer_request(method, path, cookie))
+            .await
+            .expect("response");
+        let status = response.status();
+        (status, body_text(response).await)
+    }
+
+    fn valid_cookie() -> String {
+        cookie_pair(&issue_preview_cookie(&key(), now())).to_owned()
+    }
+
+    #[tokio::test]
+    async fn layer_without_cookie_shows_page_and_refuses_application() {
+        for path in ["/", "/vocabulary", "/onboarding/start"] {
+            let response = wrapped_app()
+                .oneshot(layer_request("GET", path, None))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_page_headers(&response);
+            let html = body_text(response).await;
+            assert!(
+                html.contains(&format!("action=\"{PREVIEW_FORM_PATH}\"")),
+                "{path}"
+            );
+        }
+        let (status, _) = through_layer("HEAD", "/", None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let response = wrapped_app()
+            .oneshot(layer_request("GET", "/api/v1/language-profile", None))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = body_text(response).await;
+        assert!(body.contains("\"code\":\"preview_closed\""), "{body}");
+        assert!(body.contains(CORRELATION), "{body}");
+        let (status, body) = through_layer("POST", "/api/v1/vocabulary/entries", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body.contains("preview_closed"), "{body}");
+
+        for (method, path) in [
+            ("GET", "/assets/index-abc123.js"),
+            ("GET", "/assets/"),
+            ("GET", "/sw.js"),
+            ("GET", "/manifest.webmanifest"),
+            ("POST", "/"),
+        ] {
+            let (status, body) = through_layer(method, path, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+            assert_ne!(body, "app", "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn layer_keeps_open_paths_open_without_cookie() {
+        for path in ["/live", "/ready"] {
+            assert_eq!(
+                through_layer("GET", path, None).await,
+                (StatusCode::OK, "app".to_owned()),
+                "{path}"
+            );
+        }
+        let (status, body) = through_layer("GET", PREVIEW_STYLESHEET_PATH, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, STYLESHEET);
+        let response = wrapped_app()
+            .oneshot(form_request(CLIENT, RIGHT_FORM))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert!(response.headers().contains_key(header::SET_COOKIE));
+    }
+
+    #[tokio::test]
+    async fn layer_with_valid_cookie_passes_everything_to_the_application() {
+        let cookie = valid_cookie();
+        for (method, path) in [
+            ("GET", "/"),
+            ("GET", "/vocabulary"),
+            ("GET", "/assets/index-abc123.js"),
+            ("GET", "/sw.js"),
+            ("GET", "/api/v1/language-profile"),
+            ("POST", "/api/v1/vocabulary/entries"),
+            ("GET", "/live"),
+            ("GET", "/ready"),
+        ] {
+            assert_eq!(
+                through_layer(method, path, Some(&cookie)).await,
+                (StatusCode::OK, "app".to_owned()),
+                "{method} {path}"
+            );
+        }
+        let (status, body) = through_layer("GET", PREVIEW_STYLESHEET_PATH, Some(&cookie)).await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, STYLESHEET));
+
+        let mut form = form_request(CLIENT, RIGHT_FORM);
+        form.headers_mut()
+            .insert(header::COOKIE, cookie.parse().expect("cookie header"));
+        let response = wrapped_app().oneshot(form).await.expect("response");
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert!(response.headers().contains_key(header::SET_COOKIE));
+        assert_ne!(body_text(response).await, "app");
+    }
+
+    #[tokio::test]
+    async fn layer_refuses_cookie_that_is_changed_or_made_under_another_password() {
+        let other = PreviewCookieKey::derive(&OPERATION_KEY, &preview(LOGIN, OTHER_HASH));
+        let foreign = cookie_pair(&issue_preview_cookie(&other, now())).to_owned();
+        let valid = valid_cookie();
+        let flipped = if valid.ends_with('0') { '1' } else { '0' };
+        let changed = format!("{}{flipped}", &valid[..valid.len() - 1]);
+        for cookie in [foreign, changed] {
+            let (status, body) =
+                through_layer("GET", "/api/v1/language-profile", Some(&cookie)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie}");
+            assert!(body.contains("preview_closed"));
+            let (status, body) = through_layer("GET", "/sw.js", Some(&cookie)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_ne!(body, "app");
+        }
     }
 
     #[test]

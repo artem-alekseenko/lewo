@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use account_policy::application::document_origin::{
     DOCUMENT_ORIGIN_CONTEXT_ENV, DocumentOriginInputs, document_origin_binding,
 };
-use account_policy::interface::AccountPolicyRuntime;
+use account_policy::interface::{AccountPolicyRuntime, DocumentMode};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -59,6 +59,7 @@ use crate::http::error_envelope::{
     CorrelationIdProvider, RequestCorrelationId, api_error_response,
 };
 use crate::http::error_map::resolve_product_user_error_response;
+use crate::http::preview_gate::PreviewGate;
 use crate::http::router::{
     GuidedRouteControls, router_shell_with_static_assets, with_guided_route_controls,
     with_vocabulary_not_found, with_vocabulary_routes,
@@ -170,6 +171,7 @@ impl GuidedApplication {
         let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
             middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
         );
+        let router = with_preview_gate(router, &parts);
         Ok(Self {
             router,
             readiness: parts.readiness,
@@ -282,6 +284,8 @@ pub(crate) struct GuidedProcessParts {
     pub(crate) synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
     /// Present only when `LEWO_VOCABULARY_ENABLED` is on (research R9).
     pub(crate) vocabulary: Option<VocabularyComposition>,
+    /// Present only while the closed preview is on (033 FR-001).
+    pub(crate) preview_gate: Option<PreviewGate>,
 }
 
 pub(crate) fn build_guided_process_parts(
@@ -368,11 +372,27 @@ pub(crate) fn build_guided_process_parts(
         }
     };
     let auth = ExternalAuthState::new(verifier, Arc::clone(&correlation_ids));
-    let account_policy = AccountPolicyRuntime::with_document_origin(
+    // One setting closes the site and drops the documents, so neither happens
+    // without the other (033 FR-006).
+    let preview_gate = settings.preview.as_ref().map(|preview| {
+        PreviewGate::new(
+            preview,
+            &operation_digest_secret,
+            TrustedProxyState::from_settings(&settings.trusted_proxy),
+            Arc::clone(&clock),
+        )
+    });
+    let document_mode = if preview_gate.is_some() {
+        DocumentMode::NotRequired
+    } else {
+        DocumentMode::Required
+    };
+    let account_policy = AccountPolicyRuntime::with_document_mode(
         pools.account_policy.pool().clone(),
         operation_digest_secret,
         Arc::new(identity.clone()),
         document_origin,
+        document_mode,
     )
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
     let content_security_policy =
@@ -407,7 +427,17 @@ pub(crate) fn build_guided_process_parts(
         readiness,
         synthetic_policy_command,
         vocabulary,
+        preview_gate,
     })
+}
+
+/// The closed-preview layer of 033 FR-002 around the whole `router` while the
+/// preview is on; otherwise `router` unchanged.
+pub(crate) fn with_preview_gate(router: Router, parts: &GuidedProcessParts) -> Router {
+    match &parts.preview_gate {
+        Some(gate) => gate.wrap(router, Arc::clone(&parts.correlation_ids)),
+        None => router,
+    }
 }
 
 /// `Content-Security-Policy` of every static file (FR-007); `project_id` names the
@@ -935,6 +965,85 @@ mod tests {
             !source_text.contains(experiment_worker),
             "guided composition must not wire experiment delivery"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // `PREVIEW_HASH` is the SHA-256 of the password "test".
+    const PREVIEW_HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    async fn get_text(router: Router, path: &str) -> (u16, String) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let mut request = axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .expect("request");
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::from((
+                [127, 0, 0, 1],
+                40000,
+            ))));
+        let response = router.oneshot(request).await.expect("oneshot");
+        let status = response.status().as_u16();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    #[tokio::test]
+    async fn without_preview_setting_router_and_policy_mode_do_not_change() {
+        let (source, dir) = guided_settings_source();
+        let parts = build_guided_process_parts(&source).expect("parts");
+        assert!(parts.preview_gate.is_none());
+        assert_eq!(parts.account_policy.document_mode(), DocumentMode::Required);
+        let router = GuidedApplication::from_source(&source)
+            .expect("assemble")
+            .router();
+        let (status, body) = get_text(router.clone(), "/api/v1/language-profile").await;
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("authentication_required"), "{body}");
+        let (status, body) = get_text(router.clone(), "/").await;
+        assert_ne!(status, 200, "{body}");
+        assert!(!body.contains("/preview/sign-in"), "{body}");
+        assert_eq!(get_text(router.clone(), "/preview/style.css").await.0, 404);
+        assert_eq!(get_text(router, "/live").await.0, 200);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn preview_setting_closes_whole_router_and_drops_documents() {
+        let (source, dir) = guided_settings_source();
+        let source = source
+            .with("LEWO_PREVIEW_LOGIN", "preview-unit-login")
+            .with("LEWO_PREVIEW_PASSWORD_SHA256", PREVIEW_HASH);
+        let parts = build_guided_process_parts(&source).expect("parts");
+        assert!(parts.preview_gate.is_some());
+        assert_eq!(
+            parts.account_policy.document_mode(),
+            DocumentMode::NotRequired
+        );
+        let router = GuidedApplication::from_source(&source)
+            .expect("assemble")
+            .router();
+        let (status, body) = get_text(router.clone(), "/").await;
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("action=\"/preview/sign-in\""), "{body}");
+        for path in ["/api/v1/language-profile", "/api/v1/account-policy"] {
+            let (status, body) = get_text(router.clone(), path).await;
+            assert_eq!(status, 401, "{path}: {body}");
+            assert!(
+                body.contains("\"code\":\"preview_closed\""),
+                "{path}: {body}"
+            );
+        }
+        assert_eq!(get_text(router.clone(), "/sw.js").await.0, 404);
+        assert_eq!(get_text(router.clone(), "/preview/style.css").await.0, 200);
+        assert_eq!(get_text(router, "/live").await.0, 200);
         let _ = fs::remove_dir_all(&dir);
     }
 
