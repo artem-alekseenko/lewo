@@ -36,6 +36,11 @@ built is listed only under "Not built" in this file.
 - A/A fixtures that compare instrumentation between the variants and between the online and offline timing paths.
 - An approved product configuration that selects a variant other than guided after the experiment has stopped, and the move to `ended`.
 
+### Knowledge
+
+- Cleaning the quota ledger: no code deletes or aggregates the rows of earlier periods of `knowledge.source_quota_ledger` (D-010). The only
+  source declares no quota, so the ledger stays empty.
+
 ### Web client
 
 - Refusing an expired screen document: neither the client nor the server stops a profile mutation from a document after its expiry or

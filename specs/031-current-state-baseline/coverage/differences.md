@@ -120,3 +120,40 @@ behaviour and points here; the entry does not choose. The owner writes the answe
   and record new runs, including Safari.app, before the compact flow or the experiment is started; until then the item stays under Not
   built.
 - **Owner answer**:
+
+## D-009 Knowledge source enabled without configuration
+
+- **Old text**: `docs/adr/0003-storage-first-acquisition-and-provenance.md` section 1: "Configuration lists the enabled sources and their
+  order. A source is disabled by default."
+- **Code**: when `LEWO_KNOWLEDGE_SOURCES` is unset, the registry enables `wiktionary-en-wiktextract`
+  (`backend/crates/knowledge/src/application/registry.rs`, `DEFAULT_KNOWLEDGE_SOURCES`;
+  `backend/crates/knowledge/src/application/registry.rs::unset_value_yields_default_list`). Exposure is gated by `vocabulary.enabled`,
+  which is off by default.
+- **Module**: KNO-007 in `docs/specification/knowledge.md`.
+- **Proposal**: keep the code. The only source reads a local snapshot that the operator imports and activates, and the feature flag already
+  keeps the dictionary off until then; a new source would still need its own entry in the list. The ADR row then becomes `replaced`.
+- **Owner answer**:
+
+## D-010 Retention of the quota ledger
+
+- **Old text**: `docs/adr/0003-storage-first-acquisition-and-provenance.md` section 7, layer L1q: "Current and previous period. Older
+  periods are aggregated into cost metrics and deleted."
+- **Code**: no code deletes or aggregates rows of `knowledge.source_quota_ledger`, and the runtime role `lewo_knowledge` has no `DELETE`
+  grant on it (`backend/migrations/knowledge/6001_knowledge.sql`). The only source declares no quota, so the ledger stays empty.
+- **Module**: listed under "Not built" in `docs/specification/README.md`; KNO-009 and KNO-010 describe the ledger as built.
+- **Proposal**: keep the rule of the ADR and build the cleanup in the feature that adds the first source with a quota; until then the item
+  stays under Not built.
+- **Owner answer**:
+
+## D-011 Outcome of a lookup after a failed source
+
+- **Old text**: `specs/018-vocabulary-core/spec.md` FM-010: "Source adapter error or timeout of 2 s | Skip the source; record the outcome |
+  Nothing partial is stored from that source | Next lookup retries | Partial result, with missing languages marked".
+- **Code**: a failed or timed-out source marks the lookup as failed; a result that then does not cover every requested language has the
+  outcome `source_unavailable`, not `partial`, while its meanings still list the missing languages
+  (`backend/crates/knowledge/src/application/lookup.rs`, `outcome`;
+  `backend/crates/knowledge/src/application/lookup.rs::failed_source_beside_an_empty_answer_is_source_unavailable`).
+- **Module**: KNO-013 in `docs/specification/knowledge.md`.
+- **Proposal**: keep the code. `source_unavailable` tells the client that the missing languages may exist at the source, which is also the
+  outcome of FM-008 for a source without an active version; the FM-010 row then stays `replaced`.
+- **Owner answer**:
