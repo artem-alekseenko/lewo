@@ -26,6 +26,11 @@
 #   LEWO_DATABASE_LEARNING_URL          app, required only when the flag is true
 #   LEWO_DATABASE_KNOWLEDGE_IMPORT_URL  knowledge-import only, never the app
 #
+# Optional closed preview (feature 033). compose-step.sh reads it from
+# secrets/preview.env. Both empty keeps the preview off:
+#   LEWO_PREVIEW_LOGIN                  app, shared preview login
+#   LEWO_PREVIEW_PASSWORD_SHA256        app, 64 lowercase hex digits
+#
 # Passwords are URL-safe hex. Compose interpolates them on the host.
 # They are not volume sources. The HMAC directory is mounted read-only
 # at /run/lewo/keys on app only.
@@ -178,6 +183,8 @@ services:
       LEWO_VOCABULARY_ENABLED: ${LEWO_VOCABULARY_ENABLED:-false}
       LEWO_DATABASE_KNOWLEDGE_URL: ${LEWO_DATABASE_KNOWLEDGE_URL:-}
       LEWO_DATABASE_LEARNING_URL: ${LEWO_DATABASE_LEARNING_URL:-}
+      LEWO_PREVIEW_LOGIN: ${LEWO_PREVIEW_LOGIN:-}
+      LEWO_PREVIEW_PASSWORD_SHA256: ${LEWO_PREVIEW_PASSWORD_SHA256:-}
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
     networks:

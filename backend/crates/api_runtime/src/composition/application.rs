@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use account_policy::interface::PolicyTelemetrySink;
+use account_policy::interface::{DocumentRegistryCheck, PolicyTelemetrySink};
 use async_trait::async_trait;
 use axum::Router;
 use axum::middleware;
@@ -34,7 +34,8 @@ use tokio::net::TcpListener;
 use super::full_readiness::ModuleOwnedFullReadiness;
 use super::guided_application::{
     GuidedApplicationError, assemble_guided_api_routes, assemble_policy_api_routes,
-    attach_correlation, build_guided_process_parts, layer_protected_api, load_hmac_secret,
+    attach_correlation, build_guided_process_parts, check_document_registry, layer_protected_api,
+    load_hmac_secret, with_preview_gate,
 };
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
@@ -107,6 +108,7 @@ pub struct Application {
     retention_stop: RetentionWorkerStop,
     worker_registry: WorkerRegistry,
     vocabulary: Option<VocabularyComposition>,
+    document_registry_check: Option<Arc<dyn DocumentRegistryCheck>>,
 }
 
 impl fmt::Debug for Application {
@@ -184,6 +186,7 @@ impl Application {
         let router = with_vocabulary_not_found(router, Arc::clone(&parts.correlation_ids)).layer(
             middleware::from_fn_with_state(Arc::clone(&parts.correlation_ids), attach_correlation),
         );
+        let router = with_preview_gate(router, &parts);
 
         let signals = Arc::new(ProcessWorkerSignals);
         let outbox_worker = OutboxWorker::new(
@@ -266,11 +269,16 @@ impl Application {
             retention_stop: RetentionWorkerStop::new(),
             worker_registry,
             vocabulary: parts.vocabulary,
+            document_registry_check: parts.document_registry_check,
         })
     }
 
     /// Fail-closed deleted-identity key coverage required before serving identity routes.
+    ///
+    /// On `lewo-prod` with the closed preview off, first requires a valid
+    /// document registry (033 FR-007).
     pub async fn prepare(&self) -> Result<(), ApplicationError> {
+        check_document_registry(self.document_registry_check.as_deref()).await?;
         self.identity
             .validate_tombstone_coverage()
             .await
@@ -647,6 +655,32 @@ mod tests {
                 GuidedApplicationError::VocabularyInvalid
             ))
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn preview_setting_closes_full_router_and_its_absence_changes_nothing() {
+        let (source, dir) = full_settings_source();
+        let open = Application::from_source(&source).expect("assemble");
+        let (status, _, body) = post_vocabulary(&open, "/api/v1/vocabulary/lookups").await;
+        assert_eq!(status, 404, "{body}");
+        assert!(body.contains("\"code\":\"not_found\""), "{body}");
+
+        // `LEWO_PREVIEW_PASSWORD_SHA256` is the SHA-256 of the password "test".
+        let source = source
+            .with("LEWO_PREVIEW_LOGIN", "preview-unit-login")
+            .with(
+                "LEWO_PREVIEW_PASSWORD_SHA256",
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            );
+        let closed = Application::from_source(&source).expect("assemble");
+        let (status, cache, body) = post_vocabulary(&closed, "/api/v1/vocabulary/lookups").await;
+        assert_eq!(status, 401, "{body}");
+        assert_eq!(cache, "no-store");
+        assert!(body.contains("\"code\":\"preview_closed\""), "{body}");
+        let (status, _, body) = post_vocabulary(&closed, "/preview/sign-in").await;
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("role=\"alert\""), "{body}");
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -167,19 +167,90 @@ fn required_documents(snapshot: &Snapshot) -> Vec<ExactEvidence> {
         .collect()
 }
 
+/// Purposes the document registry must hold, each current, approved and for all.
+pub const REQUIRED_DOCUMENT_PURPOSES: [&str; 2] = ["terms", "privacy"];
+
+/// One current registry document, reduced to what decides validity.
+pub struct RegistryEntry<'a> {
+    pub purpose: &'a str,
+    pub approved: bool,
+    pub applicability: &'a str,
+}
+
+/// Validity of the current document registry, by the rule the evaluation uses:
+/// exactly one current document per required purpose, each approved and for all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentRegistryStatus {
+    valid: bool,
+    missing_approved: Vec<&'static str>,
+}
+
+impl DocumentRegistryStatus {
+    /// `entries` are the current documents, at most one per purpose.
+    #[must_use]
+    pub fn from_current(entries: &[RegistryEntry<'_>]) -> Self {
+        let missing_approved: Vec<&'static str> = REQUIRED_DOCUMENT_PURPOSES
+            .into_iter()
+            .filter(|purpose| {
+                !entries.iter().any(|entry| {
+                    entry.purpose == *purpose && entry.approved && entry.applicability == "all"
+                })
+            })
+            .collect();
+        let valid =
+            missing_approved.is_empty() && entries.len() == REQUIRED_DOCUMENT_PURPOSES.len();
+        Self {
+            valid,
+            missing_approved,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// Required purposes without a current approved document for all.
+    #[must_use]
+    pub fn missing_approved(&self) -> &[&'static str] {
+        &self.missing_approved
+    }
+}
+
+/// Whether the evaluation asks for legal documents, fixed when the policy is built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DocumentMode {
+    /// The document registry and the accepted evidence decide consent.
+    #[default]
+    Required,
+    /// Closed preview (FR-006): a verified email and allowed access suffice. No
+    /// document or adult representation is required, none is returned, and no
+    /// acceptance is recorded.
+    NotRequired,
+}
+
 fn evaluate(
     snapshot: &Snapshot,
     events: &[Mutation],
     email_verified: bool,
+    mode: DocumentMode,
 ) -> (domain::CurrentEvidence, Decision) {
     let ev = evidence(events);
-    let required = required_documents(snapshot);
-    let satisfied =
-        domain::required_evidence_satisfied(&required, &ev.documents, ev.adult_confirmed);
+    let (registry_valid, satisfied) = match mode {
+        DocumentMode::Required => (
+            snapshot.registry_valid,
+            domain::required_evidence_satisfied(
+                &required_documents(snapshot),
+                &ev.documents,
+                ev.adult_confirmed,
+            ),
+        ),
+        DocumentMode::NotRequired => (true, true),
+    };
     let decision = domain::decide(
         snapshot.now,
         snapshot.beta_end,
-        snapshot.registry_valid,
+        registry_valid,
         email_verified,
         satisfied,
         snapshot.entitlement,
@@ -193,12 +264,13 @@ fn pending_obsolete(
     pending: &Revision,
     incoming: Option<&Mutation>,
     email_verified: bool,
+    mode: DocumentMode,
 ) -> bool {
     let mut events = snapshot.events.clone();
     if let Some(event) = incoming {
         events.push(event.clone());
     }
-    let (_, decision) = evaluate(snapshot, &events, email_verified);
+    let (_, decision) = evaluate(snapshot, &events, email_verified, mode);
     decision.access != pending.decision.access || decision.consent != pending.decision.consent
 }
 
@@ -242,16 +314,33 @@ impl PolicySyncObservation {
 pub struct SynchronizePolicy {
     repository: Arc<dyn PolicyRepository>,
     provisioner: Arc<dyn ProvisionPolicyPrincipal>,
+    mode: DocumentMode,
 }
 impl SynchronizePolicy {
+    /// Policy that requires documents ([`DocumentMode::Required`]).
     pub fn new(
         repository: Arc<dyn PolicyRepository>,
         provisioner: Arc<dyn ProvisionPolicyPrincipal>,
     ) -> Self {
+        Self::with_document_mode(repository, provisioner, DocumentMode::Required)
+    }
+
+    /// Policy whose document requirement is `mode`, fixed for its lifetime.
+    pub fn with_document_mode(
+        repository: Arc<dyn PolicyRepository>,
+        provisioner: Arc<dyn ProvisionPolicyPrincipal>,
+        mode: DocumentMode,
+    ) -> Self {
         Self {
             repository,
             provisioner,
+            mode,
         }
+    }
+
+    #[must_use]
+    pub const fn document_mode(&self) -> DocumentMode {
+        self.mode
     }
     pub async fn execute(
         &self,
@@ -304,6 +393,11 @@ impl SynchronizePolicy {
                     return PolicySyncObservation::new(Err(PolicyError::Conflict), retry);
                 }
                 None => {
+                    if self.mode == DocumentMode::NotRequired
+                        && matches!(event, Mutation::Accept { .. })
+                    {
+                        return PolicySyncObservation::new(Err(PolicyError::Conflict), retry);
+                    }
                     if let Mutation::Accept {
                         documents,
                         adult_confirmed,
@@ -334,6 +428,7 @@ impl SynchronizePolicy {
                     &pending,
                     incoming.as_ref().map(|(_, event)| event),
                     email,
+                    self.mode,
                 )
             {
                 sync_try!(session.attempt(pending.id, "expired").await, retry);
@@ -348,7 +443,7 @@ impl SynchronizePolicy {
             sync_try!(session.append_event(id, &event).await, retry);
         }
         let snapshot = sync_try!(session.snapshot().await, retry);
-        let (ev, decision) = evaluate(&snapshot, &snapshot.events, email);
+        let (ev, decision) = evaluate(&snapshot, &snapshot.events, email, self.mode);
         let prior = sync_try!(session.latest().await, retry);
         let revision = if let Some(prior) = prior.filter(|p| {
             p.applied
@@ -377,7 +472,10 @@ impl SynchronizePolicy {
             Ok(PolicyState {
                 state,
                 email_verified: email,
-                documents: snapshot.documents,
+                documents: match self.mode {
+                    DocumentMode::Required => snapshot.documents,
+                    DocumentMode::NotRequired => Vec::new(),
+                },
                 adult_confirmed: ev.adult_confirmed,
                 analytics: ev.analytics,
                 marketing: ev.marketing,
@@ -548,6 +646,12 @@ mod tests {
 
         fn now(&self) -> i64 {
             self.state.lock().expect("memory policy lock").now
+        }
+
+        fn publish_registry(&self) {
+            let mut state = self.state.lock().expect("memory policy lock");
+            state.documents = sample_documents();
+            state.registry_valid = true;
         }
 
         fn set_documents(&self, documents: Vec<Document>) {
@@ -907,6 +1011,104 @@ mod tests {
             .expect("empty registry");
         assert_eq!(missing.state, "policy_unavailable");
         assert!(missing.documents.is_empty());
+    }
+
+    fn without_documents(
+        repo: Arc<MemoryRepo>,
+        provisioner: Arc<ScriptedProvisioner>,
+    ) -> SynchronizePolicy {
+        SynchronizePolicy::with_document_mode(repo, provisioner, DocumentMode::NotRequired)
+    }
+
+    #[tokio::test]
+    async fn document_free_mode_gives_eligible_with_empty_registry_and_no_document() {
+        let repo = MemoryRepo::empty_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let producer = without_documents(Arc::clone(&repo), Arc::clone(&provisioner));
+        assert_eq!(producer.document_mode(), DocumentMode::NotRequired);
+        let state = producer
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("document-free sync");
+        assert_eq!(state.state, "eligible");
+        assert!(state.email_verified);
+        assert!(state.documents.is_empty());
+        assert!(!state.adult_confirmed);
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 1);
+        assert!(is_eligible_command(&commands[0]));
+
+        repo.set_now(repo.now() + 1);
+        let accept = producer
+            .execute(
+                KEY,
+                &principal(true),
+                Some((&operation_id(), accept_current())),
+            )
+            .await;
+        assert!(matches!(accept, Err(PolicyError::Conflict)));
+        let snapshot = repo
+            .lock(KEY)
+            .await
+            .expect("session")
+            .snapshot()
+            .await
+            .expect("snapshot");
+        assert!(snapshot.events.is_empty(), "no acceptance is recorded");
+    }
+
+    #[tokio::test]
+    async fn document_free_mode_still_requires_verified_email_and_allowed_access() {
+        let repo = MemoryRepo::empty_registry();
+        let unverified = without_documents(Arc::clone(&repo), ScriptedProvisioner::new(Vec::new()))
+            .execute(KEY, &principal(false), None)
+            .await
+            .expect("unverified");
+        assert_eq!(unverified.state, "consent_required");
+        assert!(unverified.documents.is_empty());
+
+        let ended = MemoryRepo::empty_registry();
+        ended.set_now(INITIAL_BETA_END_UNIX_MICROS + 1);
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let denied = without_documents(ended, Arc::clone(&provisioner))
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("denied access");
+        assert_eq!(denied.state, "subscription_required");
+        assert_eq!(
+            provisioner.commands()[0].product_access,
+            ProductAccessDecision::Denied
+        );
+    }
+
+    #[tokio::test]
+    async fn required_mode_over_document_free_revisions_asks_for_consent_again() {
+        let repo = MemoryRepo::empty_registry();
+        let provisioner = ScriptedProvisioner::new(Vec::new());
+        let preview = without_documents(Arc::clone(&repo), Arc::clone(&provisioner))
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("preview");
+        assert_eq!(preview.state, "eligible");
+        assert!(repo.revisions(KEY)[0].applied);
+
+        repo.publish_registry();
+        repo.set_now(repo.now() + 1);
+        let required = sync(Arc::clone(&repo), Arc::clone(&provisioner));
+        assert_eq!(required.document_mode(), DocumentMode::Required);
+        let opened = required
+            .execute(KEY, &principal(true), None)
+            .await
+            .expect("documents decide again");
+        assert_eq!(opened.state, "consent_required");
+        assert_eq!(opened.documents.len(), 2);
+        let revisions = repo.revisions(KEY);
+        assert_eq!(revisions.len(), 2);
+        assert!(revisions[1].applied);
+        assert_eq!(revisions[1].decision.consent, Consent::Unsatisfied);
+        let commands = provisioner.commands();
+        assert_eq!(commands.len(), 2);
+        assert!(!is_eligible_command(&commands[1]));
     }
 
     #[tokio::test]

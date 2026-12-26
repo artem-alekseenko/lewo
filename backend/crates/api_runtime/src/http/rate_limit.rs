@@ -418,7 +418,7 @@ fn attach_retry_after(response: &mut Response, decision: RateLimitDecision) {
 type GuidedLimiter<K> =
     RateLimiter<K, BoundedKeyedStore<K>, RateLimitClock, NoOpMiddleware<RateLimitInstant>>;
 
-struct BoundedGcra<K>
+pub(crate) struct BoundedGcra<K>
 where
     K: Clone + Eq + Hash + Send + Sync + 'static,
 {
@@ -450,7 +450,7 @@ impl<K> BoundedGcra<K>
 where
     K: Clone + Eq + Hash + Send + Sync + 'static,
 {
-    fn new(quota: Quota, clock: RateLimitClock, max_keys: usize) -> Self {
+    pub(crate) fn new(quota: Quota, clock: RateLimitClock, max_keys: usize) -> Self {
         let store = BoundedKeyedStore::new();
         let limiter: GuidedLimiter<K> = RateLimiter::new(quota, store.clone(), clock.clone());
         Self {
@@ -463,7 +463,7 @@ where
         }
     }
 
-    fn check(&self, key: K) -> Result<(), RateLimitDecision> {
+    pub(crate) fn check(&self, key: K) -> Result<(), RateLimitDecision> {
         let now = self.inner.clock.now();
         // Occupancy (idle eviction, unseen-key admission, cell insert) is decided
         // under one store lock so concurrent unseen keys cannot pass the cap.
