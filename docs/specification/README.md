@@ -51,7 +51,9 @@ the shared knowledge base that the analysis listed as absent are built now (KNO,
 ### Account policy
 
 - Published legal documents: no approved Terms of Service or Privacy Notice is in the production registry and no command publishes one
-  (POL-001), so nobody passes the account gate on lewo.app.
+  (POL-001). They are needed before the closed preview (OPS-058) is switched off on lewo.app: until then only people with the preview
+  password enter and the policy asks for no document (POL-009), and without the preview the application bound to `lewo-prod` does not
+  start (OPS-061).
 - Agreed retention periods for learning content: the open question of the analysis (logs 60 days against six months, deletion of
   inactive accounts) has no decision; only the periods of OPS-020 and the settings of OPS-014 exist.
 
