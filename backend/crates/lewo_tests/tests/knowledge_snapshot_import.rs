@@ -165,6 +165,21 @@ async fn knowledge_snapshot_import_v1_and_failed_imports_leave_state_unchanged()
             report.languages
         );
     }
+    // Rule `wiktextract-mapping/6` (feature 030 FR-006): translations in codes other
+    // than `en`, `ru` and Serbo-Croatian store no row and count as `unmapped_code`.
+    assert!(
+        report
+            .languages
+            .keys()
+            .all(|lang| ["en", "ru", "sr-Cyrl", "sr-Latn"].contains(&lang.as_str())),
+        "v1 stores only catalogue rows: {:?}",
+        report.languages
+    );
+    assert!(
+        report.dropped.contains(&("unmapped_code", 17)),
+        "report counts the codes outside the table: {:?}",
+        report.dropped
+    );
     let activation = runtime
         .activate_wiktextract(&label("fixture-v1"), &mut audit)
         .await

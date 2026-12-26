@@ -8,7 +8,11 @@
 //! `fixture-no-he`; `dog` is the same in both versions. Lookups request only `ru`,
 //! `sr-Cyrl` and `sr-Latn`, so a test that needs a translation added by the second
 //! version imports the pair `added-translation`: the same lines, where v2 also gives
-//! `fixture-no-he` its only Serbian translation. Import and activation run as
+//! `fixture-no-he` its only Serbian translation. An edited gloss is followed through an
+//! equal translation, and mapping rule 6 drops the French and Italian ones of `cat`, so
+//! the test of every record outcome imports the pair `edited-gloss`: the lines of
+//! `added-translation`, where `cat` also has the Russian `кошка` in both versions.
+//! Import and activation run as
 //! `lewo_knowledge_import`, lookups and retention as `lewo_knowledge`.
 //!
 //! Retention compares stored times with PostgreSQL `now()`. The tests control that
@@ -46,6 +50,8 @@ type Pair = [&'static str; 2];
 const SHARED: Pair = ["v1", "v2"];
 /// The shared pair where v2 adds the Serbian translation of `fixture-no-he`.
 const ADDED_TRANSLATION: Pair = ["added-translation-v1", "added-translation-v2"];
+/// The pair `added-translation` where `cat` also has a Russian translation.
+const EDITED_GLOSS: Pair = ["edited-gloss-v1", "edited-gloss-v2"];
 const V1_CAT_GLOSS: &str = "A small domesticated feline.";
 const V2_CAT_GLOSS: &str = "A small domesticated carnivorous feline.";
 const RETENTION_BATCH: u32 = 100;
@@ -438,7 +444,7 @@ fn activate(
 
 #[tokio::test]
 async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() -> Result<()> {
-    let harness = Harness::start("knowledge_revalidation", ADDED_TRANSLATION).await?;
+    let harness = Harness::start("knowledge_revalidation", EDITED_GLOSS).await?;
     harness.lookup("dog").await?;
     let cat = harness.lookup("cat").await?;
     let fish = harness.lookup("fish").await?;
