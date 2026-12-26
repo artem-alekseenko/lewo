@@ -90,7 +90,8 @@ Where the old specification and the code disagree, the rule states the code and 
   `script-src` is `'self' https://apis.google.com`, `connect-src` is `'self' https://identitytoolkit.googleapis.com
   https://securetoken.googleapis.com`, `frame-src` is `https://<project>.firebaseapp.com` for the configured Firebase project, and
   `object-src`, `base-uri` and `frame-ancestors` are `'none'`. The policy has no `unsafe-inline` or `unsafe-eval`. A Firebase project
-  identifier that is not a valid host label stops the start with a named error. `/api` responses carry no policy. The client checks
+  identifier that is not a valid host label stops the start with a named error. `/api` responses carry no policy. On `lewo.app`
+  nginx adds a second policy of its own, and the browser applies both. The client checks
   contract values with ready checks that the build generates from the contract schemas into the module `virtual:contract-validators`,
   so no code the client reaches imports ajv at run time or compiles code with `new Function` or `eval` in the browser; the accepted and refused
   values and the reported issues are those of the schemas.

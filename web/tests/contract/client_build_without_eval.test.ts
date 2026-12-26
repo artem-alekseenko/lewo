@@ -15,15 +15,25 @@ async function buildClientInMemory(): Promise<BuiltFile[]> {
     logLevel: "silent",
     build: { write: false },
   });
-  const outputs = (Array.isArray(result) ? result : [result]) as Rolldown.RolldownOutput[];
+  const outputs = (
+    Array.isArray(result) ? result : [result]
+  ) as Rolldown.RolldownOutput[];
   return outputs.flatMap((output) =>
     output.output.flatMap((file): BuiltFile[] => {
       if (file.type === "chunk") {
-        return [{ fileName: file.fileName, code: file.code, moduleIds: file.moduleIds }];
+        return [
+          {
+            fileName: file.fileName,
+            code: file.code,
+            moduleIds: file.moduleIds,
+          },
+        ];
       }
       if (file.fileName.endsWith(".js")) {
         const code =
-          typeof file.source === "string" ? file.source : new TextDecoder().decode(file.source);
+          typeof file.source === "string"
+            ? file.source
+            : new TextDecoder().decode(file.source);
         return [{ fileName: file.fileName, code, moduleIds: [] }];
       }
       return [];
@@ -32,12 +42,12 @@ async function buildClientInMemory(): Promise<BuiltFile[]> {
 }
 
 describe("built client JavaScript", () => {
-  it("contains neither new Function nor eval and no AJV compiler", async () => {
+  it("contains neither Function(...) nor eval and no AJV compiler", async () => {
     const files = await buildClientInMemory();
     expect(files.some((file) => file.moduleIds.length > 0)).toBe(true);
 
     for (const file of files) {
-      expect(file.code, file.fileName).not.toMatch(/\bnew\s+Function\b/);
+      expect(file.code, file.fileName).not.toMatch(/\bFunction\s*\(/);
       expect(file.code, file.fileName).not.toMatch(/\beval\s*\(/);
       for (const id of file.moduleIds) {
         expect(id, file.fileName).not.toMatch(

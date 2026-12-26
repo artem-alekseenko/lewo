@@ -20,7 +20,7 @@ If a removal turns out to need a redesign, it is left in place and reported (L1)
 
 ## Results
 
-O1 to O8 are done; O9 and O10 are open. One version remains of every campaign format: the checkpoint, the orchestration policy, the review authorization, the
+O1 to O8 and O10 are done (O10 with feature 032); O9 is open. One version remains of every campaign format: the checkpoint, the orchestration policy, the review authorization, the
 cleanup record, the executor draft, the agent outcome and the model invocation record.
 
 `development:reset` prints and deletes the local campaign data (O8). `docs/specification/development-process.md` holds the present rules, and
