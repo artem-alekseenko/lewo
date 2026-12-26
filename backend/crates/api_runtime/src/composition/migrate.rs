@@ -328,28 +328,17 @@ mod tests {
             .map(|m| m.version)
             .filter(|v| v / 1000 == 6)
             .collect();
-        assert_eq!(
-            knowledge,
-            [
-                6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013, 6014
-            ]
-        );
-        let roles = migrator
+        assert_eq!(knowledge, [6001]);
+        let initial = migrator
             .migrations
             .iter()
-            .find(|migration| migration.version == 6004)
-            .expect("knowledge 6004");
-        let sql = roles.sql.as_str().to_ascii_lowercase();
+            .find(|migration| migration.version == 6001)
+            .expect("knowledge 6001");
+        let sql = initial.sql.as_str().to_ascii_lowercase();
         assert!(sql.contains("'lewo_knowledge', 'lewo_knowledge_import'"));
         assert!(sql.contains("nologin"));
         assert!(!sql.contains("all tables in schema knowledge to"));
         assert!(!sql.contains("alter default privileges"));
-        let retention = migrator
-            .migrations
-            .iter()
-            .find(|migration| migration.version == 6005)
-            .expect("knowledge 6005");
-        let sql = retention.sql.as_str().to_ascii_lowercase();
         assert!(sql.contains("on function knowledge.delete_expired_l0(integer) from public"));
         assert!(!sql.contains("grant delete"));
     }

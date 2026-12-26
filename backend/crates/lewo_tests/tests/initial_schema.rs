@@ -28,7 +28,7 @@ const USER_SCHEMAS: &str = "n.nspname NOT IN ('pg_catalog', 'information_schema'
 
 /// Differences allowed by FR-007 (order of columns, comments, the migration ledger and the seeded
 /// end of the open beta). Each entry is the start of a snapshot key. Nothing else may be listed.
-const ALLOWED_DIFFERENCES: &[&str] = &[];
+const ALLOWED_DIFFERENCES: &[&str] = &["row public._sqlx_migrations "];
 
 /// Columns that hold the time a row was inserted (for the ledger also how long its migration
 /// took), as `schema.table.column`. Left out of rows.
