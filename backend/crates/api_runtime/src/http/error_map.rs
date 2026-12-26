@@ -152,7 +152,7 @@ pub fn authorize_active_user_error_response(
     render(map_authorize_active_user_error(error), correlation_id)
 }
 
-/// Vocabulary contract error codes (`specs/018-vocabulary-core/contracts/v1/errors.tsp`).
+/// Vocabulary contract error codes (`contracts/vocabulary/v1/errors.tsp`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VocabularyError {
     InvalidInput,

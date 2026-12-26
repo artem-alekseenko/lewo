@@ -24,7 +24,7 @@ const SOURCE_LIST = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      "../../../specs/018-vocabulary-core/contracts/fixtures/v1/sources/list.json",
+      "../../../contracts/vocabulary/fixtures/v1/sources/list.json",
     ),
     "utf8",
   ),

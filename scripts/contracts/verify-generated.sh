@@ -5,7 +5,7 @@
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
 #   2. specs/004-registration-account-policy/contracts
 #      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js from .nvmrc)
-#   3. specs/018-vocabulary-core/contracts
+#   3. contracts/vocabulary
 #      (vocabulary; OpenAPI vocabulary.v1.openapi.yaml; Node.js from .nvmrc)
 # Account-policy and vocabulary verification use the exact Node.js version in the root
 # .nvmrc (FR-014). Ambient node is used when it is already that version
@@ -334,7 +334,7 @@ verify_project \
 
 verify_project \
   "vocabulary" \
-  "specs/018-vocabulary-core/contracts" \
+  "contracts/vocabulary" \
   "openapi/vocabulary.v1.openapi.yaml" \
   1
 

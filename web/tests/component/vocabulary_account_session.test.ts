@@ -36,7 +36,7 @@ const SPECS = join(import.meta.dirname, "../../../specs");
 /** Entry and profile with catalogue languages only: en, ru and sr-Latn (030 FR-010). */
 const ENTRY = withSerbianTypedEntry(
   JSON.parse(
-    readFileSync(join(SPECS, "018-vocabulary-core/contracts/fixtures/v1/entries/ready.json"), "utf8"),
+    readFileSync(join(import.meta.dirname, "../../../contracts/vocabulary/fixtures/v1/entries/ready.json"), "utf8"),
   ) as VocabularyEntry,
   "knjiga",
 );

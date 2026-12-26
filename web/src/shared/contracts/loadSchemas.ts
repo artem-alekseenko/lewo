@@ -22,7 +22,7 @@ const generatedSchemaModules = import.meta.glob(
  * instance (`createVocabularyContractAjv`), never merged.
  */
 const vocabularySchemaModules = import.meta.glob(
-  "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/*.json",
+  "../../../../contracts/vocabulary/generated/json-schema/*.json",
   { eager: true, import: "default" },
 ) as Record<string, LoadedSchema>;
 

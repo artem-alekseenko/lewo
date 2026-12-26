@@ -8,15 +8,15 @@ import optionalExtensionScreenSectionSchema from "../../../../specs/001-language
 import profileMutationRequestSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationRequest.json";
 import profileMutationResultSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ProfileMutationResult.json";
 import screenDocumentSchema from "../../../../specs/001-language-profile-onboarding/contracts/generated/json-schema/ScreenDocument.json";
-import confirmVocabularySenseRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/ConfirmVocabularySenseRequest.json";
-import createVocabularyEntryRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/CreateVocabularyEntryRequest.json";
-import dataSourceListSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/DataSourceList.json";
-import lookupRequestSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupRequest.json";
-import lookupResultSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/LookupResult.json";
-import vocabularyApiErrorSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyApiError.json";
-import vocabularyEntrySchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntry.json";
-import vocabularyEntryDetailSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntryDetail.json";
-import vocabularyEntryListSchema from "../../../../specs/018-vocabulary-core/contracts/generated/json-schema/VocabularyEntryList.json";
+import confirmVocabularySenseRequestSchema from "../../../../contracts/vocabulary/generated/json-schema/ConfirmVocabularySenseRequest.json";
+import createVocabularyEntryRequestSchema from "../../../../contracts/vocabulary/generated/json-schema/CreateVocabularyEntryRequest.json";
+import dataSourceListSchema from "../../../../contracts/vocabulary/generated/json-schema/DataSourceList.json";
+import lookupRequestSchema from "../../../../contracts/vocabulary/generated/json-schema/LookupRequest.json";
+import lookupResultSchema from "../../../../contracts/vocabulary/generated/json-schema/LookupResult.json";
+import vocabularyApiErrorSchema from "../../../../contracts/vocabulary/generated/json-schema/VocabularyApiError.json";
+import vocabularyEntrySchema from "../../../../contracts/vocabulary/generated/json-schema/VocabularyEntry.json";
+import vocabularyEntryDetailSchema from "../../../../contracts/vocabulary/generated/json-schema/VocabularyEntryDetail.json";
+import vocabularyEntryListSchema from "../../../../contracts/vocabulary/generated/json-schema/VocabularyEntryList.json";
 
 type SchemaDocument = { readonly $id?: string };
 

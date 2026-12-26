@@ -30,7 +30,7 @@ RUN npm ci
 
 COPY web /src/web
 COPY specs/001-language-profile-onboarding/contracts /src/specs/001-language-profile-onboarding/contracts
-COPY specs/018-vocabulary-core/contracts /src/specs/018-vocabulary-core/contracts
+COPY contracts/vocabulary /src/contracts/vocabulary
 
 # Public client Firebase config required for a successful production bundle.
 ARG VITE_FIREBASE_API_KEY

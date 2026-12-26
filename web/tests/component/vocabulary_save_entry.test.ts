@@ -28,7 +28,7 @@ const READY_FIXTURE = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      "../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/ready.json",
+      "../../../contracts/vocabulary/fixtures/v1/entries/ready.json",
     ),
     "utf8",
   ),

@@ -11,7 +11,7 @@ import { parseLookupResult } from "@/features/vocabulary/infrastructure/vocabula
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup",
+  "../../../contracts/vocabulary/fixtures/v1/lookup",
 );
 
 function fixture(name: string): LookupResult {
