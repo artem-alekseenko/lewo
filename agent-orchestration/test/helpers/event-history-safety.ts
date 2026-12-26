@@ -3,8 +3,7 @@
  *
  * Inspects raw history text where relevant and every Temporal Payload after
  * strict Base64 decoding (and UTF-8 / JSON decode for explicitly supported
- * inspectable encodings). Used by fixture generation (before write) and
- * `test:replay` (committed fixtures).
+ * inspectable encodings). Integration tests apply it to recorded histories.
  *
  * Fail-closed: inability to prove payload inspectability rejects the fixture.
  */
@@ -62,9 +61,6 @@ const SUPPORTED_INSPECTABLE_ENCODINGS = new Set([
   "json/protobuf",
   "text/plain",
 ]);
-
-/** Expected WorkflowExecutionStarted input encoding for policy extraction. */
-export const WORKFLOW_STARTED_INPUT_ENCODING = "json/plain";
 
 /**
  * Canonical Base64 (standard alphabet + required padding). Empty string is
@@ -282,6 +278,11 @@ function inspectTemporalPayload(
   payload: Record<string, unknown>,
 ): void {
   const encodingResult = resolveInspectableEncoding(payload.metadata);
+  // `binary/null` is the void result of an Activity. It must carry no bytes.
+  if (!encodingResult.ok && encodingResult.detail === "binary/null" &&
+      (payload.data === undefined || payload.data === null || payload.data === "")) {
+    return;
+  }
   if (!encodingResult.ok) {
     pushViolation(
       violations,
@@ -435,87 +436,4 @@ export function assertEventHistorySafe(
       `${label} failed Event History safety validation: ${formatEventHistorySafetyViolations(result.violations)}`,
     );
   }
-}
-
-function workflowExecutionStartedAttributes(
-  history: unknown,
-): Record<string, unknown> | undefined {
-  if (!isRecord(history) || !Array.isArray(history.events)) {
-    return undefined;
-  }
-  for (const event of history.events) {
-    if (!isRecord(event)) {
-      continue;
-    }
-    if (event.eventType !== "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED") {
-      continue;
-    }
-    const attrs = event.workflowExecutionStartedEventAttributes;
-    if (isRecord(attrs)) {
-      return attrs;
-    }
-  }
-  return undefined;
-}
-
-/** Workflow ID recorded on WorkflowExecutionStarted (CLI / proto3 JSON export). */
-export function extractWorkflowIdFromHistory(history: unknown): string {
-  const attrs = workflowExecutionStartedAttributes(history);
-  const workflowId = attrs?.workflowId;
-  if (typeof workflowId !== "string" || workflowId.length === 0) {
-    throw new Error(
-      "Event History missing workflowExecutionStartedEventAttributes.workflowId",
-    );
-  }
-  return workflowId;
-}
-
-/**
- * Decode the first WorkflowExecutionStarted input payload (`json/plain` only).
- * Missing / malformed / unsupported encoding throws (no fail-open default).
- */
-export function extractWorkflowExecutionStartedInput(
-  history: unknown,
-): unknown {
-  const attrs = workflowExecutionStartedAttributes(history);
-  if (!attrs) {
-    throw new Error("Event History missing WorkflowExecutionStarted event");
-  }
-  const input = attrs.input;
-  if (!isRecord(input) || !Array.isArray(input.payloads) || input.payloads.length === 0) {
-    throw new Error("WorkflowExecutionStarted input payloads missing");
-  }
-  const payload = input.payloads[0];
-  if (!isTemporalPayload(payload) || !isRecord(payload)) {
-    throw new Error("WorkflowExecutionStarted input payload has unexpected shape");
-  }
-  if (typeof payload.data !== "string") {
-    throw new Error("WorkflowExecutionStarted input payload data missing");
-  }
-
-  const encodingResult = resolveInspectableEncoding(payload.metadata);
-  if (!encodingResult.ok) {
-    throw new Error(
-      `WorkflowExecutionStarted input encoding invalid: ${encodingResult.reason} (${encodingResult.detail})`,
-    );
-  }
-  if (encodingResult.encoding !== WORKFLOW_STARTED_INPUT_ENCODING) {
-    throw new Error(
-      `WorkflowExecutionStarted input encoding unsupported for decode: expected ${WORKFLOW_STARTED_INPUT_ENCODING} got ${encodingResult.encoding}`,
-    );
-  }
-
-  const bytes = decodeStrictBase64(payload.data);
-  if (!bytes) {
-    throw new Error(
-      "WorkflowExecutionStarted input payload data is not canonical Base64",
-    );
-  }
-  const text = decodeUtf8Strict(bytes);
-  if (text === undefined) {
-    throw new Error(
-      "WorkflowExecutionStarted input payload data is not valid UTF-8",
-    );
-  }
-  return JSON.parse(text) as unknown;
 }

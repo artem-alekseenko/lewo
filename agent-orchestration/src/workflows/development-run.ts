@@ -1,26 +1,18 @@
 /**
- * DevelopmentRunWorkflow — TA016/TA017/TA019 campaign supervisor.
+ * DevelopmentRunWorkflow — campaign supervisor.
  *
- * TA016 (histories without TA017 patch):
- *   select → prove → RunTask → ReadyForExplicitCommit | non-success → close
+ * One product task per Workflow Run:
+ *   select → prove → RunTask → ReadyForCommit → CommitTaskWorkflow
+ *   (irreversible settlement scope) → TrustedTaskCompletion → Continue-As-New,
+ *   or campaign completed / cancelled-after-commit.
  *
- * TA017 (patched `ta017-autonomous-loop-v1`):
- *   ReadyForCommit → CommitTaskWorkflow (irreversible settlement scope)
- *   → TrustedTaskCompletion → Continue-As-New (one completion per Run)
- *   or campaign completed / cancelled-after-commit
- *
- * TA019 (patched `ta019-resumable-campaign-v1`):
- *   - optional trusted completionBaseline (adopt path; never TrustedTaskCompletion)
- *   - operator pause/resume at safe boundaries
- *   - retry-safe blocked/failed → PAUSED (resumable) instead of campaign close
- *
- * TA028 (same TA019 resumable path; no new patch marker):
- *   After CommitTask + TrustedTaskCompletion + TA025 checkout proof + any
- *   latched operator pause, evaluate phase-boundary stop policy against the
- *   already-selected next eligible task. Same frozen phaseKey → Continue-As-New.
- *   Different phaseKey → PAUSED phase_boundary (zero next-phase RunTask until
- *   existing development:resume). Pre-TA028 snapshots without phaseKey continue
- *   (no manufactured phase proof). One RunTask still equals one product task.
+ * - An optional trusted completionBaseline comes from the adopt path. It is
+ *   never a TrustedTaskCompletion.
+ * - The operator can pause and resume at safe boundaries. A retry-safe blocked
+ *   or failed task pauses the campaign instead of closing it.
+ * - After settlement, checkout proof and any latched operator pause, the stop
+ *   policy compares the settled task with the next eligible one. A different
+ *   phaseKey pauses the campaign with phase_boundary until it is resumed.
  *
  * Cancellation semantics:
  * - Before autonomous commit settlement begins: campaign may close via the
@@ -36,7 +28,6 @@ import {
   condition,
   continueAsNew,
   isCancellation,
-  patched,
   setHandler,
   startChild,
   uuid4,
@@ -58,19 +49,12 @@ import type {
 import type { CampaignTaskBatchStateV1 } from "../contracts/campaign-task-batch.js";
 import type { DevelopmentRuntimeIdentityDigest } from "../contracts/development-runtime-identity.js";
 import {
-  TA017_AUTONOMOUS_LOOP_PATCH,
-  TA019_RESUMABLE_CAMPAIGN_PATCH,
-  TA020_CAMPAIGN_RUN_TASK_ID_PATCH,
-  TA025_CHECKOUT_SYNC_PATCH,
-  TA026_RUNTIME_IDENTITY_PATCH,
 } from "../contracts/development-run.js";
 import {
-  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-  TA030_RESOURCE_BUDGET_PATCH,
   type CampaignResourceBudgetStateV1,
   type DevelopmentRunResourceBudgetStatus,
 } from "../contracts/campaign-resource-budget.js";
-import { assertNativeCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
+import { assertCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
 import {
@@ -137,7 +121,6 @@ import {
   buildDevelopmentRunCommitFailedResult,
   buildDevelopmentRunSupervisorFailedResult,
   buildDevelopmentRunTaskFailedResult,
-  buildReadyForExplicitCommitResult,
 } from "../pure/development-run-terminal.js";
 import {
   assertDevelopmentRunWorkflowIdMatches,
@@ -147,7 +130,6 @@ import {
   buildTrustedTaskCompletion,
   projectCompletionForEligibility,
 } from "../pure/trusted-task-completion.js";
-import { buildWorkflowId } from "../pure/workflow-id.js";
 import { buildDevelopmentRunTaskWorkflowId } from "../pure/development-run-task-workflow-id.js";
 import { TASK_QUEUES } from "../runtime/task-queues.js";
 import { plan, commitCheckout } from "./activity-proxies.js";
@@ -193,18 +175,11 @@ interface CampaignContext {
   orchestrationPolicyVersion: OrchestrationPolicyVersion;
   policyVersion: AgentPolicyVersion;
   runTaskRequestCorrelationId: string;
-  autonomousCommitEnabled: boolean;
-  resumableCampaignEnabled: boolean;
-  /** TA025: pause when checkout sync fails after successful commit. */
-  checkoutSyncEnabled: boolean;
-  /** TA026: Activity-side live runtime identity assert when frozen input present. */
-  runtimeIdentityBindingEnabled: boolean;
   requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest | null;
   /** When set, next attempt must select this exact taskKey (retry-safe resume). */
   forcedTaskKey: string | null;
   /** True after a closed prior RunTask for the forced task (ALLOW_DUPLICATE). */
   isTaskRetryAttempt: boolean;
-  resourceBudgetEnabled: boolean;
   resourceBudget: CampaignResourceBudgetStateV1 | null;
   taskBatch: CampaignTaskBatchStateV1 | null;
   phaseWindow: CampaignPhaseWindowStateV1 | null;
@@ -315,20 +290,6 @@ function foldBudgetEnabledChildUsage(
 export async function DevelopmentRunWorkflow(
   rawInput: unknown,
 ): Promise<DevelopmentRunResult> {
-  // Record/observe version gates as the first Workflow commands so replay
-  // placement is unambiguous (matches TA011 early-patch style).
-  const autonomousCommitEnabled = patched(TA017_AUTONOMOUS_LOOP_PATCH);
-  const resumableCampaignEnabled = patched(TA019_RESUMABLE_CAMPAIGN_PATCH);
-  const checkoutSyncEnabled = patched(TA025_CHECKOUT_SYNC_PATCH);
-  const runtimeIdentityBindingEnabled = patched(TA026_RUNTIME_IDENTITY_PATCH);
-  const resourceBudgetEnabled = patched(TA030_RESOURCE_BUDGET_PATCH);
-  // History-backed current-policy discriminator. New executions record the
-  // marker and require 1.1.0. Pre-TA030 replay lacks the marker and keeps
-  // frozen 1.0.0. Must stay with the other entry version gates.
-  const currentPolicyAuthorityEnabled = patched(
-    TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-  );
-
   const info = workflowInfo();
   let classified;
   try {
@@ -351,10 +312,7 @@ export async function DevelopmentRunWorkflow(
 
   if (classified.kind === "continuation") {
     const checkpoint: DevelopmentRunCheckpoint = classified.checkpoint;
-    assertNativeCurrentOrchestrationPolicy(
-      currentPolicyAuthorityEnabled,
-      checkpoint.orchestrationPolicyVersion,
-    );
+    assertCurrentOrchestrationPolicy(checkpoint.orchestrationPolicyVersion);
     assertDevelopmentRunWorkflowIdMatches(
       info.workflowId,
       checkpoint.plan.sourceRepositoryKey,
@@ -368,10 +326,6 @@ export async function DevelopmentRunWorkflow(
       orchestrationPolicyVersion: checkpoint.orchestrationPolicyVersion,
       policyVersion: checkpoint.policyVersion,
       runTaskRequestCorrelationId: uuid4(),
-      autonomousCommitEnabled,
-      resumableCampaignEnabled,
-      checkoutSyncEnabled,
-      runtimeIdentityBindingEnabled,
       // TA026: preserve exact frozen identity from checkpoint v3.
       // Pre-TA026 v1/v2 checkpoints genuinely lack the field → null (replay).
       // Never synthesize null for a v3/malformed TA026 continuation (decode
@@ -379,10 +333,7 @@ export async function DevelopmentRunWorkflow(
       requiredRuntimeIdentity: checkpointRequiredRuntimeIdentity(checkpoint),
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
-      resourceBudgetEnabled,
-      resourceBudget: resourceBudgetEnabled
-        ? checkpointResourceBudget(checkpoint)
-        : null,
+      resourceBudget: checkpointResourceBudget(checkpoint),
       taskBatch: checkpointTaskBatch(checkpoint),
       phaseWindow: checkpointPhaseWindow(checkpoint),
       recoveryContext: undefined,
@@ -391,10 +342,7 @@ export async function DevelopmentRunWorkflow(
   }
 
   const input: DevelopmentRunInput = classified.input;
-  assertNativeCurrentOrchestrationPolicy(
-    currentPolicyAuthorityEnabled,
-    input.orchestrationPolicyVersion,
-  );
+  assertCurrentOrchestrationPolicy(input.orchestrationPolicyVersion);
   assertDevelopmentRunWorkflowIdMatches(
     info.workflowId,
     input.plan.sourceRepositoryKey,
@@ -413,16 +361,11 @@ export async function DevelopmentRunWorkflow(
     orchestrationPolicyVersion: input.orchestrationPolicyVersion,
     policyVersion: input.policyVersion,
     runTaskRequestCorrelationId: input.runTaskRequestCorrelationId,
-    autonomousCommitEnabled,
-    resumableCampaignEnabled,
-    checkoutSyncEnabled,
-    runtimeIdentityBindingEnabled,
     requiredRuntimeIdentity: input.requiredRuntimeIdentity ?? null,
     forcedTaskKey: null,
     isTaskRetryAttempt: false,
-    resourceBudgetEnabled,
     resourceBudget:
-      resourceBudgetEnabled && input.resourceBudgetPolicy
+      input.resourceBudgetPolicy
         ? freezeInitialBudgetState(input.resourceBudgetPolicy)
         : null,
     taskBatch:
@@ -445,8 +388,6 @@ export async function DevelopmentRunWorkflow(
 async function runOneTaskCampaign(
   ctx: CampaignContext,
 ): Promise<DevelopmentRunResult> {
-  const { autonomousCommitEnabled, resumableCampaignEnabled } = ctx;
-
   let pauseRequested = false;
   let resumeRequested = false;
   let working: CampaignContext = ctx;
@@ -475,59 +416,57 @@ async function runOneTaskCampaign(
     sourcePlanLocator: working.plan.sourcePlanLocator,
   }));
 
-  if (resumableCampaignEnabled) {
-    setHandler(requestDevelopmentRunPause, () => {
-      pauseRequested = true;
-    });
-    setHandler(requestDevelopmentRunResume, () => {
-      if (state.campaignStatus === "paused" && state.resumeAllowed) {
-        resumeRequested = true;
-      }
-    });
-    setHandler(setDevelopmentRunBudgetCap, (raw) => {
-      let decoded;
-      try {
-        decoded = decodeSetDevelopmentRunBudgetCapInput(raw);
-      } catch (error) {
-        throw ApplicationFailure.nonRetryable(
-          error instanceof Error ? error.message : "invalid budget policy update",
-          "invalid_payload",
-        );
-      }
-      if (working.resourceBudget === null) {
-        return {
-          kind: "rejected" as const,
-          code: "budget_policy_disabled" as const,
-          message: "campaign has no frozen resource-budget policy",
-        };
-      }
-      const applied = applyAbsoluteBudgetCapUpdate({
-        state: working.resourceBudget,
-        update: decoded,
-      });
-      if (applied.kind === "rejected") {
-        return applied;
-      }
-      // Deterministic freeze immediately. If TASK_RUNNING, the current
-      // RunTask is never cancelled; the updated policy is enforced at the
-      // next settlement boundary before another product task starts.
-      working = {
-        ...working,
-        resourceBudget: withAppliedCap(working.resourceBudget, applied),
+  setHandler(requestDevelopmentRunPause, () => {
+    pauseRequested = true;
+  });
+  setHandler(requestDevelopmentRunResume, () => {
+    if (state.campaignStatus === "paused" && state.resumeAllowed) {
+      resumeRequested = true;
+    }
+  });
+  setHandler(setDevelopmentRunBudgetCap, (raw) => {
+    let decoded;
+    try {
+      decoded = decodeSetDevelopmentRunBudgetCapInput(raw);
+    } catch (error) {
+      throw ApplicationFailure.nonRetryable(
+        error instanceof Error ? error.message : "invalid budget policy update",
+        "invalid_payload",
+      );
+    }
+    if (working.resourceBudget === null) {
+      return {
+        kind: "rejected" as const,
+        code: "budget_policy_disabled" as const,
+        message: "campaign has no frozen resource-budget policy",
       };
-      const status = resourceBudgetStatusOf(working.resourceBudget);
-      if (isResourceBudgetPauseReason(state.pauseReason)) {
-        state = {
-          ...state,
-          resourceBudget: status,
-          resumeAllowed: applied.resumeAllowed,
-        };
-      } else {
-        state = { ...state, resourceBudget: status };
-      }
-      return applied;
+    }
+    const applied = applyAbsoluteBudgetCapUpdate({
+      state: working.resourceBudget,
+      update: decoded,
     });
-  }
+    if (applied.kind === "rejected") {
+      return applied;
+    }
+    // Deterministic freeze immediately. If TASK_RUNNING, the current
+    // RunTask is never cancelled; the updated policy is enforced at the
+    // next settlement boundary before another product task starts.
+    working = {
+      ...working,
+      resourceBudget: withAppliedCap(working.resourceBudget, applied),
+    };
+    const status = resourceBudgetStatusOf(working.resourceBudget);
+    if (isResourceBudgetPauseReason(state.pauseReason)) {
+      state = {
+        ...state,
+        resourceBudget: status,
+        resumeAllowed: applied.resumeAllowed,
+      };
+    } else {
+      state = { ...state, resourceBudget: status };
+    }
+    return applied;
+  });
 
   state = { ...state, stage: "PLAN_VERIFIED" };
 
@@ -551,10 +490,7 @@ async function runOneTaskCampaign(
   // any task selection / prove / Git work. Skip only when absent (pre-TA026
   // replay or legacy Continue-As-New without frozen identity). When present
   // (initial TA026 start or every TA026 continuation Run), assert before work.
-  if (
-    ctx.runtimeIdentityBindingEnabled &&
-    ctx.requiredRuntimeIdentity !== null
-  ) {
+  if (ctx.requiredRuntimeIdentity !== null) {
     try {
       await plan.assertDevelopmentRuntimeIdentity({
         expectedRuntimeIdentity: ctx.requiredRuntimeIdentity,
@@ -571,7 +507,6 @@ async function runOneTaskCampaign(
 
   for (;;) {
     if (
-      resumableCampaignEnabled &&
       pauseRequested &&
       state.campaignStatus === "running" &&
       state.activeTaskKey === null &&
@@ -608,9 +543,7 @@ async function runOneTaskCampaign(
           sourcePlanLocator: working.plan.sourcePlanLocator,
           executionBaseRevision: working.executionBaseRevision,
           completed: working.completed,
-          ...(resumableCampaignEnabled
-            ? { completionBaseline: working.completionBaseline }
-            : {}),
+          completionBaseline: working.completionBaseline,
         });
       }
       return supervisorFail(
@@ -672,16 +605,11 @@ async function runOneTaskCampaign(
       });
     }
 
-    const childWorkflowId = patched(TA020_CAMPAIGN_RUN_TASK_ID_PATCH)
-      ? buildDevelopmentRunTaskWorkflowId({
-          repositoryKey: working.plan.sourceRepositoryKey,
-          planDigest: working.plan.planDigest,
-          taskKey: selected.taskKey,
-        })
-      : buildWorkflowId(
-          working.plan.sourceRepositoryKey,
-          selected.taskKey,
-        );
+    const childWorkflowId = buildDevelopmentRunTaskWorkflowId({
+      repositoryKey: working.plan.sourceRepositoryKey,
+      planDigest: working.plan.planDigest,
+      taskKey: selected.taskKey,
+    });
     const childInput: RunTaskInput = {
       repositoryKey: working.plan.sourceRepositoryKey,
       taskKey: selected.taskKey,
@@ -841,7 +769,6 @@ async function runOneTaskCampaign(
 
     if (childResult.outcome === "blocked") {
       if (
-        resumableCampaignEnabled &&
         classifyBlockedForResume(childResult) === "retry_safe"
       ) {
         await enterPaused({
@@ -877,7 +804,7 @@ async function runOneTaskCampaign(
       });
     }
     if (childResult.outcome === "cancelled") {
-      if (resumableCampaignEnabled && pauseRequested && childResult.continuationScope !== undefined) {
+      if (pauseRequested && childResult.continuationScope !== undefined) {
         await enterPaused({
           getState: () => state,
           reason: "run_task_failed_retryable",
@@ -913,7 +840,6 @@ async function runOneTaskCampaign(
       // Bound this automatic path: a second interruption pauses for operator
       // review instead of silently looping/provider-spawning forever.
       if (
-        resumableCampaignEnabled &&
         (childResult.workflowFailureCode === "executor_attempt_interrupted" ||
           childResult.workflowFailureCode === "reviewer_attempt_interrupted") &&
         !working.isTaskRetryAttempt
@@ -931,7 +857,6 @@ async function runOneTaskCampaign(
         continue;
       }
       if (
-        resumableCampaignEnabled &&
         classifyFailedForResume(childResult) === "retry_safe"
       ) {
         await enterPaused({
@@ -975,14 +900,6 @@ async function runOneTaskCampaign(
       });
     }
 
-    // —— TA016 ↔ TA017 semantic fork ——
-    if (!patched(TA017_AUTONOMOUS_LOOP_PATCH)) {
-      return buildReadyForExplicitCommitResult({
-        identity,
-        readyForCommit: childResult,
-      });
-    }
-
     // TA017 irreversible commit settlement boundary.
     let cancelRequestedDuringSettlement = false;
     CancellationScope.current().cancelRequested.catch(() => {
@@ -1015,7 +932,7 @@ async function runOneTaskCampaign(
           sourceWorkflowId: childHandle.workflowId,
           sourceFirstExecutionRunId: firstExecutionRunId,
           readyForCommit: childResult,
-          ...(patched("campaign-commit-task-definition-v1") ? { taskDefinitionAuthority: authority } : {}),
+          taskDefinitionAuthority: authority,
         };
 
         let commitHandle: Awaited<ReturnType<typeof startChild>>;
@@ -1240,9 +1157,7 @@ async function runOneTaskCampaign(
         sourcePlanLocator: working.plan.sourcePlanLocator,
         executionBaseRevision: nextExecutionBaseRevision,
         completed: nextCompleted,
-        ...(resumableCampaignEnabled
-          ? { completionBaseline: working.completionBaseline }
-          : {}),
+        completionBaseline: working.completionBaseline,
       });
     }
 
@@ -1252,10 +1167,8 @@ async function runOneTaskCampaign(
     // Explicit failed OR legacy ABSENT checkoutSynchronization (unproven) both
     // pause. Explicit synchronized|not_required may advance.
     if (
-      working.checkoutSyncEnabled &&
-      resumableCampaignEnabled &&
-      (settlement.checkoutSynchronizationFailed ||
-        settlement.checkoutSynchronizationUnproven)
+      settlement.checkoutSynchronizationFailed ||
+      settlement.checkoutSynchronizationUnproven
     ) {
       let checkoutCoherent = false;
       while (!checkoutCoherent) {
@@ -1285,7 +1198,7 @@ async function runOneTaskCampaign(
     }
 
     // Operator pause after successful settlement — before next task / CAN.
-    if (resumableCampaignEnabled && pauseRequested) {
+    if (pauseRequested) {
       await enterPaused({
         getState: () => state,
         reason: "after_commit_before_next",
@@ -1317,9 +1230,7 @@ async function runOneTaskCampaign(
           sourcePlanLocator: working.plan.sourcePlanLocator,
           executionBaseRevision: nextExecutionBaseRevision,
           completed: nextCompleted,
-          ...(resumableCampaignEnabled
-            ? { completionBaseline: working.completionBaseline }
-            : {}),
+          completionBaseline: working.completionBaseline,
         });
       }
       return supervisorFail(
@@ -1338,83 +1249,81 @@ async function runOneTaskCampaign(
     // TA028 + TA030 + task window: unified post-settlement continuation.
     // Re-evaluate after a resource pause resume so a remaining phase_boundary
     // can still stop before Continue-As-New (two-gate budget then phase).
-    if (resumableCampaignEnabled) {
-      for (;;) {
-        let continuation;
-        try {
-          const budgetState = working.resourceBudget;
-          continuation = evaluateCampaignContinuationPolicy({
-            currentTask: selected,
-            nextTask: nextSelection.task,
-            resourceBudgetPolicy: budgetState?.currentPolicy ?? null,
-            ...(budgetState !== null
-              ? { resourceUsage: budgetState.usage }
-              : {}),
-            taskBatch: working.taskBatch,
-            phaseWindow: working.phaseWindow,
-          });
-        } catch (error) {
-          if (error instanceof CampaignContinuationPolicyError) {
-            return supervisorFail(
-              working,
-              "campaign_invariant_failed",
-              {
-                taskKey: selected.taskKey,
-                definitionDigest: authority.definitionDigest,
-                sourceRunTaskWorkflowId: childHandle.workflowId,
-                sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
-                commitWorkflowId: settlement.commitWorkflowId,
-              },
-            );
-          }
-          throw error;
-        }
-        if (continuation.kind === "continue") {
-          if (continuation.phaseBoundary !== undefined && working.phaseWindow !== null) {
-            working = { ...working, phaseWindow: incrementCampaignPhaseWindow(working.phaseWindow) };
-          }
-          break;
-        }
-        const resourcePause = isResourceBudgetPauseReason(continuation.reason);
-        await enterPaused({
-          getState: () => state,
-          reason: continuation.reason,
-          forcedTaskKey: null,
-          phaseBoundary:
-            continuation.reason === "phase_boundary"
-              ? continuation.phaseBoundary
-              : null,
-          resumeAllowed: resourcePause ? false : true,
-          onResume: () => {
-            resumeRequested = false;
-            pauseRequested = false;
-          },
-          wait: () => condition(() => resumeRequested),
-          setState: (next) => {
-            state = next;
-          },
+    for (;;) {
+      let continuation;
+      try {
+        const budgetState = working.resourceBudget;
+        continuation = evaluateCampaignContinuationPolicy({
+          currentTask: selected,
+          nextTask: nextSelection.task,
+          resourceBudgetPolicy: budgetState?.currentPolicy ?? null,
+          ...(budgetState !== null
+            ? { resourceUsage: budgetState.usage }
+            : {}),
+          taskBatch: working.taskBatch,
+          phaseWindow: working.phaseWindow,
         });
-        pauseRequested = false;
-        resumeRequested = false;
-        if (
-          continuation.reason === "phase_boundary" ||
-          continuation.reason === "task_count_limit"
-        ) {
-          if (working.taskBatch !== null) {
-            working = {
-              ...working,
-              taskBatch: resetCampaignTaskBatch(working.taskBatch),
-            };
-            state = {
-              ...state,
-              taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
-            };
-          }
-          if (working.phaseWindow !== null && continuation.reason === "phase_boundary") {
-            working = { ...working, phaseWindow: resetCampaignPhaseWindow(working.phaseWindow) };
-          }
-          break;
+      } catch (error) {
+        if (error instanceof CampaignContinuationPolicyError) {
+          return supervisorFail(
+            working,
+            "campaign_invariant_failed",
+            {
+              taskKey: selected.taskKey,
+              definitionDigest: authority.definitionDigest,
+              sourceRunTaskWorkflowId: childHandle.workflowId,
+              sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
+              commitWorkflowId: settlement.commitWorkflowId,
+            },
+          );
         }
+        throw error;
+      }
+      if (continuation.kind === "continue") {
+        if (continuation.phaseBoundary !== undefined && working.phaseWindow !== null) {
+          working = { ...working, phaseWindow: incrementCampaignPhaseWindow(working.phaseWindow) };
+        }
+        break;
+      }
+      const resourcePause = isResourceBudgetPauseReason(continuation.reason);
+      await enterPaused({
+        getState: () => state,
+        reason: continuation.reason,
+        forcedTaskKey: null,
+        phaseBoundary:
+          continuation.reason === "phase_boundary"
+            ? continuation.phaseBoundary
+            : null,
+        resumeAllowed: resourcePause ? false : true,
+        onResume: () => {
+          resumeRequested = false;
+          pauseRequested = false;
+        },
+        wait: () => condition(() => resumeRequested),
+        setState: (next) => {
+          state = next;
+        },
+      });
+      pauseRequested = false;
+      resumeRequested = false;
+      if (
+        continuation.reason === "phase_boundary" ||
+        continuation.reason === "task_count_limit"
+      ) {
+        if (working.taskBatch !== null) {
+          working = {
+            ...working,
+            taskBatch: resetCampaignTaskBatch(working.taskBatch),
+          };
+          state = {
+            ...state,
+            taskBatch: toCampaignTaskBatchStatus(working.taskBatch),
+          };
+        }
+        if (working.phaseWindow !== null && continuation.reason === "phase_boundary") {
+          working = { ...working, phaseWindow: resetCampaignPhaseWindow(working.phaseWindow) };
+        }
+        break;
       }
     }
 
@@ -1424,7 +1333,6 @@ async function runOneTaskCampaign(
       const frozenIdentity = working.requiredRuntimeIdentity;
       const carryIdentity = frozenIdentity !== null;
       const carryBudget =
-        working.resourceBudgetEnabled &&
         working.resourceBudget !== null &&
         carryIdentity;
       const carryTaskBatch = working.taskBatch !== null && carryIdentity;
@@ -1472,9 +1380,7 @@ async function runOneTaskCampaign(
         policyVersion: working.policyVersion,
         // Explicit null|baseline ⇒ schema v2 under TA019; omit for pre-TA019.
         // TA026 v3 always requires explicit completionBaseline (including null).
-        ...(resumableCampaignEnabled || carryIdentity
-          ? { completionBaseline: working.completionBaseline }
-          : {}),
+        completionBaseline: working.completionBaseline,
         // TA026: carry the exact frozen campaign identity into checkpoint v3.
         // Never recompute. Omit when absent so legacy v1/v2 shape is preserved.
         ...(carryIdentity

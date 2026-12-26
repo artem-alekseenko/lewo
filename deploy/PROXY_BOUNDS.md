@@ -26,9 +26,8 @@ development/integration, runtime configuration schema, and health/migration beha
 not production host credentials or playbooks.
 
 Do **not** add nginx/Caddy/HAProxy templates, TLS material, or production proxy playbooks
-under this tree to satisfy T246. Existing `deploy/ansible/` content belongs to the
-separate agent-orchestration Temporal/mTLS stack and is not the language-profile-onboarding
-ingress proxy.
+under this tree. The proxy is configured in `config-cherryserver`; `deploy/ansible/`
+holds only the runbooks.
 
 ## Topology the bounds assume
 

@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { TestWorkflowEnvironment } from "@temporalio/testing";
+import { historyToJSON } from "@temporalio/common/lib/proto-utils";
 import { Worker } from "@temporalio/worker";
 import {
   adoptDevelopmentRunWorkflow,
@@ -38,6 +39,7 @@ import {
   buildOrchestrationWorkerOptions,
 } from "../../src/workers/orchestration-worker-options.js";
 import { ConfigRepositoryRegistry } from "../../src/workspace/repository-registry.js";
+import { assertEventHistorySafe } from "../helpers/event-history-safety.js";
 import {
   createTa011FakeActivities,
   type PipelineScenario,
@@ -458,6 +460,8 @@ describe("TA028 phase-boundary pause / resume / replay", () => {
       },
     );
     assert.ok(history.history);
+    // No secrets, host paths or prompts may reach the Event History.
+    assertEventHistorySafe(historyToJSON(history.history));
     const replayOptions = {
       workflowsPath: orchestrationWorkflowsPath(),
     };

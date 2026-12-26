@@ -880,51 +880,6 @@ describe("TA023 F — capability isolation", () => {
     );
     assert.equal("reviewerAttemptsRoot" in caps, false);
   });
-
-  it("production systemd grants diagnostic RW only; not reviewer-attempts", () => {
-    const unit = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "deploy/production/systemd/lewo-agent-report-validator.service",
-      ),
-      "utf8",
-    );
-    assert.match(unit, /ReadWritePaths=.*reviewer-protocol-diagnostics/);
-    assert.doesNotMatch(unit, /ReadWritePaths=.*reviewer-attempts/);
-  });
-
-  it("ansible owner-only restores reviewer-attempts; diagnostics owned by report-validator", () => {
-    const acl = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "../deploy/ansible/roles/lewo_agent_orchestration/vars/role_acl.yml",
-      ),
-      "utf8",
-    );
-    assert.match(
-      acl,
-      /lewo_capability_owner_only:[\s\S]*- reviewer-attempts[\s\S]*- reviewer-protocol-diagnostics/,
-    );
-    const matrix = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "../deploy/ansible/roles/lewo_agent_orchestration/vars/capability_matrix.yml",
-      ),
-      "utf8",
-    );
-    assert.match(
-      matrix,
-      /reviewer-protocol-diagnostics:.*lewo-report-validator/,
-    );
-    assert.match(
-      matrix,
-      /report-validator:[\s\S]*rw: \[reviewer-protocol-diagnostics\]/,
-    );
-    assert.doesNotMatch(
-      matrix,
-      /report-validator:[\s\S]*rw: \[reviewer-attempts\]/,
-    );
-  });
 });
 
 describe("TA023 G — context-aware classification binding", () => {

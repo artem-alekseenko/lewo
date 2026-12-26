@@ -9,7 +9,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
-import { TA020_CAMPAIGN_RUN_TASK_ID_PATCH } from "../src/contracts/development-run.js";
 import { bindTrustedPlan } from "../src/plan/bind.js";
 import { buildTrustedTaskExecutionAuthority } from "../src/plan/execution-authority.js";
 import { resolveTrustedTaskDefinition } from "../src/plan/resolve.js";
@@ -236,10 +235,6 @@ describe("TA020 campaign-scoped RunTask Workflow ID", () => {
         planDigest,
       }),
     );
-  });
-
-  it("exports the TA020 replay patch marker", () => {
-    assert.equal(TA020_CAMPAIGN_RUN_TASK_ID_PATCH, "ta020-campaign-run-task-id-v1");
   });
 });
 

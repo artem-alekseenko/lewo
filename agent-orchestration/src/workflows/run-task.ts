@@ -4,9 +4,7 @@ import {
   CancellationScope,
   CancelledFailure,
   TimeoutFailure,
-  condition,
   isCancellation,
-  patched,
   setHandler,
   workflowInfo,
 } from "@temporalio/workflow";
@@ -58,7 +56,6 @@ import {
   setStage,
   toArtifactRefs,
   toAttemptSummary,
-  toCancelledResult,
   toRunStatus,
   withExecutorRenderAttempt,
   withReviewerRenderAttempt,
@@ -80,23 +77,13 @@ import {
   getRunStatus,
   requestCancellation,
 } from "./definitions.js";
-import {
-  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-  TA030_RESOURCE_USAGE_PATCH,
-} from "../contracts/campaign-resource-budget.js";
-import { assertNativeCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
+import { assertCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
 import type { ModelInvocationResourceUsageV1 } from "../contracts/resource-usage.js";
-import type { RunTaskResourceUsageV1 } from "../contracts/resource-usage.js";
 import {
   addRunTaskUsage,
   emptyRunTaskResourceUsage,
   unavailableInvocationUsage,
 } from "../pure/resource-usage.js";
-
-/** Stable Temporal patch id for TA011 full pipeline. */
-export const TA011_FULL_PIPELINE_PATCH = "ta011-full-pipeline-v1";
-export const TASK_CONTINUATION_PATCH = "task-continuation-v1";
-const VALIDATION_SINGLE_ATTEMPT_PATCH = "validation-single-attempt-v1";
 
 type DraftOrBlocked = Extract<
   ExecutionStageResult,
@@ -160,27 +147,14 @@ function assertCampaignTaskDefinitionAuthority(
 /**
  * Deterministic RunTaskWorkflow.
  *
- * Pre-TA011 histories (no patch marker) replay the TA004 cancellation-safe stub.
- * New executions take the TA011 full pipeline path.
- *
  * Campaign-authorized input (TA016) carries compact taskDefinitionAuthority and
  * is proven against Temporal parent metadata before any Activity runs.
  */
 export async function RunTaskWorkflow(
   rawInput: RunTaskInput,
 ): Promise<RunTaskResult> {
-  // History-backed current-policy discriminator. New executions record the
-  // marker and require 1.1.0. Pre-TA030 replay lacks the marker and keeps
-  // frozen 1.0.0. Must stay at this Workflow location.
-  const currentPolicyAuthorityEnabled = patched(
-    TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-  );
-
   const input = decodeRunTaskWorkflowInput(rawInput);
-  assertNativeCurrentOrchestrationPolicy(
-    currentPolicyAuthorityEnabled,
-    input.orchestrationPolicyVersion,
-  );
+  assertCurrentOrchestrationPolicy(input.orchestrationPolicyVersion);
   const info = workflowInfo();
 
   try {
@@ -228,17 +202,6 @@ export async function RunTaskWorkflow(
     pipelineScope.cancel();
   });
 
-  if (!patched(TA011_FULL_PIPELINE_PATCH)) {
-    return runLegacyCancellationStub(
-      () => state,
-      (next) => {
-        state = next;
-      },
-    );
-  }
-  const resourceUsageEnabled = patched(TA030_RESOURCE_USAGE_PATCH);
-  const continuationEnabled = patched(TASK_CONTINUATION_PATCH);
-
   const policy = resolveAcceptedOrchestrationPolicy(
     input.orchestrationPolicyVersion,
   );
@@ -255,13 +218,6 @@ export async function RunTaskWorkflow(
       invocation ?? unavailableInvocationUsage(),
     );
   };
-  const attachUsage = (result: RunTaskResult): RunTaskResult => {
-    if (!resourceUsageEnabled) {
-      return result;
-    }
-    return withRunTaskResourceUsage(result, resourceUsage);
-  };
-
   try {
     committedTerminal = await pipelineScope.run(async () =>
       runFullPipeline({
@@ -276,7 +232,6 @@ export async function RunTaskWorkflow(
         },
         setLastDraft: (draft) => { lastDraft = draft; },
         setLastValidation: (validation) => { lastValidation = validation; },
-        continuationEnabled,
         recordInvocation,
       }),
     );
@@ -305,7 +260,7 @@ export async function RunTaskWorkflow(
       const cancellationAuthCleanupRequired = committedTerminal?.outcome === "cancelled";
       if (workspaceRef !== undefined) {
         let snapshotCaptured = false;
-        if (continuationEnabled && committedTerminal !== undefined && committedTerminal.outcome !== "ready_for_commit" &&
+        if (committedTerminal !== undefined && committedTerminal.outcome !== "ready_for_commit" &&
             input.taskDefinitionAuthority !== undefined) {
           try {
             const snapshot = await workspace.captureTaskContinuation({
@@ -345,7 +300,7 @@ export async function RunTaskWorkflow(
           }
         }
         try {
-          if (!continuationEnabled || committedTerminal?.outcome === "ready_for_commit" ||
+          if (committedTerminal?.outcome === "ready_for_commit" ||
               input.taskDefinitionAuthority === undefined || snapshotCaptured) {
             await workspaceCleanup.cleanupWorkspace({
               workspaceRef,
@@ -379,7 +334,7 @@ export async function RunTaskWorkflow(
       "orchestration_invariant_failed",
     );
   }
-  committedTerminal = attachUsage(committedTerminal);
+  committedTerminal = withRunTaskResourceUsage(committedTerminal, resourceUsage);
 
   state = closeWithOutcome(
     state,
@@ -387,24 +342,6 @@ export async function RunTaskWorkflow(
     terminalStageFor(committedTerminal),
   );
   return committedTerminal;
-}
-
-async function runLegacyCancellationStub(
-  getState: () => RunTaskWorkflowState,
-  setState: (state: RunTaskWorkflowState) => void,
-): Promise<RunTaskResult> {
-  try {
-    await condition(() => getState().cancellationRequested);
-  } catch (error) {
-    if (!isCancellation(error)) {
-      throw error;
-    }
-    setState(markCancellationRequested(getState()));
-  }
-
-  const result = toCancelledResult(getState());
-  setState(closeWithOutcome(getState(), "cancelled", "CANCELLED"));
-  return result;
 }
 
 async function runFullPipeline(args: {
@@ -415,10 +352,9 @@ async function runFullPipeline(args: {
   setWorkspaceRef: (ref: WorkspaceRef) => void;
   setLastDraft: (draft: { executionDraft: ArtifactBinding; workspaceChange: ArtifactBinding; snapshot: SnapshotObjectRef } | undefined) => void;
   setLastValidation: (validation: { result: ArtifactBinding; treeRevision: string } | undefined) => void;
-  continuationEnabled: boolean;
   recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
 }): Promise<RunTaskResult> {
-  const { input, policy, getState, setState, setWorkspaceRef, setLastDraft, setLastValidation, continuationEnabled, recordInvocation } =
+  const { input, policy, getState, setState, setWorkspaceRef, setLastDraft, setLastValidation, recordInvocation } =
     args;
 
   setState(setStage(getState(), "CONTEXT_LOADED"));
@@ -439,9 +375,7 @@ async function runFullPipeline(args: {
   ensureNotCancelled(getState());
 
   setState(setStage(getState(), "WORKSPACE_READY"));
-  // History-backed opt-in keeps pre-feature-scoping activity inputs replayable.
-  const trackingAuthority = patched("feature-scoped-completion-tracking-v1") &&
-    input.taskDefinitionAuthority !== undefined
+  const trackingAuthority = input.taskDefinitionAuthority !== undefined
     ? { taskDefinitionAuthority: input.taskDefinitionAuthority } : {};
   const workspaceRef = await workspace.prepareWorkspace({
     ...trackingAuthority,
@@ -457,7 +391,7 @@ async function runFullPipeline(args: {
   const prior = input.recoveryContext?.continuationScope;
   let restoredDraft: DraftOrBlocked | undefined;
   let restoredValidation: { snapshot: SnapshotObjectRef; result: ArtifactBinding; sourceScope: ExecutionScopeKey } | undefined;
-  if (continuationEnabled && prior !== undefined) {
+  if (prior !== undefined) {
     if (input.taskDefinitionAuthority === undefined ||
         !canReuseTaskContinuationScope({
           scope: prior,
@@ -575,7 +509,7 @@ async function runFullPipeline(args: {
       executionDraft = execution.stage.executionDraft;
       workspaceChange = execution.stage.workspaceChange;
       let draftTreeRevision: string | undefined;
-      if (continuationEnabled && input.taskDefinitionAuthority !== undefined) {
+      if (input.taskDefinitionAuthority !== undefined) {
         const checkpoint = await workspace.captureTaskContinuation({
           workspaceRef,
           executionScopeKey: getState().executionScopeKey,
@@ -632,11 +566,10 @@ async function runFullPipeline(args: {
         }
         restoredValidation = undefined;
       } else {
-        const singleAttempt = patched(VALIDATION_SINGLE_ATTEMPT_PATCH);
         try {
-          validationResult = await (singleAttempt ? validationRun : validation).runValidation(validationInput);
+          validationResult = await validationRun.runValidation(validationInput);
         } catch (error) {
-          if (singleAttempt && error instanceof ActivityFailure && error.cause instanceof TimeoutFailure) {
+          if (error instanceof ActivityFailure && error.cause instanceof TimeoutFailure) {
             return buildFailedResult(identityFrom(getState()), "task_environment_unavailable");
           }
           throw error;

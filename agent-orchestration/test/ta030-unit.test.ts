@@ -20,7 +20,6 @@ import {
   CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
   MAX_PROVIDER_INVOCATION_ATTEMPTS_BOUND,
   MAX_TOTAL_TOKENS_BOUND,
-  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
 } from "../src/contracts/campaign-resource-budget.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
@@ -103,9 +102,7 @@ import {
   TokenAccountingUnsupportedError,
 } from "../src/runtime/resource-accounting-capability.js";
 import { canonicalizeModelInvocationProvenance } from "../src/runtime/model-invocation-provenance.js";
-import { extractWorkflowExecutionStartedInput } from "../src/replay/event-history-safety.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
-import { resolveReplayFixturePath } from "./helpers/replay-fixtures.js";
 
 const REPO_KEY = "ta030-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -1131,16 +1128,6 @@ describe("TA030 correction A — current vs replay policy authority", () => {
     });
     // Structural INITIAL — not historical replay and not current-start authority.
     assert.equal(classified.kind, "initial");
-    const fixture = JSON.parse(
-      fs.readFileSync(
-        resolveReplayFixturePath("development-run-ta016-ready.history.json"),
-        "utf8",
-      ),
-    ) as unknown;
-    const started = extractWorkflowExecutionStartedInput(fixture) as {
-      orchestrationPolicyVersion?: string;
-    };
-    assert.equal(started.orchestrationPolicyVersion, "1.0.0");
   });
 
   it("A5/A7. decodeRunTaskWorkflowInput still accepts frozen 1.0.0", () => {
@@ -1462,39 +1449,15 @@ describe("TA030 correction C — cap update resume eligibility", () => {
 });
 
 describe("TA030 correction #2 — Workflow-enforced current policy", () => {
-  it("P2-14. no integration test creates a fresh 1.0.0 Workflow to simulate replay", () => {
-    const ta011 = fs.readFileSync(
-      path.join(
-        agentOrchestrationRoot(),
-        "test/integration/ta011-pipeline.integration.test.ts",
-      ),
-      "utf8",
-    );
-    assert.equal(ta011.includes('request.orchestrationPolicyVersion === "1.0.0"'), false);
-    const bypassBlocks = ta011.split("bypassOfficialClient");
-    for (const block of bypassBlocks.slice(1)) {
-      const window = block.slice(0, 400);
-      assert.equal(window.includes('orchestrationPolicyVersion: "1.0.0"'), false);
+  it("Workflows require the current policy and have no version branches", () => {
+    const root = path.join(agentOrchestrationRoot(), "src/workflows");
+    for (const file of fs.readdirSync(root)) {
+      const source = fs.readFileSync(path.join(root, file), "utf8");
+      assert.doesNotMatch(source, /\bpatched\(/, file);
     }
-    const runTaskSrc = fs.readFileSync(
-      path.join(agentOrchestrationRoot(), "src/workflows/run-task.ts"),
-      "utf8",
-    );
-    const devRunSrc = fs.readFileSync(
-      path.join(agentOrchestrationRoot(), "src/workflows/development-run.ts"),
-      "utf8",
-    );
-    assert.equal(
-      runTaskSrc.includes("TA030_CURRENT_ORCHESTRATION_POLICY_PATCH"),
-      true,
-    );
-    assert.equal(
-      devRunSrc.includes("TA030_CURRENT_ORCHESTRATION_POLICY_PATCH"),
-      true,
-    );
-    assert.equal(
-      TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-      "ta030-current-orchestration-policy-v1",
-    );
+    for (const file of ["run-task.ts", "development-run.ts"]) {
+      const source = fs.readFileSync(path.join(root, file), "utf8");
+      assert.match(source, /assertCurrentOrchestrationPolicy\(input\./, file);
+    }
   });
 });

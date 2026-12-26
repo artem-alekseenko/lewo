@@ -79,26 +79,6 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 =
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 =
   "development-run-checkpoint/6" as const;
 
-export const TA017_AUTONOMOUS_LOOP_PATCH = "ta017-autonomous-loop-v1" as const;
-
-/** TA019 resumable campaign + baseline adoption version gate. */
-export const TA019_RESUMABLE_CAMPAIGN_PATCH =
-  "ta019-resumable-campaign-v1" as const;
-
-/**
- * TA020 campaign-scoped RunTask child Workflow ID.
- * Histories without this marker keep legacy `lewo:v1:<repo>:<task>`.
- */
-export const TA020_CAMPAIGN_RUN_TASK_ID_PATCH =
-  "ta020-campaign-run-task-id-v1" as const;
-
-/**
- * TA025 checked-out target synchronization after autonomous commit.
- * Histories without this marker retain pre-TA025 post-commit advancement.
- */
-export const TA025_CHECKOUT_SYNC_PATCH =
-  "ta025-checkout-target-sync-v1" as const;
-
 /**
  * Trusted DevelopmentRunWorkflow start payload (external client start only).
  * taskKey / completed / commit authority are never caller-supplied.
@@ -138,13 +118,6 @@ export interface DevelopmentRunInput {
   readonly maxTasksPerRun?: number;
   readonly maxPhasesPerRun?: number;
 }
-
-/**
- * TA026 live runtime identity binding version gate.
- * Histories without this marker skip Activity identity assert.
- */
-export const TA026_RUNTIME_IDENTITY_PATCH =
-  "ta026-runtime-identity-v1" as const;
 
 /**
  * Canonical trusted completion — commit-bound only (TA017).

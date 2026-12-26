@@ -40,7 +40,6 @@ import {
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
-  TA019_RESUMABLE_CAMPAIGN_PATCH,
   type DevelopmentCompletionBaselineSourceV1,
   type DevelopmentRunPauseReason,
   type DevelopmentRunSupervisorFailureKind,
@@ -1226,10 +1225,6 @@ describe("TA019 G — development:pause / development:resume CLI boundary", () =
     // (client, workflowId) — no taskKey / plan / completions / correlation id.
     assert.equal(pauseDevelopmentRun.length, 2);
     assert.equal(resumeDevelopmentRun.length, 2);
-  });
-
-  it("the resumable-campaign patch id is frozen", () => {
-    assert.equal(TA019_RESUMABLE_CAMPAIGN_PATCH, "ta019-resumable-campaign-v1");
   });
 });
 

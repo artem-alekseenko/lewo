@@ -1,6 +1,5 @@
 /**
  * Workflow-side current orchestration-policy fail-closed helper.
- * Call only after a history-backed `patched(...)` discriminator.
  */
 
 import { ApplicationFailure } from "@temporalio/workflow";
@@ -9,17 +8,8 @@ import {
   isCurrentOrchestrationPolicyVersion,
 } from "../contracts/enums.js";
 
-/**
- * Native/new TA030 Workflow histories must freeze current policy 1.1.0.
- * Replay of histories without the current-policy patch must skip this gate.
- */
-export function assertNativeCurrentOrchestrationPolicy(
-  currentPolicyAuthorityEnabled: boolean,
-  version: string,
-): void {
-  if (!currentPolicyAuthorityEnabled) {
-    return;
-  }
+/** Workflow inputs must carry the current orchestration policy version. */
+export function assertCurrentOrchestrationPolicy(version: string): void {
   if (isCurrentOrchestrationPolicyVersion(version)) {
     return;
   }
