@@ -12,8 +12,11 @@ the web session are in identity and access. Rate limits of the HTTP boundary bel
 ## Legal documents
 
 - **POL-001**: No legal document is published on lewo.app. The production registry holds no approved Terms of Service and no approved
-  Privacy Notice, so every synchronization on lewo.app returns `policy_unavailable` by POL-012 and nobody passes the account gate. The
-  initial migration seeds no document and the administration command of POL-023 has no command that publishes one.
+  Privacy Notice. While the closed preview of OPS-058 is on, the policy runs in the mode without documents (POL-009), so a person with
+  the preview password and a verified email passes the account gate without a document. While it is off, the application bound to
+  `lewo-prod` does not start (OPS-061); a process of the mode with documents over this registry would return `policy_unavailable` on every
+  synchronization by POL-012. The initial migration seeds no document and the administration command of POL-023 has no command that
+  publishes one.
 - **POL-002**: The development drafts of the Terms of Service and the Privacy Notice written for 004 are kept with unchanged text and unapproved in
   [`docs/legal-drafts/`](../legal-drafts/). They are not served by the application and are not entries of the registry.
 
@@ -43,7 +46,11 @@ the web session are in identity and access. Rate limits of the HTTP boundary bel
 - **POL-009**: The policy makes two independent decisions: product access is `allowed`, `denied` or `unavailable`; required consent is
   `satisfied`, `unsatisfied` or `unavailable`. The public state is `policy_unavailable` when either decision is unavailable, otherwise
   `subscription_required` when access is denied, otherwise `consent_required` when consent is unsatisfied, otherwise `eligible`. Only
-  `allowed` with `satisfied` gives `eligible`.
+  `allowed` with `satisfied` gives `eligible`. The policy is built in one of two modes, fixed for the life of the process: with documents
+  or without documents. The process uses the mode without documents exactly when the closed preview of OPS-058 is on. In that mode the
+  registry counts as valid for both decisions (POL-012), consent follows POL-013, and the state body lists no document. Every other rule
+  of access stays, so a revision saved in one mode is checked again by the other mode on the next synchronization (POL-020): when the
+  preview is switched off, a person must accept the current documents again.
 - **POL-010**: The open beta ends at the end instant of the latest beta revision; the seeded revision ends at 2027-12-30T21:00:00Z. Before
   that instant access is allowed. At and after it access is allowed only with an active entitlement and denied otherwise. Without a beta
   revision, with an invalid registry or with an invalid entitlement interval access is unavailable. The time is the PostgreSQL
@@ -54,10 +61,14 @@ the web session are in identity and access. Rate limits of the HTTP boundary bel
 - **POL-012**: A document of the registry has a purpose `terms` or `privacy`, a version, a SHA-256 digest, an effective time, a locale, a
   source URL, the applicability `all`, the mark required, an approval mark, a controller and a contact. The current document of a purpose
   is the one with the latest effective time not after now whose source belongs to the origin of POL-014. The registry is valid only when
-  both current documents exist and are approved. When it is not valid, access and consent are unavailable and no document is shown.
+  both current documents exist and are approved. In the mode with documents, when it is not valid, access and consent are unavailable
+  and no document is shown. In the mode without documents (POL-009) the registry counts as valid for the decision, whatever it holds, and
+  no document is shown.
 - **POL-013**: Required consent is satisfied only when the email is verified, the current evidence of the principal holds exactly once the
   purpose, version and digest of each current document, and the representation "I am 18 or older" is given. No date of birth is collected.
-  A verified email alone never satisfies consent.
+  In the mode with documents a verified email alone never satisfies consent. In the mode without documents (POL-009) required consent is
+  satisfied exactly when the email is verified: no document and no adult representation is required, and no acceptance is recorded; a
+  validly shaped acceptance returns HTTP 409 `operation_conflict`.
 - **POL-014**: A process binds the document origin once at start from its environment. Without a context or with `lewo-prod` only sources
   under `https://lewo.app/legal/` count. The context `lewo-test` requires the Firebase project `lewo-test` and counts only sources under
   `https://test.lewo.app/legal/`. Any other combination stops the start of the process. A request cannot change the binding.

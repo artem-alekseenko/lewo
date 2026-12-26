@@ -1,7 +1,7 @@
 # Delivery and operation
 
 Prefix `OPS`. This module describes how the product runs: the runtime shape, the security limits, observability, cost, dependencies, the
-restore drill, the test stand, CI, the image build, the image checks and the release to lewo.app.
+restore drill, the test stand, CI, the image build, the image checks, the release to lewo.app and the closed preview.
 Coverage: [`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `SEC`, `OBS`, `COST`, `DEPENDENCY` and ADR-0006),
 [`006.md`](../../specs/031-current-state-baseline/coverage/006.md), [`009.md`](../../specs/031-current-state-baseline/coverage/009.md),
 [`013.md`](../../specs/031-current-state-baseline/coverage/013.md), [`014.md`](../../specs/031-current-state-baseline/coverage/014.md),
@@ -271,3 +271,36 @@ recovery are in the [release runbook](../../deploy/ansible/production-image-rele
   when the write fails.
 - **OPS-057**: A manual run on `main` with `revision`, `source_run` and `source_attempt` replays the release of a prepared candidate only for
   the exact current tip of `main`.
+
+## Closed preview
+
+While the site is not open to the public, a page that asks for one shared login and password closes it. The code is in
+`backend/crates/api_runtime/src/http/preview_gate.rs`; the settings are passed on by both Compose files and, on the stand, read from
+`secrets/preview.env`. Operator procedures stay in the [closed preview runbook](../../deploy/ansible/closed-preview-runbook.md). The
+preview gives no identity: people still sign in with Firebase, and the account policy runs without documents while it is on (POL-009).
+
+- **OPS-058**: The closed preview is on when `LEWO_PREVIEW_LOGIN` and `LEWO_PREVIEW_PASSWORD_SHA256` are both set and not empty, and off
+  when both are absent or empty. Only one of them, a login longer than 64 characters or a hash that is not 64 lowercase hexadecimal
+  characters stops the start. No log, error or debug output contains either value. While the preview is on, a layer around the whole
+  router answers a request without a valid preview cookie (OPS-060) before authentication and before any database query: a `GET` or
+  `HEAD` of a page path gets HTTP 200 with the preview page of OPS-059; a path under `/api/` gets HTTP 401 with the code `preview_closed`;
+  a path under `/assets/`, `/sw.js`, any other path whose last segment contains a dot and any other method get HTTP 404. These answers
+  send `Cache-Control: no-store`. `/live`, `/ready`, the stylesheet `/preview/style.css` and the form target `/preview/sign-in` stay open.
+  While the preview is off, no route or answer changes.
+- **OPS-059**: The preview page is in Russian, works without a script, has labelled login and password fields and announces its error
+  with `role="alert"`. The page and its stylesheet send `Cache-Control: no-store`, `X-Robots-Tag: noindex` and a Content Security Policy
+  without `unsafe-inline` that allows only the stylesheet of the same origin and a form sent to the same origin. The form sends `login`
+  and `password` with `POST` as a form body. A match answers HTTP 303 to `/` and sets the cookie of OPS-060; any other login or password
+  answers HTTP 401 with the page and the message that the login or the password does not fit, without telling which. Both are compared
+  as SHA-256 digests in constant time. A body over 1 KiB answers HTTP 413 with the page. Each abuse scope (OPS-010) may send 10 forms a
+  minute; the next one answers HTTP 429 with `Retry-After` and the page, from a key map of at most 10,000 scopes held in the memory of
+  the process.
+- **OPS-060**: The preview cookie `__Host-lewo_preview` has `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax` and a lifetime of 30 days. It
+  holds only its end time in Unix seconds and an HMAC-SHA-256 of it under a key derived from the operation digest key
+  (`LEWO_KEY_OPERATION_DIGEST_HMAC_PATH`), the login and the password hash. The server accepts it only while its clock is before the end
+  time and the HMAC matches, so a changed value or end time, and every cookie issued before a change of the login or the password, is
+  refused.
+- **OPS-061**: An application bound to the Firebase project `lewo-prod` with the closed preview off asks the account policy once, before
+  it listens, whether the document registry is valid by POL-012. When it is not valid, or cannot be read, the process does not start;
+  its error names the two settings of OPS-058 and, for an invalid registry, the missing approved documents. Another Firebase project, or
+  the preview on, skips this check and starts with an empty registry.
