@@ -52,6 +52,15 @@ built is listed only under "Not built" in this file.
   safe fallback flows, and no Safari.app run exists.
 - Screen-reader runs on Windows and macOS: none is recorded; the onboarding screens are checked only by axe-core.
 
+### Delivery and operation
+
+- Owner export and deletion: the contributions of `identity_access`, `language_profile` and `onboarding` (OPS-013, OPS-014) are called by no
+  route, command or worker, so no owner can obtain an export or a deletion, and the deadlines of 30 days for the active store and 90 days
+  for backups are not enforced.
+- Alert delivery: alerts exist only as log records and counted outcomes (OPS-019); the repository sends no alert to a person, and its
+  collector configuration exports traces and metrics only to the debug output.
+- Measuring the infrastructure cost of the running service: only the projected worksheet of OPS-022 exists.
+
 ## Coverage
 
 The coverage of each old specification is in
