@@ -159,7 +159,8 @@ format of 001.
 
 **Measurable Acceptance Criteria**:
 
-- **AC-US5-001**: Outside refusal tests and raw dictionary fixtures, no interface text or locale list names `ar` or `he`.
+- **AC-US5-001**: No product source file holds interface texts in `ar` or `he` or lists them as interface locales. Allowed in tests: a refused
+  locale, right-to-left content, contract fixtures, made-up catalogues and raw dictionary fixtures.
 
 ## Requirements *(mandatory)*
 
@@ -168,7 +169,7 @@ format of 001.
 - **FR-001 Return point.** Before the first deletion the tag `before-031-baseline` marks the last revision with the old files. Pushing the
   tag needs the owner's approval.
 - **FR-002 Current specification.** One directory describes the valid product rules by module: identity and access, account policy,
-  language profile, onboarding, knowledge, learning, web client, delivery and operation. Requirements have stable identifiers without task
+  language profile, onboarding, knowledge, learning, web client, delivery and operation, development process. Requirements have stable identifiers without task
   numbers. It states what is not built yet and does not present it as working.
 - **FR-003 Coverage table.** The table of User Story 1 is made before any deletion and stays in the feature directory until the owner
   accepts it.
@@ -192,9 +193,12 @@ format of 001.
   imports and by the campaign of AC-US4-001.
 - **FR-012 Orchestrator data.** The reset command lists what it deletes and keeps, refuses while a campaign is not finished, and needs the
   owner's approval of that list. Unaccepted work is first saved in `wip/` branches.
-- **FR-013 Reports.** Files of `artifacts/` that code or CI reads move beside their reader. The others are deleted.
+- **FR-013 Reports.** Files of `artifacts/` that code or CI reads or writes keep their path. The others are deleted.
 - **FR-014 Execution.** Product tasks run through Temporal. Changes of the orchestrator are made directly, because it must not replace itself
-  during a campaign, and start after the product campaign has ended.
+  during a campaign, and start after the product campaign has ended. The old specifications are deleted in one separate commit after the
+  owner accepts the coverage table.
+- **FR-015 No new replay branches.** The orchestrator is changed only while no campaign is running or paused, so a change needs no
+  `patched(` branch. `AGENTS.md` states this rule.
 
 ### Key Entities
 
