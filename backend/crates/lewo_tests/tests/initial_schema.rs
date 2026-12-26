@@ -3,7 +3,11 @@
 //! the same schema as one built by the reviewed migrator.
 //!
 //! Compared per object, by name: tables, columns with type, default and nullability (not their
-//! order), constraints, indexes, functions and triggers. Comments are not compared.
+//! order), constraints, indexes, functions, triggers, owners, grants on schemas, tables, columns
+//! and functions, default privileges, role attributes, memberships and search paths, and every
+//! row in a table without its time of insertion. Comments are not compared.
+//!
+//! Roles are shared by all databases of one server, so each side is built in its own server.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -14,8 +18,28 @@ use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
 
+/// `{SORTED_ACL_START} <aclitem[]> {SORTED_ACL_END}` gives the items as sorted text.
+const SORTED_ACL_START: &str =
+    "pg_catalog.array_to_string(ARRAY(SELECT x::text FROM pg_catalog.unnest(";
+const SORTED_ACL_END: &str = ") x ORDER BY 1), ' ')";
+
 const USER_SCHEMAS: &str = "n.nspname NOT IN ('pg_catalog', 'information_schema') \
      AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'";
+
+/// Differences allowed by FR-007 (order of columns, comments, the migration ledger and the seeded
+/// end of the open beta). Each entry is the start of a snapshot key. Nothing else may be listed.
+const ALLOWED_DIFFERENCES: &[&str] = &[];
+
+/// Columns that hold the time a row was inserted (for the ledger also how long its migration
+/// took), as `schema.table.column`. Left out of rows.
+const INSERTION_TIME_COLUMNS: &[&str] = &[
+    "account_policy.beta_revisions.recorded_at",
+    "knowledge.source_declarations.declared_at",
+    "onboarding.experiment_configurations.updated_at",
+    "onboarding.onboarding_feature_configurations.updated_at",
+    "public._sqlx_migrations.installed_on",
+    "public._sqlx_migrations.execution_time",
+];
 
 /// Migrator over the copy of the old files, in the same global order as the reviewed one.
 fn migrator_before_031() -> Migrator {
@@ -139,7 +163,151 @@ fn snapshot_queries() -> Vec<(&'static str, String)> {
                   WHERE NOT t.tgisinternal AND {USER_SCHEMAS}"
             ),
         ),
+        (
+            "owner",
+            format!(
+                "SELECT 'schema ' || n.nspname, pg_catalog.pg_get_userbyid(n.nspowner)
+                   FROM pg_catalog.pg_namespace n
+                  WHERE {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'relation ' || n.nspname || '.' || c.relname,
+                        pg_catalog.pg_get_userbyid(c.relowner)
+                   FROM pg_catalog.pg_class c
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'function ' || n.nspname || '.' || p.proname
+                        || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',
+                        pg_catalog.pg_get_userbyid(p.proowner)
+                   FROM pg_catalog.pg_proc p
+                   JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                  WHERE {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'type ' || n.nspname || '.' || t.typname,
+                        pg_catalog.pg_get_userbyid(t.typowner)
+                   FROM pg_catalog.pg_type t
+                   JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+                  WHERE t.typtype IN ('d', 'e', 'r', 'm') AND {USER_SCHEMAS}"
+            ),
+        ),
+        (
+            "grant",
+            format!(
+                "SELECT 'schema ' || n.nspname,
+                        {SORTED_ACL_START} coalesce(n.nspacl,
+                            pg_catalog.acldefault('n', n.nspowner)) {SORTED_ACL_END}
+                   FROM pg_catalog.pg_namespace n
+                  WHERE {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'relation ' || n.nspname || '.' || c.relname,
+                        {SORTED_ACL_START} coalesce(c.relacl, pg_catalog.acldefault(
+                            CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::\"char\",
+                            c.relowner)) {SORTED_ACL_END}
+                   FROM pg_catalog.pg_class c
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'column ' || n.nspname || '.' || c.relname || '.' || a.attname,
+                        {SORTED_ACL_START} a.attacl {SORTED_ACL_END}
+                   FROM pg_catalog.pg_attribute a
+                   JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  WHERE a.attacl IS NOT NULL AND a.attnum > 0 AND NOT a.attisdropped
+                    AND {USER_SCHEMAS}
+                 UNION ALL
+                 SELECT 'function ' || n.nspname || '.' || p.proname
+                        || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',
+                        {SORTED_ACL_START} coalesce(p.proacl,
+                            pg_catalog.acldefault('f', p.proowner)) {SORTED_ACL_END}
+                   FROM pg_catalog.pg_proc p
+                   JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                  WHERE {USER_SCHEMAS}"
+            ),
+        ),
+        (
+            "default_privilege",
+            format!(
+                "SELECT pg_catalog.pg_get_userbyid(d.defaclrole) || ' '
+                        || coalesce(n.nspname, '*') || ' ' || d.defaclobjtype::text,
+                        {SORTED_ACL_START} d.defaclacl {SORTED_ACL_END}
+                   FROM pg_catalog.pg_default_acl d
+                   LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace"
+            ),
+        ),
+        (
+            "role",
+            "SELECT r.rolname,
+                    'super=' || r.rolsuper::text || ' inherit=' || r.rolinherit::text
+                    || ' createrole=' || r.rolcreaterole::text
+                    || ' createdb=' || r.rolcreatedb::text
+                    || ' login=' || r.rolcanlogin::text
+                    || ' replication=' || r.rolreplication::text
+                    || ' bypassrls=' || r.rolbypassrls::text
+                    || ' connlimit=' || r.rolconnlimit::text
+                    || ' valid_until=' || coalesce(r.rolvaliduntil::text, '-')
+               FROM pg_catalog.pg_roles r
+              WHERE r.rolname NOT LIKE 'pg\\_%'"
+                .to_owned(),
+        ),
+        (
+            "membership",
+            "SELECT pg_catalog.pg_get_userbyid(m.member) || ' in '
+                    || pg_catalog.pg_get_userbyid(m.roleid) || ' by '
+                    || pg_catalog.pg_get_userbyid(m.grantor),
+                    'admin=' || m.admin_option::text || ' inherit=' || m.inherit_option::text
+                    || ' set=' || m.set_option::text
+               FROM pg_catalog.pg_auth_members m"
+                .to_owned(),
+        ),
+        (
+            "role_setting",
+            "SELECT coalesce(pg_catalog.pg_get_userbyid(nullif(s.setrole, 0::oid)), '*') || ' in '
+                    || CASE WHEN s.setdatabase = 0::oid THEN '*'
+                            WHEN d.datname = pg_catalog.current_database() THEN 'this'
+                            ELSE d.datname END,
+                    pg_catalog.array_to_string(s.setconfig, ' ')
+               FROM pg_catalog.pg_db_role_setting s
+               LEFT JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase"
+                .to_owned(),
+        ),
     ]
+}
+
+/// Every row of every table as JSON without the columns of [`INSERTION_TIME_COLUMNS`].
+/// Key `row <table> <json>`, value the number of equal rows.
+async fn read_rows(pool: &PgPool, out: &mut Snapshot) -> Result<()> {
+    let tables: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT n.nspname || '.' || c.relname,
+                pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+           FROM pg_catalog.pg_class c
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind = 'r' AND {USER_SCHEMAS}"
+    )))
+    .fetch_all(pool)
+    .await
+    .context("list tables")?;
+    for (name, quoted) in tables {
+        let prefix = format!("{name}.");
+        let left_out: Vec<String> = INSERTION_TIME_COLUMNS
+            .iter()
+            .filter_map(|column| column.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        // `quoted` comes from quote_ident on catalogue names.
+        let rows: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT (pg_catalog.to_jsonb(snapshot_row.*) - $1::text[])::text
+               FROM {quoted} snapshot_row"
+        )))
+        .bind(left_out)
+        .fetch_all(pool)
+        .await
+        .with_context(|| format!("read rows of {name}"))?;
+        for (row,) in rows {
+            let count = out.entry(format!("row {name} {row}")).or_default();
+            let next = count.parse::<u64>().unwrap_or(0) + 1;
+            *count = next.to_string();
+        }
+    }
+    Ok(())
 }
 
 async fn snapshot(pool: &PgPool) -> Result<Snapshot> {
@@ -157,13 +325,19 @@ async fn snapshot(pool: &PgPool) -> Result<Snapshot> {
             );
         }
     }
+    read_rows(pool, &mut out).await?;
     Ok(out)
 }
 
-/// One line per object that exists on one side only or differs.
+/// One line per object that exists on one side only or differs and is not allowed.
 fn differences(before_031: &Snapshot, reviewed: &Snapshot) -> Vec<String> {
     let keys: BTreeSet<&String> = before_031.keys().chain(reviewed.keys()).collect();
     keys.into_iter()
+        .filter(|key| {
+            !ALLOWED_DIFFERENCES
+                .iter()
+                .any(|allowed| key.starts_with(allowed))
+        })
         .filter_map(|key| match (before_031.get(key), reviewed.get(key)) {
             (Some(_), None) => Some(format!("only before 031: {key}")),
             (None, Some(_)) => Some(format!("only reviewed: {key}")),
@@ -177,12 +351,15 @@ fn differences(before_031: &Snapshot, reviewed: &Snapshot) -> Vec<String> {
 
 #[tokio::test]
 async fn initial_schema_matches_migrations_before_031() -> Result<()> {
-    let env = PostgresTestEnv::start().await?;
-    let (old_db, old_pool) = build_before_031(&env).await?;
-    let (new_db, new_pool) = build_reviewed(&env).await?;
+    let (old_env, new_env) = tokio::try_join!(PostgresTestEnv::start(), PostgresTestEnv::start())?;
+    let (old_db, old_pool) = build_before_031(&old_env).await?;
+    let (new_db, new_pool) = build_reviewed(&new_env).await?;
 
     let before_031 = snapshot(&old_pool).await?;
     let reviewed = snapshot(&new_pool).await?;
+    // Kinds the migrations produce. `default_privilege` is compared but not listed: the only
+    // statement, `ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC`, equals the
+    // built-in default, so PostgreSQL keeps no pg_default_acl row on either side.
     for kind in [
         "table",
         "column",
@@ -190,6 +367,12 @@ async fn initial_schema_matches_migrations_before_031() -> Result<()> {
         "index",
         "function",
         "trigger",
+        "owner",
+        "grant",
+        "role",
+        "membership",
+        "role_setting",
+        "row",
     ] {
         assert!(
             before_031
@@ -214,9 +397,9 @@ async fn initial_schema_matches_migrations_before_031() -> Result<()> {
 
 #[tokio::test]
 async fn initial_schema_finds_one_altered_object() -> Result<()> {
-    let env = PostgresTestEnv::start().await?;
-    let (old_db, old_pool) = build_before_031(&env).await?;
-    let (new_db, new_pool) = build_reviewed(&env).await?;
+    let (old_env, new_env) = tokio::try_join!(PostgresTestEnv::start(), PostgresTestEnv::start())?;
+    let (old_db, old_pool) = build_before_031(&old_env).await?;
+    let (new_db, new_pool) = build_reviewed(&new_env).await?;
 
     sqlx::query(
         "ALTER TABLE identity_access.product_users ALTER COLUMN created_at SET DEFAULT now()",
@@ -233,6 +416,51 @@ async fn initial_schema_finds_one_altered_object() -> Result<()> {
         found[0]
     );
     assert!(found[0].contains("default=now()"), "{}", found[0]);
+
+    old_pool.close().await;
+    new_pool.close().await;
+    old_db.cleanup().await?;
+    new_db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn initial_schema_finds_one_altered_grant_and_one_altered_seed() -> Result<()> {
+    let (old_env, new_env) = tokio::try_join!(PostgresTestEnv::start(), PostgresTestEnv::start())?;
+    let (old_db, old_pool) = build_before_031(&old_env).await?;
+    let (new_db, new_pool) = build_reviewed(&new_env).await?;
+
+    sqlx::query("GRANT DELETE ON identity_access.product_users TO lewo_identity_access")
+        .execute(&old_pool)
+        .await
+        .context("alter one grant")?;
+    sqlx::query(
+        "UPDATE onboarding.onboarding_feature_configurations SET configuration_version = 'v2'
+          WHERE feature_key = 'language-profile-onboarding-enabled'",
+    )
+    .execute(&old_pool)
+    .await
+    .context("alter one seed")?;
+
+    let found = differences(&snapshot(&old_pool).await?, &snapshot(&new_pool).await?);
+    assert_eq!(found.len(), 3, "differences:\n{}", found.join("\n"));
+    assert!(
+        found.iter().any(|line| {
+            line.starts_with("changed: grant relation identity_access.product_users\n")
+        }),
+        "the grant is found:\n{}",
+        found.join("\n")
+    );
+    let seed = "row onboarding.onboarding_feature_configurations ";
+    for side in ["only before 031: ", "only reviewed: "] {
+        assert!(
+            found
+                .iter()
+                .any(|line| line.starts_with(&format!("{side}{seed}"))),
+            "the seed is found on side {side}:\n{}",
+            found.join("\n")
+        );
+    }
 
     old_pool.close().await;
     new_pool.close().await;
