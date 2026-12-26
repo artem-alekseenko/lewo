@@ -9,7 +9,7 @@ database, the test stand or `lewo.app`.
 
 ## Phase 1: User Story 2 – Documents are not needed while the site is closed (P1)
 
-- [ ] T001 [US2] Give the account policy a mode without documents, chosen when AccountPolicyRuntime is built in backend/crates/account_policy/src/interface/mod.rs and used by the evaluation in application/mod.rs, as FR-006 states. Both existing constructors keep requiring documents. Tests show that with an empty registry a verified email gives eligible with no document, that an unverified email and denied access do not, and that the same principal gets consent_required from a runtime that requires documents over the same stored revisions once a valid registry exists (FR-006, AC-US2-001, AC-US2-002) (depends: none) (validation: cargo-clippy; cargo-package-filter:account_policy:application; cargo-package-filter:account_policy:interface)
+- [x] T001 [US2] Give the account policy a mode without documents, chosen when AccountPolicyRuntime is built in backend/crates/account_policy/src/interface/mod.rs and used by the evaluation in application/mod.rs, as FR-006 states. Both existing constructors keep requiring documents. Tests show that with an empty registry a verified email gives eligible with no document, that an unverified email and denied access do not, and that the same principal gets consent_required from a runtime that requires documents over the same stored revisions once a valid registry exists (FR-006, AC-US2-001, AC-US2-002) (depends: none) (validation: cargo-clippy; cargo-package-filter:account_policy:application; cargo-package-filter:account_policy:interface)
 
 ## Phase 2: User Story 1 – A closed site shows only the preview page (P1)
 

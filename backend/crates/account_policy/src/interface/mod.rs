@@ -5,6 +5,7 @@
 //! this module's private infrastructure namespace. Secrets and SQL remain private.
 //! Policy principals are written only through that provision port (FR-008, ADR-0001).
 
+pub use crate::application::DocumentMode;
 use crate::application::{
     Mutation, PolicyError, PolicyRetryClass, PolicyState, SynchronizePolicy,
     document_origin::DocumentOriginBinding,
@@ -174,14 +175,34 @@ impl AccountPolicyRuntime {
         provisioner: Arc<dyn ProvisionPolicyPrincipal>,
         binding: DocumentOriginBinding,
     ) -> Result<Self, PolicyError> {
+        Self::with_document_mode(pool, secret, provisioner, binding, DocumentMode::Required)
+    }
+
+    /// Same facade as [`Self::with_document_origin`], with the document requirement
+    /// fixed to `mode` for the runtime's lifetime. [`DocumentMode::NotRequired`] is
+    /// the closed-preview mode of FR-006; process configuration selects it.
+    pub fn with_document_mode(
+        pool: PgPool,
+        secret: Vec<u8>,
+        provisioner: Arc<dyn ProvisionPolicyPrincipal>,
+        binding: DocumentOriginBinding,
+        mode: DocumentMode,
+    ) -> Result<Self, PolicyError> {
         Ok(Self {
             digest: PrincipalDigest::new(secret)?,
-            sync: Arc::new(SynchronizePolicy::new(
+            sync: Arc::new(SynchronizePolicy::with_document_mode(
                 Arc::new(Repository::new(pool, binding.source_pattern())),
                 provisioner,
+                mode,
             )),
             telemetry: Arc::new(NoopPolicyTelemetry),
         })
+    }
+
+    /// Document requirement chosen when this runtime was built.
+    #[must_use]
+    pub fn document_mode(&self) -> DocumentMode {
+        self.sync.document_mode()
     }
 
     /// Install the process telemetry sink. The sink receives a closed signal only.
@@ -316,6 +337,41 @@ mod tests {
         assert!(rendered.contains("REDACTED"));
         assert!(!rendered.to_ascii_lowercase().contains("5a5a5a"));
         assert!(!rendered.contains(&hex::encode(SECRET)));
+    }
+
+    #[tokio::test]
+    async fn existing_constructors_require_documents_and_the_mode_is_chosen_at_build() {
+        let new =
+            AccountPolicyRuntime::new(lazy_pool(), SECRET.to_vec(), Arc::new(ClosedProvisioner))
+                .expect("new");
+        assert_eq!(new.document_mode(), DocumentMode::Required);
+        let origin = AccountPolicyRuntime::with_document_origin(
+            lazy_pool(),
+            SECRET.to_vec(),
+            Arc::new(ClosedProvisioner),
+            DocumentOriginBinding::production(),
+        )
+        .expect("with origin");
+        assert_eq!(origin.document_mode(), DocumentMode::Required);
+        let preview = AccountPolicyRuntime::with_document_mode(
+            lazy_pool(),
+            SECRET.to_vec(),
+            Arc::new(ClosedProvisioner),
+            DocumentOriginBinding::production(),
+            DocumentMode::NotRequired,
+        )
+        .expect("without documents");
+        assert_eq!(preview.document_mode(), DocumentMode::NotRequired);
+        assert!(matches!(
+            AccountPolicyRuntime::with_document_mode(
+                lazy_pool(),
+                b"too-short-secret".to_vec(),
+                Arc::new(ClosedProvisioner),
+                DocumentOriginBinding::production(),
+                DocumentMode::NotRequired,
+            ),
+            Err(PolicyError::Unavailable)
+        ));
     }
 
     #[tokio::test]
