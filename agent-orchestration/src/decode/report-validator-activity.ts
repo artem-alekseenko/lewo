@@ -50,7 +50,7 @@ export function decodeValidateImplementationReportActivityResult(
     };
   }
   if (value.kind === "rejected") {
-    // Pre-TA024: exact { kind, code }. TA024 may add protocolDiagnostic only
+    // Exact { kind, code }, which may add protocolDiagnostic only
     // for implementation_report_invalid (never for stronger trust-boundary codes).
     if (
       !("protocolDiagnostic" in value) ||
@@ -94,7 +94,7 @@ export function decodeValidateReviewResultActivityResult(
     };
   }
   if (value.kind === "rejected") {
-    // Pre-TA023: exact { kind, code }. TA023 may add protocolDiagnostic.
+    // Exact { kind, code }, which may add protocolDiagnostic.
     if (
       !("protocolDiagnostic" in value) ||
       value.protocolDiagnostic === undefined

@@ -1,7 +1,7 @@
 //! T155 experiment assignment and feature/experiment fail-safe delivery.
 //!
 //! Hits `POST /api/v1/onboarding/screen-documents:resolve` after reviewed feature
-//! seed `3004` and experiment seed `3005`. Assigned documents include sticky
+//! seed and experiment seed of `3001`. Assigned documents include sticky
 //! assignment plus a bound timing anchor. Feature enablement and experiment
 //! activation remain independent (FR-EXP-001). Assignment and document receipt
 //! do not create counted exposures (FR-EXP-006, RISK-007, AC-US3-003). Stopped

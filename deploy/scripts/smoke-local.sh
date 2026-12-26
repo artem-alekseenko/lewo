@@ -7,7 +7,7 @@
 #   - application image/process runs as numeric non-root user 65532
 #   - migrate one-shot completes before the app starts
 #   - catalogue-import runs after migrate and before the app
-#   - onboarding feature seed migration 3004 is present
+#   - onboarding initial migration 3001 with the feature seed is present
 #
 # Secrets, tokens, and interpolated Compose config are never printed.
 
@@ -37,7 +37,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE_FILE="${REPO_ROOT}/deploy/compose.yaml"
 CONTAINERFILE="${REPO_ROOT}/deploy/Containerfile"
-FEATURE_SEED="${REPO_ROOT}/backend/migrations/onboarding/3004_seed_language_profile_onboarding_feature.sql"
+FEATURE_SEED="${REPO_ROOT}/backend/migrations/onboarding/3001_onboarding.sql"
 FEATURE_KEY="language-profile-onboarding-enabled"
 NONROOT_USER="65532:65532"
 BASE_URL="${LEWO_SMOKE_BASE_URL:-http://127.0.0.1:8080}"
@@ -160,7 +160,7 @@ check_topology() {
 
   grep -F "${FEATURE_KEY}" "${FEATURE_SEED}" >/dev/null \
     || fail "feature seed must name ${FEATURE_KEY}"
-  pass "onboarding feature seed migration 3004 is present"
+  pass "onboarding feature seed migration 3001 is present"
 
   assert_service_user_nonroot "app"
   assert_service_user_nonroot "migrate"
@@ -388,14 +388,14 @@ check_runtime_docker() {
   local seed_row feature_row
   seed_row="$(compose exec -T postgres \
     psql -U lewo_migrate -d lewo -tAc \
-    "SELECT 1 FROM public._sqlx_migrations WHERE version = 3004")"
-  [[ "${seed_row}" == "1" ]] || fail "applied ledger does not include feature seed 3004"
+    "SELECT 1 FROM public._sqlx_migrations WHERE version = 3001")"
+  [[ "${seed_row}" == "1" ]] || fail "applied ledger does not include feature seed 3001"
 
   feature_row="$(compose exec -T postgres \
     psql -U lewo_migrate -d lewo -tAc \
     "SELECT 1 FROM onboarding.onboarding_feature_configurations WHERE feature_key = '${FEATURE_KEY}' AND enabled = true AND default_behavior = 'guided'")"
   [[ "${feature_row}" == "1" ]] || fail "onboarding feature seed row ${FEATURE_KEY} is missing"
-  pass "applied onboarding feature seed 3004 (${FEATURE_KEY}) is present"
+  pass "applied onboarding feature seed 3001 (${FEATURE_KEY}) is present"
 }
 
 main() {

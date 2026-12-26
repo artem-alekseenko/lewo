@@ -1463,7 +1463,7 @@ describe("TA017 forged external start payload rejection", () => {
           taskQueue: TASK_QUEUES.orchestration,
           args: [
             {
-              schemaVersion: "development-run-checkpoint/1",
+              schemaVersion: "development-run-checkpoint/7",
               plan: {},
               completed: [],
               executionBaseRevision: ZERO_REVISION,

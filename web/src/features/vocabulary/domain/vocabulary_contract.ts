@@ -2,7 +2,7 @@
  * Vocabulary v1 wire types (T039).
  *
  * Mirrors the generated JSON Schema in
- * `specs/018-vocabulary-core/contracts/generated/json-schema/` (TypeSpec source
+ * `contracts/vocabulary/generated/json-schema/` (TypeSpec source
  * `contracts/v1/models.tsp`). Values typed here are only produced after AJV
  * validation against those schemas in `infrastructure/vocabulary_validate.ts`.
  *

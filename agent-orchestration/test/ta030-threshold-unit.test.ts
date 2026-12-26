@@ -55,6 +55,7 @@ import {
 import { evaluateCampaignContinuationPolicy } from "../src/pure/development-run-continuation-policy.js";
 import { addCampaignUsage } from "../src/pure/resource-usage.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
+import { runningCampaignStatus } from "./helpers/development-run-formats.js";
 
 const REPO_KEY = "ta030-threshold";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -720,6 +721,7 @@ describe("TA030 correction #3 — configurable continuation safety threshold", (
     assert.throws(
       () =>
         decodeDevelopmentRunStatus({
+          ...runningCampaignStatus(1),
           stage: "PAUSED",
           planDigest: plan.planDigest,
           activeTaskKey: "t001",
@@ -739,6 +741,7 @@ describe("TA030 correction #3 — configurable continuation safety threshold", (
       DecodeError,
     );
     const paused = decodeDevelopmentRunStatus({
+      ...runningCampaignStatus(1),
       stage: "PAUSED",
       planDigest: plan.planDigest,
       activeTaskKey: null,

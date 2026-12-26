@@ -17,7 +17,7 @@ import {
 const APPLICATION_ORIGIN = "https://app.example.test";
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/018-vocabulary-core/contracts/fixtures/v1",
+  "../../../contracts/vocabulary/fixtures/v1",
 );
 
 function readFixture(relativePath: string): Record<string, unknown> {

@@ -395,14 +395,6 @@ export class CommitService {
       );
     }
 
-    // v1 lacks digest-bound base provenance — fail closed for TA012 commit.
-    if (authorization.schemaVersion !== "review-snapshot-authorization/2") {
-      failCommit(
-        "commit_authorization_invalid",
-        "review snapshot authorization v1 cannot authorize commit",
-      );
-    }
-
     // Reverify stored artifacts / evidence digests
     try {
       this.artifactStore.verify({
@@ -524,12 +516,6 @@ export class CommitService {
       );
     }
     const tombstone = tombstoneLookup.value;
-    if (tombstone.schemaVersion !== "workspace-cleanup/2") {
-      failCommit(
-        "commit_authorization_invalid",
-        "workspace cleanup tombstone v1 cannot authorize commit",
-      );
-    }
     if (tombstone.repositoryKey !== authority.repositoryKey) {
       failCommit(
         "orchestration_invariant_failed",

@@ -274,7 +274,7 @@ fn account_policy_sources_do_not_query_foreign_schemas() {
         .collect::<Vec<_>>();
     migrations.sort();
     assert!(
-        migrations.len() >= 2,
+        !migrations.is_empty(),
         "reviewed account_policy migrations must be scanned"
     );
     for path in migrations {

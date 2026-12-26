@@ -103,7 +103,7 @@ fn read_built_page(dist: &Path, relative: &str) -> String {
 }
 
 async fn static_response(root: &Path, method: &str, uri: &str) -> (StatusCode, String, String) {
-    let service = StaticAssetService::new(root).expect("absolute dist");
+    let service = StaticAssetService::new(root, "default-src 'self'").expect("absolute dist");
     let app = router_shell_with_static_assets(service);
     let response = app
         .oneshot(

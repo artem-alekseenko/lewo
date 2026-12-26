@@ -1,7 +1,6 @@
 import {
   ApplicationFailure,
   CancellationScope,
-  patched,
   proxyActivities,
   workflowInfo,
 } from "@temporalio/workflow";
@@ -57,15 +56,11 @@ export async function CommitTaskWorkflow(
       "orchestration_invariant_failed",
     );
   }
-  // Standalone executions record the format in the Activity payload so a
-  // retry of an already scheduled Activity keeps its original commit identity.
-  const conventional = definition !== undefined || patched("commit-message-conventional-v1");
-
   return await CancellationScope.nonCancellable(async () =>
     commit.commitAcceptedRevision({
       ...input,
       commitTimestampUnixSeconds,
-      ...(conventional ? { commitMessageFormat: "conventional/1" } : {}),
+      commitMessageFormat: "conventional/1",
     }),
   );
 }

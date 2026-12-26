@@ -563,13 +563,13 @@ fn contract_typespec_every_protected_operation_includes_account_access_unavailab
     let loader = FixtureLoader::from_repo_root()?;
     let service_path = loader
         .repo_root()
-        .join("specs/001-language-profile-onboarding/contracts/v1/service.tsp");
+        .join("contracts/onboarding/v1/service.tsp");
     let errors_path = loader
         .repo_root()
-        .join("specs/001-language-profile-onboarding/contracts/v1/errors.tsp");
-    let openapi_path = loader.repo_root().join(
-        "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
-    );
+        .join("contracts/onboarding/v1/errors.tsp");
+    let openapi_path = loader
+        .repo_root()
+        .join("contracts/onboarding/generated/openapi/lewo-onboarding.v1.openapi.yaml");
 
     let service = fs::read_to_string(&service_path)
         .with_context(|| format!("read {}", service_path.display()))?;
@@ -737,10 +737,10 @@ fn contract_typespec_mapping_unavailable_in_every_protected_503_union() -> Resul
     let loader = FixtureLoader::from_repo_root()?;
     let service_path = loader
         .repo_root()
-        .join("specs/001-language-profile-onboarding/contracts/v1/service.tsp");
-    let openapi_path = loader.repo_root().join(
-        "specs/001-language-profile-onboarding/contracts/generated/openapi/lewo-onboarding.v1.openapi.yaml",
-    );
+        .join("contracts/onboarding/v1/service.tsp");
+    let openapi_path = loader
+        .repo_root()
+        .join("contracts/onboarding/generated/openapi/lewo-onboarding.v1.openapi.yaml");
     let service = fs::read_to_string(&service_path)
         .with_context(|| format!("read {}", service_path.display()))?;
     let openapi = fs::read_to_string(&openapi_path)
@@ -1388,7 +1388,7 @@ fn validate_fixture_entry(
 fn load_schema_store(loader: &FixtureLoader) -> Result<LocalSchemaStore> {
     let schema_dir = loader
         .repo_root()
-        .join("specs/001-language-profile-onboarding/contracts/generated/json-schema");
+        .join("contracts/onboarding/generated/json-schema");
     LocalSchemaStore::load_dir(&schema_dir)
 }
 

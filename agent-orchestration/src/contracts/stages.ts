@@ -14,7 +14,7 @@ import type { ModelInvocationResourceUsageV1 } from "./resource-usage.js";
  * Activity attempt.
  *
  * TA022: `render_invalid` MAY carry optional bounded `protocolDiagnostic`.
- * Pre-TA022 Event History values `{ kind: "render_invalid" }` remain valid.
+ * The diagnostic is optional: `{ kind: "render_invalid" }` is valid.
  * Diagnostics never include raw outcome JSON, stdout/stderr, secrets, or prompts.
  */
 export type ExecutionStageResult =

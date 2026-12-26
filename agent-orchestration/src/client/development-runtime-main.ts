@@ -7,7 +7,6 @@
  */
 
 import {
-  getDevelopmentRuntimeStatus,
   startDevelopmentRuntime,
   stopDevelopmentRuntime,
 } from "./development-runtime.js";

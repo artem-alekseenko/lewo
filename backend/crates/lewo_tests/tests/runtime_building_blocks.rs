@@ -43,6 +43,13 @@ use http_body_util::BodyExt;
 use test_support::runtime_settings_fixture;
 use tower::ServiceExt;
 
+/// FR-007 policy text for the Firebase project `lewo-test`.
+const TEST_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; \
+     script-src 'self' https://apis.google.com; \
+     connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; \
+     frame-src https://lewo-test.firebaseapp.com; \
+     object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 fn temp_dir(label: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -408,7 +415,7 @@ async fn runtime_static_assets_serve_get_head_spa_and_cache_policies() -> Result
     fs::write(root.join("assets/app-deadbeef.js"), b"console.log(1)")?;
     fs::write(root.join("plain.txt"), b"hello")?;
 
-    let service = StaticAssetService::new(&root).expect("service");
+    let service = StaticAssetService::new(&root, TEST_CSP).expect("service");
     let app = router_shell_with_static_assets(service);
 
     let (status, body, headers) = send(
@@ -492,6 +499,55 @@ async fn runtime_static_assets_serve_get_head_spa_and_cache_policies() -> Result
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    remove_dir(&root);
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_static_assets_set_whole_content_security_policy_on_delivered_files() -> Result<()>
+{
+    let root = temp_dir("static-csp");
+    fs::write(root.join("index.html"), b"<html>spa</html>")?;
+    fs::create_dir_all(root.join("assets"))?;
+    fs::write(root.join("assets/app-deadbeef.js"), b"console.log(1)")?;
+    fs::write(
+        root.join("sw.js"),
+        b"self.addEventListener('fetch', () => {})",
+    )?;
+    let app = router_shell_with_static_assets(
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
+    );
+
+    for method in ["GET", "HEAD"] {
+        for uri in [
+            "/",
+            "/onboarding/start",
+            "/assets/app-deadbeef.js",
+            "/sw.js",
+        ] {
+            let (status, _, headers) = send(
+                app.clone(),
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{method} {uri}");
+            let policies: Vec<&str> = headers
+                .get_all("content-security-policy")
+                .iter()
+                .map(|value| value.to_str().expect("ascii policy"))
+                .collect();
+            assert_eq!(policies, [TEST_CSP], "{method} {uri}");
+        }
+    }
+
+    assert!(matches!(
+        StaticAssetService::new(&root, " "),
+        Err(StaticAssetError::InvalidContentSecurityPolicy)
+    ));
     remove_dir(&root);
     Ok(())
 }
@@ -832,7 +888,7 @@ fn runtime_settings_reject_relative_static_assets_root() {
         Err(SettingsError::Invalid { .. })
     ));
     assert!(matches!(
-        StaticAssetService::new("relative/dist"),
+        StaticAssetService::new("relative/dist", TEST_CSP),
         Err(StaticAssetError::InvalidRoot)
     ));
 }
@@ -904,7 +960,7 @@ async fn runtime_static_assets_reject_unsafe_source_secret_and_deployment_files(
     fs::write(root.join("vite.config.ts"), b"VITE_CONFIG_SECRET")?;
 
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     for uri in [
         "/app.ts",
@@ -940,7 +996,7 @@ async fn runtime_static_assets_reject_symlink_file_escape() -> Result<()> {
     std::os::unix::fs::symlink(&secret, root.join("leaked.txt"))?;
 
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, _) = send(
         app,
@@ -968,7 +1024,7 @@ async fn runtime_static_assets_reject_symlink_directory_escape() -> Result<()> {
     std::os::unix::fs::symlink(&outside, root.join("external"))?;
 
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, _) = send(
         app,
@@ -996,7 +1052,7 @@ async fn runtime_static_assets_reject_symlinked_spa_index_escape() -> Result<()>
     std::os::unix::fs::symlink(&evil_index, root.join("index.html"))?;
 
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, _) = send(
         app,
@@ -1279,7 +1335,7 @@ async fn runtime_static_assets_stream_get_exact_contents() -> Result<()> {
     let root = temp_dir("stream-get");
     fs::write(root.join("plain.txt"), b"hello-stream")?;
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, headers) = send(
         app,
@@ -1305,7 +1361,7 @@ async fn runtime_static_assets_stream_large_allowed_asset() -> Result<()> {
     let payload = vec![0x5Au8; 3 * 1024 * 1024];
     fs::write(root.join("big.bin.txt"), &payload)?;
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, headers) = send(
         app,
@@ -1335,7 +1391,7 @@ async fn runtime_static_assets_serve_under_dot_prefixed_ancestor_root() -> Resul
     fs::write(root.join("plain.txt"), b"ok")?;
 
     let app = router_shell_with_static_assets(
-        StaticAssetService::new(&root).expect("absolute temp root"),
+        StaticAssetService::new(&root, TEST_CSP).expect("absolute temp root"),
     );
     let (status, body, _) = send(
         app.clone(),
@@ -1455,7 +1511,7 @@ fn runtime_static_assets_reject_filesystem_root() {
 
     assert!(
         matches!(
-            StaticAssetService::new(&root),
+            StaticAssetService::new(&root, TEST_CSP),
             Err(StaticAssetError::InvalidRoot)
         ),
         "StaticAssetService must reject filesystem-root path"

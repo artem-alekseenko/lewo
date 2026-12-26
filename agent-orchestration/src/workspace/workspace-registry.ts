@@ -35,19 +35,11 @@ export interface WorkspaceRegistryRecord {
   baseRevision: string;
 }
 
-/** Legacy cleanup tombstone — cleanup-compatible; MUST NOT authorize TA012 commit. */
-export interface WorkspaceCleanupTombstoneV1 {
-  schemaVersion: "workspace-cleanup/1";
-  workspaceRef: WorkspaceRef;
-  executionScopeKey: ExecutionScopeKey;
-  cleaned: true;
-}
-
 /**
  * Trusted cleanup tombstone with baseRevision + repositoryKey provenance
  * required for TA012 commit authorization.
  */
-export interface WorkspaceCleanupTombstoneV2 {
+export interface WorkspaceCleanupTombstone {
   schemaVersion: "workspace-cleanup/2";
   workspaceRef: WorkspaceRef;
   executionScopeKey: ExecutionScopeKey;
@@ -55,10 +47,6 @@ export interface WorkspaceCleanupTombstoneV2 {
   baseRevision: string;
   cleaned: true;
 }
-
-export type WorkspaceCleanupTombstone =
-  | WorkspaceCleanupTombstoneV1
-  | WorkspaceCleanupTombstoneV2;
 
 /**
  * Independently mountable workspace lifecycle roots (TA013.1).
@@ -263,7 +251,7 @@ export class FilesystemWorkspaceRegistry {
     }
 
     const record = recordLookup.value;
-    const tombstone: WorkspaceCleanupTombstoneV2 = {
+    const tombstone: WorkspaceCleanupTombstone = {
       schemaVersion: "workspace-cleanup/2",
       workspaceRef,
       executionScopeKey: scope,
@@ -483,43 +471,6 @@ function decodeCleanupTombstone(bytes: Uint8Array): WorkspaceCleanupTombstone {
     );
   }
   assertObject(parsed, "WorkspaceCleanupTombstone");
-  if (parsed.schemaVersion === "workspace-cleanup/1") {
-    try {
-      assertExactKeys(
-        parsed,
-        ["schemaVersion", "workspaceRef", "executionScopeKey", "cleaned"],
-        "WorkspaceCleanupTombstone",
-      );
-    } catch {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "corrupt workspace cleanup tombstone",
-      );
-    }
-    if (parsed.cleaned !== true) {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "corrupt workspace cleanup tombstone",
-      );
-    }
-    try {
-      return {
-        schemaVersion: "workspace-cleanup/1",
-        workspaceRef: decodeNormativeWorkspaceRef(parsed.workspaceRef),
-        executionScopeKey: decodeExecutionScopeKey(parsed.executionScopeKey),
-        cleaned: true,
-      };
-    } catch (error) {
-      if (error instanceof DecodeError) {
-        failBoundary(
-          "orchestration_invariant_failed",
-          "corrupt workspace cleanup tombstone",
-        );
-      }
-      throw error;
-    }
-  }
-
   if (parsed.schemaVersion === "workspace-cleanup/2") {
     try {
       assertExactKeys(

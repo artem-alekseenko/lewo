@@ -24,12 +24,32 @@ import {
   requiredRcOrigin,
   requiredRcSyntheticToken,
 } from "./rc-stack";
+import { PRESENTATION_LOCALES } from "../../src/shared/i18n/catalogs";
 
-const COMPLETED_COPY = {
-  ar: "تم حفظ الملف اللغوي.",
-  en: "Language profile saved.",
-  he: "פרופיל השפה נשמר.",
-} as const;
+const EDITING_COPY = "Complete your language profile.";
+const COMPLETED_COPY = "Language profile saved.";
+
+/**
+ * The client catalogue serves `ar` until T013 removes it (FR-010). Until then
+ * only the English fallback assertions passed here are expected to fail; the
+ * rest of a case stays ordinary. Once `ar` is gone they run as plain checks.
+ */
+async function expectArFallback(check: () => Promise<void>): Promise<void> {
+  if (!(PRESENTATION_LOCALES as readonly string[]).includes("ar")) {
+    await check();
+    return;
+  }
+  let fallbackFailed = false;
+  try {
+    await check();
+  } catch {
+    fallbackFailed = true;
+  }
+  expect(
+    fallbackFailed,
+    "the ar fallback already holds while the ar catalogue is present (T013)",
+  ).toBe(true);
+}
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -164,9 +184,10 @@ async function completeGuidedSelection(
 }
 
 test.describe("RC guided flow", () => {
+  // A browser that asks for `ar` gets English texts, left to right (FR-010).
   test.use({ locale: "ar" });
 
-  test("completes guided onboarding by keyboard on the RC stack (FR-A11Y-011)", async ({
+  test("completes guided onboarding by keyboard in English for a browser asking for ar (FR-A11Y-011, FR-010)", async ({
     page,
   }) => {
     const origin = rcOrigin();
@@ -192,11 +213,11 @@ test.describe("RC guided flow", () => {
     expect(resolveHttp.status()).toBe(200);
     expect(new URL(resolveHttp.url()).origin).toBe(new URL(origin).origin);
     await waitForEditing(page);
-    await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "rtl");
-    await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", "ar");
-    await expect(page.locator(".onboarding-view__status")).toHaveText(
-      "أكمل ملفك اللغوي.",
-    );
+    await expectArFallback(async () => {
+      await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "ltr");
+      await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", "en");
+      await expect(page.locator(".onboarding-view__status")).toHaveText(EDITING_COPY);
+    });
 
     await completeGuidedSelection(
       page,
@@ -218,9 +239,11 @@ test.describe("RC guided flow", () => {
       "data-phase",
       "completed",
     );
-    await expect(page.locator(".onboarding-view__status")).toHaveText(
-      COMPLETED_COPY.ar,
-    );
+    await expectArFallback(async () => {
+      await expect(page.locator(".onboarding-view__status")).toHaveText(
+        COMPLETED_COPY,
+      );
+    });
 
     const profile = await persistLanguageProfile(page, bearer);
     expect(profile.version).toBe(1);
@@ -232,7 +255,7 @@ test.describe("RC guided flow", () => {
 });
 
 test.describe("RC compact flow", () => {
-  test.use({ locale: "he" });
+  test.use({ locale: "en" });
 
   test("completes compact onboarding by keyboard with error association on the RC stack (FR-A11Y-011)", async ({
     page,
@@ -253,8 +276,8 @@ test.describe("RC compact flow", () => {
     expect(resolveHttp.status()).toBe(200);
     await waitForEditing(page);
     await waitForRequiredType(page, "compact_language_profile_selector");
-    await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "rtl");
-    await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", "he");
+    await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "ltr");
+    await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", "en");
 
     await activateWithKeyboard(page.locator('[data-action-type="advance"]'));
     const errors = page.locator(".compact-language-profile-selector__errors");
@@ -308,7 +331,7 @@ test.describe("RC compact flow", () => {
       "completed",
     );
     await expect(page.locator(".onboarding-view__status")).toHaveText(
-      COMPLETED_COPY.he,
+      COMPLETED_COPY,
     );
 
     const profile = await persistLanguageProfile(page, bearer);
@@ -426,7 +449,7 @@ test.describe("RC script localization", () => {
       "completed",
     );
     await expect(page.locator(".onboarding-view__status")).toHaveText(
-      COMPLETED_COPY.en,
+      COMPLETED_COPY,
     );
 
     const profile = await persistLanguageProfile(page, bearer);

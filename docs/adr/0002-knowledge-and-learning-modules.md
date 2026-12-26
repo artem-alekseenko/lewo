@@ -5,7 +5,8 @@
 - **Decision owners**: Product owner; backend and product architecture
 - **Related**: Constitution 2.0.0 Principles I, V, IX, XII, XIV, XV;
   [ADR 0001](0001-vocabulary-domain-model.md);
-  `specs/001-language-profile-onboarding/adrs/0001-modular-monolith-boundaries.md`;
+  [ADR 0005](0005-modular-monolith-boundaries.md) (formerly
+  `specs/001-language-profile-onboarding/adrs/0001-modular-monolith-boundaries.md`);
   `specs/001-language-profile-onboarding/adrs/0002-postgresql-identity-profile-and-idempotency.md`
 
 ## Context and evidence

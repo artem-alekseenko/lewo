@@ -281,7 +281,7 @@ pub(crate) mod tests {
     use shared_kernel::ServerInstant;
 
     use super::*;
-    use crate::application::outbox::LearningUnitDeletedV1;
+    use crate::application::outbox::{LearningUnitDeletedV1, LearningUnitSenseConfirmedV1};
     use crate::application::ports::{EntryPosition, ServedSense};
     use crate::domain::learning_unit::{LanguageSetId, LearningUnitId};
 
@@ -293,6 +293,7 @@ pub(crate) mod tests {
         /// Units with an audit record of kind `delete`.
         audited_deletes: Vec<LearningUnitId>,
         pub(crate) deleted_events: Vec<LearningUnitDeletedV1>,
+        pub(crate) confirmed_events: Vec<LearningUnitSenseConfirmedV1>,
         events: Vec<LearningUnitCreatedV1>,
         extra_units: u64,
         next_id: u8,
@@ -419,6 +420,13 @@ pub(crate) mod tests {
             event: &LearningUnitCreatedV1,
         ) -> Result<(), PortUnavailable> {
             self.state.events.push(event.clone());
+            Ok(())
+        }
+        async fn insert_sense_confirmed_event(
+            &mut self,
+            event: &LearningUnitSenseConfirmedV1,
+        ) -> Result<(), PortUnavailable> {
+            self.state.confirmed_events.push(event.clone());
             Ok(())
         }
         async fn insert_deleted_event(

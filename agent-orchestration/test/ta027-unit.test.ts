@@ -73,9 +73,9 @@ const T100_TEST_PATH =
   "backend/crates/lewo_tests/tests/profile_audit_outbox_t100.rs";
 const T100_CHANGED_PATHS = [T100_OUTBOX_PATH, T100_TEST_PATH] as const;
 
-const PLAN_LOCATOR = "specs/001-language-profile-onboarding/tasks.generated.md";
+const PLAN_LOCATOR = "agent-orchestration/test/fixtures/plans/product-plan.md";
 const BASELINE_LOCATOR =
-  "specs/001-language-profile-onboarding/development-baseline.json";
+  "agent-orchestration/test/fixtures/plans/product-plan-baseline.json";
 
 const T100_SPARSE = deriveTrustedTaskNamedCommands({
   repositoryKey: "lewo",
@@ -114,7 +114,7 @@ const T119_DECLARED = deriveTrustedTaskNamedCommands({
     parallelizable: false,
     story: "US3",
     instruction:
-      "migration work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119; tasks-generated-check; tasks-verify) (depends: none)",
+      "migration work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119) (depends: none)",
     dependsOn: [],
   },
 });
@@ -214,23 +214,6 @@ describe("TA027 trusted validation authority", () => {
       (gate) => gate.id === "record-image-digest",
     );
     assert.deepEqual(digestGate?.allowedMutationPaths, ["artifacts/security/image-digest.txt"]);
-  });
-
-  it("derives the closed container profile for legacy tasks without annotations", () => {
-    const commands = deriveTrustedTaskNamedCommands({
-      repositoryKey: "lewo",
-      definition: {
-        schemaVersion: "task-definition/speckit-v1",
-        taskKey: "t297-legacy",
-        sourceTaskId: "T297",
-        parallelizable: false,
-        story: null,
-        instruction:
-          "Build the non-root application image, record the immutable image digest in artifacts/security/image-digest.txt, and run local/staging smoke validation via deploy/scripts/smoke-local.sh",
-        dependsOn: [],
-      },
-    });
-    assert.deepEqual(commands, T297_DECLARED);
   });
 
   it("rejects malformed explicit validation declarations at the authority boundary", () => {

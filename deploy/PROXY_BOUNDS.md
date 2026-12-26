@@ -8,8 +8,8 @@
 This document records the reverse-proxy **request and connection bounds** that production
 Ansible MUST apply. It does not implement a TLS reverse proxy, select a proxy product, or
 approve a production inventory. Those remain outside this application repository
-([ADR-0006](../specs/001-language-profile-onboarding/adrs/0006-single-vps-container-and-observability-boundary.md),
-[research.md §14](../specs/001-language-profile-onboarding/research.md#14-explicitly-bounded-follow-up-research-and-rollout-gates)).
+([ADR-0006](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/adrs/0006-single-vps-container-and-observability-boundary.md),
+[research.md §14](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/research.md#14-explicitly-bounded-follow-up-research-and-rollout-gates)).
 
 ## Ownership
 
@@ -26,9 +26,8 @@ development/integration, runtime configuration schema, and health/migration beha
 not production host credentials or playbooks.
 
 Do **not** add nginx/Caddy/HAProxy templates, TLS material, or production proxy playbooks
-under this tree to satisfy T246. Existing `deploy/ansible/` content belongs to the
-separate agent-orchestration Temporal/mTLS stack and is not the language-profile-onboarding
-ingress proxy.
+under this tree. The proxy is configured in `config-cherryserver`; `deploy/ansible/`
+holds only the runbooks.
 
 ## Topology the bounds assume
 
@@ -141,8 +140,8 @@ not a new application constant.
 
 ## Normative references
 
-- [ADR-0004](../specs/001-language-profile-onboarding/adrs/0004-firebase-authentication-trust-boundary.md) — trusted reverse proxy, one-hop `Forwarded`, in-memory limiter, restart-burst coverage by proxy connection/body limits.
-- [ADR-0006](../specs/001-language-profile-onboarding/adrs/0006-single-vps-container-and-observability-boundary.md) — Ansible-managed public TLS proxy applies request body and connection bounds; proxy not an application deployable.
-- [research.md §11](../specs/001-language-profile-onboarding/research.md#11-rate-limiting-and-trusted-proxy-boundary) — trusted-proxy topology and restart/connection-limit pairing.
-- [research.md §14](../specs/001-language-profile-onboarding/research.md#14-explicitly-bounded-follow-up-research-and-rollout-gates) — TLS proxy product remains a rollout gate; chosen proxy MUST preserve the one-trusted-hop source contract.
+- [ADR-0004](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/adrs/0004-firebase-authentication-trust-boundary.md) — trusted reverse proxy, one-hop `Forwarded`, in-memory limiter, restart-burst coverage by proxy connection/body limits.
+- [ADR-0006](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/adrs/0006-single-vps-container-and-observability-boundary.md) — Ansible-managed public TLS proxy applies request body and connection bounds; proxy not an application deployable.
+- [research.md §11](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/research.md#11-rate-limiting-and-trusted-proxy-boundary) — trusted-proxy topology and restart/connection-limit pairing.
+- [research.md §14](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/001-language-profile-onboarding/research.md#14-explicitly-bounded-follow-up-research-and-rollout-gates) — TLS proxy product remains a rollout gate; chosen proxy MUST preserve the one-trusted-hop source contract.
 - FR-SEC-002, FR-SEC-003, CL-002 — request-size and rate-limit numbers the proxy bounds wrap.

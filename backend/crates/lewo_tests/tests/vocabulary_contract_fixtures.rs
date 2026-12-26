@@ -1,6 +1,6 @@
 //! Vocabulary contract (018, FR-023): generated TypeSpec outputs are well formed.
 //!
-//! Every file under `specs/018-vocabulary-core/contracts/generated/json-schema` must parse
+//! Every file under `contracts/vocabulary/generated/json-schema` must parse
 //! as JSON, declare a unique `$id`, have every local `$ref` resolve inside the generated
 //! tree, and compile as a Draft 2020-12 validator with the local store only (no remote
 //! fetches). The generated OpenAPI document must declare each operation id named in
@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use test_support::architecture::find_repo_root;
 
-const CONTRACTS: &str = "specs/018-vocabulary-core/contracts";
+const CONTRACTS: &str = "contracts/vocabulary";
 const LOCAL_SCHEME: &str = "json-schema:///";
 const FIXTURES: &str = "fixtures/v1";
 const MANIFEST: &str = "manifest.json";

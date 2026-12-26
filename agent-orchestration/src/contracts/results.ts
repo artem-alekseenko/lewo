@@ -23,7 +23,7 @@ export interface ReadyForCommitResult {
   implementation: ValidatedCompletedImplementationReport;
   review: ValidatedAcceptedReview;
   acceptedRevision: TreeRevision;
-  /** TA030-native terminals only; absent on pre-TA030 histories. */
+  /** Measured provider usage of this RunTask. */
   resourceUsage?: RunTaskResourceUsageV1;
 }
 

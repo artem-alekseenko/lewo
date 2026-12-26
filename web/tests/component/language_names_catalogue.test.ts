@@ -64,6 +64,7 @@ describe("language names and the embedded catalogue", () => {
     const nameKeys = embeddedNameKeys();
     expect(nameKeys).toEqual(["en", "ru", "sr", "sr_cyrl", "sr_latn"]);
     expect(Object.keys(catalogs)).toEqual([...PRESENTATION_LOCALES]);
+    expect([...PRESENTATION_LOCALES]).toEqual(["en"]);
     expect(languageNameMismatches(nameKeys, catalogs)).toEqual([]);
   });
 
@@ -71,18 +72,16 @@ describe("language names and the embedded catalogue", () => {
     const nameKeys = [...embeddedNameKeys(), "de"];
     expect(languageNameMismatches(nameKeys, catalogs)).toEqual([
       "en: no name for option language.de",
-      "ar: no name for option language.de",
-      "he: no name for option language.de",
     ]);
   });
 
   it("names the key when a locale holds a name of no option", () => {
     const withExtraName = {
       ...catalogs,
-      he: { language: { ...catalogs.he.language, de: { name: "גרמנית" } } },
+      en: { language: { ...catalogs.en.language, de: { name: "German" } } },
     };
     expect(languageNameMismatches(embeddedNameKeys(), withExtraName)).toEqual([
-      "he: name language.de belongs to no option",
+      "en: name language.de belongs to no option",
     ]);
   });
 });

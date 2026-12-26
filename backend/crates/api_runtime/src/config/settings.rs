@@ -313,6 +313,38 @@ pub struct RuntimeSettings {
     pub vocabulary_enabled: bool,
     /// Vocabulary pools and sources; `Some` exactly when `vocabulary_enabled`.
     pub vocabulary: Option<VocabularySettings>,
+    /// Closed preview (FR-001); `Some` exactly when both preview settings are set.
+    pub preview: Option<PreviewSettings>,
+}
+
+/// Longest accepted `LEWO_PREVIEW_LOGIN`, in characters (FR-001).
+pub const PREVIEW_LOGIN_MAX_CHARS: usize = 64;
+
+/// Closed preview credentials (FR-001). Debug output never shows a value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PreviewSettings {
+    login: String,
+    password_sha256: [u8; 32],
+}
+
+impl PreviewSettings {
+    /// `LEWO_PREVIEW_LOGIN`.
+    #[must_use]
+    pub fn login(&self) -> &str {
+        &self.login
+    }
+
+    /// Decoded `LEWO_PREVIEW_PASSWORD_SHA256`.
+    #[must_use]
+    pub fn password_sha256(&self) -> &[u8; 32] {
+        &self.password_sha256
+    }
+}
+
+impl fmt::Debug for PreviewSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PreviewSettings(REDACTED)")
+    }
 }
 
 /// Runtime inputs of the vocabulary routes (feature 018), read only when the flag is on.
@@ -412,6 +444,9 @@ const KEY_VOCABULARY_ENABLED: &str = "LEWO_VOCABULARY_ENABLED";
 const KEY_DB_KNOWLEDGE: &str = "LEWO_DATABASE_KNOWLEDGE_URL";
 const KEY_DB_LEARNING: &str = "LEWO_DATABASE_LEARNING_URL";
 const KEY_KNOWLEDGE_SOURCES: &str = "LEWO_KNOWLEDGE_SOURCES";
+
+const KEY_PREVIEW_LOGIN: &str = "LEWO_PREVIEW_LOGIN";
+const KEY_PREVIEW_PASSWORD_SHA256: &str = "LEWO_PREVIEW_PASSWORD_SHA256";
 
 impl RuntimeSettings {
     /// Load and validate settings from `source`, failing closed on any defect.
@@ -667,6 +702,8 @@ impl RuntimeSettings {
             None
         };
 
+        let preview = load_preview_settings(source)?;
+
         Ok(Self {
             http_limits,
             retention,
@@ -680,8 +717,65 @@ impl RuntimeSettings {
             static_assets,
             vocabulary_enabled,
             vocabulary,
+            preview,
         })
     }
+}
+
+/// FR-001: on when both values are set, off when both are absent or empty. One
+/// without the other, a long login or a malformed hash stops the start. Errors name
+/// the setting only, never its value. Only an absent or zero-length value counts as
+/// empty; values are validated and kept exactly as given, without trimming.
+fn load_preview_settings(
+    source: &dyn SettingsSource,
+) -> Result<Option<PreviewSettings>, SettingsError> {
+    let read = |key| source.get(key).filter(|value: &String| !value.is_empty());
+    let (login, hash) = match (read(KEY_PREVIEW_LOGIN), read(KEY_PREVIEW_PASSWORD_SHA256)) {
+        (None, None) => return Ok(None),
+        (Some(login), Some(hash)) => (login, hash),
+        (Some(_), None) => {
+            return Err(SettingsError::Invalid {
+                setting: KEY_PREVIEW_PASSWORD_SHA256,
+                reason: "required when LEWO_PREVIEW_LOGIN is set",
+            });
+        }
+        (None, Some(_)) => {
+            return Err(SettingsError::Invalid {
+                setting: KEY_PREVIEW_LOGIN,
+                reason: "required when LEWO_PREVIEW_PASSWORD_SHA256 is set",
+            });
+        }
+    };
+    if login.chars().count() > PREVIEW_LOGIN_MAX_CHARS {
+        return Err(SettingsError::Invalid {
+            setting: KEY_PREVIEW_LOGIN,
+            reason: "longer than 64 characters",
+        });
+    }
+    let password_sha256 = decode_lowercase_sha256_hex(&hash).ok_or(SettingsError::Invalid {
+        setting: KEY_PREVIEW_PASSWORD_SHA256,
+        reason: "must be 64 lowercase hexadecimal characters",
+    })?;
+    Ok(Some(PreviewSettings {
+        login,
+        password_sha256,
+    }))
+}
+
+pub(crate) fn decode_lowercase_sha256_hex(raw: &str) -> Option<[u8; 32]> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 64
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+    {
+        return None;
+    }
+    let mut out = [0_u8; 32];
+    for (slot, [hi, lo]) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+        *slot = (hex_nibble(*hi)? << 4) | hex_nibble(*lo)?;
+    }
+    Some(out)
 }
 
 /// Vocabulary pools need their own runtime roles, distinct from the other four.
@@ -1403,5 +1497,151 @@ mod fourth_runtime_pool_tests {
 
         source.insert(KEY_VOCABULARY_ENABLED, "maybe");
         assert!(RuntimeSettings::load(&source).is_err());
+    }
+}
+
+#[cfg(test)]
+mod preview_settings_tests {
+    use super::*;
+
+    const LOGIN: &str = "preview-unit-login";
+    const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    fn load_with(
+        login: Option<&str>,
+        hash: Option<&str>,
+    ) -> Result<RuntimeSettings, SettingsError> {
+        let mut source = injected_map_settings_for_unit_tests();
+        if let Some(login) = login {
+            source.insert(KEY_PREVIEW_LOGIN, login);
+        }
+        if let Some(hash) = hash {
+            source.insert(KEY_PREVIEW_PASSWORD_SHA256, hash);
+        }
+        RuntimeSettings::load(&source)
+    }
+
+    fn assert_refused(
+        login: Option<&str>,
+        hash: Option<&str>,
+        setting: &'static str,
+        reason: &'static str,
+    ) {
+        let err = load_with(login, hash).expect_err("refused preview setting");
+        assert_eq!(err, SettingsError::Invalid { setting, reason });
+        let shown = format!("{err} {err:?}");
+        for value in [login, hash].into_iter().flatten().map(str::trim) {
+            assert!(
+                value.is_empty() || !shown.contains(value),
+                "error shows a value"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_is_on_when_both_values_are_set() {
+        let settings = load_with(Some(LOGIN), Some(HASH)).expect("preview on");
+        let preview = settings.preview.as_ref().expect("preview settings");
+        assert_eq!(preview.login(), LOGIN);
+        assert_eq!(preview.password_sha256()[0], 0x9f);
+        assert_eq!(preview.password_sha256()[31], 0x08);
+
+        let shown = format!("{settings:?}");
+        assert!(shown.contains("PreviewSettings(REDACTED)"));
+        assert!(!shown.contains(LOGIN));
+        assert!(!shown.contains(HASH));
+    }
+
+    #[test]
+    fn preview_is_off_when_both_values_are_absent_or_empty() {
+        for (login, hash) in [
+            (None, None),
+            (Some(""), Some("")),
+            (Some(""), None),
+            (None, Some("")),
+        ] {
+            let settings = load_with(login, hash).expect("preview off");
+            assert!(settings.preview.is_none());
+        }
+    }
+
+    #[test]
+    fn one_value_without_the_other_stops_the_start() {
+        for login in [LOGIN, "  "] {
+            for hash in [None, Some("")] {
+                assert_refused(
+                    Some(login),
+                    hash,
+                    KEY_PREVIEW_PASSWORD_SHA256,
+                    "required when LEWO_PREVIEW_LOGIN is set",
+                );
+            }
+        }
+        for login in [None, Some("")] {
+            assert_refused(
+                login,
+                Some(HASH),
+                KEY_PREVIEW_LOGIN,
+                "required when LEWO_PREVIEW_PASSWORD_SHA256 is set",
+            );
+        }
+    }
+
+    #[test]
+    fn login_longer_than_64_characters_stops_the_start() {
+        let longest = "л".repeat(PREVIEW_LOGIN_MAX_CHARS);
+        let settings = load_with(Some(&longest), Some(HASH)).expect("64 characters");
+        assert_eq!(settings.preview.expect("preview").login(), longest);
+
+        for too_long in [
+            format!("{longest}x"),
+            format!("{longest} "),
+            format!(" {longest}"),
+            format!("{longest}\n"),
+        ] {
+            assert_refused(
+                Some(&too_long),
+                Some(HASH),
+                KEY_PREVIEW_LOGIN,
+                "longer than 64 characters",
+            );
+        }
+    }
+
+    #[test]
+    fn login_is_kept_exactly_without_trimming() {
+        let padded = format!(" {LOGIN} ");
+        let settings = load_with(Some(&padded), Some(HASH)).expect("preview on");
+        assert_eq!(settings.preview.expect("preview").login(), padded);
+    }
+
+    #[test]
+    fn malformed_password_hash_stops_the_start() {
+        let uppercase = HASH.to_ascii_uppercase();
+        let short = &HASH[..63];
+        let long = format!("{HASH}0");
+        let not_hex = format!("{}g", &HASH[..63]);
+        let inner_space = format!("{} {}", &HASH[..32], &HASH[33..]);
+        let trailing_newline = format!("{HASH}\n");
+        let leading_space = format!(" {HASH}");
+        let trailing_space = format!("{HASH} ");
+        for hash in [
+            uppercase.as_str(),
+            short,
+            long.as_str(),
+            not_hex.as_str(),
+            inner_space.as_str(),
+            trailing_newline.as_str(),
+            leading_space.as_str(),
+            trailing_space.as_str(),
+            "  ",
+        ] {
+            assert_refused(
+                Some(LOGIN),
+                Some(hash),
+                KEY_PREVIEW_PASSWORD_SHA256,
+                "must be 64 lowercase hexadecimal characters",
+            );
+        }
     }
 }

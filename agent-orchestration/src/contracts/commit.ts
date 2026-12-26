@@ -56,7 +56,7 @@ export interface CommitTaskInput {
 export interface CommitAcceptedRevisionInput extends CommitTaskInput {
   /** Unix seconds; timezone fixed +0000 by trusted commit plumbing. */
   commitTimestampUnixSeconds: number;
-  /** Absent on Activities already scheduled before the message-format rollout. */
+  /** The CommitTask Workflow always sets it. Without it the message has no header. */
   commitMessageFormat?: "conventional/1";
 }
 
@@ -98,8 +98,8 @@ export interface CommittedResult {
   disposition: CommitDisposition;
   /**
    * TA025: post-commit checked-out target synchronization.
-   * Present on all new CommitTask results. Pre-TA025 histories may omit it;
-   * decoders accept absence for replay compatibility.
+   * Present on every CommitTask result. A result without it is decoded, but
+   * the campaign pauses because synchronization is not proven.
    */
   checkoutSynchronization: CheckoutSynchronizationOutcome;
 }

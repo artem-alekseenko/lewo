@@ -461,17 +461,22 @@ describe("TA008 production executor-agent-outcome/2 instruction seam", () => {
     assert.ok(!("output_ref" in decoded.reportContent.commandsAttempted[0]!));
   });
 
-  it("v1 draft_ready without reportContent remains legacy-compatible", () => {
-    const decoded = decodeAgentOutcome({
-      schemaVersion: "executor-agent-outcome/1",
+  it("draft_ready without reportContent and schema version 1 are rejected", () => {
+    const outcome = {
       outcome: "draft_ready",
-      summary: "legacy",
-      draftMarkdown: "# legacy\n",
+      summary: "incomplete",
+      draftMarkdown: "# incomplete\n",
       externalBlockCodes: [],
-    });
-    assert.equal(decoded.outcome, "draft_ready");
-    if (decoded.outcome !== "draft_ready") return;
-    assert.deepEqual(decoded.reportContent, EMPTY_DRAFT_REPORT_CONTENT);
+    };
+    for (const schemaVersion of [
+      "executor-agent-outcome/1",
+      "executor-agent-outcome/2",
+    ]) {
+      assert.throws(
+        () => decodeAgentOutcome({ schemaVersion, ...outcome }),
+        DecodeError,
+      );
+    }
   });
 
   it("blocked executor outcome remains valid without reportContent", () => {
@@ -1005,11 +1010,12 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     fs.writeFileSync(
       path.join(worktree, staleLeaf),
       `${JSON.stringify({
-        schemaVersion: "executor-agent-outcome/1",
+        schemaVersion: "executor-agent-outcome/2",
         outcome: "draft_ready",
         summary: "stale render 0",
         draftMarkdown: "# stale\n",
         externalBlockCodes: [],
+        reportContent: EMPTY_DRAFT_REPORT_CONTENT,
       })}\n`,
       "utf8",
     );
@@ -1105,11 +1111,12 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     fs.writeFileSync(
       path.join(worktree, leaf),
       `${JSON.stringify({
-        schemaVersion: "executor-agent-outcome/1",
+        schemaVersion: "executor-agent-outcome/2",
         outcome: "draft_ready",
         summary: "preexisting",
         draftMarkdown: "# preexisting\n",
         externalBlockCodes: [],
+        reportContent: EMPTY_DRAFT_REPORT_CONTENT,
       })}\n`,
       "utf8",
     );
@@ -1156,11 +1163,12 @@ describe("TA008 reserved outcome leaf lifecycle", () => {
     fs.writeFileSync(
       outsideFile,
       `${JSON.stringify({
-        schemaVersion: "executor-agent-outcome/1",
+        schemaVersion: "executor-agent-outcome/2",
         outcome: "draft_ready",
         summary: marker,
         draftMarkdown: `# ${marker}\n`,
         externalBlockCodes: [],
+        reportContent: EMPTY_DRAFT_REPORT_CONTENT,
       })}\n`,
       "utf8",
     );

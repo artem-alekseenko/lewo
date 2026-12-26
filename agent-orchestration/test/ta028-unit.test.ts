@@ -17,7 +17,6 @@ import {
 } from "../src/client/development-run-cli.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
 } from "../src/contracts/development-run.js";
 import { brandDevelopmentRuntimeIdentityDigest } from "../src/contracts/development-runtime-identity.js";
 import {
@@ -63,12 +62,13 @@ import {
 import { buildCommitWorkflowId } from "../src/pure/commit-workflow-id.js";
 import { buildWorkflowId } from "../src/pure/workflow-id.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
+import { NO_CHECKPOINT_OPTIONS, runningCampaignStatus } from "./helpers/development-run-formats.js";
 
 const REPO_KEY = "ta028-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
 const PRODUCT_REPO_KEY = "lewo";
 const PRODUCT_PLAN_LOCATOR =
-  "specs/001-language-profile-onboarding/tasks.generated.md";
+  "agent-orchestration/test/fixtures/plans/product-plan.md";
 
 function hexFromIndex(index: number, length: number): string {
   const seed = Math.abs(Math.trunc(index)).toString(16);
@@ -629,6 +629,7 @@ describe("TA028 query / checkpoint / resume injection", () => {
   it("27. query exposes bounded phaseBoundary only while paused at the edge", () => {
     const planDigest = `sha256:${"a".repeat(64)}`;
     const paused = decodeDevelopmentRunStatus({
+      ...runningCampaignStatus(0),
       stage: "PAUSED",
       planDigest,
       activeTaskKey: null,
@@ -658,6 +659,7 @@ describe("TA028 query / checkpoint / resume injection", () => {
     });
 
     const running = decodeDevelopmentRunStatus({
+      ...runningCampaignStatus(0),
       stage: "TASK_COMPLETED",
       planDigest,
       activeTaskKey: null,
@@ -674,23 +676,6 @@ describe("TA028 query / checkpoint / resume injection", () => {
       phaseBoundary: null,
     });
     assert.equal(running.phaseBoundary, null);
-
-    const legacy = decodeDevelopmentRunStatus({
-      stage: "TASK_RUNNING",
-      planDigest,
-      activeTaskKey: "t001",
-      sourceRunTaskWorkflowId: buildWorkflowId(REPO_KEY, "t001"),
-      sourceRunTaskFirstExecutionRunId: uuidV4For(1),
-      completedCount: 0,
-      executionBaseRevision: treeRevisionFor(1),
-      commitWorkflowId: null,
-      campaignStatus: "running",
-      baselineCompletedCount: 0,
-      autonomousCompletedCount: 0,
-      pauseReason: null,
-      resumeAllowed: false,
-    });
-    assert.equal(legacy.phaseBoundary, null);
   });
 
   it("F/20. CAN checkpoint preserves phase mapping; conflict fails closed", () => {
@@ -710,7 +695,7 @@ describe("TA028 query / checkpoint / resume injection", () => {
     });
     assert.equal(
       checkpoint.schemaVersion,
-      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
     );
     const decoded = decodeDevelopmentRunCheckpoint(checkpoint);
     assert.equal(decoded.plan.planDigest, plan.planDigest);
@@ -741,7 +726,7 @@ describe("TA028 query / checkpoint / resume injection", () => {
     );
   });
 
-  it("22/23. pre-TA028 checkpoint stays replayable without manufactured phase proof", () => {
+  it("22/23. a plan without phases continues without manufactured phase proof", () => {
     const legacyPlan = buildPlan([
       buildTask("t001", 0, undefined),
       buildTask("t002", 1, undefined, ["t001"]),
@@ -749,6 +734,7 @@ describe("TA028 query / checkpoint / resume injection", () => {
     const c1 = buildCompletion(legacyPlan, legacyPlan.tasks[0]!, 21);
     const checkpoint = {
       schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+      ...NO_CHECKPOINT_OPTIONS,
       plan: legacyPlan,
       completed: [c1],
       executionBaseRevision: c1.committedRevision,

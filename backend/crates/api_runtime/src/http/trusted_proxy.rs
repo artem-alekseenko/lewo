@@ -70,6 +70,15 @@ impl TrustedProxyState {
     pub fn peer(&self) -> &TrustedProxyPeer {
         &self.peer
     }
+
+    /// [`resolve_abuse_scope`] with this state's peer and key.
+    pub fn resolve(
+        &self,
+        peer: SocketAddr,
+        headers: &HeaderMap,
+    ) -> Result<AbuseScope, AbuseScopeError> {
+        resolve_abuse_scope(peer, &self.peer, headers, &self.hmac_key)
+    }
 }
 
 impl fmt::Debug for TrustedProxyState {

@@ -158,8 +158,7 @@ async fn contract_dependency_probe_json_schema_draft2020() -> Result<()> {
     let target_dir = root.join("backend/dependency-probes/target-regression");
     ensure_dir(&target_dir).await?;
 
-    let schema_dir =
-        root.join("specs/001-language-profile-onboarding/contracts/generated/json-schema");
+    let schema_dir = root.join("contracts/onboarding/generated/json-schema");
     if !schema_dir.is_dir() {
         bail!(
             "contract JSON Schema directory missing at {} (cwd-independent path from repo root)",

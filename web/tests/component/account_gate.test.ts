@@ -582,3 +582,43 @@ describe("AccountGate policy mounting", () => {
     wrapper.unmount();
   });
 });
+
+describe("AccountGate sign-out event (032 T005, FR-004)", () => {
+  function eligibleFetch() {
+    return vi.fn<typeof fetch>(async () => jsonResponse(eligiblePolicyState()));
+  }
+
+  it("emits signOut once when a signed-in person signs out", async () => {
+    const wrapper = mountGate(eligibleFetch());
+    try {
+      await flushPromises();
+      const logout = wrapper
+        .findAll(".account-gate__button")
+        .find((button) => button.text() === "Выйти");
+      expect(logout).toBeDefined();
+      expect(wrapper.emitted("signOut")).toBeUndefined();
+      await logout!.trigger("click");
+      await flushPromises();
+      expect(wrapper.emitted("signOut")).toEqual([[]]);
+      expect(wrapper.get("#account-title").text()).toBe("Войти в Lewo");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("emits nothing when the session is lost without a sign-out", async () => {
+    const auth = delayedSession();
+    const wrapper = mountGate(eligibleFetch(), auth.session);
+    try {
+      auth.resolve(true);
+      await flushPromises();
+      expect(wrapper.get(".account-gate").attributes("data-signed-in")).toBe("true");
+      auth.resolve(false);
+      await flushPromises();
+      expect(wrapper.get("#account-title").text()).toBe("Войти в Lewo");
+      expect(wrapper.emitted("signOut")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+});

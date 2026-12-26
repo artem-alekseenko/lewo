@@ -147,9 +147,6 @@ export function brandModelRuntimeProfileDigest(
 }
 
 export const MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION =
-  "model-invocation-provenance/1" as const;
-
-export const MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2 =
   "model-invocation-provenance/2" as const;
 
 export type ModelInvocationRole = ModelRuntimeRole;
@@ -167,7 +164,7 @@ export type ModelObservationStatus = "proven" | "unproven";
  * Bounded, non-secret per-invocation provenance. Never includes prompts,
  * hidden reasoning, auth tokens, or raw unrestricted provider responses.
  */
-export interface ModelInvocationProvenanceV1 {
+export interface ModelInvocationProvenance {
   readonly schemaVersion: typeof MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION;
   readonly taskKey: string;
   readonly role: ModelInvocationRole;
@@ -192,21 +189,8 @@ export interface ModelInvocationProvenanceV1 {
     readonly inputTokens: number | null;
     readonly outputTokens: number | null;
   };
-}
-
-/**
- * TA030 provenance: v1 fields plus bounded trusted resourceUsage.
- * Historical v1 bytes are never mutated; v1 means token accounting unrecorded.
- */
-export interface ModelInvocationProvenanceV2
-  extends Omit<ModelInvocationProvenanceV1, "schemaVersion"> {
-  readonly schemaVersion: typeof MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2;
   readonly resourceUsage: ModelInvocationResourceUsageV1;
 }
-
-export type ModelInvocationProvenance =
-  | ModelInvocationProvenanceV1
-  | ModelInvocationProvenanceV2;
 
 export type HistoricalAuditEvidenceStatus = "proven" | "unproven";
 

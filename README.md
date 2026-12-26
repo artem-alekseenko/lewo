@@ -132,11 +132,10 @@ nvm install && nvm use
 python3 -I scripts/node-update --check   # CI runs the same check
 ```
 
-The tool rewrites the derived pins: the orchestrator release checksums, the
-lifecycle default, the systemd fixtures and the web image digest. Then run the
-orchestrator, web and contract checks and open a pull request. A new major
-version also needs the `engines` ranges changed. The production orchestrator
-host changes only after an approved deployment.
+The tool rewrites the derived web image version and digest in
+`deploy/Containerfile`. Then run the orchestrator, web and contract checks and
+open a pull request. A new major version also needs the `engines` ranges
+changed.
 
 ## CI and releases
 
@@ -165,5 +164,4 @@ A push to `test` runs **Deploy test.lewo.app** and uses the pushed commit's
 
 - Runtime topology: `deploy/compose.yaml`
 - Start and health checks: `deploy/scripts/smoke-local.sh`
-- Feature acceptance gates, not this start procedure:
-  `specs/001-language-profile-onboarding/quickstart.md`
+- Rules of the product: `docs/specification/README.md`

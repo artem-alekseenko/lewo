@@ -6,7 +6,7 @@ import ProgressIndicator from "@/features/onboarding/interface/components/progre
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 function progressFixture(): Record<string, unknown> {

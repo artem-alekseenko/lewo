@@ -1,6 +1,6 @@
 //! T123 feature-enablement outcomes for ScreenDocument delivery (FR-EXP-001).
 //!
-//! Applies the reviewed onboarding feature seed (`3004`) through the T052 migrate
+//! Applies the reviewed onboarding feature seed (in `3001`) through the T052 migrate
 //! binary, then distinguishes enabled, disabled, missing, and malformed
 //! configuration through the T121 feature-configuration port. Production module
 //! registration remains T125; the adapter is compiled here via `#[path]` without
@@ -33,7 +33,7 @@ mod feature_configuration_repository;
 
 use feature_configuration_repository::SqlxFeatureConfigurationRepository;
 
-const FEATURE_SEED_VERSION: i64 = 3004;
+const FEATURE_SEED_VERSION: i64 = 3001;
 const REVIEWED_CONFIGURATION_VERSION: &str = "v1";
 
 static MIGRATE_BINARY: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();

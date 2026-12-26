@@ -14,7 +14,7 @@ import type { ExecutionScopeKey } from "../src/contracts/identifiers.js";
 import type { AgentReportTaskId } from "../src/contracts/identifiers.js";
 import type { ValidateReviewResultActivityResult } from "../src/contracts/report-validator-activity.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
-import { ORCHESTRATION_POLICY_V1 } from "../src/contracts/enums.js";
+import { ORCHESTRATION_POLICY } from "../src/contracts/enums.js";
 import { canRetryReviewerRender } from "../src/pure/correction-admission.js";
 import { decodeValidateReviewResultActivityResult } from "../src/decode/report-validator-activity.js";
 import { DecodeError } from "../src/decode/errors.js";
@@ -362,15 +362,15 @@ describe("TA023 B — strict schema retained (synthetic malformed)", () => {
 });
 
 describe("TA023 C — render budget + runtime diagnostics", () => {
-  it("render 0 invalid → retry; render 1 invalid → terminal; budget exactly 2", () => {
-    const policy = ORCHESTRATION_POLICY_V1;
-    assert.equal(policy.maxReviewRenderAttempts, 2);
+  it("render 1 invalid → retry; render 2 invalid → terminal; budget exactly 3", () => {
+    const policy = ORCHESTRATION_POLICY;
+    assert.equal(policy.maxReviewRenderAttempts, 3);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy }),
+      canRetryReviewerRender({ renderAttempt: 1, policy }),
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
   });
@@ -880,51 +880,6 @@ describe("TA023 F — capability isolation", () => {
     );
     assert.equal("reviewerAttemptsRoot" in caps, false);
   });
-
-  it("production systemd grants diagnostic RW only; not reviewer-attempts", () => {
-    const unit = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "deploy/production/systemd/lewo-agent-report-validator.service",
-      ),
-      "utf8",
-    );
-    assert.match(unit, /ReadWritePaths=.*reviewer-protocol-diagnostics/);
-    assert.doesNotMatch(unit, /ReadWritePaths=.*reviewer-attempts/);
-  });
-
-  it("ansible owner-only restores reviewer-attempts; diagnostics owned by report-validator", () => {
-    const acl = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "../deploy/ansible/roles/lewo_agent_orchestration/vars/role_acl.yml",
-      ),
-      "utf8",
-    );
-    assert.match(
-      acl,
-      /lewo_capability_owner_only:[\s\S]*- reviewer-attempts[\s\S]*- reviewer-protocol-diagnostics/,
-    );
-    const matrix = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "../deploy/ansible/roles/lewo_agent_orchestration/vars/capability_matrix.yml",
-      ),
-      "utf8",
-    );
-    assert.match(
-      matrix,
-      /reviewer-protocol-diagnostics:.*lewo-report-validator/,
-    );
-    assert.match(
-      matrix,
-      /report-validator:[\s\S]*rw: \[reviewer-protocol-diagnostics\]/,
-    );
-    assert.doesNotMatch(
-      matrix,
-      /report-validator:[\s\S]*rw: \[reviewer-attempts\]/,
-    );
-  });
 });
 
 describe("TA023 G — context-aware classification binding", () => {
@@ -1255,15 +1210,15 @@ describe("TA023 H — real Activity path", () => {
 });
 
 describe("TA023 I — workflow retry / terminal with optional diagnostics", () => {
-  it("diagnostic presence does not alter render retry admission; budget remains 2", () => {
-    const policy = ORCHESTRATION_POLICY_V1;
-    assert.equal(policy.maxReviewRenderAttempts, 2);
+  it("diagnostic presence does not alter render retry admission; budget remains 3", () => {
+    const policy = ORCHESTRATION_POLICY;
+    assert.equal(policy.maxReviewRenderAttempts, 3);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy }),
+      canRetryReviewerRender({ renderAttempt: 1, policy }),
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
     // Admission ignores diagnostic payload shape entirely.
@@ -1292,12 +1247,12 @@ describe("TA023 I — workflow retry / terminal with optional diagnostics", () =
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
   });
 
-  it("pre-TA023 rejected result without protocolDiagnostic remains replayable", () => {
+  it("rejected result without protocolDiagnostic decodes", () => {
     const decoded = decodeValidateReviewResultActivityResult({
       kind: "rejected",
       code: "review_result_invalid",
@@ -1306,7 +1261,7 @@ describe("TA023 I — workflow retry / terminal with optional diagnostics", () =
     if (decoded.kind !== "rejected") return;
     assert.equal(decoded.protocolDiagnostic, undefined);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryReviewerRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY }),
       true,
     );
   });

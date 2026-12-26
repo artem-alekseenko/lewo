@@ -5,7 +5,6 @@ import type {
   ExecutorGeneratedArtifact,
   ExecutorRequirementMappingEntry,
 } from "../executor/draft-report-content.js";
-import { EMPTY_DRAFT_REPORT_CONTENT } from "../executor/draft-report-content.js";
 import { assertExactKeys, assertObject, failDecode } from "./errors.js";
 
 const MAX_SUMMARY = 4_000;
@@ -15,7 +14,7 @@ const MAX_ENTRIES = 256;
 const MAX_COMMAND = 4_096;
 
 export interface DecodedExecutionDraft {
-  schemaVersion: "executor-execution-draft/1" | "executor-execution-draft/2";
+  schemaVersion: "executor-execution-draft/2";
   summary: string;
   draftMarkdown: string;
   reportContent: ExecutorDraftReportContentV1;
@@ -23,17 +22,13 @@ export interface DecodedExecutionDraft {
 
 /**
  * Strict decode of executor execution draft bytes.
- * /1 drafts get empty reportContent; /2 must carry reportContent.
  */
 export function decodeExecutionDraftBytes(
   bytes: Uint8Array,
   label = "executionDraft",
 ): DecodedExecutionDraft {
   const obj = parseJsonObject(bytes, label);
-  if (
-    obj.schemaVersion !== "executor-execution-draft/1" &&
-    obj.schemaVersion !== "executor-execution-draft/2"
-  ) {
+  if (obj.schemaVersion !== "executor-execution-draft/2") {
     failDecode(`${label}.schemaVersion: unsupported`);
   }
   if (typeof obj.summary !== "string") {
@@ -57,21 +52,13 @@ export function decodeExecutionDraftBytes(
     void banned;
   }
 
-  let reportContent = EMPTY_DRAFT_REPORT_CONTENT;
-  if (obj.schemaVersion === "executor-execution-draft/2") {
-    if (!("reportContent" in obj)) {
-      failDecode(`${label}.reportContent: required for draft/2`);
-    }
-    reportContent = decodeReportContent(
-      obj.reportContent,
-      `${label}.reportContent`,
-    );
-  } else if ("reportContent" in obj && obj.reportContent !== undefined) {
-    reportContent = decodeReportContent(
-      obj.reportContent,
-      `${label}.reportContent`,
-    );
+  if (!("reportContent" in obj)) {
+    failDecode(`${label}.reportContent: required for draft/2`);
   }
+  const reportContent = decodeReportContent(
+    obj.reportContent,
+    `${label}.reportContent`,
+  );
 
   return {
     schemaVersion: obj.schemaVersion,

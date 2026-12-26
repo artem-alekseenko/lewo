@@ -19,6 +19,7 @@ import { buildWorkflowId } from "../../src/pure/workflow-id.js";
 import { decodeAgentReportTaskId } from "../../src/pure/keys.js";
 import { composeReviewerEvidenceSet } from "../../src/validate/evidence-set.js";
 import { resolveOwnedWorkspacePath } from "../../src/workspace/owned-workspace-path.js";
+import { sha256HexDigest } from "../../src/validate/hash.js";
 import { hashToSafeFileStem } from "../../src/storage/opaque-id.js";
 import { runRootSegments } from "../../src/storage/layout.js";
 import { resolveContainedPath } from "../../src/storage/safe-path.js";
@@ -401,8 +402,8 @@ export function overwriteCleanupTombstoneBaseRevision(input: {
 }
 
 /**
- * Rewrite stored ReviewSnapshot authorization to a valid v1 payload with a
- * matching digest (cannot authorize TA012 commit).
+ * Rewrite stored ReviewSnapshot authorization to a payload without the
+ * trusted base (schema version 1), which cannot authorize a commit.
  */
 export function overwriteAuthorizationAsV1(input: {
   layout: DevCapabilityLayout;
@@ -428,7 +429,9 @@ export function overwriteAuthorizationAsV1(input: {
   };
   const ref = {
     authorization: v1,
-    authorizationDigest: sha256AuthorizationDigest(v1),
+    authorizationDigest: sha256HexDigest(
+      new TextEncoder().encode(JSON.stringify(v1)),
+    ),
   };
   tamperFileBytes(abs, `${JSON.stringify(ref)}\n`);
 }

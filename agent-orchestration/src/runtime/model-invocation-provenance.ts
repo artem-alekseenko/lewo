@@ -7,7 +7,6 @@
 
 import {
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
-  MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
   brandModelRuntimeProfileDigest,
   isModelRuntimeProfileDigest,
   type ModelInvocationOutcome,
@@ -62,10 +61,8 @@ export function canonicalizeModelInvocationProvenance(
       inputTokens: record.usage.inputTokens,
       outputTokens: record.usage.outputTokens,
     },
+    resourceUsage: record.resourceUsage,
   };
-  if (record.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2) {
-    body.resourceUsage = record.resourceUsage;
-  }
   return `${JSON.stringify(body)}\n`;
 }
 
@@ -466,7 +463,7 @@ export function persistPreparedModelInvocationProvenance(input: {
   const resourceUsage = measuredInvocationUsage(input.prepared.backend, input.structuredMetadata);
   const { tokenUsage } = resourceUsage;
   const record: ModelInvocationProvenance = {
-    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
+    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
     taskKey: input.prepared.taskKey,
     role: input.prepared.role,
     backend: input.prepared.backend,

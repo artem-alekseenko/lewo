@@ -62,6 +62,9 @@ impl SenseReferenceStore for PgSenseReferenceStore {
                     .bind(unit_id)
                     .bind(senses)
             }
+            UnitChange::Confirmed { sense_id } => sqlx::query(INSERT_REFERENCES_SQL)
+                .bind(unit_id)
+                .bind(vec![sense_id.as_bytes().as_slice()]),
             UnitChange::Deleted => sqlx::query(DELETE_REFERENCES_SQL).bind(unit_id),
         };
         change.execute(&mut *tx).await.map_err(unavailable)?;

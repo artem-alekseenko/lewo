@@ -20,32 +20,20 @@ import {
   CAMPAIGN_RESOURCE_BUDGET_SCHEMA_VERSION,
   MAX_PROVIDER_INVOCATION_ATTEMPTS_BOUND,
   MAX_TOTAL_TOKENS_BOUND,
-  TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
 } from "../src/contracts/campaign-resource-budget.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
 } from "../src/contracts/development-run.js";
 import { brandDevelopmentRuntimeIdentityDigest } from "../src/contracts/development-runtime-identity.js";
 import {
-  LEGACY_ORCHESTRATION_POLICY_VERSION,
-  ORCHESTRATION_POLICY_V1,
-  ORCHESTRATION_POLICY_V1_1,
-  ORCHESTRATION_POLICY_V1_2,
-  ORCHESTRATION_POLICY_V1_3,
-  ORCHESTRATION_POLICY_V1_4,
-  ORCHESTRATION_POLICY_V2,
+  ORCHESTRATION_POLICY,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   isCurrentOrchestrationPolicyVersion,
-  isReplayCompatibleOrchestrationPolicyVersion,
   maxCompleteExecutorReviewerPasses,
-  resolveOrchestrationPolicy,
 } from "../src/contracts/enums.js";
 import {
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
-  MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
   MODEL_RUNTIME_PROFILE_SCHEMA_VERSION,
   brandModelRuntimeProfileDigest,
 } from "../src/contracts/model-runtime-profile.js";
@@ -57,7 +45,6 @@ import {
 import {
   decodeDevelopmentRunCheckpoint,
   decodeDevelopmentRunInput,
-  decodeDevelopmentRunStatus,
 } from "../src/decode/development-run.js";
 import { decodeAuthorizeRerunRequest } from "../src/decode/authorize-rerun.js";
 import { DecodeError } from "../src/decode/errors.js";
@@ -84,7 +71,6 @@ import {
 } from "../src/pure/campaign-resource-budget.js";
 import { admitCorrection } from "../src/pure/correction-admission.js";
 import { evaluateCampaignContinuationPolicy } from "../src/pure/development-run-continuation-policy.js";
-import { classifyDevelopmentRunInvocation } from "../src/pure/development-run-invocation.js";
 import { buildDevelopmentRunCheckpoint } from "../src/pure/development-run-checkpoint.js";
 import { buildCommitWorkflowId } from "../src/pure/commit-workflow-id.js";
 import { buildWorkflowId } from "../src/pure/workflow-id.js";
@@ -103,9 +89,7 @@ import {
   TokenAccountingUnsupportedError,
 } from "../src/runtime/resource-accounting-capability.js";
 import { canonicalizeModelInvocationProvenance } from "../src/runtime/model-invocation-provenance.js";
-import { extractWorkflowExecutionStartedInput } from "../src/replay/event-history-safety.js";
 import { agentOrchestrationRoot } from "./helpers/package-paths.js";
-import { resolveReplayFixturePath } from "./helpers/replay-fixtures.js";
 
 const REPO_KEY = "ta030-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -264,92 +248,31 @@ describe("TA030 PASS-1 extra complete pass counts", () => {
     assert.equal(canReuseTaskContinuationScope({ ...input, scope: { ...scope, snapshot: { ...scope.snapshot, treeRevision: "f".repeat(40) } } }), false);
   });
 
-  it("policy 1.4.0 adds two attempts to every 1.3.0 task bound", () => {
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxCorrectionAttempts, 9);
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, 7);
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxReviewRenderAttempts, 7);
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxCorrectionAttempts, ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts + 2);
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxExecutorRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts + 2);
-    assert.equal(ORCHESTRATION_POLICY_V1_4.maxReviewRenderAttempts, ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts + 2);
-    assert.equal(resolveOrchestrationPolicy("1.4.0"), ORCHESTRATION_POLICY_V1_4);
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.4.0"), false);
-    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.4.0"), true);
-  });
-
   it("policy 2.0.0 is the current bounded review policy", () => {
     assert.equal(SUPPORTED_ORCHESTRATION_POLICY_VERSION, "2.0.0");
-    assert.equal(resolveOrchestrationPolicy("2.0.0"), ORCHESTRATION_POLICY_V2);
-    assert.equal(ORCHESTRATION_POLICY_V2.maxCorrectionAttempts, 3);
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V2), 4);
+    assert.equal(isCurrentOrchestrationPolicyVersion("2.0.0"), true);
+    for (const version of ["1.0.0", "1.4.0", "2.0.1"]) {
+      assert.equal(isCurrentOrchestrationPolicyVersion(version), false);
+    }
+    assert.equal(ORCHESTRATION_POLICY.maxCorrectionAttempts, 3);
+    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY), 4);
   });
 
-  it("policy 1.3.0 adds two attempts to every task execution/review bound", () => {
-    assert.equal(ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts, 7);
-    assert.equal(ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts, 5);
-    assert.equal(ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts, 5);
-    assert.equal(
-      ORCHESTRATION_POLICY_V1_3.maxCorrectionAttempts,
-      ORCHESTRATION_POLICY_V1_2.maxCorrectionAttempts + 2,
-    );
-    assert.equal(
-      ORCHESTRATION_POLICY_V1_3.maxExecutorRenderAttempts,
-      ORCHESTRATION_POLICY_V1_2.maxExecutorRenderAttempts + 2,
-    );
-    assert.equal(
-      ORCHESTRATION_POLICY_V1_3.maxReviewRenderAttempts,
-      ORCHESTRATION_POLICY_V1_2.maxReviewRenderAttempts + 2,
-    );
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_3), 8);
-    assert.equal(resolveOrchestrationPolicy("1.3.0"), ORCHESTRATION_POLICY_V1_3);
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.3.0"), false);
-    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.3.0"), true);
-  });
-
-  it("PASS-1. old 1.0.0 = 4 complete passes; new 1.1.0 = 5", () => {
-    assert.equal(ORCHESTRATION_POLICY_V1.maxCorrectionAttempts, 3);
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1), 4);
-    assert.equal(ORCHESTRATION_POLICY_V1_1.maxCorrectionAttempts, 4);
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_1), 5);
-    assert.equal(LEGACY_ORCHESTRATION_POLICY_VERSION, "1.0.0");
-    assert.equal(resolveOrchestrationPolicy("1.0.0").maxCorrectionAttempts, 3);
-    assert.equal(resolveOrchestrationPolicy("1.1.0").maxCorrectionAttempts, 4);
-  });
-
-  it("PASS-7. replay of 1.0.0 does not admit a fourth correction", () => {
-    const legacy = resolveOrchestrationPolicy("1.0.0");
+  it("PASS-7. the policy does not admit a fourth correction", () => {
     let counters = {
       correctionAttempts: 0,
       logicalImplementationAttempt: 1,
       executorRenderAttempt: 0,
     };
     for (let i = 0; i < 3; i += 1) {
-      const decision = admitCorrection({ counters, policy: legacy });
+      const decision = admitCorrection({ counters, policy: ORCHESTRATION_POLICY });
       assert.equal(decision.kind, "admitted");
       if (decision.kind === "admitted") counters = decision.next;
     }
-    const blocked = admitCorrection({ counters, policy: legacy });
+    const blocked = admitCorrection({ counters, policy: ORCHESTRATION_POLICY });
     assert.equal(blocked.kind, "limit_blocked");
     if (blocked.kind === "limit_blocked") {
       assert.equal(blocked.attempts, 3);
-    }
-  });
-
-  it("PASS-3. policy 1.1.0 admits four corrections then blocks", () => {
-    const historical = resolveOrchestrationPolicy("1.1.0");
-    let counters = {
-      correctionAttempts: 0,
-      logicalImplementationAttempt: 1,
-      executorRenderAttempt: 0,
-    };
-    for (let i = 0; i < 4; i += 1) {
-      const decision = admitCorrection({ counters, policy: historical });
-      assert.equal(decision.kind, "admitted");
-      if (decision.kind === "admitted") counters = decision.next;
-    }
-    const blocked = admitCorrection({ counters, policy: historical });
-    assert.equal(blocked.kind, "limit_blocked");
-    if (blocked.kind === "limit_blocked") {
-      assert.equal(blocked.attempts, 4);
     }
   });
 });
@@ -458,7 +381,7 @@ describe("TA030 input / checkpoint / identity (11-15)", () => {
           plan,
           executionBaseRevision: treeRevisionFor(1),
           runTaskRequestCorrelationId: uuidV4For(1),
-          orchestrationPolicyVersion: "1.1.0",
+          orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
           policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
           consumed: { providerInvocationAttempts: 9 },
         }),
@@ -497,21 +420,19 @@ describe("TA030 input / checkpoint / identity (11-15)", () => {
       plan,
       completed: [c1],
       executionBaseRevision: c1.committedRevision,
-      orchestrationPolicyVersion: "1.1.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       completionBaseline: null,
       requiredRuntimeIdentity: identityA(),
       resourceBudget: withUsage,
     });
-    assert.equal(checkpoint.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4);
+    assert.equal(checkpoint.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
     const decoded = decodeDevelopmentRunCheckpoint(checkpoint);
-    assert.equal(decoded.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4);
-    if (decoded.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4) {
-      assert.equal(decoded.resourceBudget?.usage.providerInvocationAttempts, 4);
-    }
+    assert.equal(decoded.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
+    assert.equal(decoded.resourceBudget?.usage.providerInvocationAttempts, 4);
   });
 
-  it("13. pre-TA030 input/checkpoint decodes with budget disabled", () => {
+  it("13. an input and a checkpoint without a budget decode as budget disabled", () => {
     const plan = buildPlan([
       buildTask("t001", 0, "phase-12"),
       buildTask("t002", 1, "phase-12", ["t001"]),
@@ -520,7 +441,7 @@ describe("TA030 input / checkpoint / identity (11-15)", () => {
       plan,
       executionBaseRevision: treeRevisionFor(1),
       runTaskRequestCorrelationId: uuidV4For(1),
-      orchestrationPolicyVersion: "1.0.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
     });
     assert.equal(input.resourceBudgetPolicy, undefined);
@@ -534,21 +455,18 @@ describe("TA030 input / checkpoint / identity (11-15)", () => {
       sourceRunTaskFirstExecutionRunId: uuidV4For(2),
       commitWorkflowId: buildCommitWorkflowId(uuidV4For(2)),
     };
-    const v3 = buildDevelopmentRunCheckpoint({
+    const withoutBudget = buildDevelopmentRunCheckpoint({
       plan,
       completed: [c1],
       executionBaseRevision: c1.committedRevision,
-      orchestrationPolicyVersion: "1.0.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       completionBaseline: null,
       requiredRuntimeIdentity: identityA(),
     });
-    assert.equal(v3.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3);
-    const decoded = decodeDevelopmentRunCheckpoint(v3);
-    assert.equal(
-      decoded.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
-      false,
-    );
+    assert.equal(withoutBudget.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
+    const decoded = decodeDevelopmentRunCheckpoint(withoutBudget);
+    assert.equal(decoded.resourceBudget, null);
   });
 
   it("14. cap policy does not alter planDigest", () => {
@@ -908,49 +826,35 @@ describe("TA030 provenance v1/v2 (77-82)", () => {
     usage: { inputTokens: null, outputTokens: null },
   };
 
-  it("77. provenance v1 remains readable", () => {
+  it("78. provenance trusted usage readable", () => {
     const decoded = decodeModelInvocationProvenance({
       schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
-      ...base,
-    });
-    assert.equal(decoded.schemaVersion, MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION);
-    assert.equal("resourceUsage" in decoded, false);
-  });
-
-  it("78. provenance v2 trusted usage readable", () => {
-    const decoded = decodeModelInvocationProvenance({
-      schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
       ...base,
       resourceUsage: trustedInvocationUsage({ totalTokens: 42 }),
     });
-    assert.equal(decoded.schemaVersion, MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2);
-    if (decoded.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2) {
-      assert.equal(decoded.resourceUsage.tokenUsage.status, "trusted");
-      if (decoded.resourceUsage.tokenUsage.status === "trusted") {
-        assert.equal(decoded.resourceUsage.tokenUsage.totalTokens, 42);
-      }
+    assert.equal(decoded.schemaVersion, MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION);
+    assert.equal(decoded.resourceUsage.tokenUsage.status, "trusted");
+    if (decoded.resourceUsage.tokenUsage.status === "trusted") {
+      assert.equal(decoded.resourceUsage.tokenUsage.totalTokens, 42);
     }
   });
 
-  it("79/81. provenance v2 unavailable; v1 does not invent usage", () => {
-    const v2 = decodeModelInvocationProvenance({
-      schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
-      ...base,
-      resourceUsage: unavailableInvocationUsage(),
-    });
-    if (v2.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2) {
-      assert.equal(v2.resourceUsage.tokenUsage.status, "unavailable");
-    }
-    const v1 = decodeModelInvocationProvenance({
+  it("79/81. unavailable usage stays unavailable; a record without usage is rejected", () => {
+    const record = {
       schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
       ...base,
+    };
+    const decoded = decodeModelInvocationProvenance({
+      ...record,
+      resourceUsage: unavailableInvocationUsage(),
     });
-    assert.equal("resourceUsage" in v1, false);
+    assert.equal(decoded.resourceUsage.tokenUsage.status, "unavailable");
+    assert.throws(() => decodeModelInvocationProvenance(record), DecodeError);
   });
 
   it("82. resource usage metadata contains no prompts/responses/secrets", () => {
     const canonical = canonicalizeModelInvocationProvenance({
-      schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
+      schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
       ...base,
       runtimeProfileDigest: brandModelRuntimeProfileDigest(
         `model-runtime-profile/1:sha256:${"b".repeat(64)}`,
@@ -997,35 +901,6 @@ describe("TA030 CLI budget flags", () => {
   });
 });
 
-describe("TA030 status decode compatibility", () => {
-  it("pre-TA030 status without resourceBudget decodes as null", () => {
-    const plan = buildPlan([buildTask("t001", 0, "phase-12")]);
-    const status = decodeDevelopmentRunStatus({
-      stage: "PLAN_VERIFIED",
-      planDigest: plan.planDigest,
-      activeTaskKey: null,
-      sourceRunTaskWorkflowId: null,
-      sourceRunTaskFirstExecutionRunId: null,
-      completedCount: 0,
-      executionBaseRevision: treeRevisionFor(1),
-      commitWorkflowId: null,
-      campaignStatus: "running",
-      baselineCompletedCount: 0,
-      autonomousCompletedCount: 0,
-      pauseReason: null,
-      resumeAllowed: false,
-    });
-    assert.equal(status.resourceBudget, null);
-  });
-
-  it("v1 checkpoint schema remains development-run-checkpoint/1", () => {
-    assert.equal(
-      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-      "development-run-checkpoint/1",
-    );
-  });
-});
-
 const RUN_TASK_INPUT_BASE = {
   repositoryKey: "ta030-demo",
   taskKey: "t001",
@@ -1045,17 +920,7 @@ function dummyClient(starts: { count: number }) {
   };
 }
 
-describe("TA030 correction A — current vs replay policy authority", () => {
-  it("A7/A8. 1.0.0 => 4 complete passes; 1.1.0 => 5", () => {
-    assert.equal(isCurrentOrchestrationPolicyVersion(SUPPORTED_ORCHESTRATION_POLICY_VERSION), true);
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.1.0"), false);
-    assert.equal(isCurrentOrchestrationPolicyVersion("1.0.0"), false);
-    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.0.0"), true);
-    assert.equal(isReplayCompatibleOrchestrationPolicyVersion("1.1.0"), true);
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1), 4);
-    assert.equal(maxCompleteExecutorReviewerPasses(ORCHESTRATION_POLICY_V1_1), 5);
-  });
-
+describe("TA030 correction A — only the current policy starts", () => {
   it("A1. development:start with 1.0.0 rejected; Workflow starts = 0", async () => {
     const starts = { count: 0 };
     await assert.rejects(
@@ -1109,47 +974,19 @@ describe("TA030 correction A — current vs replay policy authority", () => {
     assertCurrentOrchestrationPolicyVersion(SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
-  it("A6. committed/pre-TA030 DevelopmentRun 1.0.0 remains replay-compatible structural decode", () => {
-    const plan = buildPlan([buildTask("t001", 0, "phase-12")]);
-    const input = decodeDevelopmentRunInput({
-      plan,
-      executionBaseRevision: treeRevisionFor(1),
-      runTaskRequestCorrelationId: uuidV4For(1),
-      orchestrationPolicyVersion: "1.0.0",
-      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-    });
-    assert.equal(input.orchestrationPolicyVersion, "1.0.0");
-    const classified = classifyDevelopmentRunInvocation({
-      continuedFromExecutionRunId: null,
-      rawPayload: {
-        plan,
-        executionBaseRevision: treeRevisionFor(1),
-        runTaskRequestCorrelationId: uuidV4For(1),
-        orchestrationPolicyVersion: "1.0.0",
-        policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      },
-    });
-    // Structural INITIAL — not historical replay and not current-start authority.
-    assert.equal(classified.kind, "initial");
-    const fixture = JSON.parse(
-      fs.readFileSync(
-        resolveReplayFixturePath("development-run-ta016-ready.history.json"),
-        "utf8",
-      ),
-    ) as unknown;
-    const started = extractWorkflowExecutionStartedInput(fixture) as {
-      orchestrationPolicyVersion?: string;
-    };
-    assert.equal(started.orchestrationPolicyVersion, "1.0.0");
-  });
-
-  it("A5/A7. decodeRunTaskWorkflowInput still accepts frozen 1.0.0", () => {
+  it("A5/A7. the Workflow input decoder rejects every policy except the current one", () => {
+    assert.throws(
+      () =>
+        decodeRunTaskWorkflowInput({
+          ...RUN_TASK_INPUT_BASE,
+          orchestrationPolicyVersion: "1.0.0",
+        }),
+    );
     const decoded = decodeRunTaskWorkflowInput({
       ...RUN_TASK_INPUT_BASE,
-      orchestrationPolicyVersion: "1.0.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
     });
-    assert.equal(decoded.orchestrationPolicyVersion, "1.0.0");
-    assert.equal(resolveOrchestrationPolicy("1.0.0").maxCorrectionAttempts, 3);
+    assert.equal(decoded.orchestrationPolicyVersion, SUPPORTED_ORCHESTRATION_POLICY_VERSION);
   });
 
   it("A9. no new operator path accepts 1.0.0", () => {
@@ -1185,11 +1022,6 @@ describe("TA030 correction A — current vs replay policy authority", () => {
       "utf8",
     );
     assert.equal(rerunSrc.includes("assertCurrentOrchestrationPolicyVersion"), true);
-    const inputSrc = fs.readFileSync(
-      path.join(agentOrchestrationRoot(), "src/decode/input.ts"),
-      "utf8",
-    );
-    assert.match(inputSrc, /policyAuthority: "current-start"/);
   });
 
   it("authorize-rerun accepts the current start policy, not historical 1.1.0", () => {
@@ -1272,7 +1104,7 @@ describe("TA030 correction B — missing RunTask resourceUsage fail-closed", () 
       plan,
       executionBaseRevision: treeRevisionFor(1),
       runTaskRequestCorrelationId: uuidV4For(1),
-      orchestrationPolicyVersion: "1.0.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
     });
     assert.equal(input.resourceBudgetPolicy, undefined);
@@ -1461,40 +1293,12 @@ describe("TA030 correction C — cap update resume eligibility", () => {
   });
 });
 
-describe("TA030 correction #2 — Workflow-enforced current policy", () => {
-  it("P2-14. no integration test creates a fresh 1.0.0 Workflow to simulate replay", () => {
-    const ta011 = fs.readFileSync(
-      path.join(
-        agentOrchestrationRoot(),
-        "test/integration/ta011-pipeline.integration.test.ts",
-      ),
-      "utf8",
-    );
-    assert.equal(ta011.includes('request.orchestrationPolicyVersion === "1.0.0"'), false);
-    const bypassBlocks = ta011.split("bypassOfficialClient");
-    for (const block of bypassBlocks.slice(1)) {
-      const window = block.slice(0, 400);
-      assert.equal(window.includes('orchestrationPolicyVersion: "1.0.0"'), false);
+describe("TA030 correction #2 — Workflow source", () => {
+  it("Workflows have no version branches", () => {
+    const root = path.join(agentOrchestrationRoot(), "src/workflows");
+    for (const file of fs.readdirSync(root)) {
+      const source = fs.readFileSync(path.join(root, file), "utf8");
+      assert.doesNotMatch(source, /\bpatched\(/, file);
     }
-    const runTaskSrc = fs.readFileSync(
-      path.join(agentOrchestrationRoot(), "src/workflows/run-task.ts"),
-      "utf8",
-    );
-    const devRunSrc = fs.readFileSync(
-      path.join(agentOrchestrationRoot(), "src/workflows/development-run.ts"),
-      "utf8",
-    );
-    assert.equal(
-      runTaskSrc.includes("TA030_CURRENT_ORCHESTRATION_POLICY_PATCH"),
-      true,
-    );
-    assert.equal(
-      devRunSrc.includes("TA030_CURRENT_ORCHESTRATION_POLICY_PATCH"),
-      true,
-    );
-    assert.equal(
-      TA030_CURRENT_ORCHESTRATION_POLICY_PATCH,
-      "ta030-current-orchestration-policy-v1",
-    );
   });
 });

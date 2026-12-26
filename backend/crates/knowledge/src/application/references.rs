@@ -23,6 +23,9 @@ pub struct ReferencingUnitId(pub [u8; 16]);
 pub enum UnitChange {
     /// The unit was created with these selected senses.
     Created { sense_ids: Vec<SenseId> },
+    /// A sense was confirmed for the unit after its creation (032 FR-002). The unit
+    /// gains a reference to it; a reference it already holds stays one.
+    Confirmed { sense_id: SenseId },
     /// The unit was deleted, which releases every reference it holds.
     Deleted,
 }

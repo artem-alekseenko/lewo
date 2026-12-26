@@ -56,9 +56,7 @@ pub fn find_repo_root() -> Result<PathBuf> {
     let mut current = start.clone();
     loop {
         if current.join("backend/Cargo.toml").is_file()
-            && current
-                .join("specs/001-language-profile-onboarding")
-                .is_dir()
+            && current.join("contracts/onboarding").is_dir()
         {
             return Ok(current);
         }
@@ -1565,7 +1563,7 @@ pub fn schema_owners() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-/// Schema `knowledge` and the tables it owns (`specs/018-vocabulary-core/data-model.md`).
+/// Schema `knowledge` and the tables it owns (`docs/specification/knowledge.md`).
 ///
 /// `learning` must not name any of these in a string literal (FR-021).
 #[must_use]

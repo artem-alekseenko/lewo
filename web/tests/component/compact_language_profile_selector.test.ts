@@ -8,7 +8,7 @@ import { withCatalogueDocument } from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 function compactDocument(): Record<string, unknown> {

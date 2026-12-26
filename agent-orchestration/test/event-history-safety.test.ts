@@ -3,10 +3,9 @@ import { describe, it } from "node:test";
 import {
   assertEventHistorySafe,
   decodeStrictBase64,
-  extractWorkflowExecutionStartedInput,
   validateEventHistoryJson,
   validateEventHistorySafety,
-} from "../src/replay/event-history-safety.js";
+} from "./helpers/event-history-safety.js";
 
 /** Clearly synthetic sentinel — not a real secret. */
 const SYNTHETIC_SECRET = "SYNTHETIC_LEWO_SECRET_SENTINEL_DO_NOT_USE";
@@ -196,53 +195,12 @@ describe("Event History safety validator (FR-ORCH-019 / FR-ORCH-035)", () => {
     );
   });
 
-  it("policy-version extraction throws when encoding is missing or invalid", () => {
-    const missingEncoding = historyWithPayload({
-      metadata: {},
-      data: Buffer.from(
-        JSON.stringify({
-          policyVersion: "1.0.0",
-          orchestrationPolicyVersion: "1.0.0",
-        }),
-        "utf8",
-      ).toString("base64"),
-    });
-    assert.throws(
-      () => extractWorkflowExecutionStartedInput(missingEncoding),
-      /encoding invalid|encoding missing|payload-encoding-missing/,
-    );
-
-    const malformedEncoding = historyWithPayload({
-      metadata: { encoding: "###" },
-      data: Buffer.from(
-        JSON.stringify({
-          policyVersion: "1.0.0",
-          orchestrationPolicyVersion: "1.0.0",
-        }),
-        "utf8",
-      ).toString("base64"),
-    });
-    assert.throws(
-      () => extractWorkflowExecutionStartedInput(malformedEncoding),
-      /encoding invalid|malformed-base64/,
-    );
-
-    const unsupportedEncoding = historyWithPayload({
-      metadata: {
-        encoding: Buffer.from("binary/encrypted", "utf8").toString("base64"),
-      },
-      data: Buffer.from(
-        JSON.stringify({
-          policyVersion: "1.0.0",
-          orchestrationPolicyVersion: "1.0.0",
-        }),
-        "utf8",
-      ).toString("base64"),
-    });
-    assert.throws(
-      () => extractWorkflowExecutionStartedInput(unsupportedEncoding),
-      /encoding invalid|unsupported/,
-    );
+  it("accepts a void payload without bytes and rejects one with bytes", () => {
+    const encoding = Buffer.from("binary/null", "utf8").toString("base64");
+    const empty = validateEventHistorySafety(historyWithPayload({ metadata: { encoding } }));
+    assert.equal(empty.ok, true, formatViolations(empty.violations));
+    const data = Buffer.from("hidden", "utf8").toString("base64");
+    assert.equal(validateEventHistorySafety(historyWithPayload({ metadata: { encoding }, data })).ok, false);
   });
 });
 

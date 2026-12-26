@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Reproducible generated-contract verification gate.
 # Canonical TypeSpec projects, in order:
-#   1. specs/001-language-profile-onboarding/contracts
+#   1. contracts/onboarding
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
-#   2. specs/004-registration-account-policy/contracts
+#   2. contracts/account-policy
 #      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js from .nvmrc)
-#   3. specs/018-vocabulary-core/contracts
+#   3. contracts/vocabulary
 #      (vocabulary; OpenAPI vocabulary.v1.openapi.yaml; Node.js from .nvmrc)
 # Account-policy and vocabulary verification use the exact Node.js version in the root
 # .nvmrc (FR-014). Ambient node is used when it is already that version
@@ -322,19 +322,19 @@ verify_project() {
 
 verify_project \
   "language-profile" \
-  "specs/001-language-profile-onboarding/contracts" \
+  "contracts/onboarding" \
   "openapi/lewo-onboarding.v1.openapi.yaml" \
   0
 
 verify_project \
   "account-policy" \
-  "specs/004-registration-account-policy/contracts" \
+  "contracts/account-policy" \
   "openapi/account-policy.v1.openapi.yaml" \
   1
 
 verify_project \
   "vocabulary" \
-  "specs/018-vocabulary-core/contracts" \
+  "contracts/vocabulary" \
   "openapi/vocabulary.v1.openapi.yaml" \
   1
 

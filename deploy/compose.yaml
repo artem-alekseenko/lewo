@@ -7,8 +7,8 @@
 # network; only the app listener is published on loopback for local validation.
 #
 # The migrate one-shot invokes `/app/migrate`, which applies the compile-time
-# reviewed ledger including onboarding feature seed 3004
-# (`language-profile-onboarding-enabled`) and experiment seed 3005
+# reviewed ledger including the onboarding feature seed
+# (`language-profile-onboarding-enabled`) and the experiment seed
 # (`language-profile-onboarding-layout`).
 #
 # Secrets are injected at runtime. Do not commit passwords, HMAC material, or
@@ -36,6 +36,9 @@
 #   LEWO_DATABASE_KNOWLEDGE_URL         app, required only when the flag is true
 #   LEWO_DATABASE_LEARNING_URL          app, required only when the flag is true
 #   LEWO_DATABASE_KNOWLEDGE_IMPORT_URL  knowledge-import only, never the app
+# Optional closed preview (feature 033). Both empty keeps the preview off:
+#   LEWO_PREVIEW_LOGIN                  app, shared preview login
+#   LEWO_PREVIEW_PASSWORD_SHA256        app, 64 lowercase hex digits
 #
 # HMAC files in LEWO_KEY_MATERIAL_DIR (absolute host directory):
 #   deleted-identity.hmac
@@ -256,6 +259,9 @@ services:
       LEWO_VOCABULARY_ENABLED: ${LEWO_VOCABULARY_ENABLED:-false}
       LEWO_DATABASE_KNOWLEDGE_URL: ${LEWO_DATABASE_KNOWLEDGE_URL:-}
       LEWO_DATABASE_LEARNING_URL: ${LEWO_DATABASE_LEARNING_URL:-}
+      # Closed preview, off while both are empty.
+      LEWO_PREVIEW_LOGIN: ${LEWO_PREVIEW_LOGIN:-}
+      LEWO_PREVIEW_PASSWORD_SHA256: ${LEWO_PREVIEW_PASSWORD_SHA256:-}
     volumes:
       - ${LEWO_KEY_MATERIAL_DIR:?LEWO_KEY_MATERIAL_DIR is required}:/run/lewo/keys:ro
     networks:

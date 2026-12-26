@@ -34,8 +34,7 @@ OpenAPI, JSON Schema, SDK inputs, and documentation under `contracts/generated/`
 ### RV-CONTRACT-003 — Regeneration and drift verification on TypeSpec change
 
 Any TypeSpec source change MUST be followed by the authoritative regeneration
-and drift verification gate (`bash scripts/contracts/verify-generated.sh` for
-feature `001-language-profile-onboarding`).
+and drift verification gate (`bash scripts/contracts/verify-generated.sh`).
 
 **Evidence**: Command record with `passed` and `output_ref`.
 **Blocking**: yes → `changes_required` if skipped while runnable; `blocked` if

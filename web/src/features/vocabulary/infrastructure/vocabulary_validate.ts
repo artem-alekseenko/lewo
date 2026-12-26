@@ -1,18 +1,15 @@
 /**
- * AJV validation of vocabulary v1 wire values (T039).
+ * Validation of vocabulary v1 wire values (T039).
  *
- * Uses the shared contract loader with the generated 018 schema tree in its own
- * AJV instance, because 018 and 001 share `$id` values such as
- * `CorrelationId.json`.
+ * Uses the build-time ready checks of the generated 018 schema tree
+ * (`virtual:contract-validators`, FR-006); that tree is kept apart from the
+ * 001 tree because both share `$id` values such as `CorrelationId.json`.
  */
 
-import { createVocabularyContractAjv, toLocalUri } from "@/shared/contracts/loadSchemas";
-import {
-  vocabularyContractSchemaIds,
-  type VocabularyContractSchemaId,
-} from "@/shared/contracts/schemaIds";
+import { vocabularyContractValidators } from "virtual:contract-validators";
+import type { vocabularyContractSchemaIds } from "@/shared/contracts/schemaIds";
 import type { ContractParseResult } from "@/shared/contracts/types";
-import { toIssues } from "@/shared/contracts/validate";
+import { checkWith } from "@/shared/contracts/validate";
 import type {
   ConfirmVocabularySenseRequest,
   CreateVocabularyEntryRequest,
@@ -25,67 +22,57 @@ import type {
   VocabularyEntryList,
 } from "../domain/vocabulary_contract";
 
-const vocabularyAjv = createVocabularyContractAjv();
-
 function validateVocabulary<T>(
-  schemaId: VocabularyContractSchemaId,
+  schemaKey: keyof typeof vocabularyContractSchemaIds,
   value: unknown,
 ): ContractParseResult<T> {
-  const validate =
-    vocabularyAjv.getSchema(schemaId) ?? vocabularyAjv.getSchema(toLocalUri(schemaId));
-  if (!validate) {
-    throw new Error(`Vocabulary contract schema not registered: ${schemaId}`);
-  }
-  if (!validate(value)) {
-    return { ok: false, issues: toIssues(validate.errors) };
-  }
-  return { ok: true, value: value as T };
+  return checkWith<T>(vocabularyContractValidators[schemaKey], value);
 }
 
 export function parseLookupRequest(value: unknown): ContractParseResult<LookupRequest> {
-  return validateVocabulary(vocabularyContractSchemaIds.lookupRequest, value);
+  return validateVocabulary("lookupRequest", value);
 }
 
 export function parseLookupResult(value: unknown): ContractParseResult<LookupResult> {
-  return validateVocabulary(vocabularyContractSchemaIds.lookupResult, value);
+  return validateVocabulary("lookupResult", value);
 }
 
 export function parseCreateVocabularyEntryRequest(
   value: unknown,
 ): ContractParseResult<CreateVocabularyEntryRequest> {
-  return validateVocabulary(vocabularyContractSchemaIds.createVocabularyEntryRequest, value);
+  return validateVocabulary("createVocabularyEntryRequest", value);
 }
 
 export function parseVocabularyEntry(
   value: unknown,
 ): ContractParseResult<VocabularyEntry> {
-  return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntry, value);
+  return validateVocabulary("vocabularyEntry", value);
 }
 
 export function parseVocabularyEntryDetail(
   value: unknown,
 ): ContractParseResult<VocabularyEntryDetail> {
-  return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntryDetail, value);
+  return validateVocabulary("vocabularyEntryDetail", value);
 }
 
 export function parseVocabularyEntryList(
   value: unknown,
 ): ContractParseResult<VocabularyEntryList> {
-  return validateVocabulary(vocabularyContractSchemaIds.vocabularyEntryList, value);
+  return validateVocabulary("vocabularyEntryList", value);
 }
 
 export function parseConfirmVocabularySenseRequest(
   value: unknown,
 ): ContractParseResult<ConfirmVocabularySenseRequest> {
-  return validateVocabulary(vocabularyContractSchemaIds.confirmVocabularySenseRequest, value);
+  return validateVocabulary("confirmVocabularySenseRequest", value);
 }
 
 export function parseDataSourceList(value: unknown): ContractParseResult<DataSourceList> {
-  return validateVocabulary(vocabularyContractSchemaIds.dataSourceList, value);
+  return validateVocabulary("dataSourceList", value);
 }
 
 export function parseVocabularyApiError(
   value: unknown,
 ): ContractParseResult<VocabularyApiError> {
-  return validateVocabulary(vocabularyContractSchemaIds.vocabularyApiError, value);
+  return validateVocabulary("vocabularyApiError", value);
 }

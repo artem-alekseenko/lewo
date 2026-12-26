@@ -90,7 +90,7 @@ export function campaignCommitHeader(input: {
   return `${prefix}${subject}${suffix}`;
 }
 
-/** Keep the original bytes when replaying a commit Activity scheduled before the rollout. */
+/** Without a header the message falls back to the task key. */
 export function buildTrustedCommitMessage(input: {
   taskKey: string;
   executionScopeKey: string;

@@ -3,7 +3,6 @@ import {
   CODEX_REASONING_EFFORTS,
   CURSOR_REASONING_EFFORTS,
   MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
-  MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2,
   MODEL_RUNTIME_BACKENDS,
   MODEL_RUNTIME_PROFILE_SCHEMA_VERSION,
   MODEL_RUNTIME_ROLES,
@@ -205,9 +204,8 @@ const PROVENANCE_KEYS = [
   "outcome",
   "backendInvocationId",
   "usage",
+  "resourceUsage",
 ] as const;
-
-const PROVENANCE_V2_KEYS = [...PROVENANCE_KEYS, "resourceUsage"] as const;
 
 const USAGE_KEYS = ["inputTokens", "outputTokens"] as const;
 
@@ -262,8 +260,8 @@ function decodeAttempt(value: unknown, label: string): number {
 }
 
 /**
- * Exact decoder for model-invocation-provenance/1 and /2.
- * Rejects prompt/credential-shaped keys. Does not invent usage for v1.
+ * Exact decoder for one model invocation record.
+ * Rejects prompt/credential-shaped keys.
  */
 export function decodeModelInvocationProvenance(
   value: unknown,
@@ -286,17 +284,12 @@ export function decodeModelInvocationProvenance(
       failDecode(`${label}: forbidden field ${banned}`);
     }
   }
-  const isV2 =
-    value.schemaVersion === MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2;
-  if (
-    value.schemaVersion !== MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION &&
-    !isV2
-  ) {
+  if (value.schemaVersion !== MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION) {
     failDecode(
-      `${label}.schemaVersion: must be ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION} or ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2}`,
+      `${label}.schemaVersion: must be ${MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION}`,
     );
   }
-  assertExactKeys(value, isV2 ? PROVENANCE_V2_KEYS : PROVENANCE_KEYS, label);
+  assertExactKeys(value, PROVENANCE_KEYS, label);
   if (typeof value.taskKey !== "string") {
     failDecode(`${label}.taskKey: must be string`);
   }
@@ -364,9 +357,7 @@ export function decodeModelInvocationProvenance(
           `${label}.backendInvocationId`,
         );
   return {
-    schemaVersion: isV2
-      ? MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION_V2
-      : MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
+    schemaVersion: MODEL_INVOCATION_PROVENANCE_SCHEMA_VERSION,
     taskKey: value.taskKey,
     role: value.role,
     backend: value.backend as ModelRuntimeBackend,
@@ -414,13 +405,9 @@ export function decodeModelInvocationProvenance(
         `${label}.usage.outputTokens`,
       ),
     },
-    ...(isV2
-      ? {
-          resourceUsage: decodeModelInvocationResourceUsage(
-            value.resourceUsage,
-            `${label}.resourceUsage`,
-          ),
-        }
-      : {}),
-  } as ModelInvocationProvenance;
+    resourceUsage: decodeModelInvocationResourceUsage(
+      value.resourceUsage,
+      `${label}.resourceUsage`,
+    ),
+  };
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 function readFixture(relativePath: string): unknown {

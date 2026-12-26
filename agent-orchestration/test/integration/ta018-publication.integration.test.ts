@@ -56,7 +56,6 @@ import {
   TA018_SOURCE_WORKFLOW_ID,
   TA018_SSH_KEY_SENTINEL,
 } from "../helpers/ta018-fixtures.js";
-import { prepareReadyForCommitFixture } from "../helpers/ta012-fixtures.js";
 import { deriveExecutionScopeKey } from "../../src/pure/execution-scope.js";
 import {
   buildCancelledResult,
@@ -67,7 +66,6 @@ import {
   buildDevelopmentRunCancelledAfterCommitResult,
   buildDevelopmentRunCancelledResult,
   buildDevelopmentRunSupervisorFailedResult,
-  buildReadyForExplicitCommitResult,
 } from "../../src/pure/development-run-terminal.js";
 import type { DevelopmentRunAuthorityIdentity } from "../../src/contracts/development-run.js";
 import type { TaskDefinitionDigest, TaskPlanDigest } from "../../src/contracts/digests.js";
@@ -531,27 +529,6 @@ describe("TA018 remote publication integration", () => {
         );
       });
     }
-
-    it("closed ready_for_explicit_commit is rejected", async () => {
-      const prepared = prepareReadyForCommitFixture();
-      const identity = authorityIdentity(prepared.readyForCommit.acceptedRevision);
-      const result = buildReadyForExplicitCommitResult({
-        identity: {
-          ...identity,
-          sourceRunTaskWorkflowId: prepared.sourceWorkflowId,
-          sourceRunTaskFirstExecutionRunId: prepared.sourceFirstExecutionRunId,
-          definitionDigest:
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as TaskDefinitionDigest,
-        },
-        readyForCommit: prepared.readyForCommit,
-      });
-      await assertClientRejectsOutcome(
-        "ready",
-        result,
-        "ta018-gate-ready",
-        /source outcome is ready_for_explicit_commit/,
-      );
-    });
 
     it("closed blocked is rejected", async () => {
       const identity = authorityIdentity();

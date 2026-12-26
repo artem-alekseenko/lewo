@@ -179,7 +179,7 @@ export function taskHasTrustedPhaseKey(
 
 /**
  * True when every compact task row carries frozen phaseKey (TA028-native).
- * False when none do (pre-TA028 replay / manually constructed v1 snapshots).
+ * False when none do (a plan without phases).
  * Mixed presence fails closed — never a best-effort diagnostic.
  */
 export function trustedPlanHasPhaseAuthority(

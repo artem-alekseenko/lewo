@@ -186,7 +186,7 @@ if ! lewo_build_test_image; then
 fi
 ```
 
-Vite вшивает эти значения в JavaScript при сборке. Пароли и HMAC-ключи подаются приложению на стенде при запуске. Требования к изоляции образа и данных описаны в [дизайне стенда](../../specs/006-isolated-test-stand/deployment-design.md#fixed-isolated-resources).
+Vite вшивает эти значения в JavaScript при сборке. Пароли и HMAC-ключи подаются приложению на стенде при запуске. Требования к изоляции образа и данных описаны в [дизайне стенда](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/006-isolated-test-stand/deployment-design.md#fixed-isolated-resources).
 
 ### 2. Опубликовать образ и получить digest
 

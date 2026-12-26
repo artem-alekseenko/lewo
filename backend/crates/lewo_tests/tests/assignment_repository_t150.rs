@@ -144,7 +144,7 @@ fn adapter_source() -> Result<String> {
 fn active_lock_migration_source() -> Result<String> {
     Ok(std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../migrations/onboarding/3006_experiment_assignment_active_lock.sql"),
+            .join("../../migrations/onboarding/3001_onboarding.sql"),
     )?)
 }
 

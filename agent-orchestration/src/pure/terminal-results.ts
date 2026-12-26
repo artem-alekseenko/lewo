@@ -1,6 +1,6 @@
 import type {
   NonEmptyExternalBlockCodes,
-  OrchestrationPolicyV1,
+  OrchestrationPolicy,
   WorkflowFailureCode,
 } from "../contracts/enums.js";
 import type { ArtifactBinding } from "../contracts/artifacts.js";
@@ -53,7 +53,7 @@ export interface ReadyForCommitProvenanceInput extends TerminalIdentity {
   currentReviewSnapshotRef: ReviewSnapshotRef;
   /** Authorization source workspace for this review iteration, when available. */
   currentWorkspaceRef?: WorkspaceRef;
-  orchestrationPolicy: OrchestrationPolicyV1;
+  orchestrationPolicy: OrchestrationPolicy;
   agentPolicyVersion: string;
 }
 
@@ -65,7 +65,7 @@ export interface ExternalBlockedProvenanceInput extends TerminalIdentity {
   review: ValidatedBlockedReview;
   currentReviewSnapshotRef: ReviewSnapshotRef;
   currentWorkspaceRef?: WorkspaceRef;
-  orchestrationPolicy: OrchestrationPolicyV1;
+  orchestrationPolicy: OrchestrationPolicy;
   agentPolicyVersion: string;
 }
 

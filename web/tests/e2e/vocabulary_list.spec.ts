@@ -25,7 +25,7 @@ const ACCOUNT_POLICY_SYNC_PATH = "/api/v1/account-policy/sync";
 const ELIGIBLE_POLICY = readFileSync(
   join(
     import.meta.dirname,
-    "../../../specs/004-registration-account-policy/contracts/fixtures/v1/states/eligible.json",
+    "../../../contracts/account-policy/fixtures/v1/states/eligible.json",
   ),
   "utf8",
 );

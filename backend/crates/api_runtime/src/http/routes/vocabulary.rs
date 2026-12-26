@@ -1222,33 +1222,33 @@ mod tests {
     #[test]
     fn contract_request_schemas_accept_and_reject_fixtures() {
         let valid_lookup = fixture(include_str!(
-            "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup/request-he.json"
+            "../../../../../../contracts/vocabulary/fixtures/v1/lookup/request-he.json"
         ));
         assert!(LOOKUP_REQUEST.is_valid(&valid_lookup));
         for invalid in [
             include_str!(
-                "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup/schema-invalid/empty-form.json"
+                "../../../../../../contracts/vocabulary/fixtures/v1/lookup/schema-invalid/empty-form.json"
             ),
             include_str!(
-                "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup/schema-invalid/form-101-scalars.json"
+                "../../../../../../contracts/vocabulary/fixtures/v1/lookup/schema-invalid/form-101-scalars.json"
             ),
             include_str!(
-                "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/lookup/schema-invalid/unknown-field.json"
+                "../../../../../../contracts/vocabulary/fixtures/v1/lookup/schema-invalid/unknown-field.json"
             ),
         ] {
             assert!(!LOOKUP_REQUEST.is_valid(&fixture(invalid)));
         }
 
         let valid_create = fixture(include_str!(
-            "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/create-request.json"
+            "../../../../../../contracts/vocabulary/fixtures/v1/entries/create-request.json"
         ));
         assert!(CREATE_ENTRY_REQUEST.is_valid(&valid_create));
         for invalid in [
             include_str!(
-                "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/schema-invalid/eight-selections.json"
+                "../../../../../../contracts/vocabulary/fixtures/v1/entries/schema-invalid/eight-selections.json"
             ),
             include_str!(
-                "../../../../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/schema-invalid/missing-operation-id.json"
+                "../../../../../../contracts/vocabulary/fixtures/v1/entries/schema-invalid/missing-operation-id.json"
             ),
         ] {
             assert!(!CREATE_ENTRY_REQUEST.is_valid(&fixture(invalid)));

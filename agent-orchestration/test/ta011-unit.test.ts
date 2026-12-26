@@ -19,7 +19,7 @@ import {
   executorActivityKey,
   loadTaskContextActivityKey,
 } from "../src/pure/activity-keys.js";
-import { ORCHESTRATION_POLICY_V1 } from "../src/contracts/enums.js";
+import { ORCHESTRATION_POLICY } from "../src/contracts/enums.js";
 import {
   buildCorrectionLimitBlockedResult,
   buildFailedResult,
@@ -87,7 +87,7 @@ function readyInput(overrides: {
     review,
     currentReviewSnapshotRef: snap,
     currentWorkspaceRef: WS,
-    orchestrationPolicy: ORCHESTRATION_POLICY_V1,
+    orchestrationPolicy: ORCHESTRATION_POLICY,
     agentPolicyVersion: "1.0.0" as const,
   };
 }
@@ -102,7 +102,7 @@ describe("TA011 attempt / correction admission semantics", () => {
     for (let i = 1; i <= 3; i += 1) {
       const decision = admitCorrection({
         counters,
-        policy: ORCHESTRATION_POLICY_V1,
+        policy: ORCHESTRATION_POLICY,
       });
       assert.equal(decision.kind, "admitted");
       if (decision.kind !== "admitted") {
@@ -115,7 +115,7 @@ describe("TA011 attempt / correction admission semantics", () => {
     }
     const blocked = admitCorrection({
       counters,
-      policy: ORCHESTRATION_POLICY_V1,
+      policy: ORCHESTRATION_POLICY,
     });
     assert.deepEqual(blocked, { kind: "limit_blocked", attempts: 3 });
     assert.equal(
@@ -129,21 +129,21 @@ describe("TA011 attempt / correction admission semantics", () => {
     );
   });
 
-  it("render budgets are exactly two attempts (indices 0 and 1)", () => {
+  it("render budgets are exactly three attempts (indices 0 to 2)", () => {
     assert.equal(
-      canRetryExecutorRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryExecutorRender({ renderAttempt: 1, policy: ORCHESTRATION_POLICY }),
       true,
     );
     assert.equal(
-      canRetryExecutorRender({ renderAttempt: 1, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryExecutorRender({ renderAttempt: 2, policy: ORCHESTRATION_POLICY }),
       false,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryReviewerRender({ renderAttempt: 1, policy: ORCHESTRATION_POLICY }),
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryReviewerRender({ renderAttempt: 2, policy: ORCHESTRATION_POLICY }),
       false,
     );
   });
