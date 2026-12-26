@@ -27,9 +27,10 @@
  * calibration never shortens or extends a save's 7-day retention.
  *
  * The queue follows the onboarding offline store pattern: one record per
- * account binding, changed through an atomic read-modify-write, purged on
- * sign-out or account switch through `purge()`. Production uses IndexedDB;
- * tests inject persistence. No bearer token is stored.
+ * account binding, changed through an atomic read-modify-write. Opening the
+ * vocabulary keeps only its own account's record through `deleteAllExcept()`
+ * (FR-005); a replay that ends after its record was deleted writes nothing.
+ * Production uses IndexedDB; tests inject persistence. No bearer token is stored.
  */
 
 import { openDB, type IDBPDatabase } from "idb";
@@ -112,13 +113,16 @@ export type VocabularyQueueRecord = {
 
 export type VocabularyQueuePersistence = {
   read(accountBindingId: string): Promise<VocabularyQueueRecord | undefined>;
-  /** Atomic read-modify-write of one account's record. */
+  /** Atomic read-modify-write of one account's record; `undefined` writes nothing. */
   update(
     accountBindingId: string,
-    mutate: (record: VocabularyQueueRecord | undefined) => VocabularyQueueRecord,
+    mutate: (record: VocabularyQueueRecord | undefined) => VocabularyQueueRecord | undefined,
   ): Promise<void>;
-  /** Delete one account's record (sign-out or account switch). */
-  delete(accountBindingId: string): Promise<void>;
+  /**
+   * Atomically delete every record except that of `keepAccountBindingId`, or
+   * every record when it is absent (FR-005).
+   */
+  deleteAllExcept(keepAccountBindingId?: string): Promise<void>;
 };
 
 export type SaveEntryInput = {
@@ -202,8 +206,6 @@ export type SaveEntryService = {
    */
   replay(): Promise<readonly SaveEntryOutcome[]>;
   pending(): Promise<readonly QueuedOperation[]>;
-  /** Remove this account's queue (sign-out or account switch). */
-  purge(): Promise<void>;
 };
 
 export type SaveEntryClock = { now(): Date };
@@ -303,12 +305,26 @@ export function createIdbVocabularyQueuePersistence(): VocabularyQueuePersistenc
       const tx = db.transaction(VOCABULARY_QUEUE_STORE, "readwrite");
       const store = tx.objectStore(VOCABULARY_QUEUE_STORE);
       const existing = (await store.get(accountBindingId)) as VocabularyQueueRecord | undefined;
-      await store.put(structuredClone(mutate(existing)));
+      const next = mutate(existing);
+      if (next !== undefined) {
+        await store.put(structuredClone(next));
+      }
       await tx.done;
     },
-    async delete(accountBindingId) {
+    async deleteAllExcept(keepAccountBindingId) {
       const db = await open();
-      await db.delete(VOCABULARY_QUEUE_STORE, accountBindingId);
+      const tx = db.transaction(VOCABULARY_QUEUE_STORE, "readwrite");
+      const store = tx.objectStore(VOCABULARY_QUEUE_STORE);
+      if (keepAccountBindingId === undefined) {
+        await store.clear();
+      } else {
+        for (const key of await store.getAllKeys()) {
+          if (key !== keepAccountBindingId) {
+            await store.delete(key);
+          }
+        }
+      }
+      await tx.done;
     },
   };
 }
@@ -330,11 +346,12 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     return clock.now().getTime() + (record?.serverOffsetMs ?? 0);
   }
 
+  /** Change the existing record; a deleted record stays deleted (FR-005). */
   function updateRecord(
     mutate: (record: VocabularyQueueRecord) => VocabularyQueueRecord,
   ): Promise<void> {
     return persistence.update(accountBindingId, (record) =>
-      mutate(record ?? { accountBindingId, operations: [] }),
+      record === undefined ? undefined : mutate(record),
     );
   }
 
@@ -510,7 +527,9 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     build: (state: QueuedOperationState) => QueuedOperation,
   ): Promise<SaveEntryOutcome> {
     const operationId = createOperationId(entropy);
-    await updateRecord((record) => {
+    // Only a new operation creates the record.
+    await persistence.update(accountBindingId, (existing) => {
+      const record = existing ?? { accountBindingId, operations: [] };
       const queuedAt = serverNow(record);
       const op = build({
         operationId,
@@ -572,9 +591,6 @@ export function createSaveEntryService(options: SaveEntryServiceOptions): SaveEn
     },
     async pending() {
       return (await persistence.read(accountBindingId))?.operations ?? [];
-    },
-    purge() {
-      return persistence.delete(accountBindingId);
     },
   };
 }

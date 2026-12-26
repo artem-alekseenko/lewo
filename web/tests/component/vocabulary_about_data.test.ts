@@ -50,7 +50,7 @@ async function openView(dataSources: () => Response) {
     persistence: {
       read: async () => undefined,
       update: async () => undefined,
-      delete: async () => undefined,
+      deleteAllExcept: async () => undefined,
     },
   });
   const wrapper = mount(VocabularyView, {
