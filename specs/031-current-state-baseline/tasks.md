@@ -69,7 +69,7 @@ orchestrator.
 
 Goal and checkpoint: FR-009 and FR-013.
 
-- [ ] T031 [US3] Write deploy/ansible/database-recreation-runbook.md in Russian for test.lewo.app and lewo.app: approval, count of accounts, reading the end of the beta, encrypted backup, trial restore, maintenance, erasure of the named volume only, migrations, login roles, catalogue, test documents of the stand, dictionary and frequency data, checks, and the way back with old image and backup together. It warns that the host is shared and links existing commands (FR-009, FM-002, FM-003) (depends: T011) (validation: docker-compose-build-app)
+- [x] T031 [US3] Write deploy/ansible/database-recreation-runbook.md in Russian for test.lewo.app and lewo.app: approval, count of accounts, reading the end of the beta, encrypted backup, trial restore, maintenance, erasure of the named volume only, migrations, login roles, catalogue, test documents of the stand, dictionary and frequency data, checks, and the way back with old image and backup together. It warns that the host is shared and links existing commands (FR-009, FM-002, FM-003) (depends: T011) (validation: docker-compose-build-app)
 - [ ] T032 Delete the files under artifacts that no source, script, workflow or test outside specs reads or writes; a mention in a comment is not a read. The report lists kept files with their reader, and links to deleted files in docs and deploy are removed (FR-013) (depends: T022) (validation: cargo-clippy; cargo-workspace-test; web-typecheck; web-test-unit; web-build; docker-compose-build-app)
 
 ## Dependencies and incremental delivery
