@@ -25,20 +25,27 @@ pub enum StaticAssetError {
     EmptyRoot,
     #[error("static asset root is invalid")]
     InvalidRoot,
+    #[error("static asset content security policy is invalid")]
+    InvalidContentSecurityPolicy,
 }
 
 /// Injectable static asset service rooted at a built Vue `dist` directory.
 #[derive(Debug, Clone)]
 pub struct StaticAssetService {
     root: PathBuf,
+    content_security_policy: HeaderValue,
 }
 
 impl StaticAssetService {
-    /// Create a service for an absolute `root`.
+    /// Create a service for an absolute `root` whose delivered files carry
+    /// `content_security_policy` as their `Content-Security-Policy` header.
     ///
     /// The directory need not exist until a request is served; request handling fails
     /// safely when the root cannot be canonicalized.
-    pub fn new(root: impl Into<PathBuf>) -> Result<Self, StaticAssetError> {
+    pub fn new(
+        root: impl Into<PathBuf>,
+        content_security_policy: &str,
+    ) -> Result<Self, StaticAssetError> {
         let root = root.into();
         if root.as_os_str().is_empty() {
             return Err(StaticAssetError::EmptyRoot);
@@ -54,7 +61,15 @@ impl StaticAssetService {
         if is_filesystem_root_only(&root) {
             return Err(StaticAssetError::InvalidRoot);
         }
-        Ok(Self { root })
+        if content_security_policy.trim().is_empty() {
+            return Err(StaticAssetError::InvalidContentSecurityPolicy);
+        }
+        let content_security_policy = HeaderValue::from_str(content_security_policy)
+            .map_err(|_| StaticAssetError::InvalidContentSecurityPolicy)?;
+        Ok(Self {
+            root,
+            content_security_policy,
+        })
     }
 
     #[must_use]
@@ -114,7 +129,12 @@ impl StaticAssetService {
             return not_found();
         }
 
-        respond_file(req.method().clone(), &serve_path).await
+        respond_file(
+            req.method().clone(),
+            &serve_path,
+            self.content_security_policy.clone(),
+        )
+        .await
     }
 }
 
@@ -314,7 +334,11 @@ fn is_denied_basename(name: &str) -> bool {
     ) || name.starts_with("vite.config.")
 }
 
-async fn respond_file(method: Method, path: &Path) -> Response {
+async fn respond_file(
+    method: Method,
+    path: &Path,
+    content_security_policy: HeaderValue,
+) -> Response {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let cache = cache_control_for(path);
 
@@ -341,6 +365,7 @@ async fn respond_file(method: Method, path: &Path) -> Response {
                 .unwrap_or(HeaderValue::from_static("application/octet-stream")),
         )
         .header(header::CACHE_CONTROL, cache)
+        .header(header::CONTENT_SECURITY_POLICY, content_security_policy)
         .header(header::CONTENT_LENGTH, len);
 
     if method == Method::HEAD {

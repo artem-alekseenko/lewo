@@ -1,8 +1,8 @@
 # Web client
 
-Prefix `WEB`. This module describes the client the learner uses: its platform, the bounded offline behaviour of onboarding and the
-accessibility of the onboarding screens. Coverage: [`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `OFF`,
-`A11Y` and ADR-0005).
+Prefix `WEB`. This module describes the client the learner uses: its platform, the bounded offline behaviour of onboarding, the
+accessibility of the onboarding screens and the Content Security Policy. Coverage:
+[`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `OFF`, `A11Y` and ADR-0005).
 
 The client is in `web/`. Offline onboarding is in `web/src/features/onboarding`: the browser store in
 `infrastructure/offline_store.ts`, the account partition guard in `application/account_guard.ts`, the operation identifier in
@@ -58,7 +58,7 @@ Where the old specification and the code disagree, the rule states the code and 
   shown for recovery and is never merged or resent as last-write-wins.
 - **WEB-011**: The service worker, served at `/sw.js`, caches only same-origin, content-hashed static assets requested with GET. It caches
   no HTML, no API response and no request with an `Authorization` header, registers no Background Sync and stores no token. On activation it
-  deletes only the obsolete caches of its own namespace. No response sets a Content Security Policy header (D-005).
+  deletes only the obsolete caches of its own namespace. `/sw.js` is delivered with the Content Security Policy of WEB-021.
 
 ## Accessibility and locale
 
@@ -82,3 +82,15 @@ Where the old specification and the code disagree, the rule states the code and 
 - **WEB-020**: The supported browsers are the latest two stable majors of Chrome, Edge, Firefox and Safari.
   `web/tests/app/browser_matrix_gate.test.ts` accepts only validator-accepted execution records bound to the candidate image digest;
   Playwright WebKit and axe-core never stand in for Safari.app or a screen reader. The recorded runs do not all pass (D-008).
+
+## Content Security Policy
+
+- **WEB-021**: Every response of the static asset service that delivers a file, for GET and HEAD and including the page, the scripts
+  and `/sw.js`, carries one `Content-Security-Policy` header: `default-src`, `style-src`, `img-src` and `form-action` are `'self'`,
+  `script-src` is `'self' https://apis.google.com`, `connect-src` is `'self' https://identitytoolkit.googleapis.com
+  https://securetoken.googleapis.com`, `frame-src` is `https://<project>.firebaseapp.com` for the configured Firebase project, and
+  `object-src`, `base-uri` and `frame-ancestors` are `'none'`. The policy has no `unsafe-inline` or `unsafe-eval`. A Firebase project
+  identifier that is not a valid host label stops the start with a named error. `/api` responses carry no policy. The client checks
+  contract values with ready checks that the build generates from the contract schemas into the module `virtual:contract-validators`,
+  so no code the client reaches imports ajv at run time or compiles code with `new Function` or `eval` in the browser; the accepted and refused
+  values and the reported issues are those of the schemas.

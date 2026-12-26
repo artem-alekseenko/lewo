@@ -3,7 +3,8 @@
 //!
 //! An event is appended to `learning.learning_outbox` in the transaction that changes
 //! the unit, so the event exists exactly when the change commits. The payload is
-//! `{unit_id, sense_ids}` and carries no user id.
+//! `{unit_id, sense_ids}`, for a confirmed sense `{unit_id, sense_id}`, and carries no
+//! user id.
 
 use async_trait::async_trait;
 use shared_kernel::ServerInstant;
@@ -67,6 +68,22 @@ impl LearningUnitDeletedV1 {
     }
 }
 
+/// Event type of a sense confirmed for an existing unit (032 FR-001).
+pub const LEARNING_UNIT_SENSE_CONFIRMED_V1: &str = "LearningUnitSenseConfirmedV1";
+
+/// Version of [`LearningUnitSenseConfirmedV1`].
+pub const LEARNING_UNIT_SENSE_CONFIRMED_VERSION: i32 = 1;
+
+/// A sense was confirmed for a unit after its creation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearningUnitSenseConfirmedV1 {
+    pub unit_id: LearningUnitId,
+    /// The confirmed sense only.
+    pub sense_id: SenseId,
+    /// Server commit time of the confirmation.
+    pub occurred_at: ServerInstant,
+}
+
 /// Identity of one stored outbox event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutboxEventId([u8; 16]);
@@ -87,6 +104,7 @@ impl OutboxEventId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LearningUnitEvent {
     Created(LearningUnitCreatedV1),
+    SenseConfirmed(LearningUnitSenseConfirmedV1),
     Deleted(LearningUnitDeletedV1),
 }
 
@@ -106,7 +124,7 @@ pub trait LearningOutbox: Send + Sync {
     /// Takes the next available event, or `None`. The event becomes available again
     /// after a growing delay unless it is acknowledged; it is never given up, because a
     /// lost event would leave wrong reference counts. A deleted event waits until the
-    /// created event of its unit is acknowledged.
+    /// created and confirmed events of its unit are acknowledged (032 FR-003).
     async fn claim(&self) -> Result<Option<ClaimedEvent>, PortUnavailable>;
 
     /// Marks a delivered event as processed; repeating it succeeds.

@@ -84,8 +84,6 @@ the shared knowledge base that the analysis listed as absent are built now (KNO,
   (LRN-006).
 - Owner export and deletion of learning data: the export and deletion contributions of `learning` (LRN-020) are called by no route, command
   or worker.
-- Purging the vocabulary queue on sign-out or account switch: the queue of an account stays in IndexedDB, and the purge of the save
-  service is called by no client code (D-013).
 
 ### Web client
 
@@ -96,7 +94,6 @@ the shared knowledge base that the analysis listed as absent are built now (KNO,
   never run in the composed client.
 - Sending the mutation while an exposure request is outstanding: reconnection waits until a queued exposure request settles, and the
   request has no timeout.
-- A Content Security Policy header: no response sets one.
 - Browser acceptance: the recorded Chrome, Edge and Firefox runs of the release candidate pass the guided flow and fail the compact and
   safe fallback flows, and no Safari.app run exists.
 - Screen-reader runs on Windows and macOS: none is recorded; the onboarding screens are checked only by axe-core.

@@ -140,9 +140,7 @@ fn find_repo_root(start: &Path) -> Result<PathBuf, FixtureError> {
     let mut current = start.to_path_buf();
     loop {
         if current.join("backend/Cargo.toml").is_file()
-            && current
-                .join("contracts/onboarding")
-                .is_dir()
+            && current.join("contracts/onboarding").is_dir()
         {
             return Ok(current);
         }

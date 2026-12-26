@@ -122,8 +122,9 @@ entries that refer to knowledge belong to learning.
   activation stores nothing and running it again completes it.
 - **KNO-021**: A withdrawn sense that a learning unit refers to is kept. The next activation deletes every withdrawn sense without a
   reference, then every lexeme and concept left without a sense and without provenance. Knowledge learns the references from the unit
-  created and unit deleted events of the learning outbox: one reference per sense and unit, each event consumed once, the unit identifier
-  opaque.
+  created, sense confirmed and unit deleted events of the learning outbox (LRN-019): a created event adds a reference to each selected
+  sense, a confirmed event adds one to the confirmed sense, also when it arrives before the created event, and a deleted event removes
+  every reference of the unit. There is one reference per sense and unit, each event is consumed once and the unit identifier is opaque.
 - **KNO-022**: The runtime role `lewo_knowledge` reads L0 and reads and writes the lookup records, the knowledge base, the quota ledger and
   the sense references; it cannot write L0. The operator role `lewo_knowledge_import` writes L0, the source versions and the frequency data
   and revalidates the knowledge base; it reads the references and never writes them. Both roles are `NOLOGIN`. The operator runs import and

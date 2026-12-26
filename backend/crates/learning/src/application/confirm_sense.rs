@@ -9,7 +9,9 @@
 //!    without a selected `Sense` (`language_not_missing`);
 //! 4. the `Sense` is checked through the `knowledge` port as a served `Sense` of the
 //!    unit's `Concept` in that language (`knowledge_changed`);
-//! 5. the selection, the operation result and an audit record are written together.
+//! 5. the selection, a `LearningUnitSenseConfirmedV1` event with only the confirmed
+//!    `Sense` (032 FR-001), the operation result and an audit record are written
+//!    together.
 //!
 //! The status is derived from the selections, so the unit is `Ready` exactly when no
 //! language is missing (DM-003). A rejection stores nothing.
@@ -17,6 +19,7 @@
 use sha2::{Digest, Sha256};
 use shared_kernel::ProductUserId;
 
+use super::outbox::LearningUnitSenseConfirmedV1;
 use super::ports::{
     EntryRecord, KnowledgeSelectionPort, PortUnavailable, SavedEntry, SelectionVerdict,
     UnitLanguageSetPort, UnitStore,
@@ -121,6 +124,13 @@ impl ConfirmSense<'_> {
             .map_err(domain_error)?;
         session
             .insert_selection(unit.id(), &command.language, command.sense_id)
+            .await?;
+        session
+            .insert_sense_confirmed_event(&LearningUnitSenseConfirmedV1 {
+                unit_id: unit.id(),
+                sense_id: command.sense_id,
+                occurred_at: session.now(),
+            })
             .await?;
         let operation = VocabularyOperation::record(
             command.owner,
@@ -295,14 +305,30 @@ mod tests {
         use_case.execute(command).await
     }
 
-    /// Selections of the unit, operation records and audit records.
-    fn stored(store: &FakeStore) -> (usize, usize, usize) {
+    /// Selections of the unit, operation records, audit records and confirmed events.
+    fn stored(store: &FakeStore) -> (usize, usize, usize, usize) {
         let state = store.0.lock().expect("lock");
         (
             state.units[0].selections.len(),
             state.operations.len(),
             state.audits,
+            state.confirmed_events.len(),
         )
+    }
+
+    #[tokio::test]
+    async fn an_accepted_confirm_appends_one_event_with_only_the_confirmed_sense() {
+        let store = draft_store();
+        run(&store, &command(1, "ru", 2)).await.expect("ru");
+        let state = store.0.lock().expect("lock");
+        assert_eq!(
+            state.confirmed_events,
+            [LearningUnitSenseConfirmedV1 {
+                unit_id: UNIT,
+                sense_id: SenseId::from_bytes([2; 16]),
+                occurred_at: ServerInstant::from_unix_micros(1_000),
+            }]
+        );
     }
 
     #[tokio::test]
@@ -319,7 +345,7 @@ mod tests {
             .expect("sr-Latn");
         assert_eq!(sr.status(), UnitStatus::Ready);
         assert_eq!(sr.created_at(), ServerInstant::from_unix_micros(10));
-        assert_eq!(stored(&store), (3, 2, 2));
+        assert_eq!(stored(&store), (3, 2, 2, 2));
     }
 
     #[tokio::test]
@@ -334,7 +360,7 @@ mod tests {
             run(&store, &command(1, "sr-Latn", 3)).await,
             Err(ConfirmSenseError::OperationConflict)
         );
-        assert_eq!(stored(&store), (3, 2, 2));
+        assert_eq!(stored(&store), (3, 2, 2, 2));
     }
 
     #[tokio::test]
@@ -358,6 +384,6 @@ mod tests {
         for (command, error) in cases {
             assert_eq!(run(&store, &command).await, Err(error));
         }
-        assert_eq!(stored(&store), (1, 0, 0));
+        assert_eq!(stored(&store), (1, 0, 0, 0));
     }
 }

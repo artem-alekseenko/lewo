@@ -14,10 +14,12 @@ import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
 import type { AuthSession, SessionState } from "@/app/auth/auth_session";
 import AccountGate from "@/features/account/AccountGate.vue";
 import { openVocabularyAccountSession } from "@/features/vocabulary/application/account_session";
-import type {
-  SaveEntryInput,
-  VocabularyQueuePersistence,
-  VocabularyQueueRecord,
+import {
+  QUEUED_SAVE_TTL_MS,
+  type SaveEntryInput,
+  type SaveEntryService,
+  type VocabularyQueuePersistence,
+  type VocabularyQueueRecord,
 } from "@/features/vocabulary/application/save_entry";
 import VocabularyGate from "@/features/vocabulary/interface/VocabularyGate.vue";
 import VocabularyView from "@/features/vocabulary/interface/VocabularyView.vue";
@@ -29,6 +31,7 @@ import { withCatalogueProfile, withSerbianTypedEntry } from "./catalogue_options
 
 const ORIGIN = "https://app.example.test";
 const ACCOUNT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ACCOUNT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const TOKEN_A = "account-a-id-token";
 const TOKEN_B = "account-b-id-token";
 
@@ -66,10 +69,17 @@ function memoryPersistence(): VocabularyQueuePersistence {
       return record === undefined ? undefined : structuredClone(record);
     },
     async update(id, mutate) {
-      records.set(id, structuredClone(mutate(records.get(id))));
+      const next = mutate(records.get(id));
+      if (next !== undefined) {
+        records.set(id, structuredClone(next));
+      }
     },
-    async delete(id) {
-      records.delete(id);
+    async deleteAllExcept(keep) {
+      for (const id of [...records.keys()]) {
+        if (id !== keep) {
+          records.delete(id);
+        }
+      }
     },
   };
 }
@@ -93,6 +103,52 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function bearer(init: RequestInit | undefined): string | null {
   return new Headers(init?.headers).get("Authorization");
+}
+
+/** One account's queue holding one save that is due now. */
+function queuedRecord(accountBindingId: string, operationId: string): VocabularyQueueRecord {
+  const now = Date.now();
+  return {
+    accountBindingId,
+    operations: [
+      {
+        kind: "save",
+        operationId,
+        queuedAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + QUEUED_SAVE_TTL_MS).toISOString(),
+        attempts: 0,
+        form: INPUT.form,
+        request: {
+          operationId,
+          languageSetVersion: INPUT.languageSetVersion,
+          typedLanguage: INPUT.typedLanguage,
+          conceptId: INPUT.conceptId,
+          selections: { ...INPUT.selections },
+        },
+      },
+    ],
+  };
+}
+
+/** Profile of account A; vocabulary saves are lost on the network, other vocabulary calls refused. */
+function gateFetch() {
+  return vi.fn<typeof fetch>(async (input, init) => {
+    const path = (input instanceof URL ? input : new URL(String(input))).pathname;
+    if (path === LANGUAGE_PROFILE_PATH) {
+      return jsonResponse(PROFILE);
+    }
+    if (path === "/api/v1/vocabulary/entries" && init?.method === "POST") {
+      throw new TypeError("network connection lost");
+    }
+    return path.startsWith("/api/v1/vocabulary/")
+      ? new Response(null, { status: 405 })
+      : jsonResponse({}, 404);
+  });
+}
+
+function isSaveRequest([input, init]: Parameters<typeof fetch>): boolean {
+  const path = (input instanceof URL ? input : new URL(String(input))).pathname;
+  return path === "/api/v1/vocabulary/entries" && init?.method === "POST";
 }
 
 describe("vocabulary account session (T043)", () => {
@@ -172,6 +228,53 @@ describe("vocabulary account session (T043)", () => {
 
     await client.lookupVocabulary({ language: "sr-Latn", form: "knjiga" }).catch(() => undefined);
     expect(fetchImpl.mock.calls.length).toBe(calls);
+    wrapper.unmount();
+  });
+
+  it("deletes the queues of other accounts when the vocabulary opens and replays its own (FR-005)", async () => {
+    const persistence = memoryPersistence();
+    const ownId = "00000000-0000-4000-8000-00000000000a";
+    await persistence.update(ACCOUNT_A, () => queuedRecord(ACCOUNT_A, ownId));
+    await persistence.update(ACCOUNT_B, () => queuedRecord(ACCOUNT_B, "00000000-0000-4000-8000-00000000000b"));
+    const fetchImpl = gateFetch();
+
+    const wrapper = mount(VocabularyGate, {
+      attachTo: document.body.appendChild(document.createElement("div")),
+      props: { tokens: currentUserTokens(TOKEN_A).tokens, fetch: fetchImpl, origin: ORIGIN, persistence },
+      slots: { default: () => [] },
+    });
+    await vi.waitFor(() => expect(wrapper.findComponent(VocabularyView).exists()).toBe(true));
+
+    expect(await persistence.read(ACCOUNT_B)).toBeUndefined();
+    const saveService = wrapper.findComponent(VocabularyView).props("saveService") as SaveEntryService;
+    await saveService.replay();
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.some(isSaveRequest)).toBe(true));
+    const save = fetchImpl.mock.calls.find(isSaveRequest);
+    expect(bearer(save?.[1])).toBe(`Bearer ${TOKEN_A}`);
+    // The lost save stays queued with the same id for the next replay (FM-001).
+    expect((await persistence.read(ACCOUNT_A))?.operations.map((op) => op.operationId)).toEqual([ownId]);
+    wrapper.unmount();
+  });
+
+  it("opens the vocabulary when deleting the other queues fails", async () => {
+    const persistence = memoryPersistence();
+    const failing: VocabularyQueuePersistence = {
+      ...persistence,
+      deleteAllExcept: () => Promise.reject(new Error("indexeddb_unavailable")),
+    };
+
+    const wrapper = mount(VocabularyGate, {
+      attachTo: document.body.appendChild(document.createElement("div")),
+      props: {
+        tokens: currentUserTokens(TOKEN_A).tokens,
+        fetch: gateFetch(),
+        origin: ORIGIN,
+        persistence: failing,
+      },
+      slots: { default: () => [] },
+    });
+
+    await vi.waitFor(() => expect(wrapper.findComponent(VocabularyView).exists()).toBe(true));
     wrapper.unmount();
   });
 });

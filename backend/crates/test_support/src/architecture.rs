@@ -56,9 +56,7 @@ pub fn find_repo_root() -> Result<PathBuf> {
     let mut current = start.clone();
     loop {
         if current.join("backend/Cargo.toml").is_file()
-            && current
-                .join("contracts/onboarding")
-                .is_dir()
+            && current.join("contracts/onboarding").is_dir()
         {
             return Ok(current);
         }

@@ -35,6 +35,7 @@
     "safari-execution-record.ts",
     "vite-playwright-origin.ts",
     "hashed-static-shell-service-worker.ts",
-    "isolated-draft-document-plugin.ts"
+    "isolated-draft-document-plugin.ts",
+    "contract-validators-plugin.ts"
   ]
 }

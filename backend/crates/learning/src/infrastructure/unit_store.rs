@@ -19,7 +19,9 @@ use crate::application::deletion_contribution::{
 };
 use crate::application::outbox::{
     LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION, LEARNING_UNIT_DELETED_V1,
-    LEARNING_UNIT_DELETED_VERSION, LearningUnitCreatedV1, LearningUnitDeletedV1,
+    LEARNING_UNIT_DELETED_VERSION, LEARNING_UNIT_SENSE_CONFIRMED_V1,
+    LEARNING_UNIT_SENSE_CONFIRMED_VERSION, LearningUnitCreatedV1, LearningUnitDeletedV1,
+    LearningUnitSenseConfirmedV1,
 };
 use crate::application::ports::{
     EntryPosition, EntryRecord, PortUnavailable, SavedEntry, UnitSession, UnitStore,
@@ -187,6 +189,20 @@ const INSERT_OUTBOX_SQL: &str = concat!(
     "(SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.encode(t.sense, 'hex')::uuid ",
     "ORDER BY t.n), '[]'::jsonb) FROM unnest($5::bytea[]) WITH ORDINALITY AS t(sense, n))), ",
     "e.at, 0 FROM (SELECT ",
+    id!(4),
+    " AS unit_id, ",
+    at!(3),
+    " AS at) AS e"
+);
+
+/// Payload `{unit_id, sense_id}` of a confirmed sense with canonical UUID strings
+/// (032 FR-001).
+const INSERT_SENSE_CONFIRMED_SQL: &str = concat!(
+    "INSERT INTO learning.learning_outbox (event_id, event_type, event_version, unit_id, ",
+    "occurred_at, payload, available_at, attempt_count) SELECT pg_catalog.uuidv7(), $1, $2, ",
+    "e.unit_id, e.at, pg_catalog.jsonb_build_object('unit_id', e.unit_id, 'sense_id', ",
+    id!(5),
+    "), e.at, 0 FROM (SELECT ",
     id!(4),
     " AS unit_id, ",
     at!(3),
@@ -583,6 +599,22 @@ impl UnitSession for PgUnitSession {
         let kind = (LEARNING_UNIT_CREATED_V1, LEARNING_UNIT_CREATED_VERSION);
         self.insert_event(kind, event.occurred_at, event.unit_id, &event.sense_ids)
             .await
+    }
+
+    async fn insert_sense_confirmed_event(
+        &mut self,
+        event: &LearningUnitSenseConfirmedV1,
+    ) -> Result<(), PortUnavailable> {
+        sqlx::query(INSERT_SENSE_CONFIRMED_SQL)
+            .bind(LEARNING_UNIT_SENSE_CONFIRMED_V1)
+            .bind(LEARNING_UNIT_SENSE_CONFIRMED_VERSION)
+            .bind(event.occurred_at.as_unix_micros())
+            .bind(event.unit_id.as_bytes().as_slice())
+            .bind(event.sense_id.as_bytes().as_slice())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn insert_deleted_event(

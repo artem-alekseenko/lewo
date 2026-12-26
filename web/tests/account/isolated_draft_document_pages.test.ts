@@ -116,7 +116,7 @@ describe("isolated draft document pages", () => {
     const source = readFileSync(join(webRoot, "vite.config.ts"), "utf8");
     expect(source).toContain("isolatedDraftDocumentPlugin");
     expect(source).toMatch(
-      /plugins:\s*\[vue\(\),\s*hashedStaticShellServiceWorkerPlugin\(\),\s*isolatedDraftDocumentPlugin\(\)\]/,
+      /plugins:\s*\[\s*vue\(\),\s*contractValidatorsPlugin\(\),\s*hashedStaticShellServiceWorkerPlugin\(\),\s*isolatedDraftDocumentPlugin\(\),?\s*\]/,
     );
   });
 

@@ -124,9 +124,11 @@ in [`README.md`](README.md).
 
 - **LRN-019**: A save that creates a unit appends `LearningUnitCreatedV1` and a delete appends `LearningUnitDeletedV1` to
   `learning.learning_outbox` in its transaction, each with the unit identifier, the selected sense identifiers and the time. A confirm
-  appends no event, so knowledge holds no reference for a sense added by a confirm (KNO-021; see D-012). The outbox worker claims one event
-  at a time and never a deleted event while the created event of the same unit is unprocessed; a failed delivery stays in the outbox and is
-  tried again after 30 seconds, doubling up to one hour.
+  that adds a selection appends `LearningUnitSenseConfirmedV1` in its transaction, with the unit identifier, the confirmed sense
+  identifier and the time; a repeated or refused confirm appends nothing. No payload holds a user identifier. Knowledge turns these
+  events into its sense references (KNO-021). The outbox worker claims one event at a time and never a deleted event while a created or
+  confirmed event of the same unit is unprocessed; a failed delivery stays in the outbox and is tried again after 30 seconds, doubling up
+  to one hour.
 
 ## Export and deletion contributions
 
@@ -151,10 +153,12 @@ in [`README.md`](README.md).
   `language_set_changed` and `knowledge_changed` return the item to the lookup with a notice, a delete answered with `not_found` counts as
   done, and any other refusal drops the operation and continues. The queue holds no bearer token and is kept per account binding: a
   sign-out or account switch closes the vocabulary session of the account, after which it acquires no token, so a replay that
-  needs a token fails like an authentication pause and stays, with its identifier, in the queue of its own account. A request that was
-  already sent may still finish. Nothing deletes that queue
-  on sign-out or account switch (D-013); it replays when the same account opens the list again. The list shows queued saves as being
-  saved and replays the queue when it opens.
+  needs a token fails like an authentication pause and stays, with its identifier, in the queue of its own account until that queue is
+  deleted. A request that was already sent may still finish; a replay that ends after its queue was deleted writes nothing back. A
+  sign-out asked for by the person deletes every vocabulary queue in this browser, also when the vocabulary was never shown, and a failed
+  deletion does not stop or delay the sign-out. Opening the vocabulary deletes the queues of all other accounts before the save service starts, and a failed deletion
+  still opens it. A session that ends in any other way deletes nothing, so the queue replays when the same account opens the list again.
+  The list shows queued saves as being saved and replays the queue when it opens.
 - **LRN-024**: Every page that shows dictionary text shows its attribution. The list shows the learning-language form first, its
   translations and date, offers a retry after a failed load and restarts from the first page after `invalid_cursor`. An entry is deleted
   only after a focused confirmation that can be cancelled. The detail of a draft names its missing languages with the offered senses.
