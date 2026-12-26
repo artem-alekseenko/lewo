@@ -165,5 +165,4 @@ A push to `test` runs **Deploy test.lewo.app** and uses the pushed commit's
 
 - Runtime topology: `deploy/compose.yaml`
 - Start and health checks: `deploy/scripts/smoke-local.sh`
-- Feature acceptance gates, not this start procedure:
-  `specs/001-language-profile-onboarding/quickstart.md`
+- Rules of the product: `docs/specification/README.md`

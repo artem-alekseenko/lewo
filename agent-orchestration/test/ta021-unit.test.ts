@@ -346,9 +346,9 @@ describe("TA021 H — invalid config → no Temporal Workflow start", () => {
             repositoryKey: "lewo",
             planSourceRevision: "0".repeat(40),
             sourcePlanLocator:
-              "specs/001-language-profile-onboarding/tasks.generated.md",
+              "agent-orchestration/test/fixtures/plans/product-plan.md",
             baselineSourceLocator:
-              "specs/001-language-profile-onboarding/development-baseline.json",
+              "agent-orchestration/test/fixtures/plans/product-plan-baseline.json",
             orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
             policyVersion: "1.0.0",
           },

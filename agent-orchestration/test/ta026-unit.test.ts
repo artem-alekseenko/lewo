@@ -371,7 +371,7 @@ function baseRuntimeStartDeps(
 const START_REQUEST = {
   repositoryKey: "lewo",
   planSourceRevision: "0".repeat(40),
-  sourcePlanLocator: "specs/001-language-profile-onboarding/tasks.md",
+  sourcePlanLocator: "agent-orchestration/test/fixtures/plans/product-plan.md",
   orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
 };
@@ -379,7 +379,7 @@ const START_REQUEST = {
 const ADOPT_REQUEST = {
   ...START_REQUEST,
   baselineSourceLocator:
-    "specs/001-language-profile-onboarding/development-baseline.json",
+    "agent-orchestration/test/fixtures/plans/product-plan-baseline.json",
 };
 
 function loadAuthorityStub() {

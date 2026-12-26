@@ -68,7 +68,7 @@ const REPO_KEY = "ta028-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
 const PRODUCT_REPO_KEY = "lewo";
 const PRODUCT_PLAN_LOCATOR =
-  "specs/001-language-profile-onboarding/tasks.generated.md";
+  "agent-orchestration/test/fixtures/plans/product-plan.md";
 
 function hexFromIndex(index: number, length: number): string {
   const seed = Math.abs(Math.trunc(index)).toString(16);

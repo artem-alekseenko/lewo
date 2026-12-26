@@ -1214,10 +1214,8 @@ TA030 is accepted.
 
 A Git-bound task definition can declare one or more additional trusted gates
 without giving a model authority to invent shell commands. Use the closed task
-marker `(validation: cargo-test:<target>[:<filter>]; tasks-generated-check;
-tasks-verify)`. `cargo-test` is translated to the fixed `lewo_tests` Cargo
-grammar; the two task-tool entries translate to the repository's generator and
-verifier. Unsupported or malformed entries fail at the orchestration boundary.
+marker `(validation: cargo-test:<target>[:<filter>])`. `cargo-test` is translated
+to the fixed `lewo_tests` Cargo grammar. Unsupported or malformed entries fail at the orchestration boundary.
 Executor-reported command history remains descriptive evidence and never
 promotes itself to a trusted gate.
 The blocked pre-TA027 T100 campaign (`d91f4a405a6a206c…`) and pre-TA026

@@ -8,15 +8,13 @@
  * every other task with the same declared test shape.
  *
  * This deliberately does not parse shell from task prose. It recognizes
- * closed declarations embedded in the immutable task definition plus a small
- * allowlisted set of semantic profiles for legacy task definitions:
+ * closed declarations embedded in the immutable task definition:
  *
  *   `backend/crates/lewo_tests/tests/<target>.rs` with `<filter>*` test functions
  *
  *   (validation: cargo-test:<target>[:<filter>];
  *                cargo-package-test:<package>:<target>[:<filter>];
  *                cargo-package-filter:<package>:<filter>; ao-test-unit; ao-check;
- *                tasks-generated-check; tasks-verify;
  *                docker-compose-build-app; record-image-digest; smoke-local-up)
  *
  * Campaigns that freeze ordinary-checks authority also accept the fixed web
@@ -85,34 +83,9 @@ const MAX_DECLARED_VALIDATION_COMMANDS = 16;
 // Closed package list: task text cannot select arbitrary Cargo packages or argv.
 const DECLARABLE_TEST_PACKAGES = new Set(["lewo_tests", "account_policy", "api_runtime"]);
 
-/**
- * Closed semantic profiles for legacy/frozen tasks authored before the
- * declarative validation annotation existed. These are deliberately narrow:
- * they recognize the task's required outcome, never arbitrary shell text.
- */
-const TASK_VALIDATION_PROFILES: ReadonlyArray<{
-  name: string;
-  matches: RegExp;
-  commands: readonly string[];
-}> = Object.freeze([
-  {
-    name: "non-root-container-smoke",
-    matches: /non-root application image[\s\S]*immutable image digest[\s\S]*smoke-local\.sh/i,
-    commands: [
-      "docker compose build app",
-      "bash deploy/scripts/record-image-digest.sh",
-      "bash deploy/scripts/smoke-local.sh --up",
-    ],
-  },
-]);
-
-const LEGACY_TASK_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
+const NAMED_TOOL_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
   "ao-test-unit": "npm --prefix agent-orchestration run test:unit",
   "ao-check": "npm --prefix agent-orchestration run check",
-  "tasks-generated-check":
-    "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
-  "tasks-verify":
-    "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
   "docker-compose-build-app": "docker compose build app",
   "python3 -m unittest deploy.scripts.test_account_policy_packaging":
     "python3 -m unittest deploy.scripts.test_account_policy_packaging",
@@ -144,7 +117,7 @@ const CARGO_WORKSPACE_TEST_COMMAND = lewoBackendFamilyCommand("cargo test ");
 
 const ORDINARY_CHECKS_TASK_TOOL_COMMANDS: Readonly<Record<string, string>> =
   Object.freeze({
-    ...LEGACY_TASK_TOOL_COMMANDS,
+    ...NAMED_TOOL_COMMANDS,
     "ao-typecheck": AO_TYPECHECK_COMMAND,
     "web-typecheck": WEB_TYPECHECK_COMMAND,
     "web-test-unit": WEB_UNIT_COMMAND,
@@ -209,7 +182,7 @@ function taskToolCommands(
   verificationAuthority: string | undefined,
 ): Readonly<Record<string, string>> {
   if (verificationAuthority === undefined) {
-    return LEGACY_TASK_TOOL_COMMANDS;
+    return NAMED_TOOL_COMMANDS;
   }
   if (isOrdinaryChecksVerificationAuthority(verificationAuthority)) {
     return ORDINARY_CHECKS_TASK_TOOL_COMMANDS;
@@ -307,26 +280,14 @@ export function deriveTrustedTaskNamedCommands(input: {
     }
   }
 
-  // Backward compatibility for frozen tasks generated before validation
-  // annotations were introduced. Profiles are closed, semantic matches; they
-  // cannot interpolate or execute commands supplied by the task text.
-  if (declarationMatches.length === 0) {
-    for (const profile of TASK_VALIDATION_PROFILES) {
-      if (profile.matches.test(input.definition.instruction)) {
-        commands.push(...profile.commands);
-        break;
-      }
-    }
-  }
-
   return Object.freeze([...new Set(commands)]);
 }
 
 export const TASK_NAMED_COMMANDS_AUTHORITY_SOURCE =
-  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts or closed legacy semantic profiles; backend Rust family gates via path selection in selectRequiredGates` as const;
+  `${TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts; backend Rust family gates via path selection in selectRequiredGates` as const;
 
 export const ORDINARY_CHECKS_TASK_NAMED_COMMANDS_AUTHORITY_SOURCE =
-  `${ORDINARY_CHECKS_TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, fixed web, Cargo family, and orchestrator task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts or closed legacy semantic profiles; web, orchestrator, and backend Rust family gates via path selection in selectRequiredGates; ordinary-checks admission rejects fixed checks omitted from a bounded scope declaration, including descendant checks for a directory scope; a web path with a file suffix is an exact file only when the frozen revision proves a regular blob` as const;
+  `${ORDINARY_CHECKS_TASK_NAMED_COMMANDS_AUTHORITY_SCHEMA_VERSION}: exact Cargo test targets, fixed web, Cargo family, and orchestrator task-tool gates, and explicitly allowlisted container smoke gates derived from Git-proven declarative validation contracts; web, orchestrator, and backend Rust family gates via path selection in selectRequiredGates; ordinary-checks admission rejects fixed checks omitted from a bounded scope declaration, including descendant checks for a directory scope; a web path with a file suffix is an exact file only when the frozen revision proves a regular blob` as const;
 
 export function taskNamedCommandsAuthoritySource(
   verificationAuthority: string | undefined,

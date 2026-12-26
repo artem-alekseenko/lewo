@@ -8,7 +8,6 @@ import { SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.j
 const packageRoot = path.resolve(__dirname, "../..");
 const operatorDocuments = [
   path.join(packageRoot, "README.md"),
-  path.join(packageRoot, "../specs/002-agent-orchestration/quickstart.md"),
 ];
 
 describe("operator documentation stays aligned with new-start policy", () => {

@@ -1350,9 +1350,8 @@ describe("T002 check selection", () => {
   it("admits existing feature plans whose declared checks already resolve", () => {
     const repoRoot = path.resolve(agentOrchestrationRoot(), "..");
     for (const locator of [
-      "specs/001-language-profile-onboarding/tasks.generated.md",
-      "specs/006-isolated-test-stand/tasks.md",
-      "specs/007-verification-contracts/tasks.md",
+      "agent-orchestration/test/fixtures/plans/product-plan.md",
+      "specs/031-current-state-baseline/tasks.md",
     ]) {
       const markdown = fs.readFileSync(path.join(repoRoot, locator), "utf8");
       const parsed = parseSpeckitTasksMarkdown(markdown);

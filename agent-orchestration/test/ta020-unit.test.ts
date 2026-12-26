@@ -49,7 +49,7 @@ import {
 } from "../src/decode/digests.js";
 import { decodeTreeRevision } from "../src/decode/stages.js";
 
-const PLAN_LOCATOR = "specs/001-language-profile-onboarding/tasks.generated.md";
+const PLAN_LOCATOR = "agent-orchestration/test/fixtures/plans/product-plan.md";
 const REPO_ROOT = path.resolve(agentOrchestrationRoot(), "..");
 
 const REAL_CODEX_CAPABILITY_IDS = [
@@ -335,15 +335,13 @@ describe("TA020 GitBoundTaskContextProvider", () => {
           parallelizable: false,
           story: "US3",
           instruction:
-            "migration and repository work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119; tasks-generated-check; tasks-verify) (depends: none)",
+            "migration and repository work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119) (depends: none)",
           dependsOn: [],
         },
       }),
       [
         "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test profile_migration_smoke -- --nocapture",
         "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test session_document_repository_t119 -- --nocapture",
-        "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
-        "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
       ],
     );
   });

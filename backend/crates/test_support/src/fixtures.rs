@@ -141,7 +141,7 @@ fn find_repo_root(start: &Path) -> Result<PathBuf, FixtureError> {
     loop {
         if current.join("backend/Cargo.toml").is_file()
             && current
-                .join("specs/001-language-profile-onboarding")
+                .join("contracts/onboarding")
                 .is_dir()
         {
             return Ok(current);

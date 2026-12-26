@@ -1244,9 +1244,9 @@ describe("TA019 G — development:pause / development:resume CLI boundary", () =
 // ---------------------------------------------------------------------------
 
 const PRODUCT_REPO_KEY = "lewo";
-const PRODUCT_PLAN_LOCATOR = "specs/001-language-profile-onboarding/tasks.generated.md";
+const PRODUCT_PLAN_LOCATOR = "agent-orchestration/test/fixtures/plans/product-plan.md";
 const PRODUCT_BASELINE_LOCATOR =
-  "specs/001-language-profile-onboarding/development-baseline.json";
+  "agent-orchestration/test/fixtures/plans/product-plan-baseline.json";
 
 function productRepositoryRoot(): string | null {
   const root = path.resolve(agentOrchestrationRoot(), "..");
