@@ -2,13 +2,17 @@
 
 Prefix `KNO`. This module describes the shared dictionary knowledge: its model, the sources that supply it, the free-quota guard,
 the order in which a lookup uses storage and sources, combining, provenance, the storage layers with their retention, the import,
-activation and statistics of dictionary versions, and the frequency data with the processing queue and the meaning ranks. Coverage:
+activation and statistics of dictionary versions, the frequency data with the processing queue and the meaning ranks, and the lookup
+of a form with its base words, alternative forms, spelling variants and own meanings. Coverage:
 [`018.md`](../../specs/031-current-state-baseline/coverage/018.md) (the rows on these subjects and the ADR of 018),
 [`020.md`](../../specs/031-current-state-baseline/coverage/020.md) (all rows and the ADR of 020),
 [`021.md`](../../specs/031-current-state-baseline/coverage/021.md) (all rows and the ADR of 021),
 [`022.md`](../../specs/031-current-state-baseline/coverage/022.md),
 [`023.md`](../../specs/031-current-state-baseline/coverage/023.md),
 [`024.md`](../../specs/031-current-state-baseline/coverage/024.md),
+[`025.md`](../../specs/031-current-state-baseline/coverage/025.md),
+[`027.md`](../../specs/031-current-state-baseline/coverage/027.md),
+[`028.md`](../../specs/031-current-state-baseline/coverage/028.md),
 [`029.md`](../../specs/031-current-state-baseline/coverage/029.md) and
 [`030.md`](../../specs/031-current-state-baseline/coverage/030.md) (the rows on the dictionary languages, the import and activation).
 
@@ -297,3 +301,134 @@ The operator steps of `frequency`, `rank`, `queue` and `coverage` are in section
   2026-12-23 in place of the 400 MB target of features 023 and 024, after the build of 024 measured 557 MB; a further cut, by a compact
   form of the keys or by ordering inside PostgreSQL, was deferred until the data grow. The runbook asks for 800 MB free on the host
   before `rank`.
+
+## Lookup of a form
+
+Storage first and combining (KNO-011 to KNO-015) give the stored rows of one form. This part states how lookup builds a result from them
+and when it also looks up the words that the dictionary links to the typed form. The code is
+`backend/crates/knowledge/src/application/lookup.rs`, `join_result.rs` and `form_note.rs`.
+
+- **KNO-050**: A lookup names the typed language, the typed form, the native language and the requested languages of the learner's set.
+  Its target languages are the requested languages other than the typed one, in request order without repeats. A lookup without a target
+  language is refused, and so is a form that fails `lexeme-normalization/2` (KNO-003).
+- **KNO-051**: The result of one word holds one meaning per concept that has a `candidate` sense of the typed language whose search key
+  equals that of the typed form (KNO-036); withdrawn senses are not served. A meaning carries the concept identifier, the typed sense
+  with its English gloss and lexical category, for each target language its `candidate` senses ordered by the number of their sources,
+  then source order, then identifier, with the first one preselected, the target languages without a sense and the support count
+  (KNO-015). Its cue is the preselected native-language translation and otherwise the English gloss. The result holds at most 20
+  meanings, the first by the order of KNO-043.
+- **KNO-052**: The outcome of a result is `found` when it holds a meaning and every target language has a sense in one of its meanings;
+  otherwise it is `source_unavailable` when a needed source gave no answer (KNO-013), `not_found` when it holds no meaning, and `partial`
+  in every other case.
+- **KNO-053**: A result serves the learner when one of its meanings has a native-language translation, or, for a form typed in the native
+  language, any translation. A result with translations only into other languages serves partly, which is better than a result without
+  any translation. When the result of the typed form serves the learner or its outcome is `source_unavailable`, lookup returns it and
+  looks up no other word.
+- **KNO-054**: Otherwise lookup reads the links of the typed form once. Each `knowledge.l0_entry_senses` row of the active version with
+  the typed language and the key of the typed form gives the base word of an inflection (`base_form`) and the full word of a short
+  form or spelling variant (`alternative_of`), each with the English gloss of that row; a row with both gives two links. Each kind
+  comes from the first enabled `local` source that names a link of that kind. Inside a kind the word that most rows name comes first,
+  then the word named on the earliest line of the snapshot, then word, line and sense order. A read that fails or takes more than 2
+  seconds names no link, and the typed form's result is served. Only English entry senses carry links, so a form typed in another
+  language has none.
+- **KNO-055**: Lookup then tries, in link order without repeats and each word looked up like the typed form (KNO-011 to KNO-013): first
+  at most three base words of the typed form, of which the first whose own result serves the learner answers; then at most three full
+  words of the typed form; then at most three full words of each base word, base word by base word. In the last two steps the first full
+  word whose joined result (KNO-057) serves the learner answers. Lookup follows one link step: the links of a full word are never read,
+  so two words that name each other and longer chains end. The first result of these steps that serves the learner only partly but
+  better than the typed form's result is the earlier result. When no step answers, lookup returns the earlier result joined with the own
+  meanings of the typed form, and without an earlier result the result of the typed form.
+- **KNO-056**: A meaning is a structural note of a form only when it has no translation in the result, its English gloss equals the gloss
+  of a link of that form, and the whole gloss is `<relation> of <word><tail>` with the word of that link. For a base word the relation
+  is `plural`, `singular`, `past`, `simple past`, `past participle`, `simple past and past participle`, `present participle`, `gerund`,
+  `present participle and gerund`, `third-person singular simple present indicative`, `second-person singular simple present
+  indicative`, `second-person singular simple past indicative`, `comparative form` or `superlative form`. For a full word it is
+  `alternative form`, `alternative spelling`, `abbreviation`, `initialism`, `acronym`, `clipping` or `ellipsis`, or the whole gloss is
+  the spelling template (KNO-062) with the word of the link as its target. The first letter of the relation may be upper case. The tail
+  is nothing, ` (“…”)` around a non-empty text without quotation marks, `: more <word>` or `: most <word>`, each with or without a final
+  full stop. Every other meaning is an own meaning: the wording only confirms a relation that a link states, so a changed wording makes
+  a note an own meaning.
+- **KNO-057**: A joined result holds, in group order: the result of the word that answered as lookup serves it for that word; the own
+  meanings of the base word that led to that full word; the earlier result, which is the own meanings of a base word or the result of a
+  full word followed by the own meanings of the base word that led to it; and the own meanings of the typed form. Own meanings leave
+  the structural notes out; every result that is not joined keeps them. A concept stays only at its first place. The order is the
+  translated meanings of the first three groups, the translated own meanings of the typed form, the other meanings of the first three
+  groups and the other own meanings of the typed form, where translated means a translation into any target language; each group keeps
+  the order of its own result, meaning ranks included (KNO-043). Joining merges no meanings, moves no translation, keeps the concept,
+  senses, provenance, translations and preselection of every meaning, calls no source and writes nothing.
+- **KNO-058**: A joined result holds at most 60 meanings. Above that, untranslated meanings of the first three groups are left out from
+  the end, then translated ones; own meanings of the typed form are never left out. `LookupResult.meanings` of the vocabulary contract
+  `v1` allows 60 entries. The outcome of a joined result is computed from the joined list by KNO-052, and a group whose outcome was
+  `source_unavailable` counts as a needed source without an answer.
+- **KNO-059**: The lookup page names the word of a meaning inside its label when the meanings belong to more than one word and that word
+  is not the typed one. When all meanings belong to one other word, one line above the list names that word and the typed form. Words
+  are compared by the collation of the lookup language at base strength, so letter case and stress marks make no other word, and a
+  named word carries the `lang` and `dir` of the lookup language.
+
+## Alternative forms
+
+- **KNO-060**: Under `wiktextract-mapping/6` an English sense tagged `alternative` or `abbreviation` and none of `misspelling`,
+  `pronunciation-spelling`, `nonstandard`, `obsolete`, `archaic` and `contraction` stores the first word of its `alt_of` as its full
+  word in `alternative_of`, with the rule `alt-of/1` in `alternative_rule`. The base word of an inflection is the first word of its
+  `form_of` and is stored apart, in `base_form`. A base or full word that fails normalization or whose match key equals that of the
+  headword is not stored.
+- **KNO-061**: The import stores a link always with its rule, `alt-of/1`, `spelling-alt-of/1` or `spelling-gloss/1`, and the schema
+  allows a rule only together with a link. Links are properties of L0 entry senses: no link creates a concept, lexeme, sense or
+  translation, and links change no concept key, translation, base form, queue unit or meaning rank.
+
+## Spelling variants
+
+- **KNO-062**: An English sense without an `alt-of/1` link is a spelling candidate when its definition, its last gloss trimmed, starts
+  with a complete head of the spelling template. The template is case-sensitive, and nothing may follow the target except an optional
+  explanation and full stop:
+
+  ```text
+  definition  = head target [explanation] ["."]
+  head        = labels [" standard"] " spelling of " | "Standard spelling of " | oxford [" standard"] " form of "
+  labels      = region { (", " | " and " | ", and ") region }
+  oxford      = labels where at least one region names Oxford
+  target      = one or more characters, none of “ ” " ( ) [ ] : ; , with no space at either end and not ending in "."
+  explanation = " (“" one or more characters except “ ” "”)"
+  ```
+
+  A region is `Non-Oxford British English`, `Non-Oxford British`, `Oxford British English`, `Oxford British`, `British English`,
+  `British`, `UK`, `American`, `US`, `Canadian`, `Canada`, `Commonwealth`, `Ireland`, `Australian`, `Australia`, `New Zealand`,
+  `South Africa`, `India`, `Malaysia`, `Singapore`, `Hong Kong` or `Philippines`.
+- **KNO-063**: The `alt_of` field of a candidate decides the rule. Absent, on a sense without the tag `alt-of`, the target is read from
+  the definition with the rule `spelling-gloss/1`. Absent with the tag `alt-of`, an empty list, or an item without a word or with a word
+  that normalization rejects makes the link malformed. Items that all have one match key name one target, several match keys make it
+  ambiguous, and a name whose match key differs from the target of the definition is a mismatch; a name equal to the target gives the
+  rule `spelling-alt-of/1`. A refused structured link never falls back to the definition. An `alt_of` that is not a list or `null`, or
+  a word that is not text, makes the line malformed and stops the import (KNO-023).
+- **KNO-064**: A definition with `form of` gives a link only when a label names Oxford and the match keys of headword and target differ
+  and become equal when each `z` directly after `i` or `y` is replaced by `s` in both.
+- **KNO-065**: A candidate gives a link only when each of its tags is one of `alt-of`, `standard`, `Standard`, `US`, `UK`, `British`,
+  `English`, `Non-Oxford`, `Oxford`, `Canada`, `Commonwealth`, `Ireland`, `Australia`, `New-Zealand`, `South-Africa`, `India`,
+  `countable`, `uncountable`, `usually`, `comparable`, `not-comparable`, `singular`, `plural`, `plural-only`, `plural-normally`,
+  `no-plural`, `transitive`, `intransitive` and `ambitransitive`, or `nonstandard` when a label of the head names `Non-Oxford`. Any
+  other tag refuses the link, also next to accepted ones. The target must have another match key than the headword.
+- **KNO-066**: The import holds the rows with a candidate until the last line. Holding more than 10,000 of them stops the import with an
+  error that names the limit and leaves no version. After every other row is stored and the statistics are refreshed (KNO-030), it asks
+  in queries of at most 1,000 pairs whether each target is an English headword of the version with a sense in the lexical category of
+  the candidate; held rows count, so the order of lines does not matter. A held row then keeps no link when its target is missing, when
+  the target has senses only in other categories, or when its headword has a link to a word with another match key that has a
+  translation in the version; the earlier link stays. A failed check in the database stops the import and leaves no version.
+- **KNO-067**: Each candidate increments exactly one counter of the import report: the first failed check, in the order
+  `spelling_malformed_link`, `spelling_ambiguous_link`, `spelling_unsupported_ending`, `spelling_target_mismatch`,
+  `spelling_oxford_form`, `spelling_refused_tag`, `spelling_same_word`, `spelling_missing_target`, `spelling_other_category` and
+  `spelling_existing_link` in the group of dropped items, or `spelling_alt_of` or `spelling_gloss` in the group of derived items for a
+  stored link. A sense that is no candidate changes no counter, and the sense of a refused candidate is stored without a link.
+- **KNO-068**: Two imports of the same file give equal L0 rows, links, link rules and counters; only version identifiers, labels,
+  statuses and times differ.
+
+## Comparison of lookups
+
+- **KNO-069**: The ignored tests of `backend/crates/lewo_tests/tests/knowledge_lookup_compare.rs` compare lookups repeatably. One writes,
+  from the active version of a database, the first N queue words and the words with a spelling link together with the forms whose base
+  word has one. One runs the runtime lookup over a word list after a warm-up and writes one JSON line per word and native language with
+  the outcome, the lookup time, the meanings and translations by logical identity, their identifiers and provenance counts, and the
+  form links; it fails when the measured pass changes the row counts of lookup records, the knowledge base or provenance. A meaning is
+  identified by the display form of its word, its lexical category and its English gloss, a translation by its meaning, language and
+  display form. The third compares two such files: it lists every added and removed meaning and translation, changed identifiers, lost
+  coverage and a changed first meaning, separates structural notes, own meanings and meanings of other words, reports result sizes,
+  times and the coverage of the first 1,000, 3,000 and 10,000 queue positions, and fails on any loss other than a structural note.
