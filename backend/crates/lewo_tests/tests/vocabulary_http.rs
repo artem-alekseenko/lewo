@@ -68,7 +68,9 @@ use knowledge::interface::{
     KnowledgeRuntime, KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
     SourceSummary,
 };
-use learning::application::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
+use learning::application::outbox::{
+    LearningUnitCreatedV1, LearningUnitDeletedV1, LearningUnitSenseConfirmedV1,
+};
 use learning::application::ports::{
     EntryPosition, EntryRecord, PortUnavailable, SavedEntry, UnitLanguageSetPort, UnitSession,
     UnitStore,
@@ -519,6 +521,13 @@ impl UnitSession for Session {
     async fn insert_created_event(
         &mut self,
         _event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_sense_confirmed_event(
+        &mut self,
+        _event: &LearningUnitSenseConfirmedV1,
     ) -> Result<(), PortUnavailable> {
         Ok(())
     }

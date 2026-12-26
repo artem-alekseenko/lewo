@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use shared_kernel::{ProductUserId, ServerInstant};
 
-use super::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
+use super::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1, LearningUnitSenseConfirmedV1};
 use crate::domain::learning_unit::{
     ConceptId, LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag, LearningUnit,
     LearningUnitId, SenseId,
@@ -209,6 +209,12 @@ pub trait UnitSession: Send {
     async fn insert_created_event(
         &mut self,
         event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable>;
+
+    /// Appends a `LearningUnitSenseConfirmedV1` event to the outbox (032 FR-001).
+    async fn insert_sense_confirmed_event(
+        &mut self,
+        event: &LearningUnitSenseConfirmedV1,
     ) -> Result<(), PortUnavailable>;
 
     /// Appends a `LearningUnitDeletedV1` event to the outbox (research R8, FR-021).

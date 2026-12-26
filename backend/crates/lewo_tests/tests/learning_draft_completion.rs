@@ -8,11 +8,16 @@
 //! `no_translations`. After fixture `added-translation-v2` is activated, the detail of
 //! the `fixture-no-he` Draft offers its Serbian Cyrillic sense, and confirming it makes
 //! the entry `ready`; the other Drafts stay `draft`.
+//!
+//! Feature 032 T003 (FR-001, AC-US1-001): once the event of the confirmation is
+//! delivered, two activations of the first fixture, which no longer holds the confirmed
+//! sense, leave the entry loadable with it.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
@@ -21,19 +26,22 @@ use api_runtime::http::routes::vocabulary::{
     VOCABULARY_ENTRIES_PATH, VOCABULARY_LOOKUPS_PATH, VocabularyRouteState, vocabulary_routes,
 };
 use api_runtime::http::{CorrelationIdProvider, RequestCorrelationId};
+use api_runtime::workers::{
+    LearningOutboxWorker, NoopOutboxWorkerSignals, OutboxWorkerStop, OutboxWorkerTick,
+};
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::{Extension, Router};
 use http_body_util::BodyExt;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
-use knowledge::interface::KnowledgeRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use knowledge::interface::{KnowledgeRuntime, sense_references};
 use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
     LanguageSetId, LanguageSetSnapshot, LanguageSetVersion, LanguageTag,
 };
-use learning::interface::unit_store;
+use learning::interface::{learning_outbox, unit_store};
 use lewo_tests::dictionary_source;
 use serde_json::{Map, Value, json};
 use shared_kernel::ProductUserId;
@@ -131,12 +139,20 @@ async fn role_pool(db: &IsolatedDatabase, set_role: &'static str) -> Result<PgPo
 
 /// Imports and activates the fixture file `version`.
 async fn activate_fixture(runtime: &SnapshotImportRuntime, version: &str) -> Result<()> {
+    activate_fixture_as(runtime, version, &format!("fixture-{version}")).await
+}
+
+/// Imports the fixture file `version` under `label` and activates it.
+async fn activate_fixture_as(
+    runtime: &SnapshotImportRuntime,
+    version: &str,
+    label: &str,
+) -> Result<()> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/wiktextract");
     let snapshot = fs::read(dir.join(format!("{version}.jsonl.gz")))?;
     let digest = fs::read_to_string(dir.join(format!("{version}.sha256")))?;
     let digest = SnapshotDigest::parse_hex(digest.trim()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let label =
-        VersionLabel::parse(&format!("fixture-{version}")).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let label = VersionLabel::parse(label).map_err(|e| anyhow::anyhow!("{e}"))?;
     runtime
         .import_wiktextract(snapshot.as_slice(), label.clone(), digest, std::io::sink())
         .await
@@ -324,5 +340,82 @@ async fn learning_draft_completion_offers_the_missing_sense_after_v2() -> Result
         completed += 1;
     }
     assert_eq!(completed, 1, "only {NO_SERBIAN} is completed by v2");
+    Ok(())
+}
+
+/// 032 FR-001, AC-US1-001: the sense confirmed for a Draft reaches `knowledge` as a
+/// reference of the unit, so two later versions without it keep it for the entry.
+#[tokio::test]
+async fn learning_draft_completion_keeps_a_confirmed_sense_after_two_versions_without_it()
+-> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("learning_confirmed_sense_kept")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let import =
+        SnapshotImportRuntime::new(role_pool(&db, "SET ROLE lewo_knowledge_import").await?);
+    activate_fixture(&import, V1_FILE).await?;
+    let app = app(&db).await?;
+    let worker = LearningOutboxWorker::new(
+        learning_outbox(role_pool(&db, "SET ROLE lewo_learning").await?),
+        sense_references(role_pool(&db, "SET ROLE lewo_knowledge").await?),
+        Arc::new(NoopOutboxWorkerSignals),
+        Duration::ZERO,
+    );
+    let deliver = || async {
+        let mut delivered = 0;
+        while worker.tick(&OutboxWorkerStop::new()).await == OutboxWorkerTick::Delivered {
+            delivered += 1;
+        }
+        delivered
+    };
+
+    // Save the `fixture-no-he` Draft, then confirm its sr-Cyrl sense offered by v2.
+    let request = json!({"language": "en", "form": NO_SERBIAN});
+    let (status, found) = send(&app, VOCABULARY_LOOKUPS_PATH, Some(&request)).await?;
+    ensure!(status == StatusCode::OK, "lookup: {status} {found}");
+    let meaning = &found["meanings"][0];
+    let mut selections = meaning["preselected"]
+        .as_object()
+        .context("preselected")?
+        .clone();
+    selections.insert("en".to_owned(), meaning["typed"]["senseId"].clone());
+    let create = json!({
+        "operationId": operation_id(1),
+        "languageSetVersion": SET_VERSION,
+        "typedLanguage": "en",
+        "conceptId": meaning["conceptId"],
+        "selections": selections,
+    });
+    let (status, entry) = send(&app, VOCABULARY_ENTRIES_PATH, Some(&create)).await?;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    assert_eq!(entry["missingLanguages"], json!([ADDED]), "{entry}");
+    let entry_id = entry["entryId"].as_str().context("entryId")?.to_owned();
+    activate_fixture(&import, V2_FILE).await?;
+    let offered = detail(&app, &entry_id).await?["availableForMissing"][ADDED][0].clone();
+    let confirm = json!({
+        "operationId": operation_id(2),
+        "language": ADDED,
+        "senseId": offered["senseId"],
+    });
+    let path = format!("{VOCABULARY_ENTRIES_PATH}/{entry_id}/selections");
+    let (status, confirmed) = send(&app, &path, Some(&confirm)).await?;
+    assert_eq!(status, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["selections"][ADDED], offered, "{confirmed}");
+    assert_eq!(deliver().await, 2, "the created and the confirmed event");
+
+    // The first version withdraws the sense; the next one deletes unreferenced ones.
+    activate_fixture_as(&import, V1_FILE, "fixture-v1-again").await?;
+    activate_fixture_as(&import, V1_FILE, "fixture-v1-third").await?;
+    let stored = detail(&app, &entry_id).await?;
+    assert_status_follows_selections(&stored);
+    assert_eq!(stored["status"], "ready", "{stored}");
+    assert_eq!(
+        stored["selections"][ADDED]["senseId"], offered["senseId"],
+        "{stored}"
+    );
     Ok(())
 }
