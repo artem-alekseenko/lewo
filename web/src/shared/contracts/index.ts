@@ -2,13 +2,6 @@
 export { contractSchemaIds, vocabularyContractSchemaIds } from "./schemaIds";
 export type { ContractSchemaId, VocabularyContractSchemaId } from "./schemaIds";
 export {
-  createContractAjv,
-  registerGeneratedSchemas,
-  collectSchemaRegistrations,
-  createVocabularyContractAjv,
-  vocabularySchemaModules,
-} from "./loadSchemas";
-export {
   parseAccountAccessUnavailable,
   parseApiError,
   parseClientCapabilities,

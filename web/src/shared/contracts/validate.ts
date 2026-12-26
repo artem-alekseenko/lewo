@@ -1,4 +1,8 @@
-import type { ErrorObject, ValidateFunction } from "ajv";
+import type { ErrorObject } from "ajv";
+import {
+  contractValidators,
+  type ContractReadyCheck,
+} from "virtual:contract-validators";
 import type {
   AccountAccessUnavailable,
   ClientCapabilities,
@@ -12,10 +16,7 @@ import type {
   ProfileMutationResult,
   ScreenDocument,
 } from "./types";
-import { createContractAjv, toLocalUri } from "./loadSchemas";
-import { contractSchemaIds } from "./schemaIds";
-
-const ajv = createContractAjv();
+import type { contractSchemaIds } from "./schemaIds";
 
 function toIssues(errors: ErrorObject[] | null | undefined): ContractIssue[] {
   if (!errors?.length) {
@@ -28,26 +29,23 @@ function toIssues(errors: ErrorObject[] | null | undefined): ContractIssue[] {
   }));
 }
 
-function compileValidator(schemaId: string): ValidateFunction {
-  const validate =
-    ajv.getSchema(schemaId) ?? ajv.getSchema(toLocalUri(schemaId));
-  if (!validate) {
-    throw new Error(`Contract schema not registered: ${schemaId}`);
-  }
-  return validate;
-}
+type ContractSchemaKey = keyof typeof contractSchemaIds;
 
-function validateAgainst<T>(schemaId: string, value: unknown): ContractParseResult<T> {
-  const validate = compileValidator(schemaId);
-  if (!validate(value)) {
-    return { ok: false, issues: toIssues(validate.errors) };
+/** Run a build-time ready check (FR-006): no code is compiled in the browser. */
+function checkWith<T>(check: ContractReadyCheck, value: unknown): ContractParseResult<T> {
+  if (!check(value)) {
+    return { ok: false, issues: toIssues(check.errors) };
   }
   return { ok: true, value: value as T };
 }
 
+function validateAgainst<T>(schemaKey: ContractSchemaKey, value: unknown): ContractParseResult<T> {
+  return checkWith<T>(contractValidators[schemaKey], value);
+}
+
 /** Validate any ApiError union member against the generated ApiError schema. */
 export function parseApiError(value: unknown): ContractParseResult<Record<string, unknown>> {
-  return validateAgainst(contractSchemaIds.apiError, value);
+  return validateAgainst("apiError", value);
 }
 
 /**
@@ -58,7 +56,7 @@ export function parseAccountAccessUnavailable(
   value: unknown,
 ): ContractParseResult<AccountAccessUnavailable> {
   return validateAgainst<AccountAccessUnavailable>(
-    contractSchemaIds.accountAccessUnavailableError,
+    "accountAccessUnavailableError",
     value,
   );
 }
@@ -66,14 +64,14 @@ export function parseAccountAccessUnavailable(
 export function parseOnboardingEvent(
   value: unknown,
 ): ContractParseResult<OnboardingEvent> {
-  return validateAgainst<OnboardingEvent>(contractSchemaIds.onboardingEvent, value);
+  return validateAgainst<OnboardingEvent>("onboardingEvent", value);
 }
 
 export function parseOnboardingEventIngestionResult(
   value: unknown,
 ): ContractParseResult<OnboardingEventIngestionResult> {
   return validateAgainst<OnboardingEventIngestionResult>(
-    contractSchemaIds.onboardingEventIngestionResult,
+    "onboardingEventIngestionResult",
     value,
   );
 }
@@ -82,7 +80,7 @@ export function parseClientCapabilities(
   value: unknown,
 ): ContractParseResult<ClientCapabilities> {
   return validateAgainst<ClientCapabilities>(
-    contractSchemaIds.clientCapabilities,
+    "clientCapabilities",
     value,
   );
 }
@@ -90,14 +88,14 @@ export function parseClientCapabilities(
 export function parseScreenDocument(
   value: unknown,
 ): ContractParseResult<ScreenDocument> {
-  return validateAgainst<ScreenDocument>(contractSchemaIds.screenDocument, value);
+  return validateAgainst<ScreenDocument>("screenDocument", value);
 }
 
 export function parseLanguageProfileView(
   value: unknown,
 ): ContractParseResult<LanguageProfileView> {
   return validateAgainst<LanguageProfileView>(
-    contractSchemaIds.languageProfileView,
+    "languageProfileView",
     value,
   );
 }
@@ -106,7 +104,7 @@ export function parseProfileMutationRequest(
   value: unknown,
 ): ContractParseResult<ProfileMutationRequest> {
   return validateAgainst<ProfileMutationRequest>(
-    contractSchemaIds.profileMutationRequest,
+    "profileMutationRequest",
     value,
   );
 }
@@ -115,7 +113,7 @@ export function parseProfileMutationResult(
   value: unknown,
 ): ContractParseResult<ProfileMutationResult> {
   return validateAgainst<ProfileMutationResult>(
-    contractSchemaIds.profileMutationResult,
+    "profileMutationResult",
     value,
   );
 }
@@ -124,9 +122,9 @@ export function parseOptionalExtensionSection(
   value: unknown,
 ): ContractParseResult<ExtensionSection> {
   return validateAgainst<ExtensionSection>(
-    contractSchemaIds.optionalExtensionScreenSection,
+    "optionalExtensionScreenSection",
     value,
   );
 }
 
-export { ajv as contractAjv, toIssues, validateAgainst };
+export { checkWith, toIssues, validateAgainst };
