@@ -157,3 +157,35 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: keep the code. `source_unavailable` tells the client that the missing languages may exist at the source, which is also the
   outcome of FM-008 for a source without an active version; the FM-010 row then stays `replaced`.
 - **Owner answer**:
+
+## D-012 Sense reference of a confirmed selection
+
+- **Old text**: `specs/018-vocabulary-core/spec.md` FR-021: the `learning` module MUST "publish unit-created and unit-deleted outbox events
+  that `knowledge` consumes for reference counts (ADR 0002, ADR 0003 section 8)"; ADR 0003 section 8 keeps a withdrawn record while a
+  learning unit refers to it.
+- **Code**: only a save that creates a unit and a delete append an event (`backend/crates/learning/src/application/save_entry.rs`,
+  `create`; `backend/crates/learning/src/application/delete_entry.rs`). A confirm adds a selection without an event
+  (`backend/crates/learning/src/application/confirm_sense.rs`), and knowledge inserts references only from created events
+  (`backend/crates/knowledge/src/infrastructure/reference_store.rs`). A sense added by a confirm therefore has no reference; when a later
+  activation withdraws it, the next activation may delete it while the unit still selects it, and the entry then fails to load with
+  `temporarily_unavailable`.
+- **Module**: LRN-019 in `docs/specification/learning.md`; KNO-021 in `docs/specification/knowledge.md` states the rule of the ADR.
+- **Proposal**: change the code so that a confirm appends an event that adds the reference of the confirmed sense, as the ADR requires;
+  LRN-019 then drops its second sentence and the FR-021 row stays `replaced` only for the module boundary.
+- **Owner answer**:
+
+## D-013 Queue of an account after sign-out or account switch
+
+- **Old text**: `specs/018-vocabulary-core/spec.md`, Offline Behavior, Cache and Expiration: "Cached list pages, the last lookup result
+  and queued operations are scoped to the account binding. They are purged on sign-out or account switch and expire after 7 days."
+- **Code**: the queue is keyed by account binding in IndexedDB (`web/src/features/vocabulary/application/save_entry.ts`). On sign-out or
+  account switch `VocabularyGate` unmounts and only closes the account session, which then acquires no token
+  (`web/src/features/vocabulary/interface/VocabularyGate.vue`, `onBeforeUnmount`;
+  `web/src/features/vocabulary/application/account_session.ts`). The queue of that account stays stored and replays when the same account
+  opens the list again. `purge()` of the save service is called by no client code; only
+  `web/tests/component/vocabulary_save_entry.test.ts::purges only this account's queue` calls it
+  (`web/tests/component/vocabulary_account_session.test.ts::closes the vocabulary session when AccountGate signs the account out`).
+- **Module**: LRN-023 in `docs/specification/learning.md`; the purge is listed under "Not built" in `docs/specification/README.md`.
+- **Proposal**: call `purge()` on sign-out, as the old text requires, so that no queued operation of an account remains on a shared
+  device; keep the queue on an account switch only if the owner prefers that saves made offline survive a switch.
+- **Owner answer**:

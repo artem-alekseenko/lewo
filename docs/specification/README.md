@@ -41,6 +41,15 @@ built is listed only under "Not built" in this file.
 - Cleaning the quota ledger: no code deletes or aggregates the rows of earlier periods of `knowledge.source_quota_ledger` (D-010). The only
   source declares no quota, so the ledger stays empty.
 
+### Learning
+
+- Reviews, review schedules, probes and skill states: no table, type, route, worker or page exists for them, so a saved word is never
+  reviewed or scheduled and no skill state is kept.
+- Owner export and deletion of learning data: the export and deletion contributions of `learning` (LRN-020) are called by no route, command
+  or worker.
+- Purging the vocabulary queue on sign-out or account switch: the queue of an account stays in IndexedDB, and the purge of the save
+  service is called by no client code (D-013).
+
 ### Web client
 
 - Refusing an expired screen document: neither the client nor the server stops a profile mutation from a document after its expiry or
