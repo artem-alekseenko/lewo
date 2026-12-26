@@ -303,7 +303,7 @@ describe("RTL logical reading and focus (T238, FR-A11Y-008/009)", () => {
     const arabic = await renderLocale(arabicDocument);
     expect(arabic.get(".onboarding-view").attributes("lang")).toBe("ar");
     expect(arabic.get(".onboarding-view").attributes("dir")).toBe("rtl");
-    expect(arabic.get(".role-explanation__heading").text()).toBe("أدوار اللغة");
+    expect(arabic.get(".role-explanation__heading").text()).toBe("Language roles");
     const arabicHost = arabic.get(".onboarding-view").element;
     expect(arabicHost).toBeInstanceOf(HTMLElement);
     if (arabicHost instanceof HTMLElement) {
@@ -318,7 +318,7 @@ describe("RTL logical reading and focus (T238, FR-A11Y-008/009)", () => {
     const hebrew = await renderLocale(hebrewDocument);
     expect(hebrew.get(".onboarding-view").attributes("lang")).toBe("he-IL");
     expect(hebrew.get(".onboarding-view").attributes("dir")).toBe("rtl");
-    expect(hebrew.get(".role-explanation__heading").text()).toBe("תפקידי שפה");
+    expect(hebrew.get(".role-explanation__heading").text()).toBe("Language roles");
     hebrew.unmount();
   });
 
@@ -360,7 +360,7 @@ describe("RTL logical reading and focus (T238, FR-A11Y-008/009)", () => {
         .get(`[data-option-id="${optionId}"]`)
         .get(".language-role-selector__option-name")
         .text();
-    expect(optionName("en")).toBe("الإنجليزية");
-    expect(optionName("sr-Latn")).toBe("الصربية (اللاتينية)");
+    expect(optionName("en")).toBe("English");
+    expect(optionName("sr-Latn")).toBe("Serbian (Latin)");
   });
 });

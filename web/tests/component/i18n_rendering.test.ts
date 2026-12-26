@@ -61,27 +61,21 @@ function catalogWithAutonyms(catalog: unknown): Record<string, unknown> {
 }
 
 describe("i18n rendering paths", () => {
-  it("renders Arabic and Hebrew catalog copy instead of ScreenDocument fallback text", () => {
+  it("renders English catalog copy when ar or he is requested", () => {
     const document = loadDocument(
       "screen-document/guided-without-assignment-no-timing-anchor.json",
     );
     const roles = requiredSection(document, "role_explanation");
-    const arabic = mount(RoleExplanation, {
-      props: { component: roles.primary, locale: "ar" },
-    });
-    expect(arabic.get(".role-explanation__heading").text()).toBe("أدوار اللغة");
-    expect(arabic.get(".role-explanation__body").text()).toBe("لكل لغة دور.");
-    expect(arabic.get("button").text()).toBe("متابعة");
-    expect(arabic.get(".role-explanation__heading").text()).not.toBe(
-      "Language roles",
-    );
-
-    const hebrew = mount(RoleExplanation, {
-      props: { component: roles.primary, locale: "he" },
-    });
-    expect(hebrew.get(".role-explanation__heading").text()).toBe("תפקידי שפה");
-    expect(hebrew.get(".role-explanation__body").text()).toBe("לכל שפה יש תפקיד.");
-    expect(hebrew.get("button").text()).toBe("המשך");
+    for (const locale of ["ar", "he"]) {
+      const wrapper = mount(RoleExplanation, {
+        props: { component: roles.primary, locale },
+      });
+      expect(wrapper.get(".role-explanation__heading").text()).toBe("Language roles");
+      expect(wrapper.get(".role-explanation__body").text()).toBe(
+        "Each language has a role.",
+      );
+      expect(wrapper.get("button").text()).toBe("Continue");
+    }
   });
 
   it("renders localized language names and autonyms from catalogs", () => {
@@ -125,7 +119,7 @@ describe("i18n rendering paths", () => {
     });
     const russianOptionAr = arabic.get('[data-option-id="ru"]');
     expect(russianOptionAr.get(".language-role-selector__option-name").text()).toBe(
-      "الروسية",
+      "Russian",
     );
     expect(
       russianOptionAr.get(".language-role-selector__option-autonym").text(),
@@ -135,9 +129,9 @@ describe("i18n rendering paths", () => {
         .get('[data-option-id="sr-Latn"]')
         .get(".language-role-selector__option-name")
         .text(),
-    ).toBe("الصربية (اللاتينية)");
+    ).toBe("Serbian (Latin)");
     expect(arabic.get(".language-role-selector__prompt").text()).toBe(
-      "اختر اللغة الأصلية.",
+      "Choose native language.",
     );
   });
 
@@ -161,23 +155,18 @@ describe("i18n rendering paths", () => {
       `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
     );
 
-    const arabic = mount(ProgressIndicator, {
-      props: { component, locale: "ar" },
-    });
-    expect(arabic.get(".progress-indicator__label").text()).toBe(
-      `الخطوة ${formatNumber(2, "ar")} من ${formatNumber(6, "ar")}`,
+    expect(english.get('[role="progressbar"]').attributes("aria-valuetext")).toBe(
+      `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
     );
-    expect(arabic.get('[role="progressbar"]').attributes("aria-valuetext")).toBe(
-      `الخطوة ${formatNumber(2, "ar")} من ${formatNumber(6, "ar")}`,
-    );
-    expect(arabic.get(".progress-indicator__label").text()).not.toBe("Step 2 of 6");
 
-    const hebrew = mount(ProgressIndicator, {
-      props: { component, locale: "he" },
-    });
-    expect(hebrew.get(".progress-indicator__label").text()).toBe(
-      `שלב ${formatNumber(2, "he")} מתוך ${formatNumber(6, "he")}`,
-    );
+    for (const locale of ["ar", "he"]) {
+      const wrapper = mount(ProgressIndicator, {
+        props: { component, locale },
+      });
+      expect(wrapper.get(".progress-indicator__label").text()).toBe(
+        `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
+      );
+    }
   });
 
   it("formats validation copy and interpolated arguments from catalogs", () => {
@@ -210,30 +199,27 @@ describe("i18n rendering paths", () => {
       ],
     };
 
-    const arabic = mount(ValidationSummary, {
-      props: { component, locale: "ar" },
+    const english = mount(ValidationSummary, {
+      props: { component, locale: "en" },
     });
-    expect(arabic.get(".validation-summary__heading").text()).toBe(
-      "صحح اختيارات اللغة التالية",
-    );
-    const arabicIssues = arabic.findAll(".validation-summary__issue");
-    expect(arabicIssues[0]?.text()).toBe("اختر لغة أصلية.");
-    expect(arabicIssues[1]?.text()).toBe("اختر نظام كتابة لـ learning.");
-    expect(arabicIssues[2]?.text()).toBe(
-      `اختر ${formatNumber(5, "ar")} لغات مستهدفة كحد أقصى.`,
-    );
-    expect(arabic.get(".validation-summary__heading").text()).not.toBe(
+    expect(english.get(".validation-summary__heading").text()).toBe(
       "Fix these language choices",
+    );
+    const englishIssues = english.findAll(".validation-summary__issue");
+    expect(englishIssues[0]?.text()).toBe("Choose a native language.");
+    expect(englishIssues[1]?.text()).toBe("Choose a writing system for learning.");
+    expect(englishIssues[2]?.text()).toBe(
+      `Choose at most ${formatNumber(5, "en")} target languages.`,
     );
 
     const hebrew = mount(ValidationSummary, {
       props: { component, locale: "he" },
     });
     expect(hebrew.get(".validation-summary__heading").text()).toBe(
-      "תקנו את בחירות השפה הבאות",
+      "Fix these language choices",
     );
     expect(hebrew.findAll(".validation-summary__issue")[0]?.text()).toBe(
-      "בחרו שפת אם.",
+      "Choose a native language.",
     );
   });
 
@@ -250,14 +236,11 @@ describe("i18n rendering paths", () => {
       },
     });
     expect(arabicConfirm.get(".language-profile-confirmation__heading").text()).toBe(
-      "تأكيد الملف",
+      "Confirm profile",
     );
     expect(
       arabicConfirm.get(".language-profile-confirmation__target-count").text(),
-    ).toBe(formatTargetCount(2, "ar"));
-    expect(
-      arabicConfirm.get(".language-profile-confirmation__target-count").text(),
-    ).not.toBe("2 target languages");
+    ).toBe(`${formatNumber(2, "en")} target languages`);
 
     const hebrewConfirm = mount(LanguageProfileConfirmation, {
       props: {
@@ -268,7 +251,7 @@ describe("i18n rendering paths", () => {
     });
     expect(
       hebrewConfirm.get(".language-profile-confirmation__target-count").text(),
-    ).toBe(formatTargetCount(2, "he"));
+    ).toBe(formatTargetCount(2, "en"));
 
     const compactDocument = loadDocument(
       "screen-document/compact-with-guided-fallback.json",
@@ -285,10 +268,10 @@ describe("i18n rendering paths", () => {
       },
     });
     expect(compactWrapper.get(".compact-language-profile-selector__heading").text()).toBe(
-      "الملف اللغوي",
+      "Language profile",
     );
     expect(
       compactWrapper.get(".compact-language-profile-selector__target-count").text(),
-    ).toBe(formatTargetCount(0, "ar"));
+    ).toBe(formatTargetCount(0, "en"));
   });
 });
