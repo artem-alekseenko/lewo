@@ -45,8 +45,7 @@ input limits of the HTTP boundary belong to security in delivery and operation.
 - **IDA-011**: Denied product access returns `identity_not_mappable`. Unsatisfied required consent returns `consent_required`. Unknown or
   unavailable product access or required consent, or a missing policy principal, returns `eligibility_unavailable` with the decision kind
   `product_access` or `required_consent`. None of these creates a user, a mapping, a profile change or an experiment assignment.
-- **IDA-012**: Adult experiment eligibility is evaluated separately. Every state other than `confirmed` gives guided onboarding without an
-  experiment assignment and never denies access.
+- **IDA-012**: Adult experiment eligibility is evaluated separately and never denies access; its effect on onboarding is ONB-027.
 
 ## Account states
 
@@ -71,6 +70,6 @@ input limits of the HTTP boundary belong to security in delivery and operation.
 - **IDA-019**: After sign-in, a reload of the same tab keeps the account. A new independent tab starts signed out. A reload after sign-out
   shows the sign-in form.
 - **IDA-020**: Until the first Firebase session snapshot the account gate shows a loading state and no sign-in form. An anonymous snapshot
-  shows sign-in. A signed-in snapshot runs the account-policy synchronization before onboarding is mounted.
+  shows sign-in. A signed-in snapshot is handled by the account gate of POL-005.
 - **IDA-021**: Only Firebase keeps its own session state, in `sessionStorage` of the tab. Tokens, a pending provider-link credential and
   account-policy data stay in memory: not in Web Storage, IndexedDB, the Cache API or the service-worker cache.

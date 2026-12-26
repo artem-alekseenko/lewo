@@ -2,12 +2,14 @@
 
 Prefix `LPR`. This module describes the language catalogue, the learner's language set with its versions, the operations that change it,
 and the module and storage boundaries of the backend that the language profile introduced. Coverage:
-[`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `LS`, the `DM` rows, ADR-0001, ADR-0002) and
+[`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `LS`, the `DM` rows other than DM-010 to DM-012, ADR-0001,
+ADR-0002) and
 [`030.md`](../../specs/031-current-state-baseline/coverage/030.md) (the catalogue rules and the ADR of 030).
 
 The backend code is in `backend/crates/language_profile`; its tables are in the schema `language_profile`
 (`backend/migrations/language_profile`). The onboarding screen that shows the catalogue belongs to onboarding; the account binding of the
-profile head is IDA-017.
+profile head is IDA-017. A learning unit keeps the language set version it was saved under (LRN-004, LRN-005); the experiment that
+measures how learners reach their first language set belongs to onboarding (ONB-026, ONB-030, ONB-035).
 
 ## Catalogue
 
@@ -15,7 +17,7 @@ profile head is IDA-017.
   `backend/bootstrap/language-catalogue/catalogue.json`, with schema version 1 and catalogue version 2. It holds five options: `en`, `ru`,
   `sr`, `sr-Cyrl` and `sr-Latn`. Every option is left-to-right, has no region and supports the native, learning and target roles. `sr`
   requires a script selection; Serbian is ekavian in both scripts. No other part keeps its own list of languages: the dictionary takes its
-  declared languages from this file, and the dictionary rules and the web language names are compared with it by tests.
+  declared languages from this file (KNO-034), and the dictionary rules and the web language names are compared with it by tests.
 - **LPR-002**: The identity of an option never changes. `en` is `1d58cb8a-8e79-4a42-9e51-8ce19019b980`, `ru` is
   `5e3a8df3-4fc2-46b8-ae5d-2d4c91a66e70`, `sr` is `67a6f6bf-c311-41ac-89df-c11b0f04e6d8`, `sr-Cyrl` is
   `7a2a1dc6-12ce-4e8f-b932-21c8a8a985d5` and `sr-Latn` is `8d13dd39-3f3c-43c9-a807-94d5c9858b95`, the identifiers of version 1. A later
@@ -64,9 +66,6 @@ profile head is IDA-017.
 - **LPR-016**: When an option leaves the active catalogue or loses support for a role, stored versions stay unchanged and readable against
   the catalogue version they were accepted under. A read marks each stored option with its current support. A new save must replace or
   remove such an option.
-- **LPR-017**: A learning unit stores the language set and the version it was created under. Saving a word with a version that is no longer
-  active returns `language_set_changed`. The runtime role cannot update a learning unit, so a later change of the profile does not rewrite
-  its version.
 
 ## Operations
 
@@ -82,16 +81,6 @@ profile head is IDA-017.
   no version is created. The event carries no language values. A worker claims events with `SKIP LOCKED`; acknowledgement is idempotent, and
   a failure is retried until the attempts are exhausted.
 
-## Onboarding experiment invariants
-
-The onboarding experiment measures how learners reach their first language set; its flow belongs to onboarding.
-
-- **LPR-023**: One product user and experiment version have at most one assignment and at most one counted exposure. A repeated
-  assignment or exposure returns the stored row and does not overwrite it.
-- **LPR-024**: One counted exposure has at most one outcome: a completion when the first language set is accepted less than 24 hours after
-  the canonical exposure time, otherwise an abandonment once that window has passed. Completion and abandonment exclude each other, and an
-  `onboarding_exited` event is never an outcome of its own: repeated exits give no second abandonment.
-
 ## Module and storage boundaries
 
 - **LPR-021**: The backend is one Rust process. Each domain module is its own crate (`identity_access`, `account_policy`,
@@ -100,4 +89,4 @@ The onboarding experiment measures how learners reach their first language set; 
   Axum, SQLx, Serde wire, Firebase or OpenTelemetry types, and application code holds no SQL. Modules interact through application ports or
   versioned events, and the composition does not import a module's infrastructure.
 - **LPR-022**: PostgreSQL is the only durable store, accessed through SQLx 0.9. Each module owns one schema; its runtime role uses only that
-  schema, and no foreign key crosses schemas. A separate migration role applies the migrations in their own step before the catalogue step.
+  schema, and no foreign key crosses schemas. Migrations are applied by OPS-006.

@@ -4,7 +4,8 @@ Prefix `LRN`. This module describes the personal vocabulary of a learner: the vo
 units) with their status, the operations that change them, drafts and their completion, the list, detail and deletion of entries,
 attribution, audit, the export and deletion contributions, the outbox events read by knowledge, and the web pages of the vocabulary.
 Coverage: [`018.md`](../../specs/031-current-state-baseline/coverage/018.md) (the rows on these subjects; the rows on the knowledge
-model, import and lookup point to [`knowledge.md`](knowledge.md)).
+model, import and lookup point to [`knowledge.md`](knowledge.md)) and DM-011 of
+[`001.md`](../../specs/031-current-state-baseline/coverage/001.md).
 
 The decisions behind the module stay in [ADR 0001 Vocabulary domain model](../adr/0001-vocabulary-domain-model.md) and
 [ADR 0002 Knowledge and learning modules](../adr/0002-knowledge-and-learning-modules.md). Where the code differs from them, the rule below
@@ -46,8 +47,8 @@ in [`README.md`](README.md).
   concept.
 - **LRN-005**: The status of a unit is derived and never stored: `ready` exactly when every language of its language set version has a
   selected sense, otherwise `draft`. Its missing languages are the languages of that version without a selection, in tag order. Every
-  selected sense belongs to the unit's concept and to a language of that version. A unit keeps the version it was saved under (LPR-017):
-  the runtime role `lewo_learning` cannot update units or selections.
+  selected sense belongs to the unit's concept and to a language of that version. A unit keeps the version it was saved under: the
+  runtime role `lewo_learning` cannot update units or selections, so a later change of the language profile does not rewrite it.
 
 ## Saving
 
@@ -103,8 +104,8 @@ in [`README.md`](README.md).
 - **LRN-015**: The list, detail, confirm and delete read only the units of the requesting user. A unit of another user answers
   `not_found`, exactly like a unit that does not exist.
 - **LRN-016**: A delete removes the unit and its selections and answers HTTP 204 without a body. A unit that this user already deleted
-  answers 204 again; any other unknown unit answers `not_found`. A delete changes no knowledge row; knowledge drops its references to the
-  unit from the deleted event (LRN-019).
+  answers 204 again; any other unknown unit answers `not_found`. Knowledge rows stay as KNO-001 states; knowledge drops its references to
+  the unit from the deleted event (LRN-019).
 
 ## Attribution and data sources
 
@@ -131,8 +132,8 @@ in [`README.md`](README.md).
 
 - **LRN-020**: The export contribution of a user holds every unit of that user with its selections, newest first. The deletion
   contribution of a user, in one transaction, deletes every unit of that user with a deleted event per unit, deletes the user's
-  operations and removes the user from the audit records, which stay. Neither reads or changes a knowledge row; knowledge holds no
-  per-user data and contributes nothing.
+  operations and removes the user from the audit records, which stay. Neither reads or changes a knowledge row (KNO-001), and knowledge
+  contributes nothing.
 
 ## Web pages
 

@@ -43,14 +43,14 @@ entries that refer to knowledge belong to learning.
 - **KNO-004**: A concept is identified by its source and the source's concept key, and its status is always `candidate`; its support count
   is derived from provenance and not stored. A sense refers to exactly one lexeme and one concept, and a concept has at most one sense per
   lexeme. A sense has an English gloss of 1 to 1,000 characters and the status `candidate` or `withdrawn`.
-- **KNO-005**: Every record a source supplies is stored as `candidate` and is served to every user. No code promotes a record to
-  `canonical`.
+- **KNO-005**: Every record a source supplies is stored as `candidate` and is served to every user until it is withdrawn (KNO-020). No
+  code promotes a record to `canonical`.
 
 ## Sources
 
 - **KNO-006**: Every source is reached through the port `KnowledgeSource` and has a versioned declaration: source id, declaration version,
   SPDX licence, storage permission `store` or `transient`, kind `dictionary` or `machine_learned`, privacy class `local` or `third_party`, an
-  optional quota policy and an attribution template. The languages of a source are those of the language catalogue (LPR-001). The only
+  optional quota policy and an attribution template. The languages of a source are those of KNO-034. The only
   source is `wiktionary-en-wiktextract`, declaration 1, `CC-BY-SA-4.0`, `store`, `dictionary`, `local`, without a quota; it reads the
   active L0 version in PostgreSQL.
 - **KNO-007**: `LEWO_KNOWLEDGE_SOURCES` lists the enabled sources, separated by commas, in the order in which they are asked. When it is

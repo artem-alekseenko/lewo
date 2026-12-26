@@ -2,7 +2,8 @@
 
 Prefix `ONB`. This module describes the onboarding screen: its external contract, the screen document the backend issues, the negotiation
 with the capabilities a client reports, the fallbacks of a client that cannot show a section, the layout experiment and the onboarding
-events. Coverage: [`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `SCR`, `EXP` and ADR-0003).
+events. Coverage: [`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `SCR`, `EXP`, DM-010, DM-012 and
+ADR-0003).
 
 The backend code is in `backend/crates/onboarding` (`domain/screen_document.rs`, `application/negotiate_screen_document.rs`) and is composed
 in `backend/crates/api_runtime/src/composition/resolve_onboarding_screen.rs`. The web client renders it from `web/src/features/onboarding`.
@@ -24,8 +25,8 @@ The language catalogue shown on the screen is LPR-001; the profile save the scre
   section is allowed only when an older client can ignore it. A breaking change of the wire, a required component, an action or its meaning
   needs a new major (`/api/v2` and screen schema `2`), migration guidance and consumer fixtures, and the previous major stays served for
   180 days. No second major exists.
-- **ONB-004**: The contract carries no web, Android or iOS view type. The client platform is the value `web`, `android` or `ios`; the web
-  client is the only client that is built.
+- **ONB-004**: The contract carries no web, Android or iOS view type. The client platform is the value `web`, `android` or `ios`;
+  WEB-001 states which client is built.
 
 ### Screen document
 
@@ -33,9 +34,9 @@ The language catalogue shown on the screen is LPR-001; the profile save the scre
   session and correlation identifiers, the server-issued `AccountBindingId`, its issue time, its expiry, its operation expiry, its cache
   limit, its presentation locale and text direction, its allowlists, the catalogue snapshot and version, the experiment delivery, from one
   to twelve required sections and, when present, optional sections, extensions, the current profile and the timing anchor.
-- **ONB-006**: The document expiry and the operation expiry are separate values. The operation expiry is exactly seven days after issue;
-  the expiry is later than the issue time; the cache limit is not before the issue time, not after the expiry and at most 24 hours after
-  issue. A document that breaks one of these is not assembled.
+- **ONB-006**: The document expiry and the operation expiry are separate values. The operation expiry is the seven-day deadline of
+  LPR-018; the expiry is later than the issue time; the cache limit is not before the issue time, not after the expiry and at most 24
+  hours after issue. A document that breaks one of these is not assembled.
 - **ONB-007**: The backend decides the section set and order, the component types and variants, the section data and the declarative
   actions. The client decides layout, local form state, focus, keyboard behaviour, error association, rendering of texts, animation,
   navigation and device behaviour.

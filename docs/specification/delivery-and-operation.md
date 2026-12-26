@@ -40,8 +40,8 @@ roles and schemas (LPR-021, LPR-022) in the language profile module.
   the settings refuse two capabilities with the same role or the same URL. Every container of the image runs as a non-root user (OPS-001).
 - **OPS-008**: Input ceilings: a bearer token of at most 16 KiB (IDA-001) on every protected route. On the language profile, screen
   resolution and onboarding event routes and on the vocabulary routes, a JSON request body is buffered up to at most 64 KiB, an onboarding
-  event envelope is at most 16 KiB and a serialized screen document is at most 256 KiB; strings and collections have the bounds of the
-  contract. A JSON body over these ceilings is refused with HTTP 413 `input_limit_exceeded`, not retryable, before schema validation and
+  event envelope is at most 16 KiB and a serialized screen document has the limit of ONB-011; strings and collections have the bounds of
+  the contract. A JSON body over these ceilings is refused with HTTP 413 `input_limit_exceeded`, not retryable, before schema validation and
   without any change. A vocabulary request body is further limited to 16 KiB: a larger body up to 64 KiB, or a larger body sent without a
   JSON content type, is refused with HTTP 400 `invalid_input`. The account policy routes do not use the 64 KiB check: their body is limited
   to 8 KiB, and a larger acceptance, choices or withdrawal body is refused like any other malformed body, with HTTP 400 `invalid_request`
