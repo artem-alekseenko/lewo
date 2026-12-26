@@ -40,7 +40,7 @@ impl CatalogueRuntime {
         }
     }
 
-    /// Publish or verify the compile-time embedded reviewed v1 source.
+    /// Publish or verify the compile-time embedded reviewed catalogue source.
     pub async fn import_approved(&self) -> Result<ImportCatalogueResult, ImportCatalogueError> {
         self.import_source_bytes(approved_source_bytes()).await
     }

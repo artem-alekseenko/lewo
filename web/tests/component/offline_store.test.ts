@@ -7,6 +7,10 @@ import {
   type OfflinePartitionKey,
   type PartitionPersistence,
 } from "@/features/onboarding/infrastructure/offline_store";
+import {
+  CATALOGUE_PROFILE_REQUEST,
+  withCatalogueScreen,
+} from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
@@ -94,9 +98,9 @@ function createStore(persistence = createMemoryPersistence()) {
 }
 
 function documentFor(key: OfflinePartitionKey): Record<string, unknown> {
-  const document = cloneJson(
-    readFixture("screen-document/guided-assigned-with-timing-anchor.json"),
-  ) as Record<string, unknown>;
+  const document = withCatalogueScreen(
+    cloneJson(readFixture("screen-document/guided-assigned-with-timing-anchor.json")),
+  );
   document.accountBindingId = key.accountBindingId;
   document.onboardingSessionId = key.onboardingSessionId;
   return document;
@@ -106,6 +110,7 @@ function mutationFor(key: OfflinePartitionKey): Record<string, unknown> {
   const request = cloneJson(
     readFixture("mutations/request-valid.json"),
   ) as Record<string, unknown>;
+  Object.assign(request, cloneJson(CATALOGUE_PROFILE_REQUEST));
   request.onboardingSessionId = key.onboardingSessionId;
   return request;
 }
@@ -238,7 +243,7 @@ describe("offline partition store", () => {
     );
 
     const retry = mutationFor(PARTITION_A);
-    retry.targetLanguageOptionIds = ["fr"];
+    retry.targetLanguageOptionIds = ["sr-Cyrl"];
     expect((await store.putPendingMutation(retry)).ok).toBe(true);
 
     const snapshot = await store.read();
@@ -247,7 +252,7 @@ describe("offline partition store", () => {
       return;
     }
     expect(snapshot.value.pendingMutation?.request.targetLanguageOptionIds).toEqual(
-      ["fr"],
+      ["sr-Cyrl"],
     );
   });
 

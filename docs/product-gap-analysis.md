@@ -33,7 +33,7 @@ Storage-First, сенс-ориентированное обучение, гру�
 |---|---|---|
 | БД | PostgreSQL 19, sqlx-миграции, отдельная схема и роль на модуль: `identity_access`, `language_profile`, `onboarding`, `account_policy` | `backend/migrations/*`, `deploy/postgres/` |
 | Пользователь | `ProductUserId` (внутренний UUID), привязка к внешнему issuer/subject, tombstone удалённых идентичностей | `backend/crates/identity_access`, `shared_kernel` |
-| Языки | Версионный каталог языков (BCP 47-подобные subtag, направление письма, автоним), `LanguageSet` с ролями Native/Learning/Target | `backend/crates/language_profile`, `backend/bootstrap/language-catalogue/v1.json` |
+| Языки | Версионный каталог языков (BCP 47-подобные subtag, направление письма, автоним), `LanguageSet` с ролями Native/Learning/Target | `backend/crates/language_profile`, `backend/bootstrap/language-catalogue/catalogue.json` |
 | Слова, значения, примеры | Отсутствуют | — |
 | Изучение и повторение (SRS) | Отсутствует | — |
 | LLM, переводчики, словари | Отсутствуют; единственный исходящий HTTP — сертификаты Firebase | — |

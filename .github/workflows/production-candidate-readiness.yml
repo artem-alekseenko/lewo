@@ -57,6 +57,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ steps.dispatcher.outputs.token }}
           CONFIRMED_PRODUCTION: ${{ vars.LEWO_CONFIRMED_PRODUCTION }}
+          LEWO_PROD_BUILDX_VERSION: ${{ vars.LEWO_PROD_BUILDX_VERSION }}
+          LEWO_PROD_BUILDKIT_VERSION: ${{ vars.LEWO_PROD_BUILDKIT_VERSION }}
           VITE_FIREBASE_API_KEY: ${{ vars.LEWO_PROD_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.LEWO_PROD_FIREBASE_APP_ID }}
           VITE_FIREBASE_PROJECT_ID: lewo-prod

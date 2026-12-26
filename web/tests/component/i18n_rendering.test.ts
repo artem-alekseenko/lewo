@@ -10,6 +10,7 @@ import ValidationSummary from "@/features/onboarding/interface/components/valida
 import CompactLanguageProfileSelector from "@/features/onboarding/interface/components/compact_language_profile_selector.vue";
 import { parseScreenDocument } from "@/shared/contracts/validate";
 import { formatNumber, formatTargetCount } from "@/shared/i18n";
+import { withCatalogueLanguages } from "./catalogue_options";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
@@ -40,19 +41,20 @@ function requiredSection(
   return found as Record<string, unknown>;
 }
 
+/** The fixture catalog with the catalogue options and the autonyms of en and ru. */
 function catalogWithAutonyms(catalog: unknown): Record<string, unknown> {
   expect(typeof catalog).toBe("object");
   expect(catalog).not.toBeNull();
-  const record = catalog as Record<string, unknown>;
+  const record = withCatalogueLanguages(catalog);
   const languages = record.languages;
   expect(Array.isArray(languages)).toBe(true);
   return {
     ...record,
     languages: (languages as Record<string, unknown>[]).map((option) =>
-      option.optionId === "ar"
-        ? { ...option, nativeName: "العربية" }
-        : option.optionId === "he"
-          ? { ...option, nativeName: "עברית" }
+      option.optionId === "ru"
+        ? { ...option, nativeName: "Русский" }
+        : option.optionId === "en"
+          ? { ...option, nativeName: "English" }
           : option,
     ),
   };
@@ -96,15 +98,22 @@ describe("i18n rendering paths", () => {
         locale: "en",
       },
     });
-    const arabicOptionEn = english.get('[data-option-id="ar"]');
-    expect(arabicOptionEn.get(".language-role-selector__option-name").text()).toBe(
-      "Arabic",
+    const russianOptionEn = english.get('[data-option-id="ru"]');
+    expect(russianOptionEn.get(".language-role-selector__option-name").text()).toBe(
+      "Russian",
     );
     expect(
-      arabicOptionEn.get(".language-role-selector__option-autonym").text(),
-    ).toBe("العربية");
-    expect(arabicOptionEn.get(".language-role-selector__option-name").text()).not.toBe(
-      "AR",
+      russianOptionEn.get(".language-role-selector__option-autonym").text(),
+    ).toBe("Русский");
+    expect(russianOptionEn.get(".language-role-selector__option-name").text()).not.toBe(
+      "RU",
+    );
+    const englishOptionEn = english.get('[data-option-id="en"]');
+    expect(englishOptionEn.get(".language-role-selector__option-name").text()).toBe(
+      "English",
+    );
+    expect(englishOptionEn.find(".language-role-selector__option-autonym").exists()).toBe(
+      false,
     );
 
     const arabic = mount(LanguageRoleSelector, {
@@ -114,13 +123,19 @@ describe("i18n rendering paths", () => {
         locale: "ar",
       },
     });
-    const arabicOptionAr = arabic.get('[data-option-id="ar"]');
-    expect(arabicOptionAr.get(".language-role-selector__option-name").text()).toBe(
-      "العربية",
+    const russianOptionAr = arabic.get('[data-option-id="ru"]');
+    expect(russianOptionAr.get(".language-role-selector__option-name").text()).toBe(
+      "الروسية",
     );
-    expect(arabicOptionAr.find(".language-role-selector__option-autonym").exists()).toBe(
-      false,
-    );
+    expect(
+      russianOptionAr.get(".language-role-selector__option-autonym").text(),
+    ).toBe("Русский");
+    expect(
+      arabic
+        .get('[data-option-id="sr-Latn"]')
+        .get(".language-role-selector__option-name")
+        .text(),
+    ).toBe("الصربية (اللاتينية)");
     expect(arabic.get(".language-role-selector__prompt").text()).toBe(
       "اختر اللغة الأصلية.",
     );
@@ -230,7 +245,7 @@ describe("i18n rendering paths", () => {
     const arabicConfirm = mount(LanguageProfileConfirmation, {
       props: {
         component: confirmation.primary,
-        targetLanguagesDisplay: ["French", "German"],
+        targetLanguagesDisplay: ["Serbian (Cyrillic)", "Serbian (Latin)"],
         locale: "ar",
       },
     });
@@ -247,7 +262,7 @@ describe("i18n rendering paths", () => {
     const hebrewConfirm = mount(LanguageProfileConfirmation, {
       props: {
         component: confirmation.primary,
-        targetLanguagesDisplay: ["French", "German"],
+        targetLanguagesDisplay: ["Serbian (Cyrillic)", "Serbian (Latin)"],
         locale: "he",
       },
     });

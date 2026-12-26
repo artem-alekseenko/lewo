@@ -1,6 +1,7 @@
 # ADR 0004: First Dictionary Source
 
 - **Status**: Accepted (2026-12-20)
+- **Amended by**: [ADR 0001 of feature 030](../../specs/030-three-language-catalogue/adrs/0001-three-language-catalogue.md) amends the language list (catalogue version 2: `en`, `ru`, `sr`)
 - **Date**: 2026-12-20
 - **Decision owners**: Product owner; backend and product architecture
 - **Related**: Constitution 2.0.0 Principles I, IX, XIII, XIV, XV;

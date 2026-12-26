@@ -3,7 +3,7 @@
 //! DM-001: a `Sense` refers to exactly one `Lexeme` and one `Concept`, and a `Concept`
 //! has at most one `Sense` per `Lexeme`. DM-007: a record left without provenance is
 //! `withdrawn`. Property cases are generated from fixed seeds so every run checks the
-//! same cases; sets have 2–7 catalogue languages (spec verification table).
+//! same cases; sets have 2–5 catalogue languages (spec verification table).
 //!
 //! Uniqueness of (lexeme, concept) across stored rows is the
 //! `senses_lexeme_concept_key` constraint, checked in `knowledge_migrations.rs`. This file
@@ -21,7 +21,7 @@ use knowledge::domain::provenance::{
 use knowledge::domain::sense::{Gloss, Sense, SenseId, SenseStatus};
 use shared_kernel::ServerInstant;
 
-const LANGUAGES: [&str; 8] = ["en", "fr", "it", "pt", "ru", "sr", "he", "ar"];
+const LANGUAGES: [&str; 5] = ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"];
 const SOURCES: [&str; 4] = [
     "wiktionary-en-wiktextract",
     "source-b",
@@ -61,9 +61,9 @@ impl Cases {
         bytes
     }
 
-    /// A set of 2–7 distinct catalogue languages.
+    /// A set of 2–5 distinct catalogue languages.
     fn languages(&mut self) -> Vec<&'static str> {
-        let count = 2 + self.below(6);
+        let count = 2 + self.below(4);
         let mut pool = LANGUAGES.to_vec();
         let mut chosen = Vec::with_capacity(count);
         for _ in 0..count {
@@ -295,7 +295,7 @@ fn status_is_withdrawn_exactly_when_no_provenance_remains() {
 #[test]
 fn two_entries_from_one_source_are_rejected() {
     let mut cases = Cases(0x0180_000A);
-    let word = lexeme(&mut cases, "fr", 0);
+    let word = lexeme(&mut cases, "sr", 0);
     let meaning = concept(&mut cases);
     let provenance = vec![entry(&mut cases, SOURCES[3]), entry(&mut cases, SOURCES[3])];
     assert_eq!(

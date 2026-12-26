@@ -32,7 +32,7 @@ use axum::{Extension, Router};
 use http_body_util::BodyExt;
 use knowledge::application::import_snapshot::{SnapshotDigest, VersionLabel};
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
-use knowledge::interface::{KnowledgeLookupRuntime, KnowledgeRuntime, sense_references};
+use knowledge::interface::{KnowledgeRuntime, sense_references};
 use learning::application::deletion_contribution::LearningDeletionContribution;
 use learning::application::ports::{PortUnavailable, UnitLanguageSetPort};
 use learning::domain::learning_unit::{
@@ -41,6 +41,7 @@ use learning::domain::learning_unit::{
 use learning::interface::deletion::deletion_contribution;
 use learning::interface::export::export_contribution;
 use learning::interface::{learning_outbox, unit_store};
+use lewo_tests::dictionary_source;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use shared_kernel::ProductUserId;
@@ -347,7 +348,7 @@ fn route_state(knowledge: PgPool, learning: PgPool) -> Result<VocabularyRouteSta
     Ok(VocabularyRouteState::new(
         Arc::new(Sets),
         Arc::new(KnowledgeVocabulary {
-            lookup: KnowledgeLookupRuntime::new(knowledge.clone(), None)
+            lookup: dictionary_source::lookup_runtime(knowledge.clone(), None)
                 .map_err(|e| anyhow::anyhow!("{e:?}"))?,
             runtime: KnowledgeRuntime::new(knowledge),
         }),

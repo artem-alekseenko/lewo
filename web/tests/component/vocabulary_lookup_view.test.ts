@@ -5,7 +5,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import LookupView, {
   type LookupLanguage,
 } from "@/features/vocabulary/interface/LookupView.vue";
-import type { LookupResult } from "@/features/vocabulary/domain/vocabulary_contract";
+import type { LookupResult, SenseView } from "@/features/vocabulary/domain/vocabulary_contract";
 import type { LookupVocabularyResult } from "@/features/vocabulary/infrastructure/vocabulary_api";
 import { parseLookupResult } from "@/features/vocabulary/infrastructure/vocabulary_validate";
 
@@ -22,18 +22,96 @@ function fixture(name: string): LookupResult {
   return parsed.value;
 }
 
+/** Profile languages: catalogue languages only (030 FR-010). */
 const LANGUAGES: readonly LookupLanguage[] = [
   { tag: "ru", name: "Russian", autonym: "русский", direction: "ltr" },
   { tag: "en", name: "English", autonym: "English", direction: "ltr" },
-  { tag: "he", name: "Hebrew", autonym: "עברית", direction: "rtl" },
+  { tag: "sr-Latn", name: "Serbian (Latin)", autonym: "srpski", direction: "ltr" },
 ];
+
+/**
+ * No catalogue language is right-to-left, so the tests whose subject is
+ * right-to-left content add a Hebrew option of their own (030 FR-010).
+ */
+const HEBREW: LookupLanguage = { tag: "he", name: "Hebrew", autonym: "עברית", direction: "rtl" };
+
+type Meaning = LookupResult["meanings"][number];
+
+const wiktionary = (language: string, word: string) =>
+  `https://${language}.wiktionary.org/wiki/${encodeURIComponent(word)}`;
+
+/** The sense with another language and form; its sources, if any, link to `entryUrl`. */
+function relabelled(
+  sense: SenseView,
+  language: string,
+  displayForm: string,
+  entryUrl: string,
+): SenseView {
+  return {
+    ...sense,
+    language,
+    displayForm,
+    attribution: sense.attribution.map((source) => ({
+      ...source,
+      sourceId: `wiktionary-${language.split("-")[0]}`,
+      entryUrl,
+    })),
+  };
+}
+
+type Words = { typed: string; en: string; ru: string; glossEn: string };
+
+/** The fixture meaning typed in sr-Latn as the Serbian word `grad`. */
+function serbianMeaning(meaning: Meaning, words: Words): Meaning {
+  const [en] = meaning.translations.en ?? [];
+  const [ru] = meaning.translations.ru ?? [];
+  if (en === undefined || ru === undefined) throw new Error("fixture meaning has en and ru");
+  return {
+    ...meaning,
+    typed: relabelled(meaning.typed, "sr-Latn", words.typed, wiktionary("sr", "grad")),
+    cue: { language: "ru", text: words.ru },
+    glossEn: words.glossEn,
+    translations: {
+      en: [relabelled(en, "en", words.en, wiktionary("en", words.en))],
+      ru: [relabelled(ru, "ru", words.ru, wiktionary("ru", words.ru))],
+    },
+  };
+}
+
+/**
+ * The found fixture with catalogue languages only. Its Hebrew homograph
+ * סֵפֶר "book" / סַפָּר "barber" becomes the Serbian homograph grȃd "city" /
+ * grȁd "hail", which differ only in stress marks; ids stay.
+ */
+function serbianFound(): LookupResult {
+  const found = fixture("result-found-he-en-ru.json");
+  const [book, barber] = found.meanings;
+  if (book === undefined || barber === undefined) throw new Error("fixture has two meanings");
+  return {
+    ...found,
+    meanings: [
+      serbianMeaning(book, {
+        typed: "grȃd",
+        en: "city",
+        ru: "город",
+        glossEn: "A large and densely populated town.",
+      }),
+      serbianMeaning(barber, {
+        typed: "grȁd",
+        en: "hail",
+        ru: "град",
+        glossEn: "Balls of ice that fall from clouds.",
+      }),
+    ],
+  };
+}
 
 async function lookedUp(response: LookupVocabularyResult) {
   const lookup = vi.fn().mockResolvedValue(response);
   const wrapper = mount(LookupView, {
-    props: { languages: LANGUAGES, initialLanguage: "he", locale: "en", lookup },
+    props: { languages: LANGUAGES, initialLanguage: "sr-Latn", locale: "en", lookup },
   });
-  await wrapper.get("#vocabulary-lookup-form").setValue("ספר");
+  await wrapper.get("#vocabulary-lookup-form").setValue("grad");
   await wrapper.get("form").trigger("submit");
   await flushPromises();
   return { wrapper, lookup };
@@ -41,12 +119,13 @@ async function lookedUp(response: LookupVocabularyResult) {
 
 describe("vocabulary LookupView", () => {
   it("offers the set languages and gives the input the chosen lang and dir", async () => {
+    // The subject includes right-to-left input, so the Hebrew option is added.
     const wrapper = mount(LookupView, {
-      props: { languages: LANGUAGES, initialLanguage: "he", lookup: vi.fn() },
+      props: { languages: [...LANGUAGES, HEBREW], initialLanguage: "he", lookup: vi.fn() },
     });
     const radios = wrapper.findAll<HTMLInputElement>('input[name="vocabulary-lookup-language"]');
-    expect(radios.map((radio) => radio.element.value)).toEqual(["ru", "en", "he"]);
-    expect(radios[2]?.element.checked).toBe(true);
+    expect(radios.map((radio) => radio.element.value)).toEqual(["ru", "en", "sr-Latn", "he"]);
+    expect(radios[3]?.element.checked).toBe(true);
     expect(wrapper.get('span[lang="he"]').attributes("dir")).toBe("rtl");
 
     const input = wrapper.get("#vocabulary-lookup-form");
@@ -68,20 +147,20 @@ describe("vocabulary LookupView", () => {
   it("shows meanings with the native cue, an English gloss and preselected translations", async () => {
     const { wrapper, lookup } = await lookedUp({
       ok: true,
-      result: fixture("result-found-he-en-ru.json"),
+      result: serbianFound(),
     });
-    expect(lookup).toHaveBeenCalledWith({ language: "he", form: "ספר" });
+    expect(lookup).toHaveBeenCalledWith({ language: "sr-Latn", form: "grad" });
 
     const meanings = wrapper.findAll('input[name="vocabulary-lookup-meaning"]');
     expect(meanings).toHaveLength(2);
     expect((meanings[0]?.element as HTMLInputElement).checked).toBe(true);
 
     const cues = wrapper.findAll(".vocabulary-lookup__cue");
-    expect(cues[0]?.text()).toBe("книга");
+    expect(cues[0]?.text()).toBe("город");
     expect(cues[0]?.attributes("lang")).toBe("ru");
     const gloss = wrapper.get(".vocabulary-lookup__gloss");
     expect(gloss.attributes("lang")).toBe("en");
-    expect(gloss.text()).toBe("A written work bound as a volume.");
+    expect(gloss.text()).toBe("A large and densely populated town.");
 
     const ruSelect = wrapper.get<HTMLSelectElement>("#vocabulary-lookup-translation-ru");
     expect(ruSelect.element.value).toBe("01937b2a-0000-7000-8000-00000000a103");
@@ -92,18 +171,18 @@ describe("vocabulary LookupView", () => {
     expect(ruAutonym.text()).toBe("(русский)");
     expect(ruAutonym.attributes("lang")).toBe("ru");
     expect(wrapper.get("#vocabulary-lookup-translation-en").element).toBeDefined();
-    expect(wrapper.find("#vocabulary-lookup-translation-he").exists()).toBe(false);
+    expect(wrapper.find("#vocabulary-lookup-translation-sr-Latn").exists()).toBe(false);
     expect(wrapper.get('[role="status"]').text()).toBe("2 meanings");
 
-    const entryLink = wrapper.get('a[href="https://ru.wiktionary.org/wiki/%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0"]');
-    expect(entryLink.text()).toBe("Викисловарь entry for книга");
+    const entryLink = wrapper.get('a[href="https://ru.wiktionary.org/wiki/%D0%B3%D0%BE%D1%80%D0%BE%D0%B4"]');
+    expect(entryLink.text()).toBe("Викисловарь entry for город");
     expect(wrapper.find('a[href="https://creativecommons.org/licenses/by-sa/4.0/"]').text()).toBe(
       "Licence: CC-BY-SA-4.0",
     );
   });
 
   it("shows the English gloss once when it is the cue", async () => {
-    const found = fixture("result-found-he-en-ru.json");
+    const found = serbianFound();
     const [meaning] = found.meanings;
     if (meaning === undefined) throw new Error("fixture has no meaning");
     const cue = { language: "en", text: meaning.glossEn };
@@ -116,7 +195,7 @@ describe("vocabulary LookupView", () => {
   });
 
   it("names the base word only when the typed form is an inflection of it", async () => {
-    const found = fixture("result-found-he-en-ru.json");
+    const found = serbianFound();
     const [meaning] = found.meanings;
     if (meaning === undefined) throw new Error("fixture has no meaning");
     const served = (displayForm: string): LookupVocabularyResult => ({
@@ -145,7 +224,7 @@ describe("vocabulary LookupView", () => {
   });
 
   describe("the word of each meaning (025 FR-006)", () => {
-    const found = fixture("result-found-he-en-ru.json");
+    const found = serbianFound();
     const [first, second] = found.meanings;
     if (first === undefined || second === undefined) throw new Error("fixture has two meanings");
     const ofWords = (firstWord: string, secondWord: string): LookupVocabularyResult => ({
@@ -201,13 +280,27 @@ describe("vocabulary LookupView", () => {
     });
 
     it("gives the word the lang and dir of the lookup language", async () => {
-      const { wrapper } = await lookedUp({
-        ok: true,
-        result: {
-          ...found,
-          meanings: [first, { ...second, typed: { ...second.typed, displayForm: "סְפָרִים" } }],
+      // The subject is right-to-left content: a Hebrew lookup of the raw fixture.
+      const hebrew = fixture("result-found-he-en-ru.json");
+      const [book, barber] = hebrew.meanings;
+      if (book === undefined || barber === undefined) throw new Error("fixture has two meanings");
+      const wrapper = mount(LookupView, {
+        props: {
+          languages: [...LANGUAGES, HEBREW],
+          initialLanguage: "he",
+          locale: "en",
+          lookup: vi.fn().mockResolvedValue({
+            ok: true,
+            result: {
+              ...hebrew,
+              meanings: [book, { ...barber, typed: { ...barber.typed, displayForm: "סְפָרִים" } }],
+            },
+          }),
         },
       });
+      await wrapper.get("#vocabulary-lookup-form").setValue("ספר");
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
       const form = wrapper.get(".vocabulary-lookup__word-form");
       expect(form.text()).toBe("סְפָרִים");
       expect(form.attributes("lang")).toBe("he");
@@ -265,30 +358,24 @@ describe("vocabulary LookupView", () => {
     });
   });
 
-  it("does not take vowel points for another word", async () => {
-    const { wrapper } = await lookedUp({
-      ok: true,
-      result: fixture("result-found-he-en-ru.json"),
-    });
+  it("does not take stress marks for another word", async () => {
+    const { wrapper } = await lookedUp({ ok: true, result: serbianFound() });
     expect(wrapper.find(".vocabulary-lookup__base-form").exists()).toBe(false);
   });
 
   it("switches meaning and emits the chosen selection on save", async () => {
-    const { wrapper } = await lookedUp({
-      ok: true,
-      result: fixture("result-found-he-en-ru.json"),
-    });
+    const { wrapper } = await lookedUp({ ok: true, result: serbianFound() });
     await wrapper.findAll('input[name="vocabulary-lookup-meaning"]')[1]?.setValue(true);
     // The first meaning's Russian cue stays visible, so its attribution stays next to it.
     const firstRow = wrapper.findAll(".vocabulary-lookup__meaning")[0];
-    expect(firstRow?.get(".vocabulary-lookup__cue").text()).toBe("книга");
+    expect(firstRow?.get(".vocabulary-lookup__cue").text()).toBe("город");
     expect(
       firstRow
-        ?.get('a[href="https://ru.wiktionary.org/wiki/%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0"]')
+        ?.get('a[href="https://ru.wiktionary.org/wiki/%D0%B3%D0%BE%D1%80%D0%BE%D0%B4"]')
         .text(),
-    ).toBe("Викисловарь entry for книга");
-    expect(firstRow?.get('a[href="https://he.wiktionary.org/wiki/%D7%A1%D7%A4%D7%A8"]').text()).toBe(
-      "Wiktionary entry for סֵפֶר",
+    ).toBe("Викисловарь entry for город");
+    expect(firstRow?.get('a[href="https://sr.wiktionary.org/wiki/grad"]').text()).toBe(
+      "Wiktionary entry for grȃd",
     );
     expect(
       wrapper.find('#vocabulary-lookup-translation-ru ~ ul a[href^="https://ru.wiktionary"]').exists(),
@@ -300,11 +387,11 @@ describe("vocabulary LookupView", () => {
     await wrapper.get(".vocabulary-lookup__save").trigger("click");
     expect(wrapper.emitted("save")?.[0]).toEqual([
       {
-        typedLanguage: "he",
+        typedLanguage: "sr-Latn",
         conceptId: "01937b2a-0000-7000-8000-00000000c002",
         languageSetVersion: 4,
         selections: {
-          he: "01937b2a-0000-7000-8000-00000000b201",
+          "sr-Latn": "01937b2a-0000-7000-8000-00000000b201",
           ru: "01937b2a-0000-7000-8000-00000000b203",
           en: "01937b2a-0000-7000-8000-00000000b202",
         },

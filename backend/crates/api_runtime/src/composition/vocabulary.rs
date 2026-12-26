@@ -25,6 +25,7 @@ use learning::domain::learning_unit::{
 use learning::interface::{learning_outbox, unit_store};
 use shared_kernel::ProductUserId;
 
+use crate::composition::knowledge_import::dictionary_languages;
 use crate::config::{RuntimeSettings, VocabularyPoolSet};
 use crate::http::error_envelope::CorrelationIdProvider;
 use crate::http::routes::vocabulary::{
@@ -60,9 +61,11 @@ impl VocabularyComposition {
         let pools = VocabularyPoolSet::from_settings(&settings.database, vocabulary)
             .map_err(|_| VocabularyCompositionError)?;
         let knowledge_pool = pools.knowledge.pool().clone();
+        let languages = dictionary_languages().map_err(|_| VocabularyCompositionError)?;
         let lookup = KnowledgeLookupRuntime::new(
             knowledge_pool.clone(),
             vocabulary.knowledge_sources.as_deref(),
+            languages,
         )
         .map_err(|_| VocabularyCompositionError)?
         .with_telemetry(Arc::new(ObservabilitySignals::process().clone()));

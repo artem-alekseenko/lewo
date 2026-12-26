@@ -34,7 +34,7 @@ export const RC_SYNTHETIC_TOKEN_ENV = {
 
 const REVIEWED_CATALOGUE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/bootstrap/language-catalogue/v1.json",
+  "../../../backend/bootstrap/language-catalogue/catalogue.json",
 );
 
 type ReviewedCatalogue = {
@@ -57,15 +57,16 @@ function optionIdForTag(tag: string): string {
   return option.languageOptionId;
 }
 
+/**
+ * The five catalogue options (feature 030, FR-009). `ar` and `he` remain
+ * interface locales of the RC specs, not product languages.
+ */
 export const CATALOGUE_OPTION_IDS = {
-  ar: optionIdForTag("ar"),
   en: optionIdForTag("en"),
-  he: optionIdForTag("he"),
-  zhHans: optionIdForTag("zh-Hans"),
-  zhHant: optionIdForTag("zh-Hant"),
-  zh: optionIdForTag("zh"),
-  ptBr: optionIdForTag("pt-BR"),
-  ptPt: optionIdForTag("pt-PT"),
+  ru: optionIdForTag("ru"),
+  sr: optionIdForTag("sr"),
+  srCyrl: optionIdForTag("sr-Cyrl"),
+  srLatn: optionIdForTag("sr-Latn"),
 } as const;
 
 export function requiredRcSyntheticToken(

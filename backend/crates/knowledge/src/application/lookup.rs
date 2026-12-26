@@ -1264,7 +1264,7 @@ mod tests {
             language: lang("en"),
             form: "Dog".to_owned(),
             native_language: lang(native),
-            requested_languages: vec![lang("ru"), lang("en"), lang("fr")],
+            requested_languages: vec![lang("ru"), lang("en"), lang("sr-Cyrl")],
         }
     }
 
@@ -1280,10 +1280,10 @@ mod tests {
             sense(3, 2, "en", "dog", &["a", "b"]),
             sense(4, 2, "ru", "пёс", &["b"]),
             sense(5, 2, "ru", "собака", &["a", "b"]),
-            sense(6, 2, "fr", "chien", &["a"]),
+            sense(6, 2, "sr-Cyrl", "пас", &["a"]),
             sense(7, 3, "en", "hound", &["a"]),
         ];
-        let targets = [lang("ru"), lang("fr")];
+        let targets = [lang("ru"), lang("sr-Cyrl")];
         let form = normalize("en", "Dog").expect("form");
         let result = finish(
             &request("ru"),
@@ -1316,7 +1316,7 @@ mod tests {
                 text: "собака".to_owned()
             }
         );
-        assert_eq!(result.meanings[1].missing_languages, [lang("fr")]);
+        assert_eq!(result.meanings[1].missing_languages, [lang("sr-Cyrl")]);
     }
 
     /// Feature 020 FR-016: ranked meanings come first in rank order among equally
@@ -1327,7 +1327,7 @@ mod tests {
             [
                 sense(id * 10, id, "en", "dog", &["a"]),
                 sense(id * 10 + 1, id, "ru", "пёс", &["a"]),
-                sense(id * 10 + 2, id, "fr", "chien", &["a"]),
+                sense(id * 10 + 2, id, "sr-Cyrl", "пас", &["a"]),
             ]
         };
         let mut stored: Vec<StoredSense> = (1..=4).flat_map(complete).collect();
@@ -1341,7 +1341,7 @@ mod tests {
             (ConceptId::from_bytes([5; 16]), 3),
         ]);
         let form = normalize("en", "dog").expect("form");
-        let targets = [lang("ru"), lang("fr")];
+        let targets = [lang("ru"), lang("sr-Cyrl")];
         let order = |ranks: &BTreeMap<ConceptId, u32>| -> Vec<ConceptId> {
             assemble(&request("ru"), &form, &targets, &stored, ranks, &rank)
                 .iter()
@@ -1361,15 +1361,15 @@ mod tests {
             .collect();
         stored.extend([
             sense(30, 30, "en", "dog", &["a"]),
-            sense(31, 30, "fr", "chien", &["a"]),
+            sense(31, 30, "sr-Cyrl", "пас", &["a"]),
             sense(32, 31, "en", "dog", &["a"]),
             sense(33, 31, "ru", "пёс", &["a"]),
             sense(34, 32, "en", "dog", &["a"]),
             sense(35, 32, "ru", "собака", &["a"]),
-            sense(36, 32, "fr", "chien", &["a"]),
+            sense(36, 32, "sr-Cyrl", "пас", &["a"]),
         ]);
         let form = normalize("en", "dog").expect("form");
-        let targets = [lang("ru"), lang("fr")];
+        let targets = [lang("ru"), lang("sr-Cyrl")];
         let meanings = assemble(
             &request("ru"),
             &form,
@@ -1391,7 +1391,7 @@ mod tests {
         let mut withdrawn = sense(2, 1, "ru", "собака", &["a"]);
         withdrawn.status = SenseStatus::Withdrawn;
         let stored = [sense(1, 1, "en", "dog", &["a"]), withdrawn];
-        let targets = [lang("ru"), lang("fr")];
+        let targets = [lang("ru"), lang("sr-Cyrl")];
         let form = normalize("en", "dog").expect("form");
         let result = finish(
             &request("en"),
@@ -1678,7 +1678,7 @@ mod tests {
         })
     }
 
-    /// Source `a` knows French, source `b` knows Russian; the lookup wants both.
+    /// Source `a` knows Serbian Cyrillic, source `b` knows Russian; the lookup wants both.
     fn registry(a: &Arc<FakeSource>, b: &Arc<FakeSource>) -> SourceRegistry {
         let available: [Arc<dyn KnowledgeSource>; 2] = [a.clone(), b.clone()];
         let order = [
@@ -1695,7 +1695,7 @@ mod tests {
     #[tokio::test]
     async fn sources_with_different_languages_count_as_asked_per_supported_subset() {
         let (a, b) = (
-            source("a", &["en", "fr"], false),
+            source("a", &["en", "sr-Cyrl"], false),
             source("b", &["en", "ru"], false),
         );
         let ids = [
@@ -1721,7 +1721,7 @@ mod tests {
         assert_eq!(
             queries,
             [
-                (ids[0].clone(), vec![lang("fr")]),
+                (ids[0].clone(), vec![lang("sr-Cyrl")]),
                 (ids[1].clone(), vec![lang("ru")])
             ]
         );
@@ -1743,8 +1743,8 @@ mod tests {
     #[tokio::test]
     async fn each_source_is_asked_only_for_languages_it_has_no_record_for() {
         let (a, b) = (
-            source("a", &["en", "fr", "ru"], false),
-            source("b", &["en", "fr", "ru"], false),
+            source("a", &["en", "sr-Cyrl", "ru"], false),
+            source("b", &["en", "sr-Cyrl", "ru"], false),
         );
         let store = FakeStore {
             recorded_before: vec![(SourceId::parse("a").expect("a"), lang("ru"))],
@@ -1753,8 +1753,8 @@ mod tests {
         lookup(&store, &Unmetered, &registry(&a, &b), &request("ru"))
             .await
             .expect("lookup");
-        assert_eq!(asked(&a), [vec![lang("fr")]]);
-        assert_eq!(asked(&b), [vec![lang("ru"), lang("fr")]]);
+        assert_eq!(asked(&a), [vec![lang("sr-Cyrl")]]);
+        assert_eq!(asked(&b), [vec![lang("ru"), lang("sr-Cyrl")]]);
         let written: Vec<Vec<LanguageTag>> = store
             .written
             .lock()
@@ -1762,13 +1762,16 @@ mod tests {
             .iter()
             .map(|record| record.requested_languages.clone())
             .collect();
-        assert_eq!(written, [vec![lang("fr")], vec![lang("ru"), lang("fr")]]);
+        assert_eq!(
+            written,
+            [vec![lang("sr-Cyrl")], vec![lang("ru"), lang("sr-Cyrl")]]
+        );
     }
 
     #[tokio::test]
     async fn answers_stored_by_a_concurrent_lookup_are_not_written_again() {
         let (a, b) = (
-            source("a", &["en", "fr"], false),
+            source("a", &["en", "sr-Cyrl"], false),
             source("b", &["en", "ru"], false),
         );
         let store = FakeStore {
@@ -1803,7 +1806,7 @@ mod tests {
     #[tokio::test]
     async fn answers_of_a_replaced_version_are_dropped_and_asked_again() {
         let (a, b) = (
-            source("a", &["en", "fr"], false),
+            source("a", &["en", "sr-Cyrl"], false),
             source("b", &["en", "ru"], false),
         );
         let store = FakeStore::default();
@@ -1818,7 +1821,7 @@ mod tests {
     #[tokio::test]
     async fn failed_source_beside_an_empty_answer_is_source_unavailable() {
         let (a, b) = (
-            source("a", &["en", "fr"], false),
+            source("a", &["en", "sr-Cyrl"], false),
             source("b", &["en", "ru"], true),
         );
         let store = FakeStore::default();
@@ -1829,7 +1832,7 @@ mod tests {
         let written = store.written.lock().expect("lock").clone();
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].outcome, LookupOutcome::NotFound);
-        assert_eq!(written[0].requested_languages, [lang("fr")]);
+        assert_eq!(written[0].requested_languages, [lang("sr-Cyrl")]);
     }
 
     /// Quota guard that refuses every metered call at a used ratio of 0.95.
@@ -1894,7 +1897,7 @@ mod tests {
     #[tokio::test]
     async fn source_calls_and_quota_skips_reach_telemetry() {
         let (a, b) = (
-            source("a", &["en", "fr"], false),
+            source("a", &["en", "sr-Cyrl"], false),
             source("b", &["en", "ru"], true),
         );
         let telemetry = Recorder::default();

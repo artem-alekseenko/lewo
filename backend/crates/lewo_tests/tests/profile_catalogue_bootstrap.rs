@@ -23,12 +23,15 @@ use api_runtime::http::{
 use axum::body::Body;
 use http_body_util::BodyExt;
 use jsonschema::Draft;
+use language_profile::application::import_catalogue::{
+    ImportCatalogueError, ImportCatalogueResult,
+};
 use language_profile::application::ports::catalogue_repository::{
     CataloguePublicationResult, CatalogueRepositoryError,
 };
 use language_profile::domain::catalogue::{
-    CatalogueDigest, CatalogueField, CatalogueInput, CatalogueValidationCategory, LanguageOptionId,
-    TextDirection, ValidatedCatalogue,
+    CatalogueDigest, CatalogueField, CatalogueInput, CatalogueValidationCategory, CatalogueVersion,
+    LanguageOptionId, TextDirection, ValidatedCatalogue,
 };
 use language_profile::interface::catalogue_runtime::CatalogueRuntime;
 use language_profile::interface::catalogue_source::{
@@ -41,7 +44,11 @@ use test_support::{IsolatedDatabase, PostgresTestEnv};
 use tower::ServiceExt;
 use url::Url;
 
-const APPROVED_V1_DIGEST: &str = "600bd8935c75057b72be7cc41d62a959018cf3a2a1f9d0f42e0d350cc7fc9d08";
+/// Version, option count and digest of the embedded `catalogue.json` (030 data-model.md).
+const EMBEDDED_CATALOGUE_VERSION: u64 = 2;
+const EMBEDDED_OPTION_COUNT: usize = 5;
+const EMBEDDED_CATALOGUE_DIGEST: &str =
+    "247776e6fa7d11466b9657c7a2db66b0b9c57e394233ae6f12400b4dfbb92757";
 const MIGRATE_OK: &str = r#"#!/bin/sh
 set -eu
 printf '%s\n' migrate >> "$LEWO_WRAPPER_TEST_LOG"
@@ -56,6 +63,10 @@ set -eu
 printf '%s\n' import >> "$LEWO_WRAPPER_TEST_LOG"
 "#;
 const CUSTOM_NOT_READY_REASON: &str = "phase8_custom_not_ready_fixture";
+
+/// Fixture copy of the reviewed version 1 catalogue; the catalogue mechanism tests publish it
+/// so that they do not depend on the embedded production source.
+const BOOTSTRAP_V1: &[u8] = include_bytes!("../fixtures/catalogue/bootstrap-v1.json");
 
 static TEMP_DIRECTORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 static IMPORT_BINARY: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();
@@ -102,19 +113,19 @@ fn profile_postgres_catalogue_source_matches_schema() -> Result<()> {
     // Exercise the production bounded adapter as well as the independent validator above.
     let parsed = parse_source_bytes(approved_source_bytes())?;
     assert_eq!(parsed.schema_version, 1);
-    assert_eq!(parsed.catalogue_version, 1);
-    assert_eq!(parsed.options.len(), 14);
+    assert_eq!(parsed.catalogue_version, EMBEDDED_CATALOGUE_VERSION);
+    assert_eq!(parsed.options.len(), EMBEDDED_OPTION_COUNT);
     Ok(())
 }
 
 #[test]
 fn profile_postgres_catalogue_source_digest_matches() -> Result<()> {
-    let input = approved_input()?;
+    let input = embedded_input()?;
     let declared = CatalogueDigest::parse_lower_hex(&input.content_digest)?;
     let recomputed = input.recompute_digest()?;
 
     assert_eq!(declared, recomputed);
-    assert_eq!(recomputed.to_hex(), APPROVED_V1_DIGEST);
+    assert_eq!(recomputed.to_hex(), EMBEDDED_CATALOGUE_DIGEST);
     assert_eq!(
         ValidatedCatalogue::try_from_input(input)?.digest(),
         recomputed
@@ -126,7 +137,7 @@ fn profile_postgres_catalogue_source_digest_matches() -> Result<()> {
 fn profile_postgres_catalogue_source_is_nfc() -> Result<()> {
     // `ValidatedCatalogue` rejects every non-NFC `autonymNfc`; successful reconstruction
     // therefore checks all user-visible strings whose wire contract promises NFC.
-    let catalogue = approved_catalogue()?;
+    let catalogue = embedded_catalogue()?;
     assert!(
         catalogue
             .options()
@@ -137,20 +148,20 @@ fn profile_postgres_catalogue_source_is_nfc() -> Result<()> {
         catalogue
             .options()
             .iter()
-            .any(|option| option.autonym_nfc().contains('ê'))
+            .any(|option| option.autonym_nfc() == "Русский")
     );
     assert!(
         catalogue
             .options()
             .iter()
-            .any(|option| option.autonym_nfc() == "繁體中文")
+            .any(|option| option.autonym_nfc() == "Српски / Srpski")
     );
     Ok(())
 }
 
 #[test]
-fn profile_postgres_catalogue_source_has_required_rtl_script_region_coverage() -> Result<()> {
-    let source = approved_input()?;
+fn profile_postgres_catalogue_source_has_required_script_coverage() -> Result<()> {
+    let source = embedded_input()?;
     let source_ids: Vec<LanguageOptionId> = source
         .options
         .iter()
@@ -162,59 +173,36 @@ fn profile_postgres_catalogue_source_has_required_rtl_script_region_coverage() -
         bytes[6] >> 4 == 4 && bytes[8] & 0xc0 == 0x80
     }));
 
-    let catalogue = approved_catalogue()?;
-    assert_eq!(catalogue.options().len(), 14);
+    let catalogue = embedded_catalogue()?;
+    assert_eq!(catalogue.options().len(), EMBEDDED_OPTION_COUNT);
     assert!(catalogue.has_required_role_coverage());
 
-    for required_tag in [
-        "ru", "en", "sr", "sr-Cyrl", "sr-Latn", "ar", "he", "pt-BR", "pt-PT", "zh", "zh-Hans",
-        "zh-Hant", "fr", "it",
-    ] {
-        assert!(
-            option_by_tag(&catalogue, required_tag).is_some(),
-            "missing {required_tag}"
-        );
+    let tags: Vec<&str> = catalogue
+        .options()
+        .iter()
+        .map(|option| option.bcp47_tag().as_str())
+        .collect();
+    assert_eq!(tags, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+
+    // Every option of version 2 is left-to-right, has no region and supports every role
+    // (030 data-model.md, Catalogue file).
+    assert!(catalogue.options().iter().all(|option| {
+        option.direction() == TextDirection::Ltr
+            && option.region_subtag().is_none()
+            && option.role_support().native()
+            && option.role_support().learning()
+            && option.role_support().target()
+    }));
+
+    let base = option_by_tag(&catalogue, "sr").context("ambiguous base option")?;
+    assert!(base.requires_script_selection());
+    assert!(base.script_subtag().is_none());
+    for script_tag in ["sr-Cyrl", "sr-Latn"] {
+        let sibling = option_by_tag(&catalogue, script_tag).context("script sibling")?;
+        assert!(sibling.script_subtag().is_some());
+        assert!(!sibling.requires_script_selection());
     }
 
-    for rtl_tag in ["ar", "he"] {
-        assert_eq!(
-            option_by_tag(&catalogue, rtl_tag).map(|option| option.direction()),
-            Some(TextDirection::Rtl)
-        );
-    }
-    assert!(
-        catalogue
-            .options()
-            .iter()
-            .any(|option| option.direction() == TextDirection::Ltr)
-    );
-
-    for (base_tag, script_tags) in [
-        ("sr", ["sr-Cyrl", "sr-Latn"]),
-        ("zh", ["zh-Hans", "zh-Hant"]),
-    ] {
-        let base = option_by_tag(&catalogue, base_tag).context("ambiguous base option")?;
-        assert!(base.requires_script_selection());
-        assert!(base.script_subtag().is_none());
-        for script_tag in script_tags {
-            let sibling = option_by_tag(&catalogue, script_tag).context("script sibling")?;
-            assert!(sibling.script_subtag().is_some());
-            assert!(!sibling.requires_script_selection());
-        }
-    }
-
-    assert_eq!(
-        option_by_tag(&catalogue, "pt-BR")
-            .and_then(|option| option.region_subtag())
-            .map(|region| region.as_str()),
-        Some("BR")
-    );
-    assert_eq!(
-        option_by_tag(&catalogue, "pt-PT")
-            .and_then(|option| option.region_subtag())
-            .map(|region| region.as_str()),
-        Some("PT")
-    );
     assert!(catalogue.options().iter().all(|option| {
         option.localized_name_key().starts_with("language.")
             && option.localized_name_key() != option.autonym_nfc()
@@ -545,11 +533,13 @@ async fn profile_postgres_catalogue_initial_bootstrap_publishes_one_active() -> 
     assert_eq!(
         session.import_approved().await?,
         language_profile::application::import_catalogue::ImportCatalogueResult::Published {
-            catalogue_version: language_profile::domain::catalogue::CatalogueVersion::new(1)?,
+            catalogue_version: language_profile::domain::catalogue::CatalogueVersion::new(
+                EMBEDDED_CATALOGUE_VERSION
+            )?,
         }
     );
 
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -574,7 +564,116 @@ async fn profile_postgres_catalogue_exact_reload_is_noop() -> Result<()> {
     ));
     assert_eq!(catalogue_version_count(&admin).await?, before_versions);
     assert_eq!(catalogue_option_count(&admin).await?, before_options);
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
+    database.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_catalogue_embedded_replaces_bootstrap_v1() -> Result<()> {
+    let (_environment, database, admin) = migrated_database("catalogue-replace-v1").await?;
+    let publisher_url = create_publisher_url(&admin, &database).await?;
+    publish_v1(&publisher_runtime(&publisher_url).await?).await?;
+
+    let session = publisher_session(&publisher_url).await?;
+    assert_eq!(
+        session.import_approved().await?,
+        ImportCatalogueResult::Published {
+            catalogue_version: CatalogueVersion::new(EMBEDDED_CATALOGUE_VERSION)?,
+        }
+    );
+
+    let statuses: Vec<(i64, String)> = catalogue_version_rows(&admin)
+        .await?
+        .into_iter()
+        .map(|(version, status, _)| (version, status))
+        .collect();
+    assert_eq!(
+        statuses,
+        [(1, "retired".to_owned()), (2, "active".to_owned())]
+    );
+
+    let fixture = approved_catalogue()?;
+    let repository = CatalogueRuntime::new(admin.clone()).repository();
+    let active = repository
+        .load_active_published_catalogue()
+        .await?
+        .context("complete active catalogue")?;
+    assert_eq!(active, embedded_catalogue()?);
+    let tags: Vec<&str> = active
+        .options()
+        .iter()
+        .map(|option| option.bcp47_tag().as_str())
+        .collect();
+    assert_eq!(tags, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+    // DM-001: each kept option names the same tag with the identifier of version 1.
+    for option in active.options() {
+        let previous = option_by_tag(&fixture, option.bcp47_tag().as_str())
+            .context("kept option exists in the fixture")?;
+        assert_eq!(option.language_option_id(), previous.language_option_id());
+    }
+    let active_options: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint
+           FROM language_profile.language_option_revisions
+          WHERE catalogue_version = 2",
+    )
+    .fetch_one(&admin)
+    .await?;
+    assert_eq!(active_options, EMBEDDED_OPTION_COUNT as i64);
+
+    // Identifiers of version 1 absent from version 2 have no current support in any role.
+    let removed: Vec<LanguageOptionId> = fixture
+        .options()
+        .iter()
+        .map(|option| option.language_option_id())
+        .filter(|id| {
+            !active
+                .options()
+                .iter()
+                .any(|option| option.language_option_id() == *id)
+        })
+        .collect();
+    assert_eq!(
+        removed.len(),
+        fixture.options().len() - EMBEDDED_OPTION_COUNT
+    );
+    for id in removed {
+        assert_eq!(repository.load_current_option_support(id).await?, None);
+    }
+
+    // The retired version 1 stays readable unchanged.
+    assert_eq!(
+        repository
+            .load_published_version(CatalogueVersion::new(1)?)
+            .await?
+            .context("retired v1 snapshot")?,
+        fixture
+    );
+    database.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn profile_postgres_catalogue_embedded_repeat_over_bootstrap_v1_is_noop() -> Result<()> {
+    let (_environment, database, admin) = migrated_database("catalogue-replace-v1-repeat").await?;
+    let publisher_url = create_publisher_url(&admin, &database).await?;
+    publish_v1(&publisher_runtime(&publisher_url).await?).await?;
+    let session = publisher_session(&publisher_url).await?;
+    assert!(matches!(
+        session.import_approved().await?,
+        ImportCatalogueResult::Published { .. }
+    ));
+    let versions_before = catalogue_version_rows(&admin).await?;
+    let options_before = catalogue_option_rows(&admin).await?;
+
+    assert_eq!(
+        session.import_approved().await?,
+        ImportCatalogueResult::AlreadyCurrent {
+            catalogue_version: CatalogueVersion::new(EMBEDDED_CATALOGUE_VERSION)?,
+        }
+    );
+    assert_eq!(catalogue_version_rows(&admin).await?, versions_before);
+    assert_eq!(catalogue_option_rows(&admin).await?, options_before);
     database.cleanup().await?;
     Ok(())
 }
@@ -660,14 +759,12 @@ async fn profile_postgres_catalogue_lower_version_rejected() -> Result<()> {
     );
     let before = active_database_state(&admin).await?;
 
-    let version_one = approved_catalogue()?;
     assert_eq!(
         runtime
-            .repository()
-            .publish(&version_one)
+            .import_source_bytes(BOOTSTRAP_V1)
             .await
             .expect_err("retired lower version cannot reactivate"),
-        CatalogueRepositoryError::VersionConflict
+        ImportCatalogueError::VersionConflict
     );
     assert_eq!(active_database_state(&admin).await?, before);
     database.cleanup().await?;
@@ -880,30 +977,38 @@ async fn profile_postgres_catalogue_concurrent_exact_import_serializes() -> Resu
     let publisher_url = create_publisher_url(&admin, &database).await?;
     let first_runtime = publisher_runtime(&publisher_url).await?;
     let second_runtime = publisher_runtime(&publisher_url).await?;
-    let candidate = approved_catalogue()?;
-    let first_repository = first_runtime.repository();
-    let second_repository = second_runtime.repository();
+    let version_one = CatalogueVersion::new(1)?;
 
     let (first, second) = tokio::join!(
-        first_repository.publish(&candidate),
-        second_repository.publish(&candidate)
+        first_runtime.import_source_bytes(BOOTSTRAP_V1),
+        second_runtime.import_source_bytes(BOOTSTRAP_V1)
     );
     let results = [first?, second?];
     assert_eq!(
         results
             .iter()
-            .filter(|result| **result == CataloguePublicationResult::Published)
+            .filter(|result| {
+                **result
+                    == ImportCatalogueResult::Published {
+                        catalogue_version: version_one,
+                    }
+            })
             .count(),
         1
     );
     assert_eq!(
         results
             .iter()
-            .filter(|result| **result == CataloguePublicationResult::AlreadyCurrent)
+            .filter(|result| {
+                **result
+                    == ImportCatalogueResult::AlreadyCurrent {
+                        catalogue_version: version_one,
+                    }
+            })
             .count(),
         1
     );
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, BOOTSTRAP_V1).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1104,7 +1209,7 @@ async fn profile_postgres_catalogue_publisher_search_path_is_fixed() -> Result<(
         session.import_approved().await?,
         language_profile::application::import_catalogue::ImportCatalogueResult::Published { .. }
     ));
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1120,7 +1225,7 @@ async fn profile_postgres_catalogue_import_binary_first_and_second_run() -> Resu
     assert_process_success(&first)?;
     assert_eq!(
         String::from_utf8_lossy(&first.stdout).trim(),
-        "catalogue import ok: published version 1"
+        "catalogue import ok: published version 2"
     );
     assert_eq!(String::from_utf8_lossy(&first.stderr), "");
 
@@ -1128,10 +1233,10 @@ async fn profile_postgres_catalogue_import_binary_first_and_second_run() -> Resu
     assert_process_success(&second)?;
     assert_eq!(
         String::from_utf8_lossy(&second.stdout).trim(),
-        "catalogue import ok: version 1 already current"
+        "catalogue import ok: version 2 already current"
     );
     assert_eq!(String::from_utf8_lossy(&second.stderr), "");
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1147,9 +1252,9 @@ async fn profile_postgres_catalogue_import_binary_works_outside_source_tree() ->
     assert_process_success(&output)?;
     assert!(
         String::from_utf8_lossy(&output.stdout)
-            .contains("catalogue import ok: published version 1")
+            .contains("catalogue import ok: published version 2")
     );
-    assert_active_approved_v1(&admin).await?;
+    assert_active_source(&admin, approved_source_bytes()).await?;
     database.cleanup().await?;
     Ok(())
 }
@@ -1387,8 +1492,10 @@ async fn publisher_runtime(url: &str) -> Result<CatalogueRuntime> {
 
 async fn publish_v1(runtime: &CatalogueRuntime) -> Result<()> {
     assert_eq!(
-        runtime.repository().publish(&approved_catalogue()?).await?,
-        CataloguePublicationResult::Published
+        runtime.import_source_bytes(BOOTSTRAP_V1).await?,
+        ImportCatalogueResult::Published {
+            catalogue_version: CatalogueVersion::new(1)?,
+        }
     );
     Ok(())
 }
@@ -1420,6 +1527,28 @@ async fn catalogue_option_count(pool: &PgPool) -> Result<i64> {
     .await?)
 }
 
+/// Every catalogue version row as (version, status, published_at text), in version order.
+async fn catalogue_version_rows(pool: &PgPool) -> Result<Vec<(i64, String, Option<String>)>> {
+    Ok(sqlx::query_as(
+        "SELECT catalogue_version, status, published_at::text
+           FROM language_profile.language_catalogue_versions
+          ORDER BY catalogue_version",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Every option revision row as JSON text, in version and identifier order.
+async fn catalogue_option_rows(pool: &PgPool) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT pg_catalog.row_to_json(o)::text
+           FROM language_profile.language_option_revisions o
+          ORDER BY o.catalogue_version, o.language_option_id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
 async fn active_catalogue_version(pool: &PgPool) -> Result<i64> {
     Ok(sqlx::query_scalar(
         "SELECT catalogue_version
@@ -1444,13 +1573,17 @@ async fn active_database_state(pool: &PgPool) -> Result<(i64, Vec<u8>, i64)> {
     Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
 }
 
-async fn assert_active_approved_v1(pool: &PgPool) -> Result<()> {
+/// The only published version is `source`, active with its options and digest.
+async fn assert_active_source(pool: &PgPool, source: &[u8]) -> Result<()> {
     let (version, stored_digest, option_count) = active_database_state(pool).await?;
-    assert_eq!(version, 1);
-    assert_eq!(option_count, approved_catalogue()?.options().len() as i64);
+    assert_eq!(
+        version,
+        i64::try_from(input_from(source)?.catalogue_version)?
+    );
+    assert_eq!(option_count, catalogue_from(source)?.options().len() as i64);
     assert_eq!(
         stored_digest.as_slice(),
-        approved_catalogue()?.digest().as_bytes()
+        catalogue_from(source)?.digest().as_bytes()
     );
     assert_eq!(catalogue_version_count(pool).await?, 1);
     assert_eq!(catalogue_option_count(pool).await?, option_count);
@@ -1459,8 +1592,8 @@ async fn assert_active_approved_v1(pool: &PgPool) -> Result<()> {
         .load_active_published_catalogue()
         .await?
         .context("complete active catalogue")?;
-    assert_eq!(loaded, approved_catalogue()?);
-    assert_eq!(loaded.digest(), approved_input()?.recompute_digest()?);
+    assert_eq!(loaded, catalogue_from(source)?);
+    assert_eq!(loaded.digest(), input_from(source)?.recompute_digest()?);
     Ok(())
 }
 
@@ -1560,11 +1693,27 @@ async fn route_response(
 }
 
 fn approved_input() -> Result<CatalogueInput> {
-    parse_source_bytes(approved_source_bytes()).map_err(Into::into)
+    input_from(BOOTSTRAP_V1)
 }
 
 fn approved_catalogue() -> Result<ValidatedCatalogue> {
-    ValidatedCatalogue::try_from_input(approved_input()?).map_err(Into::into)
+    catalogue_from(BOOTSTRAP_V1)
+}
+
+fn embedded_input() -> Result<CatalogueInput> {
+    input_from(approved_source_bytes())
+}
+
+fn embedded_catalogue() -> Result<ValidatedCatalogue> {
+    catalogue_from(approved_source_bytes())
+}
+
+fn input_from(source: &[u8]) -> Result<CatalogueInput> {
+    parse_source_bytes(source).map_err(Into::into)
+}
+
+fn catalogue_from(source: &[u8]) -> Result<ValidatedCatalogue> {
+    ValidatedCatalogue::try_from_input(input_from(source)?).map_err(Into::into)
 }
 
 fn option_by_tag<'a>(

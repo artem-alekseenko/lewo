@@ -16,6 +16,7 @@ import {
 } from "@/features/onboarding/interface/components/language_selector_model";
 import { visibleCopyText } from "@/features/onboarding/interface/components/semantic_copy";
 import { parseScreenDocument } from "@/shared/contracts/validate";
+import { CATALOGUE_OPTION_IDS, withCatalogueDocument } from "./catalogue_options";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -40,7 +41,7 @@ function guidedDocument(): Record<string, unknown> {
   if (!parsed.ok) {
     throw new Error("expected guided fixture to parse");
   }
-  return parsed.value as Record<string, unknown>;
+  return withCatalogueDocument(parsed.value as Record<string, unknown>);
 }
 
 function section(
@@ -61,12 +62,9 @@ describe("language selector model", () => {
     const document = guidedDocument();
     const catalog = readLanguageCatalog(document.catalog);
     expect(catalog?.snapshotId).toBe("00000000-0000-4000-8000-000000000010");
-    expect(catalog?.languages.map((item) => item.optionId)).toEqual([
-      "en",
-      "es",
-      "ar",
-      "de",
-    ]);
+    expect(catalog?.languages.map((item) => item.optionId)).toEqual(
+      CATALOGUE_OPTION_IDS,
+    );
 
     const withUnsupported = {
       ...(document.catalog as Record<string, unknown>),
@@ -75,28 +73,28 @@ describe("language selector model", () => {
           .languages as unknown[]),
         {
           optionId: "retired",
-          tag: "xx",
-          baseLanguage: "xx",
+          tag: "sr",
+          baseLanguage: "sr",
           direction: "ltr",
           supportedRoles: ["learning"],
           supportStatus: "unsupported_for_new_selection",
           requiresExplicitScript: false,
           displayName: {
-            messageId: "language.xx.name",
+            messageId: "language.sr.name",
             fallbackText: "Retired",
           },
         },
         {
           optionId: "native-only",
-          tag: "ja",
-          baseLanguage: "ja",
+          tag: "sr-Latn",
+          baseLanguage: "sr",
           direction: "ltr",
           supportedRoles: ["native"],
           supportStatus: "supported",
           requiresExplicitScript: false,
           displayName: {
-            messageId: "language.ja.name",
-            fallbackText: "Japanese",
+            messageId: "language.sr_latn.name",
+            fallbackText: "Serbian (Latin)",
           },
         },
       ],
@@ -108,7 +106,7 @@ describe("language selector model", () => {
     }
     expect(
       optionsForNewSelection(parsed, "learning").map((item) => item.optionId),
-    ).toEqual(["en", "es", "ar", "de"]);
+    ).toEqual(CATALOGUE_OPTION_IDS);
     expect(
       optionsForNewSelection(parsed, "native").map((item) => item.optionId),
     ).toContain("native-only");
@@ -205,14 +203,14 @@ describe("language selector model", () => {
   it("keeps option ids opaque and NFC-normalizes visible names and autonyms", () => {
     const option = {
       optionId: "e\u0301",
-      tag: "xx",
-      baseLanguage: "xx",
+      tag: "sr-Latn",
+      baseLanguage: "sr",
       direction: "ltr" as const,
       supportedRoles: ["learning" as const],
       supportStatus: "supported" as const,
       requiresExplicitScript: false,
       displayName: {
-        messageId: "language.xx.name",
+        messageId: "copy.untranslated.name",
         fallbackText: "Name e\u0301",
       },
       nativeName: "Autonym e\u0301",
@@ -257,8 +255,8 @@ describe("language selector model", () => {
       languages: [
         {
           optionId: "b",
-          tag: "bb",
-          baseLanguage: "bb",
+          tag: "sr-Latn",
+          baseLanguage: "sr",
           direction: "ltr",
           supportedRoles: ["target"],
           supportStatus: "supported",
@@ -267,8 +265,8 @@ describe("language selector model", () => {
         },
         {
           optionId: "a",
-          tag: "aa",
-          baseLanguage: "aa",
+          tag: "sr-Cyrl",
+          baseLanguage: "sr",
           direction: "ltr",
           supportedRoles: ["target"],
           supportStatus: "supported",
@@ -299,7 +297,7 @@ function compactDocument(): Record<string, unknown> {
   if (!parsed.ok) {
     throw new Error("expected compact-with-guided-fallback fixture to parse");
   }
-  return parsed.value as Record<string, unknown>;
+  return withCatalogueDocument(parsed.value as Record<string, unknown>);
 }
 
 describe("compact language profile selector model", () => {
@@ -316,12 +314,9 @@ describe("compact language profile selector model", () => {
       componentId: "compact_profile_primary",
       maxTargetLanguages: MAX_TARGET_LANGUAGES,
     });
-    expect(view?.nativeOptions.map((item) => item.optionId)).toEqual([
-      "en",
-      "es",
-      "ar",
-      "de",
-    ]);
+    expect(view?.nativeOptions.map((item) => item.optionId)).toEqual(
+      CATALOGUE_OPTION_IDS,
+    );
     expect(view?.advanceAction.actionType).toBe("advance");
 
     expect(
@@ -348,7 +343,7 @@ describe("compact language profile selector model", () => {
   });
 
   it("returns in-place validation codes for missing roles and native-as-target", () => {
-    const allowed = new Set(["en", "es", "de"]);
+    const allowed = new Set(["en", "ru", "sr-Latn"]);
     expect(
       compactProfileValidationIssues({
         nativeOptionId: undefined,
@@ -368,8 +363,8 @@ describe("compact language profile selector model", () => {
     expect(
       compactProfileValidationIssues({
         nativeOptionId: "en",
-        learningOptionId: "de",
-        targetOptionIds: ["en", "es"],
+        learningOptionId: "sr-Latn",
+        targetOptionIds: ["en", "ru"],
         nativeOptionIds: allowed,
         learningOptionIds: allowed,
         targetOptionIdsAllowed: allowed,
@@ -380,8 +375,8 @@ describe("compact language profile selector model", () => {
     expect(
       compactProfileValidationIssues({
         nativeOptionId: "en",
-        learningOptionId: "de",
-        targetOptionIds: ["es", "de"],
+        learningOptionId: "sr-Latn",
+        targetOptionIds: ["ru", "sr-Latn"],
         nativeOptionIds: allowed,
         learningOptionIds: allowed,
         targetOptionIdsAllowed: allowed,
@@ -393,7 +388,7 @@ describe("compact language profile selector model", () => {
       compactProfileValidationIssues({
         nativeOptionId: "en",
         learningOptionId: "en",
-        targetOptionIds: ["de"],
+        targetOptionIds: ["sr-Latn"],
         nativeOptionIds: allowed,
         learningOptionIds: allowed,
         targetOptionIdsAllowed: allowed,
@@ -405,7 +400,7 @@ describe("compact language profile selector model", () => {
       compactProfileValidationIssues({
         nativeOptionId: "en",
         learningOptionId: "en",
-        targetOptionIds: ["de", "de"],
+        targetOptionIds: ["sr-Latn", "sr-Latn"],
         nativeOptionIds: allowed,
         learningOptionIds: allowed,
         targetOptionIdsAllowed: allowed,
@@ -416,8 +411,8 @@ describe("compact language profile selector model", () => {
     expect(
       compactProfileValidationIssues({
         nativeOptionId: "en",
-        learningOptionId: "de",
-        targetOptionIds: ["es", "ar", "de", "xx"],
+        learningOptionId: "sr-Latn",
+        targetOptionIds: ["ru", "sr-Cyrl", "sr-Latn", "sr"],
         nativeOptionIds: allowed,
         learningOptionIds: allowed,
         targetOptionIdsAllowed: allowed,

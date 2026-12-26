@@ -49,8 +49,8 @@ describe("language_profile_confirmation component", () => {
       props: {
         component,
         nativeLanguageDisplay: "English e\u0301",
-        learningLanguageDisplay: "Spanish",
-        targetLanguagesDisplay: ["French", "German"],
+        learningLanguageDisplay: "Russian",
+        targetLanguagesDisplay: ["Serbian (Cyrillic)", "Serbian (Latin)"],
       },
     });
 
@@ -75,7 +75,7 @@ describe("language_profile_confirmation component", () => {
       wrapper
         .findAll(".language-profile-confirmation__target")
         .map((item) => item.text()),
-    ).toEqual(["French", "German"]);
+    ).toEqual(["Serbian (Cyrillic)", "Serbian (Latin)"]);
 
     const root = wrapper.get("section");
     expect(root.attributes("data-component-type")).toBe(

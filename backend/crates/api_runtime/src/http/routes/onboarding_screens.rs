@@ -63,7 +63,7 @@ use crate::http::error_envelope::{
 use crate::http::error_map::{
     account_access_unavailable_error_response, resolve_product_user_error_response,
 };
-use crate::observability::{ObservabilitySignals, instrument_http};
+use crate::observability::ObservabilitySignals;
 
 /// FR-SEC-002: ScreenDocument values MUST be at most 256 KiB.
 const SCREEN_DOCUMENT_MAX_BYTES: usize = DEFAULT_SCREEN_DOCUMENT_MAX_BYTES as usize;
@@ -111,7 +111,6 @@ pub fn onboarding_screen_routes(state: OnboardingScreenRouteState) -> Router {
         )
         .with_state(state)
         .layer(middleware::from_fn(reject_oversized_bearer))
-        .layer(middleware::from_fn(instrument_http))
 }
 
 async fn resolve_onboarding_screen_document(
@@ -1990,12 +1989,21 @@ mod tests {
         profile: Option<StoredActiveLanguageProfile>,
         authorize_binding: AccountBindingId,
     ) -> Harness {
+        harness_with_catalogue(feature, profile, authorize_binding, catalogue())
+    }
+
+    fn harness_with_catalogue(
+        feature: Result<Option<FeatureConfiguration>, FeatureConfigurationRepositoryError>,
+        profile: Option<StoredActiveLanguageProfile>,
+        authorize_binding: AccountBindingId,
+        active_catalogue: ValidatedCatalogue,
+    ) -> Harness {
         let resolutions = MemoryResolutions::new();
         let onboarding_audit = RecordingOnboardingAudit::new();
         *resolutions.shared_audit.lock().expect("shared audit") = Some(onboarding_audit.clone());
         let features = FakeFeatures::new(feature);
         let catalogues = Arc::new(FakeCatalogues {
-            active: Mutex::new(Ok(Some(catalogue()))),
+            active: Mutex::new(Ok(Some(active_catalogue))),
         });
         let profiles = Arc::new(FakeProfiles {
             result: Mutex::new(Ok(profile)),
@@ -2171,6 +2179,43 @@ mod tests {
         assert!(!serialized.contains("11111111"));
         assert!(serde_json::to_vec(&body).expect("serialize").len() <= SCREEN_DOCUMENT_MAX_BYTES);
         assert_eq!(*harness.operations.calls.lock().expect("authorize"), 1);
+    }
+
+    #[tokio::test]
+    async fn embedded_catalogue_snapshot_lists_the_three_language_tags_all_supported() {
+        use language_profile::interface::catalogue_source::{
+            approved_source_bytes, parse_source_bytes,
+        };
+        let embedded = ValidatedCatalogue::try_from_input(
+            parse_source_bytes(approved_source_bytes()).expect("embedded source"),
+        )
+        .expect("embedded catalogue");
+        let account_binding = binding(0x61);
+        let harness =
+            harness_with_catalogue(Ok(Some(enabled_feature())), None, account_binding, embedded);
+        let request = parse_resolve_request(valid_resolve_json()).expect("request");
+        let (status, body) = body_json(
+            dispatch_resolve(
+                &harness.workflow,
+                owner(),
+                AdultExperimentEligibility::Unknown,
+                request,
+                &correlation(),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let languages = body["catalog"]["languages"].as_array().expect("languages");
+        let mut tags: Vec<&str> = languages
+            .iter()
+            .map(|language| language["tag"].as_str().expect("tag"))
+            .collect();
+        tags.sort_unstable();
+        assert_eq!(tags, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+        for language in languages {
+            assert_eq!(language["supportStatus"], "supported", "{language}");
+        }
     }
 
     #[tokio::test]

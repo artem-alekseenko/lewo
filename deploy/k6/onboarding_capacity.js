@@ -43,10 +43,10 @@ const MAX_SAME_ORIGIN_ASSETS = 16;
 const SCREEN_RESOLVE_PATH = "/api/v1/onboarding/screen-documents:resolve";
 const LANGUAGE_PROFILE_MUTATIONS_PATH = "/api/v1/language-profile/mutations";
 
-/** Reviewed catalogue v1 option IDs (en native, ar learning, he target). */
+/** Reviewed catalogue v2 option IDs (en native, ru learning, sr-Latn target). */
 const NATIVE_LANGUAGE_OPTION_ID = "1d58cb8a-8e79-4a42-9e51-8ce19019b980";
-const LEARNING_LANGUAGE_OPTION_ID = "0b9e6ad5-6d4a-4f31-8c27-0e8c71a93d11";
-const TARGET_LANGUAGE_OPTION_ID = "27cc4f4a-5b0f-42de-a455-6dd13d5e5c21";
+const LEARNING_LANGUAGE_OPTION_ID = "5e3a8df3-4fc2-46b8-ae5d-2d4c91a66e70";
+const TARGET_LANGUAGE_OPTION_ID = "8d13dd39-3f3c-43c9-a807-94d5c9858b95";
 
 const CLIENT_CAPABILITIES = {
   contractMajor: 1,

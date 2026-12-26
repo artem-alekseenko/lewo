@@ -200,16 +200,16 @@ test.describe("RC guided flow", () => {
 
     await completeGuidedSelection(
       page,
-      CATALOGUE_OPTION_IDS.ar,
-      CATALOGUE_OPTION_IDS.he,
+      CATALOGUE_OPTION_IDS.ru,
+      CATALOGUE_OPTION_IDS.srCyrl,
       CATALOGUE_OPTION_IDS.en,
     );
 
     const mutationHttp = await mutationResponse;
     expect(mutationHttp.ok()).toBe(true);
     const guidedChoices = {
-      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.ar,
-      learningLanguageOptionId: CATALOGUE_OPTION_IDS.he,
+      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.ru,
+      learningLanguageOptionId: CATALOGUE_OPTION_IDS.srCyrl,
       targetLanguageOptionIds: [CATALOGUE_OPTION_IDS.en],
     };
     assertMutationLanguageChoices(mutationHttp.request(), guidedChoices);
@@ -266,17 +266,17 @@ test.describe("RC compact flow", () => {
 
     await activateWithKeyboard(
       page.locator(
-        `.compact-language-profile-selector__native [data-option-id="${CATALOGUE_OPTION_IDS.he}"] input`,
+        `.compact-language-profile-selector__native [data-option-id="${CATALOGUE_OPTION_IDS.srLatn}"] input`,
       ),
     );
     await activateWithKeyboard(
       page.locator(
-        `.compact-language-profile-selector__learning [data-option-id="${CATALOGUE_OPTION_IDS.ar}"] input`,
+        `.compact-language-profile-selector__learning [data-option-id="${CATALOGUE_OPTION_IDS.en}"] input`,
       ),
     );
     await activateWithKeyboard(
       page.locator(
-        `.compact-language-profile-selector__targets [data-option-id="${CATALOGUE_OPTION_IDS.en}"] input`,
+        `.compact-language-profile-selector__targets [data-option-id="${CATALOGUE_OPTION_IDS.ru}"] input`,
       ),
     );
     await activateWithKeyboard(page.locator('[data-action-type="advance"]'));
@@ -297,9 +297,9 @@ test.describe("RC compact flow", () => {
     const mutationHttp = await mutationResponse;
     expect(mutationHttp.ok()).toBe(true);
     const compactChoices = {
-      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.he,
-      learningLanguageOptionId: CATALOGUE_OPTION_IDS.ar,
-      targetLanguageOptionIds: [CATALOGUE_OPTION_IDS.en],
+      nativeLanguageOptionId: CATALOGUE_OPTION_IDS.srLatn,
+      learningLanguageOptionId: CATALOGUE_OPTION_IDS.en,
+      targetLanguageOptionIds: [CATALOGUE_OPTION_IDS.ru],
     };
     assertMutationLanguageChoices(mutationHttp.request(), compactChoices);
 
@@ -363,10 +363,16 @@ test.describe("RC safe fallback flow", () => {
   });
 });
 
-test.describe("RC script/region localization", () => {
+/*
+ * Feature 030 (FR-009, FR-010): the catalogue holds en, ru and sr with its two
+ * scripts only. The cases written for Chinese scripts (zh, zh-Hans, zh-Hant)
+ * and Portuguese regions (pt-BR, pt-PT) are removed; the required script case
+ * uses sr, which requires a script, and its options sr-Cyrl and sr-Latn.
+ */
+test.describe("RC script localization", () => {
   test.use({ locale: "en" });
 
-  test("saves script-qualified and regional option IDs through the RC stack (AC-US5-004)", async ({
+  test("saves script-qualified option IDs through the RC stack (AC-US5-004)", async ({
     page,
   }) => {
     const origin = rcOrigin();
@@ -389,35 +395,30 @@ test.describe("RC script/region localization", () => {
           readonly optionId?: string;
           readonly tag?: string;
           readonly script?: string;
-          readonly region?: string;
           readonly nativeName?: string;
         }[];
       };
     };
-    const zhHans = document.catalog?.languages?.find((entry) => entry.tag === "zh-Hans");
-    const zhHant = document.catalog?.languages?.find((entry) => entry.tag === "zh-Hant");
-    const zh = document.catalog?.languages?.find((entry) => entry.tag === "zh");
-    const ptBr = document.catalog?.languages?.find((entry) => entry.tag === "pt-BR");
-    const ptPt = document.catalog?.languages?.find((entry) => entry.tag === "pt-PT");
-    expect(zhHans?.optionId).toBe(CATALOGUE_OPTION_IDS.zhHans);
-    expect(zhHant?.optionId).toBe(CATALOGUE_OPTION_IDS.zhHant);
-    expect(zh?.optionId).toBe(CATALOGUE_OPTION_IDS.zh);
-    expect(new Set([zhHans?.optionId, zhHant?.optionId, zh?.optionId]).size).toBe(3);
-    expect(zhHans?.script).toBe("Hans");
-    expect(zhHant?.script).toBe("Hant");
-    expect(ptBr?.region).toBe("BR");
-    expect(ptPt?.region).toBe("PT");
-    expect(ptBr?.optionId).not.toBe(ptPt?.optionId);
-    assertNfc(zhHans?.nativeName ?? "");
-    assertNfc(zhHant?.nativeName ?? "");
-    assertNfc(ptBr?.nativeName ?? "");
+    const sr = document.catalog?.languages?.find((entry) => entry.tag === "sr");
+    const srCyrl = document.catalog?.languages?.find((entry) => entry.tag === "sr-Cyrl");
+    const srLatn = document.catalog?.languages?.find((entry) => entry.tag === "sr-Latn");
+    expect(sr?.optionId).toBe(CATALOGUE_OPTION_IDS.sr);
+    expect(srCyrl?.optionId).toBe(CATALOGUE_OPTION_IDS.srCyrl);
+    expect(srLatn?.optionId).toBe(CATALOGUE_OPTION_IDS.srLatn);
+    expect(new Set([sr?.optionId, srCyrl?.optionId, srLatn?.optionId]).size).toBe(3);
+    expect(sr?.script).toBeUndefined();
+    expect(srCyrl?.script).toBe("Cyrl");
+    expect(srLatn?.script).toBe("Latn");
+    assertNfc(sr?.nativeName ?? "");
+    assertNfc(srCyrl?.nativeName ?? "");
+    assertNfc(srLatn?.nativeName ?? "");
 
     await waitForEditing(page);
     await completeGuidedSelection(
       page,
-      CATALOGUE_OPTION_IDS.zhHans,
-      CATALOGUE_OPTION_IDS.zhHant,
-      CATALOGUE_OPTION_IDS.ptBr,
+      CATALOGUE_OPTION_IDS.srCyrl,
+      CATALOGUE_OPTION_IDS.srLatn,
+      CATALOGUE_OPTION_IDS.en,
     );
 
     await expect(page.locator(".onboarding-view")).toHaveAttribute(
@@ -436,18 +437,18 @@ test.describe("RC script/region localization", () => {
     };
     const targets = profile.targetLanguages as readonly {
       optionId?: string;
-      region?: string;
+      script?: string;
     }[];
-    expect(native.optionId).toBe(CATALOGUE_OPTION_IDS.zhHans);
-    expect(native.script).toBe("Hans");
-    expect(learning.optionId).toBe(CATALOGUE_OPTION_IDS.zhHant);
-    expect(learning.script).toBe("Hant");
+    expect(native.optionId).toBe(CATALOGUE_OPTION_IDS.srCyrl);
+    expect(native.script).toBe("Cyrl");
+    expect(learning.optionId).toBe(CATALOGUE_OPTION_IDS.srLatn);
+    expect(learning.script).toBe("Latn");
     expect(targets.map((target) => target.optionId)).toEqual([
-      CATALOGUE_OPTION_IDS.ptBr,
+      CATALOGUE_OPTION_IDS.en,
     ]);
-    expect(targets.map((target) => target.optionId)).not.toContain(
-      CATALOGUE_OPTION_IDS.ptPt,
+    expect(targets[0]?.script).toBeUndefined();
+    expect([native.optionId, learning.optionId]).not.toContain(
+      CATALOGUE_OPTION_IDS.sr,
     );
-    expect(targets[0]?.region).toBe("BR");
   });
 });

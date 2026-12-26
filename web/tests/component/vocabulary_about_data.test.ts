@@ -116,7 +116,7 @@ describe("About the data (T063)", () => {
   });
 
   it("reports a response that breaks the contract and loads again when reopened", async () => {
-    let body: unknown = { sources: [{ sourceId: "wiktionary-he" }] };
+    let body: unknown = { sources: [{ sourceId: "wiktionary-sr" }] };
     const { wrapper, toggle } = await openView(() => json(body));
 
     await toggle();

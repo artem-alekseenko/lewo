@@ -36,11 +36,6 @@ const DECLARATION_VERSION: u32 = 1;
 const LICENCE: &str = "CC-BY-SA-4.0";
 const ATTRIBUTION_TEMPLATE: &str = "https://en.wiktionary.org/wiki/{title}";
 const TITLE_PLACEHOLDER: &str = "{title}";
-/// Catalogue options mapped by `wiktextract-mapping/1` (research R3).
-const LANGUAGES: [&str; 14] = [
-    "en", "fr", "it", "pt-BR", "pt-PT", "ru", "ar", "he", "sr", "sr-Cyrl", "sr-Latn", "zh",
-    "zh-Hans", "zh-Hant",
-];
 /// Language of the entry senses that carry glosses and page titles (research R2).
 const ENTRY_LANGUAGE: &str = "en";
 
@@ -127,15 +122,19 @@ type SenseRow = (
 /// (concept key, language, display form, derivation rule, derived from).
 type TranslationRow = (String, String, String, Option<String>, Option<String>);
 
-/// The declaration of this source, equal to the row seeded by migration 6001.
-pub fn wiktionary_declaration() -> Result<SourceDeclaration, crate::domain::DomainError> {
+/// The declaration of this source, equal to the row seeded by migration 6001. Its
+/// languages are `languages`, the tags of the language catalogue in catalogue order
+/// (030 data-model.md, Declared languages).
+pub fn wiktionary_declaration(
+    languages: Vec<String>,
+) -> Result<SourceDeclaration, crate::domain::DomainError> {
     Ok(SourceDeclaration {
         source_id: SourceId::parse(WIKTIONARY_SOURCE_ID)?,
         declaration_version: DECLARATION_VERSION,
         licence: Licence::parse(LICENCE)?,
         storage_permission: StoragePermission::Store,
         kind: SourceKind::Dictionary,
-        languages: LANGUAGES.iter().map(|&tag| tag.to_owned()).collect(),
+        languages,
         privacy_class: PrivacyClass::Local,
         quota: None,
         attribution_template: ATTRIBUTION_TEMPLATE.to_owned(),
@@ -150,10 +149,11 @@ pub struct WiktionarySource {
 }
 
 impl WiktionarySource {
-    pub fn new(pool: PgPool) -> Result<Self, crate::domain::DomainError> {
+    /// The source over `pool` that declares the catalogue tags `languages`.
+    pub fn new(pool: PgPool, languages: Vec<String>) -> Result<Self, crate::domain::DomainError> {
         Ok(Self {
             pool,
-            declaration: wiktionary_declaration()?,
+            declaration: wiktionary_declaration(languages)?,
         })
     }
 
@@ -336,14 +336,15 @@ mod tests {
 
     #[test]
     fn declaration_is_a_local_store_dictionary_without_quota() {
-        let declaration = wiktionary_declaration().expect("declaration");
+        let languages = vec!["en".to_owned(), "ru".to_owned(), "sr-Latn".to_owned()];
+        let declaration = wiktionary_declaration(languages.clone()).expect("declaration");
         assert_eq!(declaration.source_id.as_str(), WIKTIONARY_SOURCE_ID);
         assert_eq!(declaration.licence.as_str(), "CC-BY-SA-4.0");
         assert_eq!(declaration.kind, SourceKind::Dictionary);
         assert_eq!(declaration.storage_permission, StoragePermission::Store);
         assert_eq!(declaration.privacy_class, PrivacyClass::Local);
         assert_eq!(declaration.quota, None);
-        assert!(declaration.languages.iter().any(|tag| tag == "ru"));
+        assert_eq!(declaration.languages, languages);
     }
 
     #[test]

@@ -30,7 +30,7 @@ def utc(clock):
 
 def shell_step(job, name):
     step = job.split(f"- name: {name}\n", 1)[1].split("\n      - ", 1)[0]
-    return dedent(step.split("run: |\n", 1)[1])
+    return dedent(re.split(r"run: (?:\|\n)?", step, maxsplit=1)[1])
 
 
 def guard_allows(job, context):
@@ -200,6 +200,8 @@ class ProductionPromotionFixture:
                                           "run_started_at": utc("12:00:10")}),
             "FIXTURE_ACTIVITY": json.dumps([event | {"activity_type": "pr_merge", "timestamp": utc("12:00:00")}]),
             "FIXTURE_POLLED": str(self.root / "polled"), "FIXTURE_POLLS": str(self.root / "polls"),
+            "VARIABLES_TOKEN": "fixture-variables", "FIXTURE_VARIABLE": str(self.root / "variable"),
+            "FIXTURE_WRITES": str(self.root / "writes"),
             "FIXTURE_CANDIDATE_RUN": json.dumps({"status": "completed", "conclusion": "success", "run_attempt": 1}),
         }
         inputs = json.loads((MANIFEST_FIXTURE / "public-inputs.json").read_text())
@@ -256,6 +258,29 @@ class ProductionPromotionFixture:
               "run download $FIXTURE_RECEIVER_RUN_ID --repo artem-alekseenko/config-cherryserver --name production-release-result-1 --dir "*)
                 [[ "$GH_TOKEN" == fixture-dispatch ]] || exit 97
                 printf '%s\\n' "$FIXTURE_RELEASE_RESULT" > "$9/release-result.json" ;;
+              'api repos/artem-alekseenko/lewo/actions/variables/LEWO_CONFIRMED_PRODUCTION')
+                [[ "$GH_TOKEN" == fixture-variables ]] || exit 97
+                if [[ ! -e "$FIXTURE_VARIABLE" ]]; then
+                  echo 'gh: Not Found (HTTP 404)' >&2
+                  exit 1
+                fi
+                cat "$FIXTURE_VARIABLE" ;;
+              'api --method PATCH repos/artem-alekseenko/lewo/actions/variables/LEWO_CONFIRMED_PRODUCTION --input -' | \
+              'api --method POST repos/artem-alekseenko/lewo/actions/variables --input -')
+                [[ "$GH_TOKEN" == fixture-variables ]] || exit 97
+                if [[ "${FIXTURE_WRITE_FAILS:-}" == 1 ]]; then
+                  echo 'gh: Resource not accessible by integration (HTTP 403)' >&2
+                  exit 1
+                fi
+                printf '%s\n' "$3" >> "$FIXTURE_WRITES"
+                cat > "$FIXTURE_VARIABLE" ;;
+              'api repos/artem-alekseenko/lewo/compare/'*)
+                [[ "$GH_TOKEN" == fixture-lewo ]] || exit 97
+                case "${FIXTURE_COMPARE:-ahead}" in
+                  404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+                  502) echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1 ;;
+                  *) printf '{"status":"%s"}\n' "${FIXTURE_COMPARE:-ahead}" ;;
+                esac ;;
               'api --hostname github.com '*)
                 [[ -n "${FIXTURE_CANDIDATE_API:-}" ]] || exit 97
                 exec "$REAL_PYTHON" "$FIXTURE_CANDIDATE_API" "$@" ;;
@@ -410,7 +435,8 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
                 self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main", GITHUB_EVENT_NAME=event))
                 outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
                 self.assertRegex(outputs.pop("promotion_started_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-                self.assertEqual(outputs, {"current": "true", "source_run": "42", "source_attempt": "3", "digest": DIGEST})
+                self.assertEqual(outputs, {"current": "true", "source_run": "42", "source_attempt": "3",
+                                           "digest": DIGEST, "fingerprint": self.fingerprint})
                 args = self.verifier_args.read_text().splitlines()
                 self.assertEqual(args[1:3], ["--destination", REVISION])
                 self.assertEqual(args[3:5], ["--public-input-sha256", self.fingerprint])
@@ -583,6 +609,141 @@ class ProductionPromotionTests(ProductionPromotionFixture, unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("::error::Replay requires the exact main SHA", result.stdout)
         self.assertFalse(self.output.exists())
+
+
+class ConfirmedProductionTests(ProductionPromotionFixture, unittest.TestCase):
+    DISPATCH = "Dispatch the production release and wait for verification"
+
+    def setUp(self):
+        super().setUp()
+        self.variable = Path(self.env["FIXTURE_VARIABLE"])
+        self.writes = Path(self.env["FIXTURE_WRITES"])
+        self.expected = {"revision": REVISION, "public_input_sha256": self.fingerprint}
+
+    def outputs(self):
+        lines = self.output.read_text().splitlines() if self.output.exists() else []
+        return dict(line.split("=", 1) for line in lines)
+
+    def mark(self, value):
+        self.variable.write_text(json.dumps({"name": "LEWO_CONFIRMED_PRODUCTION", "value": value}))
+
+    def recorded(self):
+        return json.loads(json.loads(self.variable.read_text())["value"])
+
+    def record(self, **env):
+        self.summary.write_text("")
+        return self.run_step(self.deployment, "Record the confirmed release",
+                             **{"PUBLIC_INPUT_SHA256": self.fingerprint} | env)
+
+    def release(self, result, **env):
+        """Run the dispatch step, then the recording step under its workflow condition."""
+        self.output.write_text("")
+        process = self.run_step(self.deployment, self.DISPATCH, FIXTURE_RELEASE_RESULT=json.dumps(result), **env)
+        if process.returncode == 0 and self.outputs().get("confirmed") == "true":
+            self.assert_passed(self.record())
+        return process
+
+    def test_recording_uses_a_separate_token_and_never_fails_the_job(self):
+        steps = {step.split("\n", 1)[0]: step for step in self.deployment.split("\n      - name: ")[1:]}
+        token = steps["Create a token to record the confirmed release"]
+        record = steps["Record the confirmed release"]
+        for step in (token, record):
+            self.assertIn("if: steps.release.outputs.confirmed == 'true'\n", step)
+            self.assertIn("continue-on-error: true\n", step)
+        self.assertIn("INPUT_PERMISSION-ACTIONS-VARIABLES: write\n", token)
+        self.assertIn("repositories: lewo\n", token)
+        self.assertNotIn(" permission-", token)
+        self.assertEqual(self.workflow.count("INPUT_PERMISSION-"), 1)
+        self.assertEqual(self.workflow.count("steps.recorder.outputs.token"), 1)
+        self.assertIn("VARIABLES_TOKEN: ${{ steps.recorder.outputs.token }}\n", record)
+        self.assertIn("PUBLIC_INPUT_SHA256: ${{ needs.prebuilt-candidate.outputs.public_input_sha256 }}\n", record)
+        self.assertIn("id: release\n", steps[self.DISPATCH])
+        self.assertIn("public_input_sha256: ${{ steps.candidate.outputs.fingerprint }}\n", self.candidate)
+        dispatcher = steps["Create a token to dispatch the infrastructure workflow"]
+        self.assertIn("repositories: config-cherryserver\n          permission-actions: write\n", dispatcher)
+
+    def test_confirmed_release_records_the_verified_fingerprint_for_both_candidate_paths(self):
+        for missing in ("", "1"):
+            for outcome in ("deployed", "unchanged"):
+                with self.subTest(exact_main_build=missing, outcome=outcome):
+                    self.mark(json.dumps({"revision": OTHER_REVISION, "public_input_sha256": "c" * 64}))
+                    self.output.write_text("")
+                    self.assert_passed(self.run_step(self.candidate, "Resolve and verify the candidate for main",
+                                                    FIXTURE_MISSING_CANDIDATE=missing))
+                    fingerprint = self.outputs()["fingerprint"]
+                    if missing:
+                        self.assert_passed(self.run_step(
+                            self.candidate, "Build and verify a candidate for exact main",
+                            GH_TOKEN="fixture-lewo-ci", FINGERPRINT=fingerprint,
+                        ))
+                    # The candidate was verified against the same fingerprint that is recorded.
+                    self.assertIn(fingerprint, self.verifier_args.read_text().splitlines())
+                    self.assert_passed(self.release(self.release_result | {"outcome": outcome}))
+                    self.assertEqual(self.recorded(), self.expected | {"public_input_sha256": fingerprint})
+                    self.assertIn(f"updated to `{REVISION}`", self.summary.read_text())
+
+    def test_other_results_and_foreign_evidence_leave_the_mark(self):
+        self.mark("old")
+        before = self.variable.read_text()
+        foreign = {"digest": "sha256:" + "e" * 64}
+        failed_run = {"FIXTURE_SERVER_RUN": json.dumps(self.server_run | {"conclusion": "failure"})}
+        cases = (
+            ({"outcome": "failed"}, {}, 1), ({"outcome": "rollback"}, {}, 1),
+            ({"outcome": "missing-candidate"}, {}, 1), ({"outcome": "superseded"}, {}, 0),
+            (foreign, {}, 1), ({"outcome": "unchanged"} | foreign, {}, 1),
+            ({"outcome": "unchanged", "digest": None}, {}, 1), ({"revision": OTHER_REVISION}, {}, 1),
+            ({}, failed_run, 1), ({}, {"FIXTURE_FAILED_POLLS": "20"}, 1),
+            ({}, {"FIXTURE_MAIN_TIP": OTHER_REVISION}, 0),
+        )
+        for changes, env, code in cases:
+            with self.subTest(changes=changes, env=env):
+                Path(self.env["FIXTURE_POLLS"]).unlink(missing_ok=True)
+                self.assertEqual(self.release(self.release_result | changes, **env).returncode, code)
+                self.assertNotIn("confirmed", self.outputs())
+                self.assertEqual(self.variable.read_text(), before)
+        self.assertFalse(self.writes.exists())
+
+    def test_newer_mark_is_kept(self):
+        self.mark(json.dumps({"revision": OTHER_REVISION, "public_input_sha256": self.fingerprint}))
+        self.assert_passed(self.record(FIXTURE_COMPARE="behind"))
+        self.assertEqual(self.recorded()["revision"], OTHER_REVISION)
+        self.assertFalse(self.writes.exists())
+        self.assertIn("kept at the newer revision", self.summary.read_text())
+
+    def test_missing_or_damaged_mark_is_replaced(self):
+        unknown = json.dumps({"revision": OTHER_REVISION, "public_input_sha256": self.fingerprint})
+        for value, compare, method in (
+            (None, "502", "POST"), ("", "502", "PATCH"), ("{", "502", "PATCH"), ("[]", "502", "PATCH"),
+            ('{"revision":"short"}', "502", "PATCH"), (unknown, "404", "PATCH"),
+        ):
+            with self.subTest(value=value):
+                self.variable.unlink(missing_ok=True)
+                self.writes.unlink(missing_ok=True)
+                if value is not None:
+                    self.mark(value)
+                self.assert_passed(self.record(FIXTURE_COMPARE=compare))
+                self.assertEqual(self.recorded(), self.expected)
+                self.assertEqual(self.writes.read_text(), f"{method}\n")
+
+    def test_repeated_recording_writes_once(self):
+        for _ in range(2):
+            process = self.record()
+            self.assert_passed(process)
+            self.assertNotIn("::warning::", process.stdout)
+        self.assertEqual(self.writes.read_text(), "POST\n")
+
+    def test_recording_errors_warn_and_print_the_value_for_a_manual_update(self):
+        self.mark(json.dumps({"revision": OTHER_REVISION, "public_input_sha256": self.fingerprint}))
+        before = self.variable.read_text()
+        for env in ({"FIXTURE_WRITE_FAILS": "1"}, {"VARIABLES_TOKEN": ""}, {"FIXTURE_COMPARE": "502"}):
+            with self.subTest(env=env):
+                process = self.record(**env)
+                self.assert_passed(process)
+                self.assertRegex(process.stdout, r"\A::warning::The release succeeded, but .+\n\Z")
+                self.assertNotIn("fixture-variables", process.stdout + process.stderr)
+                value = self.summary.read_text().split("```json\n", 1)[1].split("\n```", 1)[0]
+                self.assertEqual(json.loads(value), self.expected)
+                self.assertEqual(self.variable.read_text(), before)
 
 
 if __name__ == "__main__":

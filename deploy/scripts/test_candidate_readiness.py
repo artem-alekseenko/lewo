@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -95,11 +96,11 @@ class CandidateReadinessTests(unittest.TestCase):
         self.dispatch.assert_not_called()
         self.status.assert_not_called()
 
-    def test_docs_only_requires_confirmed_deploy_and_matching_inputs(self):
-        # A real merge tree with only a README addition relative to main.
+    def merge_adding(self, path):
+        # A real merge tree with only one added file relative to main.
         git(self.repo, "read-tree", self.base)
-        blob = git(self.repo, "hash-object", "-w", "--stdin", stdin="Updated docs\n")
-        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},README.md")
+        blob = git(self.repo, "hash-object", "-w", "--stdin", stdin="Added file\n")
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
         tree = git(self.repo, "write-tree")
         commit = git(
             self.repo, "-c", "user.name=Fixture", "-c", "user.email=release@example.invalid",
@@ -107,6 +108,64 @@ class CandidateReadinessTests(unittest.TestCase):
         )
         git(self.repo, "update-ref", "refs/pull/17/merge", commit)
         self.pr["merge_commit_sha"] = commit
+        return tree
+
+    def configure_fingerprint(self):
+        """Confirm the current main with configured versions that differ from the default builder."""
+        inputs = json.loads((FIXTURES / "candidate-manifest-v2/public-inputs.json").read_bytes())
+        tools = TemporaryDirectory()
+        self.addCleanup(tools.cleanup)
+        docker = Path(tools.name) / "docker"
+        docker.write_text(
+            "#!/bin/sh\n[ \"$2\" = version ] && echo 'buildx v9.9.9' || echo 'BuildKit version: v9.9.9'\n"
+        )
+        docker.chmod(0o700)
+        self.enterContext(patch.dict("os.environ", inputs["build_args"] | {
+            "PATH": f"{tools.name}:{os.environ['PATH']}",
+            "LEWO_PROD_BUILDX_VERSION": inputs["buildx_version"],
+            "LEWO_PROD_BUILDKIT_VERSION": inputs["buildkit_version"],
+            "CONFIRMED_PRODUCTION": json.dumps({
+                "revision": self.base, "public_input_sha256": self.manifest.public_input_sha256,
+            }),
+        }))
+
+    def assert_candidate_requested(self):
+        self.dispatch.assert_called_once_with(17, self.head)
+        self.status.assert_called_once_with(self.head, "pending", "Preparing production candidate", REQUEST_URL)
+
+    def test_docs_only_ignores_the_versions_of_the_default_builder(self):
+        self.configure_fingerprint()
+        tree = self.merge_adding("docs/guide.md")
+        self.synchronize()
+        self.dispatch.assert_not_called()
+        self.status.assert_called_once_with(
+            self.head, "success", f"No production release needed (tree {tree})", REQUEST_URL,
+        )
+
+    def test_missing_builder_version_requires_a_candidate(self):
+        self.configure_fingerprint()
+        self.merge_adding("docs/guide.md")
+        for name in ("LEWO_PROD_BUILDX_VERSION", "LEWO_PROD_BUILDKIT_VERSION"):
+            with self.subTest(missing=name), patch.dict("os.environ", {name: ""}):
+                self.dispatch.reset_mock()
+                self.status.reset_mock()
+                self.synchronize()
+                self.assert_candidate_requested()
+
+    def test_application_code_requires_a_candidate(self):
+        self.configure_fingerprint()
+        self.merge_adding("web/src/main.ts")
+        self.synchronize()
+        self.assert_candidate_requested()
+
+    def test_request_job_receives_the_configured_builder_versions(self):
+        workflow = Path(readiness.__file__).parents[2] / ".github/workflows/production-candidate-readiness.yml"
+        request = workflow.read_text().split("\n  request:\n", 1)[1].split("\n  ready:\n", 1)[0]
+        for name in ("LEWO_PROD_BUILDX_VERSION", "LEWO_PROD_BUILDKIT_VERSION"):
+            self.assertIn(f"          {name}: ${{{{ vars.{name} }}}}\n", request)
+
+    def test_docs_only_requires_confirmed_deploy_and_matching_inputs(self):
+        tree = self.merge_adding("README.md")
         fingerprint = self.manifest.public_input_sha256
         # Pending app changes from the deployed SHA force a build even for this docs PR.
         for deployed, current, expected_skip in (

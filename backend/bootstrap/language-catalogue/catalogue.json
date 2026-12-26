@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "catalogueVersion": 2,
+  "contentDigest": "247776e6fa7d11466b9657c7a2db66b0b9c57e394233ae6f12400b4dfbb92757",
+  "options": [
+    {
+      "languageOptionId": "1d58cb8a-8e79-4a42-9e51-8ce19019b980",
+      "languageSubtag": "en",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "en",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.en",
+      "autonymNfc": "English"
+    },
+    {
+      "languageOptionId": "5e3a8df3-4fc2-46b8-ae5d-2d4c91a66e70",
+      "languageSubtag": "ru",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "ru",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.ru",
+      "autonymNfc": "Русский"
+    },
+    {
+      "languageOptionId": "67a6f6bf-c311-41ac-89df-c11b0f04e6d8",
+      "languageSubtag": "sr",
+      "scriptSubtag": null,
+      "regionSubtag": null,
+      "bcp47Tag": "sr",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": true,
+      "localizedNameKey": "language.sr",
+      "autonymNfc": "Српски / Srpski"
+    },
+    {
+      "languageOptionId": "7a2a1dc6-12ce-4e8f-b932-21c8a8a985d5",
+      "languageSubtag": "sr",
+      "scriptSubtag": "Cyrl",
+      "regionSubtag": null,
+      "bcp47Tag": "sr-Cyrl",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.sr_cyrl",
+      "autonymNfc": "Српски"
+    },
+    {
+      "languageOptionId": "8d13dd39-3f3c-43c9-a807-94d5c9858b95",
+      "languageSubtag": "sr",
+      "scriptSubtag": "Latn",
+      "regionSubtag": null,
+      "bcp47Tag": "sr-Latn",
+      "direction": "ltr",
+      "nativeSupported": true,
+      "learningSupported": true,
+      "targetSupported": true,
+      "requiresScriptSelection": false,
+      "localizedNameKey": "language.sr_latn",
+      "autonymNfc": "Srpski"
+    }
+  ]
+}

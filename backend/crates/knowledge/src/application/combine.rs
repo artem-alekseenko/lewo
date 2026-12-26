@@ -464,7 +464,12 @@ mod tests {
     }
 
     fn run(contributions: &[SourceContribution]) -> CombinedResult {
-        combine(&lang("en"), &[lang("ru"), lang("fr")], &[], contributions)
+        combine(
+            &lang("en"),
+            &[lang("ru"), lang("sr-Cyrl")],
+            &[],
+            contributions,
+        )
     }
 
     #[test]
@@ -484,7 +489,7 @@ mod tests {
                     "b1",
                     "dog",
                     noun,
-                    &[("ru", "Собака"), ("fr", "chien")],
+                    &[("ru", "Собака"), ("sr-Cyrl", "пас")],
                 )],
             ),
         ]);
@@ -497,7 +502,7 @@ mod tests {
             .iter()
             .map(|sense| (sense.normalized_form.as_str(), sense.support_count()))
             .collect();
-        assert_eq!(counts, [("dog", 2), ("собака", 2), ("chien", 1)]);
+        assert_eq!(counts, [("dog", 2), ("собака", 2), ("пас", 1)]);
         assert!(concept.missing_languages.is_empty());
         assert!(result.missing_languages.is_empty());
     }
@@ -531,7 +536,7 @@ mod tests {
                 .iter()
                 .all(|concept| concept.support_count() == 1)
         );
-        assert_eq!(result.missing_languages, [lang("fr")]);
+        assert_eq!(result.missing_languages, [lang("sr-Cyrl")]);
     }
 
     #[test]
@@ -541,8 +546,8 @@ mod tests {
             "a",
             1,
             vec![
-                sense("a1", "bank", noun, &[("fr", "banque")]),
-                sense("a2", "bank", noun, &[("fr", "banque")]),
+                sense("a1", "bank", noun, &[("sr-Cyrl", "банка")]),
+                sense("a2", "bank", noun, &[("sr-Cyrl", "банка")]),
             ],
         )]);
         assert_eq!(result.concepts.len(), 2);
@@ -602,13 +607,13 @@ mod tests {
                 "a1",
                 "dog",
                 LexicalCategory::Noun,
-                &[("ru", "собака"), ("fr", " ")],
+                &[("ru", "собака"), ("sr-Cyrl", " ")],
             )],
         )];
         let first = run(&input);
         assert_eq!(first, run(&input));
         assert_eq!(first.dropped_forms, 1);
-        assert_eq!(first.missing_languages, [lang("fr")]);
+        assert_eq!(first.missing_languages, [lang("sr-Cyrl")]);
     }
 
     #[test]

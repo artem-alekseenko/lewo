@@ -23,6 +23,7 @@ use knowledge::domain::sense::SenseStatus;
 use knowledge::domain::serbian::ekavian_counterparts;
 use knowledge::interface::KnowledgeLookupRuntime;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -189,9 +190,11 @@ impl Harness {
         let owner = db.connect_pool().await?;
         let import =
             SnapshotImportRuntime::new(role_pool(&db, "SET ROLE lewo_knowledge_import").await?);
-        let lookups =
-            KnowledgeLookupRuntime::new(role_pool(&db, "SET ROLE lewo_knowledge").await?, None)
-                .map_err(|e| anyhow!("{e:?}"))?;
+        let lookups = dictionary_source::lookup_runtime(
+            role_pool(&db, "SET ROLE lewo_knowledge").await?,
+            None,
+        )
+        .map_err(|e| anyhow!("{e:?}"))?;
         Ok(Self {
             owner,
             import,

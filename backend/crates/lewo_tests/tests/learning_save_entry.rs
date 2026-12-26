@@ -9,7 +9,7 @@
 //!
 //! Feature 028 (T012, DM-002): over the real lookup and selection check, an own meaning
 //! of `colours` is saved from the result joined with its base word `colour`, with its
-//! French translation; an entry saved earlier from `colour` reads back unchanged.
+//! Serbian Latin translation; an entry saved earlier from `colour` reads back unchanged.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
@@ -37,6 +37,7 @@ use learning::domain::learning_unit::{
 };
 use learning::domain::operation::OperationId;
 use learning::infrastructure::PgUnitStore;
+use lewo_tests::dictionary_source;
 use sha2::{Digest as _, Sha256};
 use shared_kernel::ProductUserId;
 use sqlx::PgPool;
@@ -52,7 +53,7 @@ const DOG: ConceptId = ConceptId::from_bytes([0xd0; 16]);
 const CAT: ConceptId = ConceptId::from_bytes([0xc0; 16]);
 const DOG_EN: SenseId = SenseId::from_bytes([0x11; 16]);
 const DOG_RU: SenseId = SenseId::from_bytes([0x12; 16]);
-const DOG_FR: SenseId = SenseId::from_bytes([0x13; 16]);
+const DOG_SR: SenseId = SenseId::from_bytes([0x13; 16]);
 const CAT_EN: SenseId = SenseId::from_bytes([0x21; 16]);
 const CAT_RU: SenseId = SenseId::from_bytes([0x22; 16]);
 
@@ -60,7 +61,7 @@ fn tag(value: &str) -> LanguageTag {
     LanguageTag::new(value).expect("language tag")
 }
 
-/// Current `LanguageSet` {en, fr, ru} at [`CURRENT_VERSION`] for every owner.
+/// Current `LanguageSet` {en, ru, sr-Latn} at [`CURRENT_VERSION`] for every owner.
 struct Sets;
 
 #[async_trait]
@@ -72,7 +73,7 @@ impl LanguageSetPort for Sets {
         let set = LanguageSetSnapshot::new(
             LanguageSetId::from_bytes([0x5e; 16]),
             LanguageSetVersion::new(CURRENT_VERSION).expect("version"),
-            vec![tag("en"), tag("fr"), tag("ru")],
+            vec![tag("en"), tag("ru"), tag("sr-Latn")],
         )
         .expect("language set");
         Ok(Some(set))
@@ -87,7 +88,7 @@ impl Knowledge {
         Self(HashMap::from([
             (DOG_EN, (DOG, "en")),
             (DOG_RU, (DOG, "ru")),
-            (DOG_FR, (DOG, "fr")),
+            (DOG_SR, (DOG, "sr-Latn")),
             (CAT_EN, (CAT, "en")),
             (CAT_RU, (CAT, "ru")),
         ]))
@@ -260,7 +261,7 @@ async fn learning_save_entry_is_idempotent_rejects_without_storing_and_emits_one
     );
 
     // The same operation id with a changed payload conflicts (FM-004).
-    let changed = command(owner, 1, DOG, &[("en", DOG_EN), ("fr", DOG_FR)]);
+    let changed = command(owner, 1, DOG, &[("en", DOG_EN), ("sr-Latn", DOG_SR)]);
     assert_eq!(
         harness.save(&changed).await,
         Err(SaveEntryError::OperationConflict)
@@ -268,7 +269,12 @@ async fn learning_save_entry_is_idempotent_rejects_without_storing_and_emits_one
 
     // Saving the same Concept again returns the existing unit without a new event.
     let again = harness
-        .save(&command(owner, 2, DOG, &[("en", DOG_EN), ("fr", DOG_FR)]))
+        .save(&command(
+            owner,
+            2,
+            DOG,
+            &[("en", DOG_EN), ("sr-Latn", DOG_SR)],
+        ))
         .await
         .expect("duplicate concept");
     assert!(!again.created);
@@ -366,18 +372,18 @@ async fn learning_save_entry_is_idempotent_rejects_without_storing_and_emits_one
 
 const FLAG: &str = "A flag of a regiment or ship.";
 
-/// `colour` is translated into Russian and French; `colours` has a structural note
-/// that leads to `colour` and an own meaning translated only into French.
-const SNAPSHOT: &str = r#"{"word":"colour","lang_code":"en","pos":"noun","senses":[{"glosses":["The property of light perceived as hue."]}],"translations":[{"code":"ru","word":"цвет"},{"code":"fr","word":"couleur"}]}
+/// `colour` is translated into Russian and Serbian Latin; `colours` has a structural
+/// note that leads to `colour` and an own meaning translated only into Serbian Latin.
+const SNAPSHOT: &str = r#"{"word":"colour","lang_code":"en","pos":"noun","senses":[{"glosses":["The property of light perceived as hue."]}],"translations":[{"code":"ru","word":"цвет"},{"code":"sh","word":"boja"}]}
 {"word":"colours","lang_code":"en","pos":"noun","senses":[{"glosses":["plural of colour"],"form_of":[{"word":"colour"}]}]}
-{"word":"colours","lang_code":"en","pos":"noun","senses":[{"glosses":["A flag of a regiment or ship."]}],"translations":[{"code":"fr","word":"drapeau"}]}
+{"word":"colours","lang_code":"en","pos":"noun","senses":[{"glosses":["A flag of a regiment or ship."]}],"translations":[{"code":"sh","word":"zastava"}]}
 "#;
 
 struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr")
+        matches!(tag, "en" | "ru" | "sr-Latn")
     }
 }
 
@@ -455,13 +461,13 @@ impl KnowledgeSelectionPort for Selection {
     }
 }
 
-/// Lookup of the English `form` for a Russian speaker who also learns French.
+/// Lookup of the English `form` for a Russian speaker who also learns Serbian Latin.
 async fn look_up(runtime: &KnowledgeLookupRuntime, form: &str) -> Result<LookupResult> {
     let request = LookupRequest {
         language: knowledge_tag("en"),
         form: form.to_owned(),
         native_language: knowledge_tag("ru"),
-        requested_languages: vec![knowledge_tag("ru"), knowledge_tag("fr")],
+        requested_languages: vec![knowledge_tag("ru"), knowledge_tag("sr-Latn")],
     };
     runtime
         .lookup(&request)
@@ -520,7 +526,7 @@ async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchan
     import_and_activate(&db).await?;
     let knowledge = role_pool(&db, "SET ROLE lewo_knowledge").await?;
     let lookups =
-        KnowledgeLookupRuntime::new(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
+        dictionary_source::lookup_runtime(knowledge.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
     let selection = Selection(KnowledgeRuntime::new(knowledge.clone()));
     let pool = learning_pool(&db).await?;
     let store = PgUnitStore::new(pool.clone());
@@ -536,7 +542,7 @@ async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchan
     assert!(base.created);
 
     // `colours` has no Russian translation of its own, so its result is joined with
-    // that of `colour`; its own meaning keeps its French translation.
+    // that of `colour`; its own meaning keeps its Serbian Latin translation.
     let colours = look_up(&lookups, "colours").await?;
     ensure!(
         colours
@@ -550,20 +556,20 @@ async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchan
         .iter()
         .find(|m| m.typed.display_form == "colours" && m.gloss_en.as_str() == FLAG)
         .with_context(|| format!("own meaning of colours: {colours:#?}"))?;
-    let french: Vec<&str> = own.translations[&knowledge_tag("fr")]
+    let serbian: Vec<&str> = own.translations[&knowledge_tag("sr-Latn")]
         .iter()
         .map(|view| view.display_form.as_str())
         .collect();
-    assert_eq!(french, ["drapeau"], "{own:#?}");
+    assert_eq!(serbian, ["zastava"], "{own:#?}");
 
-    // The own meaning is saved with its English and French senses (DM-002).
-    let saved = save_meaning(&store, &selection, owner, 2, own, &["fr"]).await?;
+    // The own meaning is saved with its English and Serbian Latin senses (DM-002).
+    let saved = save_meaning(&store, &selection, owner, 2, own, &["sr-Latn"]).await?;
     assert!(saved.created);
     assert_eq!(
         saved.entry.concept_id,
         ConceptId::from_bytes(*own.concept_id.as_bytes())
     );
-    let french_sense = SenseId::from_bytes(*own.preselected[&knowledge_tag("fr")].as_bytes());
+    let serbian_sense = SenseId::from_bytes(*own.preselected[&knowledge_tag("sr-Latn")].as_bytes());
     assert_eq!(
         saved.entry.selections,
         BTreeMap::from([
@@ -571,7 +577,7 @@ async fn own_meaning_of_a_joined_result_is_saved_and_a_base_word_entry_is_unchan
                 tag("en"),
                 SenseId::from_bytes(*own.typed.sense_id.as_bytes())
             ),
-            (tag("fr"), french_sense),
+            (tag("sr-Latn"), serbian_sense),
         ])
     );
     assert_eq!(

@@ -378,7 +378,7 @@ mod tests {
             LearningUnitId::from_bytes([2; 16]),
             ProductUserId::from_bytes([3; 16]),
             CONCEPT,
-            set(&["en", "he", "ru"]),
+            set(&["en", "ru", "sr-Cyrl"]),
             tag("en"),
             selections,
             ServerInstant::from_unix_micros(10),
@@ -389,10 +389,15 @@ mod tests {
     fn status_is_draft_until_every_language_is_selected() {
         let mut unit = save(vec![pick("en", 1, CONCEPT), pick("ru", 2, CONCEPT)]).expect("saved");
         assert_eq!(unit.status(), UnitStatus::Draft);
-        assert_eq!(unit.missing_languages().collect::<Vec<_>>(), [&tag("he")]);
+        assert_eq!(
+            unit.missing_languages().collect::<Vec<_>>(),
+            [&tag("sr-Cyrl")]
+        );
 
         let at = ServerInstant::from_unix_micros(20);
-        let confirmed = unit.confirm(pick("he", 3, CONCEPT), at).expect("confirmed");
+        let confirmed = unit
+            .confirm(pick("sr-Cyrl", 3, CONCEPT), at)
+            .expect("confirmed");
         assert_eq!(
             confirmed,
             Confirmed {
@@ -408,7 +413,7 @@ mod tests {
     fn selections_violating_dm_002_are_rejected() {
         let other = ConceptId::from_bytes([8; 16]);
         assert_eq!(
-            save(vec![pick("fr", 1, CONCEPT)]),
+            save(vec![pick("sr-Latn", 1, CONCEPT)]),
             Err(LearningUnitError::LanguageOutsideSet)
         );
         assert_eq!(

@@ -5,7 +5,14 @@
 //! and moves the derivation mark of a sense between derived and listed (020 FR-008).
 //!
 //! Fixture v2 edits the gloss of `cat`, drops `fish` and adds a Hebrew translation to
-//! `fixture-no-he`; `dog` is the same in both versions. Import and activation run as
+//! `fixture-no-he`; `dog` is the same in both versions. Lookups request only `ru`,
+//! `sr-Cyrl` and `sr-Latn`, so a test that needs a translation added by the second
+//! version imports the pair `added-translation`: the same lines, where v2 also gives
+//! `fixture-no-he` its only Serbian translation. An edited gloss is followed through an
+//! equal translation, and mapping rule 6 drops the French and Italian ones of `cat`, so
+//! the test of every record outcome imports the pair `edited-gloss`: the lines of
+//! `added-translation`, where `cat` also has the Russian `кошка` in both versions.
+//! Import and activation run as
 //! `lewo_knowledge_import`, lookups and retention as `lewo_knowledge`.
 //!
 //! Retention compares stored times with PostgreSQL `now()`. The tests control that
@@ -30,6 +37,7 @@ use knowledge::domain::language::{LanguageCatalogue, LanguageTag};
 use knowledge::domain::normalization::lookup_key;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
 use knowledge::interface::{KnowledgeLookupRuntime, retention_store, sense_references};
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -37,6 +45,13 @@ use tokio::task::JoinHandle;
 
 const V1: &str = "fixture-v1";
 const V2: &str = "fixture-v2";
+/// Fixture files of the first and the second version.
+type Pair = [&'static str; 2];
+const SHARED: Pair = ["v1", "v2"];
+/// The shared pair where v2 adds the Serbian translation of `fixture-no-he`.
+const ADDED_TRANSLATION: Pair = ["added-translation-v1", "added-translation-v2"];
+/// The pair `added-translation` where `cat` also has a Russian translation.
+const EDITED_GLOSS: Pair = ["edited-gloss-v1", "edited-gloss-v2"];
 const V1_CAT_GLOSS: &str = "A small domesticated feline.";
 const V2_CAT_GLOSS: &str = "A small domesticated carnivorous feline.";
 const RETENTION_BATCH: u32 = 100;
@@ -84,6 +99,39 @@ FROM knowledge.source_versions AS v
 WHERE v.source_version_id = t.source_version_id AND v.version_label = $1
   AND t.lang = 'ru' AND t.display_form = 'собака'";
 
+/// Stores the German `hund` as a form of an earlier image: a lexeme without a search key
+/// and a sense of the concept of the Russian `собака`, both with its provenance.
+const STORE_HUND_SQL: &str = "\
+WITH ru AS (
+    SELECT l.subject_type, l.lexical_category, s.sense_id, s.concept_id, s.gloss
+    FROM knowledge.lexemes AS l
+    JOIN knowledge.senses AS s ON s.lexeme_id = l.lexeme_id
+    WHERE l.lang = 'ru' AND l.normalized_form = 'собака'
+    ORDER BY s.sense_id
+    LIMIT 1
+), lexeme AS (
+    INSERT INTO knowledge.lexemes
+        (lexeme_id, lang, normalized_form, subject_type, lexical_category, display_form)
+    SELECT gen_random_uuid(), 'de', 'hund', subject_type, lexical_category, 'Hund' FROM ru
+    RETURNING lexeme_id
+), sense AS (
+    INSERT INTO knowledge.senses (sense_id, lexeme_id, concept_id, gloss, status)
+    SELECT gen_random_uuid(), lexeme.lexeme_id, ru.concept_id, ru.gloss, 'candidate'
+    FROM lexeme, ru
+    RETURNING sense_id, lexeme_id
+)
+INSERT INTO knowledge.provenance_entries
+    (record_kind, record_id, source_id, declaration_version, source_version_id,
+     licence_spdx, attribution_url, retrieved_at, normalization_rule_version,
+     mapping_rule_version, combining_rule_version)
+SELECT n.kind, n.id, p.source_id, p.declaration_version, p.source_version_id,
+       p.licence_spdx, p.attribution_url, p.retrieved_at, p.normalization_rule_version,
+       p.mapping_rule_version, p.combining_rule_version
+FROM ru
+JOIN knowledge.provenance_entries AS p ON p.record_kind = 'sense' AND p.record_id = ru.sense_id
+CROSS JOIN sense
+CROSS JOIN LATERAL (VALUES ('sense', sense.sense_id), ('lexeme', sense.lexeme_id)) AS n (kind, id)";
+
 /// sense, lang, normalized form, derivation, derived from, retrieved at.
 type DerivationRow = (String, String, String, Option<String>, Option<String>, i64);
 
@@ -117,7 +165,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr" | "it" | "he")
+        matches!(tag, "en" | "ru" | "sr-Cyrl" | "sr-Latn")
     }
 }
 
@@ -154,7 +202,7 @@ async fn lookup(runtime: &KnowledgeLookupRuntime, form: &str) -> Result<LookupRe
         language: lang("en"),
         form: form.to_owned(),
         native_language: lang("ru"),
-        requested_languages: ["ru", "fr", "it", "he"].map(lang).to_vec(),
+        requested_languages: ["ru", "sr-Cyrl", "sr-Latn"].map(lang).to_vec(),
     };
     runtime
         .lookup(&request)
@@ -175,19 +223,21 @@ fn served_versions(result: &LookupResult) -> BTreeSet<[u8; 16]> {
         .collect()
 }
 
-/// Migrated database with fixture v1 active.
+/// Migrated database with the first version of a fixture pair active.
 struct Harness {
     owner: PgPool,
     runtime: PgPool,
     lookups: KnowledgeLookupRuntime,
     v1: Activation,
+    /// File of the second version.
+    v2_file: &'static str,
     db: IsolatedDatabase,
     /// Declared last: the container outlives the pools and the database.
     _env: PostgresTestEnv,
 }
 
 impl Harness {
-    async fn start(name: &str) -> Result<Self> {
+    async fn start(name: &str, [v1_file, v2_file]: Pair) -> Result<Self> {
         let env = PostgresTestEnv::start().await?;
         let db = env.create_isolated_database(name).await?;
         run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
@@ -195,18 +245,24 @@ impl Harness {
             .context("apply reviewed migrations")?;
         let owner = db.connect_pool().await?;
         let runtime = role_pool(&db, "SET ROLE lewo_knowledge", 4).await?;
-        let lookups =
-            KnowledgeLookupRuntime::new(runtime.clone(), None).map_err(|e| anyhow!("{e:?}"))?;
-        import(&db, "v1", V1).await?;
+        let lookups = dictionary_source::lookup_runtime(runtime.clone(), None)
+            .map_err(|e| anyhow!("{e:?}"))?;
+        import(&db, v1_file, V1).await?;
         let v1 = activate(&db, V1).await??;
         Ok(Self {
             owner,
             runtime,
             lookups,
             v1,
+            v2_file,
             db,
             _env: env,
         })
+    }
+
+    /// Imports the second fixture of the pair under `version`.
+    async fn import_v2(&self, version: &str) -> Result<()> {
+        import(&self.db, self.v2_file, version).await
     }
 
     async fn lookup(&self, form: &str) -> Result<LookupResult> {
@@ -421,13 +477,17 @@ fn activate(
 
 #[tokio::test]
 async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() -> Result<()> {
-    let harness = Harness::start("knowledge_revalidation").await?;
+    let harness = Harness::start("knowledge_revalidation", EDITED_GLOSS).await?;
     harness.lookup("dog").await?;
     let cat = harness.lookup("cat").await?;
     let fish = harness.lookup("fish").await?;
     let draft = harness.lookup("fixture-no-he").await?;
     assert_eq!(cat.meanings[0].gloss_en.as_str(), V1_CAT_GLOSS);
-    assert!(draft.meanings[0].missing_languages.contains(&lang("he")));
+    assert!(
+        draft.meanings[0]
+            .missing_languages
+            .contains(&lang("sr-Cyrl"))
+    );
 
     // A learning unit uses the Russian sense of `fish`; nothing uses the English one.
     let referenced = fish.meanings[0].preselected[&lang("ru")];
@@ -451,7 +511,7 @@ async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() 
     );
     assert!(before.values().all(|r| r.version.as_deref() == Some(V1)));
 
-    import(&harness.db, "v2", V2).await?;
+    harness.import_v2(V2).await?;
     let v2 = activate(&harness.db, V2).await??;
     let superseded = v2.superseded.as_ref().context("v1 is superseded")?;
     assert_eq!(superseded.source_version_id, harness.v1.source_version_id);
@@ -503,11 +563,15 @@ async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() 
     assert_eq!(withdrawn.outcome, LookupOutcome::NotFound);
     let added = harness.lookup("fixture-no-he").await?;
     assert_eq!(added.meanings[0].concept_id, draft.meanings[0].concept_id);
-    assert!(added.meanings[0].translations.contains_key(&lang("he")));
+    assert!(
+        added.meanings[0]
+            .translations
+            .contains_key(&lang("sr-Cyrl"))
+    );
     assert_eq!(served_versions(&added), v2_only);
 
     // The next activation deletes the unreferenced withdrawn sense and keeps the other.
-    import(&harness.db, "v2", "fixture-v2-again").await?;
+    harness.import_v2("fixture-v2-again").await?;
     activate(&harness.db, "fixture-v2-again").await??;
     let withdrawn: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(sense_id) FROM knowledge.senses WHERE status = 'withdrawn'",
@@ -521,7 +585,7 @@ async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() 
 #[tokio::test]
 async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_listed() -> Result<()>
 {
-    let harness = Harness::start("knowledge_revalidation_derivation").await?;
+    let harness = Harness::start("knowledge_revalidation_derivation", SHARED).await?;
     harness.lookup("dog").await?;
     let before = harness.dog_derivations().await?;
     let is_sobaka = |row: &DerivationRow| row.1 == "ru" && row.2 == "собака";
@@ -529,7 +593,7 @@ async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_li
     assert!(before.iter().all(|row| row.3.is_none() && row.4.is_none()));
 
     // v2 derives `собака`: its sense gains the mark with a new retrieval time.
-    import(&harness.db, "v2", V2).await?;
+    harness.import_v2(V2).await?;
     let marked = sqlx::query(DERIVE_SOBAKA_SQL)
         .bind(V2)
         .execute(&harness.owner)
@@ -551,7 +615,7 @@ async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_li
     }
 
     // The next version lists `собака` again: the sense loses the mark.
-    import(&harness.db, "v2", "fixture-v2-again").await?;
+    harness.import_v2("fixture-v2-again").await?;
     let listed = activate(&harness.db, "fixture-v2-again").await??;
     let after = harness.dog_derivations().await?;
     assert_eq!(ids(&after), ids(&before));
@@ -561,14 +625,72 @@ async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_li
     Ok(())
 }
 
+/// 030 FR-014, AC-US4-003: a stored form in a language without normalisation does not
+/// stop the activation; it is withdrawn and then deleted like any unconfirmed form.
+#[tokio::test]
+async fn knowledge_revalidation_activates_over_a_form_without_normalisation() -> Result<()> {
+    let harness = Harness::start("knowledge_revalidation_removed_language", SHARED).await?;
+    harness.lookup("dog").await?;
+    let stored = sqlx::query(STORE_HUND_SQL).execute(&harness.owner).await?;
+    assert_eq!(stored.rows_affected(), 2);
+    let russian_keys = || async {
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT normalized_form, search_key FROM knowledge.lexemes
+              WHERE lang = 'ru' ORDER BY lexeme_id",
+        )
+        .fetch_all(&harness.owner)
+        .await?;
+        anyhow::Ok(rows)
+    };
+    let hund_senses = || async {
+        let statuses: Vec<String> = sqlx::query_scalar(
+            "SELECT s.status FROM knowledge.senses AS s
+               JOIN knowledge.lexemes AS l ON l.lexeme_id = s.lexeme_id
+              WHERE l.lang = 'de'",
+        )
+        .fetch_all(&harness.owner)
+        .await?;
+        anyhow::Ok(statuses)
+    };
+    let before = russian_keys().await?;
+    assert!(before.iter().any(|(form, _)| form == "собака"));
+    for (form, key) in &before {
+        let current = lookup_key("ru", form).map_err(|e| anyhow!("{e}"))?;
+        assert_eq!(
+            key.as_deref(),
+            Some(current.as_str()),
+            "search key of ru {form}"
+        );
+    }
+
+    // No saved word uses the sense of `hund`: the version does not confirm it.
+    harness.import_v2(V2).await?;
+    activate(&harness.db, V2).await??;
+    assert_eq!(hund_senses().await?, ["withdrawn"]);
+    assert_eq!(russian_keys().await?, before);
+
+    // The next activation deletes the withdrawn sense and then the form.
+    harness.import_v2("fixture-v2-again").await?;
+    activate(&harness.db, "fixture-v2-again").await??;
+    assert!(hund_senses().await?.is_empty());
+    let german: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM knowledge.lexemes WHERE lang = 'de'")
+            .fetch_one(&harness.owner)
+            .await?;
+    assert_eq!(german, 0);
+    assert_eq!(russian_keys().await?, before);
+    harness.assert_current_search_keys().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions() -> Result<()> {
-    let harness = Harness::start("knowledge_revalidation_resume").await?;
+    let harness = Harness::start("knowledge_revalidation_resume", ADDED_TRANSLATION).await?;
     let cat = harness.lookup("cat").await?;
     let fish = harness.lookup("fish").await?;
     let v1_only = BTreeSet::from([*harness.v1.source_version_id.as_bytes()]);
     assert_eq!(served_versions(&cat), v1_only);
-    import(&harness.db, "v2", V2).await?;
+    harness.import_v2(V2).await?;
     harness.forget_search_keys().await?;
     let before = harness.records().await?;
     let versions = harness.versions().await?;
@@ -617,7 +739,7 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
     assert!(
         concurrent.meanings[0]
             .translations
-            .contains_key(&lang("he"))
+            .contains_key(&lang("sr-Cyrl"))
     );
     let updated = harness.lookup("cat").await?;
     assert_eq!(updated.meanings[0].gloss_en.as_str(), V2_CAT_GLOSS);
@@ -637,14 +759,14 @@ async fn knowledge_revalidation_resumed_activation_never_serves_mixed_versions()
 
 #[tokio::test]
 async fn retention_knowledge_deletes_l1_and_l0_only_after_their_deadlines() -> Result<()> {
-    let harness = Harness::start("knowledge_retention").await?;
+    let harness = Harness::start("knowledge_retention", SHARED).await?;
     let nothing = RetentionOutcome::default();
     let v1_rows = harness.l0_rows(V1).await?;
     assert!(v1_rows > 0);
 
     // Day 0: the first L1 record, then v2 supersedes v1.
     harness.lookup("dog").await?;
-    import(&harness.db, "v2", V2).await?;
+    harness.import_v2(V2).await?;
     activate(&harness.db, V2).await??;
     let v2_rows = harness.l0_rows(V2).await?;
     // Day 2: the second L1 record.

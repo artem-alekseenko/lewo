@@ -3,7 +3,7 @@
 //! DM-003 / AC-US4-001: a `LearningUnit` is `Ready` exactly when every language of its
 //! `LanguageSet` version has a selected `Sense`, otherwise `Draft`. DM-002: a selection for
 //! a language outside the set version is rejected. Property cases are generated from fixed
-//! seeds so every run checks the same cases; sets have 2–7 catalogue languages (spec
+//! seeds so every run checks the same cases; sets have 2–4 catalogue languages (spec
 //! verification table).
 
 use std::collections::BTreeSet;
@@ -14,7 +14,7 @@ use learning::domain::learning_unit::{
 };
 use shared_kernel::{ProductUserId, ServerInstant};
 
-const LANGUAGES: [&str; 8] = ["en", "fr", "it", "pt", "ru", "sr", "he", "ar"];
+const LANGUAGES: [&str; 5] = ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"];
 const PROPERTY_CASES: u64 = 256;
 
 /// SplitMix64: a small deterministic generator for reproducible property cases.
@@ -40,10 +40,10 @@ impl Cases {
         bytes
     }
 
-    /// Splits the catalogue into a set of 2–7 distinct languages and the languages
-    /// outside it (at least one, since the catalogue has 8).
+    /// Splits the catalogue into a set of 2–4 distinct languages and the languages
+    /// outside it (at least one, since the catalogue has 5).
     fn languages(&mut self) -> (Vec<&'static str>, Vec<&'static str>) {
-        let count = 2 + self.below(6);
+        let count = 2 + self.below(3);
         let mut pool = LANGUAGES.to_vec();
         let mut chosen = Vec::with_capacity(count);
         for _ in 0..count {

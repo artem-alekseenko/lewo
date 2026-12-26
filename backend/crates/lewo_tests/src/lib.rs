@@ -10,4 +10,5 @@
 //! npm test -- --run tests/contract/firebase_token_probe.test.ts
 //! ```
 
+pub mod dictionary_source;
 pub mod identity_phase11;

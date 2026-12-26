@@ -22,7 +22,7 @@ import {
 
 const REVIEWED_CATALOGUE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../backend/bootstrap/language-catalogue/v1.json",
+  "../../../backend/bootstrap/language-catalogue/catalogue.json",
 );
 
 const SCREEN_RESOLVE_PATH = "/api/v1/onboarding/screen-documents:resolve";
@@ -33,24 +33,24 @@ const ONBOARDING_EVENTS_PATH = "/api/v1/onboarding/events";
 type ReviewedCatalogue = {
   readonly options: readonly {
     readonly languageOptionId: string;
-    readonly languageSubtag: string;
+    readonly bcp47Tag: string;
   }[];
 };
 
-function optionIdForSubtag(subtag: string): string {
+function optionIdForTag(tag: string): string {
   const catalogue = JSON.parse(
     readFileSync(REVIEWED_CATALOGUE_PATH, "utf8"),
   ) as ReviewedCatalogue;
-  const option = catalogue.options.find((entry) => entry.languageSubtag === subtag);
+  const option = catalogue.options.find((entry) => entry.bcp47Tag === tag);
   if (option === undefined) {
-    throw new Error(`reviewed catalogue is missing languageSubtag ${subtag}`);
+    throw new Error(`reviewed catalogue is missing bcp47Tag ${tag}`);
   }
   return option.languageOptionId;
 }
 
-const NATIVE_OPTION_ID = optionIdForSubtag("en");
-const LEARNING_OPTION_ID = optionIdForSubtag("ar");
-const TARGET_OPTION_ID = optionIdForSubtag("he");
+const NATIVE_OPTION_ID = optionIdForTag("en");
+const LEARNING_OPTION_ID = optionIdForTag("ru");
+const TARGET_OPTION_ID = optionIdForTag("sr-Latn");
 
 function jsonBody(request: Request): Record<string, unknown> {
   const raw = request.postData();

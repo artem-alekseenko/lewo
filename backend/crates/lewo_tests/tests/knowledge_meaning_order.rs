@@ -1,13 +1,13 @@
 //! Order of meanings by the linked prefix, feature 020 (T031, FR-016).
 //!
 //! Fixture v1 is activated and the English word `spring` gets five dictionary
-//! meanings. Four have Russian and French translations; `resilience` has Russian
+//! meanings. Four have Russian and Serbian translations; `resilience` has Russian
 //! only. `leap` shares the meaning `a leap`. A current frequency build then ranks
 //! `source of water` 1, `coil` 2 and `resilience` 3 for `spring`, gives `season` a
 //! row without a rank, and ranks `a leap` 1 for `leap`. Lookup of `spring` as the
 //! runtime `lewo_knowledge` role puts the ranked meanings first in rank order
 //! among equally complete ones. The meaning ranked for `leap` stays unranked, and
-//! the meaning missing French stays last whatever its rank.
+//! the meaning missing Serbian stays last whatever its rank.
 //!
 //! T032 (AC-US5-001, FM-003, FM-008): results that must not change are compared
 //! byte for byte, as their full `Debug` text, with the results of the same lookup
@@ -35,8 +35,9 @@ use knowledge::domain::normalization::LEXEME_NORMALIZATION_RULE;
 use knowledge::domain::provenance::SourceId;
 use knowledge::infrastructure::lookup_store::PgLookupStore;
 use knowledge::infrastructure::quota_ledger::PgQuotaLedger;
-use knowledge::infrastructure::wiktionary_source::{WIKTIONARY_SOURCE_ID, WiktionarySource};
+use knowledge::infrastructure::wiktionary_source::WIKTIONARY_SOURCE_ID;
 use knowledge::interface::snapshot_import::SnapshotImportRuntime;
+use lewo_tests::dictionary_source;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -45,7 +46,7 @@ struct Catalogue;
 
 impl LanguageCatalogue for Catalogue {
     fn contains(&self, tag: &str) -> bool {
-        matches!(tag, "en" | "ru" | "fr")
+        matches!(tag, "en" | "ru" | "sr-Latn")
     }
 }
 
@@ -124,10 +125,10 @@ async fn seed_dictionary(owner: &PgPool) -> Result<()> {
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, concept_key, lang, word, word, '{}'
          FROM v, (VALUES
-             ('sp-a', 'ru', 'весна'), ('sp-a', 'fr', 'printemps'),
-             ('sp-b', 'ru', 'пружина'), ('sp-b', 'fr', 'ressort'),
-             ('sp-c', 'ru', 'родник'), ('sp-c', 'fr', 'source'),
-             ('sp-d', 'ru', 'прыжок'), ('sp-d', 'fr', 'saut'),
+             ('sp-a', 'ru', 'весна'), ('sp-a', 'sr-Latn', 'proleće'),
+             ('sp-b', 'ru', 'пружина'), ('sp-b', 'sr-Latn', 'opruga'),
+             ('sp-c', 'ru', 'родник'), ('sp-c', 'sr-Latn', 'izvor'),
+             ('sp-d', 'ru', 'прыжок'), ('sp-d', 'sr-Latn', 'skok'),
              ('sp-e', 'ru', 'упругость')) AS t (concept_key, lang, word)",
     )
     .await
@@ -221,7 +222,7 @@ impl Harness {
         let store = PgLookupStore::new(pool.clone());
         let quota = PgQuotaLedger::new(pool.clone());
         let source: Arc<dyn KnowledgeSource> =
-            Arc::new(WiktionarySource::new(pool).map_err(|e| anyhow!("{e:?}"))?);
+            Arc::new(dictionary_source::source(pool).map_err(|e| anyhow!("{e:?}"))?);
         let order = [SourceId::parse(WIKTIONARY_SOURCE_ID).map_err(|e| anyhow!("{e:?}"))?];
         let registry = SourceRegistry::build(&order, &[source]).map_err(|e| anyhow!("{e}"))?;
         Ok(Self {
@@ -235,13 +236,13 @@ impl Harness {
     }
 
     /// Lookup of `form` typed in `language` by a Russian speaker learning
-    /// English and French.
+    /// English and Serbian.
     async fn lookup(&self, language: &str, form: &str) -> Result<LookupResult> {
         let request = LookupRequest {
             language: lang(language),
             form: form.to_owned(),
             native_language: lang("ru"),
-            requested_languages: vec![lang("ru"), lang("en"), lang("fr")],
+            requested_languages: vec![lang("ru"), lang("en"), lang("sr-Latn")],
         };
         lookup(&self.store, &self.quota, &self.registry, &request)
             .await
@@ -262,7 +263,7 @@ impl Harness {
 
 /// `bank` with three meanings and no rank rows, `pitch` with three meanings
 /// whose two top senses tie, and the Russian `ключ` for `coil` and `source of
-/// water`, all with Russian and French translations.
+/// water`, all with Russian and Serbian translations.
 async fn seed_words_without_prefix(owner: &PgPool) -> Result<()> {
     execute(
         owner,
@@ -286,12 +287,12 @@ async fn seed_words_without_prefix(owner: &PgPool) -> Result<()> {
              (source_version_id, concept_key, lang, lookup_key, display_form, variant_tags)
          SELECT source_version_id, concept_key, lang, word, word, '{}'
          FROM v, (VALUES
-             ('bk-a', 'ru', 'берег'), ('bk-a', 'fr', 'rive'),
-             ('bk-b', 'ru', 'банк'), ('bk-b', 'fr', 'banque'),
-             ('bk-c', 'ru', 'ряд'), ('bk-c', 'fr', 'rangée'),
-             ('pt-a', 'ru', 'поле'), ('pt-a', 'fr', 'terrain'),
-             ('pt-b', 'ru', 'высота'), ('pt-b', 'fr', 'hauteur'),
-             ('pt-c', 'ru', 'смола'), ('pt-c', 'fr', 'poix'),
+             ('bk-a', 'ru', 'берег'), ('bk-a', 'sr-Latn', 'obala'),
+             ('bk-b', 'ru', 'банк'), ('bk-b', 'sr-Latn', 'banka'),
+             ('bk-c', 'ru', 'ряд'), ('bk-c', 'sr-Latn', 'red'),
+             ('pt-a', 'ru', 'поле'), ('pt-a', 'sr-Latn', 'teren'),
+             ('pt-b', 'ru', 'высота'), ('pt-b', 'sr-Latn', 'visina'),
+             ('pt-c', 'ru', 'смола'), ('pt-c', 'sr-Latn', 'smola'),
              ('sp-b', 'ru', 'ключ'), ('sp-c', 'ru', 'ключ')) AS t (concept_key, lang, word)",
     )
     .await
@@ -318,7 +319,7 @@ async fn knowledge_meaning_order_puts_the_linked_prefix_of_the_shown_word_first(
     let after = h.lookup("en", "spring").await?;
     // Prefix meanings first in rank order; `season` has a row without a rank and
     // `a leap` is ranked for `leap` only, so both follow in source order; the
-    // meaning missing French stays last although it has rank 3.
+    // meaning missing Serbian stays last although it has rank 3.
     assert_eq!(
         glosses(&after),
         ["source of water", "coil", "season", "a leap", "resilience"],
