@@ -28,8 +28,7 @@ import {
   type DevelopmentRuntimeIdentityDigest,
 } from "../../src/contracts/development-runtime-identity.js";
 import { createPlanActivities } from "../../src/plan/activities.js";
-import { checkpointRequiredRuntimeIdentity } from "../../src/pure/development-run-checkpoint.js";
-import { DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 } from "../../src/contracts/development-run.js";
+import { DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION } from "../../src/contracts/development-run.js";
 import { TASK_QUEUES } from "../../src/runtime/task-queues.js";
 import {
   assertCommitWorkerIsActivityOnly,
@@ -431,12 +430,10 @@ describe("TA026 DevelopmentRunWorkflow integration — runtime identity across C
       );
       assert.equal(
         (continuationInput as { schemaVersion?: string }).schemaVersion,
-        DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+        DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
       );
       assert.equal(
-        checkpointRequiredRuntimeIdentity(
-          continuationInput as Parameters<typeof checkpointRequiredRuntimeIdentity>[0],
-        ),
+        (continuationInput as { requiredRuntimeIdentity?: unknown }).requiredRuntimeIdentity,
         IDENTITY_A,
       );
 

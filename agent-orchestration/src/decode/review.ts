@@ -1,8 +1,6 @@
 import type {
   ReviewCandidateEnvelope,
   ReviewSnapshotAuthorizationPayload,
-  ReviewSnapshotAuthorizationPayloadV1,
-  ReviewSnapshotAuthorizationPayloadV2,
   ReviewSnapshotRef,
   SnapshotObjectRef,
   ValidatedAcceptedReview,
@@ -80,75 +78,13 @@ export function decodeSnapshotObjectRef(
 }
 
 /**
- * Closed exact field set for ReviewSnapshotAuthorizationPayloadV1 (version 1).
- * Unknown fields are rejected before AuthorizationDigest canonicalization.
- * Preserved for TA011 Event History replay; MUST NOT authorize TA012 commit.
- */
-export function decodeReviewSnapshotAuthorizationPayloadV1(
-  value: unknown,
-  label = "ReviewSnapshotAuthorizationPayloadV1",
-): ReviewSnapshotAuthorizationPayloadV1 {
-  assertObject(value, label);
-  assertExactKeys(
-    value,
-    [
-      "schemaVersion",
-      "snapshotId",
-      "objectRef",
-      "sourceWorkspaceRef",
-      "sourceImplementationReport",
-      "createdForExecutionScopeKey",
-      "createdForTaskKey",
-      "createdForRequestCorrelationId",
-      "createdForLogicalReviewAttempt",
-    ],
-    label,
-  );
-  if (value.schemaVersion !== "review-snapshot-authorization/1") {
-    failDecode(`${label}.schemaVersion: unsupported`);
-  }
-  if (typeof value.snapshotId !== "string" || value.snapshotId.length === 0) {
-    failDecode(`${label}.snapshotId: must be non-empty string`);
-  }
-  if (typeof value.createdForTaskKey !== "string") {
-    failDecode(`${label}.createdForTaskKey: must be string`);
-  }
-  if (typeof value.createdForRequestCorrelationId !== "string") {
-    failDecode(`${label}.createdForRequestCorrelationId: must be string`);
-  }
-  return {
-    schemaVersion: "review-snapshot-authorization/1",
-    snapshotId: value.snapshotId,
-    objectRef: decodeSnapshotObjectRef(value.objectRef, `${label}.objectRef`),
-    sourceWorkspaceRef: decodeNormativeWorkspaceRef(
-      value.sourceWorkspaceRef,
-      `${label}.sourceWorkspaceRef`,
-    ),
-    sourceImplementationReport: decodeExactArtifactBinding(
-      value.sourceImplementationReport,
-      `${label}.sourceImplementationReport`,
-    ),
-    createdForExecutionScopeKey: decodeExecutionScopeKey(
-      value.createdForExecutionScopeKey,
-      `${label}.createdForExecutionScopeKey`,
-    ),
-    createdForTaskKey: value.createdForTaskKey,
-    createdForRequestCorrelationId: value.createdForRequestCorrelationId,
-    createdForLogicalReviewAttempt: decodeSafeLogicalAttempt(
-      value.createdForLogicalReviewAttempt,
-      `${label}.createdForLogicalReviewAttempt`,
-    ),
-  };
-}
-
-/**
- * Closed exact field set for ReviewSnapshotAuthorizationPayloadV2 (version 2).
+ * Closed exact field set for ReviewSnapshotAuthorizationPayload.
  * Includes digest-bound sourceRepositoryKey + sourceBaseRevision provenance.
  */
-export function decodeReviewSnapshotAuthorizationPayloadV2(
+export function decodeReviewSnapshotAuthorizationPayload(
   value: unknown,
-  label = "ReviewSnapshotAuthorizationPayloadV2",
-): ReviewSnapshotAuthorizationPayloadV2 {
+  label = "ReviewSnapshotAuthorizationPayload",
+): ReviewSnapshotAuthorizationPayload {
   assertObject(value, label);
   assertExactKeys(
     value,
@@ -215,24 +151,6 @@ export function decodeReviewSnapshotAuthorizationPayloadV2(
       `${label}.createdForLogicalReviewAttempt`,
     ),
   };
-}
-
-/**
- * Version-dispatching decoder for ReviewSnapshot authorization payloads.
- * Supports v1 (historical replay) and v2 (current commit authority).
- */
-export function decodeReviewSnapshotAuthorizationPayload(
-  value: unknown,
-  label = "ReviewSnapshotAuthorizationPayload",
-): ReviewSnapshotAuthorizationPayload {
-  assertObject(value, label);
-  if (value.schemaVersion === "review-snapshot-authorization/1") {
-    return decodeReviewSnapshotAuthorizationPayloadV1(value, label);
-  }
-  if (value.schemaVersion === "review-snapshot-authorization/2") {
-    return decodeReviewSnapshotAuthorizationPayloadV2(value, label);
-  }
-  failDecode(`${label}.schemaVersion: unsupported`);
 }
 
 export function decodeReviewSnapshotRef(

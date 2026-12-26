@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { resolveOrchestrationPolicy, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
+import { ORCHESTRATION_POLICY, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
 import { after, before, describe, it } from "node:test";
 import { Worker } from "@temporalio/worker";
 import type { TestWorkflowEnvironment } from "@temporalio/testing";
@@ -252,7 +252,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
       env,
       scenario: "corrections_to_current_limit",
     });
-    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
+    const limit = ORCHESTRATION_POLICY.maxCorrectionAttempts;
     assert.equal(result.outcome, "blocked");
     if (result.outcome === "blocked") {
       assert.equal(result.kind, "correction_limit");
@@ -284,7 +284,7 @@ describe("TA011 RunTaskWorkflow full pipeline integration", () => {
     if (result.outcome === "failed") {
       assert.equal(result.workflowFailureCode, "execution_draft_invalid");
     }
-    assert.equal(counters.executorSpawns, resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxExecutorRenderAttempts);
+    assert.equal(counters.executorSpawns, ORCHESTRATION_POLICY.maxExecutorRenderAttempts);
     assert.equal(counters.correctionSpawns, 0);
   });
 
@@ -524,7 +524,7 @@ describe("TA030 correction passes under the current policy", () => {
   });
 
   it("PASS-2. changes_required up to the limit then accept uses every admitted correction", async () => {
-    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
+    const limit = ORCHESTRATION_POLICY.maxCorrectionAttempts;
     const { result, counters } = await runScenario({
       env,
       scenario: "corrections_to_limit_then_accept",
@@ -548,7 +548,7 @@ describe("TA030 correction passes under the current policy", () => {
       scenario: "corrections_to_current_limit",
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
     });
-    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
+    const limit = ORCHESTRATION_POLICY.maxCorrectionAttempts;
     assert.equal(result.outcome, "blocked");
     if (result.outcome === "blocked") {
       assert.equal(result.kind, "correction_limit");
@@ -566,7 +566,7 @@ describe("TA030 correction passes under the current policy", () => {
       taskKey: "task-four-corrections-pass5",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa17",
     });
-    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
+    const limit = ORCHESTRATION_POLICY.maxCorrectionAttempts;
     assert.ok(extra.result.resourceUsage);
     // 1 initial executor + `limit` corrections + `limit + 1` reviews
     assert.equal(extra.counters.executorSpawns, 1);
@@ -586,7 +586,7 @@ describe("TA030 correction passes under the current policy", () => {
       taskKey: "task-four-corrections-pass6",
       requestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa19",
     });
-    const limit = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION).maxCorrectionAttempts;
+    const limit = ORCHESTRATION_POLICY.maxCorrectionAttempts;
     assert.equal(result.resourceUsage?.tokenAccounting, "trusted");
     assert.equal(result.resourceUsage?.totalTokens, 100 * (1 + limit + (limit + 1)));
   });
@@ -658,8 +658,7 @@ describe("TA030 correction #2 — raw RunTask current-policy Workflow gate", () 
           }
           const joined = parts.join(" | ");
           return (
-            joined.includes("orchestration_invariant_failed") ||
-            joined.includes("current orchestration policy required")
+            joined.includes("RunTaskInput rejected")
           );
         },
       );

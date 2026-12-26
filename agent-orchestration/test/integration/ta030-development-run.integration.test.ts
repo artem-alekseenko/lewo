@@ -1023,13 +1023,13 @@ describe("TA030 correction #2 — raw DevelopmentRun current-policy Workflow gat
         },
         makeRegistry(repoRoot),
       );
-      const input = decodeDevelopmentRunInput({
+      const input = {
         plan,
         executionBaseRevision: planRev,
         runTaskRequestCorrelationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa30",
         orchestrationPolicyVersion: "1.0.0",
         policyVersion: "1.0.0",
-      });
+      };
       const handle = await env.client.workflow.start(
         DEVELOPMENT_RUN_WORKFLOW_NAME,
         {
@@ -1053,8 +1053,7 @@ describe("TA030 correction #2 — raw DevelopmentRun current-policy Workflow gat
           }
           const joined = parts.join(" | ");
           return (
-            joined.includes("orchestration_invariant_failed") ||
-            joined.includes("current orchestration policy required")
+            joined.includes("orchestrationPolicyVersion: unsupported")
           );
         },
       );
@@ -1111,7 +1110,7 @@ describe("TA030 correction #2 — raw DevelopmentRun current-policy Workflow gat
             taskQueue: TASK_QUEUES.orchestration,
             args: [
               {
-                schemaVersion: "development-run-checkpoint/4",
+                schemaVersion: "development-run-checkpoint/7",
                 plan: {},
                 completed: [],
                 executionBaseRevision: ZERO_REVISION,

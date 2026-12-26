@@ -19,14 +19,14 @@ export type ValidateImplementationReportActivityResult =
       code: WorkflowFailureCode;
       /**
        * TA024: present only for `implementation_report_invalid`.
-       * Metadata only — no raw report payload. Pre-TA024 `{ kind, code }` remains valid.
+       * Metadata only — no raw report payload. Optional: `{ kind, code }` is valid.
        */
       protocolDiagnostic?: ImplementationReportProtocolDiagnostic;
     };
 
 /**
  * TA023: `review_result_invalid` MAY carry optional bounded `protocolDiagnostic`.
- * Pre-TA023 Event History values `{ kind: "rejected", code }` remain valid.
+ * The diagnostic is optional: `{ kind: "rejected", code }` is valid.
  */
 export type ValidateReviewResultActivityResult =
   | {

@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";
 import {
-  canonicalizeReviewSnapshotAuthorizationPayloadV1,
-  canonicalizeReviewSnapshotAuthorizationPayloadV2,
+  canonicalizeReviewSnapshotAuthorizationPayload,
   sha256AuthorizationDigest,
 } from "../src/canonical/review-snapshot-authorization.js";
 import type {
-  ReviewSnapshotAuthorizationPayloadV1,
-  ReviewSnapshotAuthorizationPayloadV2,
+  ReviewSnapshotAuthorizationPayload,
 } from "../src/contracts/review.js";
 import { DecodeError } from "../src/decode/errors.js";
 import { decodeArtifactRef } from "../src/decode/artifacts.js";
@@ -283,130 +281,113 @@ describe("TA007 Snapshot + Authorization", () => {
       "review-snapshot-authorization/2",
     );
     assert.ok(snap.authorization.schemaVersion === "review-snapshot-authorization/2");
-    const authV2 = snap.authorization;
+    const auth = snap.authorization;
 
-    const rebuilt: ReviewSnapshotAuthorizationPayloadV2 = {
-      createdForLogicalReviewAttempt: authV2.createdForLogicalReviewAttempt,
-      createdForRequestCorrelationId: authV2.createdForRequestCorrelationId,
-      createdForTaskKey: authV2.createdForTaskKey,
-      createdForExecutionScopeKey: authV2.createdForExecutionScopeKey,
-      sourceImplementationReport: authV2.sourceImplementationReport,
-      sourceBaseRevision: authV2.sourceBaseRevision,
-      sourceRepositoryKey: authV2.sourceRepositoryKey,
-      sourceWorkspaceRef: authV2.sourceWorkspaceRef,
-      objectRef: authV2.objectRef,
-      snapshotId: authV2.snapshotId,
+    const rebuilt: ReviewSnapshotAuthorizationPayload = {
+      createdForLogicalReviewAttempt: auth.createdForLogicalReviewAttempt,
+      createdForRequestCorrelationId: auth.createdForRequestCorrelationId,
+      createdForTaskKey: auth.createdForTaskKey,
+      createdForExecutionScopeKey: auth.createdForExecutionScopeKey,
+      sourceImplementationReport: auth.sourceImplementationReport,
+      sourceBaseRevision: auth.sourceBaseRevision,
+      sourceRepositoryKey: auth.sourceRepositoryKey,
+      sourceWorkspaceRef: auth.sourceWorkspaceRef,
+      objectRef: auth.objectRef,
+      snapshotId: auth.snapshotId,
       schemaVersion: "review-snapshot-authorization/2",
     };
     assert.equal(
-      canonicalizeReviewSnapshotAuthorizationPayloadV2(rebuilt),
-      canonicalizeReviewSnapshotAuthorizationPayloadV2(authV2),
+      canonicalizeReviewSnapshotAuthorizationPayload(rebuilt),
+      canonicalizeReviewSnapshotAuthorizationPayload(auth),
     );
     assert.equal(sha256AuthorizationDigest(rebuilt), snap.authorizationDigest);
-    assert.equal(authV2.sourceRepositoryKey, TA007_REPO_KEY);
-    assert.equal(authV2.sourceBaseRevision, headCommit);
+    assert.equal(auth.sourceRepositoryKey, TA007_REPO_KEY);
+    assert.equal(auth.sourceBaseRevision, headCommit);
 
     assert.equal(
-      canonicalizeReviewSnapshotAuthorizationPayloadV2(authV2).includes(
+      canonicalizeReviewSnapshotAuthorizationPayload(auth).includes(
         "authorizationDigest",
       ),
       false,
     );
-
-    // Historical v1 canonicalization remains exact for TA011 replay support.
-    const v1Compat: ReviewSnapshotAuthorizationPayloadV1 = {
-      schemaVersion: "review-snapshot-authorization/1",
-      snapshotId: authV2.snapshotId,
-      objectRef: authV2.objectRef,
-      sourceWorkspaceRef: authV2.sourceWorkspaceRef,
-      sourceImplementationReport: authV2.sourceImplementationReport,
-      createdForExecutionScopeKey: authV2.createdForExecutionScopeKey,
-      createdForTaskKey: authV2.createdForTaskKey,
-      createdForRequestCorrelationId: authV2.createdForRequestCorrelationId,
-      createdForLogicalReviewAttempt: authV2.createdForLogicalReviewAttempt,
-    };
-    const v1Canonical = canonicalizeReviewSnapshotAuthorizationPayloadV1(v1Compat);
-    assert.equal(v1Canonical.includes("sourceBaseRevision"), false);
-    assert.equal(v1Canonical.includes("sourceRepositoryKey"), false);
-    assert.notEqual(sha256AuthorizationDigest(v1Compat), snap.authorizationDigest);
 
     // R21. every AuthorizationDigest authority-bearing field changes digest
     const foreignScope = scopeFor({
       workflowId: `lewo:v1:${TA007_REPO_KEY}:${TA007_TASK_KEY}`,
       requestCorrelationId: newCorrelationId(),
     });
-    const fieldMutations: Array<() => ReviewSnapshotAuthorizationPayloadV2> = [
+    const fieldMutations: Array<() => ReviewSnapshotAuthorizationPayload> = [
       () => ({
-        ...authV2,
+        ...auth,
         snapshotId: "rs1." + "0".repeat(64),
       }),
       () => ({
-        ...authV2,
+        ...auth,
         objectRef: {
-          ...authV2.objectRef,
+          ...auth.objectRef,
           objectId:
             "so1.deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         objectRef: {
-          ...authV2.objectRef,
+          ...auth.objectRef,
           treeRevision: "b".repeat(40),
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         objectRef: {
-          ...authV2.objectRef,
+          ...auth.objectRef,
           contentDigest: decodeSnapshotContentDigest(
             `sha256:${"cd".repeat(32)}`,
           ),
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         sourceWorkspaceRef: {
           __brand: "WorkspaceRef",
           id: "ws1." + "c".repeat(64),
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         sourceRepositoryKey: "other-repo-key",
       }),
       () => ({
-        ...authV2,
+        ...auth,
         sourceBaseRevision: "c".repeat(40),
       }),
       () => ({
-        ...authV2,
+        ...auth,
         sourceImplementationReport: {
-          ...authV2.sourceImplementationReport,
+          ...auth.sourceImplementationReport,
           ref: decodeArtifactRef("ar1." + "d".repeat(64)),
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         sourceImplementationReport: {
-          ...authV2.sourceImplementationReport,
+          ...auth.sourceImplementationReport,
           digest: brandArtifactDigest(`sha256:${"ee".repeat(32)}`),
         },
       }),
       () => ({
-        ...authV2,
+        ...auth,
         createdForExecutionScopeKey: foreignScope,
       }),
       () => ({
-        ...authV2,
+        ...auth,
         createdForTaskKey: "other-task",
       }),
       () => ({
-        ...authV2,
+        ...auth,
         createdForRequestCorrelationId: newCorrelationId(),
       }),
       () => ({
-        ...authV2,
+        ...auth,
         createdForLogicalReviewAttempt: 9,
       }),
     ];
@@ -419,42 +400,42 @@ describe("TA007 Snapshot + Authorization", () => {
 
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           schemaVersion: "review-snapshot-authorization/0" as never,
         }),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           createdForLogicalReviewAttempt: 1.5 as never,
         }),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...(authV2 as object),
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...(auth as object),
           authorizationDigest: snap.authorizationDigest,
         } as never),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           ...({ "ignored?": true } as object),
         } as never),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           objectRef: {
-            ...authV2.objectRef,
+            ...auth.objectRef,
             ...({ extra: true } as object),
           } as never,
         }),
@@ -462,10 +443,10 @@ describe("TA007 Snapshot + Authorization", () => {
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           sourceImplementationReport: {
-            ...authV2.sourceImplementationReport,
+            ...auth.sourceImplementationReport,
             ...({ extra: true } as object),
           } as never,
         }),
@@ -473,24 +454,24 @@ describe("TA007 Snapshot + Authorization", () => {
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           createdForTaskKey: "BAD KEY",
         }),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           createdForRequestCorrelationId: "not-a-uuid",
         }),
       (err: unknown) => err instanceof DecodeError,
     );
     assert.throws(
       () =>
-        canonicalizeReviewSnapshotAuthorizationPayloadV2({
-          ...authV2,
+        canonicalizeReviewSnapshotAuthorizationPayload({
+          ...auth,
           snapshotId: "snap-not-rs1",
         }),
       (err: unknown) => err instanceof DecodeError,
@@ -513,7 +494,7 @@ describe("TA007 Snapshot + Authorization", () => {
       { mustExist: true },
     );
     const stored = JSON.parse(fs.readFileSync(authPath, "utf8")) as {
-      authorization: ReviewSnapshotAuthorizationPayloadV2;
+      authorization: ReviewSnapshotAuthorizationPayload;
       authorizationDigest: string;
     };
     stored.authorizationDigest = decodeAuthorizationDigest(
@@ -572,7 +553,7 @@ describe("TA007 Snapshot + Authorization", () => {
       { mustExist: true },
     );
     const stored2 = JSON.parse(fs.readFileSync(authPath2, "utf8")) as {
-      authorization: ReviewSnapshotAuthorizationPayloadV2;
+      authorization: ReviewSnapshotAuthorizationPayload;
       authorizationDigest: string;
     };
     stored2.authorization = {

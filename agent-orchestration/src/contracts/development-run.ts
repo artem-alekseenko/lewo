@@ -13,7 +13,6 @@ import type {
   BlockedResult,
   CancelledResult,
   FailedResult,
-  ReadyForCommitResult,
 } from "./results.js";
 import type { CommitFailedResult } from "./commit.js";
 import type { TrustedPlanSnapshot } from "../plan/types.js";
@@ -46,38 +45,9 @@ export type {
 export const DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION =
   "development-run-result/1" as const;
 
-/** TA016/TA017 Continue-As-New checkpoint (no baseline field). */
+/** Continue-As-New checkpoint. Every field is present; an unused one is null. */
 export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION =
-  "development-run-checkpoint/1" as const;
-
-/** TA019 Continue-As-New checkpoint carrying compact baseline authority. */
-export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 =
-  "development-run-checkpoint/2" as const;
-
-/**
- * TA026 Continue-As-New checkpoint: TA019 baseline carriage plus the frozen
- * campaign `requiredRuntimeIdentity`. Pre-TA026 v1/v2 checkpoints remain
- * replay-compatible without this field.
- */
-export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 =
-  "development-run-checkpoint/3" as const;
-
-/**
- * TA030 Continue-As-New checkpoint: TA026 identity plus frozen campaign
- * resource-budget state (null when budget policy is disabled).
- */
-export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 =
-  "development-run-checkpoint/4" as const;
-
-/**
- * Task-window checkpoint: preserves TA030 resource state plus the trusted
- * task-count window. Older v1-v4 histories remain replay-compatible.
- */
-export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 =
-  "development-run-checkpoint/5" as const;
-
-export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 =
-  "development-run-checkpoint/6" as const;
+  "development-run-checkpoint/7" as const;
 
 /**
  * Trusted DevelopmentRunWorkflow start payload (external client start only).
@@ -87,7 +57,7 @@ export const DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6 =
  * non-null only on the distinct `development:adopt` path after trusted bind.
  *
  * TA026: `requiredRuntimeIdentity` is the live development runtime identity
- * proven at start/adopt. Absent on pre-TA026 histories (replay).
+ * proven at start/adopt.
  */
 export interface DevelopmentRunInput {
   readonly plan: TrustedPlanSnapshot;
@@ -96,7 +66,7 @@ export interface DevelopmentRunInput {
   readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
   readonly policyVersion: AgentPolicyVersion;
   /**
-   * Bound legacy baseline or null. Absent on pre-TA019 histories (replay).
+   * Bound baseline or null. Absent when the campaign adopts no baseline.
    * Never a TrustedTaskCompletion[] injection.
    */
   readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
@@ -107,7 +77,7 @@ export interface DevelopmentRunInput {
    */
   readonly requiredRuntimeIdentity?: DevelopmentRuntimeIdentityDigest;
   /**
-   * TA030 campaign continuation budget. Absent/null on pre-TA030 and on
+   * TA030 campaign continuation budget. Absent or null on
    * campaigns started without budget flags. Operator cannot inject usage.
    */
   readonly resourceBudgetPolicy?: CampaignResourceBudgetPolicyV1 | null;
@@ -141,104 +111,24 @@ export interface TrustedTaskCompletion {
  * Compact Continue-As-New checkpoint (supervisor-only; not externally startable).
  * At a Continue-As-New boundary: status=running, no activeTaskKey, both children
  * terminal, completed.length > 0, executionBaseRevision == last committedRevision.
- *
- * V1: pre-TA019 (replay). V2: carries compact baseline authority.
  */
-export interface DevelopmentRunCheckpointV1 {
+export interface DevelopmentRunCheckpoint {
   readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION;
   readonly plan: TrustedPlanSnapshot;
   readonly completed: readonly TrustedTaskCompletion[];
-  readonly executionBaseRevision: TreeRevision;
-  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
-  readonly policyVersion: AgentPolicyVersion;
-  readonly status: "running";
-}
-
-export interface DevelopmentRunCheckpointV2 {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2;
-  readonly plan: TrustedPlanSnapshot;
-  readonly completed: readonly TrustedTaskCompletion[];
-  /** Compact baseline authority; null when campaign started without adopt. */
+  /** Compact baseline authority; null when the campaign started without adopt. */
   readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
   readonly executionBaseRevision: TreeRevision;
   readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
   readonly policyVersion: AgentPolicyVersion;
   readonly status: "running";
-}
-
-/**
- * TA026 checkpoint: preserves the exact campaign-start runtime identity across
- * every Continue-As-New hop. `requiredRuntimeIdentity` is mandatory and
- * must be the canonical digest wire form — absence is legacy v1/v2 only,
- * never silent null on v3.
- */
-export interface DevelopmentRunCheckpointV3 {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3;
-  readonly plan: TrustedPlanSnapshot;
-  readonly completed: readonly TrustedTaskCompletion[];
-  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
-  readonly executionBaseRevision: TreeRevision;
-  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
-  readonly policyVersion: AgentPolicyVersion;
-  readonly status: "running";
-  /** Exact frozen identity from campaign creation — never recomputed. */
-  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
-}
-
-/**
- * TA030 checkpoint. `resourceBudget` is null when the campaign froze no
- * budget policy. Usage is Workflow-derived and cannot appear on initial input.
- */
-export interface DevelopmentRunCheckpointV4 {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4;
-  readonly plan: TrustedPlanSnapshot;
-  readonly completed: readonly TrustedTaskCompletion[];
-  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
-  readonly executionBaseRevision: TreeRevision;
-  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
-  readonly policyVersion: AgentPolicyVersion;
-  readonly status: "running";
-  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
-  readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
-}
-
-/** TA031 task-window checkpoint (identity/baseline stay mandatory as v4). */
-export interface DevelopmentRunCheckpointV5 {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5;
-  readonly plan: TrustedPlanSnapshot;
-  readonly completed: readonly TrustedTaskCompletion[];
-  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
-  readonly executionBaseRevision: TreeRevision;
-  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
-  readonly policyVersion: AgentPolicyVersion;
-  readonly status: "running";
-  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
-  readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
-  readonly taskBatch: CampaignTaskBatchStateV1;
-}
-
-export interface DevelopmentRunCheckpointV6 {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6;
-  readonly plan: TrustedPlanSnapshot;
-  readonly completed: readonly TrustedTaskCompletion[];
-  readonly completionBaseline: TrustedDevelopmentCompletionBaselineV1 | null;
-  readonly executionBaseRevision: TreeRevision;
-  readonly orchestrationPolicyVersion: OrchestrationPolicyVersion;
-  readonly policyVersion: AgentPolicyVersion;
-  readonly status: "running";
-  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest;
+  /** Exact identity frozen at campaign start. It is never recomputed. */
+  readonly requiredRuntimeIdentity: DevelopmentRuntimeIdentityDigest | null;
+  /** Workflow-derived budget state; null when no budget policy was frozen. */
   readonly resourceBudget: CampaignResourceBudgetStateV1 | null;
   readonly taskBatch: CampaignTaskBatchStateV1 | null;
-  readonly phaseWindow: CampaignPhaseWindowStateV1;
+  readonly phaseWindow: CampaignPhaseWindowStateV1 | null;
 }
-
-export type DevelopmentRunCheckpoint =
-  | DevelopmentRunCheckpointV1
-  | DevelopmentRunCheckpointV2
-  | DevelopmentRunCheckpointV3
-  | DevelopmentRunCheckpointV4
-  | DevelopmentRunCheckpointV5
-  | DevelopmentRunCheckpointV6;
 
 export type DevelopmentRunStage =
   | "STARTED"
@@ -264,14 +154,11 @@ export interface DevelopmentRunPhaseBoundary {
 
 /**
  * Compact open-run query. No full task definition / child terminal / Run ID authority.
- * TA019 extends with baseline counts, pause/resume visibility.
- * TA028 adds optional `phaseBoundary` while paused at a trusted phase edge.
  */
 export interface DevelopmentRunStatus {
   readonly stage: DevelopmentRunStage;
   readonly planDigest: TaskPlanDigest;
-  /** Absent in status payloads from workers compiled before commit conventions. */
-  readonly sourcePlanLocator?: string;
+  readonly sourcePlanLocator: string;
   readonly activeTaskKey: string | null;
   readonly sourceRunTaskWorkflowId: string | null;
   readonly sourceRunTaskFirstExecutionRunId: string | null;
@@ -281,7 +168,7 @@ export interface DevelopmentRunStatus {
   readonly commitWorkflowId: string | null;
   /** running | paused — application campaign status (not Temporal native PAUSED). */
   readonly campaignStatus: DevelopmentRunCampaignStatus;
-  /** Legacy baseline completion count (0 when no baseline). */
+  /** Baseline completion count (0 when no baseline). */
   readonly baselineCompletedCount: number;
   /** Same as completedCount; explicit alias for operator clarity. */
   readonly autonomousCompletedCount: number;
@@ -291,12 +178,10 @@ export interface DevelopmentRunStatus {
   readonly resumeAllowed: boolean;
   /**
    * Frozen phase-edge context. Non-null only while pauseReason=phase_boundary.
-   * Absent on pre-TA028 query payloads (decode defaults to null).
    */
   readonly phaseBoundary: DevelopmentRunPhaseBoundary | null;
   /**
-   * TA030 campaign resource budget. Absent on pre-TA030 payloads (decode
-   * defaults to null). Null when the campaign froze no budget policy.
+   * Campaign resource budget. Null when the campaign froze no budget policy.
    */
   readonly resourceBudget: DevelopmentRunResourceBudgetStatus | null;
   /** Null when this campaign was launched without a task-count window. */
@@ -333,21 +218,10 @@ export interface DevelopmentRunAuthorityIdentity {
 }
 
 /**
- * Campaign closed at ReadyForCommit — TA016 / pre-patch replay only.
- * Workflow is CLOSED; no durable awaiting_manual_commit.
- */
-export interface ReadyForExplicitCommitResult
-  extends DevelopmentRunAuthorityIdentity {
-  readonly schemaVersion: typeof DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION;
-  readonly outcome: "ready_for_explicit_commit";
-  readonly readyForCommit: ReadyForCommitResult;
-}
-
-/**
  * Full autonomous campaign completed (all plan tasks accounted for).
  *
  * `completed` remains TA017 TrustedTaskCompletion[] only — never includes
- * legacy baseline entries. Optional `completionBaseline` exposes provenance.
+ * baseline entries. Optional `completionBaseline` exposes provenance.
  */
 export interface DevelopmentRunCampaignCompletedResult {
   readonly schemaVersion: typeof DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION;
@@ -361,7 +235,7 @@ export interface DevelopmentRunCampaignCompletedResult {
   readonly completed: readonly TrustedTaskCompletion[];
   /**
    * Explicit baseline provenance when the campaign was adopted.
-   * Absent on pre-TA019 / baseline-empty campaigns (backward compatible).
+   * Absent on campaigns without a baseline.
    */
   readonly completionBaseline?: TrustedDevelopmentCompletionBaselineV1 | null;
 }
@@ -438,7 +312,6 @@ export interface DevelopmentRunSupervisorFailedResult {
 }
 
 export type DevelopmentRunResult =
-  | ReadyForExplicitCommitResult
   | DevelopmentRunCampaignCompletedResult
   | DevelopmentRunBlockedResult
   | DevelopmentRunCancelledResult

@@ -40,8 +40,6 @@ import {
 } from "../src/contracts/development-runtime-identity.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
   type TrustedTaskCompletion,
 } from "../src/contracts/development-run.js";
 import {
@@ -62,7 +60,6 @@ import {
 } from "../src/plan/index.js";
 import {
   buildDevelopmentRunCheckpoint,
-  checkpointRequiredRuntimeIdentity,
   DevelopmentRunCheckpointError,
 } from "../src/pure/development-run-checkpoint.js";
 import {
@@ -101,6 +98,7 @@ import {
   fakeDevelopmentRuntimeFreshnessProof,
   TEST_DEVELOPMENT_RUNTIME_IDENTITY,
 } from "./helpers/ta026-runtime-freshness.js";
+import { NO_CHECKPOINT_OPTIONS } from "./helpers/development-run-formats.js";
 
 function resolvePackageRoot(): string {
   let dir = __dirname;
@@ -603,11 +601,12 @@ describe("TA026 wire contract", () => {
       completionBaseline: null,
       requiredRuntimeIdentity: valid,
     });
-    assert.equal(built.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3);
-    assert.equal(checkpointRequiredRuntimeIdentity(built), valid);
+    assert.equal(built.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
+    assert.equal(built.requiredRuntimeIdentity, valid);
 
     const decoded = decodeDevelopmentRunCheckpoint({
-      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+      schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+      ...NO_CHECKPOINT_OPTIONS,
       plan,
       completed: [c1],
       completionBaseline: null,
@@ -617,7 +616,7 @@ describe("TA026 wire contract", () => {
       status: "running",
       requiredRuntimeIdentity: valid,
     });
-    assert.equal(checkpointRequiredRuntimeIdentity(decoded), valid);
+    assert.equal(decoded.requiredRuntimeIdentity, valid);
   });
 
   it("rejects wrong prefix", () => {
@@ -682,13 +681,14 @@ describe("TA026 wire contract", () => {
     assert.equal(isDevelopmentRuntimeIdentityDigest("x".repeat(10_000)), false);
   });
 
-  it("rejects malformed checkpoint v3 requiredRuntimeIdentity", () => {
+  it("rejects malformed checkpoint requiredRuntimeIdentity", () => {
     const plan = buildThreeTaskPlan();
     const [c1] = buildValidThreeCompletions(plan);
     assert.throws(
       () =>
         decodeDevelopmentRunCheckpoint({
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan,
           completed: [c1],
           completionBaseline: null,
@@ -1533,8 +1533,8 @@ describe("TA026 Continue-As-New pure", () => {
       completionBaseline: null,
       requiredRuntimeIdentity: frozenA,
     });
-    assert.equal(hop1.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3);
-    assert.equal(checkpointRequiredRuntimeIdentity(hop1), frozenA);
+    assert.equal(hop1.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
+    assert.equal(hop1.requiredRuntimeIdentity, frozenA);
 
     const hop1Decoded = decodeDevelopmentRunCheckpoint(hop1);
     const hop1Classified = classifyDevelopmentRunInvocation({
@@ -1544,12 +1544,12 @@ describe("TA026 Continue-As-New pure", () => {
     assert.equal(hop1Classified.kind, "continuation");
     if (hop1Classified.kind === "continuation") {
       assert.equal(
-        checkpointRequiredRuntimeIdentity(hop1Classified.checkpoint),
+        hop1Classified.checkpoint.requiredRuntimeIdentity,
         frozenA,
       );
     }
 
-    const carried = checkpointRequiredRuntimeIdentity(hop1);
+    const carried = hop1.requiredRuntimeIdentity;
     const hop2 = buildDevelopmentRunCheckpoint({
       plan,
       completed: [c1, c2],
@@ -1559,7 +1559,7 @@ describe("TA026 Continue-As-New pure", () => {
       completionBaseline: null,
       requiredRuntimeIdentity: carried!,
     });
-    assert.equal(checkpointRequiredRuntimeIdentity(hop2), frozenA);
+    assert.equal(hop2.requiredRuntimeIdentity, frozenA);
 
     const hop3 = buildDevelopmentRunCheckpoint({
       plan,
@@ -1568,42 +1568,14 @@ describe("TA026 Continue-As-New pure", () => {
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       completionBaseline: null,
-      requiredRuntimeIdentity: checkpointRequiredRuntimeIdentity(hop2)!,
+      requiredRuntimeIdentity: hop2.requiredRuntimeIdentity!,
     });
-    assert.equal(hop3.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3);
-    assert.equal(checkpointRequiredRuntimeIdentity(hop3), frozenA);
-    assert.notEqual(checkpointRequiredRuntimeIdentity(hop3), identityB());
+    assert.equal(hop3.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
+    assert.equal(hop3.requiredRuntimeIdentity, frozenA);
+    assert.notEqual(hop3.requiredRuntimeIdentity, identityB());
   });
 
-  it("legacy v1/v2 checkpoints omit identity (replay-compatible null)", () => {
-    const plan = buildThreeTaskPlan();
-    const [c1] = buildValidThreeCompletions(plan);
-
-    const v1 = buildDevelopmentRunCheckpoint({
-      plan,
-      completed: [c1],
-      executionBaseRevision: c1.committedRevision,
-      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-    });
-    assert.equal(v1.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
-    assert.equal(checkpointRequiredRuntimeIdentity(v1), null);
-    assert.ok(!("requiredRuntimeIdentity" in v1));
-
-    const v2 = buildDevelopmentRunCheckpoint({
-      plan,
-      completed: [c1],
-      executionBaseRevision: c1.committedRevision,
-      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      completionBaseline: null,
-    });
-    assert.equal(v2.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2);
-    assert.equal(checkpointRequiredRuntimeIdentity(v2), null);
-    assert.ok(!("requiredRuntimeIdentity" in v2));
-  });
-
-  it("malformed, empty, and non-canonical v3 cannot erase TA026 authority", () => {
+  it("malformed, empty, and non-canonical identities cannot erase TA026 authority", () => {
     const plan = buildThreeTaskPlan();
     const [c1] = buildValidThreeCompletions(plan);
 
@@ -1626,7 +1598,8 @@ describe("TA026 Continue-As-New pure", () => {
     assert.throws(
       () =>
         decodeDevelopmentRunCheckpoint({
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan,
           completed: [c1],
           completionBaseline: null,
@@ -1642,7 +1615,8 @@ describe("TA026 Continue-As-New pure", () => {
     assert.throws(
       () =>
         decodeDevelopmentRunCheckpoint({
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan,
           completed: [c1],
           completionBaseline: null,
@@ -1660,7 +1634,8 @@ describe("TA026 Continue-As-New pure", () => {
         classifyDevelopmentRunInvocation({
           continuedFromExecutionRunId: uuidV4For(9200),
           rawPayload: {
-            schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
+            schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+            ...NO_CHECKPOINT_OPTIONS,
             plan,
             completed: [c1],
             completionBaseline: null,

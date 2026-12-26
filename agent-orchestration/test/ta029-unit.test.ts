@@ -143,6 +143,7 @@ import {
 } from "../src/reviewer/index.js";
 import type { ReviewerProvider } from "../src/reviewer/providers/index.js";
 import { acceptedReviewResult } from "./helpers/ta006-fixtures.js";
+import { unavailableInvocationUsage } from "../src/pure/resource-usage.js";
 
 const boundary = (code = "orchestration_invariant_failed") => (e: unknown) =>
   isOrchestrationBoundaryError(e) && e.code === code;
@@ -1017,7 +1018,7 @@ describe("TA029 decode provenance exactness", () => {
     assert.throws(
       () =>
         decodeModelInvocationProvenance({
-          schemaVersion: "model-invocation-provenance/1",
+          schemaVersion: "model-invocation-provenance/2",
           prompt: "secret",
         }),
       DecodeError,
@@ -1740,7 +1741,7 @@ function ta029ProvenanceRecord(
   overrides: Partial<ModelInvocationProvenance> = {},
 ): ModelInvocationProvenance {
   return decodeModelInvocationProvenance({
-    schemaVersion: "model-invocation-provenance/1",
+    schemaVersion: "model-invocation-provenance/2",
     taskKey: "t123",
     role: "executor",
     backend: "codex",
@@ -1757,6 +1758,7 @@ function ta029ProvenanceRecord(
     outcome: "completed",
     backendInvocationId: null,
     usage: { inputTokens: null, outputTokens: null },
+    resourceUsage: unavailableInvocationUsage(),
     ...overrides,
   });
 }

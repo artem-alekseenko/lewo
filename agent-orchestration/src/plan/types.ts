@@ -23,7 +23,7 @@ export interface TrustedPlanTask {
   readonly ordinal: number;
   /**
    * Frozen source-plan phase identity (`phase-{n}`). Required on TA028-native
-   * snapshots; absent only on pre-TA028 replay/legacy compact rows. Mixed
+   * snapshots; absent only when the plan has no phases. Mixed
    * presence is forbidden.
    */
   readonly phaseKey?: string;

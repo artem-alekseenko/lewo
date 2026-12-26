@@ -54,7 +54,6 @@ import {
   type CampaignResourceBudgetStateV1,
   type DevelopmentRunResourceBudgetStatus,
 } from "../contracts/campaign-resource-budget.js";
-import { assertCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
 import type { RunTaskInput, TreeRevision } from "../contracts/identifiers.js";
 import { decodeTrustedTaskExecutionAuthority } from "../decode/development-run.js";
 import {
@@ -75,11 +74,6 @@ import {
 import { projectBaselineForEligibility } from "../pure/development-completion-baseline.js";
 import {
   buildDevelopmentRunCheckpoint,
-  checkpointCompletionBaseline,
-  checkpointRequiredRuntimeIdentity,
-  checkpointResourceBudget,
-  checkpointTaskBatch,
-  checkpointPhaseWindow,
   DevelopmentRunCheckpointError,
 } from "../pure/development-run-checkpoint.js";
 import {
@@ -192,7 +186,9 @@ function baselineCount(
   return baseline?.tasks.length ?? 0;
 }
 
-function toStatus(state: DevelopmentRunState): DevelopmentRunStatus {
+function toStatus(
+  state: DevelopmentRunState,
+): Omit<DevelopmentRunStatus, "sourcePlanLocator"> {
   return {
     stage: state.stage,
     planDigest: state.planDigest,
@@ -312,7 +308,6 @@ export async function DevelopmentRunWorkflow(
 
   if (classified.kind === "continuation") {
     const checkpoint: DevelopmentRunCheckpoint = classified.checkpoint;
-    assertCurrentOrchestrationPolicy(checkpoint.orchestrationPolicyVersion);
     assertDevelopmentRunWorkflowIdMatches(
       info.workflowId,
       checkpoint.plan.sourceRepositoryKey,
@@ -322,27 +317,22 @@ export async function DevelopmentRunWorkflow(
       plan: checkpoint.plan,
       executionBaseRevision: checkpoint.executionBaseRevision,
       completed: checkpoint.completed,
-      completionBaseline: checkpointCompletionBaseline(checkpoint),
+      completionBaseline: checkpoint.completionBaseline,
       orchestrationPolicyVersion: checkpoint.orchestrationPolicyVersion,
       policyVersion: checkpoint.policyVersion,
       runTaskRequestCorrelationId: uuid4(),
-      // TA026: preserve exact frozen identity from checkpoint v3.
-      // Pre-TA026 v1/v2 checkpoints genuinely lack the field → null (replay).
-      // Never synthesize null for a v3/malformed TA026 continuation (decode
-      // already fail-closes missing/empty identity on v3).
-      requiredRuntimeIdentity: checkpointRequiredRuntimeIdentity(checkpoint),
+      requiredRuntimeIdentity: checkpoint.requiredRuntimeIdentity,
       forcedTaskKey: null,
       isTaskRetryAttempt: false,
-      resourceBudget: checkpointResourceBudget(checkpoint),
-      taskBatch: checkpointTaskBatch(checkpoint),
-      phaseWindow: checkpointPhaseWindow(checkpoint),
+      resourceBudget: checkpoint.resourceBudget,
+      taskBatch: checkpoint.taskBatch,
+      phaseWindow: checkpoint.phaseWindow,
       recoveryContext: undefined,
     };
     return runOneTaskCampaign(ctx);
   }
 
   const input: DevelopmentRunInput = classified.input;
-  assertCurrentOrchestrationPolicy(input.orchestrationPolicyVersion);
   assertDevelopmentRunWorkflowIdMatches(
     info.workflowId,
     input.plan.sourceRepositoryKey,
@@ -411,7 +401,7 @@ async function runOneTaskCampaign(
     taskBatch: toCampaignTaskBatchStatus(ctx.taskBatch),
   };
 
-  setHandler(getDevelopmentRunStatus, () => ({
+  setHandler(getDevelopmentRunStatus, (): DevelopmentRunStatus => ({
     ...toStatus(state),
     sourcePlanLocator: working.plan.sourcePlanLocator,
   }));
@@ -487,9 +477,8 @@ async function runOneTaskCampaign(
   }
 
   // TA026: bind frozen campaign identity to the live Worker generation before
-  // any task selection / prove / Git work. Skip only when absent (pre-TA026
-  // replay or legacy Continue-As-New without frozen identity). When present
-  // (initial TA026 start or every TA026 continuation Run), assert before work.
+  // any task selection / prove / Git work. Skip only when the campaign was
+  // started without a frozen identity.
   if (ctx.requiredRuntimeIdentity !== null) {
     try {
       await plan.assertDevelopmentRuntimeIdentity({
@@ -913,8 +902,8 @@ async function runOneTaskCampaign(
       /** Explicit `checkoutSynchronization.status === "failed"`. */
       readonly checkoutSynchronizationFailed: boolean;
       /**
-       * Raw CommittedResult omitted checkoutSynchronization (legacy wire).
-       * Under TA025 this is UNPROVEN — not equivalent to explicit not_required.
+       * Raw CommittedResult omitted checkoutSynchronization.
+       * This is UNPROVEN — not equivalent to explicit not_required.
        */
       readonly checkoutSynchronizationUnproven: boolean;
       /** Exact successful CommitTask targetRef (settlement authority). */
@@ -1330,71 +1319,18 @@ async function runOneTaskCampaign(
     // Tasks remain — Continue-As-New at safe between-task boundary.
     let checkpoint;
     try {
-      const frozenIdentity = working.requiredRuntimeIdentity;
-      const carryIdentity = frozenIdentity !== null;
-      const carryBudget =
-        working.resourceBudget !== null &&
-        carryIdentity;
-      const carryTaskBatch = working.taskBatch !== null && carryIdentity;
-      const carryPhaseWindow = working.phaseWindow !== null && carryIdentity;
-      if (working.resourceBudget !== null && !carryBudget) {
-        return supervisorFail(
-          working,
-          "campaign_invariant_failed",
-          {
-            taskKey: selected.taskKey,
-            definitionDigest: authority.definitionDigest,
-            sourceRunTaskWorkflowId: childHandle.workflowId,
-            sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
-            commitWorkflowId: settlement.commitWorkflowId,
-          },
-        );
-      }
-      if (working.taskBatch !== null && !carryTaskBatch) {
-        return supervisorFail(
-          working,
-          "campaign_invariant_failed",
-          {
-            taskKey: selected.taskKey,
-            definitionDigest: authority.definitionDigest,
-            sourceRunTaskWorkflowId: childHandle.workflowId,
-            sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
-            commitWorkflowId: settlement.commitWorkflowId,
-          },
-        );
-      }
-      if (working.phaseWindow !== null && !carryPhaseWindow) {
-        return supervisorFail(working, "campaign_invariant_failed", {
-          taskKey: selected.taskKey,
-          definitionDigest: authority.definitionDigest,
-          sourceRunTaskWorkflowId: childHandle.workflowId,
-          sourceRunTaskFirstExecutionRunId: firstExecutionRunId,
-          commitWorkflowId: settlement.commitWorkflowId,
-        });
-      }
       checkpoint = buildDevelopmentRunCheckpoint({
         plan: working.plan,
         completed: nextCompleted,
         executionBaseRevision: nextExecutionBaseRevision,
         orchestrationPolicyVersion: working.orchestrationPolicyVersion,
         policyVersion: working.policyVersion,
-        // Explicit null|baseline ⇒ schema v2 under TA019; omit for pre-TA019.
-        // TA026 v3 always requires explicit completionBaseline (including null).
         completionBaseline: working.completionBaseline,
-        // TA026: carry the exact frozen campaign identity into checkpoint v3.
-        // Never recompute. Omit when absent so legacy v1/v2 shape is preserved.
-        ...(carryIdentity
-          ? { requiredRuntimeIdentity: frozenIdentity }
-          : {}),
-        ...(carryTaskBatch || carryPhaseWindow
-          ? {
-              ...(carryBudget ? { resourceBudget: working.resourceBudget } : {}),
-              ...(carryTaskBatch ? { taskBatch: working.taskBatch! } : {}),
-              ...(carryPhaseWindow ? { phaseWindow: working.phaseWindow! } : {}),
-            }
-          : carryBudget
-            ? { resourceBudget: working.resourceBudget }
-            : {}),
+        // Carry the exact identity frozen at campaign start. Never recompute it.
+        requiredRuntimeIdentity: working.requiredRuntimeIdentity,
+        resourceBudget: working.resourceBudget,
+        taskBatch: working.taskBatch,
+        phaseWindow: working.phaseWindow,
       });
     } catch (error) {
       if (

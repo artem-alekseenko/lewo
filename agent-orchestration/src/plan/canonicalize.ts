@@ -2,7 +2,7 @@
  * Versioned Speckit task-definition canonicalization + digests (TA015).
  *
  * Canonicalization version: `task-definition/speckit-v1`
- * Plan snapshot versions: `task-plan/v1` (legacy, no phaseKey) and
+ * Plan snapshot versions: `task-plan/v1` (no phaseKey) and
  * `task-plan/v2` (TA028-native, every task carries frozen phaseKey).
  *
  * Checkbox state (`[ ]` / `[x]` / `[X]`) is excluded from the canonical
@@ -37,9 +37,9 @@ import type {
 
 export const TASK_DEFINITION_SCHEMA_VERSION =
   "task-definition/speckit-v1" as const;
-/** Pre-TA028 compact plan body (no phaseKey). */
+/** Compact plan body (no phaseKey). */
 export const TASK_PLAN_SCHEMA_VERSION = "task-plan/v1" as const;
-/** TA028-native compact plan body (every task carries frozen phaseKey). */
+/** compact plan body (every task carries frozen phaseKey). */
 export { TASK_PLAN_SCHEMA_VERSION_V2 } from "./phase.js";
 
 /**
@@ -76,8 +76,8 @@ export function digestTaskDefinitionV1(
  * Compact plan-manifest preimage for planDigest.
  * Excludes planDigest itself. Task order is ordinal/document order.
  *
- * `task-plan/v1` — legacy/pre-TA028 rows (no phaseKey).
- * `task-plan/v2` — TA028-native rows (phaseKey required on every task).
+ * `task-plan/v1` — rows (no phaseKey).
+ * `task-plan/v2` — rows (phaseKey required on every task).
  * `task-plan/v3` — same task rows plus a frozen ordinary-checks authority.
  * Mixed phase presence fails closed. Omitting verificationAuthority keeps
  * the v1/v2 preimage byte-identical.

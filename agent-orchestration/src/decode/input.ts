@@ -1,11 +1,9 @@
 import type { RunTaskInput, TaskRecoveryContext } from "../contracts/identifiers.js";
 import { decodeTaskContinuationScope } from "./task-continuation.js";
 import {
-  REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS,
   SUPPORTED_AGENT_POLICY_VERSION,
   SUPPORTED_ORCHESTRATION_POLICY_VERSION,
   isCurrentOrchestrationPolicyVersion,
-  isReplayCompatibleOrchestrationPolicyVersion,
   type AgentPolicyVersion,
   type OrchestrationPolicyVersion,
 } from "../contracts/enums.js";
@@ -23,7 +21,7 @@ import {
 
 /**
  * New-start authority: operator-controlled execution must select the current
- * orchestration policy. Historical 1.0.0 is not selectable here.
+ * orchestration policy.
  */
 export function assertCurrentOrchestrationPolicyVersion(
   version: unknown,
@@ -42,8 +40,8 @@ export function assertCurrentOrchestrationPolicyVersion(
  * taskDefinitionAuthority (campaign-only; TA016).
  *
  * New-start OrchestrationPolicyVersion must equal the current supported
- * version. Unknown / legacy versions reject with typed StartRejectionError
- * before any Temporal start RPC. Replay of already-recorded input uses
+ * version. Any other version rejects with typed StartRejectionError
+ * before any Temporal start RPC. The Workflow decodes its own input with
  * {@link decodeRunTaskWorkflowInput}.
  */
 export function decodeRunTaskInput(
@@ -77,18 +75,13 @@ export function decodeRunTaskInput(
 
   return decodeRunTaskInputCore(value, label, {
     allowAuthority: false,
-    policyAuthority: "current-start",
   });
 }
 
 /**
- * Decode RunTaskWorkflow boundary input: legacy direct OR campaign-authorized.
+ * Decode RunTaskWorkflow boundary input: direct OR campaign-authorized.
  * When taskDefinitionAuthority is present it is structurally decoded; parent
  * proof remains a Workflow-side Temporal invariant.
- *
- * Structural decode remains replay-compatible (`1.0.0 | 1.1.0`). Native
- * Workflow histories overlay `ta030-current-orchestration-policy-v1` and
- * reject a brand-new 1.0.0 execution. A fresh Temporal start is not replay.
  */
 export function decodeRunTaskWorkflowInput(
   value: unknown,
@@ -113,7 +106,6 @@ export function decodeRunTaskWorkflowInput(
 
   return decodeRunTaskInputCore(value, label, {
     allowAuthority: true,
-    policyAuthority: "replay",
   });
 }
 
@@ -187,7 +179,6 @@ function decodeRunTaskInputCore(
   label: string,
   options: {
     allowAuthority: boolean;
-    policyAuthority: "current-start" | "replay";
   },
 ): RunTaskInput {
   if (typeof value.repositoryKey !== "string") {
@@ -206,18 +197,7 @@ function decodeRunTaskInputCore(
     failDecode(`${label}.orchestrationPolicyVersion: must be string`);
   }
 
-  if (options.policyAuthority === "current-start") {
-    assertCurrentOrchestrationPolicyVersion(value.orchestrationPolicyVersion);
-  } else if (
-    !isReplayCompatibleOrchestrationPolicyVersion(
-      value.orchestrationPolicyVersion,
-    )
-  ) {
-    throw new StartRejectionError(
-      "unknown_orchestration_policy_version",
-      `supported=${REPLAY_COMPATIBLE_ORCHESTRATION_POLICY_VERSIONS.join("|")} got=${value.orchestrationPolicyVersion}`,
-    );
-  }
+  assertCurrentOrchestrationPolicyVersion(value.orchestrationPolicyVersion);
 
   if (value.policyVersion !== SUPPORTED_AGENT_POLICY_VERSION) {
     throw new StartRejectionError(

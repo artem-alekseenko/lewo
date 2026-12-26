@@ -12,7 +12,7 @@ import { executorOutcomeLeafName } from "./outcome.js";
  *
  * Campaign path (TA016): when `frozenDefinitionCanonicalUtf8` is provided, the
  * instruction includes an authoritative frozen-definition section. Legacy path
- * without it remains byte-compatible with pre-TA016 instructions.
+ * without it remains byte-compatible with ordinary instructions.
  *
  * TA022: nested outcome schema text comes only from
  * {@link buildExecutorOutcomeProtocolDescription} (shared with correction via

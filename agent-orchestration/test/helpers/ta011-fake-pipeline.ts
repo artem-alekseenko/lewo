@@ -1,5 +1,5 @@
 import { ApplicationFailure } from "@temporalio/common";
-import { resolveOrchestrationPolicy, SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../../src/contracts/enums.js";
+import { ORCHESTRATION_POLICY } from "../../src/contracts/enums.js";
 import type { RunCorrectionInput } from "../../src/contracts/executor.js";
 import type { RunExecutorInput } from "../../src/contracts/executor.js";
 import type { WorkspaceRef } from "../../src/contracts/identifiers.js";
@@ -141,7 +141,7 @@ export function createTa011FakeActivities(
       : unavailableInvocationUsage();
 
   let workspace: WorkspaceRef = workspaceRef("ws-ta011");
-  const currentPolicy = resolveOrchestrationPolicy(SUPPORTED_ORCHESTRATION_POLICY_VERSION);
+  const currentPolicy = ORCHESTRATION_POLICY;
   let changesRequiredRemaining =
     scenario === "one_changes_required" ||
     scenario === "every_task_one_changes_required"

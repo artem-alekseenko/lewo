@@ -39,8 +39,6 @@ export {
 } from "./implementation-source.js";
 export {
   canonicalizeReviewSnapshotAuthorizationPayload,
-  canonicalizeReviewSnapshotAuthorizationPayloadV1,
-  canonicalizeReviewSnapshotAuthorizationPayloadV2,
   sha256AuthorizationDigest,
   verifyAuthorizationDigest,
 } from "./review-snapshot-authorization.js";

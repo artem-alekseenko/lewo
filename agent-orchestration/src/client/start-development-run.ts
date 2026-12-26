@@ -305,7 +305,7 @@ export async function startDevelopmentRunWorkflow(
   request: StartDevelopmentRunRequest,
   deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
-  // Current-start authority: reject legacy 1.0.0 before Git bind, freshness,
+  // Current-start authority: reject any other policy before Git bind, freshness,
   // or Temporal Workflow creation.
   assertCurrentOrchestrationPolicyVersion(request.orchestrationPolicyVersion);
 
@@ -385,7 +385,7 @@ export async function adoptDevelopmentRunWorkflow(
   request: AdoptDevelopmentRunRequest,
   deps?: DevelopmentRunStartFreshnessDeps,
 ): Promise<StartDevelopmentRunResponse> {
-  // Current-start authority: reject legacy 1.0.0 before Git bind, freshness,
+  // Current-start authority: reject any other policy before Git bind, freshness,
   // or Temporal Workflow creation.
   assertCurrentOrchestrationPolicyVersion(request.orchestrationPolicyVersion);
 

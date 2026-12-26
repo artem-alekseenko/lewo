@@ -8,7 +8,6 @@ import { failBoundary } from "../storage/errors.js";
 import { isInsideRoot } from "../storage/safe-path.js";
 import { sha256HexDigest } from "../validate/hash.js";
 import type { ExecutorDraftReportContentV1 } from "./draft-report-content.js";
-import { EMPTY_DRAFT_REPORT_CONTENT } from "./draft-report-content.js";
 import type {
   ExecutorProtocolDecoderCategory,
   ExecutorProtocolFailureClass,
@@ -434,10 +433,7 @@ export function decodeAgentOutcome(value: unknown): AgentOutcomeParsed {
     }
   }
   const schemaVersion = value.schemaVersion;
-  if (
-    schemaVersion !== "executor-agent-outcome/1" &&
-    schemaVersion !== "executor-agent-outcome/2"
-  ) {
+  if (schemaVersion !== "executor-agent-outcome/2") {
     throw new DecodeError("executorAgentOutcome.schemaVersion unsupported");
   }
   if (typeof value.summary !== "string") {
@@ -461,7 +457,6 @@ export function decodeAgentOutcome(value: unknown): AgentOutcomeParsed {
       );
     }
     const reportContent = decodeDraftReadyReportContent({
-      schemaVersion,
       value,
       label,
     });
@@ -490,40 +485,20 @@ export function decodeAgentOutcome(value: unknown): AgentOutcomeParsed {
   throw new DecodeError("executorAgentOutcome.outcome invalid");
 }
 
-/**
- * v2 draft_ready requires reportContent (fail closed).
- * v1 draft_ready keeps legacy optional reportContent → EMPTY default.
- */
+/** draft_ready requires reportContent (fail closed). */
 function decodeDraftReadyReportContent(input: {
-  schemaVersion: "executor-agent-outcome/1" | "executor-agent-outcome/2";
   value: Record<string, unknown>;
   label: string;
 }): ExecutorDraftReportContentV1 {
-  if (input.schemaVersion === "executor-agent-outcome/2") {
-    if (
-      !("reportContent" in input.value) ||
-      input.value.reportContent === undefined
-    ) {
-      failDecode(
-        `${input.label}.reportContent: required for executor-agent-outcome/2 draft_ready`,
-      );
-    }
-    return decodeExecutorDraftReportContent(
-      input.value.reportContent,
-      `${input.label}.reportContent`,
+  if (input.value.reportContent === undefined) {
+    failDecode(
+      `${input.label}.reportContent: required for executor-agent-outcome/2 draft_ready`,
     );
   }
-  // Legacy v1: optional structured content for persisted/local compatibility.
-  if (
-    "reportContent" in input.value &&
-    input.value.reportContent !== undefined
-  ) {
-    return decodeExecutorDraftReportContent(
-      input.value.reportContent,
-      `${input.label}.reportContent`,
-    );
-  }
-  return EMPTY_DRAFT_REPORT_CONTENT;
+  return decodeExecutorDraftReportContent(
+    input.value.reportContent,
+    `${input.label}.reportContent`,
+  );
 }
 
 function resolveOutcomeLeafAbs(input: {

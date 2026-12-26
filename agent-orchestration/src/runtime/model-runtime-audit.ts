@@ -326,10 +326,8 @@ function collectProvenanceRows(
       if (!wanted.includes(record.taskKey)) {
         continue;
       }
-      const tokens = record.schemaVersion === "model-invocation-provenance/2"
-        ? record.resourceUsage.tokenUsage
-        : undefined;
-      const { status: tokenAccounting, ...tokenCounts } = tokens ?? {};
+      const { status: tokenAccounting, ...tokenCounts } =
+        record.resourceUsage.tokenUsage;
       rows.push({
         taskKey: record.taskKey,
         role: record.role,
@@ -344,7 +342,9 @@ function collectProvenanceRows(
         bindingBasis: "physical-provenance-taskKey",
         modelStatus: record.observedModelStatus,
         effortStatus: record.observedReasoningEffortStatus,
-        ...(tokenAccounting === undefined ? {} : { tokenAccounting, totalTokens: null, ...tokenCounts }),
+        tokenAccounting,
+        totalTokens: null,
+        ...tokenCounts,
       });
     } catch {
       continue;

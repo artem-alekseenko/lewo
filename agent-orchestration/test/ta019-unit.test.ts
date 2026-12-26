@@ -39,7 +39,6 @@ import {
 } from "../src/contracts/development-completion-baseline.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
   type DevelopmentCompletionBaselineSourceV1,
   type DevelopmentRunPauseReason,
   type DevelopmentRunSupervisorFailureKind,
@@ -101,8 +100,6 @@ import {
   DevelopmentRunCheckpointError,
   assertCompletionPrefix,
   buildDevelopmentRunCheckpoint,
-  checkpointCompletionBaseline,
-  isCheckpointV2,
 } from "../src/pure/development-run-checkpoint.js";
 import {
   TA019_RETRY_SAFE_DOCUMENTATION,
@@ -124,6 +121,7 @@ import {
   blockedReview,
   brandScope,
 } from "./helpers/ta011-fixtures.js";
+import { NO_CHECKPOINT_OPTIONS, runningCampaignStatus } from "./helpers/development-run-formats.js";
 
 const REPO_KEY = "ta019-demo";
 const PLAN_LOCATOR = "specs/demo/tasks.md";
@@ -756,10 +754,9 @@ describe("TA019 E — checkpoint v2 + completion prefix under a baseline", () =>
 
     assert.equal(
       checkpoint.schemaVersion,
-      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
     );
-    assert.equal(isCheckpointV2(checkpoint), true);
-    assert.equal(checkpointCompletionBaseline(checkpoint), baseline);
+    assert.equal(checkpoint.completionBaseline, baseline);
     assert.equal(checkpoint.completed.length, 1);
     assert.equal(checkpoint.completed[0]!.taskKey, "t004");
 
@@ -768,9 +765,9 @@ describe("TA019 E — checkpoint v2 + completion prefix under a baseline", () =>
     );
     assert.equal(
       decoded.schemaVersion,
-      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
     );
-    const decodedBaseline = checkpointCompletionBaseline(decoded);
+    const decodedBaseline = decoded.completionBaseline;
     assert.ok(decodedBaseline);
     assert.equal(decodedBaseline!.baselineDigest, baseline.baselineDigest);
   });
@@ -806,54 +803,34 @@ describe("TA019 E — checkpoint v2 + completion prefix under a baseline", () =>
     );
   });
 
-  it("v1 checkpoints stay baseline-free; v2 checkpoints accept an explicit null", () => {
+  it("a checkpoint without a baseline carries null, and a foreign baseline is rejected", () => {
     const { plan } = bindPlanFixture();
     const baseline = bindBaseline(plan, ["T001", "T002", "T003"]);
     const t004 = buildCompletion(plan, "t004", 14);
 
-    const v2Null = buildDevelopmentRunCheckpoint({
+    const t001 = buildCompletion(plan, "t001", 15);
+    const withoutBaseline = buildDevelopmentRunCheckpoint({
       plan,
-      completed: [
-        buildCompletion(plan, "t001", 15),
-      ],
-      executionBaseRevision: buildCompletion(plan, "t001", 15)
-        .committedRevision,
-      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
-      policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
-      completionBaseline: null,
-    });
-    assert.equal(
-      v2Null.schemaVersion,
-      DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
-    );
-    assert.equal(checkpointCompletionBaseline(v2Null), null);
-
-    const v1 = buildDevelopmentRunCheckpoint({
-      plan,
-      completed: [buildCompletion(plan, "t001", 16)],
-      executionBaseRevision: buildCompletion(plan, "t001", 16).committedRevision,
+      completed: [t001],
+      executionBaseRevision: t001.committedRevision,
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
     });
-    assert.equal(v1.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
-    assert.equal(isCheckpointV2(v1), false);
-    assert.equal(checkpointCompletionBaseline(v1), null);
+    assert.equal(withoutBaseline.completionBaseline, null);
 
-    // A v1 checkpoint may never smuggle a baseline field.
+    // The field itself is required.
+    const { completionBaseline: _omitted, ...incomplete } = withoutBaseline;
     assert.throws(
-      () =>
-        decodeDevelopmentRunCheckpoint({
-          ...v1,
-          completionBaseline: baseline,
-        }),
+      () => decodeDevelopmentRunCheckpoint(incomplete),
       (error: unknown) => error instanceof DecodeError,
     );
-    // A v2 checkpoint whose baseline belongs to a different plan fails closed.
+    // A checkpoint whose baseline belongs to a different plan fails closed.
     const other = bindPlanFixture();
     assert.throws(
       () =>
         decodeDevelopmentRunCheckpoint({
-          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
+          schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan: other.plan,
           completed: [t004],
           completionBaseline: baseline,
@@ -868,7 +845,7 @@ describe("TA019 E — checkpoint v2 + completion prefix under a baseline", () =>
 });
 
 // ---------------------------------------------------------------------------
-// F — start vs adopt input; status decode compatibility
+// F — start vs adopt input; status decode
 // ---------------------------------------------------------------------------
 
 describe("TA019 F — DevelopmentRunInput start vs adopt", () => {
@@ -901,15 +878,15 @@ describe("TA019 F — DevelopmentRunInput start vs adopt", () => {
     );
     assert.equal(adoptInput.completionBaseline!.tasks.length, 3);
 
-    // Pre-TA019 payloads (no key at all) still decode.
-    const legacyInput = decodeDevelopmentRunInput({
+    // An input without the key decodes as an ordinary start.
+    const ordinaryInput = decodeDevelopmentRunInput({
       plan,
       executionBaseRevision: plan.planSourceRevision,
       runTaskRequestCorrelationId: uuidV4For(23),
       orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
     });
-    assert.equal("completionBaseline" in legacyInput, false);
+    assert.equal("completionBaseline" in ordinaryInput, false);
   });
 
   it("rejects a baseline bound to a different plan and any completed[] injection", () => {
@@ -946,7 +923,7 @@ describe("TA019 F — DevelopmentRunInput start vs adopt", () => {
   });
 });
 
-describe("TA019 F — status decode accepts pre-TA019 and TA019 shapes", () => {
+describe("TA019 F — status decode requires the complete field set", () => {
   const planDigest = `sha256:${"a".repeat(64)}`;
   const baseStatus = {
     stage: "TASK_RUNNING" as const,
@@ -954,21 +931,28 @@ describe("TA019 F — status decode accepts pre-TA019 and TA019 shapes", () => {
     activeTaskKey: "t004",
     sourceRunTaskWorkflowId: buildWorkflowId(REPO_KEY, "t004"),
     sourceRunTaskFirstExecutionRunId: uuidV4For(31),
-    completedCount: 1,
+    ...runningCampaignStatus(1),
     executionBaseRevision: treeRevisionFor(31),
     commitWorkflowId: null,
   };
 
-  it("defaults the TA019 fields when replaying a pre-TA019 status", () => {
+  it("decodes a running status and rejects one with a missing field", () => {
     const status = decodeDevelopmentRunStatus(baseStatus);
     assert.equal(status.campaignStatus, "running");
-    assert.equal(status.baselineCompletedCount, 0);
     assert.equal(status.autonomousCompletedCount, 1);
     assert.equal(status.pauseReason, null);
-    assert.equal(status.resumeAllowed, false);
+    for (const key of Object.keys(baseStatus)) {
+      const incomplete: Record<string, unknown> = { ...baseStatus };
+      delete incomplete[key];
+      assert.throws(
+        () => decodeDevelopmentRunStatus(incomplete),
+        (error: unknown) => error instanceof DecodeError,
+        key,
+      );
+    }
   });
 
-  it("decodes the paused TA019 status with a bounded pause reason", () => {
+  it("decodes the paused status with a bounded pause reason", () => {
     const reasons: readonly DevelopmentRunPauseReason[] = [
       "operator_requested",
       "run_task_blocked",
@@ -993,18 +977,7 @@ describe("TA019 F — status decode accepts pre-TA019 and TA019 shapes", () => {
     }
   });
 
-  it("fails closed on partial / inconsistent TA019 status fields", () => {
-    // Partial set.
-    assert.throws(
-      () =>
-        decodeDevelopmentRunStatus({ ...baseStatus, campaignStatus: "paused" }),
-      (error: unknown) => error instanceof DecodeError,
-    );
-    // PAUSED stage without the TA019 field set.
-    assert.throws(
-      () => decodeDevelopmentRunStatus({ ...baseStatus, stage: "PAUSED" }),
-      (error: unknown) => error instanceof DecodeError,
-    );
+  it("fails closed on inconsistent status fields", () => {
     // paused without a reason.
     assert.throws(
       () =>

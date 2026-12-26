@@ -17,9 +17,8 @@ import type {
   WorkspaceRef,
 } from "../contracts/identifiers.js";
 import {
-  isReplayCompatibleOrchestrationPolicyVersion,
-  resolveOrchestrationPolicy,
-  type OrchestrationPolicyV1,
+  ORCHESTRATION_POLICY,
+  type OrchestrationPolicy,
   type WorkflowFailureCode,
 } from "../contracts/enums.js";
 import type { RunTaskResult } from "../contracts/results.js";
@@ -77,7 +76,6 @@ import {
   getRunStatus,
   requestCancellation,
 } from "./definitions.js";
-import { assertCurrentOrchestrationPolicy } from "./orchestration-policy-authority.js";
 import type { ModelInvocationResourceUsageV1 } from "../contracts/resource-usage.js";
 import {
   addRunTaskUsage,
@@ -153,8 +151,15 @@ function assertCampaignTaskDefinitionAuthority(
 export async function RunTaskWorkflow(
   rawInput: RunTaskInput,
 ): Promise<RunTaskResult> {
-  const input = decodeRunTaskWorkflowInput(rawInput);
-  assertCurrentOrchestrationPolicy(input.orchestrationPolicyVersion);
+  let input: RunTaskInput;
+  try {
+    input = decodeRunTaskWorkflowInput(rawInput);
+  } catch (error) {
+    throw ApplicationFailure.nonRetryable(
+      `RunTaskInput rejected: ${error instanceof Error ? error.message : "decode failed"}`,
+      "orchestration_invariant_failed",
+    );
+  }
   const info = workflowInfo();
 
   try {
@@ -202,9 +207,7 @@ export async function RunTaskWorkflow(
     pipelineScope.cancel();
   });
 
-  const policy = resolveAcceptedOrchestrationPolicy(
-    input.orchestrationPolicyVersion,
-  );
+  const policy = ORCHESTRATION_POLICY;
   let workspaceRef: WorkspaceRef | undefined;
   let committedTerminal: RunTaskResult | undefined;
   let lastDraft: { executionDraft: ArtifactBinding; workspaceChange: ArtifactBinding; snapshot: SnapshotObjectRef } | undefined;
@@ -346,7 +349,7 @@ export async function RunTaskWorkflow(
 
 async function runFullPipeline(args: {
   input: RunTaskInput;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
   getState: () => RunTaskWorkflowState;
   setState: (state: RunTaskWorkflowState) => void;
   setWorkspaceRef: (ref: WorkspaceRef) => void;
@@ -671,7 +674,7 @@ async function runModelWithRenderBudget(args: {
   trigger?: CorrectionTrigger;
   workspaceRef: WorkspaceRef;
   input: RunTaskInput;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
   getState: () => RunTaskWorkflowState;
   setState: (state: RunTaskWorkflowState) => void;
   recordInvocation: (usage?: ModelInvocationResourceUsageV1) => void;
@@ -767,7 +770,7 @@ async function assembleValidateAndReview(args: {
   workspaceRef: WorkspaceRef;
   input: RunTaskInput;
   taskContext: TrustedTaskContext;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
   source: ImplementationSourceProvenance;
   executionDraft: ArtifactBinding | null;
   workspaceChange: ArtifactBinding | null;
@@ -1011,7 +1014,7 @@ async function assembleValidateAndReview(args: {
 function tryAdmitCorrection(
   getState: () => RunTaskWorkflowState,
   setState: (state: RunTaskWorkflowState) => void,
-  policy: OrchestrationPolicyV1,
+  policy: OrchestrationPolicy,
 ):
   | { kind: "admitted" }
   | { kind: "blocked"; result: RunTaskResult } {
@@ -1044,18 +1047,6 @@ function tryAdmitCorrection(
     renderAttempt: admission.next.executorRenderAttempt,
   });
   return { kind: "admitted" };
-}
-
-function resolveAcceptedOrchestrationPolicy(
-  version: RunTaskInput["orchestrationPolicyVersion"],
-): OrchestrationPolicyV1 {
-  if (!isReplayCompatibleOrchestrationPolicyVersion(version)) {
-    throw ApplicationFailure.nonRetryable(
-      "unsupported orchestration policy version",
-      "orchestration_invariant_failed",
-    );
-  }
-  return resolveOrchestrationPolicy(version);
 }
 
 function treeRevisionFromSource(source: ImplementationSourceProvenance) {

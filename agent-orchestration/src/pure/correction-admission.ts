@@ -1,4 +1,4 @@
-import type { OrchestrationPolicyV1 } from "../contracts/enums.js";
+import type { OrchestrationPolicy } from "../contracts/enums.js";
 
 export interface CorrectionCounters {
   correctionAttempts: number;
@@ -27,7 +27,7 @@ export type CorrectionAdmissionDecision =
  */
 export function admitCorrection(input: {
   counters: CorrectionCounters;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
 }): CorrectionAdmissionDecision {
   if (input.counters.correctionAttempts >= input.policy.maxCorrectionAttempts) {
     return {
@@ -48,14 +48,14 @@ export function admitCorrection(input: {
 
 export function canRetryExecutorRender(input: {
   renderAttempt: number;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
 }): boolean {
   return input.renderAttempt + 1 < input.policy.maxExecutorRenderAttempts;
 }
 
 export function canRetryReviewerRender(input: {
   renderAttempt: number;
-  policy: OrchestrationPolicyV1;
+  policy: OrchestrationPolicy;
 }): boolean {
   return input.renderAttempt + 1 < input.policy.maxReviewRenderAttempts;
 }

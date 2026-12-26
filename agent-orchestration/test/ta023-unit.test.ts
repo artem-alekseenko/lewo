@@ -14,7 +14,7 @@ import type { ExecutionScopeKey } from "../src/contracts/identifiers.js";
 import type { AgentReportTaskId } from "../src/contracts/identifiers.js";
 import type { ValidateReviewResultActivityResult } from "../src/contracts/report-validator-activity.js";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
-import { ORCHESTRATION_POLICY_V1 } from "../src/contracts/enums.js";
+import { ORCHESTRATION_POLICY } from "../src/contracts/enums.js";
 import { canRetryReviewerRender } from "../src/pure/correction-admission.js";
 import { decodeValidateReviewResultActivityResult } from "../src/decode/report-validator-activity.js";
 import { DecodeError } from "../src/decode/errors.js";
@@ -362,15 +362,15 @@ describe("TA023 B — strict schema retained (synthetic malformed)", () => {
 });
 
 describe("TA023 C — render budget + runtime diagnostics", () => {
-  it("render 0 invalid → retry; render 1 invalid → terminal; budget exactly 2", () => {
-    const policy = ORCHESTRATION_POLICY_V1;
-    assert.equal(policy.maxReviewRenderAttempts, 2);
+  it("render 1 invalid → retry; render 2 invalid → terminal; budget exactly 3", () => {
+    const policy = ORCHESTRATION_POLICY;
+    assert.equal(policy.maxReviewRenderAttempts, 3);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy }),
+      canRetryReviewerRender({ renderAttempt: 1, policy }),
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
   });
@@ -1210,15 +1210,15 @@ describe("TA023 H — real Activity path", () => {
 });
 
 describe("TA023 I — workflow retry / terminal with optional diagnostics", () => {
-  it("diagnostic presence does not alter render retry admission; budget remains 2", () => {
-    const policy = ORCHESTRATION_POLICY_V1;
-    assert.equal(policy.maxReviewRenderAttempts, 2);
+  it("diagnostic presence does not alter render retry admission; budget remains 3", () => {
+    const policy = ORCHESTRATION_POLICY;
+    assert.equal(policy.maxReviewRenderAttempts, 3);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy }),
+      canRetryReviewerRender({ renderAttempt: 1, policy }),
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
     // Admission ignores diagnostic payload shape entirely.
@@ -1247,12 +1247,12 @@ describe("TA023 I — workflow retry / terminal with optional diagnostics", () =
       true,
     );
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 1, policy }),
+      canRetryReviewerRender({ renderAttempt: 2, policy }),
       false,
     );
   });
 
-  it("pre-TA023 rejected result without protocolDiagnostic remains replayable", () => {
+  it("rejected result without protocolDiagnostic decodes", () => {
     const decoded = decodeValidateReviewResultActivityResult({
       kind: "rejected",
       code: "review_result_invalid",
@@ -1261,7 +1261,7 @@ describe("TA023 I — workflow retry / terminal with optional diagnostics", () =
     if (decoded.kind !== "rejected") return;
     assert.equal(decoded.protocolDiagnostic, undefined);
     assert.equal(
-      canRetryReviewerRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY_V1 }),
+      canRetryReviewerRender({ renderAttempt: 0, policy: ORCHESTRATION_POLICY }),
       true,
     );
   });

@@ -227,7 +227,9 @@ export function snapshotRef(input: {
 }): ReviewSnapshotRef {
   return {
     authorization: {
-      schemaVersion: "review-snapshot-authorization/1",
+      schemaVersion: "review-snapshot-authorization/2",
+      sourceRepositoryKey: "demo-repo",
+      sourceBaseRevision: "a".repeat(40),
       snapshotId: `snap.${String(input.logicalReviewAttempt)}${"a".repeat(63)}`,
       objectRef: {
         objectId: `obj.${"b".repeat(64)}`,

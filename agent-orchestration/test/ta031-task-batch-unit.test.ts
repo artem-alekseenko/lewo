@@ -9,9 +9,10 @@ import {
 } from "../src/pure/campaign-task-batch.js";
 import { evaluateCampaignContinuationPolicy } from "../src/pure/development-run-continuation-policy.js";
 import { parseDevelopmentAdoptCliArgv } from "../src/client/development-run-cli.js";
-import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
+import { SUPPORTED_AGENT_POLICY_VERSION,
+  SUPPORTED_ORCHESTRATION_POLICY_VERSION } from "../src/contracts/enums.js";
 import {
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
+  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
 } from "../src/contracts/development-run.js";
 import { brandDevelopmentRuntimeIdentityDigest } from "../src/contracts/development-runtime-identity.js";
 import { brandTaskDefinitionDigest } from "../src/decode/digests.js";
@@ -127,7 +128,7 @@ describe("TA031 task-count execution windows", () => {
     );
   });
 
-  it("carries the task window in a v5 checkpoint across Continue-As-New", () => {
+  it("carries the task window in the checkpoint across Continue-As-New", () => {
     const definitionDigest = brandTaskDefinitionDigest(
       `sha256:${"a".repeat(64)}`,
     );
@@ -167,7 +168,7 @@ describe("TA031 task-count execution windows", () => {
       plan,
       completed: [completion],
       executionBaseRevision: completion.committedRevision,
-      orchestrationPolicyVersion: "1.2.0",
+      orchestrationPolicyVersion: SUPPORTED_ORCHESTRATION_POLICY_VERSION,
       policyVersion: SUPPORTED_AGENT_POLICY_VERSION,
       completionBaseline: null,
       requiredRuntimeIdentity: brandDevelopmentRuntimeIdentityDigest(
@@ -176,12 +177,9 @@ describe("TA031 task-count execution windows", () => {
       resourceBudget: null,
       taskBatch: incrementCampaignTaskBatch(createCampaignTaskBatch(2)),
     });
-    assert.equal(checkpoint.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5);
+    assert.equal(checkpoint.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION);
     const decoded = decodeDevelopmentRunCheckpoint(checkpoint);
-    assert.equal(decoded.schemaVersion, DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5);
-    if (decoded.schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5) {
-      assert.equal(decoded.taskBatch.completedInRun, 1);
-      assert.equal(decoded.taskBatch.maxTasksPerRun, 2);
-    }
+    assert.equal(decoded.taskBatch?.completedInRun, 1);
+    assert.equal(decoded.taskBatch?.maxTasksPerRun, 2);
   });
 });

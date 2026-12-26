@@ -17,3 +17,15 @@ campaign is running or paused.
 | O10 | Run a campaign of two small tasks, with one pause and resume | Both commits are accepted |
 
 If a removal turns out to need a redesign, it is left in place and reported (L1).
+
+## Results
+
+O1 to O5 are done. One version remains of every campaign format: the checkpoint, the orchestration policy, the review authorization, the
+cleanup record, the executor draft, the agent outcome and the model invocation record.
+
+Left in place under L1, because their removal needs a change of many fixtures or of behaviour and they add no version branch to a Workflow:
+
+- a plan without phases or without the ordinary-checks authority is still accepted by the decoders; the present commands always write both;
+- `CommittedResult.checkoutSynchronization` may be absent, and then the campaign pauses as not proven;
+- `CommitAcceptedRevisionInput.commitMessageFormat` is optional; the CommitTask Workflow always sets it;
+- `LEWO_RUNTIME_MODE=production` and its configuration checks remain in the Workers, although no production deployment exists.
