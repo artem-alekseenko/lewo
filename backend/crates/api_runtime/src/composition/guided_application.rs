@@ -114,6 +114,8 @@ pub enum GuidedApplicationError {
     FirebaseInvalid,
     #[error("document origin binding is invalid")]
     DocumentOriginInvalid,
+    #[error("firebase project is not a valid host label for the content security policy")]
+    ContentSecurityPolicyProjectInvalid,
     #[error("guided test auth composition is invalid")]
     TestAuthInvalid,
     #[error("vocabulary configuration is invalid")]
@@ -373,7 +375,12 @@ pub(crate) fn build_guided_process_parts(
         document_origin,
     )
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
-    let assets = StaticAssetService::new(settings.static_assets.root.clone())?;
+    let content_security_policy =
+        static_content_security_policy(&settings.firebase_trust.project_id)?;
+    let assets = StaticAssetService::new(
+        settings.static_assets.root.clone(),
+        &content_security_policy,
+    )?;
     let readiness = ReadinessHandle::new(ReadinessState::Ready);
     let vocabulary = VocabularyComposition::from_settings(
         &settings,
@@ -401,6 +408,31 @@ pub(crate) fn build_guided_process_parts(
         synthetic_policy_command,
         vocabulary,
     })
+}
+
+/// `Content-Security-Policy` of every static file (FR-007); `project_id` names the
+/// Firebase sign-in frame `https://<project>.firebaseapp.com`.
+fn static_content_security_policy(project_id: &str) -> Result<String, GuidedApplicationError> {
+    if !is_host_label(project_id) {
+        return Err(GuidedApplicationError::ContentSecurityPolicyProjectInvalid);
+    }
+    Ok(format!(
+        "default-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; \
+         script-src 'self' https://apis.google.com; \
+         connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; \
+         frame-src https://{project_id}.firebaseapp.com; \
+         object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    ))
+}
+
+/// One DNS label: 1–63 lowercase letters, digits or hyphens, no hyphen at either end.
+fn is_host_label(label: &str) -> bool {
+    (1..=63).contains(&label.len())
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 pub(crate) fn assemble_guided_api_routes(parts: &GuidedProcessParts) -> Router {
@@ -903,6 +935,58 @@ mod tests {
             !source_text.contains(experiment_worker),
             "guided composition must not wire experiment delivery"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn static_content_security_policy_matches_fr_007_table() {
+        let policy = static_content_security_policy("lewo-test").expect("policy");
+        let mut directives: Vec<&str> = policy.split("; ").collect();
+        directives.sort_unstable();
+        assert_eq!(
+            directives,
+            [
+                "base-uri 'none'",
+                "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+                "default-src 'self'",
+                "form-action 'self'",
+                "frame-ancestors 'none'",
+                "frame-src https://lewo-test.firebaseapp.com",
+                "img-src 'self'",
+                "object-src 'none'",
+                "script-src 'self' https://apis.google.com",
+                "style-src 'self'",
+            ]
+        );
+        assert!(!policy.contains("unsafe-inline"));
+        assert!(!policy.contains("unsafe-eval"));
+    }
+
+    #[test]
+    fn static_content_security_policy_refuses_project_that_is_no_host_label() {
+        let too_long = "a".repeat(64);
+        for project in [
+            "", "-lewo", "lewo-", "Lewo", "lewo.app", "lewo/x", &too_long,
+        ] {
+            assert!(
+                matches!(
+                    static_content_security_policy(project),
+                    Err(GuidedApplicationError::ContentSecurityPolicyProjectInvalid)
+                ),
+                "{project:?} must be refused"
+            );
+        }
+        assert!(static_content_security_policy(&"a".repeat(63)).is_ok());
+    }
+
+    #[tokio::test]
+    async fn from_source_stops_when_project_is_no_host_label() {
+        let (source, dir) = guided_settings_source();
+        let source = source.with("LEWO_FIREBASE_PROJECT_ID", "a".repeat(64));
+        assert!(matches!(
+            GuidedApplication::from_source(&source),
+            Err(GuidedApplicationError::ContentSecurityPolicyProjectInvalid)
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 
