@@ -36,4 +36,4 @@ Goal and checkpoint: AC-US3-001; AC-US3-002 is the acceptance step of [plan.md](
 
 ## Phase 4: Present rules
 
-- [ ] T009 State the new behaviour in docs/specification: LRN-019 and KNO-021 for the confirmed event, LRN-023 for the deleted queues, and WEB-011 with a new rule WEB-021 for the policy and the ready checks. Remove the two matching items, the vocabulary queue and the content policy, from Not built in docs/specification/README.md, and the references to D-005, D-012 and D-013 from these rules. No other rule changes its number (FR-008) (depends: T003, T005, T008) (validation: cargo-test:specification_coverage)
+- [x] T009 State the new behaviour in docs/specification: LRN-019 and KNO-021 for the confirmed event, LRN-023 for the deleted queues, and WEB-011 with a new rule WEB-021 for the policy and the ready checks. Remove the two matching items, the vocabulary queue and the content policy, from Not built in docs/specification/README.md, and the references to D-005, D-012 and D-013 from these rules. No other rule changes its number (FR-008) (depends: T003, T005, T008) (validation: cargo-test:specification_coverage)
