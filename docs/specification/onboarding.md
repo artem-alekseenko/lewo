@@ -1,8 +1,8 @@
 # Onboarding
 
 Prefix `ONB`. This module describes the onboarding screen: its external contract, the screen document the backend issues, the negotiation
-with the capabilities a client reports, and the fallbacks of a client that cannot show a section. Coverage:
-[`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `SCR` and ADR-0003).
+with the capabilities a client reports, the fallbacks of a client that cannot show a section, the layout experiment and the onboarding
+events. Coverage: [`001.md`](../../specs/031-current-state-baseline/coverage/001.md) (rows with `SCR`, `EXP` and ADR-0003).
 
 The backend code is in `backend/crates/onboarding` (`domain/screen_document.rs`, `application/negotiate_screen_document.rs`) and is composed
 in `backend/crates/api_runtime/src/composition/resolve_onboarding_screen.rs`. The web client renders it from `web/src/features/onboarding`.
@@ -89,3 +89,88 @@ The language catalogue shown on the screen is LPR-001; the profile save the scre
   LPR-011.
 - **ONB-021**: The document carries message identifiers with bounded typed text, integer and number arguments and a bounded NFC fallback
   text; the server fallback texts are English. The client formats plurals and numbers for the presentation locale.
+
+## Experiments and events
+
+What is built and runs in the `api_runtime` process: the feature and experiment configuration, sticky assignment, the exposure gate of
+the web client, signed exposure timing, the event route `POST /api/v1/onboarding/events` with idempotent ingestion, the derivation of
+completions and abandonments, the daily analysis worker with its decision rule, and the stop of delivery after a protection regression.
+The code is in `backend/crates/onboarding/src/application` (`assign_experiment.rs`, `classify_exposure.rs`, `ingest_onboarding_event.rs`,
+`derive_experiment_outcomes.rs`, `decide_experiment.rs`, `stop_experiment_delivery.rs`), the worker in
+`backend/crates/api_runtime/src/workers/experiment_analysis_worker.rs` and the tables in `backend/migrations/onboarding/3001_onboarding.sql`.
+
+The seeded experiment is a draft and has not been started (ONB-024). Every onboarding on lewo.app is therefore guided, and no assignment,
+counted exposure or compact winner exists. Starting the experiment and the other parts that are not built are listed under "Not built" in
+`README.md`.
+
+### Configuration
+
+- **ONB-022**: The feature `language-profile-onboarding-enabled` and the experiment `language-profile-onboarding-layout` are separate rows
+  of separate tables. The feature is seeded enabled with the default behaviour `guided`. With the feature disabled, resolving a screen
+  returns HTTP 404 `resource_not_found` and creates no screen document, assignment or exposure, whatever the state of the experiment.
+- **ONB-023**: The experiment `language-profile-onboarding-layout` version `1` has the variants `guided` and `compact` with the weights
+  5000 and 5000 basis points, the assignment rule `layout-v1`, an outcome window of 24 hours and a review window of 90 days. Its status is
+  `draft`, `active`, `stopped` or `ended`, and at most one experiment row is `active`.
+- **ONB-024**: The migration seeds the experiment with the status `draft` and no start time. No route, command or worker of the product
+  moves it to `active`; only tests and `deploy/scripts/migration-rollback-rehearsal.sh` do so on their own databases. While it is not
+  `active`, or its row is missing, every user without a profile who passes product access and required consent receives guided onboarding
+  without an assignment, audited with the reason `experiment_inactive`. A malformed row gives guided onboarding audited with
+  `excluded_by_policy`.
+- **ONB-025**: The guided variant selects one role per section: native, learning and target languages each have their own selection
+  section before confirmation. The compact variant selects all roles in one `compact_language_profile_selector` section and shows
+  validation in place. The web client renders both.
+
+### Assignment
+
+- **ONB-026**: An assignment is created only while the experiment is `active`. Its bucket is the first eight bytes of SHA-256 over the
+  length-prefixed `ProductUserId`, experiment identifier, experiment version and assignment rule version, modulo 10000; a bucket below the
+  guided weight is `guided`, otherwise `compact`. The assignment is unique by user, experiment and version, and a stored row is reused and
+  never recomputed.
+- **ONB-027**: Only a user with confirmed adult experiment eligibility can be assigned. An ineligible, unknown or unavailable decision gives
+  guided onboarding without an assignment or exposure and does not block onboarding.
+- **ONB-028**: A new assignment is stored only if the experiment row is `active` in the same transaction; the insert takes a share lock on
+  that row. After a stop has committed, new onboarding is guided and no new assignment row is created.
+
+### Exposure
+
+- **ONB-029**: An assignment, the receipt of a document and its caching are not exposure. The web client sends
+  `experiment_variant_rendered` only when the required interactive control of the assigned variant is visible, present in the
+  accessibility tree and operable by keyboard; an assigned variant that is not rendered sends nothing.
+- **ONB-030**: A counted exposure is unique by user, experiment and version, and a retry returns the stored exposure. A rendered event
+  for the other variant, or with a forged, re-encoded or differently bound timing anchor, is `diagnostic_only`.
+- **ONB-031**: An assigned document carries a signed timing anchor, and the rendered event carries the elapsed milliseconds since the
+  anchor. When the event arrives before the document expiry and the receipt is between 2 seconds before and 30 seconds after
+  `anchoredAt + elapsed`, `canonicalExposureAt` is the receipt time. Otherwise `canonicalExposureAt` is `anchoredAt + elapsed` if that
+  is before the evidence deadline, at most 2 seconds after the receipt and at most 7 days before it. An invalid or expired anchor, a
+  binding mismatch, a clock discontinuity or an out-of-range time is `diagnostic_only` with a bounded reason; `occurredAt` is never the
+  canonical time.
+
+### Events
+
+- **ONB-032**: The closed event types are `onboarding_started` (first interactive content operable), `experiment_variant_rendered`
+  (ONB-029), `validation_error` (validation prevents progress or save), `onboarding_completed` (accepted first `LanguageSet`),
+  `onboarding_exited` (explicit exit after start and before completion), `safe_fallback_rendered` (local fallback operable) and
+  `synchronization_failed` (a profile mutation reaches a typed non-success result).
+- **ONB-033**: Every event carries `eventId`, `eventType`, `schemaVersion`, `occurredAt`, onboarding session, platform, application
+  version, screen document and correlation identifiers; events of an assigned document also carry the experiment and assignment, and
+  events of an operation its operation identifier. The server adds `receivedAt` and answers `recorded`, `counted` with
+  `canonicalExposureAt`, or `diagnostic_only` with a reason.
+- **ONB-034**: An exact retry of an event identifier returns the first result and counts once. The same identifier with another
+  canonical payload returns HTTP 409 `event_identifier_reused` and keeps the first result. Product facts count once by session for start
+  and exit, by session and document for fallback, by operation and result for synchronization failure and by accepted first
+  `LanguageSet` for completion; validation attempts stay distinct.
+
+### Analysis and stop
+
+- **ONB-035**: A counted exposure has one outcome after its 24-hour window from `canonicalExposureAt`: a completion when the first
+  accepted `LanguageSet` of the same user, session and document falls inside the window (its end excluded), otherwise one abandonment.
+  An exit gives the reason of the abandonment, never a second count, does not end the window early, and an exit without a counted
+  exposure is no outcome.
+- **ONB-036**: The analysis worker stores one immutable snapshot per experiment, version and daily cutoff, after all windows are mature and
+  the outbox is drained. Its decision is `safety_stopped` after a protection regression, and otherwise `compact_winner` only with at least
+  100 counted exposures per variant, a synchronization-failure rate of at most 2 %, a fallback rate of at most 1 %, compact validation and
+  abandonment rates at most 3 points above guided, a completion uplift of at least 5 points and a positive lower bound of the
+  Newcombe–Wilson 95 % interval; every other case, no counted exposure included, is `inconclusive`.
+- **ONB-037**: The database function `onboarding.stop_language_profile_onboarding_experiment_delivery()` moves an `active` experiment to
+  `stopped` with the reason `protection_regression` and an audit record in the same transaction, and answers `already_inactive` for any
+  other state. The worker calls it for a `safety_stopped` snapshot. Accepted profile data is not changed, and new onboarding is guided.

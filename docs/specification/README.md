@@ -23,6 +23,21 @@ This directory describes the product rules that are valid now, one file per modu
 A requirement has the identifier `<prefix>-<number>`, states one checkable rule and carries no task number. Behaviour that is not
 built is listed only under "Not built" in this file.
 
+## Not built
+
+### Onboarding
+
+- Starting the layout experiment: no route or command moves `language-profile-onboarding-layout` from `draft` to `active`, and the
+  activation conditions (passing contract, security, accessibility, localization and instrumentation tests, approved decisions, reliable
+  adult eligibility) are not checked by any code.
+- Recording a confirmed privacy, consent, security, child-safety, payment or accessibility regression: no route or command does it. The
+  analysis counts a protection regression only for an experiment row already stopped with `protection_regression`.
+- Reading the stored analysis snapshots: no route or command returns them.
+- A/A fixtures that compare instrumentation between the variants and between the online and offline timing paths.
+- An approved product configuration that selects a variant other than guided after the experiment has stopped, and the move to `ended`.
+
+## Coverage
+
 The coverage of each old specification is in
 [`specs/031-current-state-baseline/coverage/`](../../specs/031-current-state-baseline/coverage/), checked by
 `backend/crates/lewo_tests/tests/specification_coverage.rs`.
