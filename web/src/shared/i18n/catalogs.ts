@@ -10,61 +10,33 @@ export const PRESENTATION_LOCALES = ["en", "ar", "he"] as const;
 
 export type PresentationLocale = (typeof PRESENTATION_LOCALES)[number];
 
+/**
+ * Language names of the options of the embedded catalogue
+ * (backend/bootstrap/language-catalogue/catalogue.json): en, ru, sr, sr-Cyrl
+ * and sr-Latn. The key is the part of `localizedNameKey` after `language.`.
+ */
 const languageEn = {
   en: { name: "English" },
-  es: { name: "Spanish" },
-  ar: { name: "Arabic" },
-  de: { name: "German" },
-  fr: { name: "French" },
-  he: { name: "Hebrew" },
-  it: { name: "Italian" },
-  pt_br: { name: "Portuguese (Brazil)" },
-  pt_pt: { name: "Portuguese (Portugal)" },
   ru: { name: "Russian" },
   sr: { name: "Serbian" },
   sr_cyrl: { name: "Serbian (Cyrillic)" },
   sr_latn: { name: "Serbian (Latin)" },
-  zh: { name: "Chinese" },
-  zh_hans: { name: "Simplified Chinese" },
-  zh_hant: { name: "Traditional Chinese" },
 } as const;
 
 const languageAr = {
   en: { name: "الإنجليزية" },
-  es: { name: "الإسبانية" },
-  ar: { name: "العربية" },
-  de: { name: "الألمانية" },
-  fr: { name: "الفرنسية" },
-  he: { name: "العبرية" },
-  it: { name: "الإيطالية" },
-  pt_br: { name: "البرتغالية (البرازيل)" },
-  pt_pt: { name: "البرتغالية (البرتغال)" },
   ru: { name: "الروسية" },
   sr: { name: "الصربية" },
   sr_cyrl: { name: "الصربية (السيريلية)" },
   sr_latn: { name: "الصربية (اللاتينية)" },
-  zh: { name: "الصينية" },
-  zh_hans: { name: "الصينية المبسطة" },
-  zh_hant: { name: "الصينية التقليدية" },
 } as const;
 
 const languageHe = {
   en: { name: "אנגלית" },
-  es: { name: "ספרדית" },
-  ar: { name: "ערבית" },
-  de: { name: "גרמנית" },
-  fr: { name: "צרפתית" },
-  he: { name: "עברית" },
-  it: { name: "איטלקית" },
-  pt_br: { name: "פורטוגזית (ברזיל)" },
-  pt_pt: { name: "פורטוגזית (פורטוגל)" },
   ru: { name: "רוסית" },
   sr: { name: "סרבית" },
   sr_cyrl: { name: "סרבית (קירילית)" },
   sr_latn: { name: "סרבית (לטינית)" },
-  zh: { name: "סינית" },
-  zh_hans: { name: "סינית פשוטה" },
-  zh_hant: { name: "סינית מסורתית" },
 } as const;
 
 export const en = {

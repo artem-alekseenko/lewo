@@ -91,45 +91,55 @@ describe("i18n catalogs", () => {
   });
 
   it("shows a localized name and an autonym when both exist and differ", () => {
-    const arabicInEnglish = formatLanguageOptionLabel({
+    const russianInEnglish = formatLanguageOptionLabel({
       displayName: {
-        messageId: "language.ar.name",
-        fallbackText: "AR",
+        messageId: "language.ru.name",
+        fallbackText: "RU",
       },
-      nativeName: "العربية",
+      nativeName: "Русский",
       locale: "en",
     });
-    expect(arabicInEnglish).toEqual({ name: "Arabic", autonym: "العربية" });
+    expect(russianInEnglish).toEqual({ name: "Russian", autonym: "Русский" });
 
     const catalogueKey = formatLanguageOptionLabel({
       displayName: {
-        messageId: "language.ar",
-        fallbackText: "العربية",
+        messageId: "language.ru",
+        fallbackText: "Русский",
       },
-      nativeName: "العربية",
+      nativeName: "Русский",
       locale: "en",
     });
-    expect(catalogueKey).toEqual({ name: "Arabic", autonym: "العربية" });
+    expect(catalogueKey).toEqual({ name: "Russian", autonym: "Русский" });
     expect(
       formatLanguageOptionLabel({
         displayName: {
-          messageId: "language.he",
-          fallbackText: "עברית",
+          messageId: "language.sr_latn",
+          fallbackText: "Srpski",
         },
-        nativeName: "עברית",
+        nativeName: "Srpski",
         locale: "ar",
       }),
-    ).toEqual({ name: "العبرية", autonym: "עברית" });
+    ).toEqual({ name: "الصربية (اللاتينية)", autonym: "Srpski" });
+    expect(
+      formatLanguageOptionLabel({
+        displayName: {
+          messageId: "language.sr_cyrl",
+          fallbackText: "Српски",
+        },
+        nativeName: "Српски",
+        locale: "he",
+      }),
+    ).toEqual({ name: "סרבית (קירילית)", autonym: "Српски" });
 
-    const arabicInArabic = formatLanguageOptionLabel({
+    const englishInEnglish = formatLanguageOptionLabel({
       displayName: {
-        messageId: "language.ar.name",
-        fallbackText: "AR",
+        messageId: "language.en.name",
+        fallbackText: "EN",
       },
-      nativeName: "العربية",
-      locale: "ar",
+      nativeName: "English",
+      locale: "en",
     });
-    expect(arabicInArabic).toEqual({ name: "العربية" });
+    expect(englishInEnglish).toEqual({ name: "English" });
 
     const composed = formatLanguageOptionLabel({
       displayName: {
