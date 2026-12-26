@@ -954,31 +954,20 @@ fn document_time_window(
     ))
 }
 
-/// Right-to-left ISO 15924 script subtags (Unicode bidirectional class R/AL).
-const RTL_SCRIPTS: &[&str] = &["adlm", "arab", "hebr", "nkoo", "rohg", "syrc", "thaa"];
-
-/// Primary language subtags whose default script (CLDR likely subtags) is right-to-left.
-const RTL_LANGUAGES: &[&str] = &[
-    "ar", "ckb", "dv", "fa", "he", "iw", "ks", "ps", "sd", "ug", "ur", "yi",
-];
+/// Interface languages written right to left. The web application offers `ar` and `he`.
+const RTL_INTERFACE_LANGUAGES: &[&str] = &["ar", "he"];
 
 /// Direction of the interface locale itself.
 ///
 /// The interface locale is not a catalogue language, so its direction never comes from
-/// catalogue options. An explicit script subtag decides; without one the primary language's
-/// default script decides.
+/// catalogue options. The primary language subtag decides.
 fn presentation_direction(locale: &str) -> TextDirection {
-    let mut subtags = locale.split('-');
-    let language = subtags.next().unwrap_or_default().to_ascii_lowercase();
-    let script = subtags
+    let language = locale
+        .split('-')
         .next()
-        .filter(|subtag| subtag.len() == 4 && subtag.bytes().all(|b| b.is_ascii_alphabetic()))
-        .map(str::to_ascii_lowercase);
-    let rtl = match script {
-        Some(script) => RTL_SCRIPTS.contains(&script.as_str()),
-        None => RTL_LANGUAGES.contains(&language.as_str()),
-    };
-    if rtl {
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if RTL_INTERFACE_LANGUAGES.contains(&language.as_str()) {
         TextDirection::Rtl
     } else {
         TextDirection::Ltr
@@ -1371,15 +1360,12 @@ mod tests {
 
     #[test]
     fn presentation_direction_follows_the_interface_locale_not_the_catalogue() {
-        for rtl in ["ar", "he", "ar-EG", "fa", "ur-PK", "az-Arab", "en-Hebr"] {
+        for rtl in ["ar", "he", "ar-EG", "AR", "he-IL"] {
             assert_eq!(presentation_direction(rtl), TextDirection::Rtl, "{rtl}");
         }
-        for ltr in [
-            "en", "ru", "sr", "sr-Cyrl", "sr-Latn", "pt-BR", "ku", "ks-Deva",
-        ] {
+        for ltr in ["en", "en-US", "ru", "sr", "sr-Cyrl", "sr-Latn", ""] {
             assert_eq!(presentation_direction(ltr), TextDirection::Ltr, "{ltr}");
         }
-        assert_eq!(presentation_direction("az-arab"), TextDirection::Rtl);
     }
 
     use async_trait::async_trait;
