@@ -375,6 +375,38 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_migrator_embeds_one_initial_migration_per_module() {
+        let versions = expected_reviewed_migration_versions().expect("reviewed versions");
+        assert_eq!(versions, [1001, 2001, 3001, 4001, 5001, 6001, 7001]);
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let roles = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 4001)
+            .expect("roles 4001");
+        let sql = roles.sql.as_str().to_ascii_lowercase();
+        for role in [
+            "lewo_identity_access",
+            "lewo_language_profile",
+            "lewo_onboarding",
+            "lewo_catalogue_publisher",
+        ] {
+            assert!(
+                sql.contains(&format!(
+                    "revoke all on table public._sqlx_migrations from {role};"
+                )),
+                "{role} cannot write the migration ledger"
+            );
+        }
+        assert!(
+            sql.contains("grant select on table public._sqlx_migrations to lewo_identity_access;")
+        );
+        assert!(!sql.contains("on table public._sqlx_migrations to lewo_language_profile"));
+        assert!(!sql.contains("grant insert on table public._sqlx_migrations"));
+        assert!(!sql.contains("all tables in schema identity_access to"));
+    }
+
+    #[test]
     fn duplicate_migration_version_error_is_bounded() {
         let err = MigrationError::DuplicateMigrationVersion;
         let msg = err.to_string();

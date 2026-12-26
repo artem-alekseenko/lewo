@@ -311,7 +311,7 @@ async fn deletion_repository_postgres_clears_resolution_binding_and_unlinks_audi
     .await?;
     anyhow::ensure!(
         delete_granted,
-        "4008 must grant DELETE on screen_document_resolutions"
+        "4001 must grant DELETE on screen_document_resolutions"
     );
     let owner = owner_id();
     let other = other_id();

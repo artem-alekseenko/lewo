@@ -58,10 +58,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
     ("account_policy", "evidence_events"),
 ];
 
-const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
-    1001, 2001, 3001, 4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012, 5001,
-    6001, 7001,
-];
+const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[1001, 2001, 3001, 4001, 5001, 6001, 7001];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
 const REVIEWED_ONBOARDING_FEATURE_DEFAULT_BEHAVIOR: &str = "guided";
