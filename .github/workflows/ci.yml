@@ -149,7 +149,7 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             specs/001-language-profile-onboarding/contracts/package-lock.json
-            specs/004-registration-account-policy/contracts/package-lock.json
+            contracts/account-policy/package-lock.json
 
       - name: TypeSpec regeneration, drift, and untracked generated output
         run: bash scripts/contracts/verify-generated.sh

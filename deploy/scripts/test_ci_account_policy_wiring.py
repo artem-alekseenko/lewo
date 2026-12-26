@@ -12,7 +12,7 @@ IMAGE_WORKFLOW = CI_WORKFLOW.with_name("check-image.yml")
 VERIFY_GENERATED = REPO_ROOT / "scripts" / "contracts" / "verify-generated.sh"
 
 ACCOUNT_POLICY_LOCK = (
-    "specs/004-registration-account-policy/contracts/package-lock.json"
+    "contracts/account-policy/package-lock.json"
 )
 
 
@@ -33,7 +33,7 @@ class CiAccountPolicyWiringTests(unittest.TestCase):
             self.verifier,
         )
         self.assertIn(
-            "specs/004-registration-account-policy/contracts",
+            "contracts/account-policy",
             self.verifier,
         )
         self.assertIn("openapi/lewo-onboarding.v1.openapi.yaml", self.verifier)

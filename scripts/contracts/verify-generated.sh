@@ -3,7 +3,7 @@
 # Canonical TypeSpec projects, in order:
 #   1. specs/001-language-profile-onboarding/contracts
 #      (language-profile; OpenAPI lewo-onboarding.v1.openapi.yaml)
-#   2. specs/004-registration-account-policy/contracts
+#   2. contracts/account-policy
 #      (account-policy; OpenAPI account-policy.v1.openapi.yaml; Node.js from .nvmrc)
 #   3. contracts/vocabulary
 #      (vocabulary; OpenAPI vocabulary.v1.openapi.yaml; Node.js from .nvmrc)
@@ -328,7 +328,7 @@ verify_project \
 
 verify_project \
   "account-policy" \
-  "specs/004-registration-account-policy/contracts" \
+  "contracts/account-policy" \
   "openapi/account-policy.v1.openapi.yaml" \
   1
 

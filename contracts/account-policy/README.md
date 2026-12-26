@@ -9,9 +9,9 @@ Pinned toolchain: TypeSpec 1.14.0 and Node 24.18.0 (`package.json` / lockfile).
 Reuse those pins; do not bump them from this project.
 
 ```bash
-npm ci --prefix specs/004-registration-account-policy/contracts
-npm run check --prefix specs/004-registration-account-policy/contracts
-npm run generate --prefix specs/004-registration-account-policy/contracts
+npm ci --prefix contracts/account-policy
+npm run check --prefix contracts/account-policy
+npm run generate --prefix contracts/account-policy
 ```
 
 `npm run check` compiles with warnings as errors and does not emit. `npm run

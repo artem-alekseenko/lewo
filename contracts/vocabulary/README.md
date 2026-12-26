@@ -1,7 +1,7 @@
 # Vocabulary contracts (v1)
 
 Canonical source: a TypeSpec project in this directory (`main.tsp`, `v1/*.tsp`). It has
-the same layout, pins and emitter options as `specs/004-registration-account-policy/contracts`:
+the same layout, pins and emitter options as `contracts/account-policy`:
 
 - TypeSpec 1.19.0 and Node from the root `.nvmrc`;
 - OpenAPI 3.1 written to `generated/openapi/vocabulary.v1.openapi.yaml`;
