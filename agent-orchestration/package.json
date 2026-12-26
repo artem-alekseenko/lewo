@@ -55,6 +55,7 @@
     "development:models": "node dist/client/development-models-main.js",
     "development:budget": "node dist/client/development-budget-main.js",
     "development:publish": "node dist/client/development-publish-main.js",
+    "development:reset": "node dist/client/development-reset-main.js",
     "development:go": "bash scripts/development-go.sh",
     "development:watch": "node dist/client/development-watch-main.js",
     "report:validate": "node dist/cli/report-validate.js",
