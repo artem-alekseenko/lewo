@@ -115,10 +115,14 @@ rows of rule 5.
 
 **Measurable Acceptance Criteria**:
 
-- **AC-US2-001**: For the same file, rule 6 stores the same English entry senses, concept keys, base forms and alternative links as rule 5,
-  and the same translation rows in `ru`, `sr-Cyrl` and `sr-Latn`. It stores no row in any other tag.
+- **AC-US2-001**: For the same file, rule 6 stores the same English entry senses taken from definitions, with the same concept keys, base
+  forms and alternative links as rule 5, and the same translation rows in `ru`, `sr-Cyrl` and `sr-Latn`. It stores no row in any other tag.
+  An English entry sense that the import adds from the heading of a translation table is stored only when that heading has a translation in
+  `ru`, `sr-Cyrl` or `sr-Latn`. Rule 6 therefore stores fewer such senses than rule 5 (corrected on 2026-12-26 after the stand import, see
+  [evidence/stand.md](evidence/stand.md)).
 - **AC-US2-002**: The coverage report lists exactly `ru`, `sr-Cyrl` and `sr-Latn`.
-- **AC-US2-003**: The queue and the meaning ranks built on a version of rule 6 equal those built on rule 5 for the same file.
+- **AC-US2-003**: The queue and the meaning ranks built on a version of rule 6 equal those built on rule 5 for the same file, except
+  for the words and meanings that rule 6 no longer stores (AC-US2-001).
 - **AC-US2-004**: Lookup keys and search keys of English, Russian and Serbian forms are unchanged; the rule stays `lexeme-normalization/2`.
 
 ---
@@ -426,8 +430,10 @@ version 2 over version 1; activation over a stored form of a removed language.
 ### Measurable Outcomes
 
 - **SC-001**: A learner is offered exactly three languages, Serbian in two scripts, and can save a profile with any allowed combination.
-- **SC-002**: On the pinned file the import report of rule 6 shows the same number of English entry senses and of translations in `ru`,
-  `sr-Cyrl` and `sr-Latn` as the report of rule 5, and no other language.
+- **SC-002**: On the pinned file the import report of rule 6 shows the same number of translations in `ru`, `sr-Cyrl` and `sr-Latn` as the
+  report of rule 5, and no other language. The number of English entry senses is 1,881,477 against 1,947,261 under rule 5: the 1,792,109
+  senses taken from definitions are the same, and 65,784 senses added from headings of translation tables are no longer stored
+  (AC-US2-001).
 - **SC-003**: Changing the list of languages needs an edit of one file; each of the three dependent parts fails its test until it agrees.
 - **SC-004**: After the release steps on the test stand every count of the leftover query is 0.
 

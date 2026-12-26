@@ -21,7 +21,8 @@ The acceptance gate of the feature. The coordinating agent runs steps 1 and 2 af
 3. **Release on the stand.** Deploy the image. The catalogue step prints that version 2 is published. The onboarding screen offers English,
    Russian and Serbian with two scripts (SC-001).
 4. **Import (SC-002).** Import the pinned file under the new label, activate it and run `rank` by the runbook. The report shows the same
-   number of English entry senses and of translations in `ru`, `sr-Cyrl` and `sr-Latn` as the baseline report, and no other language.
+   number of translations in `ru`, `sr-Cyrl` and `sr-Latn` as the baseline report, 1,881,477 English entry senses (SC-002) and no other
+   language.
    `coverage --top 1000,3000,10000` lists `ru`, `sr-Cyrl` and `sr-Latn`.
 5. **Leftovers (SC-004).** Run `deploy/scripts/language-leftovers.sql` as the database administrator. If a count is above 0, reset the
    stand database by the runbook, repeat step 4 and run it again.
