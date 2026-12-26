@@ -8,6 +8,9 @@
 //! then contributing the owner's deletion leaves no `learning` row that names the owner
 //! and an unchanged knowledge digest. After each step the delivery worker brings
 //! `knowledge.sense_references` in line with the stored selections.
+//!
+//! Feature 032 T002 (FR-003, AC-US1-002): a `LearningUnitSenseConfirmedV1` event inserted
+//! into the outbox reaches `knowledge`, and the deleted event of its unit waits for it.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -66,6 +69,8 @@ const OWNER_SAVE: u8 = 6;
 const OTHER_SAVE: u8 = 7;
 const DELETE: u8 = 8;
 const UNKNOWN: u8 = 9;
+/// Unit and events that a test inserts straight into the outbox.
+const INSERTED: u8 = 0;
 
 fn uuid(kind: u8, n: usize) -> String {
     format!("0190f5d2-0000-7000-800{kind}-{n:012}")
@@ -518,6 +523,88 @@ async fn learning_entries_rights_page_isolate_export_and_delete() -> Result<()> 
     // The other owner keeps every unit, operation and audit record.
     assert_eq!(rows_naming(&admin, OTHER).await?, other_rows);
     assert_eq!(other.page(None).await?, (other_ids, None));
+
+    learning.close().await;
+    admin.close().await;
+    db.cleanup().await
+}
+
+/// One event of the unit in its payload, available `$4` seconds from now.
+const INSERT_EVENT_SQL: &str = "\
+INSERT INTO learning.learning_outbox (event_id, event_type, event_version, unit_id,
+    occurred_at, payload, available_at, attempt_count)
+VALUES ($1::uuid, $2, 1, ($3::jsonb ->> 'unit_id')::uuid, now(), $3::jsonb,
+    now() + $4::int * interval '1 second', 0)";
+
+#[tokio::test]
+async fn learning_outbox_delivers_a_confirmed_sense_before_the_deleted_unit() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env
+        .create_isolated_database("learning_outbox_confirmed")
+        .await?;
+    run_reviewed_migrations(&MigrationConnection::new(db.database_url()))
+        .await
+        .context("apply reviewed migrations")?;
+    let admin = db.connect_pool().await?;
+    let knowledge = role_pool(&db, "SET ROLE lewo_knowledge").await?;
+    let learning = role_pool(&db, "SET ROLE lewo_learning").await?;
+    let outbox = learning_outbox(learning.clone());
+    let worker = LearningOutboxWorker::new(
+        outbox.clone(),
+        sense_references(knowledge),
+        Arc::new(NoopOutboxWorkerSignals),
+        Duration::ZERO,
+    );
+    let (unit, sense) = (uuid(INSERTED, 1), uuid(SENSE_RU, 1));
+    let insert = |event: usize, event_type: &'static str, payload: Value, available_in: i32| {
+        let admin = admin.clone();
+        async move {
+            sqlx::query(INSERT_EVENT_SQL)
+                .bind(uuid(INSERTED, event))
+                .bind(event_type)
+                .bind(payload)
+                .bind(available_in)
+                .execute(&admin)
+                .await
+                .with_context(|| format!("insert {event_type}"))
+        }
+    };
+    let references = || async {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT sense_id::text, unit_id::text FROM knowledge.sense_references ORDER BY 1, 2",
+        )
+        .fetch_all(&admin)
+        .await?;
+        anyhow::Ok(rows)
+    };
+
+    // The deleted event is available first; the confirmed event only in an hour.
+    let deleted = json!({"unit_id": unit, "sense_ids": [sense]});
+    insert(2, "LearningUnitDeletedV1", deleted, -60).await?;
+    let confirmed = json!({"unit_id": unit, "sense_id": sense});
+    insert(3, "LearningUnitSenseConfirmedV1", confirmed, 3600).await?;
+    let claimed = outbox
+        .claim()
+        .await
+        .map_err(|e| anyhow::anyhow!("claim: {e:?}"))?;
+    assert_eq!(
+        claimed, None,
+        "the deleted event waits for the confirmed one"
+    );
+
+    // Once available, the confirmed event is delivered before the deleted event.
+    sqlx::query(
+        "UPDATE learning.learning_outbox SET available_at = now() - interval '30 seconds'
+          WHERE event_type = 'LearningUnitSenseConfirmedV1'",
+    )
+    .execute(&admin)
+    .await?;
+    let stop = OutboxWorkerStop::new();
+    assert_eq!(worker.tick(&stop).await, OutboxWorkerTick::Delivered);
+    assert_eq!(references().await?, [(sense.clone(), unit.clone())]);
+    assert_eq!(worker.tick(&stop).await, OutboxWorkerTick::Delivered);
+    assert_eq!(references().await?, []);
+    assert_eq!(worker.tick(&stop).await, OutboxWorkerTick::Idle);
 
     learning.close().await;
     admin.close().await;

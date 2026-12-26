@@ -1,7 +1,7 @@
 //! Learning-outbox worker loop (LEWO-018-T054, research R8, ADR 0003 section 8).
 //!
-//! Delivers `LearningUnitCreatedV1` and `LearningUnitDeletedV1` to the sense references
-//! of `knowledge`: claim, apply, acknowledge. Delivery is at least once; `knowledge`
+//! Delivers `LearningUnitCreatedV1`, `LearningUnitSenseConfirmedV1` and
+//! `LearningUnitDeletedV1` to the sense references of `knowledge`: claim, apply, acknowledge. Delivery is at least once; `knowledge`
 //! applies an event identity once. SQL and private tables stay in the owning modules.
 
 use std::sync::Arc;
@@ -115,6 +115,12 @@ fn unit_event(claimed: ClaimedEvent) -> UnitEvent {
                     .collect(),
             },
         ),
+        LearningUnitEvent::SenseConfirmed(event) => (
+            event.unit_id,
+            UnitChange::Confirmed {
+                sense_id: SenseId::from_bytes(*event.sense_id.as_bytes()),
+            },
+        ),
         LearningUnitEvent::Deleted(event) => (event.unit_id, UnitChange::Deleted),
     };
     UnitEvent {
@@ -132,7 +138,7 @@ mod tests {
     use async_trait::async_trait;
     use knowledge::application::ports::store::KnowledgeStoreError;
     use learning::application::outbox::{
-        LearningUnitCreatedV1, LearningUnitDeletedV1, OutboxEventId,
+        LearningUnitCreatedV1, LearningUnitDeletedV1, LearningUnitSenseConfirmedV1, OutboxEventId,
     };
     use learning::application::ports::PortUnavailable;
     use learning::domain::learning_unit::{LearningUnitId, SenseId as LearningSenseId};
@@ -151,6 +157,18 @@ mod tests {
                     .map(|sense| LearningSenseId::from_bytes([*sense; 16]))
                     .collect(),
                 occurred_at: ServerInstant::from_unix_micros(1),
+            }),
+            attempt_count: 1,
+        }
+    }
+
+    fn confirmed(event: u8, unit: u8, sense: u8) -> ClaimedEvent {
+        ClaimedEvent {
+            event_id: OutboxEventId::from_bytes([event; 16]),
+            event: LearningUnitEvent::SenseConfirmed(LearningUnitSenseConfirmedV1 {
+                unit_id: LearningUnitId::from_bytes([unit; 16]),
+                sense_id: LearningSenseId::from_bytes([sense; 16]),
+                occurred_at: ServerInstant::from_unix_micros(3),
             }),
             attempt_count: 1,
         }
@@ -273,6 +291,20 @@ mod tests {
         assert_eq!(held(&references), [(0x11, 6)]);
         assert_eq!(worker.tick(&stop).await, OutboxWorkerTick::Idle);
         assert!(outbox.failures.lock().expect("failures").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_sense_becomes_a_reference_of_its_unit() {
+        let (worker, _, references) = worker([
+            created(1, 5, &[0x11]),
+            confirmed(2, 5, 0x12),
+            confirmed(3, 5, 0x11),
+        ]);
+        let stop = OutboxWorkerStop::new();
+        for _ in 0..3 {
+            assert_eq!(worker.tick(&stop).await, OutboxWorkerTick::Delivered);
+        }
+        assert_eq!(held(&references), [(0x11, 5), (0x12, 5)]);
     }
 
     #[tokio::test]

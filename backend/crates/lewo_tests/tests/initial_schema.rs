@@ -32,10 +32,14 @@ const USER_SCHEMAS: &str = "n.nspname NOT IN ('pg_catalog', 'information_schema'
      AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'";
 
 /// Differences allowed by FR-007 (order of columns, comments, the migration ledger and the seeded
-/// end of the open beta). Each entry is the start of a snapshot key. Nothing else may be listed.
+/// end of the open beta). Each entry is the start of a snapshot key. Nothing else may be listed,
+/// except the changes of later features named below.
 const ALLOWED_DIFFERENCES: &[&str] = &[
     "row public._sqlx_migrations ",
     "row account_policy.beta_revisions ",
+    // Feature 032 T002 (FR-003): the outbox also carries LearningUnitSenseConfirmedV1, edited in
+    // 7001 while no real database has it.
+    "constraint learning.learning_outbox.learning_outbox_event_type_chk",
 ];
 
 /// Columns that hold the time a row was inserted (for the ledger also how long its migration

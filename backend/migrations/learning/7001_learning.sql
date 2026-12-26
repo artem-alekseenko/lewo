@@ -86,8 +86,9 @@ CREATE INDEX learning_audit_records_product_user_idx
 CREATE INDEX learning_audit_records_occurred_at_idx
     ON learning.learning_audit_records (occurred_at);
 
--- Outbox for knowledge reference counts (research R8). Payload is {unit_id, sense_ids}
--- and carries no user id; deleted-unit events outlive the owner's account deletion.
+-- Outbox for knowledge reference counts (research R8). Payload is {unit_id, sense_ids},
+-- for a confirmed sense {unit_id, sense_id} (032 FR-001), and carries no user id;
+-- deleted-unit events outlive the owner's account deletion.
 CREATE TABLE learning.learning_outbox (
     event_id uuid NOT NULL,
     event_type text NOT NULL,
@@ -101,7 +102,9 @@ CREATE TABLE learning.learning_outbox (
     last_error_code text NULL,
     CONSTRAINT learning_outbox_pkey PRIMARY KEY (event_id),
     CONSTRAINT learning_outbox_event_type_chk CHECK (
-        event_type IN ('LearningUnitCreatedV1', 'LearningUnitDeletedV1')
+        event_type IN (
+            'LearningUnitCreatedV1', 'LearningUnitSenseConfirmedV1', 'LearningUnitDeletedV1'
+        )
     ),
     CONSTRAINT learning_outbox_event_version_chk CHECK (event_version > 0),
     CONSTRAINT learning_outbox_attempt_count_chk CHECK (attempt_count >= 0),
