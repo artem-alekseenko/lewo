@@ -19,7 +19,7 @@ database, the test stand or `lewo.app`.
 
 ## Phase 3: User Story 3 – The site cannot open by accident without documents (P1)
 
-- [ ] T005 [US3] Let account_policy answer whether the document registry is valid now, and let the start of the application in backend/crates/api_runtime/src/composition ask it once before it listens when the Firebase project is lewo-prod and the preview is off. An invalid registry stops the start with an error that names the missing approved documents and the two settings. Tests cover an invalid and a valid registry, the preview on, and another project (FR-007, AC-US3-001) (depends: T004) (validation: cargo-clippy; cargo-package-filter:account_policy:interface; cargo-package-filter:api_runtime:composition)
+- [x] T005 [US3] Let account_policy answer whether the document registry is valid now, and let the start of the application in backend/crates/api_runtime/src/composition ask it once before it listens when the Firebase project is lewo-prod and the preview is off. An invalid registry stops the start with an error that names the missing approved documents and the two settings. Tests cover an invalid and a valid registry, the preview on, and another project (FR-007, AC-US3-001) (depends: T004) (validation: cargo-clippy; cargo-package-filter:account_policy:interface; cargo-package-filter:api_runtime:composition)
 
 ## Phase 4: Delivery and present rules
 

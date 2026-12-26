@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use account_policy::interface::PolicyTelemetrySink;
+use account_policy::interface::{DocumentRegistryCheck, PolicyTelemetrySink};
 use async_trait::async_trait;
 use axum::Router;
 use axum::middleware;
@@ -34,8 +34,8 @@ use tokio::net::TcpListener;
 use super::full_readiness::ModuleOwnedFullReadiness;
 use super::guided_application::{
     GuidedApplicationError, assemble_guided_api_routes, assemble_policy_api_routes,
-    attach_correlation, build_guided_process_parts, layer_protected_api, load_hmac_secret,
-    with_preview_gate,
+    attach_correlation, build_guided_process_parts, check_document_registry, layer_protected_api,
+    load_hmac_secret, with_preview_gate,
 };
 use super::lifecycle::{
     DrainServeError, ProcessDrain, WorkerClaimStops, serve_until_drained, termination_signal,
@@ -108,6 +108,7 @@ pub struct Application {
     retention_stop: RetentionWorkerStop,
     worker_registry: WorkerRegistry,
     vocabulary: Option<VocabularyComposition>,
+    document_registry_check: Option<Arc<dyn DocumentRegistryCheck>>,
 }
 
 impl fmt::Debug for Application {
@@ -268,11 +269,16 @@ impl Application {
             retention_stop: RetentionWorkerStop::new(),
             worker_registry,
             vocabulary: parts.vocabulary,
+            document_registry_check: parts.document_registry_check,
         })
     }
 
     /// Fail-closed deleted-identity key coverage required before serving identity routes.
+    ///
+    /// On `lewo-prod` with the closed preview off, first requires a valid
+    /// document registry (033 FR-007).
     pub async fn prepare(&self) -> Result<(), ApplicationError> {
+        check_document_registry(self.document_registry_check.as_deref()).await?;
         self.identity
             .validate_tombstone_coverage()
             .await

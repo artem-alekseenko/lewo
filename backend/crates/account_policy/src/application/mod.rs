@@ -167,6 +167,56 @@ fn required_documents(snapshot: &Snapshot) -> Vec<ExactEvidence> {
         .collect()
 }
 
+/// Purposes the document registry must hold, each current, approved and for all.
+pub const REQUIRED_DOCUMENT_PURPOSES: [&str; 2] = ["terms", "privacy"];
+
+/// One current registry document, reduced to what decides validity.
+pub struct RegistryEntry<'a> {
+    pub purpose: &'a str,
+    pub approved: bool,
+    pub applicability: &'a str,
+}
+
+/// Validity of the current document registry, by the rule the evaluation uses:
+/// exactly one current document per required purpose, each approved and for all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentRegistryStatus {
+    valid: bool,
+    missing_approved: Vec<&'static str>,
+}
+
+impl DocumentRegistryStatus {
+    /// `entries` are the current documents, at most one per purpose.
+    #[must_use]
+    pub fn from_current(entries: &[RegistryEntry<'_>]) -> Self {
+        let missing_approved: Vec<&'static str> = REQUIRED_DOCUMENT_PURPOSES
+            .into_iter()
+            .filter(|purpose| {
+                !entries.iter().any(|entry| {
+                    entry.purpose == *purpose && entry.approved && entry.applicability == "all"
+                })
+            })
+            .collect();
+        let valid =
+            missing_approved.is_empty() && entries.len() == REQUIRED_DOCUMENT_PURPOSES.len();
+        Self {
+            valid,
+            missing_approved,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// Required purposes without a current approved document for all.
+    #[must_use]
+    pub fn missing_approved(&self) -> &[&'static str] {
+        &self.missing_approved
+    }
+}
+
 /// Whether the evaluation asks for legal documents, fixed when the policy is built.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DocumentMode {

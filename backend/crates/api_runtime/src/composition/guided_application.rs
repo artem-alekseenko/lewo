@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use account_policy::application::document_origin::{
     DOCUMENT_ORIGIN_CONTEXT_ENV, DocumentOriginInputs, document_origin_binding,
 };
-use account_policy::interface::{AccountPolicyRuntime, DocumentMode};
+use account_policy::interface::{AccountPolicyRuntime, DocumentMode, DocumentRegistryCheck};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -121,6 +121,19 @@ pub enum GuidedApplicationError {
     TestAuthInvalid,
     #[error("vocabulary configuration is invalid")]
     VocabularyInvalid,
+    #[error(
+        "the Firebase project is lewo-prod and the closed preview is off, but the document \
+         registry is not valid; missing approved documents: {missing}. Publish the approved \
+         documents or turn the closed preview on with LEWO_PREVIEW_LOGIN and \
+         LEWO_PREVIEW_PASSWORD_SHA256"
+    )]
+    DocumentsMissing { missing: String },
+    #[error(
+        "the Firebase project is lewo-prod and the closed preview is off, but the document \
+         registry could not be read; it needs approved documents, or the closed preview on \
+         with LEWO_PREVIEW_LOGIN and LEWO_PREVIEW_PASSWORD_SHA256"
+    )]
+    DocumentRegistryUnavailable,
     #[error("failed to bind the guided HTTP listener")]
     Bind,
     #[error("guided HTTP server failed")]
@@ -136,6 +149,7 @@ pub struct GuidedApplication {
     bind: SocketAddr,
     synthetic_policy_command: Option<ProvisionPolicyPrincipalCommand>,
     vocabulary: Option<VocabularyComposition>,
+    document_registry_check: Option<Arc<dyn DocumentRegistryCheck>>,
 }
 
 impl fmt::Debug for GuidedApplication {
@@ -180,6 +194,7 @@ impl GuidedApplication {
             bind: parts.bind,
             synthetic_policy_command: parts.synthetic_policy_command,
             vocabulary: parts.vocabulary,
+            document_registry_check: parts.document_registry_check,
         })
     }
 
@@ -187,7 +202,10 @@ impl GuidedApplication {
     ///
     /// Explicit guided test composition also provisions the synthetic allowed+satisfied
     /// policy principal through [`IdentityRuntime::provision_policy_principal`].
+    /// On `lewo-prod` with the closed preview off, first requires a valid
+    /// document registry (033 FR-007).
     pub async fn prepare(&self) -> Result<(), GuidedApplicationError> {
+        check_document_registry(self.document_registry_check.as_deref()).await?;
         self.identity
             .validate_tombstone_coverage()
             .await
@@ -286,6 +304,8 @@ pub(crate) struct GuidedProcessParts {
     pub(crate) vocabulary: Option<VocabularyComposition>,
     /// Present only while the closed preview is on (033 FR-001).
     pub(crate) preview_gate: Option<PreviewGate>,
+    /// Present only on `lewo-prod` with the closed preview off (033 FR-007).
+    pub(crate) document_registry_check: Option<Arc<dyn DocumentRegistryCheck>>,
 }
 
 pub(crate) fn build_guided_process_parts(
@@ -395,6 +415,9 @@ pub(crate) fn build_guided_process_parts(
         document_mode,
     )
     .map_err(|_| GuidedApplicationError::IdentityInvalid)?;
+    let document_registry_check: Option<Arc<dyn DocumentRegistryCheck>> =
+        requires_document_registry(&settings.firebase_trust.project_id, preview_gate.is_some())
+            .then(|| Arc::new(account_policy.clone()) as Arc<dyn DocumentRegistryCheck>);
     let content_security_policy =
         static_content_security_policy(&settings.firebase_trust.project_id)?;
     let assets = StaticAssetService::new(
@@ -428,7 +451,40 @@ pub(crate) fn build_guided_process_parts(
         synthetic_policy_command,
         vocabulary,
         preview_gate,
+        document_registry_check,
     })
+}
+
+/// Firebase project whose open site needs approved documents (033 FR-007).
+const PRODUCTION_FIREBASE_PROJECT: &str = "lewo-prod";
+
+/// Only `lewo-prod` with the closed preview off needs a valid registry to start;
+/// other projects keep starting with an empty one (033 FR-007).
+fn requires_document_registry(project_id: &str, preview_on: bool) -> bool {
+    project_id == PRODUCTION_FIREBASE_PROJECT && !preview_on
+}
+
+/// Ask `check`, when present, once whether the document registry is valid; an
+/// invalid or unreadable registry stops the start (033 FR-007, AC-US3-001).
+pub(crate) async fn check_document_registry(
+    check: Option<&dyn DocumentRegistryCheck>,
+) -> Result<(), GuidedApplicationError> {
+    let Some(check) = check else {
+        return Ok(());
+    };
+    let status = check
+        .document_registry()
+        .await
+        .map_err(|_| GuidedApplicationError::DocumentRegistryUnavailable)?;
+    if status.is_valid() {
+        return Ok(());
+    }
+    let missing = if status.missing_approved().is_empty() {
+        "none, but the registry holds documents other than terms and privacy".to_owned()
+    } else {
+        status.missing_approved().join(", ")
+    };
+    Err(GuidedApplicationError::DocumentsMissing { missing })
 }
 
 /// The closed-preview layer of 033 FR-002 around the whole `router` while the
@@ -1044,6 +1100,121 @@ mod tests {
         assert_eq!(get_text(router.clone(), "/sw.js").await.0, 404);
         assert_eq!(get_text(router.clone(), "/preview/style.css").await.0, 200);
         assert_eq!(get_text(router, "/live").await.0, 200);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    struct FakeRegistry {
+        answer: Result<Vec<(&'static str, bool)>, account_policy::application::PolicyError>,
+        asked: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FakeRegistry {
+        fn new(
+            answer: Result<Vec<(&'static str, bool)>, account_policy::application::PolicyError>,
+        ) -> Self {
+            Self {
+                answer,
+                asked: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn asked(&self) -> usize {
+            self.asked.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl DocumentRegistryCheck for FakeRegistry {
+        async fn document_registry(
+            &self,
+        ) -> Result<
+            account_policy::interface::DocumentRegistryStatus,
+            account_policy::application::PolicyError,
+        > {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let documents = self.answer.clone()?;
+            let entries: Vec<_> = documents
+                .iter()
+                .map(
+                    |(purpose, approved)| account_policy::interface::RegistryEntry {
+                        purpose,
+                        approved: *approved,
+                        applicability: "all",
+                    },
+                )
+                .collect();
+            Ok(account_policy::interface::DocumentRegistryStatus::from_current(&entries))
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_registry_stops_start_naming_missing_documents_and_settings() {
+        let empty = FakeRegistry::new(Ok(vec![]));
+        let error = check_document_registry(Some(&empty))
+            .await
+            .expect_err("empty registry");
+        assert_eq!(empty.asked(), 1);
+        let message = error.to_string();
+        assert!(
+            matches!(&error, GuidedApplicationError::DocumentsMissing { missing } if missing == "terms, privacy"),
+            "{message}"
+        );
+        for needle in [
+            "lewo-prod",
+            "terms, privacy",
+            "LEWO_PREVIEW_LOGIN",
+            "LEWO_PREVIEW_PASSWORD_SHA256",
+        ] {
+            assert!(message.contains(needle), "{needle}: {message}");
+        }
+
+        let draft_privacy = FakeRegistry::new(Ok(vec![("terms", true), ("privacy", false)]));
+        let message = check_document_registry(Some(&draft_privacy))
+            .await
+            .expect_err("draft privacy")
+            .to_string();
+        assert!(
+            message.contains("missing approved documents: privacy."),
+            "{message}"
+        );
+
+        let down = FakeRegistry::new(Err(account_policy::application::PolicyError::Unavailable));
+        let error = check_document_registry(Some(&down))
+            .await
+            .expect_err("unreadable registry");
+        assert!(matches!(
+            error,
+            GuidedApplicationError::DocumentRegistryUnavailable
+        ));
+        assert!(error.to_string().contains("LEWO_PREVIEW_PASSWORD_SHA256"));
+    }
+
+    #[tokio::test]
+    async fn valid_registry_lets_start_continue_after_one_question() {
+        let valid = FakeRegistry::new(Ok(vec![("terms", true), ("privacy", true)]));
+        check_document_registry(Some(&valid))
+            .await
+            .expect("valid registry");
+        assert_eq!(valid.asked(), 1);
+        check_document_registry(None).await.expect("no check");
+    }
+
+    #[tokio::test]
+    async fn registry_is_checked_only_on_lewo_prod_with_preview_off() {
+        let (source, dir) = guided_settings_source();
+        let other = build_guided_process_parts(&source).expect("other project");
+        assert_ne!(other.settings.firebase_trust.project_id, "lewo-prod");
+        assert!(other.document_registry_check.is_none());
+
+        let prod = source.with("LEWO_FIREBASE_PROJECT_ID", "lewo-prod");
+        let open = build_guided_process_parts(&prod).expect("lewo-prod");
+        assert!(open.document_registry_check.is_some());
+
+        let closed = prod
+            .with("LEWO_PREVIEW_LOGIN", "preview-unit-login")
+            .with("LEWO_PREVIEW_PASSWORD_SHA256", PREVIEW_HASH);
+        let preview = build_guided_process_parts(&closed).expect("lewo-prod preview");
+        assert!(preview.document_registry_check.is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 

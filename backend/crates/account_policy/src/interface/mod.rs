@@ -5,13 +5,16 @@
 //! this module's private infrastructure namespace. Secrets and SQL remain private.
 //! Policy principals are written only through that provision port (FR-008, ADR-0001).
 
-pub use crate::application::DocumentMode;
+pub use crate::application::{
+    DocumentMode, DocumentRegistryStatus, REQUIRED_DOCUMENT_PURPOSES, RegistryEntry,
+};
 use crate::application::{
     Mutation, PolicyError, PolicyRetryClass, PolicyState, SynchronizePolicy,
     document_origin::DocumentOriginBinding,
     rights::{CleanupRetention, CleanupRetentionError, PolicyDataRights},
 };
 use crate::infrastructure::{digest::PrincipalDigest, repository::Repository};
+use async_trait::async_trait;
 use identity_access::application::ports::{ProvisionPolicyPrincipal, VerifiedExternalPrincipal};
 use shared_kernel::ServerClock;
 use sqlx::PgPool;
@@ -127,11 +130,20 @@ impl PolicyTelemetrySink for NoopPolicyTelemetry {
     fn record_policy_sync(&self, _signal: PolicySyncSignal) {}
 }
 
+/// Answers whether the document registry is valid now (033 FR-007).
+#[async_trait]
+pub trait DocumentRegistryCheck: Send + Sync {
+    /// Registry validity under the runtime's document origin, at the store clock.
+    /// A store failure is [`PolicyError::Unavailable`], never a valid registry.
+    async fn document_registry(&self) -> Result<DocumentRegistryStatus, PolicyError>;
+}
+
 /// Account-policy facade with private adapter and digest construction.
 #[derive(Clone)]
 pub struct AccountPolicyRuntime {
     digest: PrincipalDigest,
     sync: Arc<SynchronizePolicy>,
+    repository: Arc<Repository>,
     telemetry: Arc<dyn PolicyTelemetrySink>,
 }
 
@@ -141,6 +153,7 @@ impl fmt::Debug for AccountPolicyRuntime {
             .debug_struct("AccountPolicyRuntime")
             .field("digest", &self.digest)
             .field("sync", &"SynchronizePolicy(REDACTED)")
+            .field("repository", &"Repository(REDACTED)")
             .field("telemetry", &"PolicyTelemetrySink(REDACTED)")
             .finish()
     }
@@ -188,13 +201,15 @@ impl AccountPolicyRuntime {
         binding: DocumentOriginBinding,
         mode: DocumentMode,
     ) -> Result<Self, PolicyError> {
+        let repository = Arc::new(Repository::new(pool, binding.source_pattern()));
         Ok(Self {
             digest: PrincipalDigest::new(secret)?,
             sync: Arc::new(SynchronizePolicy::with_document_mode(
-                Arc::new(Repository::new(pool, binding.source_pattern())),
+                repository.clone(),
                 provisioner,
                 mode,
             )),
+            repository,
             telemetry: Arc::new(NoopPolicyTelemetry),
         })
     }
@@ -246,6 +261,13 @@ impl AccountPolicyRuntime {
     ) {
         self.telemetry
             .record_policy_sync(PolicySyncSignal::from_result(result, retry, latency));
+    }
+}
+
+#[async_trait]
+impl DocumentRegistryCheck for AccountPolicyRuntime {
+    async fn document_registry(&self) -> Result<DocumentRegistryStatus, PolicyError> {
+        self.repository.document_registry().await
     }
 }
 
@@ -515,6 +537,57 @@ mod tests {
                 Duration::from_micros(4),
             )
         ));
+    }
+
+    fn entry(purpose: &str, approved: bool) -> RegistryEntry<'_> {
+        RegistryEntry {
+            purpose,
+            approved,
+            applicability: "all",
+        }
+    }
+
+    #[test]
+    fn registry_with_approved_terms_and_privacy_is_valid() {
+        let status =
+            DocumentRegistryStatus::from_current(&[entry("privacy", true), entry("terms", true)]);
+        assert!(status.is_valid());
+        assert!(status.missing_approved().is_empty());
+    }
+
+    #[test]
+    fn invalid_registry_names_each_missing_approved_document() {
+        let empty = DocumentRegistryStatus::from_current(&[]);
+        assert!(!empty.is_valid());
+        assert_eq!(empty.missing_approved(), REQUIRED_DOCUMENT_PURPOSES);
+
+        let draft_terms =
+            DocumentRegistryStatus::from_current(&[entry("terms", false), entry("privacy", true)]);
+        assert!(!draft_terms.is_valid());
+        assert_eq!(draft_terms.missing_approved(), ["terms"]);
+
+        let only_terms = DocumentRegistryStatus::from_current(&[entry("terms", true)]);
+        assert!(!only_terms.is_valid());
+        assert_eq!(only_terms.missing_approved(), ["privacy"]);
+
+        let narrowed = DocumentRegistryStatus::from_current(&[
+            entry("terms", true),
+            RegistryEntry {
+                purpose: "privacy",
+                approved: true,
+                applicability: "adults",
+            },
+        ]);
+        assert!(!narrowed.is_valid());
+        assert_eq!(narrowed.missing_approved(), ["privacy"]);
+
+        let extra = DocumentRegistryStatus::from_current(&[
+            entry("terms", true),
+            entry("privacy", true),
+            entry("cookies", true),
+        ]);
+        assert!(!extra.is_valid());
+        assert!(extra.missing_approved().is_empty());
     }
 
     #[tokio::test]
