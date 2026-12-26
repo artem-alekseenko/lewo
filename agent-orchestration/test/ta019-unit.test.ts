@@ -7,7 +7,7 @@
  * checkpoint v2 (`src/pure/development-run-checkpoint.ts`), TA019 decoders,
  * and the adopt/pause/resume CLI argv boundary. Temporal execution of the
  * paused/resumed supervisor belongs in
- * `integration/ta019-development-run.integration.test.ts` (see TA019-coverage.md).
+ * `integration/ta019-development-run.integration.test.ts`.
  */
 
 import assert from "node:assert/strict";

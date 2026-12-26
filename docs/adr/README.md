@@ -5,8 +5,8 @@ that span several features. Number ADRs sequentially and never renumber them.
 
 ADRs 0005 to 0010 are copies of the feature ADRs whose coverage row in
 `specs/031-current-state-baseline/coverage/` is `kept`. Each names its old path in its
-header. The ADRs of 002 and 003 stay in their feature directories for the orchestrator
-work.
+header; that file is at the Git tag `before-031-baseline`, as are the ADRs that were not
+kept.
 
 | ADR | Title | Old path | Status |
 |---|---|---|---|

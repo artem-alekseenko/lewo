@@ -6,10 +6,12 @@ This directory describes the product rules that are valid now, one file per modu
 ## Authority
 
 This directory and the accepted ADRs in [`docs/adr/`](../adr/README.md) are the product authority. A rule here states what is valid;
-an ADR records why it was decided. The constitution in `.specify/memory/constitution.md` stays above both. Until the owner accepts the
-coverage table of 031 (FR-003, FR-004) the old specifications under `specs/` also stay valid, and a difference between an old text and
-the code stays open in [`differences.md`](../../specs/031-current-state-baseline/coverage/differences.md) until the owner answers it. A
-new feature changes a rule here, or adds one, in the same change that builds it.
+an ADR records why it was decided. The constitution in `.specify/memory/constitution.md` stays above both. A new feature changes a rule
+here, or adds one, in the same change that builds it.
+
+The specifications 001 to 030 were deleted on 2026-12-26 with the owner's approval. They are not valid any more and stay readable at the
+Git tag [`before-031-baseline`](https://github.com/artem-alekseenko/lewo/tree/before-031-baseline/specs): a path `specs/001-…` to `specs/030-…` in any file of this repository names a
+file at that tag.
 
 ## Modules
 
@@ -114,6 +116,7 @@ the shared knowledge base that the analysis listed as absent are built now (KNO,
 
 ## Coverage
 
-The coverage of each old specification is in
-[`specs/031-current-state-baseline/coverage/`](../../specs/031-current-state-baseline/coverage/), checked by
-`backend/crates/lewo_tests/tests/specification_coverage.rs`.
+[`specs/031-current-state-baseline/coverage/`](../../specs/031-current-state-baseline/coverage/) shows for each requirement of the deleted
+specifications which rule replaced it. It is a record of 2026-12-26 and is not updated: a test that it names may be renamed later. The
+answers of the owner to the differences found are in
+[`differences.md`](../../specs/031-current-state-baseline/coverage/differences.md).

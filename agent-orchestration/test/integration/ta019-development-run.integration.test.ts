@@ -6,7 +6,7 @@
  * via TA017 fakes); DevelopmentRunWorkflow / RunTaskWorkflow / CommitTaskWorkflow
  * code always runs for real, same convention as TA016/TA017 integration suites.
  *
- * Scenarios (see agent-orchestration/test/TA019-coverage.md for the full matrix):
+ * Scenarios:
  *  1. Adopt — baseline eligibility skips completed roots; only the newly
  *     eligible task's RunTaskWorkflow ever starts.
  *  2. Pause requested before the first task is selected.

@@ -1,6 +1,6 @@
 # Выпуск прод-образа LEWO
 
-Образ для `lewo.app` готовится до слияния PR. CI проверяет уже собранного кандидата, а приёмник `config-cherryserver` закрепляет проверенный digest в инвентаре после успешной выкладки. Для выпуска текущего SHA `main` используйте [процедуру восстановления](#выпуск-текущего-main). [Спецификация 013](../../specs/013-prebuilt-production-release/spec.md)
+Образ для `lewo.app` готовится до слияния PR. CI проверяет уже собранного кандидата, а приёмник `config-cherryserver` закрепляет проверенный digest в инвентаре после успешной выкладки. Для выпуска текущего SHA `main` используйте [процедуру восстановления](#выпуск-текущего-main). [Спецификация 013](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/013-prebuilt-production-release/spec.md)
 
 ## Когда запускаются проверки
 
@@ -61,7 +61,7 @@ Merge commit, squash и rebase поддерживаются для однозн�
 
 ## Приёмник и проверка выкладки
 
-**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. Если push-запуск не находит подходящего кандидата PR, он сам запускает **Prepare production candidate** для точного `main`, ждёт его и проверяет результат. Так бывает после прямого push, при истечении срока кандидата или при изменении отпечатка политики выпуска. Отпечаток считается по файлам политики без тестов `deploy/scripts/test_*.py`, `deploy/scripts/fixtures/` и `image_archive_test_fixtures.py`. Если и эта сборка не прошла, результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. Приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. [Контракт приёмника](../../specs/013-prebuilt-production-release/server-handoff.md)
+**CI** проверяет вершину `main` перед запуском **Deploy lewo.app** на `config-cherryserver/main`. Если push-запуск не находит подходящего кандидата PR, он сам запускает **Prepare production candidate** для точного `main`, ждёт его и проверяет результат. Так бывает после прямого push, при истечении срока кандидата или при изменении отпечатка политики выпуска. Отпечаток считается по файлам политики без тестов `deploy/scripts/test_*.py`, `deploy/scripts/fixtures/` и `image_archive_test_fixtures.py`. Если и эта сборка не прошла, результатом будет `missing-candidate`, при устаревшей вершине — `superseded`. Приёмник получает четыре строковых входа. `protocol_version` равен `2`, `revision` содержит итоговый SHA `main`, а `source_run` и `source_attempt` указывают на попытку **Prepare production candidate**. [Контракт приёмника](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/013-prebuilt-production-release/server-handoff.md)
 
 GitHub App приёмника читает Actions, Contents, Pull requests и Actions Variables в Lewo. **CI** использует тот же App, чтобы [записать отметку о выкладке](#отметка-о-подтверждённой-выкладке), поэтому для Variables ему нужна запись. Для нового окружения проверьте контракт и короткий путь на изолированном стенде до переключения. [Runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md)
 

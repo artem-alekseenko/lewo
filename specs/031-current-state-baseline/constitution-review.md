@@ -25,12 +25,12 @@ knowledge. [ADR 0011](../../docs/adr/0011-constitution-3-0-0.md) and constitutio
 |---|---|
 | [`docs/product-gap-analysis.md`](../../docs/product-gap-analysis.md) section 0, 2026-12-19 and 2026-12-20 | D1 terms `Lexeme`/`Sense`/`Concept`; D2 AI will serve users, with a privacy update per capability; D3 teachers and classes deferred, groups adults only; D4 no storage layer is kept forever; D5 no Redis; D6/D8 order 018 vocabulary, then the review loop, then AI; D7 shared knowledge base |
 | [ADR 0004](../../docs/adr/0004-first-dictionary-source.md) "Owner decisions (2026-12-20)" | One local dictionary source; records stored as `candidate` and shown to all users; Microsoft Translator deferred as AI; deterministic combining, an LLM judge may come later |
-| [020 spec](../020-lexical-frequency/spec.md) scope and clarifications, 2026-12-21 and 2026-12-22 | Ekavian Serbian in both scripts; no AI; no human linguistic check in this or any later feature; an ambiguous WordNet link stays unresolved, no person and no LLM decides |
-| [030 spec](../030-three-language-catalogue/spec.md) D1 to D6, 2026-12-25 | Only English, Russian and Serbian; one file holds the list; other languages removed |
+| [020 spec](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/020-lexical-frequency/spec.md) scope and clarifications, 2026-12-21 and 2026-12-22 | Ekavian Serbian in both scripts; no AI; no human linguistic check in this or any later feature; an ambiguous WordNet link stays unresolved, no person and no LLM decides |
+| [030 spec](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/030-three-language-catalogue/spec.md) D1 to D6, 2026-12-25 | Only English, Russian and Serbian; one file holds the list; other languages removed |
 | [031 spec](spec.md) D1 to D5, L1 to L3, FR-014, FR-015, 2026-12-26 | Databases recreated; git history kept; old specifications leave the tree after coverage; no Arabic or Hebrew interface; the orchestrator is reduced and changed directly, outside campaigns |
 | [`AGENTS.md`](../../AGENTS.md) and [`docs/github-actions-minutes.md`](../../docs/github-actions-minutes.md) | Product tasks through Temporal; small direct orchestrator fixes without Spec Kit features; full suites only on manual CI dispatch before a release |
 
-Feature designs, such as the client-owned vocabulary screen of the [018 spec](../018-vocabulary-core/spec.md), are not owner decisions in
+Feature designs, such as the client-owned vocabulary screen of the [018 spec](https://github.com/artem-alekseenko/lewo/blob/before-031-baseline/specs/018-vocabulary-core/spec.md), are not owner decisions in
 this list: a design chosen in a specification or plan is compared with the principles, not used to change them.
 
 ## Summary

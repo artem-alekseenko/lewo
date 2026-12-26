@@ -1,6 +1,7 @@
 # Acceptance and operator steps
 
-A step marked **owner** needs the owner's own approval at that time.
+A step marked **owner** needs the owner's own approval at that time. On 2026-12-26 the owner approved steps 6 to 8, the push and the release in
+advance.
 
 1. Create the local tag `before-031-baseline`. Pushing it: **owner**.
 2. Run the campaign of [tasks.md](tasks.md). Run the full Rust, web and quickstart suites.

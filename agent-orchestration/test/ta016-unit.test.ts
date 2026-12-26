@@ -4,7 +4,7 @@
  * Scope: pure functions, decoders, canonicalizers, and single-Activity
  * MockActivityEnvironment checks. Full DevelopmentRunWorkflow /
  * RunTaskWorkflow parent-child Temporal execution belongs in
- * `ta016-development-run.integration.test.ts` (see TA016-coverage.md).
+ * `ta016-development-run.integration.test.ts`.
  */
 
 import assert from "node:assert/strict";

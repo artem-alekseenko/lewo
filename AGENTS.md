@@ -35,8 +35,8 @@ its commands in [its README](agent-orchestration/README.md).
 
 Current product rules are in [docs/specification](docs/specification/README.md),
 decisions in `docs/adr/` and API contracts in `contracts/`. A feature that
-changes a rule updates it there in the same change. Until the owner approves
-their deletion, older directories in `specs/` remain as history; do not take
+changes a rule updates it there in the same change. The deleted specifications
+001 to 030 are readable at the Git tag `before-031-baseline`; do not take
 present behaviour from them.
 
 ## Task size
