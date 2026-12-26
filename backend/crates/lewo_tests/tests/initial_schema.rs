@@ -8,12 +8,17 @@
 //! row in a table without its time of insertion. Comments are not compared.
 //!
 //! Roles are shared by all databases of one server, so each side is built in its own server.
+//!
+//! Feature 031 T011 (FM-001, AC-US2-002): the reviewed migrator stops on a database with the old
+//! ledger and changes nothing there, and a second run on a new database applies 0 migrations.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use api_runtime::composition::migrate::{MigrationConnection, run_reviewed_migrations};
+use api_runtime::composition::migrate::{
+    MigrationConnection, expected_reviewed_migration_versions, run_reviewed_migrations,
+};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use test_support::{IsolatedDatabase, PostgresTestEnv};
@@ -469,5 +474,78 @@ async fn initial_schema_finds_one_altered_grant_and_one_altered_seed() -> Result
     new_pool.close().await;
     old_db.cleanup().await?;
     new_db.cleanup().await?;
+    Ok(())
+}
+
+/// Every ledger row with all its columns, in version order.
+async fn read_ledger(pool: &PgPool) -> Result<Vec<String>> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT pg_catalog.to_jsonb(ledger.*)::text
+           FROM public._sqlx_migrations ledger
+          ORDER BY ledger.version",
+    )
+    .fetch_all(pool)
+    .await
+    .context("read the migration ledger")?;
+    Ok(rows.into_iter().map(|(row,)| row).collect())
+}
+
+#[tokio::test]
+async fn reviewed_migrator_stops_on_old_ledger_without_change() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let (old_db, old_pool) = build_before_031(&env).await?;
+    let schema_before = snapshot(&old_pool).await?;
+    let ledger_before = read_ledger(&old_pool).await?;
+    assert_eq!(ledger_before.len(), 44, "the old ledger holds the 44 files");
+
+    let result = run_reviewed_migrations(&MigrationConnection::new(old_db.database_url())).await;
+    assert!(
+        result.is_err(),
+        "the reviewed migrator must stop on the old ledger, got {result:?}"
+    );
+
+    // Schema, grants, roles and every row, including the ledger and the seeds.
+    let schema_after = snapshot(&old_pool).await?;
+    let changed: Vec<&String> = schema_before
+        .keys()
+        .chain(schema_after.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|key| schema_before.get(*key) != schema_after.get(*key))
+        .collect();
+    assert!(changed.is_empty(), "the old database changed: {changed:?}");
+    assert_eq!(
+        ledger_before,
+        read_ledger(&old_pool).await?,
+        "the ledger is unchanged"
+    );
+
+    old_pool.close().await;
+    old_db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reviewed_migrator_second_run_applies_nothing() -> Result<()> {
+    let env = PostgresTestEnv::start().await?;
+    let db = env.create_isolated_database("schema_second_run").await?;
+    let connection = MigrationConnection::new(db.database_url());
+    let reviewed = expected_reviewed_migration_versions()?;
+
+    let first = run_reviewed_migrations(&connection)
+        .await
+        .context("first run")?;
+    assert_eq!(first.newly_applied, reviewed.len(), "first run applies all");
+
+    let second = run_reviewed_migrations(&connection)
+        .await
+        .context("second run")?;
+    assert_eq!(second.newly_applied, 0, "second run applies 0 migrations");
+    assert_eq!(second.versions, reviewed);
+
+    let pool = db.connect_pool().await?;
+    assert_eq!(read_ledger(&pool).await?.len(), reviewed.len());
+    pool.close().await;
+    db.cleanup().await?;
     Ok(())
 }
