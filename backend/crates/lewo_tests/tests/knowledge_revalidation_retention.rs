@@ -99,6 +99,39 @@ FROM knowledge.source_versions AS v
 WHERE v.source_version_id = t.source_version_id AND v.version_label = $1
   AND t.lang = 'ru' AND t.display_form = 'собака'";
 
+/// Stores the German `hund` as a form of an earlier image: a lexeme without a search key
+/// and a sense of the concept of the Russian `собака`, both with its provenance.
+const STORE_HUND_SQL: &str = "\
+WITH ru AS (
+    SELECT l.subject_type, l.lexical_category, s.sense_id, s.concept_id, s.gloss
+    FROM knowledge.lexemes AS l
+    JOIN knowledge.senses AS s ON s.lexeme_id = l.lexeme_id
+    WHERE l.lang = 'ru' AND l.normalized_form = 'собака'
+    ORDER BY s.sense_id
+    LIMIT 1
+), lexeme AS (
+    INSERT INTO knowledge.lexemes
+        (lexeme_id, lang, normalized_form, subject_type, lexical_category, display_form)
+    SELECT gen_random_uuid(), 'de', 'hund', subject_type, lexical_category, 'Hund' FROM ru
+    RETURNING lexeme_id
+), sense AS (
+    INSERT INTO knowledge.senses (sense_id, lexeme_id, concept_id, gloss, status)
+    SELECT gen_random_uuid(), lexeme.lexeme_id, ru.concept_id, ru.gloss, 'candidate'
+    FROM lexeme, ru
+    RETURNING sense_id, lexeme_id
+)
+INSERT INTO knowledge.provenance_entries
+    (record_kind, record_id, source_id, declaration_version, source_version_id,
+     licence_spdx, attribution_url, retrieved_at, normalization_rule_version,
+     mapping_rule_version, combining_rule_version)
+SELECT n.kind, n.id, p.source_id, p.declaration_version, p.source_version_id,
+       p.licence_spdx, p.attribution_url, p.retrieved_at, p.normalization_rule_version,
+       p.mapping_rule_version, p.combining_rule_version
+FROM ru
+JOIN knowledge.provenance_entries AS p ON p.record_kind = 'sense' AND p.record_id = ru.sense_id
+CROSS JOIN sense
+CROSS JOIN LATERAL (VALUES ('sense', sense.sense_id), ('lexeme', sense.lexeme_id)) AS n (kind, id)";
+
 /// sense, lang, normalized form, derivation, derived from, retrieved at.
 type DerivationRow = (String, String, String, Option<String>, Option<String>, i64);
 
@@ -589,6 +622,64 @@ async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_li
     assert!(after.iter().all(|row| row.3.is_none() && row.4.is_none()));
     let sobaka = after.iter().find(|row| is_sobaka(row)).context("собака")?;
     assert_eq!(sobaka.5, listed.activated_at.as_unix_micros());
+    Ok(())
+}
+
+/// 030 FR-014, AC-US4-003: a stored form in a language without normalisation does not
+/// stop the activation; it is withdrawn and then deleted like any unconfirmed form.
+#[tokio::test]
+async fn knowledge_revalidation_activates_over_a_form_without_normalisation() -> Result<()> {
+    let harness = Harness::start("knowledge_revalidation_removed_language", SHARED).await?;
+    harness.lookup("dog").await?;
+    let stored = sqlx::query(STORE_HUND_SQL).execute(&harness.owner).await?;
+    assert_eq!(stored.rows_affected(), 2);
+    let russian_keys = || async {
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT normalized_form, search_key FROM knowledge.lexemes
+              WHERE lang = 'ru' ORDER BY lexeme_id",
+        )
+        .fetch_all(&harness.owner)
+        .await?;
+        anyhow::Ok(rows)
+    };
+    let hund_senses = || async {
+        let statuses: Vec<String> = sqlx::query_scalar(
+            "SELECT s.status FROM knowledge.senses AS s
+               JOIN knowledge.lexemes AS l ON l.lexeme_id = s.lexeme_id
+              WHERE l.lang = 'de'",
+        )
+        .fetch_all(&harness.owner)
+        .await?;
+        anyhow::Ok(statuses)
+    };
+    let before = russian_keys().await?;
+    assert!(before.iter().any(|(form, _)| form == "собака"));
+    for (form, key) in &before {
+        let current = lookup_key("ru", form).map_err(|e| anyhow!("{e}"))?;
+        assert_eq!(
+            key.as_deref(),
+            Some(current.as_str()),
+            "search key of ru {form}"
+        );
+    }
+
+    // No saved word uses the sense of `hund`: the version does not confirm it.
+    harness.import_v2(V2).await?;
+    activate(&harness.db, V2).await??;
+    assert_eq!(hund_senses().await?, ["withdrawn"]);
+    assert_eq!(russian_keys().await?, before);
+
+    // The next activation deletes the withdrawn sense and then the form.
+    harness.import_v2("fixture-v2-again").await?;
+    activate(&harness.db, "fixture-v2-again").await??;
+    assert!(hund_senses().await?.is_empty());
+    let german: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM knowledge.lexemes WHERE lang = 'de'")
+            .fetch_one(&harness.owner)
+            .await?;
+    assert_eq!(german, 0);
+    assert_eq!(russian_keys().await?, before);
+    harness.assert_current_search_keys().await?;
     Ok(())
 }
 
