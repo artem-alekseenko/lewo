@@ -20,8 +20,18 @@ If a removal turns out to need a redesign, it is left in place and reported (L1)
 
 ## Results
 
-O1 to O5 are done. One version remains of every campaign format: the checkpoint, the orchestration policy, the review authorization, the
+O1 to O8 are done; O9 and O10 are open. One version remains of every campaign format: the checkpoint, the orchestration policy, the review authorization, the
 cleanup record, the executor draft, the agent outcome and the model invocation record.
+
+`development:reset` prints and deletes the local campaign data (O8). `docs/specification/development-process.md` holds the present rules, and
+002, 003 and 007 have coverage tables (O7). While they were written, three old rules turned out never to have been built or to have been
+dropped earlier: Search Attributes (FR-ORCH-037), a separate count of selected tests and a pause for a missing check (007).
+
+Unaccepted work of three old campaign worktrees is saved in the local branches `wip/006-isolated-test-stand/after-t021`,
+`wip/001-language-profile-onboarding/after-t331` and `wip/001-language-profile-onboarding/after-t331-retry`.
+
+To delete together with the old specifications: `agent-orchestration/test/TA0*-coverage.md` and
+`docs/temporal-development-architecture.md`, a proposal of 2026-12-18 about the orchestrator before the reduction.
 
 Left in place under L1, because their removal needs a change of many fixtures or of behaviour and they add no version branch to a Workflow:
 

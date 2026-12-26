@@ -23,7 +23,7 @@ new feature changes a rule here, or adds one, in the same change that builds it.
 | Learning | `LRN` | [`learning.md`](learning.md) |
 | Web client | `WEB` | [`web-client.md`](web-client.md) |
 | Delivery and operation | `OPS` | [`delivery-and-operation.md`](delivery-and-operation.md) |
-| Development process | `DEV` | `development-process.md`, written after the orchestrator is reduced (see [orchestrator.md](../../specs/031-current-state-baseline/orchestrator.md)); until then `AGENTS.md` and `.agent/` |
+| Development process | `DEV` | [`development-process.md`](development-process.md) |
 
 ## Identifiers
 
