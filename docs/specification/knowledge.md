@@ -100,8 +100,8 @@ entries that refer to knowledge belong to learning.
 
 - **KNO-016**: Every stored lexeme, concept and sense has one provenance entry per confirming source, and at most one per source. An entry
   holds the source id and declaration version, the source version, the SPDX licence, an `https` attribution URL of the source entry, the
-  retrieval time, the normalization, mapping and combining rule versions and, for a derived form, the derivation rule and the form it was
-  derived from.
+  retrieval time and the normalization, mapping and combining rule versions. The entry of a sense from a derived form also holds the
+  derivation rule and the form it was derived from.
 
 ## Storage layers and retention
 
@@ -111,8 +111,9 @@ entries that refer to knowledge belong to learning.
 - **KNO-018**: While `vocabulary.enabled` is on, the retention worker deletes, in batches of at most 10,000 rows, the L0 rows of a
   superseded version whose deadline has passed. A version without rows becomes `deleted`; its row stays because lookup records refer to it.
   The runtime role deletes L0 rows only through the function `knowledge.delete_expired_l0`.
-- **KNO-019**: A lookup record (L1) holds the source version, language tag, lookup key, requested languages, outcome (`found`, `partial`,
-  `not_found` or `source_unavailable`) and server time, and no user identifier. While `vocabulary.enabled` is on, the retention worker
+- **KNO-019**: A lookup record (L1) holds the source version, language tag, lookup key, requested languages, outcome (`found`, `partial` or
+  `not_found`; the schema also permits `source_unavailable`, which no lookup writes, see KNO-013) and server time, and no user identifier.
+  While `vocabulary.enabled` is on, the retention worker
   deletes it 60 days after its creation; the next lookup of that key then asks the source again.
 - **KNO-020**: A knowledge record (L2) is kept while a source confirms it; it is not removed because nobody studies it. Activating a
   version revalidates every provenance entry of its source in the transaction that switches the active version: a listed unchanged sense
@@ -152,7 +153,7 @@ The operator steps of import, activation and ranking are in the
   `sr-Cyrl` or `sr-Latn`. Every other code is dropped and counted as `unmapped_code`. `sr` has no rows of its own. Every tag in which
   the import stores a row is therefore an option of the embedded catalogue (LPR-001), and the import of the repository fixture stores
   rows in each of `en`, `ru`, `sr-Cyrl` and `sr-Latn`.
-- **KNO-026**: Only ekavian Serbian forms are kept. A Serbo-Croatian form labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`,
+- **KNO-026**: The import keeps ekavian Serbian forms by their labels; a form without a label is not recognized as ijekavian by itself. A Serbo-Croatian form labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`,
   or labelled `Croatia`, `Croatian`, `Bosnia`, `Bosnian`, `Montenegro` or `Montenegrin` without `Ekavian`, `Serbia` or `Serbian`, is
   dropped as `sr_out_of_scope_label`. A form with a tag outside the script, Serbian, region and grammatical labels, with both a Cyrillic
   and a Latin script tag, or without a script tag and without a script its letters show, is dropped as `unmapped_variant`. `Cyrillic`
@@ -211,10 +212,10 @@ The operator steps of import, activation and ranking are in the
 
 ## Search keys of stored rows
 
-- **KNO-036**: Every lexeme stores its search key (KNO-003), and an L0 translation row stores it where it differs from the match key;
+- **KNO-036**: Every lexeme of a language with a normalization profile stores its search key (KNO-003; the exception is KNO-029), and an L0 translation row stores it where it differs from the match key;
   both columns are indexed. The search key is not part of the identity of a lexeme (KNO-002): forms with equal search keys and
-  different normalized forms stay separate lexemes, and a lookup of that key returns each of them. An activation gives every lexeme
-  whose stored search key is missing or differs from the key of the current rule the current key and changes no identifier and no
+  different normalized forms stay separate lexemes, and a lookup of that key returns each of them. An activation gives every such
+  lexeme whose stored search key is missing or differs from the key of the current rule the current key and changes no identifier and no
   provenance entry. No import or activation merges two lexemes or two senses.
 
 ## Frequency sources
@@ -362,8 +363,8 @@ and when it also looks up the words that the dictionary links to the typed form.
   `source_unavailable` counts as a needed source without an answer.
 - **KNO-059**: The lookup page names the word of a meaning inside its label when the meanings belong to more than one word and that word
   is not the typed one. When all meanings belong to one other word, one line above the list names that word and the typed form. Words
-  are compared by the collation of the lookup language at base strength, so letter case and stress marks make no other word, and a
-  named word carries the `lang` and `dir` of the lookup language.
+  are compared by the collation of the lookup language at base strength, so letter case and stress marks make no other word. A
+  word named inside a label carries the `lang` and `dir` of the lookup language.
 
 ## Alternative forms
 
@@ -412,7 +413,7 @@ and when it also looks up the words that the dictionary links to the typed form.
   in queries of at most 1,000 pairs whether each target is an English headword of the version with a sense in the lexical category of
   the candidate; held rows count, so the order of lines does not matter. A held row then keeps no link when its target is missing, when
   the target has senses only in other categories, or when its headword has a link to a word with another match key that has a
-  translation in the version; the earlier link stays. A failed check in the database stops the import and leaves no version.
+  translation in the version; that `alt-of/1` link stays, wherever its line is in the file. A failed check in the database stops the import and leaves no version.
 - **KNO-067**: Each candidate increments exactly one counter of the import report: the first failed check, in the order
   `spelling_malformed_link`, `spelling_ambiguous_link`, `spelling_unsupported_ending`, `spelling_target_mismatch`,
   `spelling_oxford_form`, `spelling_refused_tag`, `spelling_same_word`, `spelling_missing_target`, `spelling_other_category` and

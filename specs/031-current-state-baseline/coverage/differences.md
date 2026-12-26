@@ -189,3 +189,23 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: call `purge()` on sign-out, as the old text requires, so that no queued operation of an account remains on a shared
   device; keep the queue on an account switch only if the owner prefers that saves made offline survive a switch.
 - **Owner answer**:
+
+## D-014 Time of the privilege check of an activation
+
+- **Old text**: `specs/021-lexical-frequency-fixes/spec.md` FM-001 and `specs/022-lexical-frequency-storage/spec.md` FM-003: "Activation
+  stops before its transaction".
+- **Code**: the check runs inside the transaction, before any change. A refusal rolls back and the version stays `imported`
+  (`backend/crates/lewo_tests/tests/knowledge_activation_statistics.rs::knowledge_activation_statistics_activation_refuses_missing_maintain`).
+- **Module**: KNO-028 in `docs/specification/knowledge.md`.
+- **Proposal**: keep the code. The result is the same.
+- **Owner answer**:
+
+## D-015 Completion exactly at the end of the outcome window
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-EXP-017: the outcome window lasts 24 hours.
+- **Code**: the domain rule excludes the end of the window
+  (`backend/crates/onboarding/src/application/derive_experiment_outcomes.rs`), and the query of the daily analysis includes it
+  (`backend/crates/onboarding/src/infrastructure/repositories/analysis_facts_adapter.rs`).
+- **Module**: ONB-035 in `docs/specification/onboarding.md`.
+- **Proposal**: change the query to exclude the end before the experiment is started. Nothing is affected while it is a draft.
+- **Owner answer**:

@@ -42,14 +42,15 @@ roles and schemas (LPR-021, LPR-022) in the language profile module.
   resolution and onboarding event routes and on the vocabulary routes, a JSON request body is buffered up to at most 64 KiB, an onboarding
   event envelope is at most 16 KiB and a serialized screen document has the limit of ONB-011; strings and collections have the bounds of
   the contract. A JSON body over these ceilings is refused with HTTP 413 `input_limit_exceeded`, not retryable, before schema validation and
-  without any change. A vocabulary request body is further limited to 16 KiB: a larger body up to 64 KiB, or a larger body sent without a
+  without any change. A vocabulary request body is further limited to 16 KiB: a larger body up to 64 KiB that passes the checks above, or a larger body sent without a
   JSON content type, is refused with HTTP 400 `invalid_input`. The account policy routes do not use the 64 KiB check: their body is limited
   to 8 KiB, and a larger acceptance, choices or withdrawal body is refused like any other malformed body, with HTTP 400 `invalid_request`
   (POL-016); no route answers 413 there.
 - **OPS-009**: The language profile read and mutation, the screen resolution, onboarding events and every vocabulary route are
   rate-limited per product user and minute: 60 reads, 10 mutations and 60 onboarding events. A vocabulary lookup, list or read counts as a
-  read; saving or deleting an entry and confirming a sense count as mutations. Before authentication each abuse scope may send 120 requests
-  per minute on these routes and on the account policy routes. The account policy routes never resolve a product user (POL-024), so they
+  read; saving or deleting an entry and confirming a sense count as mutations. Each abuse scope may also send 120 requests per minute.
+  On these routes this check follows authentication, so a request refused by authentication does not reach it; on the account policy routes
+  it comes before authentication. The account policy routes never resolve a product user (POL-024), so they
   have their own quotas per verified external identity (issuer and subject) and minute: 60 reads and 10 mutations. The read and the
   synchronization (`GET /api/v1/account-policy` and `POST /api/v1/account-policy/sync`) count as reads; acceptance, choices and withdrawal
   count as mutations. Every limiter is a GCRA with a burst equal to the quota, held in the memory of the process, so a restart starts fresh.
@@ -237,7 +238,7 @@ recovery are in the [release runbook](../../deploy/ansible/production-image-rele
   credentials. Only these jobs may access the private packages: the candidate publication, the exact-main cache publication and the test
   stand image build write them; the candidate build reads the production build cache, the candidate verification of OPS-053 reads the
   published candidate, and the image check reads the build cache of `main` and logs out of the registry before it runs repository scripts.
-  Every other job has no package permission. Because these workflows run only from `main`, a change of them or of the release policy takes
+  Every other job has no package permission. Because the publication, readiness and release workflows run only from `main`, a change of them or of the release policy takes
   effect only after its merge, through a pull request with the same checks as any other change; no separate review of such a change is
   required (see Not built in README.md).
 - **OPS-050**: The candidate manifest binds the repository, pull request, head and base, build SHA and tree, workflow and policy revision,

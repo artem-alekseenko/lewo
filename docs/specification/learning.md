@@ -150,8 +150,9 @@ in [`README.md`](README.md).
   retries it after 2 seconds, doubling up to 10 minutes; an operation still queued 7 days after it was queued, in estimated server time, is dropped and reported.
   `language_set_changed` and `knowledge_changed` return the item to the lookup with a notice, a delete answered with `not_found` counts as
   done, and any other refusal drops the operation and continues. The queue holds no bearer token and is kept per account binding: a
-  sign-out or account switch closes the vocabulary session of the account, after which it acquires no token, so an operation still being
-  replayed fails like an authentication pause and stays, with its identifier, in the queue of its own account. Nothing deletes that queue
+  sign-out or account switch closes the vocabulary session of the account, after which it acquires no token, so a replay that
+  needs a token fails like an authentication pause and stays, with its identifier, in the queue of its own account. A request that was
+  already sent may still finish. Nothing deletes that queue
   on sign-out or account switch (D-013); it replays when the same account opens the list again. The list shows queued saves as being
   saved and replays the queue when it opens.
 - **LRN-024**: Every page that shows dictionary text shows its attribution. The list shows the learning-language form first, its

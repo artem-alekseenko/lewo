@@ -113,7 +113,7 @@ impl fmt::Display for ActivationError {
             }
             Self::Store(ActivationStoreError::MissingMaintain) => write!(
                 f,
-                "role lacks MAINTAIN on the L0 sense or translation table; apply migration 6010"
+                "role lacks MAINTAIN on the L0 sense or translation table; apply the current migrations"
             ),
             Self::Store(ActivationStoreError::Unavailable) => write!(f, "database unavailable"),
             Self::Audit { error, .. } => {

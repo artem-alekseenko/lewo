@@ -7,8 +7,8 @@
 # network; only the app listener is published on loopback for local validation.
 #
 # The migrate one-shot invokes `/app/migrate`, which applies the compile-time
-# reviewed ledger including onboarding feature seed 3004
-# (`language-profile-onboarding-enabled`) and experiment seed 3005
+# reviewed ledger including the onboarding feature seed
+# (`language-profile-onboarding-enabled`) and the experiment seed
 # (`language-profile-onboarding-layout`).
 #
 # Secrets are injected at runtime. Do not commit passwords, HMAC material, or
