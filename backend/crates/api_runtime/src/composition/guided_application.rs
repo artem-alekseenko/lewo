@@ -1097,7 +1097,7 @@ mod tests {
                 "{path}: {body}"
             );
         }
-        assert_eq!(get_text(router.clone(), "/sw.js").await.0, 404);
+        assert_eq!(get_text(router.clone(), "/assets/app.js").await.0, 404);
         assert_eq!(get_text(router.clone(), "/preview/style.css").await.0, 200);
         assert_eq!(get_text(router, "/live").await.0, 200);
         let _ = fs::remove_dir_all(&dir);

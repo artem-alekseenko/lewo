@@ -284,8 +284,9 @@ preview gives no identity: people still sign in with Firebase, and the account p
   characters stops the start. No log, error or debug output contains either value. While the preview is on, a layer around the whole
   router answers a request without a valid preview cookie (OPS-060) before authentication and before any database query: a `GET` or
   `HEAD` of a page path gets HTTP 200 with the preview page of OPS-059; a path under `/api/` gets HTTP 401 with the code `preview_closed`;
-  a path under `/assets/`, `/sw.js`, any other path whose last segment contains a dot and any other method get HTTP 404. These answers
-  send `Cache-Control: no-store`. `/live`, `/ready`, the stylesheet `/preview/style.css` and the form target `/preview/sign-in` stay open.
+  a path under `/assets/`, any other path whose last segment contains a dot and any other method get HTTP 404. These answers
+  send `Cache-Control: no-store`. `/live`, `/ready`, the stylesheet `/preview/style.css`, the form target
+  `/preview/sign-in` and `/sw.js` stay open: a browser requests a module service worker without cookies.
   While the preview is off, no route or answer changes.
 - **OPS-059**: The preview page is in Russian, works without a script, has labelled login and password fields and announces its error
   with `role="alert"`. The page and its stylesheet send `Cache-Control: no-store`, `X-Robots-Tag: noindex` and a Content Security Policy

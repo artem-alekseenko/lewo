@@ -355,14 +355,16 @@ enum ClosedAnswer {
     NotFound,
 }
 
-/// `None` for the open paths `/live`, `/ready`, the stylesheet and the form target.
-/// Paths under `/api/` get `preview_closed`. `/assets/`, `/sw.js`, any other file
+/// `None` for the open paths `/live`, `/ready`, `/sw.js`, the stylesheet and the form
+/// target. A browser requests a module service worker without cookies, so a closed
+/// `/sw.js` could never be registered.
+/// Paths under `/api/` get `preview_closed`. `/assets/`, any other file
 /// path (last segment with an extension) and other methods get 404. A `GET` or
 /// `HEAD` of any remaining path is a page path and gets the preview page.
 fn closed_answer(method: &Method, path: &str) -> Option<ClosedAnswer> {
     if matches!(
         path,
-        "/live" | "/ready" | PREVIEW_STYLESHEET_PATH | PREVIEW_FORM_PATH
+        "/live" | "/ready" | "/sw.js" | PREVIEW_STYLESHEET_PATH | PREVIEW_FORM_PATH
     ) {
         return None;
     }
@@ -371,7 +373,6 @@ fn closed_answer(method: &Method, path: &str) -> Option<ClosedAnswer> {
     }
     let is_file = path == "/assets"
         || path.starts_with("/assets/")
-        || path == "/sw.js"
         || path
             .rsplit('/')
             .next()
@@ -888,7 +889,6 @@ mod tests {
         for (method, path) in [
             ("GET", "/assets/index-abc123.js"),
             ("GET", "/assets/"),
-            ("GET", "/sw.js"),
             ("GET", "/manifest.webmanifest"),
             ("POST", "/"),
         ] {
@@ -900,7 +900,7 @@ mod tests {
 
     #[tokio::test]
     async fn layer_keeps_open_paths_open_without_cookie() {
-        for path in ["/live", "/ready"] {
+        for path in ["/live", "/ready", "/sw.js"] {
             assert_eq!(
                 through_layer("GET", path, None).await,
                 (StatusCode::OK, "app".to_owned()),
@@ -961,7 +961,8 @@ mod tests {
                 through_layer("GET", "/api/v1/language-profile", Some(&cookie)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie}");
             assert!(body.contains("preview_closed"));
-            let (status, body) = through_layer("GET", "/sw.js", Some(&cookie)).await;
+            let (status, body) =
+                through_layer("GET", "/assets/index-abc123.js", Some(&cookie)).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
             assert_ne!(body, "app");
         }
