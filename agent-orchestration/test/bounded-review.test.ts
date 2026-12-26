@@ -10,6 +10,7 @@ import {
   exportSnapshotToBranch,
   followUpEntry,
   formatWatchLine,
+  featureOfPlan,
   runTaskWorkflowIdFor,
   summarizeReviewResult,
   wipBranchName,
@@ -183,6 +184,11 @@ describe("development watch helpers", () => {
       runTaskWorkflowIdFor("lewo:development:v1:lewo:abc", "t003"),
       "lewo:development-task:v1:lewo:abc:t003",
     );
+  });
+
+  it("takes the feature from the bound plan, not from the checked-out branch", () => {
+    assert.equal(featureOfPlan("specs/032-three-fixes/tasks.md"), "032-three-fixes");
+    assert.throws(() => featureOfPlan("tasks.md"));
   });
 
   it("formats a compact progress line", () => {

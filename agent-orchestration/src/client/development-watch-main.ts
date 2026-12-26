@@ -17,6 +17,7 @@ import { lintCommitMessage } from "../commit/lint-message.js";
 import { campaignCommitTaskId } from "../pure/commit-message.js";
 import {
   exportSnapshotToBranch,
+  featureOfPlan,
   followUpEntry,
   formatWatchLine,
   listNewReviewArtifacts,
@@ -59,12 +60,8 @@ interface StoppedTask {
   };
 }
 
-function currentFeature(): string {
-  return execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim();
-}
-
-function followUpsFile(storageRoot: string): string {
-  return path.join(storageRoot, "followups", `${currentFeature()}.md`);
+function followUpsFile(storageRoot: string, planLocator: string): string {
+  return path.join(storageRoot, "followups", `${featureOfPlan(planLocator)}.md`);
 }
 
 function exportStoppedTask(
@@ -81,7 +78,7 @@ function exportStoppedTask(
     return;
   }
   const repositoryRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-  const branch = wipBranchName(currentFeature(), taskKey, task.executionScopeKey);
+  const branch = wipBranchName(featureOfPlan(plan.sourcePlanLocator), taskKey, task.executionScopeKey);
   const id = campaignCommitTaskId({ ...plan, taskKey });
   const message = [
     `chore(agent): save unaccepted task snapshot (${id})`,
@@ -155,7 +152,7 @@ async function main(): Promise<void> {
           process.stdout.write(`${summarizeReviewResult(bytes)}\n`);
           const followUp = followUpEntry(bytes);
           if (followUp !== null) {
-            const file = followUpsFile(storageRoot);
+            const file = followUpsFile(storageRoot, status.sourcePlanLocator);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.appendFileSync(file, `${followUp}\n`);
             process.stdout.write(`follow-ups recorded in ${file}\n`);
