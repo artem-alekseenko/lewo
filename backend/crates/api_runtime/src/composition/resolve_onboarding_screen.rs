@@ -53,11 +53,12 @@ use onboarding::domain::screen_document::{
     CorrelationId as DomainCorrelationId, CurrentProfileBinding, ExperimentDelivery,
     GuidedLanguageProfileSelectionFallbackComponent, GuidedWithoutAssignmentReason,
     LanguageProfileConfirmationComponent, LanguageProfileSubmissionComponent, LanguageRole,
-    LanguageRoleSelectorComponent, LearningLanguageSelectorFallbackComponent, LocalizedCopy,
-    NativeLanguageSelectorFallbackComponent, OnboardingSessionId as DomainOnboardingSessionId,
-    OperationId as DomainOperationId, ProfileSummaryFallbackComponent, RequiredScreenSection,
-    RoleExplanationComponent, SchemaVersion, ScreenAction, ScreenActionType, ScreenAllowlists,
-    ScreenComponentType, ScreenDocument, ScreenDocumentAssembly, ScreenDocumentAssemblyError,
+    LanguageRoleSelectorComponent, LanguageTag, LearningLanguageSelectorFallbackComponent,
+    LocalizedCopy, NativeLanguageSelectorFallbackComponent,
+    OnboardingSessionId as DomainOnboardingSessionId, OperationId as DomainOperationId,
+    ProfileSummaryFallbackComponent, RequiredScreenSection, RoleExplanationComponent,
+    SchemaVersion, ScreenAction, ScreenActionType, ScreenAllowlists, ScreenComponentType,
+    ScreenDocument, ScreenDocumentAssembly, ScreenDocumentAssemblyError,
     ScreenDocumentId as DomainScreenDocumentId, ScreenVariant, SemanticId,
     SubmissionFallbackComponent, TargetLanguageSelectorFallbackComponent, TextDirection,
     TextNoticeFallbackComponent,
@@ -340,10 +341,12 @@ impl ResolveOnboardingScreen {
                 {
                     return Err(ResolveOnboardingScreenError::Conflict);
                 }
+                let locale = screen_locale(&plan, &command.capabilities.supported_locales)?;
                 self.issue_document(
                     command.product_user_id,
                     &resolution,
                     &plan,
+                    locale,
                     delivery,
                     current_profile,
                 )
@@ -533,6 +536,7 @@ impl ResolveOnboardingScreen {
         product_user_id: ProductUserId,
         resolution: &ScreenResolution,
         plan: &NegotiatedScreenDocument,
+        locale: LanguageTag,
         delivery: PreparedDelivery,
         current_profile: Option<ActiveLanguageProfile>,
     ) -> Result<ResolveOnboardingScreenOutcome, ResolveOnboardingScreenError> {
@@ -575,8 +579,9 @@ impl ResolveOnboardingScreen {
         let allowlists = guided_baseline_allowlists()?;
         let (issued_at, expires_at, cache_until) =
             document_time_window(authorized.operation_expires_at())?;
-        let locale = plan.selected_locale().clone();
-        let direction = presentation_direction(locale.as_str());
+        // Every supported interface locale is written left to right. The direction of
+        // catalogue options is a separate field and does not depend on it.
+        let direction = TextDirection::Ltr;
         let manifest = required_component_manifest(plan.required_sections());
         let schema_version = SchemaVersion::new(plan.schema_version().as_str())
             .map_err(|_| ResolveOnboardingScreenError::Unavailable)?;
@@ -954,23 +959,35 @@ fn document_time_window(
     ))
 }
 
-/// Interface languages written right to left. The web application offers `ar` and `he`.
-const RTL_INTERFACE_LANGUAGES: &[&str] = &["ar", "he"];
+/// Former right-to-left interface languages. They are no longer interface locales.
+const RETIRED_INTERFACE_LANGUAGES: &[&str] = &["ar", "he"];
+const FALLBACK_INTERFACE_LOCALE: &str = "en";
 
-/// Direction of the interface locale itself.
+/// Screen locale for the issued document.
 ///
-/// The interface locale is not a catalogue language, so its direction never comes from
-/// catalogue options. The primary language subtag decides.
-fn presentation_direction(locale: &str) -> TextDirection {
-    let language = locale
-        .split('-')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if RTL_INTERFACE_LANGUAGES.contains(&language.as_str()) {
-        TextDirection::Rtl
+/// When the client requests, or negotiation selects, a retired interface language and the
+/// client supports `en`, the screen is in `en`, even if the client also lists the retired
+/// language. Otherwise the negotiated locale is kept.
+fn screen_locale(
+    plan: &NegotiatedScreenDocument,
+    supported_locales: &[String],
+) -> Result<LanguageTag, ResolveOnboardingScreenError> {
+    let retired = |tag: &LanguageTag| {
+        let language = tag.as_str().split('-').next().unwrap_or_default();
+        RETIRED_INTERFACE_LANGUAGES
+            .iter()
+            .any(|retired| language.eq_ignore_ascii_case(retired))
+    };
+    let supports_fallback = supported_locales
+        .iter()
+        .any(|locale| locale.eq_ignore_ascii_case(FALLBACK_INTERFACE_LOCALE));
+    if supports_fallback
+        && (retired(plan.requested_presentation_locale()) || retired(plan.selected_locale()))
+    {
+        LanguageTag::new(FALLBACK_INTERFACE_LOCALE)
+            .map_err(|_| ResolveOnboardingScreenError::Unavailable)
     } else {
-        TextDirection::Ltr
+        Ok(plan.selected_locale().clone())
     }
 }
 
@@ -1357,16 +1374,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
-
-    #[test]
-    fn presentation_direction_follows_the_interface_locale_not_the_catalogue() {
-        for rtl in ["ar", "he", "ar-EG", "AR", "he-IL"] {
-            assert_eq!(presentation_direction(rtl), TextDirection::Rtl, "{rtl}");
-        }
-        for ltr in ["en", "en-US", "ru", "sr", "sr-Cyrl", "sr-Latn", ""] {
-            assert_eq!(presentation_direction(ltr), TextDirection::Ltr, "{ltr}");
-        }
-    }
 
     use async_trait::async_trait;
     use language_profile::application::ports::catalogue_repository::{
@@ -2334,6 +2341,57 @@ mod tests {
         assert!(!rendered.to_ascii_lowercase().contains("timing"));
         assert!(!rendered.to_ascii_lowercase().contains("assignment_id"));
         assert!(!rendered.to_ascii_lowercase().contains("exposure"));
+    }
+
+    #[tokio::test]
+    async fn requested_ar_or_he_with_en_support_issues_an_english_left_to_right_screen() {
+        let cases: &[(&str, &[&str])] = &[
+            ("ar", &["en"]),
+            ("he", &["en"]),
+            ("ar", &["en", "ar"]),
+            ("he", &["en", "he"]),
+            ("ar", &["ar", "en"]),
+            ("he-IL", &["he-IL", "en"]),
+            ("ar", &["ru", "en"]),
+        ];
+        for (requested, supported) in cases {
+            let harness = harness(Ok(Some(enabled_feature())), None, binding(0x61));
+            let mut capabilities = compatible_capabilities();
+            capabilities.requested_presentation_locale = (*requested).to_owned();
+            capabilities.supported_locales = supported.iter().map(|&l| l.to_owned()).collect();
+            let outcome = harness
+                .workflow
+                .resolve(command(capabilities))
+                .await
+                .expect("issued");
+            let document = outcome.issued_document().expect("document");
+            assert_eq!(
+                document.locale().as_str(),
+                "en",
+                "{requested} {supported:?}"
+            );
+            assert_eq!(
+                document.direction(),
+                TextDirection::Ltr,
+                "{requested} {supported:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn supported_requested_interface_locale_is_kept() {
+        let harness = harness(Ok(Some(enabled_feature())), None, binding(0x61));
+        let mut capabilities = compatible_capabilities();
+        capabilities.requested_presentation_locale = "sr".to_owned();
+        capabilities.supported_locales = vec!["en".to_owned(), "sr".to_owned()];
+        let outcome = harness
+            .workflow
+            .resolve(command(capabilities))
+            .await
+            .expect("issued");
+        let document = outcome.issued_document().expect("document");
+        assert_eq!(document.locale().as_str(), "sr");
+        assert_eq!(document.direction(), TextDirection::Ltr);
     }
 
     #[tokio::test]
