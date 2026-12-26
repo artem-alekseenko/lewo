@@ -2,7 +2,7 @@
 
 - **Old path**: `specs/001-language-profile-onboarding/adrs/0004-firebase-authentication-trust-boundary.md` (ADR 0004 of feature 001)
 - **Status**: Accepted. The code differs for an unknown `kid` between the scheduled certificate refresh and hard expiry (IDA-005); the
-  difference waits for the owner as D-001 in `specs/031-current-state-baseline/coverage/differences.md`. Requirement identifiers below
+  owner accepted that difference on 2026-12-26 as D-001 in `specs/031-current-state-baseline/coverage/differences.md`. Requirement identifiers below
   are those of feature 001.
 - **Date**: 2026-07-19
 - **Decision owners**: Security and backend architecture

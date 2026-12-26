@@ -20,3 +20,4 @@ work.
 | [0008](0008-account-policy-boundary.md) | Owned policy and durable provisioning | `specs/004-registration-account-policy/adrs/0001-account-policy-boundary.md` | Accepted for implementation |
 | [0009](0009-frequency-data.md) | Frequency data and derived Serbian Latin | `specs/020-lexical-frequency/adrs/0001-frequency-data.md` | Accepted |
 | [0010](0010-lookup-completeness.md) | Stored answer complete only after the source was asked | `specs/021-lexical-frequency-fixes/adrs/0001-lookup-completeness.md` | Accepted |
+| [0011](0011-constitution-3-0-0.md) | Constitution 3.0.0 | | Accepted |

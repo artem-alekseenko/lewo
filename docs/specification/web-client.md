@@ -9,7 +9,7 @@ The client is in `web/`. Offline onboarding is in `web/src/features/onboarding`:
 `application/operation_id.ts`, the result mapping in `application/mutation_result_map.ts` and reconnection in `application/reconnect.ts`. The
 service worker is `web/src/service-worker/sw.ts`. The screen document and its fallbacks are described in the onboarding module, the profile
 operations the client sends (LPR-018, LPR-019) in the language profile module and the account binding (IDA-017) in identity and access.
-Where the old specification and the code disagree, the rule states the code and the open entries D-002 to D-008 of
+Where the old specification and the code disagree, the rule states the code and the entries D-002 to D-008 of
 [`differences.md`](../../specs/031-current-state-baseline/coverage/differences.md) state both sides.
 
 ## Platform

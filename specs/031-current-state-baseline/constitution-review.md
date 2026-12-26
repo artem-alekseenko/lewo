@@ -8,6 +8,10 @@ approves, with a new version and a last-amended date (Governance).
 Exact new text is proposed only where a principle describes something other than a decision the owner has recorded. A principle that the
 product does not meet yet, but whose text agrees with the owner's decisions, gets no new text; its gap is listed instead.
 
+**Result.** On 2026-12-26 the owner accepted P1, kept native clients as a later requirement (Q1), allowed client-owned vocabulary and
+learning screens (Q2), had the experiment design written into the onboarding module (ONB-038 to ONB-041) and accepted the retention of L2
+knowledge. [ADR 0011](../../docs/adr/0011-constitution-3-0-0.md) and constitution 3.0.0 record this. The text below is the review before it.
+
 ## Statuses
 
 - **Met**: the repository does what the rule says, with the evidence named.

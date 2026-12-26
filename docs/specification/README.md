@@ -87,8 +87,6 @@ the shared knowledge base that the analysis listed as absent are built now (KNO,
 
 ### Web client
 
-- Refusing an expired screen document: neither the client nor the server stops a profile mutation from a document after its expiry or
-  cache limit; only the seven-day operation expiry (LPR-018) is enforced.
 - Starting from the stored document: the document kept in IndexedDB is not rendered after a reload, and the service worker does not cache
   the HTML page, so onboarding cannot start without a connection.
 - Queueing a failed exposure: the client sends the exposure once when the gated screen is rendered and drops it when the send fails. No

@@ -59,6 +59,13 @@ prevents wire-schema drift.
 
 ### III. Semantic Backend-Driven UI
 
+Onboarding and every screen with an experiment on its structure MUST be backend-driven
+screens. Vocabulary and learning screens MAY be client-owned screens over a data API: the
+client then owns their sections, order, and components, and the backend MUST still own the
+domain rules, data, limits, errors, eligibility, and feature flags they show. A
+specification MUST state which kind each of its screens is. The rules below on screen
+structure and screen contracts apply to backend-driven screens.
+
 The backend MUST own:
 
 - screen sections and their order;
@@ -84,7 +91,8 @@ optional component MUST be ignored without breaking the screen. Every required c
 MUST define a fallback that the requesting client supports in its reported capabilities.
 
 Rationale: This split permits backend composition without turning remote data into
-executable client code or erasing native platform behavior.
+executable client code or erasing native platform behavior. Screens whose structure is not
+varied remotely do not carry the cost of a screen document.
 
 ### IV. Experimentation from the First Release
 
@@ -325,7 +333,9 @@ its results MUST NOT enter the knowledge base.
 
 No storage layer MAY retain data indefinitely. Raw provider responses, candidates, and
 canonical knowledge MUST each have a retention period and a revalidation or removal rule
-recorded in an ADR before the first production use of a provider.
+recorded in an ADR before the first production use of a provider. Knowledge that is kept
+only while a source confirms it, and is removed by a recorded rule after that, satisfies
+this requirement without a fixed period.
 
 Rationale: Fetching each piece of knowledge once and reusing it lowers cost and latency as
 usage grows, while provenance and retention keep reuse lawful and auditable.
@@ -391,6 +401,12 @@ When another project artifact conflicts with it, this constitution takes precede
 A plan that violates it MUST identify and justify the violation under Delivery and
 Compliance.
 
+The development tooling of the repository, namely the development orchestrator in
+`agent-orchestration/` and the agent policies in `.agent/`, is not part of the product. A
+small direct change to it MAY be made without a specification, plan, or task set when the
+repository workflow in `AGENTS.md` allows it. Such a change MUST still keep secrets out of
+source control (Principle IX) and MUST carry focused tests (Principle XI).
+
 An amendment MUST include a documented rationale, impact analysis, migration plan when
 applicable, semantic version change, and ratification date. The amendment record MUST
 receive explicit approval before merge.
@@ -405,4 +421,4 @@ The original ratification date MUST remain unchanged. The last-amended date MUST
 for every approved amendment. Each specification, plan, task set, and implementation
 review MUST record constitution compliance or an explicit, justified violation.
 
-**Version**: 2.0.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-12-19
+**Version**: 3.0.0 | **Ratified**: 2026-07-19 | **Last Amended**: 2026-12-26

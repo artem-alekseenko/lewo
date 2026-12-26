@@ -48,7 +48,8 @@ before they are stored and shown.
   - quota policy (section 2);
   - attribution template.
 - **Registry.** Configuration lists the enabled sources and their order. A source is
-  disabled by default.
+  disabled by default. Amended by the owner on 2026-12-26: without configuration the local dictionary
+  source is enabled, because `vocabulary.enabled` still keeps the feature off (KNO-007).
 - **Connection rules.**
   - Each new source needs its own ADR (Principle XIV) and its own feature.
   - A `machine_learned` source is AI and follows Principle VII. It is outside feature 018.

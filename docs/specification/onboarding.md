@@ -178,3 +178,23 @@ counted exposure or compact winner exists. Starting the experiment and the other
 - **ONB-037**: The database function `onboarding.stop_language_profile_onboarding_experiment_delivery()` moves an `active` experiment to
   `stopped` with the reason `protection_regression` and an audit record in the same transaction, and answers `already_inactive` for any
   other state. The worker calls it for a `safety_stopped` snapshot. Accepted profile data is not changed, and new onboarding is guided.
+
+### Design of the experiment
+
+- **ONB-038**: The hypothesis of `language-profile-onboarding-layout` version `1` is that compact onboarding has a higher primary completion
+  than guided onboarding. Primary completion is the number of unique eligible users with a counted exposure who create the associated first
+  `LanguageSet` inside the outcome window (ONB-035), divided by the unique eligible users with a counted exposure in that variant. An
+  outcome without an associated counted exposure is excluded.
+- **ONB-039**: The guardrail metrics are the synchronization-failure rate of users with a counted exposure, the safe-fallback rate of
+  assigned render attempts, sessions with repeated validation errors, the rate of diagnostic-only exposures among submitted exposures,
+  first `LanguageSet` records without an associated counted exposure, the abandonment rate, and confirmed privacy, consent, security,
+  child-safety, payment or accessibility regressions, whose limit is zero. ONB-036 holds the numeric limits.
+- **ONB-040**: The target population is authenticated, enabled web users without an active `LanguageSet`, with allowed product access,
+  satisfied required consent, confirmed adult experiment eligibility and a client that supports both variants. Denied or unknown access or
+  consent, a disabled or deleted user and a mapping conflict block onboarding before assignment. A user without confirmed adult eligibility,
+  with an existing profile or with an incompatible client, an internal test identity and automation are excluded from assignment only.
+- **ONB-041**: The experiment may start only when the deterministic and A/A fixtures pass, both variants pass the contract, security,
+  accessibility, localization and fallback tests, reliable adult eligibility decisions exist, the feature flag is on, and D-006, D-008 and
+  D-015 of [differences.md](../../specs/031-current-state-baseline/coverage/differences.md) are fixed. No code checks these conditions.
+  It may end as inconclusive; at about 1,000 users in the first year no statistical significance is promised. After the end guided stays
+  the default unless a reviewed product decision changes the configuration.

@@ -1,7 +1,7 @@
 # Differences between old text and code
 
 Each entry records a disagreement between an old specification and the code found while writing a module. The module states the code
-behaviour and points here; the entry does not choose. The owner writes the answer; the answer is applied afterwards.
+behaviour and points here; the entry does not choose. The owner answered all entries on 2026-12-26.
 
 ## D-001 Unknown `kid` after the scheduled certificate refresh
 
@@ -19,7 +19,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: keep the code behaviour. Between the scheduled refresh and hard expiry the set may be about to be replaced, so an unknown
   `kid` may be a new valid key; answering `authentication_unavailable` avoids rejecting a valid credential as invalid, and the 60-second
   suppression prevents a refresh storm. IDA-005 then stays as written and the ADR-0004 row becomes `replaced`.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-002 Expired screen document before a mutation
 
@@ -37,7 +37,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: keep the code. The server-checked seven-day operation expiry (LPR-018), the observed-version conflict (LPR-014) and the
   server validation of the catalogue options protect the profile; the 24-hour document limit then stops being a barrier for mutations, the
   Not built item is removed and the rows FR-OFF-007, FR-OFF-008 and FM-OFF-004 stay `replaced`.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-003 Locale of documents after the first save
 
@@ -48,7 +48,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: WEB-019 in `docs/specification/web-client.md`, ONB-019 and ONB-020 in `docs/specification/onboarding.md`.
 - **Proposal**: keep the code. The interface has one locale by the decision recorded for feature 031 (no Arabic or Hebrew interface), so the
   learning language cannot select the interface locale; FR-A11Y-009 stays `replaced` by ONB-019 and ONB-020.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-004 Stored screen document after a reload
 
@@ -64,7 +64,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: WEB-002 and WEB-011 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
 - **Proposal**: keep the code. FR-OFF-001 is optional and the open page already covers a temporary disconnection; the Not built item stays
   as possible later work and FR-OFF-001 stays `replaced`.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-005 Content Security Policy
 
@@ -75,7 +75,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: WEB-011 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
 - **Proposal**: build it. Add a strict CSP header for the same-origin web application in a follow-up feature, because IndexedDB holds the
   learner's profile choices; until then the item stays under Not built.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, built in a separate follow-up feature.
 
 ## D-006 Queued exposure and independent mutation on reconnection
 
@@ -96,7 +96,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: keep the code while the layout experiment is a draft and not started (no exposure counts), and before it is started build
   the missing part in a follow-up feature: queue a failed exposure through `putEvent`, and send the mutation without waiting for an
   outstanding exposure request, or bound that wait. FR-OFF-009, FR-OFF-010 and FM-OFF-006 stay `replaced` until then.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, before the experiment is started.
 
 ## D-007 Version of the IndexedDB wrapper
 
@@ -105,7 +105,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Code**: `web/package.json` pins `idb` 8.0.4.
 - **Module**: WEB-003 in `docs/specification/web-client.md`.
 - **Proposal**: keep the code. The patch release keeps the API, and the copy of ADR-0005 in `docs/adr` then names 8.0.4.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-008 Browser acceptance of the release candidate
 
@@ -119,7 +119,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Proposal**: keep the support window and the gate. Fix the compact document type and the safe fallback scenario in a follow-up feature
   and record new runs, including Safari.app, before the compact flow or the experiment is started; until then the item stays under Not
   built.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, before the experiment is started.
 
 ## D-009 Knowledge source enabled without configuration
 
@@ -132,7 +132,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: KNO-007 in `docs/specification/knowledge.md`.
 - **Proposal**: keep the code. The only source reads a local snapshot that the operator imports and activates, and the feature flag already
   keeps the dictionary off until then; a new source would still need its own entry in the list. The ADR row then becomes `replaced`.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-010 Retention of the quota ledger
 
@@ -143,7 +143,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: listed under "Not built" in `docs/specification/README.md`; KNO-009 and KNO-010 describe the ledger as built.
 - **Proposal**: keep the rule of the ADR and build the cleanup in the feature that adds the first source with a quota; until then the item
   stays under Not built.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, with the first source that has a quota.
 
 ## D-011 Outcome of a lookup after a failed source
 
@@ -156,7 +156,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: KNO-013 in `docs/specification/knowledge.md`.
 - **Proposal**: keep the code. `source_unavailable` tells the client that the missing languages may exist at the source, which is also the
   outcome of FM-008 for a source without an active version; the FM-010 row then stays `replaced`.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-012 Sense reference of a confirmed selection
 
@@ -172,7 +172,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: LRN-019 in `docs/specification/learning.md`; KNO-021 in `docs/specification/knowledge.md` states the rule of the ADR.
 - **Proposal**: change the code so that a confirm appends an event that adds the reference of the confirmed sense, as the ADR requires;
   LRN-019 then drops its second sentence and the FR-021 row stays `replaced` only for the module boundary.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, fixed in a separate follow-up feature.
 
 ## D-013 Queue of an account after sign-out or account switch
 
@@ -188,7 +188,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
 - **Module**: LRN-023 in `docs/specification/learning.md`; the purge is listed under "Not built" in `docs/specification/README.md`.
 - **Proposal**: call `purge()` on sign-out, as the old text requires, so that no queued operation of an account remains on a shared
   device; keep the queue on an account switch only if the owner prefers that saves made offline survive a switch.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26: the queue is purged on sign-out, in a separate follow-up feature.
 
 ## D-014 Time of the privilege check of an activation
 
@@ -198,7 +198,7 @@ behaviour and points here; the entry does not choose. The owner writes the answe
   (`backend/crates/lewo_tests/tests/knowledge_activation_statistics.rs::knowledge_activation_statistics_activation_refuses_missing_maintain`).
 - **Module**: KNO-028 in `docs/specification/knowledge.md`.
 - **Proposal**: keep the code. The result is the same.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, the code stays.
 
 ## D-015 Completion exactly at the end of the outcome window
 
@@ -208,4 +208,4 @@ behaviour and points here; the entry does not choose. The owner writes the answe
   (`backend/crates/onboarding/src/infrastructure/repositories/analysis_facts_adapter.rs`).
 - **Module**: ONB-035 in `docs/specification/onboarding.md`.
 - **Proposal**: change the query to exclude the end before the experiment is started. Nothing is affected while it is a draft.
-- **Owner answer**:
+- **Owner answer**: agreed on 2026-12-26, before the experiment is started.
