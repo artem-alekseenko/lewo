@@ -61,7 +61,7 @@ const EXPECTED_TABLES: &[(&str, &str)] = &[
 
 const EXPECTED_REVIEWED_MIGRATION_VERSIONS: &[i64] = &[
     1001, 1002, 2001, 2002, 2003, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 4001, 4002, 4003,
-    4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012, 5001, 5002, 5003, 6001, 7001, 7002,
+    4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012, 5001, 6001, 7001,
 ];
 
 const REVIEWED_ONBOARDING_FEATURE_KEY: &str = "language-profile-onboarding-enabled";
@@ -589,8 +589,8 @@ async fn profile_postgres_empty_database_migrates_exact_tables() -> Result<()> {
         .fetch_one(&pool)
         .await?;
     assert_eq!(
-        beta_end, 1_798_664_400_000_000,
-        "FR-005 initial beta cutoff must be 2026-12-30T21:00:00Z as unix microseconds"
+        beta_end, 1_830_200_400_000_000,
+        "031 FR-007 initial beta cutoff must be 2027-12-30T21:00:00Z as unix microseconds"
     );
 
     let policy_version_column: (String, String, Option<String>) = sqlx::query_as(

@@ -544,45 +544,29 @@ async fn admin_issuer_follows_binding_only() -> Result<()> {
 }
 
 #[tokio::test]
-async fn migration_5003_allows_test_origin_without_seed_or_approval() -> Result<()> {
-    let sql = include_str!("../../../migrations/account_policy/5003_test_document_origin.sql");
+async fn documents_source_check_allows_test_origin_without_seed_or_approval() -> Result<()> {
+    let sql = include_str!("../../../migrations/account_policy/5001_account_policy.sql");
     assert!(sql.contains(PRODUCTION_SOURCE_PATTERN));
     assert!(sql.contains(ISOLATED_SOURCE_PATTERN));
     let lower = sql.to_ascii_lowercase();
     assert!(!lower.contains("insert into account_policy.documents"));
-    assert!(!lower.contains("update"));
     assert!(!lower.contains("www."));
 
     let env = PgEnv::start().await?;
-    let name = format!("ap_mig_{}", unique_suffix());
-    let admin = connect(&env.admin_url, 2).await?;
-    exec(&admin, &format!("CREATE DATABASE \"{name}\"")).await?;
-    let mut url = env.admin_url.clone();
-    url.set_path(&format!("/{name}"));
-    let pool = connect(&url, 4).await?;
-    apply_versions(&pool, |version| version < 5003).await?;
+    let pool = env.database().await?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM account_policy.documents")
+        .fetch_one(&pool)
+        .await
+        .map_err(db_err)?;
+    assert_eq!(count, 0, "the migration seeds no document");
     insert_document(
         &pool,
         production_fixture("terms", "preexisting-terms", 1, PRODUCTION_TERMS, false),
     )
     .await?;
     apply_versions(&pool, |_| true).await?;
-    let (source, approved): (String, bool) = sqlx::query_as(
-        "SELECT source, approved FROM account_policy.documents WHERE version = 'preexisting-terms'",
-    )
-    .fetch_one(&pool)
-    .await
-    .map_err(db_err)?;
-    assert_eq!(source, PRODUCTION_TERMS);
-    assert!(!approved);
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM account_policy.documents")
-        .fetch_one(&pool)
-        .await
-        .map_err(db_err)?;
-    assert_eq!(count, 1);
-    apply_versions(&pool, |_| true).await?;
     let ledger: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM public._sqlx_migrations WHERE version = 5003")
+        sqlx::query_scalar("SELECT count(*) FROM public._sqlx_migrations WHERE version = 5001")
             .fetch_one(&pool)
             .await
             .map_err(db_err)?;
@@ -637,7 +621,7 @@ async fn migration_5003_allows_test_origin_without_seed_or_approval() -> Result<
     );
 
     sqlx::query(
-        "UPDATE public._sqlx_migrations SET checksum = decode(repeat('ab', 48), 'hex') WHERE version = 5003",
+        "UPDATE public._sqlx_migrations SET checksum = decode(repeat('ab', 48), 'hex') WHERE version = 5001",
     )
     .execute(&pool)
     .await

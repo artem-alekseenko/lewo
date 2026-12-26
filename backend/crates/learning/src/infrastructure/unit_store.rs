@@ -1,5 +1,5 @@
 //! PostgreSQL adapter of [`UnitStore`] and [`LearningDeletionRepository`] over the
-//! runtime `lewo_learning` pool (migrations 7001/7002, FR-006, FR-010, FR-022, FR-025).
+//! runtime `lewo_learning` pool (migration 7001, FR-006, FR-010, FR-022, FR-025).
 //!
 //! A session is one transaction holding a transaction-scoped advisory lock on the
 //! owner, so retries of one operation and the unit limit are serialized per owner.
