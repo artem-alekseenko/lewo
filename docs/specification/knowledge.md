@@ -1,11 +1,14 @@
 # Knowledge
 
 Prefix `KNO`. This module describes the shared dictionary knowledge: its model, the sources that supply it, the free-quota guard,
-the order in which a lookup uses storage and sources, combining, provenance, the storage layers with their retention, and the import,
-activation and statistics of dictionary versions. Coverage:
+the order in which a lookup uses storage and sources, combining, provenance, the storage layers with their retention, the import,
+activation and statistics of dictionary versions, and the frequency data with the processing queue and the meaning ranks. Coverage:
 [`018.md`](../../specs/031-current-state-baseline/coverage/018.md) (the rows on these subjects and the ADR of 018),
+[`020.md`](../../specs/031-current-state-baseline/coverage/020.md) (all rows and the ADR of 020),
 [`021.md`](../../specs/031-current-state-baseline/coverage/021.md) (all rows and the ADR of 021),
 [`022.md`](../../specs/031-current-state-baseline/coverage/022.md),
+[`023.md`](../../specs/031-current-state-baseline/coverage/023.md),
+[`024.md`](../../specs/031-current-state-baseline/coverage/024.md),
 [`029.md`](../../specs/031-current-state-baseline/coverage/029.md) and
 [`030.md`](../../specs/031-current-state-baseline/coverage/030.md) (the rows on the dictionary languages, the import and activation).
 
@@ -201,3 +204,96 @@ The operator steps of import, activation and ranking are in the
   seven rows, one count per kind, of rows outside the active catalogue: language sets whose native or learning option is outside it,
   target rows, learning units by typed language, selections by language, lexemes by language, lookup records by typed or requested
   language, and translation rows of the active dictionary version. It returns no identifier of an account, a word or a form.
+
+## Search keys of stored rows
+
+- **KNO-036**: Every lexeme stores its search key (KNO-003), and an L0 translation row stores it where it differs from the match key;
+  both columns are indexed. The search key is not part of the identity of a lexeme (KNO-002): forms with equal search keys and
+  different normalized forms stay separate lexemes, and a lookup of that key returns each of them. An activation gives every lexeme
+  whose stored search key is missing or differs from the key of the current rule the current key and changes no identifier and no
+  provenance entry. No import or activation merges two lexemes or two senses.
+
+## Frequency sources
+
+The operator steps of `frequency`, `rank`, `queue` and `coverage` are in sections 6.2 to 6.5 of the
+[knowledge import runbook](../../deploy/ansible/knowledge-import-runbook.md).
+
+- **KNO-037**: The frequency sources are `wordfreq-en` (Wordfreq 3.1.1, English list `large`, `CC-BY-SA-4.0`) and `wordnet-3`
+  (WordNet 3.0 sense counts and definitions, `LicenseRef-WordNet-3.0`). They are not knowledge sources: they are not reached through
+  `KnowledgeSource`, supply no meaning or translation and confirm no record. Their rows are kept in `knowledge.frequency_sources`,
+  `knowledge.form_frequencies` and `knowledge.sense_counts`, keyed by English search key, and only the current file of each source is
+  kept. Frequency data, builds and ranks change no lexeme, concept, sense, provenance entry, support count or status. A WordNet count is
+  an observation of that source for one English word; it is never stored or shown as the frequency of a translation or of another
+  language.
+- **KNO-038**: The operator loads a source with the command `frequency` of `knowledge_import`, giving the source, the original
+  compressed file (`large_en.msgpack.gz` or `WNdb-3.0.tar.gz`), its SHA-256 and a version label. The import is one transaction of
+  `lewo_knowledge_import` under the advisory lock `knowledge.frequency` (KNO-033). It reads the whole file and computes the digest over
+  the compressed bytes. A digest unlike the given one, a malformed record, a string over 64 KiB, an archive member over 64 MiB or a
+  record of the other source's kind stops it and leaves the stored rows unchanged. When the given digest equals the stored digest of
+  the source, nothing changes and the command prints `unchanged`. Otherwise the source row and all its rows are replaced and every
+  build is deleted in the same transaction. A form without an English search key is skipped and counted, and a Wordfreq key listed
+  twice keeps the higher value. The application downloads nothing. One audit line names the source, the version label, the digest,
+  the counts and the duration.
+
+## Queue
+
+- **KNO-039**: The command `rank` builds the queue of the active dictionary version (KNO-033). The queue holds one unit per English
+  search key that Wordfreq lists or that is the key of an English headword of that version; meanings and translations, present or
+  missing, never remove a unit. A form folds into a lemma only when it has dictionary senses, all of them are inflections of one and the
+  same base word, the English search key of that base word is another unit and that unit does not fold itself; units whose base words
+  form a cycle stay units. The form value of a unit is its Wordfreq value. The lemma value of a positioned unit is the Zipf value,
+  rounded to hundredths, of the sum of the linear frequencies of the unit and its folded forms that Wordfreq lists; Zipf values are
+  never added. These rules have the version `frequency-queue/1`.
+- **KNO-040**: Positioned units are numbered from 1 by lemma value descending, then by search key in byte order. A missing value is
+  unknown: it is stored as absent and never as zero, units without a lemma value come after all others, and `queue` prints it as
+  `unknown`. A folded unit has no position and names the lemma it is folded into. The same dictionary version, source files and rule
+  versions give byte-equal units and meaning ranks.
+
+## Meaning ranks
+
+- **KNO-041**: A WordNet sense is linked to a dictionary meaning only by the rule `wordnet-link/1`, which compares the senses and the
+  English meanings of one English search key and one part of speech. A sense and a meaning are linked when they share at least two
+  stems, their Jaccard index is at least 0.4, each is the single best match of the other and the second-best meaning of the sense has
+  at most half the index; one meaning on each side is no reason to link. Everything else stays unresolved, and no person and no AI
+  decides it. The linked prefix of a word is its counted senses by count descending over all parts of speech, taken from the top while
+  each sense is linked and its count differs from the next count. A sense without a count is unknown and never ranked.
+- **KNO-042**: A build stores one row in `knowledge.meaning_ranks` per linked and counted sense: the concept key of the meaning, the
+  English search key, the WordNet sense key, the count and, inside the linked prefix, the place in it. The concept key holds the
+  English normalized form, the category and the gloss (KNO-024), so a row belongs to exactly one English word and meaning. A link to a
+  meaning without a concept key counts as unresolved.
+- **KNO-043**: Lookup uses the ranks. It orders meanings by the number of missing requested languages, then a native-language
+  translation first, then, for a word typed in `en` while a current build exists (KNO-044), the meanings in the linked prefix of the
+  shown word by rank, then by support count and source order. Only ranks whose English search key is the key of the form whose meanings
+  are shown, the typed word or the base word looked up, and only concepts of `wiktionary-en-wiktextract` count. Without a current build,
+  for a word typed in another language and for a word without a linked prefix the result is byte-equal to the result without frequency
+  data. Lookup reads the build and `knowledge.meaning_ranks`, never the queue units, and takes no frequency lock. The runtime role
+  `lewo_knowledge` only reads the frequency sources, builds and ranks.
+
+## Currency and reports
+
+- **KNO-044**: A build is current while its dictionary version is active, both its digests equal the stored files and its rule versions
+  equal those of the running code: `lexeme-normalization/2`, `frequency-queue/1` and `wordnet-link/1`. One query decides it and names the
+  first failed condition: `no build`, `dictionary version changed`, `source changed` or `rule changed`. Without a current build `queue`
+  and `coverage` exit with code 2 and print the reason, and lookup orders meanings without ranks.
+- **KNO-045**: `queue --limit N` prints the first N positioned units of the current build as TSV lines of position, key, display form,
+  lemma value and form value. `coverage --top` takes one or more numbers N and prints, for the first N positioned units, each metric as
+  numerator and denominator: words in the dictionary, words with a translated meaning, meanings without and with a translation, filled
+  cells, fully translated meanings, meanings and words per report language (KNO-034), and meanings with a rank; then the number of
+  cells filled only by derived `sr-Latn` rows and the list of Serbian forms with `je` that no label or pair confirms. The report states
+  that it measures the completeness of the meanings the dictionary lists and not missing meanings or correctness.
+- **KNO-046**: `queue` and `coverage` take the lock `knowledge.frequency` shared, in a read-only transaction, before their first read.
+  They therefore wait for a running import or build and then report the build it wrote; they do not wait for each other.
+- **KNO-047**: "About the data" lists, after the enabled dictionary sources, every loaded frequency source in source id order with its
+  version label, licence, licence URL and change notice; its import time stands for the activation time.
+
+## Memory of the build
+
+- **KNO-048**: A build reads the Wordfreq rows at once and the English headwords in pages of at most 50,000 whole keys in byte order,
+  and keeps a display form only where it differs from its key. It writes the build row and the units first and releases the Wordfreq
+  rows and headwords; it then reads the English meanings of the keys with WordNet senses in pages of at most 1,000 whole keys and
+  computes and stores their ranks page by page. Both page sizes are non-zero by type, the ordering takes the unit facts by value and
+  moves each key into its unit, and the stored rows do not depend on either page size.
+- **KNO-049**: The present memory limit of `rank` is 600 MB of peak resident memory on the pinned dictionary file. The owner set it on
+  2026-12-23 in place of the 400 MB target of features 023 and 024, after the build of 024 measured 557 MB; a further cut, by a compact
+  form of the keys or by ordering inside PostgreSQL, was deferred until the data grow. The runbook asks for 800 MB free on the host
+  before `rank`.
