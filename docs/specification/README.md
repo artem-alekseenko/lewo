@@ -60,6 +60,10 @@ built is listed only under "Not built" in this file.
 - Alert delivery: alerts exist only as log records and counted outcomes (OPS-019); the repository sends no alert to a person, and its
   collector configuration exports traces and metrics only to the debug output.
 - Measuring the infrastructure cost of the running service: only the projected worksheet of OPS-022 exists.
+- Requiring the candidate status: no ruleset or branch protection makes `production-candidate/readiness` (OPS-051) a required check before
+  a merge. The status is compared by hand, as the release runbook says, and CI on `main` verifies the candidate again (OPS-053).
+- Separate review of automation trust rules: no ruleset, branch protection or CODEOWNERS file requires a separate review of a change to
+  the workflows or the release policy (OPS-049) before it reaches `main`.
 
 ## Coverage
 
