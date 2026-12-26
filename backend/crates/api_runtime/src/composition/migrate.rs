@@ -386,12 +386,39 @@ mod tests {
     #[test]
     fn expected_reviewed_versions_include_onboarding_feature_seed() {
         let versions = expected_reviewed_migration_versions().expect("reviewed versions");
-        assert!(
-            versions.contains(&3004),
-            "reviewed ledger must include feature seed 3004: {versions:?}"
-        );
+        for band in 1..=3 {
+            let initial: Vec<i64> = versions
+                .iter()
+                .copied()
+                .filter(|v| v / 1000 == band)
+                .collect();
+            assert_eq!(
+                initial,
+                [band * 1000 + 1],
+                "one initial migration per module"
+            );
+        }
         let unique: BTreeSet<i64> = versions.iter().copied().collect();
         assert_eq!(unique.len(), versions.len());
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let onboarding = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 3001)
+            .expect("onboarding 3001");
+        let sql = onboarding.sql.as_str().to_ascii_lowercase();
+        let last_table = sql
+            .rfind("create table onboarding.")
+            .expect("onboarding tables");
+        let feature_seed = sql
+            .find("insert into onboarding.onboarding_feature_configurations")
+            .expect("reviewed feature seed");
+        assert!(feature_seed > last_table, "seeds follow the tables");
+        assert!(sql.contains("insert into onboarding.experiment_configurations"));
+        assert!(
+            !sql.contains("raise exception using"),
+            "no drift check of seeds"
+        );
     }
 
     #[test]

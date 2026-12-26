@@ -1,8 +1,15 @@
--- onboarding logical tables (Phase 7 / T049)
+-- onboarding initial schema (feature 031 FR-007): owning schema, logical tables, triggers
+-- and the reviewed feature and experiment rows. Version band: 3xxx. Role grants follow in
+-- _roles.
 -- Bounded limits:
 --   keys/versions: 128; enums: 64; locale: 35; platform: 32; app version: 64;
 --   jsonb: 8 KiB; digests/HMACs: 32 bytes; weights total exactly 10000 bps.
--- No feature/experiment/catalogue/user seed rows.
+-- No catalogue or user rows. No AccountBindingId is created here (ADR-0007).
+
+CREATE SCHEMA onboarding;
+
+COMMENT ON SCHEMA onboarding IS
+  'Owns sessions, screen resolutions, experiment/feature config, events, and analytics.';
 
 CREATE TABLE onboarding.onboarding_feature_configurations (
     feature_key text NOT NULL,
@@ -59,6 +66,7 @@ CREATE TABLE onboarding.screen_document_resolutions (
     document_id uuid NOT NULL,
     onboarding_session_id uuid NOT NULL,
     product_user_id uuid NOT NULL,
+    account_binding_id uuid NULL,
     operation_id uuid NOT NULL,
     correlation_id uuid NOT NULL,
     capabilities_digest bytea NOT NULL,
@@ -208,6 +216,18 @@ CREATE TABLE onboarding.screen_document_resolutions (
     CONSTRAINT screen_document_resolutions_timing_key_id_len_chk CHECK (
         timing_anchor_key_id IS NULL
         OR char_length(timing_anchor_key_id) BETWEEN 1 AND 64
+    ),
+    -- Copied AccountBindingId (ADR-0007): set in the same UPDATE that moves draft to
+    -- issued, never stored on compatibility failure, never generated here.
+    CONSTRAINT screen_document_resolutions_account_binding_state_chk CHECK (
+        (
+            resolution_state IN ('draft', 'compatibility_unavailable')
+            AND account_binding_id IS NULL
+        )
+        OR (
+            resolution_state = 'issued'
+            AND account_binding_id IS NOT NULL
+        )
     )
 );
 
@@ -803,10 +823,38 @@ CREATE TRIGGER profile_completion_projections_append_only_trg
     FOR EACH ROW
     EXECUTE PROCEDURE onboarding.forbid_append_only_mutation();
 
+-- onboarding_audit_records remain append-only security facts with one account-deletion
+-- exception (CL-001/FR-SEC-007): only `product_user_id: <uuid> → NULL` when every other
+-- column is unchanged. Relink, owner reassignment, and edits of bounded facts fail closed.
+CREATE OR REPLACE FUNCTION onboarding.enforce_onboarding_audit_append_only_except_owner_unlink()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.product_user_id IS NOT NULL
+        AND NEW.product_user_id IS NULL
+        AND NEW.audit_id IS NOT DISTINCT FROM OLD.audit_id
+        AND NEW.occurred_at IS NOT DISTINCT FROM OLD.occurred_at
+        AND NEW.category IS NOT DISTINCT FROM OLD.category
+        AND NEW.outcome IS NOT DISTINCT FROM OLD.outcome
+        AND NEW.reason IS NOT DISTINCT FROM OLD.reason
+        AND NEW.document_id IS NOT DISTINCT FROM OLD.document_id
+        AND NEW.assignment_id IS NOT DISTINCT FROM OLD.assignment_id
+        AND NEW.correlation_id IS NOT DISTINCT FROM OLD.correlation_id
+        AND NEW.rule_version IS NOT DISTINCT FROM OLD.rule_version
+        AND NEW.details IS NOT DISTINCT FROM OLD.details
+    THEN
+        RETURN NEW;
+    END IF;
+
+    RAISE EXCEPTION 'onboarding_audit_records rows are append-only; UPDATE is not permitted';
+END;
+$$;
+
 CREATE TRIGGER onboarding_audit_records_append_only_trg
     BEFORE UPDATE ON onboarding.onboarding_audit_records
     FOR EACH ROW
-    EXECUTE PROCEDURE onboarding.forbid_append_only_mutation();
+    EXECUTE PROCEDURE onboarding.enforce_onboarding_audit_append_only_except_owner_unlink();
 
 -- Assignments are sticky per (product_user_id, experiment_id, experiment_version):
 -- corrections require a new row, not an in-place edit. DELETE is left to the
@@ -845,6 +893,7 @@ CREATE TRIGGER onboarding_sessions_identity_immutability_trg
 
 -- Document terminal states freeze identity and forbid reopening or rewriting
 -- terminal results; draft may finalize to issued or compatibility_unavailable.
+-- Terminal rows also freeze the copied account binding.
 CREATE OR REPLACE FUNCTION onboarding.enforce_screen_document_resolution_immutability()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -887,6 +936,7 @@ BEGIN
             OR NEW.timing_anchor_id IS DISTINCT FROM OLD.timing_anchor_id
             OR NEW.timing_anchor_key_id IS DISTINCT FROM OLD.timing_anchor_key_id
             OR NEW.timing_anchor_at IS DISTINCT FROM OLD.timing_anchor_at
+            OR NEW.account_binding_id IS DISTINCT FROM OLD.account_binding_id
         THEN
             RAISE EXCEPTION
                 'terminal screen_document_resolutions rows are immutable (document_id %)',
@@ -1002,3 +1052,136 @@ CREATE CONSTRAINT TRIGGER onboarding_event_ingestions_counted_exposure_trg
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW
     EXECUTE PROCEDURE onboarding.enforce_counted_event_has_exposure();
+
+-- Serialize assignment insert with experiment lifecycle transitions (FR-EXP-015).
+-- `lewo_onboarding` has SELECT-only on `experiment_configurations`, so it cannot take
+-- `FOR SHARE` itself (PostgreSQL requires the table UPDATE privilege). A table-owner
+-- SECURITY DEFINER trigger takes that share lock during INSERT. A concurrent stop
+-- therefore waits until the assignment transaction commits, or the insert is cancelled
+-- when the locked row is no longer Active.
+CREATE OR REPLACE FUNCTION onboarding.enforce_experiment_assignment_active_lock()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO onboarding, pg_catalog
+AS $$
+DECLARE
+    current_status text;
+BEGIN
+    SELECT status
+      INTO current_status
+      FROM onboarding.experiment_configurations
+     WHERE experiment_id = NEW.experiment_id
+       AND experiment_version = NEW.experiment_version
+       FOR SHARE;
+
+    IF current_status IS DISTINCT FROM 'active' THEN
+        RETURN NULL;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION onboarding.enforce_experiment_assignment_active_lock() FROM PUBLIC;
+
+CREATE TRIGGER experiment_assignments_require_active_trg
+    BEFORE INSERT ON onboarding.experiment_assignments
+    FOR EACH ROW
+    EXECUTE PROCEDURE onboarding.enforce_experiment_assignment_active_lock();
+
+-- Immediate protection-regression stop of new experimental delivery (FR-EXP-014,
+-- FR-EXP-015, FM-EXP-003). `lewo_onboarding` cannot UPDATE `experiment_configurations`
+-- or take `FOR UPDATE` itself. A table-owner SECURITY DEFINER function performs the
+-- Active → Stopped transition with `protection_regression` and takes `FOR UPDATE`, which
+-- conflicts with the assignment-insert `FOR SHARE` lock above. A concurrent assignment
+-- therefore waits until this stop commits, then sees a non-Active row and refuses new
+-- delivery. Runtime EXECUTE is granted in `_roles` after the capability role exists.
+CREATE OR REPLACE FUNCTION onboarding.stop_language_profile_onboarding_experiment_delivery()
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO onboarding, pg_catalog
+AS $$
+DECLARE
+    current_status text;
+BEGIN
+    SELECT status
+      INTO current_status
+      FROM onboarding.experiment_configurations
+     WHERE experiment_id = 'language-profile-onboarding-layout'
+       AND experiment_version = 1
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN 'already_inactive';
+    END IF;
+
+    IF current_status IS DISTINCT FROM 'active' THEN
+        RETURN 'already_inactive';
+    END IF;
+
+    UPDATE onboarding.experiment_configurations
+       SET status = 'stopped',
+           stopped_at = pg_catalog.clock_timestamp(),
+           stop_reason = 'protection_regression',
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE experiment_id = 'language-profile-onboarding-layout'
+       AND experiment_version = 1
+       AND status = 'active';
+
+    IF NOT FOUND THEN
+        RETURN 'already_inactive';
+    END IF;
+
+    RETURN 'stopped';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION onboarding.stop_language_profile_onboarding_experiment_delivery()
+    FROM PUBLIC;
+
+-- Reviewed feature enablement (FR-EXP-001, ADR-0005). Feature enablement is a separate
+-- concept from experiment assignment.
+INSERT INTO onboarding.onboarding_feature_configurations (
+    feature_key,
+    enabled,
+    default_behavior,
+    configuration_version,
+    updated_at
+) VALUES (
+    'language-profile-onboarding-enabled',
+    true,
+    'guided',
+    'v1',
+    now()
+);
+
+-- Reviewed layout experiment (FR-EXP-002..004, ADR-0005), initially draft (not active).
+INSERT INTO onboarding.experiment_configurations (
+    experiment_id,
+    experiment_version,
+    status,
+    guided_weight_bps,
+    compact_weight_bps,
+    assignment_rule_version,
+    outcome_window,
+    review_window,
+    started_at,
+    stopped_at,
+    stop_reason,
+    updated_at
+) VALUES (
+    'language-profile-onboarding-layout',
+    1,
+    'draft',
+    5000,
+    5000,
+    'layout-v1',
+    INTERVAL '24 hours',
+    INTERVAL '90 days',
+    NULL,
+    NULL,
+    NULL,
+    now()
+);

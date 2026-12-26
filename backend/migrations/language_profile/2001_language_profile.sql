@@ -1,8 +1,18 @@
--- language_profile logical tables (Phase 7 / T048)
+-- language_profile initial schema (feature 031 FR-007): owning schema and logical tables.
+-- Version band: 2xxx. Role grants follow in _roles.
 -- Bounded limits:
 --   BCP47 language/script/region: 8; tag: 35; localization keys: 128; autonym: 256;
 --   rule/key versions: 128/64; jsonb payload/details: 8 KiB; digests/HMACs: 32 bytes.
 -- No catalogue, feature, or experiment seed rows.
+--
+-- account_binding_id is the stable server-issued account binding (ADR-0007). It has no
+-- DEFAULT: the application issues it at profile head initialization and never derives it
+-- from product_user_id.
+
+CREATE SCHEMA language_profile;
+
+COMMENT ON SCHEMA language_profile IS
+  'Owns catalogue revisions, language sets, profile operations, outbox, and audits.';
 
 CREATE TABLE language_profile.language_catalogue_versions (
     catalogue_version bigint NOT NULL,
@@ -73,10 +83,12 @@ CREATE TABLE language_profile.language_option_revisions (
 
 CREATE TABLE language_profile.language_profiles (
     product_user_id uuid NOT NULL,
+    account_binding_id uuid NOT NULL,
     active_language_set_id uuid NULL,
     active_version bigint NOT NULL,
     updated_at timestamptz NOT NULL,
     CONSTRAINT language_profiles_pkey PRIMARY KEY (product_user_id),
+    CONSTRAINT language_profiles_account_binding_id_key UNIQUE (account_binding_id),
     CONSTRAINT language_profiles_active_language_set_key UNIQUE (active_language_set_id),
     CONSTRAINT language_profiles_active_version_chk CHECK (active_version >= 0),
     CONSTRAINT language_profiles_active_consistency_chk CHECK (
@@ -429,6 +441,7 @@ CREATE TRIGGER language_set_targets_immutable_trg
 CREATE TABLE language_profile.profile_operations (
     operation_id uuid NOT NULL,
     product_user_id uuid NOT NULL,
+    account_binding_id uuid NOT NULL,
     onboarding_session_id uuid NOT NULL,
     document_id uuid NOT NULL,
     correlation_id uuid NOT NULL,

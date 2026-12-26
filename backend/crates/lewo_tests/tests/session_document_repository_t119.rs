@@ -314,11 +314,11 @@ async fn session_document_repository_finalizes_issued_through_onboarding_runtime
     migrate(&db).await?;
     let owner_pool = db.connect_pool().await?;
     let versions: Vec<i64> = sqlx::query_scalar(
-        "SELECT version FROM public._sqlx_migrations WHERE version IN (3003, 4004) ORDER BY 1",
+        "SELECT version FROM public._sqlx_migrations WHERE version IN (3001, 4004) ORDER BY 1",
     )
     .fetch_all(&owner_pool)
     .await?;
-    assert_eq!(versions, vec![3003, 4004]);
+    assert_eq!(versions, vec![3001, 4004]);
     let owner_repository = SqlxSessionDocumentRepository::new(owner_pool);
     let (session_id, owner, correlation) = open_session(&owner_repository, 0x35).await?;
     let document_id = insert_draft(

@@ -1,7 +1,13 @@
--- identity_access logical tables (Phase 7 / T047)
+-- identity_access initial schema (feature 031 FR-007): owning schema and logical tables.
+-- Version band: 1xxx. All objects are schema-qualified. Role grants follow in _roles.
 -- Bounded limits (conservative explicit CHECKs where the model says "bounded"):
 --   issuer/subject: 512 (COLLATE "C"); versions/keys: 128/64; audit enums: 64;
 --   jsonb details: 8 KiB; HMAC digests: exactly 32 bytes.
+
+CREATE SCHEMA identity_access;
+
+COMMENT ON SCHEMA identity_access IS
+  'Owns product users, policy principals, mappings, tombstones, and identity audits.';
 
 CREATE TABLE identity_access.policy_principals (
     policy_principal_id uuid NOT NULL,
