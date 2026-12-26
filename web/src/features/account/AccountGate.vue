@@ -35,6 +35,12 @@ const props = defineProps<{
   origin?: string;
 }>();
 
+/**
+ * `signOut` fires once, synchronously, when a signed-in person asks to sign
+ * out (FR-004). A session lost for any other reason emits nothing.
+ */
+const emit = defineEmits<{ signOut: [] }>();
+
 function injectedSignedInSession(): AuthSession {
   return {
     subscribe(listener: (value: SessionState) => void) {
@@ -423,6 +429,9 @@ async function auth(action: AuthAction): Promise<void> {
   clearFieldErrors();
   let failed = false;
   if (action === "logout") {
+    if (signedIn.value === true) {
+      emit("signOut");
+    }
     generation += 1;
     clearPendingOperations();
     clearSyncDeadline();

@@ -30,6 +30,7 @@
  * account binding, changed through an atomic read-modify-write. Opening the
  * vocabulary keeps only its own account's record through `deleteAllExcept()`
  * (FR-005); a replay that ends after its record was deleted writes nothing.
+ * A sign-out deletes every record through `deleteVocabularyQueues()` (FR-004).
  * Production uses IndexedDB; tests inject persistence. No bearer token is stored.
  */
 
@@ -327,6 +328,16 @@ export function createIdbVocabularyQueuePersistence(): VocabularyQueuePersistenc
       await tx.done;
     },
   };
+}
+
+/**
+ * Delete every vocabulary queue in this browser when the person signs out
+ * (FR-004). Any failure becomes a rejection; callers must not wait for it.
+ */
+export async function deleteVocabularyQueues(
+  persistence: VocabularyQueuePersistence = createIdbVocabularyQueuePersistence(),
+): Promise<void> {
+  await persistence.deleteAllExcept();
 }
 
 type DrainResult = {
