@@ -68,7 +68,7 @@ the web session are in identity and access. Rate limits of the HTTP boundary bel
   purpose, version and digest of each current document, and the representation "I am 18 or older" is given. No date of birth is collected.
   In the mode with documents a verified email alone never satisfies consent. In the mode without documents (POL-009) required consent is
   satisfied exactly when the email is verified: no document and no adult representation is required, and no acceptance is recorded; a
-  validly shaped acceptance returns HTTP 409 `operation_conflict`.
+  new validly shaped acceptance returns HTTP 409 `operation_conflict`, and an exact retry of an earlier one records nothing.
 - **POL-014**: A process binds the document origin once at start from its environment. Without a context or with `lewo-prod` only sources
   under `https://lewo.app/legal/` count. The context `lewo-test` requires the Firebase project `lewo-test` and counts only sources under
   `https://test.lewo.app/legal/`. Any other combination stops the start of the process. A request cannot change the binding.

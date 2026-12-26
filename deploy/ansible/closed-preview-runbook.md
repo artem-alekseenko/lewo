@@ -76,14 +76,22 @@ rm /srv/apps/lewo-isolated-test/secrets/preview.env
 
 ## 3. lewo.app
 
-Значения прода задаются в `config-cherryserver`, а не в этом репозитории. Положите логин и хеш в Ansible Vault `host_vars/cherryserver_01/lewo-vault.yml`, где лежат остальные секреты прода. Роль должна записать их в `/srv/apps/lewo/secrets/runtime.env` и передать сервису `app` в `/srv/apps/lewo/compose.yml` так же, как это делает [deploy/compose.yaml](../compose.yaml). Если в `config-cherryserver` этих двух переменных ещё нет, их добавляют отдельным изменением с одобрения владельца.
+Значения прода задаются в `config-cherryserver`, а не в этом репозитории:
+
+| Что | Где |
+|---|---|
+| Включён ли предпросмотр | `lewo_preview_enabled` в `group_vars/web/lewo.yml` |
+| Логин | `lewo_preview_login` в том же файле |
+| Пароль | `vault_lewo_preview_password` в Ansible Vault `host_vars/cherryserver_01/lewo-vault.yml` |
+
+Роль сама считает хеш пароля и записывает логин и хеш в `/srv/apps/lewo/secrets/runtime.env`. Сам пароль на сервер не попадает. Посмотреть его: `ansible-vault view ansible/inventory/production/host_vars/cherryserver_01/lewo-vault.yml` из корня `config-cherryserver`.
 
 **Порядок важен.** Приложение с Firebase-проектом `lewo-prod` без предпросмотра и без опубликованных документов не запускается: ошибка называет недостающие документы и обе настройки. Поэтому значения должны оказаться в `runtime.env` до первой выкладки образа с фичей 033 или в той же выкладке. Прежний образ эти настройки не читает.
 
 ### 3.1. Включить или сменить пароль
 
 1. Получите одобрение владельца.
-2. Запишите новые значения в Vault `config-cherryserver`.
+2. Замените пароль в Vault командой `ansible-vault edit`, логин — в `lewo.yml`.
 3. Выложите изменение по [runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md): полная выкладка — `lewo-release.yml` с `-e lewo_release_approved=true`.
 4. На хосте проверьте, что `http://127.0.0.1:18081/ready` отвечает `200`, и проверьте сайт по разделу 4 с адресом `https://lewo.app`.
 
@@ -119,8 +127,8 @@ curl -sS "$lewo_site/api/" ; echo                                 # 401 с ко�
 
 1. Получите одобрение владельца на открытие сайта.
 2. Проверьте, что одобренные документы опубликованы в реестре прода.
-3. Удалите **обе** переменные из Vault и из `runtime.env` в `config-cherryserver`. Одна переменная без другой останавливает запуск.
+3. Задайте `lewo_preview_enabled: false` в `config-cherryserver`. Роль оставит обе настройки пустыми.
 4. Выложите изменение по [runbook приёмника](https://github.com/artem-alekseenko/config-cherryserver/blob/main/docs/lewo-production-runbook.md) с `-e lewo_release_approved=true`.
 5. Проверьте, что `https://lewo.app/` открывает приложение без страницы предпросмотра. При следующем входе каждый, кто заходил в предпросмотре, должен принять документы.
 
-Если приложение не запустилось и ошибка называет недостающие документы, реестр ещё не готов. Верните обе переменные и выложите снова: сайт опять закрыт предпросмотром.
+Если приложение не запустилось и ошибка называет недостающие документы, реестр ещё не готов. Верните `lewo_preview_enabled: true` и выложите снова: сайт опять закрыт предпросмотром.
