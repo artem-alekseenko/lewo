@@ -229,6 +229,9 @@ mod tests {
                 UnitChange::Created { sense_ids } => {
                     references.extend(sense_ids.iter().map(|sense| (sense.as_bytes()[0], unit)));
                 }
+                UnitChange::Confirmed { sense_id } => {
+                    references.insert((sense_id.as_bytes()[0], unit));
+                }
                 UnitChange::Deleted => references.retain(|(_, held_by)| *held_by != unit),
             }
             Ok(UnitEventDelivery::Applied)

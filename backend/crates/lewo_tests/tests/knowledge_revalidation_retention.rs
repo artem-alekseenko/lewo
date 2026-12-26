@@ -582,6 +582,69 @@ async fn knowledge_revalidation_v2_gives_the_expected_outcome_of_every_record() 
     Ok(())
 }
 
+/// 032 FR-002, AC-US1-002: a meaning confirmed later gives the unit one reference to
+/// it, also when redelivered and when the created event arrives after it; the deleted
+/// event that follows leaves no reference of the unit.
+#[tokio::test]
+async fn knowledge_references_keep_a_meaning_confirmed_after_creation() -> Result<()> {
+    let harness = Harness::start("knowledge_confirmed_reference", SHARED).await?;
+    let dog = harness.lookup("dog").await?;
+    let created = dog.meanings[0].preselected[&lang("ru")];
+    let confirmed = dog.meanings[0].preselected[&lang("sr-Cyrl")];
+    let unit = ReferencingUnitId([7; 16]);
+    let store = sense_references(harness.runtime.clone());
+    let deliver = |id: u8, change: UnitChange| {
+        let store = store.clone();
+        async move {
+            store
+                .apply(&UnitEvent {
+                    event_id: InboundEventId([id; 16]),
+                    unit_id: unit,
+                    change,
+                })
+                .await
+                .map_err(|e| anyhow!("deliver unit event {id}: {e:?}"))
+        }
+    };
+    let held = || async {
+        let senses: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT uuid_send(sense_id) FROM knowledge.sense_references
+             WHERE unit_id = pg_catalog.encode($1::bytea, 'hex')::uuid ORDER BY sense_id",
+        )
+        .bind(unit.0.as_slice())
+        .fetch_all(&harness.owner)
+        .await?;
+        anyhow::Ok(senses)
+    };
+
+    // The confirmed event comes first and is delivered twice.
+    let confirm = || UnitChange::Confirmed {
+        sense_id: confirmed,
+    };
+    assert_eq!(deliver(11, confirm()).await?, UnitEventDelivery::Applied);
+    assert_eq!(
+        deliver(11, confirm()).await?,
+        UnitEventDelivery::AlreadyProcessed
+    );
+    assert_eq!(held().await?, [confirmed.as_bytes().to_vec()]);
+
+    // The created event comes later and also holds the confirmed sense.
+    let create = UnitChange::Created {
+        sense_ids: vec![created, confirmed],
+    };
+    assert_eq!(deliver(12, create).await?, UnitEventDelivery::Applied);
+    let mut both = vec![created.as_bytes().to_vec(), confirmed.as_bytes().to_vec()];
+    both.sort();
+    assert_eq!(held().await?, both);
+
+    assert_eq!(
+        deliver(13, UnitChange::Deleted).await?,
+        UnitEventDelivery::Applied
+    );
+    assert!(held().await?.is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 async fn knowledge_revalidation_moves_the_derivation_mark_between_derived_and_listed() -> Result<()>
 {
