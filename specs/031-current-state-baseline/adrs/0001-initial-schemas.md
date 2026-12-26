@@ -1,6 +1,6 @@
 # ADR 0001: Initial schemas replace the applied migrations
 
-**Status**: Proposed. The recreation of the databases was decided by the owner on 2026-12-26; the owner has not reviewed this record
+**Status**: Accepted with the plan, whose campaign the owner approved on 2026-12-26
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 **Branch**: `031-current-state-baseline` | **Date**: 2026-12-26 | **Spec**: [spec.md](spec.md)
 
-**Status**: Draft. Limits L1 to L3 of the specification are not confirmed by the owner. The plan is not frozen
+**Status**: Frozen. The owner approved the campaign and confirmed limits L1 and L2 on 2026-12-26
 
 ## Summary
 

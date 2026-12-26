@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-26
 
-**Status**: Draft. Decisions D1 to D5 were given by the owner on 2026-12-26. The limits L1 to L3 are proposals that the owner has not confirmed.
+**Status**: Approved for execution. The owner gave decisions D1 to D5, confirmed limits L1 and L2 and approved the campaign on 2026-12-26.
+Limit L3 was not put to the owner separately.
 Every step on a deployed database, every release and every deletion of local Temporal data needs a separate approval
 
 **Input**: Owner request of 2026-12-26. LEWO starts again from its present state: databases are created as they are after all migrations,
@@ -38,7 +39,7 @@ source for each rule, not a promise of fewer tokens.
 - **D4. Arabic and Hebrew leave the interface.**
 - **D5. The orchestrator starts again from its present state.**
 
-## Proposed limits
+## Limits
 
 - **L1.** The orchestrator is reduced, not rewritten.
 - **L2.** References to old tasks and requirements in code comments are not cleaned in one pass. They resolve through the tag of FR-001

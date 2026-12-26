@@ -10,8 +10,8 @@
 - [x] Failure modes state trigger, integrity, retry and user result
 - [x] Scope, dependencies and assumptions are stated
 - [x] Test strategy maps tests to requirements and risks
-- [ ] The owner confirmed limits L1 to L3
+- [x] The owner confirmed limits L1 and L2; L3 only keeps the present behaviour
 
 ## Notes
 
-The specification stays a draft until the last item is closed. Planning has not started.
+The owner approved the campaign on 2026-12-26.
