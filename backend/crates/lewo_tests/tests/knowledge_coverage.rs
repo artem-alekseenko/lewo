@@ -34,10 +34,10 @@
 //! derived Latin cells and the unverified Serbian forms on their own lines, and
 //! ends with the closing sentence of data-model.md.
 //!
-//! Feature 030 T012 (FR-010): the printed report is checked for any number and
-//! order of declared languages: the lines of ru, sr-Cyrl and sr-Latn are exact,
-//! every other language line counts 0 meanings, and the filled cells are counted
-//! over the printed languages.
+//! Feature 030 T031 (AC-US2-002): the declared languages of the embedded catalogue
+//! give exactly the report languages ru, sr-Cyrl and sr-Latn, and the printed
+//! report is asserted as a whole: these three language lines in this order and no
+//! other, with the filled cells counted over these three.
 //!
 //! Feature 021 T005 (FR-002): the labelled `je` form carries the tags that
 //! `wiktextract-mapping/3` stores for it, script tag first, and is not counted as
@@ -530,52 +530,39 @@ async fn knowledge_coverage_operator_command_prints_the_report_text() -> Result<
     assert!(texts[0].ends_with(&format!(
         "not verified Serbian forms: 0\n{COVERAGE_CLOSING}"
     )));
-    // FR-010: the printed languages come from the declaration, in any number and
-    // order. The seeded ones have exact lines; every other one counts 0 meanings.
-    let printed: Vec<&str> = texts[1]
-        .lines()
-        .skip_while(|line| !line.starts_with("fully translated meanings: "))
-        .skip(1)
-        .take_while(|line| !line.starts_with("meanings with a rank: "))
-        .map(|line| line.split_once(": ").map_or(line, |(tag, _)| tag))
-        .collect();
-    for seeded in ["ru", "sr-Cyrl", "sr-Latn"] {
-        assert_eq!(
-            printed.iter().filter(|&&tag| tag == seeded).count(),
-            1,
-            "{seeded} in {printed:?}"
-        );
-    }
-    let language_line = |tag: &str| match tag {
-        "ru" => "ru: meanings 3 / 6, words 2 / 7".to_owned(),
-        "sr-Cyrl" => "sr-Cyrl: meanings 3 / 6, words 3 / 7".to_owned(),
-        "sr-Latn" => "sr-Latn: meanings 5 / 6, words 5 / 7".to_owned(),
-        other => format!("{other}: meanings 0 / 6, words 0 / 7"),
-    };
-    let language_lines: Vec<String> = printed.iter().map(|tag| language_line(tag)).collect();
-    // 3 + 2 + 0 + 2 + 3 + 1 cells over 6 meanings times the printed languages.
-    let cells = 6 * printed.len();
+    // AC-US2-002: the whole text. The language lines are ru, sr-Cyrl and sr-Latn
+    // in this order and no other; 3 + 2 + 0 + 2 + 3 + 1 cells over 6 meanings
+    // times these 3 languages; c-water-1 and c-field have a row in all three.
     assert_eq!(
         texts[1],
-        format!(
-            "coverage of the first 10 units
+        "coverage of the first 10 units
 words in the dictionary: 7 / 8
 words with a translated meaning: 5 / 7
 meanings without translation: 1 / 6
 meanings with a translation: 5 / 6
-filled cells: 11 / {cells}
-fully translated meanings: {fully} / 6
-{languages}
+filled cells: 11 / 18
+fully translated meanings: 2 / 6
+ru: meanings 3 / 6, words 2 / 7
+sr-Cyrl: meanings 3 / 6, words 3 / 7
+sr-Latn: meanings 5 / 6, words 5 / 7
 meanings with a rank: 3 / 6
 cells filled only by derived sr-Latn rows: 1
 not verified Serbian forms: 2
   c-field\tsr-Cyrl\tпоље
   c-field\tsr-Latn\tpolje
-Completeness of the meanings the dictionary lists. Missing meanings and correctness are not measured.",
-            // c-water-1 and c-field have a row in every seeded language only.
-            fully = if printed.len() == 3 { 2 } else { 0 },
-            languages = language_lines.join("\n"),
-        )
+Completeness of the meanings the dictionary lists. Missing meanings and correctness are not measured."
     );
+    Ok(())
+}
+
+#[test]
+fn knowledge_coverage_embedded_catalogue_gives_exactly_three_report_languages() -> Result<()> {
+    // AC-US2-002: the declared languages are the embedded catalogue tags; `en`
+    // and `sr` (which has script variants) are no report languages.
+    let declared = dictionary_source::declaration()?.languages;
+    assert_eq!(declared, ["en", "ru", "sr", "sr-Cyrl", "sr-Latn"]);
+    let languages = report_languages(&declared, &All)?;
+    let tags: Vec<&str> = languages.iter().map(LanguageTag::as_str).collect();
+    assert_eq!(tags, ["ru", "sr-Cyrl", "sr-Latn"]);
     Ok(())
 }
