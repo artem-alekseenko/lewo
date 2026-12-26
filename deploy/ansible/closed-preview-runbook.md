@@ -102,7 +102,7 @@ rm /srv/apps/lewo-isolated-test/secrets/preview.env
 ```bash
 lewo_site=https://test.lewo.app
 curl -sS -o /dev/null -w '%{http_code}\n' "$lewo_site/"           # 200, страница предпросмотра
-curl -sS -o /dev/null -w '%{http_code}\n' "$lewo_site/sw.js"      # 404
+curl -sS -o /dev/null -w '%{http_code}\n' "$lewo_site/assets/app.js"   # 404
 curl -sS "$lewo_site/api/" ; echo                                 # 401 с кодом preview_closed
 ```
 
