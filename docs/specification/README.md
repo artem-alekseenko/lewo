@@ -36,6 +36,22 @@ built is listed only under "Not built" in this file.
 - A/A fixtures that compare instrumentation between the variants and between the online and offline timing paths.
 - An approved product configuration that selects a variant other than guided after the experiment has stopped, and the move to `ended`.
 
+### Web client
+
+- Refusing an expired screen document: neither the client nor the server stops a profile mutation from a document after its expiry or
+  cache limit; only the seven-day operation expiry (LPR-018) is enforced.
+- Starting from the stored document: the document kept in IndexedDB is not rendered after a reload, and the service worker does not cache
+  the HTML page, so onboarding cannot start without a connection.
+- Queueing a failed exposure: the client sends the exposure once when the gated screen is rendered and drops it when the send fails. No
+  client code puts it into the IndexedDB queue, so the ten-attempt and seven-day retry and the late association of a delayed exposure
+  never run in the composed client.
+- Sending the mutation while an exposure request is outstanding: reconnection waits until a queued exposure request settles, and the
+  request has no timeout.
+- A Content Security Policy header: no response sets one.
+- Browser acceptance: the recorded Chrome, Edge and Firefox runs of the release candidate pass the guided flow and fail the compact and
+  safe fallback flows, and no Safari.app run exists.
+- Screen-reader runs on Windows and macOS: none is recorded; the onboarding screens are checked only by axe-core.
+
 ## Coverage
 
 The coverage of each old specification is in

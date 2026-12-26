@@ -20,3 +20,103 @@ behaviour and points here; the entry does not choose. The owner writes the answe
   `kid` may be a new valid key; answering `authentication_unavailable` avoids rejecting a valid credential as invalid, and the 60-second
   suppression prevents a refresh storm. IDA-005 then stays as written and the ADR-0004 row becomes `replaced`.
 - **Owner answer**:
+
+## D-002 Expired screen document before a mutation
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-OFF-007: "Expired or incompatible screen data MUST NOT start a new
+  mutation. The `ScreenDocument` cache lifetime (**24 hours**) and the operation validity and replay lifetime (**7 days**) are separate
+  CL-002 decisions."; FR-OFF-008: "Server-issued time MUST decide screen and operation expiry."; FM-OFF-004: "Screen cache is expired or
+  incompatible | Do not start a mutation".
+- **Code**: incompatible data is refused (`web/tests/component/screen_fallbacks.test.ts::does not execute forbidden actions when both
+  primary and declared fallback are incompatible (FM-SCR-003)`). The document expiry is not checked: the client builds the mutation from
+  the open document without reading its expiry (`web/src/features/onboarding/application/onboarding_controller.ts`,
+  `pendingMutationRequestFromState`), and the server checks only the operation expiry
+  (`backend/crates/language_profile/src/application/mutate_language_profile.rs`;
+  `backend/crates/lewo_tests/tests/operation_replay.rs::operation_replay_expiry_boundary_rejects_at_and_after_cutoff`).
+- **Module**: WEB-002 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
+- **Proposal**: keep the code. The server-checked seven-day operation expiry (LPR-018), the observed-version conflict (LPR-014) and the
+  server validation of the catalogue options protect the profile; the 24-hour document limit then stops being a barrier for mutations, the
+  Not built item is removed and the rows FR-OFF-007, FR-OFF-008 and FM-OFF-004 stay `replaced`.
+- **Owner answer**:
+
+## D-003 Locale of documents after the first save
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-A11Y-009: "Later documents MUST use the accepted learning language."
+- **Code**: English is the only interface locale; a document after the first save is issued in `en`, left to right
+  (`backend/crates/api_runtime/src/composition/resolve_onboarding_screen.rs::requested_ar_or_he_with_en_support_issues_an_english_left_to_right_screen`,
+  `web/src/shared/i18n/catalogs.ts`).
+- **Module**: WEB-019 in `docs/specification/web-client.md`, ONB-019 and ONB-020 in `docs/specification/onboarding.md`.
+- **Proposal**: keep the code. The interface has one locale by the decision recorded for feature 031 (no Arabic or Hebrew interface), so the
+  learning language cannot select the interface locale; FR-A11Y-009 stays `replaced` by ONB-019 and ONB-020.
+- **Owner answer**:
+
+## D-004 Stored screen document after a reload
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-OFF-001: "A compatible cached `ScreenDocument` and catalogue MAY support
+  one onboarding completion during temporary disconnection."; ADR-0005
+  (`specs/001-language-profile-onboarding/adrs/0005-bounded-offline-and-experiment-timing.md`), section "Bounded client persistence and
+  synchronization": a partition may hold "one compatible `ScreenDocument` and its catalogue snapshot until document expiry".
+- **Code**: the document is written to IndexedDB on every online resolution (`onboarding_controller.ts`, `persistResolvedDocument`;
+  `web/tests/component/offline_store.test.ts::stores document, catalogue, one pending mutation, timing anchor, and the related exposure`),
+  but only the document of the open page is used; after a reload the stored copy is not rendered, and the service worker caches no HTML
+  (`web/tests/app/service_worker.test.ts::does not intercept API or HTML fetches; intercepts hashed shell GETs`), so onboarding cannot
+  start without a connection.
+- **Module**: WEB-002 and WEB-011 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
+- **Proposal**: keep the code. FR-OFF-001 is optional and the open page already covers a temporary disconnection; the Not built item stays
+  as possible later work and FR-OFF-001 stays `replaced`.
+- **Owner answer**:
+
+## D-005 Content Security Policy
+
+- **Old text**: ADR-0005 (`specs/001-language-profile-onboarding/adrs/0005-bounded-offline-and-experiment-timing.md`), risks: "**XSS
+  reads local profile choices**: no remote/executable screen content, strict CSP, dependency pinning/scanning, short bounded cache, minimum
+  fields, and terminal purging."
+- **Code**: no response of `api_runtime` sets a `Content-Security-Policy` header; no source under `backend/crates` names it.
+- **Module**: WEB-011 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
+- **Proposal**: build it. Add a strict CSP header for the same-origin web application in a follow-up feature, because IndexedDB holds the
+  learner's profile choices; until then the item stays under Not built.
+- **Owner answer**:
+
+## D-006 Queued exposure and independent mutation on reconnection
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-OFF-009: "Analytics delay or failure MUST NOT block or roll back a
+  valid mutation. A valid mutation MAY complete while exposure submission is delayed or fails."; FR-OFF-010: "A delayed exposure MUST
+  remain queued for the approved bounded retry policy (**10 attempts within 7 days** per CL-002)."; FM-OFF-006: "Complete the mutation
+  independently and keep the exposure queued under the approved bound"; ADR-0005: "a durable profile outbox ensure the save is not rolled
+  back".
+- **Code**: the composed client (`web/src/features/onboarding/interface/compose_guided_onboarding.ts`) sends the exposure once, directly,
+  when the gated screen is rendered and drops it when the send fails (`onboarding_controller.ts`, `emitGatedExperimentVariantRendered`).
+  The only implementation of `putEvent` is in `web/src/features/onboarding/infrastructure/offline_store.ts` and no production code calls
+  it. For an already queued exposure, `web/src/features/onboarding/application/reconnect.ts` (`synchronizeReconnect`) awaits the exposure
+  request before it sends the mutation, and the request has no timeout (`web/src/shared/contracts/api_client.ts`). The reconnect tests seed
+  the queue by hand and simulate an immediate failure (`web/tests/offline/reconnect_ordering.test.ts::does not roll back an accepted
+  mutation when delayed exposure later succeeds (FM-OFF-006)`, `web/tests/component/reconnect.test.ts::completes a valid mutation when
+  exposure ingestion is unavailable (AC-US4-005)`).
+- **Module**: WEB-008 and WEB-009 in `docs/specification/web-client.md`; two items under "Not built" in `docs/specification/README.md`.
+- **Proposal**: keep the code while the layout experiment is a draft and not started (no exposure counts), and before it is started build
+  the missing part in a follow-up feature: queue a failed exposure through `putEvent`, and send the mutation without waiting for an
+  outstanding exposure request, or bound that wait. FR-OFF-009, FR-OFF-010 and FM-OFF-006 stay `replaced` until then.
+- **Owner answer**:
+
+## D-007 Version of the IndexedDB wrapper
+
+- **Old text**: ADR-0005 (`specs/001-language-profile-onboarding/adrs/0005-bounded-offline-and-experiment-timing.md`): "The Vue client
+  uses `idb` 8.0.3 as a small typed wrapper over IndexedDB."
+- **Code**: `web/package.json` pins `idb` 8.0.4.
+- **Module**: WEB-003 in `docs/specification/web-client.md`.
+- **Proposal**: keep the code. The patch release keeps the API, and the copy of ADR-0005 in `docs/adr` then names 8.0.4.
+- **Owner answer**:
+
+## D-008 Browser acceptance of the release candidate
+
+- **Old text**: `specs/001-language-profile-onboarding/spec.md` FR-A11Y-011: "Browser acceptance MUST cover the approved support window:
+  **latest two stable major releases of Chrome, Edge, Firefox, and Safari**".
+- **Code**: the recorded runs in `artifacts/browser/chrome-edge-execution.md` and `artifacts/browser/firefox-execution.md` pass the guided
+  flow and fail the compact flow (an integer `experimentVersion` where the client expects a string) and the safe fallback flow (HTTP 200
+  instead of 406); no Safari.app run exists
+  (`web/tests/app/browser_matrix_gate.test.ts::verifies the available Chrome, Edge, and Firefox execution records against the RC digest`).
+- **Module**: WEB-020 in `docs/specification/web-client.md`; listed under "Not built" in `docs/specification/README.md`.
+- **Proposal**: keep the support window and the gate. Fix the compact document type and the safe fallback scenario in a follow-up feature
+  and record new runs, including Safari.app, before the compact flow or the experiment is started; until then the item stays under Not
+  built.
+- **Owner answer**:
