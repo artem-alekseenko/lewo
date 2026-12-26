@@ -1,8 +1,13 @@
 # Knowledge
 
 Prefix `KNO`. This module describes the shared dictionary knowledge: its model, the sources that supply it, the free-quota guard,
-the order in which a lookup uses storage and sources, combining, provenance, and the storage layers with their retention. Coverage:
-[`018.md`](../../specs/031-current-state-baseline/coverage/018.md) (the rows on these subjects and the ADR of 018).
+the order in which a lookup uses storage and sources, combining, provenance, the storage layers with their retention, and the import,
+activation and statistics of dictionary versions. Coverage:
+[`018.md`](../../specs/031-current-state-baseline/coverage/018.md) (the rows on these subjects and the ADR of 018),
+[`021.md`](../../specs/031-current-state-baseline/coverage/021.md) (all rows and the ADR of 021),
+[`022.md`](../../specs/031-current-state-baseline/coverage/022.md),
+[`029.md`](../../specs/031-current-state-baseline/coverage/029.md) and
+[`030.md`](../../specs/031-current-state-baseline/coverage/030.md) (the rows on the dictionary languages, the import and activation).
 
 The decisions behind the module stay in the cross-feature ADRs, which this file does not repeat:
 [ADR 0001 Vocabulary domain model](../adr/0001-vocabulary-domain-model.md),
@@ -115,3 +120,84 @@ entries that refer to knowledge belong to learning.
   the sense references; it cannot write L0. The operator role `lewo_knowledge_import` writes L0, the source versions and the frequency data
   and revalidates the knowledge base; it reads the references and never writes them. Both roles are `NOLOGIN`. The operator runs import and
   activation with the binary `knowledge_import`, which starts no HTTP server.
+
+## Import
+
+The operator steps of import, activation and ranking are in the
+[knowledge import runbook](../../deploy/ansible/knowledge-import-runbook.md); this part states only the rules.
+
+- **KNO-023**: The operator imports a compressed Wiktextract snapshot of the English Wiktionary as a new version of
+  `wiktionary-en-wiktextract` with `knowledge_import`, giving a version label and the SHA-256 of the compressed file. The label has 1 to
+  128 characters without a control character and is unique per source. The import is one transaction of `lewo_knowledge_import`: it
+  creates the version as `imported`, inserts the rows in batches of 10,000 and commits only when the digest of the read file equals the
+  given one. A digest mismatch, a malformed line or a storage error rolls back and leaves no version. Rows are only inserted, never
+  updated. After the commit an audit record holds identifiers, the digest and the counts, never dictionary text.
+- **KNO-024**: The rows follow the mapping rule `wiktextract-mapping/6`, the only rule in the code, which the provenance of every stored
+  record names. Only lines of English entries with a word and a part of speech are read. Each English sense with a valid gloss becomes an
+  entry sense whose concept key is made of the normalized headword, the lexical category and the gloss; the key depends on no
+  translation and no variant label. A translation into a catalogue language becomes a translation row of a concept: with a sense label
+  it belongs to the concept keyed by that label, and an entry sense with the label as gloss is added when no English sense has that key;
+  without a sense label it is attached only when the entry has exactly one sense. Rows equal in meaning, language and match key are
+  stored once, and a translation row holds its search key where it differs from the match key (KNO-003). The links of a sense to its
+  base word, to the full word of a short form and to a spelling target are part of the rule. Every dropped item increments exactly one
+  counter of the import report.
+- **KNO-025**: Source language codes map to catalogue tags by a fixed table: `en` to `en`, `ru` to `ru` and Serbo-Croatian `sh` to
+  `sr-Cyrl` or `sr-Latn`. Every other code is dropped and counted as `unmapped_code`. `sr` has no rows of its own. Every tag in which
+  the import stores a row is therefore an option of the embedded catalogue (LPR-001), and the import of the repository fixture stores
+  rows in each of `en`, `ru`, `sr-Cyrl` and `sr-Latn`.
+- **KNO-026**: Only ekavian Serbian forms are kept. A Serbo-Croatian form labelled `Ijekavian`, `Ikavian`, `Kajkavian` or `Chakavian`,
+  or labelled `Croatia`, `Croatian`, `Bosnia`, `Bosnian`, `Montenegro` or `Montenegrin` without `Ekavian`, `Serbia` or `Serbian`, is
+  dropped as `sr_out_of_scope_label`. A form with a tag outside the script, Serbian, region and grammatical labels, with both a Cyrillic
+  and a Latin script tag, or without a script tag and without a script its letters show, is dropped as `unmapped_variant`. `Cyrillic`
+  selects `sr-Cyrl`; `Latin` and `Roman` select `sr-Latn`. A kept form stores its script tags and then its labels `Ekavian`, `Serbia`
+  and `Serbian` in `variant_tags`. Duplicate rows of one meaning, language and match key are stored once with the union of these labels,
+  within one line and across lines.
+- **KNO-027**: A kept Serbian form is dropped as `sr_ekavian_pair` when one of its ekavian counterparts, compared by search key in Latin
+  letters, is listed for the same meaning in either script; forms of other meanings never decide. Pairs are decided over all lines of
+  the snapshot before derived rows are made. Where a meaning keeps a Cyrillic form and no Latin form, each Cyrillic row is followed by a
+  derived `sr-Latn` row with the rule `sr-cyrl-latn/1` and the Cyrillic display form, counted as `sr_derived_latin`. A dropped form and
+  a form with a letter outside the Serbian alphabet give no derived row.
+
+## Activation
+
+- **KNO-028**: The operator activates an `imported` version by its label with `knowledge_import`. Activation is one transaction under
+  the advisory lock `knowledge.activation`, held exclusively; lookup writes hold it shared. It locks the version and refuses one that is
+  not `imported`. Before any change it checks with `has_table_privilege` that the current role holds `MAINTAIN` on
+  `knowledge.l0_entry_senses` and `knowledge.l0_translations`; without it activation stops with the error that the role lacks
+  `MAINTAIN` on the L0 sense or translation table, nothing changes and the version stays `imported`. It then runs `ANALYZE` on both
+  tables before revalidation (KNO-020), so an activation directly after an import plans on current statistics. After the commit an
+  audit record names the activated version and the superseded one with its deletion deadline.
+- **KNO-029**: A stored form whose language has no normalization profile, such as a form of a language that the catalogue no longer
+  holds, does not stop an activation. It gets no search key; the new version confirms none of its senses, so they are withdrawn
+  (KNO-020), and a later activation deletes the form once no learning unit refers to its senses (KNO-021).
+
+## Statistics and storage of builds
+
+- **KNO-030**: An import that holds entry senses with a spelling candidate refreshes the planner statistics of both L0 tables once,
+  inside the import transaction, after every other row is stored and before the first check of a spelling target; `ANALYZE` also
+  samples the uncommitted rows of that transaction. It checks `MAINTAIN` first, like activation: without it the import stops with the
+  same error and leaves no version. The refresh changes no stored row, link or counter.
+- **KNO-031**: Only `lewo_knowledge_import` holds `MAINTAIN` on `knowledge.l0_entry_senses` and `knowledge.l0_translations` and
+  `TRUNCATE` on `knowledge.queue_units`. The runtime role `lewo_knowledge` holds neither, so its `ANALYZE` gathers no statistics and its
+  `TRUNCATE` is refused.
+- **KNO-032**: The coverage report compares the keys of the queue units, which are in the collation `C`, with the L0 keys in the
+  collation of the L0 column, so it reads L0 through `l0_entry_senses_lookup_idx`. Both collations are deterministic, so the counts do
+  not depend on it.
+- **KNO-033**: A ranking build (`rank`) is one transaction under the advisory lock `knowledge.frequency`, which a frequency import also
+  takes, so the two never run at once; activation does not take it. Holding the lock, the build reads the active dictionary version and
+  stops when a frequency source is not loaded. Before it writes units it empties `knowledge.queue_units` with `TRUNCATE`, deletes the
+  builds of other versions and replaces the build of its own version, so the queue table keeps the size of one build. A failed build
+  rolls back and the previous units stay. A build records the dictionary version, both source digests and the rule versions, and the
+  queue and the coverage report read it only while all of them are current.
+
+## Languages of the dictionary
+
+- **KNO-034**: The declared languages of `wiktionary-en-wiktextract` are the tags of the embedded catalogue, passed in by the
+  composition. `knowledge` keeps no list of its own and stores none: `knowledge.source_declarations` has no language column. A lookup
+  asks a source only for these tags. The coverage report uses the declared tags without `en` and without a tag that has a script
+  variant in the list, today `ru`, `sr-Cyrl` and `sr-Latn`. Tests compare the embedded catalogue with the normalization profiles and with
+  the tags an import stores, and fail for an option without its rules.
+- **KNO-035**: The read-only statement `deploy/scripts/language-leftovers.sql` takes no parameter and names no language. It returns
+  seven rows, one count per kind, of rows outside the active catalogue: language sets whose native or learning option is outside it,
+  target rows, learning units by typed language, selections by language, lexemes by language, lookup records by typed or requested
+  language, and translation rows of the active dictionary version. It returns no identifier of an account, a word or a form.
