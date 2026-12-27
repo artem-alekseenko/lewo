@@ -1429,8 +1429,8 @@ async fn migrated_database(prefix: &str) -> Result<(PostgresTestEnv, IsolatedDat
         .await
         .context("run reviewed migrations")?;
     assert!(
-        report.versions.contains(&4002),
-        "catalogue publisher migration 4002 was not applied: {:?}",
+        report.versions.contains(&4001),
+        "roles migration 4001 with the catalogue publisher was not applied: {:?}",
         report.versions
     );
     let admin = database.connect_pool().await?;

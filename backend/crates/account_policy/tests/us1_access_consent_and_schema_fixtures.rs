@@ -30,8 +30,7 @@ const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const DIGEST_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn fixtures_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../specs/004-registration-account-policy/contracts/fixtures/v1")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/account-policy/fixtures/v1")
 }
 
 fn read_fixture(relative: &str) -> serde_json::Value {

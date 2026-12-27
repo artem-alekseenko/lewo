@@ -68,7 +68,9 @@ use knowledge::interface::{
     KnowledgeRuntime, KnowledgeStoreError, SelectedSense, SelectionCheck, SenseDetails, SenseView,
     SourceSummary,
 };
-use learning::application::outbox::{LearningUnitCreatedV1, LearningUnitDeletedV1};
+use learning::application::outbox::{
+    LearningUnitCreatedV1, LearningUnitDeletedV1, LearningUnitSenseConfirmedV1,
+};
 use learning::application::ports::{
     EntryPosition, EntryRecord, PortUnavailable, SavedEntry, UnitLanguageSetPort, UnitSession,
     UnitStore,
@@ -86,7 +88,7 @@ use test_support::PostgresTestEnv;
 use test_support::architecture::find_repo_root;
 use tower::ServiceExt;
 
-const CONTRACTS: &str = "specs/018-vocabulary-core/contracts/generated/json-schema";
+const CONTRACTS: &str = "contracts/vocabulary/generated/json-schema";
 const LOCAL_SCHEME: &str = "json-schema:///";
 const LOOKUP_RESULT: &str = "v1/lookup-result.schema.json";
 const VOCABULARY_ENTRY: &str = "v1/vocabulary-entry.schema.json";
@@ -519,6 +521,13 @@ impl UnitSession for Session {
     async fn insert_created_event(
         &mut self,
         _event: &LearningUnitCreatedV1,
+    ) -> Result<(), PortUnavailable> {
+        Ok(())
+    }
+
+    async fn insert_sense_confirmed_event(
+        &mut self,
+        _event: &LearningUnitSenseConfirmedV1,
     ) -> Result<(), PortUnavailable> {
         Ok(())
     }

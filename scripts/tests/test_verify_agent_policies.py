@@ -688,8 +688,8 @@ class VerifyAgentPoliciesTests(unittest.TestCase):
 
     def test_authoritative_parent_of_derived_rejected(self) -> None:
         policy_set = self.fixture.read_json(".agent/policy-set.json")
-        parent = "specs/001-language-profile-onboarding/contracts"
-        child = "specs/001-language-profile-onboarding/contracts/generated"
+        parent = "contracts/onboarding"
+        child = "contracts/onboarding/generated"
         self.assertNotEqual(parent, child)
         (self.fixture.root / parent).mkdir(parents=True, exist_ok=True)
         (self.fixture.root / child).mkdir(parents=True, exist_ok=True)
@@ -730,8 +730,8 @@ class VerifyAgentPoliciesTests(unittest.TestCase):
 
     def test_derived_parent_of_authoritative_rejected(self) -> None:
         policy_set = self.fixture.read_json(".agent/policy-set.json")
-        parent = "specs/001-language-profile-onboarding/contracts"
-        child = "specs/001-language-profile-onboarding/contracts/main.tsp"
+        parent = "contracts/onboarding"
+        child = "contracts/onboarding/main.tsp"
         self.assertNotEqual(parent, child)
         (self.fixture.root / parent).mkdir(parents=True, exist_ok=True)
         child_path = self.fixture.root / child

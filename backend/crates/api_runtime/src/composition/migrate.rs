@@ -328,28 +328,17 @@ mod tests {
             .map(|m| m.version)
             .filter(|v| v / 1000 == 6)
             .collect();
-        assert_eq!(
-            knowledge,
-            [
-                6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011, 6012, 6013, 6014
-            ]
-        );
-        let roles = migrator
+        assert_eq!(knowledge, [6001]);
+        let initial = migrator
             .migrations
             .iter()
-            .find(|migration| migration.version == 6004)
-            .expect("knowledge 6004");
-        let sql = roles.sql.as_str().to_ascii_lowercase();
+            .find(|migration| migration.version == 6001)
+            .expect("knowledge 6001");
+        let sql = initial.sql.as_str().to_ascii_lowercase();
         assert!(sql.contains("'lewo_knowledge', 'lewo_knowledge_import'"));
         assert!(sql.contains("nologin"));
         assert!(!sql.contains("all tables in schema knowledge to"));
         assert!(!sql.contains("alter default privileges"));
-        let retention = migrator
-            .migrations
-            .iter()
-            .find(|migration| migration.version == 6005)
-            .expect("knowledge 6005");
-        let sql = retention.sql.as_str().to_ascii_lowercase();
         assert!(sql.contains("on function knowledge.delete_expired_l0(integer) from public"));
         assert!(!sql.contains("grant delete"));
     }
@@ -363,17 +352,58 @@ mod tests {
             .map(|m| m.version)
             .filter(|v| v / 1000 == 7)
             .collect();
-        assert_eq!(learning, [7001, 7002]);
-        let roles = migrator
+        assert_eq!(learning, [7001]);
+        let initial = migrator
             .migrations
             .iter()
-            .find(|migration| migration.version == 7002)
-            .expect("learning 7002");
-        let sql = roles.sql.as_str().to_ascii_lowercase();
-        assert!(sql.contains("create role lewo_learning nologin"));
+            .find(|migration| migration.version == 7001)
+            .expect("learning 7001");
+        let sql = initial.sql.as_str().to_ascii_lowercase();
+        let last_table = sql
+            .rfind("create table learning.")
+            .expect("learning tables");
+        let role = sql
+            .find("create role lewo_learning nologin")
+            .expect("learning role");
+        assert!(
+            role > last_table,
+            "the role and its grants follow the tables"
+        );
         assert!(!sql.contains("all tables in schema learning to"));
         assert!(!sql.contains("alter default privileges"));
         assert!(!sql.contains("on schema knowledge to"));
+    }
+
+    #[test]
+    fn reviewed_migrator_embeds_one_initial_migration_per_module() {
+        let versions = expected_reviewed_migration_versions().expect("reviewed versions");
+        assert_eq!(versions, [1001, 2001, 3001, 4001, 5001, 6001, 7001]);
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let roles = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 4001)
+            .expect("roles 4001");
+        let sql = roles.sql.as_str().to_ascii_lowercase();
+        for role in [
+            "lewo_identity_access",
+            "lewo_language_profile",
+            "lewo_onboarding",
+            "lewo_catalogue_publisher",
+        ] {
+            assert!(
+                sql.contains(&format!(
+                    "revoke all on table public._sqlx_migrations from {role};"
+                )),
+                "{role} cannot write the migration ledger"
+            );
+        }
+        assert!(
+            sql.contains("grant select on table public._sqlx_migrations to lewo_identity_access;")
+        );
+        assert!(!sql.contains("on table public._sqlx_migrations to lewo_language_profile"));
+        assert!(!sql.contains("grant insert on table public._sqlx_migrations"));
+        assert!(!sql.contains("all tables in schema identity_access to"));
     }
 
     #[test]
@@ -388,82 +418,77 @@ mod tests {
     #[test]
     fn expected_reviewed_versions_include_onboarding_feature_seed() {
         let versions = expected_reviewed_migration_versions().expect("reviewed versions");
-        assert!(
-            versions.contains(&3004),
-            "reviewed ledger must include feature seed 3004: {versions:?}"
-        );
+        for band in 1..=3 {
+            let initial: Vec<i64> = versions
+                .iter()
+                .copied()
+                .filter(|v| v / 1000 == band)
+                .collect();
+            assert_eq!(
+                initial,
+                [band * 1000 + 1],
+                "one initial migration per module"
+            );
+        }
         let unique: BTreeSet<i64> = versions.iter().copied().collect();
         assert_eq!(unique.len(), versions.len());
+        let migrator = reviewed_migrator().expect("reviewed migrator");
+        let onboarding = migrator
+            .migrations
+            .iter()
+            .find(|migration| migration.version == 3001)
+            .expect("onboarding 3001");
+        let sql = onboarding.sql.as_str().to_ascii_lowercase();
+        let last_table = sql
+            .rfind("create table onboarding.")
+            .expect("onboarding tables");
+        let feature_seed = sql
+            .find("insert into onboarding.onboarding_feature_configurations")
+            .expect("reviewed feature seed");
+        assert!(feature_seed > last_table, "seeds follow the tables");
+        assert!(sql.contains("insert into onboarding.experiment_configurations"));
+        assert!(
+            !sql.contains("raise exception using"),
+            "no drift check of seeds"
+        );
     }
 
     #[test]
     fn reviewed_account_policy_migration_is_embedded_without_legal_document_seed() {
         let migrator = reviewed_migrator().expect("reviewed migrator");
-        let versions: Vec<i64> = migrator.migrations.iter().map(|m| m.version).collect();
-        assert!(
-            versions.contains(&5001),
-            "reviewed ledger must include account_policy 5001: {versions:?}"
-        );
-        assert!(
-            versions.contains(&5002),
-            "reviewed ledger must include account_policy 5002: {versions:?}"
-        );
+        let account_policy: Vec<i64> = migrator
+            .migrations
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| v / 1000 == 5)
+            .collect();
+        assert_eq!(account_policy, [5001]);
         let migration = migrator
             .migrations
             .iter()
             .find(|migration| migration.version == 5001)
             .expect("account_policy 5001");
-        let sql = migration.sql.as_str().to_ascii_lowercase();
+        let raw = migration.sql.as_str();
+        let sql = raw.to_ascii_lowercase();
         assert!(sql.contains("create schema account_policy"));
         assert!(sql.contains("insert into account_policy.beta_revisions"));
+        assert!(sql.contains("timestamptz '2027-12-30t21:00:00z'"));
         assert!(
             !sql.contains("insert into account_policy.documents"),
             "FR-012 forbids seeding approved legal texts"
         );
         assert!(
-            sql.contains("https://lewo[.]app/legal/"),
+            raw.contains(r"^https://lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"),
             "FR-015 document sources stay on canonical https://lewo.app"
         );
-        assert!(!sql.contains("www.lewo.app"));
+        assert!(raw.contains(r"^https://test[.]lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"));
+        assert!(!sql.contains("www."));
         assert!(!sql.contains("service-account"));
         assert!(!sql.contains("firebase_web"));
-        let rights = migrator
-            .migrations
-            .iter()
-            .find(|migration| migration.version == 5002)
-            .expect("account_policy 5002");
-        let rights_sql = rights.sql.as_str().to_ascii_lowercase();
-        assert!(rights_sql.contains("erase_principal"));
-        assert!(rights_sql.contains("expire_security_audit"));
-        assert!(rights_sql.contains("delete from account_policy.evidence_events"));
-        assert!(
-            !rights_sql.contains("insert into account_policy.documents"),
-            "FR-012 forbids seeding approved legal texts"
-        );
-        assert!(!rights_sql.contains("expire_evidence"));
-    }
-
-    #[test]
-    fn migration_5003_allows_test_origin_without_seed_or_approval() {
-        let migrator = reviewed_migrator().expect("reviewed migrator");
-        let migration = migrator
-            .migrations
-            .iter()
-            .find(|migration| migration.version == 5003)
-            .expect("account_policy 5003");
-        let sql = migration.sql.as_str();
-        assert!(sql.contains(r"^https://lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"));
-        assert!(sql.contains(r"^https://test[.]lewo[.]app/legal/[a-zA-Z0-9/_.-]+$"));
-        let lower = sql.to_ascii_lowercase();
-        assert!(
-            !lower.contains("insert into account_policy.documents"),
-            "5003 must not seed documents"
-        );
-        assert!(!lower.contains("update"));
-        assert!(!lower.contains("delete"));
-        assert!(!sql.contains("www."));
-        assert!(!lower.contains("approved"));
-        assert!(!lower.contains("service-account"));
+        assert!(sql.contains("erase_principal"));
+        assert!(sql.contains("expire_security_audit"));
+        assert!(sql.contains("delete from account_policy.evidence_events"));
+        assert!(!sql.contains("expire_evidence"));
     }
 
     #[test]

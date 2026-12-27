@@ -9,7 +9,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SUPPORTED_AGENT_POLICY_VERSION } from "../src/contracts/enums.js";
-import { TA020_CAMPAIGN_RUN_TASK_ID_PATCH } from "../src/contracts/development-run.js";
 import { bindTrustedPlan } from "../src/plan/bind.js";
 import { buildTrustedTaskExecutionAuthority } from "../src/plan/execution-authority.js";
 import { resolveTrustedTaskDefinition } from "../src/plan/resolve.js";
@@ -49,7 +48,7 @@ import {
 } from "../src/decode/digests.js";
 import { decodeTreeRevision } from "../src/decode/stages.js";
 
-const PLAN_LOCATOR = "specs/001-language-profile-onboarding/tasks.generated.md";
+const PLAN_LOCATOR = "agent-orchestration/test/fixtures/plans/product-plan.md";
 const REPO_ROOT = path.resolve(agentOrchestrationRoot(), "..");
 
 const REAL_CODEX_CAPABILITY_IDS = [
@@ -237,10 +236,6 @@ describe("TA020 campaign-scoped RunTask Workflow ID", () => {
       }),
     );
   });
-
-  it("exports the TA020 replay patch marker", () => {
-    assert.equal(TA020_CAMPAIGN_RUN_TASK_ID_PATCH, "ta020-campaign-run-task-id-v1");
-  });
 });
 
 describe("TA020 GitBoundTaskContextProvider", () => {
@@ -335,15 +330,13 @@ describe("TA020 GitBoundTaskContextProvider", () => {
           parallelizable: false,
           story: "US3",
           instruction:
-            "migration and repository work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119; tasks-generated-check; tasks-verify) (depends: none)",
+            "migration and repository work (validation: cargo-test:profile_migration_smoke; cargo-test:session_document_repository_t119) (depends: none)",
           dependsOn: [],
         },
       }),
       [
         "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test profile_migration_smoke -- --nocapture",
         "cargo test --locked --manifest-path backend/Cargo.toml -p lewo_tests --test session_document_repository_t119 -- --nocapture",
-        "python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check",
-        "python3 scripts/tasks/verify-language-profile-onboarding-tasks.py",
       ],
     );
   });

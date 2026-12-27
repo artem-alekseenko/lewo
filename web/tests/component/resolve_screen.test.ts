@@ -37,7 +37,7 @@ const SAMPLE_OPERATION_ID = "550e8400-e29b-41d4-a716-446655440000";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 function readFixture(relativePath: string): unknown {
@@ -112,12 +112,13 @@ describe("reportClientCapabilities", () => {
     expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
   });
 
-  it("maps navigator.language onto a catalog locale (T240)", () => {
+  it("maps navigator.language onto a catalog locale, ar and he onto en (T240)", () => {
     const language = vi.spyOn(window.navigator, "language", "get");
     language.mockReturnValue("ar-SA");
-    expect(reportClientCapabilities().requestedPresentationLocale).toBe("ar");
+    expect(reportClientCapabilities().requestedPresentationLocale).toBe("en");
     language.mockReturnValue("he-IL");
-    expect(reportClientCapabilities().requestedPresentationLocale).toBe("he");
+    expect(reportClientCapabilities().requestedPresentationLocale).toBe("en");
+    expect(reportClientCapabilities().supportedLocales).toEqual(["en"]);
     language.mockReturnValue("en-US");
     expect(reportClientCapabilities().requestedPresentationLocale).toBe(
       DEFAULT_PRESENTATION_LOCALE,
@@ -346,9 +347,9 @@ describe("resolveScreenDocument", () => {
 
     const reported = client.reportCapabilities({
       requestedPresentationLocale: "en",
-      supportedLocales: ["en", "ar"],
+      supportedLocales: ["en", "en-GB"],
     });
-    expect(reported.supportedLocales).toEqual(["en", "ar"]);
+    expect(reported.supportedLocales).toEqual(["en", "en-GB"]);
     expect(parseClientCapabilities(reported).ok).toBe(true);
 
     const result = await client.resolve({

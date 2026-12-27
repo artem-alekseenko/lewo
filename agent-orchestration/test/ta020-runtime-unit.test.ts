@@ -508,12 +508,12 @@ describe("TA020 development runtime supervisor", () => {
       "--plan-source-revision",
       "abc",
       "--source-plan-locator",
-      "specs/001-language-profile-onboarding/tasks.generated.md",
+      "agent-orchestration/test/fixtures/plans/product-plan.md",
       "--baseline-source-locator",
-      "specs/001-language-profile-onboarding/development-baseline.json",
+      "agent-orchestration/test/fixtures/plans/product-plan-baseline.json",
     ]);
     assert.equal(parsed.repositoryKey, "lewo");
-    assert.equal(parsed.baselineSourceLocator, "specs/001-language-profile-onboarding/development-baseline.json");
+    assert.equal(parsed.baselineSourceLocator, "agent-orchestration/test/fixtures/plans/product-plan-baseline.json");
     const fresh = parseDevelopmentPreflightAdoptCliArgv([
       "--repository-key", "lewo",
       "--plan-source-revision", "abc",

@@ -27,6 +27,18 @@ requested Temporal. Direct implementation requires an explicit user preference.
 Before handoff, you may inspect the repository, clarify requirements, prepare
 SpecKit artifacts, validate task dependencies, and checkpoint existing work.
 
+The rules of the orchestrator are in
+[the development process specification](docs/specification/development-process.md),
+its commands in [its README](agent-orchestration/README.md).
+
+## Specification
+
+Current product rules are in [docs/specification](docs/specification/README.md),
+decisions in `docs/adr/` and API contracts in `contracts/`. A feature that
+changes a rule updates it there in the same change. The deleted specifications
+001 to 030 are readable at the Git tag `before-031-baseline`; do not take
+present behaviour from them.
+
 ## Task size
 
 Plans executed through Temporal consist of small tasks. Each task is one
@@ -83,6 +95,11 @@ allowed when Temporal blocks product work for an infrastructure reason. Keep
 them to small commits with focused tests, without SpecKit features, without
 running them through Temporal and within about one hour of agent time. Stop the
 runtime first; do not edit the root checkout while a commit is being applied.
+Change the orchestrator only while no campaign runs or is paused: finish or
+cancel the campaign first and adopt its accepted tasks in a new one. Therefore
+never add `patched(` or another version branch to a Workflow.
+`development:reset` clears local campaign data. Without `--apply` it only
+prints the list; apply it only after the owner approves that list.
 
 If a product task is blocked for infrastructure reasons for more than about an
 hour, implement that product task directly with its local checks, then tell the

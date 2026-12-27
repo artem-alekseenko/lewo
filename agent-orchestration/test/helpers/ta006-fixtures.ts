@@ -408,7 +408,9 @@ export function makeReviewSnapshotRef(
   );
   return {
     authorization: {
-      schemaVersion: "review-snapshot-authorization/1",
+      schemaVersion: "review-snapshot-authorization/2",
+      sourceRepositoryKey: "demo-repo",
+      sourceBaseRevision: "a".repeat(40),
       snapshotId: opts?.snapshotId ?? "snap-1",
       objectRef: {
         objectId: "obj-1",

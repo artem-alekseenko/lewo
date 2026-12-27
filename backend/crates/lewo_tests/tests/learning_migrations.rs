@@ -197,7 +197,7 @@ fn learning_migrations_versions_are_in_7xxx_band_and_registered() -> Result<()> 
         .map(|m| m.version)
         .filter(|v| v / 1000 == 7)
         .collect();
-    assert_eq!(reviewed, [7001, 7002]);
+    assert_eq!(reviewed, [7001]);
     Ok(())
 }
 
@@ -318,7 +318,7 @@ async fn learning_migrations_replay_on_database_with_prior_ledger() -> Result<()
         .into_iter()
         .filter(|v| !reviewed_before.contains(v))
         .collect();
-    assert_eq!(added, [7001, 7002]);
+    assert_eq!(added, [7001]);
     assert_learning_schema(&pool).await?;
     assert_no_cross_schema_grants(&pool).await?;
 

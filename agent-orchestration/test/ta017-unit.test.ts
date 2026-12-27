@@ -85,6 +85,7 @@ import {
   TA012_TASK_KEY,
   prepareReadyForCommitFixture,
 } from "./helpers/ta012-fixtures.js";
+import { NO_CHECKPOINT_OPTIONS, runningCampaignStatus } from "./helpers/development-run-formats.js";
 
 // ---------------------------------------------------------------------------
 // Shared deterministic fixtures
@@ -546,6 +547,7 @@ describe("TA017 V/W — checkpoint completion validity (forged / duplicate / wro
       () =>
         decodeDevelopmentRunCheckpoint({
           schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan,
           completed: [forged],
           executionBaseRevision: c1.committedRevision,
@@ -797,6 +799,7 @@ describe("TA017 — checkpoint boundary invariants (activeTaskKey)", () => {
       () =>
         decodeDevelopmentRunCheckpoint({
           schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+          ...NO_CHECKPOINT_OPTIONS,
           plan,
           completed: [c1],
           executionBaseRevision: c1.committedRevision,
@@ -916,18 +919,18 @@ describe("TA017 Decoders — decodeTrustedTaskCompletion / decodeDevelopmentRunR
   });
 });
 
-describe("TA017 Decoders — decodeDevelopmentRunStatus / ready_for_explicit_commit compat", () => {
+describe("TA017 Decoders — decodeDevelopmentRunStatus", () => {
   it("decodeDevelopmentRunStatus includes completedCount / executionBaseRevision / commitWorkflowId while active", () => {
     const plan = buildThreeTaskPlan();
     const runId = uuidV4For(3100);
     const commitWorkflowId = buildCommitWorkflowId(runId);
     const status = decodeDevelopmentRunStatus({
+      ...runningCampaignStatus(2),
       stage: "COMMIT_RUNNING",
       planDigest: plan.planDigest,
       activeTaskKey: "t001",
       sourceRunTaskWorkflowId: buildWorkflowId(plan.sourceRepositoryKey, "t001"),
       sourceRunTaskFirstExecutionRunId: runId,
-      completedCount: 2,
       executionBaseRevision: plan.planSourceRevision,
       commitWorkflowId,
     });
@@ -940,12 +943,12 @@ describe("TA017 Decoders — decodeDevelopmentRunStatus / ready_for_explicit_com
   it("decodeDevelopmentRunStatus decodes null activeTaskKey / sourceRunTask* / commitWorkflowId while idle", () => {
     const plan = buildThreeTaskPlan();
     const status = decodeDevelopmentRunStatus({
+      ...runningCampaignStatus(0),
       stage: "STARTED",
       planDigest: plan.planDigest,
       activeTaskKey: null,
       sourceRunTaskWorkflowId: null,
       sourceRunTaskFirstExecutionRunId: null,
-      completedCount: 0,
       executionBaseRevision: plan.planSourceRevision,
       commitWorkflowId: null,
     });
@@ -953,29 +956,6 @@ describe("TA017 Decoders — decodeDevelopmentRunStatus / ready_for_explicit_com
     assert.equal(status.sourceRunTaskWorkflowId, null);
     assert.equal(status.commitWorkflowId, null);
     assert.equal(status.completedCount, 0);
-  });
-
-  it("ready_for_explicit_commit still decodes unchanged (TA016 compat)", () => {
-    const prepared = prepareReadyForCommitFixture();
-    const task = buildTask(TA012_TASK_KEY, 0, [], 500);
-    const plan = buildPlan({ tasks: [task], sourceRepositoryKey: TA012_REPO_KEY });
-    const decoded = decodeDevelopmentRunResult({
-      schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
-      outcome: "ready_for_explicit_commit",
-      planDigest: plan.planDigest,
-      sourceRepositoryKey: plan.sourceRepositoryKey,
-      planSourceRevision: plan.planSourceRevision,
-      sourcePlanLocator: plan.sourcePlanLocator,
-      executionBaseRevision: plan.planSourceRevision,
-      taskKey: task.taskKey,
-      definitionDigest: task.definitionDigest,
-      sourceRunTaskWorkflowId: prepared.sourceWorkflowId,
-      sourceRunTaskFirstExecutionRunId: prepared.sourceFirstExecutionRunId,
-      readyForCommit: prepared.readyForCommit,
-    });
-    assert.equal(decoded.outcome, "ready_for_explicit_commit");
-    if (decoded.outcome !== "ready_for_explicit_commit") return;
-    assert.equal(decoded.readyForCommit.acceptedRevision, prepared.readyForCommit.acceptedRevision);
   });
 });
 
@@ -1276,6 +1256,7 @@ describe("TA017 classifyDevelopmentRunInvocation", () => {
           continuedFromExecutionRunId: null,
           rawPayload: {
             schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+            ...NO_CHECKPOINT_OPTIONS,
             plan,
             completed: [c1],
             executionBaseRevision: c1.committedRevision,
@@ -1311,6 +1292,7 @@ describe("TA017 classifyDevelopmentRunInvocation", () => {
       continuedFromExecutionRunId: uuidV4For(42),
       rawPayload: {
         schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+        ...NO_CHECKPOINT_OPTIONS,
         plan,
         completed: [c1],
         executionBaseRevision: c1.committedRevision,
@@ -1350,6 +1332,7 @@ describe("TA017 classifyDevelopmentRunInvocation", () => {
           continuedFromExecutionRunId: uuidV4For(44),
           rawPayload: {
             schemaVersion: DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
+            ...NO_CHECKPOINT_OPTIONS,
             plan: {},
             completed: [],
             executionBaseRevision: treeRevisionFor(1),

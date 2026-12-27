@@ -11,19 +11,33 @@
  * This root does not import a router, global state library, or any
  * service worker. Registration of a worker is deferred until that module
  * exists (plan Delivery, ADR-0006 hashed Vue assets).
+ *
+ * A sign-out by the person deletes every vocabulary queue (FR-004). The
+ * sign-out neither waits for nor depends on that deletion. AccountGate and the
+ * vocabulary feature do not import each other; this shell connects them.
  */
 import type { AuthTokenProvider } from "@/app/auth/auth_token_provider";
 import type { OnboardingController } from "@/features/onboarding/application/onboarding_controller";
 import OnboardingView from "@/features/onboarding/interface/OnboardingView.vue";
 import AccountGate from "@/features/account/AccountGate.vue";
 import VocabularyGate from "@/features/vocabulary/interface/VocabularyGate.vue";
+import {
+  deleteVocabularyQueues,
+  type VocabularyQueuePersistence,
+} from "@/features/vocabulary/application/save_entry";
 
 const props = defineProps<{
   controller?: OnboardingController;
   authTokenProvider?: AuthTokenProvider;
   fetch?: typeof fetch;
   origin?: string;
+  /** Vocabulary queue storage; production uses IndexedDB. */
+  vocabularyPersistence?: VocabularyQueuePersistence;
 }>();
+
+function onSignOut(): void {
+  void deleteVocabularyQueues(props.vocabularyPersistence).catch(() => undefined);
+}
 </script>
 
 <template>
@@ -35,11 +49,13 @@ const props = defineProps<{
         :fetch="props.fetch"
         :origin="props.origin"
         v-slot="{ tokens }"
+        @sign-out="onSignOut"
       >
         <VocabularyGate
           :tokens="tokens"
           :fetch="props.fetch"
           :origin="props.origin"
+          :persistence="props.vocabularyPersistence"
           v-slot="{ recheck }"
         >
           <OnboardingView

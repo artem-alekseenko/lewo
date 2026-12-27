@@ -45,18 +45,6 @@ const numberFormats = {
       useGrouping: true,
     },
   },
-  ar: {
-    decimal: {
-      style: "decimal",
-      useGrouping: true,
-    },
-  },
-  he: {
-    decimal: {
-      style: "decimal",
-      useGrouping: true,
-    },
-  },
 } as const;
 
 const i18n = createI18n({
@@ -67,8 +55,6 @@ const i18n = createI18n({
   numberFormats,
   pluralRules: {
     en: localePluralRule("en"),
-    ar: localePluralRule("ar"),
-    he: localePluralRule("he"),
   },
   missingWarn: false,
   fallbackWarn: false,
@@ -132,8 +118,8 @@ function lookupCatalogValue(
 /**
  * Map a ScreenDocument message ID onto the catalog path that holds a string.
  *
- * Contract fixtures use `language.ar.name`. Guided catalogue keys are
- * `language.ar` and point at `{ name }` objects; T240 composed-app e2e needs
+ * Contract fixtures use `language.<key>.name`. Guided catalogue keys are
+ * `language.<key>` and point at `{ name }` objects; T240 composed-app e2e needs
  * both so localized display names appear in option-name, not autonym fallback.
  */
 function resolveCatalogMessageId(

@@ -173,17 +173,3 @@ export type SetDevelopmentRunBudgetCapResult =
       readonly message: string;
     };
 
-/** Temporal patch id: new campaigns record this; pre-TA030 histories do not. */
-export const TA030_RESOURCE_BUDGET_PATCH = "ta030-resource-budget-v1" as const;
-
-/** Temporal patch id: RunTask terminals carry resourceUsage. */
-export const TA030_RESOURCE_USAGE_PATCH = "ta030-run-task-resource-usage-v1" as const;
-
-/**
- * Temporal patch id: Workflow histories created under this marker require
- * current orchestrationPolicyVersion 1.1.0. Histories lacking the marker
- * retain replay-compatible 1.0.0. Not interchangeable with the budget or
- * RunTask resourceUsage markers.
- */
-export const TA030_CURRENT_ORCHESTRATION_POLICY_PATCH =
-  "ta030-current-orchestration-policy-v1" as const;

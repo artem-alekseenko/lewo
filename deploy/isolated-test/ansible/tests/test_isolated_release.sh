@@ -417,6 +417,44 @@ expect_fail "one-shot container" env PATH="$tmp:$PATH" \
   bash -c 'source "$1"; run_oneshot migrate' bash "$step"
 [[ "$(cat "$tmp/pg-state")" == running ]] || fail "ambiguous one-shot stopped postgres"
 
+# Closed preview settings from secrets/preview.env (feature 033, FR-008).
+run_preview() {
+  env -u LEWO_PREVIEW_LOGIN -u LEWO_PREVIEW_PASSWORD_SHA256 bash -c '
+    source "$1"
+    secrets=$2
+    load_preview
+    printf "login=%s\nhash=%s\n" "${LEWO_PREVIEW_LOGIN-unset}" "${LEWO_PREVIEW_PASSWORD_SHA256-unset}"
+  ' bash "$step" "$1"
+}
+preview_hash=$(printf 'b%.0s' {1..64})
+mkdir -p "$tmp/preview-missing" "$tmp/preview-valid" "$tmp/preview-invalid"
+
+run_preview "$tmp/preview-missing" >"$tmp/preview-out" || fail "missing preview file"
+grep -qx 'login=unset' "$tmp/preview-out" || fail "missing preview file set the login"
+grep -qx 'hash=unset' "$tmp/preview-out" || fail "missing preview file set the hash"
+
+printf 'LEWO_PREVIEW_LOGIN=guest\nLEWO_PREVIEW_PASSWORD_SHA256=%s\n' "$preview_hash" \
+  >"$tmp/preview-valid/preview.env"
+run_preview "$tmp/preview-valid" >"$tmp/preview-out" || fail "valid preview file"
+grep -qx 'login=guest' "$tmp/preview-out" || fail "valid preview login"
+grep -qx "hash=$preview_hash" "$tmp/preview-out" || fail "valid preview hash"
+
+for record in \
+  "LEWO_PREVIEW_LOGIN=guest\nLEWO_PREVIEW_PASSWORD_SHA256=${preview_hash^^}" \
+  "LEWO_PREVIEW_LOGIN=guest\nLEWO_PREVIEW_PASSWORD_SHA256=${preview_hash%b}" \
+  "LEWO_PREVIEW_LOGIN=guest" \
+  "LEWO_PREVIEW_LOGIN=gu est\nLEWO_PREVIEW_PASSWORD_SHA256=$preview_hash" \
+  "LEWO_PREVIEW_LOGIN=guest\nLEWO_PREVIEW_PASSWORD_SHA256=$preview_hash\nLEWO_OTHER=guest"; do
+  printf "$record\n" >"$tmp/preview-invalid/preview.env"
+  expect_fail "preview record" run_preview "$tmp/preview-invalid"
+  if grep -q -e guest -e "$preview_hash" -e "${preview_hash^^}" "$tmp/err"; then
+    fail "preview error printed a value"
+  fi
+done
+rm "$tmp/preview-invalid/preview.env"
+ln -s "$tmp/preview-valid/preview.env" "$tmp/preview-invalid/preview.env"
+expect_fail "preview record" run_preview "$tmp/preview-invalid"
+
 if [[ ! -e /srv/apps/lewo-isolated-test/deploy/isolated-test/compose.yaml ]]; then
   expect_fail "supplied compose resource is missing" \
     env LEWO_ISOLATED_IMAGE_DIGEST="$digest" \

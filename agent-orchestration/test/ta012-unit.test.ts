@@ -72,7 +72,7 @@ import {
   commitAcceptedRevisionActivityOptions,
 } from "../src/runtime/commit-activity-options.js";
 import { sha256AuthorizationDigest } from "../src/canonical/review-snapshot-authorization.js";
-import type { ReviewSnapshotAuthorizationPayloadV2 } from "../src/contracts/review.js";
+import type { ReviewSnapshotAuthorizationPayload } from "../src/contracts/review.js";
 import type { CommitRuntimeConfig } from "../src/commit/config.js";
 
 function assertFailed(
@@ -689,7 +689,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
       service.commitAcceptedRevision(
         commitAcceptedRevisionInput(prepared, { readyForCommit: bad }),
       ),
-      "commit_authorization_invalid",
+      "artifact_digest_mismatch",
     );
   });
 
@@ -701,7 +701,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
       snapshotId: prepared.review.reviewedSnapshotId,
     });
     const stored = JSON.parse(fs.readFileSync(abs, "utf8")) as {
-      authorization: ReviewSnapshotAuthorizationPayloadV2;
+      authorization: ReviewSnapshotAuthorizationPayload;
     };
     assert.equal(
       stored.authorization.schemaVersion,
@@ -736,7 +736,7 @@ describe("TA012 cleanup tombstone / authorization v2 base binding (#21-23)", () 
     const service = makeCommitService(prepared.config);
     assertFailed(
       service.commitAcceptedRevision(commitAcceptedRevisionInput(prepared)),
-      "commit_authorization_invalid",
+      "orchestration_invariant_failed",
     );
   });
 

@@ -26,7 +26,7 @@ import {
 const APPLICATION_ORIGIN = "https://app.example.test";
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/004-registration-account-policy/contracts/fixtures/v1",
+  "../../../contracts/account-policy/fixtures/v1",
 );
 
 type FixtureEntry = {

@@ -49,9 +49,9 @@
   ],
   "generated_artifacts": [
     {
-      "path": "specs/001-language-profile-onboarding/tasks.generated.md",
+      "path": "contracts/onboarding/generated/openapi/lewo-onboarding.v1.openapi.yaml",
       "action": "unchanged",
-      "notes": "Synthetic example does not regenerate task aggregates."
+      "notes": "Synthetic example does not regenerate contracts."
     }
   ],
   "deviations": [],

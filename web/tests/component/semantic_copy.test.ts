@@ -25,8 +25,8 @@ describe("semantic copy helpers", () => {
       fallbackText: "Language roles e\u0301",
     });
     expect(visibleCopyText(copy!)).toBe("Language roles");
-    expect(visibleCopyText(copy!, "ar")).toBe("أدوار اللغة");
-    expect(visibleCopyText(copy!, "he")).toBe("תפקידי שפה");
+    expect(visibleCopyText(copy!, "ar")).toBe("Language roles");
+    expect(visibleCopyText(copy!, "he")).toBe("Language roles");
 
     const missing = readLocalizedCopy({
       messageId: "copy.untranslated.markup",

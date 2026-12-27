@@ -136,6 +136,15 @@ export function listNewReviewArtifacts(
   return out.sort((a, b) => a.mtimeMs - b.mtimeMs);
 }
 
+/** Feature directory of a bound plan, whatever branch is checked out now. */
+export function featureOfPlan(sourcePlanLocator: string): string {
+  const feature = /^specs\/([^/]+)\/[^/]+$/.exec(sourcePlanLocator)?.[1];
+  if (feature === undefined) {
+    throw new Error(`plan is not in a feature directory: ${sourcePlanLocator}`);
+  }
+  return feature;
+}
+
 export function wipBranchName(feature: string, taskKey: string, scopeKey: string): string {
   return `wip/${feature}/${taskKey}-${scopeKey.slice(0, 8).toLowerCase()}`;
 }

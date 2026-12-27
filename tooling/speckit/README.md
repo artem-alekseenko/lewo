@@ -10,8 +10,10 @@ No Git or GitHub extension, issue publication or automatic handoff is enabled.
 
 Give each feature a unique independent `specs/<feature>/` directory matching
 the feature branch used by development-go.sh. Build its graph in tasks.md
-from only its own tasks and dependencies. Establish prior behavior from the
-selected source revision, contracts and tests. Leave historical plans,
+from only its own tasks and dependencies. Establish prior behavior from
+`docs/specification/`, `docs/adr/`, `contracts/` and tests at the selected
+source revision, not from earlier feature directories. A feature that changes a
+rule of `docs/specification/` has a task that updates it. Leave historical plans,
 tasks and completion baselines unchanged. Correct mutable artifacts within
 authoring authority before acceptance. Never extend a frozen plan. Put
 subsequent work in a new independent follow-up plan.

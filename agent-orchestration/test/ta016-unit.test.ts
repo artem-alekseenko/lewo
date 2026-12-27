@@ -4,7 +4,7 @@
  * Scope: pure functions, decoders, canonicalizers, and single-Activity
  * MockActivityEnvironment checks. Full DevelopmentRunWorkflow /
  * RunTaskWorkflow parent-child Temporal execution belongs in
- * `ta016-development-run.integration.test.ts` (see TA016-coverage.md).
+ * `ta016-development-run.integration.test.ts`.
  */
 
 import assert from "node:assert/strict";
@@ -66,7 +66,6 @@ import {
   buildDevelopmentRunCancelledResult,
   buildDevelopmentRunSupervisorFailedResult,
   buildDevelopmentRunTaskFailedResult,
-  buildReadyForExplicitCommitResult,
 } from "../src/pure/development-run-terminal.js";
 import { buildCorrectionInstruction } from "../src/executor/correction-instruction.js";
 import { buildExecutorInstruction } from "../src/executor/instruction.js";
@@ -81,7 +80,6 @@ import {
 } from "../src/contracts/development-run.js";
 import type { RunCorrectionInput, RunExecutorInput } from "../src/contracts/executor.js";
 import type { WorkspaceRef } from "../src/contracts/identifiers.js";
-import { prepareReadyForCommitFixture } from "./helpers/ta012-fixtures.js";
 import { binding } from "./helpers/ta011-fixtures.js";
 import {
   buildCancelledResult,
@@ -1062,43 +1060,6 @@ describe("TA016 — decodeDevelopmentRunInput caller-authority rejection", () =>
 // ---------------------------------------------------------------------------
 
 describe("TA016 — decodeDevelopmentRunResult terminal shapes", () => {
-  it("decodes ready_for_explicit_commit with a valid nested ReadyForCommitResult", () => {
-    const { revision, registry } = makePlanRepo(SAMPLE_PLAN);
-    const plan = bindTrustedPlanWithRegistry(
-      {
-        repositoryKey: REPO_KEY,
-        planSourceRevision: revision,
-        sourcePlanLocator: PLAN_LOCATOR,
-      },
-      registry,
-    );
-    const fixture = prepareReadyForCommitFixture();
-
-    const decoded = decodeDevelopmentRunResult({
-      schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
-      outcome: "ready_for_explicit_commit",
-      planDigest: plan.planDigest,
-      sourceRepositoryKey: plan.sourceRepositoryKey,
-      planSourceRevision: plan.planSourceRevision,
-      sourcePlanLocator: plan.sourcePlanLocator,
-      executionBaseRevision: plan.planSourceRevision,
-      taskKey: "t001",
-      definitionDigest: plan.tasks[0]!.definitionDigest,
-      sourceRunTaskWorkflowId: `lewo:v1:${REPO_KEY}:t001`,
-      sourceRunTaskFirstExecutionRunId: "run-1",
-      readyForCommit: fixture.readyForCommit,
-    });
-
-    assert.equal(decoded.outcome, "ready_for_explicit_commit");
-    if (decoded.outcome !== "ready_for_explicit_commit") return;
-    assert.equal(decoded.taskKey, "t001");
-    assert.equal(decoded.readyForCommit.outcome, "ready_for_commit");
-    assert.equal(
-      decoded.readyForCommit.acceptedRevision,
-      fixture.readyForCommit.acceptedRevision,
-    );
-  });
-
   it("decodes a supervisor-kind failed result and rejects an unknown supervisorFailureKind", () => {
     const { revision, registry } = makePlanRepo(SAMPLE_PLAN);
     const plan = bindTrustedPlanWithRegistry(
@@ -1159,30 +1120,6 @@ describe("TA016 — campaign start id policies", () => {
 // ---------------------------------------------------------------------------
 
 describe("TA016 — terminal result pure builders", () => {
-  it("buildReadyForExplicitCommitResult composes identity + readyForCommit unchanged", () => {
-    const fixture = prepareReadyForCommitFixture();
-    const identity: DevelopmentRunAuthorityIdentity = {
-      planDigest: brandTaskPlanDigest(`sha256:${"a".repeat(64)}`),
-      sourceRepositoryKey: REPO_KEY,
-      planSourceRevision: "a".repeat(40),
-      sourcePlanLocator: PLAN_LOCATOR,
-      executionBaseRevision: "b".repeat(40),
-      taskKey: "t001",
-      definitionDigest: brandTaskDefinitionDigest(`sha256:${"c".repeat(64)}`),
-      sourceRunTaskWorkflowId: `lewo:v1:${REPO_KEY}:t001`,
-      sourceRunTaskFirstExecutionRunId: "run-1",
-    };
-
-    const result = buildReadyForExplicitCommitResult({
-      identity,
-      readyForCommit: fixture.readyForCommit,
-    });
-    assert.equal(result.schemaVersion, DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION);
-    assert.equal(result.outcome, "ready_for_explicit_commit");
-    assert.equal(result.taskKey, "t001");
-    assert.equal(result.readyForCommit, fixture.readyForCommit);
-  });
-
   it("buildDevelopmentRunSupervisorFailedResult omits absent optional identity fields", () => {
     const result = buildDevelopmentRunSupervisorFailedResult({
       planDigest: brandTaskPlanDigest(`sha256:${"a".repeat(64)}`),

@@ -11,11 +11,6 @@ import type {
 } from "../contracts/development-run.js";
 import {
   DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5,
-  DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6,
 } from "../contracts/development-run.js";
 import {
   decodeDevelopmentRunCheckpoint,
@@ -43,14 +38,7 @@ function looksLikeCheckpoint(value: unknown): boolean {
     return false;
   }
   const schemaVersion = (value as { schemaVersion?: unknown }).schemaVersion;
-  return (
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V2 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V3 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V4 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V5 ||
-    schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION_V6
-  );
+  return schemaVersion === DEVELOPMENT_RUN_CHECKPOINT_SCHEMA_VERSION;
 }
 
 function looksLikeInitialInput(value: unknown): boolean {
@@ -77,10 +65,6 @@ function hasCompletedInjection(value: unknown): boolean {
 
 /**
  * Classify DevelopmentRunWorkflow entry payload.
- *
- * Structural only: `continuedFromExecutionRunId === null` plus 1.0.0 input is
- * an INITIAL invocation, not historical replay. Native Workflow histories
- * overlay the `ta030-current-orchestration-policy-v1` patch and reject 1.0.0.
  *
  * @param continuedFromExecutionRunId - from workflowInfo(); non-empty ⇒ continuation
  * @param rawPayload - Temporal Workflow input (untrusted until decoded)

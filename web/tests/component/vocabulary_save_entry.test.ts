@@ -28,7 +28,7 @@ const READY_FIXTURE = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      "../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/ready.json",
+      "../../../contracts/vocabulary/fixtures/v1/entries/ready.json",
     ),
     "utf8",
   ),
@@ -57,10 +57,17 @@ function memoryPersistence(): VocabularyQueuePersistence {
       return record === undefined ? undefined : structuredClone(record);
     },
     async update(id, mutate) {
-      records.set(id, structuredClone(mutate(records.get(id))));
+      const next = mutate(records.get(id));
+      if (next !== undefined) {
+        records.set(id, structuredClone(next));
+      }
     },
-    async delete(id) {
-      records.delete(id);
+    async deleteAllExcept(keep) {
+      for (const id of [...records.keys()]) {
+        if (id !== keep) {
+          records.delete(id);
+        }
+      }
     },
   };
 }
@@ -336,7 +343,7 @@ describe("save_entry", () => {
     expect(await service.pending()).toEqual([]);
   });
 
-  it("purges only this account's queue", async () => {
+  it("deletes every queue except the kept account's, or every queue when none is kept (FR-005)", async () => {
     const createEntry = vi.fn<CreateEntry>().mockImplementation(offline);
     const persistence = memoryPersistence();
     const { service } = setup(createEntry, { persistence });
@@ -344,11 +351,41 @@ describe("save_entry", () => {
     await service.save(INPUT);
     await other.save(INPUT);
 
-    await service.purge();
+    await persistence.deleteAllExcept(OTHER_ACCOUNT);
 
     expect(await persistence.read(ACCOUNT)).toBeUndefined();
-    expect(await service.pending()).toEqual([]);
     expect(await other.pending()).toHaveLength(1);
+
+    await persistence.deleteAllExcept();
+
+    expect(await persistence.read(OTHER_ACCOUNT)).toBeUndefined();
+  });
+
+  it("does not write a record again when a replay ends after its record was deleted", async () => {
+    let answer: (result: CreateVocabularyEntryResult) => void = () => {};
+    let lose: (error: Error) => void = () => {};
+    const createEntry = vi
+      .fn<CreateEntry>()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (lose = reject)))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const persistence = memoryPersistence();
+    const { service } = setup(createEntry, { persistence });
+
+    const lost = service.save(INPUT);
+    await vi.waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+    await persistence.deleteAllExcept(OTHER_ACCOUNT);
+    lose(new TypeError("network connection lost"));
+
+    expect((await lost).kind).toBe("queued");
+    expect(await persistence.read(ACCOUNT)).toBeUndefined();
+
+    const fresh = service.save(INPUT);
+    await vi.waitFor(() => expect(createEntry).toHaveBeenCalledTimes(2));
+    await persistence.deleteAllExcept();
+    answer(saved());
+
+    expect((await fresh).kind).toBe("saved");
+    expect(await persistence.read(ACCOUNT)).toBeUndefined();
   });
 
   it("keeps the same id queued when the success response body is cut off (FM-001)", async () => {

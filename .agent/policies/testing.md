@@ -37,7 +37,7 @@ missing is a `gate_gap:` residual risk (RV-REVIEW-019), not a correction.
 
 | When the task touches… | Example authoritative commands |
 | --- | --- |
-| Task fragments / `tasks.md` | `python3 scripts/tasks/generate-language-profile-onboarding-tasks.py --check`; `python3 scripts/tasks/verify-language-profile-onboarding-tasks.py` |
+| Task plans `specs/<feature>/tasks.md` | `./scripts/speckit-check-plan specs/<feature>/tasks.md` |
 | TypeSpec / contracts | `bash scripts/contracts/verify-generated.sh`; consumer suites named by quickstart §1 |
 | Rust sources in scope | task-named `cargo test …` filters; often also `cargo fmt --all -- --check` and `cargo clippy …` when the task/phase requires them |
 | Web sources in scope | task-named `npm run … --prefix web` scripts |

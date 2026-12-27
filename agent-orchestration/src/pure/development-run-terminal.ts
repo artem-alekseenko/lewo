@@ -13,7 +13,6 @@ import type {
   DevelopmentRunSupervisorFailedResult,
   DevelopmentRunSupervisorFailureKind,
   DevelopmentRunTaskFailedResult,
-  ReadyForExplicitCommitResult,
   TrustedDevelopmentCompletionBaselineV1,
   TrustedTaskCompletion,
 } from "../contracts/development-run.js";
@@ -25,25 +24,12 @@ import type {
   BlockedResult,
   CancelledResult,
   FailedResult,
-  ReadyForCommitResult,
 } from "../contracts/results.js";
 import {
   assertCampaignPayloadByteLength,
   DEVELOPMENT_RUN_CAMPAIGN_COMPLETED_RESULT_MAX_BYTES,
   DEVELOPMENT_RUN_CANCELLED_AFTER_COMMIT_RESULT_MAX_BYTES,
 } from "./development-run-payload-capacity.js";
-
-export function buildReadyForExplicitCommitResult(input: {
-  identity: DevelopmentRunAuthorityIdentity;
-  readyForCommit: ReadyForCommitResult;
-}): ReadyForExplicitCommitResult {
-  return {
-    schemaVersion: DEVELOPMENT_RUN_RESULT_SCHEMA_VERSION,
-    outcome: "ready_for_explicit_commit",
-    ...input.identity,
-    readyForCommit: input.readyForCommit,
-  };
-}
 
 /**
  * TA019: `completionBaseline` is provenance only. It is emitted when the

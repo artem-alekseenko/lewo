@@ -1,5 +1,6 @@
 use crate::application::{
-    Document, Mutation, PolicyError, PolicyRepository, PolicySession, Revision, Snapshot,
+    Document, DocumentRegistryStatus, Mutation, PolicyError, PolicyRepository, PolicySession,
+    RegistryEntry, Revision, Snapshot,
     rights::{
         PolicyOwnerRightsRepository, PolicyRetentionRepository, PolicyRightsRepositoryError,
         RetentionBatchOutcome,
@@ -9,7 +10,7 @@ use crate::domain::{Access, Consent, Decision, Entitlement};
 use async_trait::async_trait;
 use serde_json::Value;
 use shared_kernel::ServerInstant;
-use sqlx::{PgPool, Postgres, Row, pool::PoolConnection};
+use sqlx::{PgConnection, PgPool, Postgres, Row, pool::PoolConnection};
 
 #[derive(Clone)]
 pub(crate) struct Repository {
@@ -97,6 +98,73 @@ fn unavailable(_: sqlx::Error) -> PolicyError {
     PolicyError::Unavailable
 }
 
+impl Repository {
+    /// Validity of the registry at the database clock, outside any principal lock.
+    pub(crate) async fn document_registry(&self) -> Result<DocumentRegistryStatus, PolicyError> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        // The timeout is session state; never return the connection to the pool.
+        connection.close_on_drop();
+        sqlx::query("SET statement_timeout = '5s'")
+            .execute(&mut *connection)
+            .await
+            .map_err(unavailable)?;
+        let now: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000000)::bigint")
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(unavailable)?;
+        let (_, registry) = current_documents(&mut connection, now, self.source_pattern).await?;
+        Ok(registry)
+    }
+}
+
+/// Current document per purpose at `now` for `source_pattern`, and the registry
+/// validity that decides whether they may be presented.
+async fn current_documents(
+    connection: &mut PgConnection,
+    now: i64,
+    source_pattern: &str,
+) -> Result<(Vec<Document>, DocumentRegistryStatus), PolicyError> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (purpose) purpose,version,digest,locale,source,required,approved,applicability
+           FROM account_policy.documents
+          WHERE effective_at <= $1
+            AND source ~ $2
+          ORDER BY purpose,effective_at DESC",
+    )
+    .bind(now)
+    .bind(source_pattern)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(unavailable)?;
+    let mut documents = Vec::with_capacity(rows.len());
+    let mut validity = Vec::with_capacity(rows.len());
+    for row in rows {
+        let approved: bool = row.try_get("approved").map_err(unavailable)?;
+        let applicability: String = row.try_get("applicability").map_err(unavailable)?;
+        validity.push((approved, applicability));
+        documents.push(Document {
+            purpose: row.try_get("purpose").map_err(unavailable)?,
+            version: row.try_get("version").map_err(unavailable)?,
+            digest: row.try_get("digest").map_err(unavailable)?,
+            locale: row.try_get("locale").map_err(unavailable)?,
+            source: row.try_get("source").map_err(unavailable)?,
+            required: row.try_get("required").map_err(unavailable)?,
+        });
+    }
+    let entries: Vec<RegistryEntry<'_>> = documents
+        .iter()
+        .zip(&validity)
+        .map(|(document, (approved, applicability))| RegistryEntry {
+            purpose: &document.purpose,
+            approved: *approved,
+            applicability,
+        })
+        .collect();
+    let registry = DocumentRegistryStatus::from_current(&entries);
+    Ok((documents, registry))
+}
+
 fn write_error(error: sqlx::Error) -> PolicyError {
     if let sqlx::Error::Database(database) = &error
         && database.code().as_deref() == Some("23505")
@@ -173,35 +241,9 @@ impl PolicySession for Session {
         .fetch_optional(&mut *self.connection)
         .await
         .map_err(unavailable)?;
-        let rows = sqlx::query(
-            "SELECT DISTINCT ON (purpose) purpose,version,digest,locale,source,required,approved,applicability
-               FROM account_policy.documents
-              WHERE effective_at <= $1
-                AND source ~ $2
-              ORDER BY purpose,effective_at DESC",
-        )
-        .bind(now)
-        .bind(self.source_pattern)
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(unavailable)?;
-        let mut documents = vec![];
-        let mut registry_valid = rows.len() == 2;
-        for row in rows {
-            let approved: bool = row.try_get("approved").map_err(unavailable)?;
-            let applicability: String = row.try_get("applicability").map_err(unavailable)?;
-            registry_valid &= approved && applicability == "all";
-            documents.push(Document {
-                purpose: row.try_get("purpose").map_err(unavailable)?,
-                version: row.try_get("version").map_err(unavailable)?,
-                digest: row.try_get("digest").map_err(unavailable)?,
-                locale: row.try_get("locale").map_err(unavailable)?,
-                source: row.try_get("source").map_err(unavailable)?,
-                required: row.try_get("required").map_err(unavailable)?,
-            });
-        }
-        registry_valid &= documents.iter().any(|d| d.purpose == "terms")
-            && documents.iter().any(|d| d.purpose == "privacy");
+        let (mut documents, registry) =
+            current_documents(&mut self.connection, now, self.source_pattern).await?;
+        let registry_valid = registry.is_valid();
         // Never present draft documents for acceptance.
         if !registry_valid {
             documents.clear();

@@ -43,7 +43,7 @@ const APPLICATION_ORIGIN = "https://app.example.test";
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 const SEVEN_EVENT_FIXTURES = [

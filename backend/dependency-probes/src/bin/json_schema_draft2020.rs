@@ -5,7 +5,7 @@
 //!
 //! Environment:
 //! `CONTRACTS_JSON_SCHEMA_DIR` overrides the schemas directory (default: repo
-//! `specs/001-language-profile-onboarding/contracts/generated/json-schema`).
+//! `contracts/onboarding/generated/json-schema`).
 
 use anyhow::{Context, Result, bail};
 use jsonschema::{Draft, Retrieve, Uri, Validator};
@@ -54,9 +54,8 @@ fn run() -> Result<()> {
     let validator = build_validator(api_error_schema, &store)?;
     pass("draft_2020_12_validator_built");
 
-    let fixture_path = repo_root()?.join(
-        "specs/001-language-profile-onboarding/contracts/fixtures/v1/errors/account-access-unavailable.json",
-    );
+    let fixture_path = repo_root()?
+        .join("contracts/onboarding/fixtures/v1/errors/account-access-unavailable.json");
     let valid_fixture: Value = serde_json::from_str(
         &fs::read_to_string(&fixture_path)
             .with_context(|| format!("read fixture {}", fixture_path.display()))?,
@@ -376,7 +375,7 @@ fn schema_dir() -> Result<PathBuf> {
     if let Ok(dir) = std::env::var("CONTRACTS_JSON_SCHEMA_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    Ok(repo_root()?.join("specs/001-language-profile-onboarding/contracts/generated/json-schema"))
+    Ok(repo_root()?.join("contracts/onboarding/generated/json-schema"))
 }
 
 fn repo_root() -> Result<PathBuf> {

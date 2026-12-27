@@ -83,6 +83,15 @@ describe("i18n locale completeness", () => {
     },
   );
 
+  it.each(["ar", "he"])("requested %s resolves every message from en", (locale) => {
+    for (const [path, value] of reference) {
+      expect(catalogHasMessage(path, locale), path).toBe(true);
+      if (placeholders(value).length === 0) {
+        expect(formatMessage(path, { locale }), path).toBe(formatMessage(path, { locale: "en" }));
+      }
+    }
+  });
+
   it("interpolates vocabulary attribution text arguments", () => {
     expect(
       formatMessage("vocabulary.attribution.entry_link", {

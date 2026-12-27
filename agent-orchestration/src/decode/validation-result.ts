@@ -1,6 +1,5 @@
 import type { ArtifactBinding } from "../contracts/artifacts.js";
 import type { ExternalWorkflowBlockCode } from "../contracts/enums.js";
-import type { TreeRevision } from "../contracts/identifiers.js";
 import type { ValidationStageResult } from "../contracts/stages.js";
 import type { ImplementationSourceProvenance } from "../contracts/sources.js";
 import {

@@ -33,7 +33,7 @@ const DRAFT_FIXTURE = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      "../../../specs/018-vocabulary-core/contracts/fixtures/v1/entries/draft.json",
+      "../../../contracts/vocabulary/fixtures/v1/entries/draft.json",
     ),
     "utf8",
   ),
@@ -91,10 +91,17 @@ function memoryPersistence(): VocabularyQueuePersistence {
       return records.get(id);
     },
     async update(id, mutate) {
-      records.set(id, mutate(records.get(id)));
+      const next = mutate(records.get(id));
+      if (next !== undefined) {
+        records.set(id, next);
+      }
     },
-    async delete(id) {
-      records.delete(id);
+    async deleteAllExcept(keep) {
+      for (const id of [...records.keys()]) {
+        if (id !== keep) {
+          records.delete(id);
+        }
+      }
     },
   };
 }

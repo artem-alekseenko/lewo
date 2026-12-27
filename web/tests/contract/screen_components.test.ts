@@ -40,7 +40,7 @@ import {
 
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 const MANIFEST_PATH = join(FIXTURES_ROOT, "manifest.json");
 const SCREEN_DOCUMENT_SCHEMA = "v1/screen-document.schema.json";

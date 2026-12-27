@@ -33,7 +33,7 @@ const DEIDENTIFIED_ISSUER_PREFIX: &str = "lewo.deleted-identity:";
 const DEIDENTIFIED_SUBJECT: &str = "deidentified";
 
 /// Existence probe only. `product_users` is insert-only for the capability role
-/// (4006), so this query cannot take `FOR UPDATE`. Mapping rows are locked via
+/// (roles migration 4001), so this query cannot take `FOR UPDATE`. Mapping rows are locked via
 /// `account_policy_states`, which already has UPDATE.
 const LOAD_PRODUCT_USER_SQL: &str = "
 SELECT product_user_id::pg_catalog.text AS product_user_id

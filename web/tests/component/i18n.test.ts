@@ -54,10 +54,10 @@ describe("i18n catalogs", () => {
       `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
     );
     expect(formatProgressLabel({ current: 2, total: 6, locale: "ar" })).toBe(
-      `الخطوة ${formatNumber(2, "ar")} من ${formatNumber(6, "ar")}`,
+      `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
     );
     expect(formatProgressLabel({ current: 2, total: 6, locale: "he" })).toBe(
-      `שלב ${formatNumber(2, "he")} מתוך ${formatNumber(6, "he")}`,
+      `Step ${formatNumber(2, "en")} of ${formatNumber(6, "en")}`,
     );
   });
 
@@ -68,26 +68,16 @@ describe("i18n catalogs", () => {
     expect(many).toBe(`${formatNumber(2, "en")} target languages`);
     expect(one).not.toBe(many);
 
-    const arabicZero = formatTargetCount(0, "ar");
-    const arabicOne = formatTargetCount(1, "ar");
-    const arabicTwo = formatTargetCount(2, "ar");
-    const arabicFew = formatTargetCount(3, "ar");
-    const arabicMany = formatTargetCount(11, "ar");
-    expect(arabicZero).toBe("لا توجد لغات مستهدفة");
-    expect(arabicOne).toBe("لغة مستهدفة واحدة");
-    expect(arabicTwo).toBe("لغتان مستهدفتان");
-    expect(arabicFew).toBe(`${formatNumber(3, "ar")} لغات مستهدفة`);
-    expect(arabicMany).toBe(`${formatNumber(11, "ar")} لغة مستهدفة`);
-    expect(new Set([arabicZero, arabicOne, arabicTwo, arabicFew, arabicMany]).size).toBe(
-      5,
+    expect(formatTargetCount(0, "en")).toBe(`${formatNumber(0, "en")} target languages`);
+    expect(formatTargetCount(1001, "en")).toBe(
+      `${formatNumber(1001, "en")} target languages`,
     );
 
-    expect(formatTargetCount(1, "he")).toBe("שפת יעד אחת");
-    expect(formatTargetCount(2, "he")).toBe("שתי שפות יעד");
-    expect(formatTargetCount(3, "he")).toBe(`${formatNumber(3, "he")} שפות יעד`);
+    expect(formatTargetCount(1, "ar")).toBe(one);
+    expect(formatTargetCount(2, "he")).toBe(many);
 
     expect(formatNumber(1234, "en")).toBe(new Intl.NumberFormat("en").format(1234));
-    expect(formatNumber(1234, "ar")).toBe(new Intl.NumberFormat("ar").format(1234));
+    expect(formatNumber(1234, "ar")).toBe(new Intl.NumberFormat("en").format(1234));
   });
 
   it("shows a localized name and an autonym when both exist and differ", () => {
@@ -119,7 +109,7 @@ describe("i18n catalogs", () => {
         nativeName: "Srpski",
         locale: "ar",
       }),
-    ).toEqual({ name: "الصربية (اللاتينية)", autonym: "Srpski" });
+    ).toEqual({ name: "Serbian (Latin)", autonym: "Srpski" });
     expect(
       formatLanguageOptionLabel({
         displayName: {
@@ -129,7 +119,7 @@ describe("i18n catalogs", () => {
         nativeName: "Српски",
         locale: "he",
       }),
-    ).toEqual({ name: "סרבית (קירילית)", autonym: "Српски" });
+    ).toEqual({ name: "Serbian (Cyrillic)", autonym: "Српски" });
 
     const englishInEnglish = formatLanguageOptionLabel({
       displayName: {
@@ -153,8 +143,11 @@ describe("i18n catalogs", () => {
   });
 
   it("resolves requested tags onto catalog locales and interpolates text arguments", () => {
-    expect(resolvePresentationLocale("ar-EG")).toBe("ar");
-    expect(resolvePresentationLocale("he-IL")).toBe("he");
+    expect(resolvePresentationLocale("en-GB")).toBe("en");
+    expect(resolvePresentationLocale("ar")).toBe("en");
+    expect(resolvePresentationLocale("ar-EG")).toBe("en");
+    expect(resolvePresentationLocale("he")).toBe("en");
+    expect(resolvePresentationLocale("he-IL")).toBe("en");
     expect(resolvePresentationLocale("zz")).toBe("en");
     expect(
       formatMessage("validation.writing_system_required", {

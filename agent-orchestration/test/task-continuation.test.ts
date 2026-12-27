@@ -18,6 +18,18 @@ import {
   makeValidationService,
   selectFixedGates,
 } from "./helpers/ta009-fixtures.js";
+import { EMPTY_DRAFT_REPORT_CONTENT } from "../src/executor/draft-report-content.js";
+
+function executionDraftBytes(text: string): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      schemaVersion: "executor-execution-draft/2",
+      summary: text,
+      draftMarkdown: text,
+      reportContent: EMPTY_DRAFT_REPORT_CONTENT,
+    }),
+  );
+}
 
 describe("task continuation", () => {
   it("preserves a worktree and imports verified draft without invoking a provider", () => {
@@ -29,7 +41,7 @@ describe("task continuation", () => {
     }).absPath;
     fs.writeFileSync(path.join(firstWorktree, "implementation.txt"), "completed work\n");
     fs.writeFileSync(path.join(firstWorktree, ".lewo-executor-outcome-v1-0-0.json"), "scratch\n");
-    const draftBytes = new TextEncoder().encode('{"schemaVersion":"executor-execution-draft/1","summary":"prior work","draftMarkdown":"prior work"}');
+    const draftBytes = executionDraftBytes("prior work");
     const changeBytes = new TextEncoder().encode('{"schemaVersion":"workspace-change-observation/1"}');
     const executionDraft = ctx.executor.artifactStore.publish({
       executionScopeKey: first.scope, logicalIdentity: "test-prior-draft", bytes: draftBytes,
@@ -181,7 +193,7 @@ describe("task continuation", () => {
       workspaceRef: first.workspaceRef, executionScopeKey: first.scope,
     }).absPath;
     fs.writeFileSync(path.join(firstWorktree, "note.txt"), "implementation\n");
-    const draftBytes = new TextEncoder().encode('{"schemaVersion":"executor-execution-draft/1","summary":"done","draftMarkdown":"done"}');
+    const draftBytes = executionDraftBytes("done");
     const changeBytes = new TextEncoder().encode('{"schemaVersion":"executor-workspace-change/1","gitStatusShort":"?? note.txt\\n","gitStatusShortTruncated":false,"diffStat":"note.txt | 1 +\\n","diffStatTruncated":false}');
     const draft = ctx.validation.artifactStore.publish({ executionScopeKey: first.scope, logicalIdentity: "draft-original", bytes: draftBytes });
     const change = ctx.validation.artifactStore.publish({ executionScopeKey: first.scope, logicalIdentity: "change-original", bytes: changeBytes });
@@ -282,7 +294,7 @@ describe("task continuation", () => {
       const draftBinding = ctx.validation.artifactStore.publish({
         executionScopeKey: prepared.scope,
         logicalIdentity: "test-draft",
-        bytes: new TextEncoder().encode('{"schemaVersion":"executor-execution-draft/1","summary":"done","draftMarkdown":"done"}'),
+        bytes: executionDraftBytes("done"),
       });
       const changeBinding = ctx.validation.artifactStore.publish({
         executionScopeKey: prepared.scope,

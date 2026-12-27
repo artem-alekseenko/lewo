@@ -984,12 +984,6 @@ export class WorkspaceService {
         "cached snapshot treeRevision mismatch",
       );
     }
-    if (auth.schemaVersion === "review-snapshot-authorization/1") {
-      failBoundary(
-        "orchestration_invariant_failed",
-        "cached review snapshot authorization must be version 2",
-      );
-    }
     if (
       auth.sourceRepositoryKey !==
       this.deps.repositoryRegistry.configuredRepositoryKey

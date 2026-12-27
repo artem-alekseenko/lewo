@@ -25,7 +25,7 @@ import { eligiblePolicyState, isAccountPolicySyncRequest } from "../account/poli
 const APPLICATION_ORIGIN = "https://app.example.test";
 const FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/001-language-profile-onboarding/contracts/fixtures/v1",
+  "../../../contracts/onboarding/fixtures/v1",
 );
 
 function readFixture(relativePath: string): Record<string, unknown> {

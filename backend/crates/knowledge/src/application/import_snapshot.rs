@@ -360,7 +360,7 @@ impl fmt::Display for ImportError {
             }
             Self::Store(ImportStoreError::MissingMaintain) => write!(
                 f,
-                "role lacks MAINTAIN on the L0 sense or translation table; apply migration 6010"
+                "role lacks MAINTAIN on the L0 sense or translation table; apply the current migrations"
             ),
             Self::Store(ImportStoreError::RowRejected) => {
                 write!(f, "a snapshot row violates a table constraint")

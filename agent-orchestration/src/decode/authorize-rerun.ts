@@ -51,8 +51,7 @@ const AUTHORIZE_RERUN_FORBIDDEN_KEYS = [
  *
  * TA014 authorizeRerun creates a new physical RunTask execution (new Run ID,
  * fresh UUIDv4 correlation, new ExecutionScopeKey, baseRevision = current tip).
- * That is current operator start authority, not replay of a frozen historical
- * orchestrationPolicyVersion. New reruns must use the current policy (1.1.0).
+ * It must use the current orchestration policy.
  */
 export function decodeAuthorizeRerunRequest(
   value: unknown,

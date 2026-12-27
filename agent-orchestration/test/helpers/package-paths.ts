@@ -6,7 +6,7 @@ export function agentOrchestrationRoot(): string {
   return path.resolve(__dirname, "../../..");
 }
 
-/** Bundled Workflow entry used by Workers and replay. */
+/** Bundled Workflow entry used by Workers. */
 export function orchestrationWorkflowsPath(): string {
   return path.join(
     agentOrchestrationRoot(),
@@ -43,14 +43,4 @@ export function ta018HarnessWorkflowsPath(): string {
     "helpers",
     "ta018-harness-workflows.js",
   );
-}
-
-export function replayFixturesDir(): string {
-  // Production replay gate sets LEWO_REPLAY_CORPUS_DIR to the exact combined
-  // golden+live corpus that must be replayed and attested.
-  const override = process.env.LEWO_REPLAY_CORPUS_DIR;
-  if (override && override.length > 0) {
-    return path.resolve(override);
-  }
-  return path.join(agentOrchestrationRoot(), "test", "fixtures", "replay");
 }

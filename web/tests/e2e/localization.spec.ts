@@ -1,6 +1,6 @@
 /**
- * Playwright localization / RTL / NFC / script / region e2e (T240,
- * AC-US5-003/004, FR-LS-011, quickstart §9).
+ * Playwright localization / locale fallback / NFC / script / region e2e (T240,
+ * AC-US5-003/004, FR-LS-011, FR-010, quickstart §9).
  *
  * Runs against the composed Vue application and guided_server started with
  * `cargo run -p api_runtime --bin guided_server`. Auth uses T188
@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { FAKE_AUTH_TOKEN } from "../../src/app/auth/fake_auth_token_provider";
+import { PRESENTATION_LOCALES } from "../../src/shared/i18n/catalogs";
 import { installEligibleAccountPolicy } from "./account-policy-fixture";
 import {
   GUIDED_SERVER_COMMAND,
@@ -38,7 +39,7 @@ type ReviewedCatalogueOption = {
   readonly autonymNfc: string;
 };
 
-type PresentationLocale = "en" | "ar" | "he";
+type PresentationLocale = "en";
 
 /**
  * Independent i18n catalog literals (T236 `catalogs.ts` / FR-A11Y-006).
@@ -52,44 +53,16 @@ const LOCALIZED_DISPLAY_NAMES = {
     sr_cyrl: "Serbian (Cyrillic)",
     sr_latn: "Serbian (Latin)",
   },
-  ar: {
-    en: "الإنجليزية",
-    ru: "الروسية",
-    sr: "الصربية",
-    sr_cyrl: "الصربية (السيريلية)",
-    sr_latn: "الصربية (اللاتينية)",
-  },
-  he: {
-    en: "אנגלית",
-    ru: "רוסית",
-    sr: "סרבית",
-    sr_cyrl: "סרבית (קירילית)",
-    sr_latn: "סרבית (לטינית)",
-  },
 } as const;
 
 /**
  * Independent plural/number copy for `onboarding.target.count` (FR-A11Y-010).
- * Literals are not produced by `formatTargetCount`. Arabic 3 uses the few form
- * with an interpolated Arabic-locale formatted integer from `Intl.NumberFormat`
- * using the same `ar` decimal options as `formatNumber`. That integer is
- * evaluated in the page: Node ICU (Latin "3") is not WebKit's `ar` numbering
- * (Arabic-Indic "٣"), and FR-A11Y-010 requires the presentation locale's
- * user-agent number formatting.
+ * Literals are not produced by `formatTargetCount`.
  */
 const TARGET_COUNT_COPY = {
   en: {
     1: "1 target language",
     2: "2 target languages",
-  },
-  ar: {
-    1: "لغة مستهدفة واحدة",
-    2: "لغتان مستهدفتان",
-  },
-  he: {
-    1: "שפת יעד אחת",
-    2: "שתי שפות יעד",
-    3: "3 שפות יעד",
   },
 } as const;
 
@@ -143,8 +116,7 @@ function optionForTag(tag: string): ReviewedCatalogueOption {
 
 /**
  * The five catalogue options (feature 030). No catalogue language is
- * right-to-left: right-to-left reading is covered by the `ar` and `he`
- * interface locales, which are not product languages.
+ * right-to-left, and the only interface locale is `en` (FR-010).
  */
 const ENGLISH = optionForTag("en");
 const RUSSIAN = optionForTag("ru");
@@ -248,10 +220,35 @@ function assertCatalogueOptionIdentity(document: ScreenDocumentBody): void {
   expect(new Set([sr.optionId, srCyrl.optionId, srLatn.optionId]).size).toBe(3);
 }
 
-async function openOnboarding(
-  page: Page,
-  requestedLocale: string,
-): Promise<ScreenDocumentBody> {
+/**
+ * The client catalogue serves `ar` until T013 removes it (FR-010). Until then
+ * only the English fallback assertions passed here are expected to fail; the
+ * rest of a case stays ordinary. Once `ar` is gone they run as plain checks.
+ */
+async function expectArFallback(check: () => Promise<void>): Promise<void> {
+  if (!(PRESENTATION_LOCALES as readonly string[]).includes("ar")) {
+    await check();
+    return;
+  }
+  let fallbackFailed = false;
+  try {
+    await check();
+  } catch {
+    fallbackFailed = true;
+  }
+  expect(
+    fallbackFailed,
+    "the ar fallback already holds while the ar catalogue is present (T013)",
+  ).toBe(true);
+}
+
+type ResolvedOnboarding = {
+  readonly requested: string | undefined;
+  readonly document: ScreenDocumentBody;
+};
+
+/** Opens onboarding and checks the HTTP status and catalogue identity. */
+async function resolveOnboarding(page: Page): Promise<ResolvedOnboarding> {
   await installFakeAuth(page);
   let requested: string | undefined;
   page.on("request", (request) => {
@@ -289,10 +286,18 @@ async function openOnboarding(
       `screen resolve HTTP ${String(resolveHttp.status())} body=${body} requested=${requested ?? ""} hostLanguage=${hostLanguage}`,
     );
   }
-  expect(requested).toBe(requestedLocale);
   const document = (await resolveHttp.json()) as ScreenDocumentBody;
-  expect(document.locale).toBe(requestedLocale);
   assertCatalogueOptionIdentity(document);
+  return { requested, document };
+}
+
+async function openOnboarding(
+  page: Page,
+  requestedLocale: string,
+): Promise<ScreenDocumentBody> {
+  const { requested, document } = await resolveOnboarding(page);
+  expect(requested).toBe(requestedLocale);
+  expect(document.locale).toBe(requestedLocale);
   return document;
 }
 
@@ -301,14 +306,26 @@ async function expectEditingHost(
   locale: string,
   direction: "ltr" | "rtl",
 ): Promise<void> {
+  await expectEditingFocus(page);
+  await expectHostLocale(page, locale, direction);
+}
+
+async function expectHostLocale(
+  page: Page,
+  locale: string,
+  direction: "ltr" | "rtl",
+): Promise<void> {
+  await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", locale);
+  await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", direction);
+}
+
+async function expectEditingFocus(page: Page): Promise<void> {
   await expect(page.locator(".app__title")).toHaveText("Lewo");
   await expect(page.locator(".onboarding-view")).toHaveAttribute(
     "data-phase",
     "editing",
     { timeout: 15_000 },
   );
-  await expect(page.locator(".onboarding-view")).toHaveAttribute("lang", locale);
-  await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", direction);
   await expect(page.locator(".onboarding-view__required")).toHaveAttribute(
     "data-component-type",
     "role_explanation",
@@ -342,10 +359,7 @@ async function expectLocalizedOptionLabels(
   }
 }
 
-async function expectLogicalNativeFocusOrder(
-  page: Page,
-  locale: PresentationLocale,
-): Promise<void> {
+async function expectLogicalNativeFocusOrder(page: Page): Promise<void> {
   await page.locator('[data-action-type="advance"]').click();
   await expect(page.locator('section[data-role="native"]')).toBeVisible();
 
@@ -359,15 +373,13 @@ async function expectLogicalNativeFocusOrder(
   );
 
   // No catalogue language is right-to-left: each option keeps its own `ltr`
-  // direction inside the right-to-left interface of the `ar` and `he` locales.
+  // direction.
   for (const option of CATALOGUE_LANGUAGE_OPTIONS) {
     await expect(page.locator(`[data-option-id="${option.languageOptionId}"]`)).toHaveAttribute(
       "dir",
       "ltr",
     );
   }
-
-  await expectLocalizedOptionLabels(page, locale);
 
   // Focus order: prompt, then the selected radio button, then confirmation.
   // English is selected by its catalogue ID first, so Tab lands on English and
@@ -457,37 +469,6 @@ async function goBackFromConfirmation(page: Page): Promise<void> {
   await expect(page.locator('section[data-role="target"]')).toBeVisible();
 }
 
-async function arabicFewTargetCountCopy(page: Page): Promise<string> {
-  const formatted = await page.evaluate(() =>
-    new Intl.NumberFormat("ar", { style: "decimal", useGrouping: true }).format(3),
-  );
-  return `${formatted} لغات مستهدفة`;
-}
-
-async function expectRtlTargetCountBoundaries(
-  page: Page,
-  locale: "ar" | "he",
-): Promise<void> {
-  const copy = TARGET_COUNT_COPY[locale];
-  const optionIds = [
-    SR_LATN.languageOptionId,
-    SR_CYRL.languageOptionId,
-    RUSSIAN.languageOptionId,
-  ] as const;
-  await confirmTargetSelection(page, [optionIds[0]]);
-  await expectTargetCountCopy(page, copy[1]);
-  await goBackFromConfirmation(page);
-  await confirmTargetSelection(page, [optionIds[0], optionIds[1]]);
-  await expectTargetCountCopy(page, copy[2]);
-  await goBackFromConfirmation(page);
-  await confirmTargetSelection(page, optionIds);
-  const threeCopy =
-    locale === "ar"
-      ? await arabicFewTargetCountCopy(page)
-      : TARGET_COUNT_COPY.he[3];
-  await expectTargetCountCopy(page, threeCopy);
-}
-
 test.describe("localization e2e (T240)", () => {
   test.describe.configure({ mode: "serial", timeout: 600_000 });
 
@@ -507,45 +488,31 @@ test.describe("localization e2e (T240)", () => {
     await guided?.stop();
   });
 
-  test.describe("Arabic RTL (AC-US5-003, FR-LS-011)", () => {
+  test.describe("browser locale ar falls back to English (FR-010)", () => {
     test.use({ locale: "ar" });
 
-    test("preserves Arabic reading and focus order with NFC catalog identity", async ({
+    test("shows English texts left to right with NFC catalog identity", async ({
       page,
     }) => {
-      const document = await openOnboarding(page, "ar");
-      expect(document.direction).toBe("rtl");
-      await expectEditingHost(page, "ar", "rtl");
-      await expect(page.locator(".onboarding-view__status")).toHaveText(
-        "أكمل ملفك اللغوي.",
-      );
-      await expectLogicalNativeFocusOrder(page, "ar");
-
-      await page.locator(`[data-option-id="${ENGLISH.languageOptionId}"] input`).check();
-      await page.locator('[data-action-type="confirm_role"]').click();
-      await selectRoleOption(page, "learning", RUSSIAN.languageOptionId);
-      await expectRtlTargetCountBoundaries(page, "ar");
-      await expect(page.locator(".onboarding-view")).toHaveAttribute("dir", "rtl");
-    });
-  });
-
-  test.describe("Hebrew RTL (AC-US5-003, FR-LS-011)", () => {
-    test.use({ locale: "he" });
-
-    test("preserves Hebrew reading and focus order with catalogue options", async ({
-      page,
-    }) => {
-      const document = await openOnboarding(page, "he");
-      expect(document.direction).toBe("rtl");
-      await expectEditingHost(page, "he", "rtl");
-      await expect(page.locator(".onboarding-view__status")).toHaveText(
-        "השלימו את פרופיל השפה.",
-      );
-      await expectLogicalNativeFocusOrder(page, "he");
-      await page.locator(`[data-option-id="${ENGLISH.languageOptionId}"] input`).check();
-      await page.locator('[data-action-type="confirm_role"]').click();
-      await selectRoleOption(page, "learning", RUSSIAN.languageOptionId);
-      await expectRtlTargetCountBoundaries(page, "he");
+      const { requested, document } = await resolveOnboarding(page);
+      expect(await page.evaluate(() => navigator.language)).toBe("ar");
+      await expectArFallback(async () => {
+        expect(requested).toBe("en");
+        expect(document.locale).toBe("en");
+        expect(document.direction).toBe("ltr");
+      });
+      await expectEditingFocus(page);
+      await expectArFallback(async () => {
+        await expectHostLocale(page, "en", "ltr");
+        await expect(page.locator(".onboarding-view__status")).toHaveText(
+          "Complete your language profile.",
+        );
+      });
+      await expectLogicalNativeFocusOrder(page);
+      await expectArFallback(async () => {
+        await expectLocalizedOptionLabels(page, "en");
+        await expectHostLocale(page, "en", "ltr");
+      });
     });
   });
 

@@ -1127,19 +1127,7 @@ describe("TA018 secret file path/mode and ownership authority split", () => {
     );
   });
 
-  it("documents DAC ownership for idempotency.publisher; runtime does not claim uid checks", () => {
-    const matrix = fs.readFileSync(
-      path.join(
-        agentOrchestrationRoot(),
-        "..",
-        "deploy/ansible/roles/lewo_agent_orchestration/vars/capability_matrix.yml",
-      ),
-      "utf8",
-    );
-    assert.match(
-      matrix,
-      /idempotency\.publisher:\s*\{\s*owner:\s*lewo-publisher/,
-    );
+  it("runtime does not claim uid checks for secret files", () => {
     const secretSrc = fs.readFileSync(
       path.join(agentOrchestrationRoot(), "src/publication/secret-files.ts"),
       "utf8",

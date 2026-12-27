@@ -4,7 +4,7 @@ import { ACCOUNT_POLICY_SYNC_PATH } from "@/features/account/policy_client";
 
 const POLICY_FIXTURES_ROOT = join(
   import.meta.dirname,
-  "../../../specs/004-registration-account-policy/contracts/fixtures/v1",
+  "../../../contracts/account-policy/fixtures/v1",
 );
 
 export function readPolicyFixture(relativePath: string): unknown {

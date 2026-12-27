@@ -5,9 +5,7 @@ export {
   catalogs,
   DEFAULT_PRESENTATION_LOCALE,
   PRESENTATION_LOCALES,
-  ar,
   en,
-  he,
   type PresentationLocale,
 } from "./catalogs";
 export {

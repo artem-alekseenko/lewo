@@ -54,10 +54,9 @@ function decodeCheckoutSynchronizationOutcome(
 /**
  * Wire-presence check for CommittedResult.checkoutSynchronization.
  *
- * Distinguishes explicit current-protocol evidence from a legacy payload that
- * omitted the field. Compatibility decoding may synthesize
- * `{ status: "not_required" }` for absent fields — that synthesized value is
- * NOT positive synchronization authority for a TA025-patched DevelopmentRun.
+ * Distinguishes explicit evidence from a payload that omitted the field. The
+ * decoder fills an absent field with `{ status: "not_required" }`; that value
+ * does not prove synchronization.
  *
  * Pure / Workflow-safe: no Node APIs.
  */
@@ -234,11 +233,8 @@ export function decodeCommittedResult(
     failDecode(`${label}.disposition: must be created|recovered`);
   }
 
-  // Pre-TA025 Event Histories / idempotency caches omit the field. Synthesize
-  // `{ status: "not_required" }` for decode/replay compatibility ONLY.
-  // That synthesized value is NOT positive TA025 synchronization authority —
-  // DevelopmentRun must use hasExplicitCheckoutSynchronization(raw) under
-  // patch ta025-checkout-target-sync-v1 and treat ABSENT as unproven.
+  // A filled-in value does not prove synchronization: DevelopmentRun checks
+  // hasExplicitCheckoutSynchronization(raw) and pauses when it is absent.
   let checkoutSynchronization: CheckoutSynchronizationOutcome = {
     status: "not_required",
   };

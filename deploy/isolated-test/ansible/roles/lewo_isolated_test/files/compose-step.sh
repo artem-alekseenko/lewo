@@ -75,6 +75,34 @@ load_vocabulary() {
   done < "$file"
 }
 
+# Optional closed preview, one NAME=value per line. Without the file the
+# preview stays off; with it both settings are required. Values are not printed.
+load_preview() {
+  local file=$secrets/preview.env name value
+  [[ -e "$file" || -L "$file" ]] || return 0
+  [[ -f "$file" && ! -L "$file" ]] || {
+    echo "preview record" >&2
+    exit 1
+  }
+  while IFS='=' read -r name value || [[ -n "$name" ]]; do
+    case $name in
+      LEWO_PREVIEW_LOGIN)
+        [[ "$value" =~ ^[A-Za-z0-9._@-]{1,64}$ ]] ;;
+      LEWO_PREVIEW_PASSWORD_SHA256)
+        [[ "$value" =~ ^[0-9a-f]{64}$ ]] ;;
+      *) false ;;
+    esac || {
+      echo "preview record" >&2
+      exit 1
+    }
+    export "$name=$value"
+  done < "$file"
+  [[ -n "${LEWO_PREVIEW_LOGIN:-}" && -n "${LEWO_PREVIEW_PASSWORD_SHA256:-}" ]] || {
+    echo "preview record" >&2
+    exit 1
+  }
+}
+
 # docker wait prints the container status and exits 0. Ansible must see
 # the container status, including a non-zero migration or import failure.
 finish_oneshot() {
@@ -125,6 +153,7 @@ main() {
   }
   load_passwords
   load_vocabulary
+  load_preview
   cd "$root/deploy/isolated-test"
   if [[ ${1:-} == oneshot ]]; then
     shift
