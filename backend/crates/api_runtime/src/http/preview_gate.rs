@@ -393,7 +393,16 @@ async fn enforce_preview(
     };
     let now = state.gate.inner.clock.now();
     if preview_cookie_is_valid(state.gate.cookie_key(), request.headers(), now) {
-        return next.run(request).await;
+        let path = request.uri().path();
+        let account_policy =
+            path == "/api/v1/account-policy" || path.starts_with("/api/v1/account-policy/");
+        let mut response = next.run(request).await;
+        if account_policy && response.status() == StatusCode::OK {
+            response
+                .headers_mut()
+                .insert("x-lewo-closed-preview", HeaderValue::from_static("true"));
+        }
+        return response;
     }
     let mut response = match answer {
         ClosedAnswer::Page => return preview_page_response(StatusCode::OK, None),
@@ -895,6 +904,37 @@ mod tests {
             let (status, body) = through_layer(method, path, None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
             assert_ne!(body, "app", "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_admitted_policy_responses_mark_closed_preview() {
+        let cookie = valid_cookie();
+        for (path, access, expected) in [
+            (
+                "/api/v1/account-policy",
+                Some(cookie.as_str()),
+                Some("true"),
+            ),
+            (
+                "/api/v1/account-policy/sync",
+                Some(cookie.as_str()),
+                Some("true"),
+            ),
+            ("/api/v1/account-policy/sync", None, None),
+            ("/api/v1/language-profile", Some(cookie.as_str()), None),
+        ] {
+            let response = wrapped_app()
+                .oneshot(layer_request("GET", path, access))
+                .await
+                .expect("response");
+            assert_eq!(
+                response
+                    .headers()
+                    .get("x-lewo-closed-preview")
+                    .and_then(|v| v.to_str().ok()),
+                expected
+            );
         }
     }
 

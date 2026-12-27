@@ -118,7 +118,9 @@ the web session are in identity and access. Rate limits of the HTTP boundary bel
 ## Interface and storage
 
 - **POL-024**: The routes `GET /api/v1/account-policy` and `POST /api/v1/account-policy/sync`, `/accept`, `/choices` and `/withdraw` need a
-  bearer token and never resolve a product user. Every response has `Cache-Control: no-store`. The state body has `state`, `emailVerified`,
+  bearer token and never resolve a product user. Every response has `Cache-Control: no-store`. Only in closed preview, a successful response
+  has `X-Lewo-Closed-Preview: true`. The web client requires a verified email for `eligible` in both modes. With this header it expects no
+  documents. Without it the client requires both documents and adult confirmation. The state body has `state`, `emailVerified`,
   `documents`, `adultConfirmed`, `analytics` and `marketing`. An error body is only `{code}`: `invalid_request` with 400,
   `operation_conflict` with 409, `policy_unavailable` with 503. Unknown request fields are rejected, so a body cannot supply an identity.
 - **POL-025**: The schema `account_policy` belongs to the migration role. The runtime role reads it, appends evidence, decisions and

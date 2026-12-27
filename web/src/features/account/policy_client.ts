@@ -212,7 +212,10 @@ function parseDocument(value: unknown): PolicyDocument {
   };
 }
 
-export function parsePolicy(value: unknown): PolicyState {
+export function parsePolicy(
+  value: unknown,
+  closedPreview = false,
+): PolicyState {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw unavailable();
   }
@@ -240,11 +243,13 @@ export function parsePolicy(value: unknown): PolicyState {
     purposes.add(parsed.purpose);
     return parsed;
   });
-  if (
-    candidate.state === "eligible" &&
-    (!candidate.emailVerified || !candidate.adultConfirmed || purposes.size !== 2)
-  ) {
-    throw unavailable();
+  if (candidate.state === "eligible") {
+    const validEvidence = closedPreview
+      ? documents.length === 0
+      : candidate.adultConfirmed && purposes.size === 2;
+    if (!candidate.emailVerified || !validEvidence) {
+      throw unavailable();
+    }
   }
   return {
     state: candidate.state,
@@ -295,7 +300,8 @@ export class PolicyClient {
       if (text.length > POLICY_MAX_RESPONSE_BYTES) {
         throw unavailable();
       }
-      return parsePolicy(JSON.parse(text) as unknown);
+      const closedPreview = response.headers.get("X-Lewo-Closed-Preview") === "true";
+      return parsePolicy(JSON.parse(text) as unknown, closedPreview);
     } catch {
       throw unavailable();
     }

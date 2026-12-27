@@ -27,6 +27,8 @@ alias NoStore = "no-store";
 model PolicyOkResponse {
   @statusCode statusCode: 200;
   @header("Cache-Control") cacheControl: NoStore;
+  /** Present only when the closed preview uses policy without documents. */
+  @header("X-Lewo-Closed-Preview") closedPreview?: true;
   @body body: PolicyState;
 }
 
