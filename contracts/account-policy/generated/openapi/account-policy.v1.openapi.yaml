@@ -18,6 +18,13 @@ paths:
                 type: string
                 enum:
                   - no-store
+            X-Lewo-Closed-Preview:
+              required: false
+              description: Present only when the closed preview uses policy without documents.
+              schema:
+                type: boolean
+                enum:
+                  - true
           content:
             application/json:
               schema:
@@ -112,6 +119,13 @@ paths:
                 type: string
                 enum:
                   - no-store
+            X-Lewo-Closed-Preview:
+              required: false
+              description: Present only when the closed preview uses policy without documents.
+              schema:
+                type: boolean
+                enum:
+                  - true
           content:
             application/json:
               schema:
@@ -212,6 +226,13 @@ paths:
                 type: string
                 enum:
                   - no-store
+            X-Lewo-Closed-Preview:
+              required: false
+              description: Present only when the closed preview uses policy without documents.
+              schema:
+                type: boolean
+                enum:
+                  - true
           content:
             application/json:
               schema:
@@ -312,6 +333,13 @@ paths:
                 type: string
                 enum:
                   - no-store
+            X-Lewo-Closed-Preview:
+              required: false
+              description: Present only when the closed preview uses policy without documents.
+              schema:
+                type: boolean
+                enum:
+                  - true
           content:
             application/json:
               schema:
@@ -406,6 +434,13 @@ paths:
                 type: string
                 enum:
                   - no-store
+            X-Lewo-Closed-Preview:
+              required: false
+              description: Present only when the closed preview uses policy without documents.
+              schema:
+                type: boolean
+                enum:
+                  - true
           content:
             application/json:
               schema:

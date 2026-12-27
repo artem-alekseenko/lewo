@@ -105,6 +105,32 @@ describe("PolicyClient", () => {
     expect(headers.get("Authorization")).toBe(`Bearer ${FAKE_AUTH_TOKEN}`);
   });
 
+  it("accepts verified access without documents only in closed preview", async () => {
+    const provider = new FakeAuthTokenProvider({
+      kind: "valid",
+      token: FAKE_AUTH_TOKEN,
+    });
+    const previewState = {
+      state: "eligible",
+      emailVerified: true,
+      documents: [],
+      adultConfirmed: false,
+      analytics: false,
+      marketing: false,
+    };
+    const client = new PolicyClient(provider, async () => {
+      const response = jsonResponse(previewState);
+      response.headers.set("X-Lewo-Closed-Preview", "true");
+      return response;
+    }, APPLICATION_ORIGIN);
+
+    await expect(client.request("sync")).resolves.toEqual(previewState);
+    expect(() => parsePolicy(previewState)).toThrow(PolicyClientError);
+    expect(() => parsePolicy({ ...previewState, emailVerified: false }, true))
+      .toThrow(PolicyClientError);
+    expect(() => parsePolicy(eligiblePolicyState(), true)).toThrow(PolicyClientError);
+  });
+
   it("fails closed on non-OK, oversized, and malformed bodies", async () => {
     const provider = new FakeAuthTokenProvider({
       kind: "valid",
